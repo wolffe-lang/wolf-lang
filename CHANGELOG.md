@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.42 — 2026-11-28
+## 0.2.42 — 2026-11-29
 
 Pairs with **lupin 0.1.63** again, conformance pin
 `5f1f1c949582f53121e4047bc83c86f23ff72240` (the interpreter has not
