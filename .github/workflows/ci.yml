@@ -322,6 +322,14 @@ jobs:
       # job, never a quiet skip.
       WOLF_FORK_REQUIRE_CONTAINER: "1"
       WOLF_FORK_ENGINE: docker
+      # [os.net.resolve]: the rows that resolve names through the host
+      # resolver run inside a throwaway `--network none` container with a
+      # hosts file, a resolver configuration and a name server of their
+      # own (net_resolve_container.rs) — never on the runner itself, which
+      # would ask its real name servers. The same image, so a missing
+      # engine here is a broken job, never a quiet skip.
+      WOLF_RESOLVER_REQUIRE_CONTAINER: "1"
+      WOLF_RESOLVER_ENGINE: docker
       # s250 (wolf-lang#817, #810): `wolf test`'s native rows
       # (test_truth_lanes.rs) build with the runtime the gauntlet's own
       # `cargo test --workspace` builds, so a native tier that cannot
