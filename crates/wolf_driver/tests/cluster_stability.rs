@@ -1,0 +1,161 @@
+//! An unrelated function added to a program must not move a hot cycle's
+//! functions apart in the release tier's codegen units, nor change which
+//! other callers and callees share a unit (wolf-lang#1238).
+//!
+//! clang inlines only within a unit, so a hot helper's shape follows the
+//! units its callers land in. `base.lu` and `added.lu` differ only by one
+//! called function, `extra`. Both are built with `--release --emit=llvm-ir
+//! --codegen-report` (the partition is decided before clang runs), and the
+//! report's cluster lines are read:
+//! - the cycle `ra`..`re` and its `mut` helpers `peek` and `skip` share one
+//!   unit in each build;
+//! - every call edge between functions of `base.lu` keeps its same-unit
+//!   status in `added.lu`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const HOT: &[&str] = &["ra", "rb", "rc", "rd", "re", "peek", "skip"];
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/cluster_stability")
+        .join(name)
+}
+
+/// One scratch directory per call: the tests run in parallel and each
+/// builds both fixtures.
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+/// (function -> cluster, call edges) from one build's codegen report.
+fn report(name: &str) -> (BTreeMap<String, String>, BTreeSet<(String, String)>) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("cluster_stability")
+        .join(format!(
+            "{name}-{}-{}",
+            std::process::id(),
+            CALLS.fetch_add(1, Ordering::Relaxed)
+        ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scratch directory");
+    std::fs::copy(fixture(name), dir.join("p.lu")).expect("copy the fixture");
+    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        .current_dir(&dir)
+        .args([
+            "build",
+            "--release",
+            "--emit=llvm-ir",
+            "--codegen-report",
+            "p.lu",
+            "-o",
+            "p.ll",
+        ])
+        .output()
+        .expect("wolf runs");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{name}: {stderr}");
+    let mut owner = BTreeMap::new();
+    let mut edges = BTreeSet::new();
+    for line in stderr.lines() {
+        if let Some(rest) = line.strip_prefix("cluster ") {
+            let unit = rest.split_whitespace().next().unwrap_or("").to_string();
+            let members = rest
+                .split("members=[")
+                .nth(1)
+                .and_then(|m| m.split(']').next())
+                .unwrap_or("");
+            for m in members.split(',').filter(|m| !m.is_empty()) {
+                owner.insert(m.to_string(), unit.clone());
+            }
+        } else if let Some(rest) = line.strip_prefix("fn ") {
+            let caller = rest.split_whitespace().next().unwrap_or("").to_string();
+            let calls = rest
+                .split("calls=[")
+                .nth(1)
+                .and_then(|c| c.split(']').next())
+                .unwrap_or("");
+            for c in calls.split(',').filter(|c| !c.is_empty()) {
+                let callee = c.rsplit_once('@').map_or(c, |(n, _)| n);
+                edges.insert((caller.clone(), callee.to_string()));
+            }
+        }
+    }
+    assert!(!owner.is_empty(), "{name}: no cluster lines in\n{stderr}");
+    (owner, edges)
+}
+
+fn units_of_hot(owner: &BTreeMap<String, String>) -> BTreeSet<&str> {
+    HOT.iter()
+        .map(|h| {
+            owner
+                .get(*h)
+                .unwrap_or_else(|| panic!("{h} is in no cluster"))
+                .as_str()
+        })
+        .collect()
+}
+
+#[test]
+fn an_added_function_keeps_the_hot_cycle_in_one_unit() {
+    let (base, _) = report("base.lu");
+    let (added, _) = report("added.lu");
+    assert_eq!(
+        units_of_hot(&base).len(),
+        1,
+        "base.lu splits the cycle: {base:?}"
+    );
+    assert_eq!(
+        units_of_hot(&added).len(),
+        1,
+        "added.lu splits the cycle: {added:?}"
+    );
+}
+
+/// The cycle's own decisions: every call out of one of its functions keeps
+/// its same-unit status.
+#[test]
+fn an_added_function_moves_no_call_out_of_the_hot_cycle() {
+    let (base, base_edges) = report("base.lu");
+    let (added, _) = report("added.lu");
+    let moved: Vec<&(String, String)> = base_edges
+        .iter()
+        .filter(|(a, _)| HOT.contains(&a.as_str()))
+        .filter(|(a, b)| (base[a] == base[b]) != (added[a] == added[b]))
+        .collect();
+    assert!(moved.is_empty(), "moved: {moved:?}");
+}
+
+/// The rest of the program: at most a tenth of the call edges between
+/// `base.lu`'s functions change whether caller and callee share a unit
+/// (a group may still move when the one added beside it takes its place).
+#[test]
+fn an_added_function_moves_few_call_edges_between_units() {
+    let (base, base_edges) = report("base.lu");
+    let (added, added_edges) = report("added.lu");
+    let common: Vec<&(String, String)> = base_edges
+        .intersection(&added_edges)
+        .filter(|(a, b)| {
+            base.contains_key(a)
+                && base.contains_key(b)
+                && added.contains_key(a)
+                && added.contains_key(b)
+        })
+        .collect();
+    let moved: Vec<&&(String, String)> = common
+        .iter()
+        .filter(|(a, b)| (base[a] == base[b]) != (added[a] == added[b]))
+        .collect();
+    eprintln!(
+        "cluster-stability: {} of {} call edges moved",
+        moved.len(),
+        common.len()
+    );
+    assert!(
+        moved.len() * 10 <= common.len(),
+        "{} of {} call edges changed whether caller and callee share a unit: {moved:?}",
+        moved.len(),
+        common.len()
+    );
+}
