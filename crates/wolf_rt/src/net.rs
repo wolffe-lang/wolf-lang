@@ -171,6 +171,8 @@ impl Sock {
     }
 
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        #[cfg(test)]
+        witness::op();
         match self {
             Sock::Stream(s) => s.read(buf),
             #[cfg(unix)]
@@ -182,6 +184,8 @@ impl Sock {
     /// One write: what the kernel took, which a non-blocking stream
     /// may answer short (s141 — the drain loop is the caller's).
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        #[cfg(test)]
+        witness::op();
         match self {
             Sock::Stream(s) => s.write(bytes),
             #[cfg(unix)]
@@ -194,6 +198,8 @@ impl Sock {
     /// is `writev(2)` on unix and `WSASend` on windows — no copy, one
     /// syscall for every part the kernel takes at once.
     fn write_vectored(&mut self, bufs: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
+        #[cfg(test)]
+        witness::op();
         match self {
             Sock::Stream(s) => s.write_vectored(bufs),
             #[cfg(unix)]
@@ -207,6 +213,8 @@ impl Sock {
     /// `MSG_NOSIGNAL` where the host has it: macOS's sockets carry std's
     /// `SO_NOSIGPIPE`), the non-blocking stream's own write on windows.
     fn send_now(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        #[cfg(test)]
+        witness::op();
         #[cfg(unix)]
         {
             use std::os::fd::AsRawFd as _;
@@ -263,6 +271,8 @@ impl Sock {
     /// hands flags down (BSD-derived kernels and winsock do, linux
     /// does not).
     fn accept(&self) -> std::io::Result<(Sock, bool)> {
+        #[cfg(test)]
+        witness::op();
         match self {
             Sock::Listener(l) => accept_tcp(l),
             #[cfg(unix)]
@@ -277,6 +287,8 @@ impl Sock {
     /// the syscall can go first and the runtime parks only on the
     /// kernel's `WouldBlock`.
     fn set_nonblocking(&self, on: bool) -> std::io::Result<()> {
+        #[cfg(test)]
+        witness::op();
         match self {
             Sock::Listener(l) => l.set_nonblocking(on),
             Sock::Stream(s) => s.set_nonblocking(on),
@@ -366,6 +378,10 @@ struct Entry {
     /// `[os.net.nodelay]`'s default, and when it was paid to the
     /// kernel (s149, #290).
     nodelay: Nodelay,
+    /// The lock rows' witness of this socket's close (test builds only).
+    /// The last field, so it drops after the socket.
+    #[cfg(test)]
+    probe: witness::Probe,
 }
 
 impl Entry {
@@ -382,6 +398,8 @@ impl Entry {
             let Sock::Stream(s) = &self.sock else {
                 return Ok(());
             };
+            #[cfg(test)]
+            witness::op();
             s.set_nodelay(true).map_err(|e| host_io(&e))?;
             self.nodelay = Nodelay::Set;
         }
@@ -911,6 +929,8 @@ impl NetTable {
             nodelay: Nodelay::of(&s),
             sock: s,
             deadline: None,
+            #[cfg(test)]
+            probe: witness::Probe::new(),
         })
     }
 
@@ -1056,6 +1076,8 @@ impl NetTable {
     /// an ephemeral port (the corpus discipline: loopback + port 0,
     /// never a fixed port, never an external host).
     pub fn listen(&mut self, addr: &str) -> Result<i64, NetErr> {
+        #[cfg(test)]
+        witness::op();
         match TcpListener::bind(addr) {
             Ok(l) => self.push_listener(Sock::Listener(l)),
             Err(e) => Err(host_err(&e)),
@@ -1084,6 +1106,8 @@ impl NetTable {
         reuse_port: bool,
         backlog: i64,
     ) -> Result<i64, NetErr> {
+        #[cfg(test)]
+        witness::op();
         #[cfg(unix)]
         {
             match bind_with(addr, reuse_port, backlog) {
@@ -1233,6 +1257,8 @@ impl NetTable {
     /// winsock binding beyond `WSAPoll` (D15); the serving rung is
     /// named, not silently `io`.
     pub fn listen_unix(&mut self, path: &str) -> Result<i64, NetErr> {
+        #[cfg(test)]
+        witness::op();
         #[cfg(unix)]
         {
             match UnixListener::bind(path) {
@@ -1259,6 +1285,8 @@ impl NetTable {
     /// The local port a listener (or stream) is bound to — how a
     /// port-0 bind learns what it got.
     pub fn port(&mut self, fd: i64) -> Result<i64, NetErr> {
+        #[cfg(test)]
+        witness::op();
         let addr = match self.get(fd) {
             Some(Sock::Listener(l)) => l.local_addr(),
             Some(Sock::Stream(s)) => s.local_addr(),
@@ -1368,10 +1396,12 @@ impl NetTable {
     /// its own). `buf` is non-empty. `Ok(None)` is `WouldBlock`:
     /// nothing there yet, the caller parks.
     fn read_ready(&mut self, fd: i64, buf: &mut [u8]) -> Result<Option<usize>, NetErr> {
-        let Some(s) = self.get(fd).filter(|s| s.is_stream()) else {
+        let Some(e) = self.entry(fd).filter(|e| e.sock.is_stream()) else {
             return Err("io");
         };
-        match s.read(buf) {
+        #[cfg(test)]
+        witness::hold_if_armed(e.probe.serial());
+        match e.sock.read(buf) {
             Ok(0) => Err("closed"),
             Ok(n) => Ok(Some(n)),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
@@ -1514,6 +1544,8 @@ impl NetTable {
             let Some(Sock::UnixStream(s)) = self.get(fd) else {
                 return Err("io");
             };
+            #[cfg(test)]
+            witness::op();
             peer_cred_of(s.as_raw_fd()).map_err(|e| host_io(&e))
         }
         #[cfg(not(unix))]
@@ -1540,6 +1572,8 @@ impl NetTable {
         // moment, never a program's call being put off. `false` also
         // ends the deferral: the runtime does not set an option the
         // program has told it not to want.
+        #[cfg(test)]
+        witness::op();
         s.set_nodelay(on).map_err(|e| host_io(&e))?;
         e.nodelay = if on { Nodelay::Set } else { Nodelay::Never };
         Ok(())
@@ -1670,6 +1704,8 @@ static NET: Mutex<NetTable> = Mutex::new(NetTable::new());
 /// stopped that way on 16 cpus once the pool's cap no longer stopped it
 /// first.
 fn dial(addr: &str) -> Result<Sock, NetErr> {
+    #[cfg(test)]
+    witness::op();
     crate::host_wait(|| TcpStream::connect(addr))
         .map(Sock::Stream)
         .map_err(|e| host_err(&e))
@@ -1684,6 +1720,8 @@ fn dial(addr: &str) -> Result<Sock, NetErr> {
 /// as `dial`'s does.
 fn dial_within(addr: &str, budget: std::time::Duration) -> Result<Sock, NetErr> {
     use std::net::ToSocketAddrs as _;
+    #[cfg(test)]
+    witness::op();
     let addrs: Vec<std::net::SocketAddr> = crate::host_wait(|| addr.to_socket_addrs())
         .map_err(|e| host_err(&e))?
         .collect();
@@ -1716,6 +1754,8 @@ fn dial_within(addr: &str, budget: std::time::Duration) -> Result<Sock, NetErr> 
 /// [`dial`] for an `AF_UNIX` path (its connect blocks on a full
 /// backlog too). Windows: `unsupported`, by name.
 fn dial_unix(path: &str) -> Result<Sock, NetErr> {
+    #[cfg(test)]
+    witness::op();
     #[cfg(unix)]
     {
         crate::host_wait(|| UnixStream::connect(path))
@@ -1854,8 +1894,143 @@ pub(crate) fn with_raw<R>(h: i64, f: impl FnOnce(std::os::fd::RawFd) -> R) -> Op
     Some(f(raw))
 }
 
-fn tbl() -> std::sync::MutexGuard<'static, NetTable> {
-    NET.lock().unwrap_or_else(|p| p.into_inner())
+/// The process table under its lock: the guard, and in test builds the
+/// lock rows' count of who holds it ([`witness`]).
+struct Table(std::sync::MutexGuard<'static, NetTable>);
+
+impl core::ops::Deref for Table {
+    type Target = NetTable;
+    fn deref(&self) -> &NetTable {
+        &self.0
+    }
+}
+
+impl core::ops::DerefMut for Table {
+    fn deref_mut(&mut self) -> &mut NetTable {
+        &mut self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for Table {
+    fn drop(&mut self) {
+        witness::released();
+    }
+}
+
+fn tbl() -> Table {
+    let guard = NET.lock().unwrap_or_else(|p| p.into_inner());
+    #[cfg(test)]
+    witness::took();
+    Table(guard)
+}
+
+/// The lock rows' witnesses, compiled into test builds only.
+///
+/// Per thread: how many times the table lock was taken, whether it is
+/// held now, and how many socket operations (a syscall on a socket of
+/// the table, or its close) were made while it was held. Per entry: a
+/// serial whose drop, which follows the socket's, records the close. And
+/// one hold inside a read's syscall half, armed by serial, so a row can
+/// keep a read in flight while another thread closes its handle.
+#[cfg(test)]
+mod witness {
+    use std::cell::Cell;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    use std::sync::mpsc::{Receiver, Sender};
+
+    thread_local! {
+        static TAKES: Cell<u64> = const { Cell::new(0) };
+        static HELD: Cell<u32> = const { Cell::new(0) };
+        static OPS_UNDER_LOCK: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// Table lock takes on this thread so far.
+    pub(super) fn takes() -> u64 {
+        TAKES.with(Cell::get)
+    }
+
+    /// Socket operations this thread made while holding the table lock.
+    pub(super) fn ops_under_lock() -> u64 {
+        OPS_UNDER_LOCK.with(Cell::get)
+    }
+
+    pub(super) fn took() {
+        TAKES.with(|c| c.set(c.get() + 1));
+        HELD.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn released() {
+        HELD.with(|c| c.set(c.get() - 1));
+    }
+
+    /// One socket operation on this thread.
+    pub(super) fn op() {
+        if HELD.with(Cell::get) > 0 {
+            OPS_UNDER_LOCK.with(|c| c.set(c.get() + 1));
+        }
+    }
+
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    static CLOSED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+    /// An entry's serial. It is the entry's last field, so its drop
+    /// follows the socket's: a recorded serial is a closed descriptor.
+    #[derive(Debug)]
+    pub(super) struct Probe(u64);
+
+    impl Probe {
+        pub(super) fn new() -> Probe {
+            Probe(NEXT.fetch_add(1, SeqCst))
+        }
+
+        pub(super) fn serial(&self) -> u64 {
+            self.0
+        }
+    }
+
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            op();
+            CLOSED
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .push(self.0);
+        }
+    }
+
+    /// The socket behind `serial` has been closed.
+    pub(super) fn closed(serial: u64) -> bool {
+        CLOSED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(&serial)
+    }
+
+    type Hold = (u64, Sender<()>, Receiver<()>);
+    static HOLD: Mutex<Option<Hold>> = Mutex::new(None);
+
+    /// Arm a one-shot hold: the next read of `serial` that reaches its
+    /// syscall says so on `at`, then waits for `go` before the syscall.
+    pub(super) fn hold_read(serial: u64, at: Sender<()>, go: Receiver<()>) {
+        *HOLD.lock().unwrap_or_else(|p| p.into_inner()) = Some((serial, at, go));
+    }
+
+    pub(super) fn hold_if_armed(serial: u64) {
+        let armed = {
+            let mut h = HOLD.lock().unwrap_or_else(|p| p.into_inner());
+            if h.as_ref().is_some_and(|(s, ..)| *s == serial) {
+                h.take()
+            } else {
+                None
+            }
+        };
+        if let Some((_, at, go)) = armed {
+            let _ = at.send(());
+            let _ = go.recv();
+        }
+    }
 }
 
 /// A row tag as its wire code ([`net_code`]).
@@ -4605,5 +4780,155 @@ mod tests {
              8 = not a usable socket in the child; anything else = the harness). \
              docs/platforms.md's inheritance sentence is this number"
         );
+    }
+
+    // ---------------- the table lock covers the lookup only (#1230) --
+
+    /// A listener, a dialed stream and its accepted peer on the process
+    /// table, all through the shims.
+    fn shim_pair() -> (i64, i64, i64) {
+        let (ap, al) = pair_of("127.0.0.1:0");
+        let l = unsafe { __wolf_rt_net_listen(ap, al) };
+        assert!(l >= 0, "listen");
+        let port = __wolf_rt_net_port(l);
+        assert!(port > 0, "port");
+        let addr = format!("127.0.0.1:{port}");
+        let (cp, cl) = pair_of(&addr);
+        let cli = unsafe { __wolf_rt_net_connect(cp, cl) };
+        assert!(cli >= 0, "dial");
+        let conn = __wolf_rt_net_accept(l);
+        assert!(conn >= 0, "accept");
+        (l, cli, conn)
+    }
+
+    /// `want` bytes from `fd` through the read shim, however the kernel
+    /// splits them.
+    fn shim_read_exactly(fd: i64, want: usize) -> Vec<u8> {
+        let mut got = Vec::new();
+        while got.len() < want {
+            let left = (want - got.len()) as i64;
+            got.extend(read_shim(fd, left, <[u8]>::to_vec).expect("read"));
+        }
+        got
+    }
+
+    /// #1230: no socket operation runs while the calling thread holds the
+    /// process table's lock. Counted per thread by the test build's
+    /// witness ([`witness::op`]: every syscall on a socket of the table,
+    /// the bind, and the close) over 1,000 round trips of 16 bytes and
+    /// the calls around them: listen, port, dial, accept, deadline, a
+    /// gathered write, a one-send write and three closes. The adopt, the
+    /// readiness-set and spawn maps, and the readiness-set removal at a
+    /// close keep their few calls under the lock by design (their order
+    /// against a close is the point of them) and are not in this row.
+    #[test]
+    fn net_syscalls_under_table_lock() {
+        let before = witness::ops_under_lock();
+        let (l, cli, conn) = shim_pair();
+        assert_eq!(__wolf_rt_net_deadline(conn, 5_000), net_code::OK);
+        let ping = [7u8; 16];
+        for _ in 0..1_000 {
+            assert_eq!(write_shim(cli, &ping), net_code::OK);
+            assert_eq!(shim_read_exactly(conn, 16), ping);
+            assert_eq!(write_shim(conn, &ping), net_code::OK);
+            assert_eq!(shim_read_exactly(cli, 16), ping);
+        }
+        let parts = int_list(&[bytes_list(b"gath"), bytes_list(b"er")]);
+        assert_eq!(unsafe { __wolf_rt_net_writev(cli, parts) }, net_code::OK);
+        assert_eq!(shim_read_exactly(conn, 6), b"gather");
+        let mut took = 0i64;
+        let some = bytes_list(b"some");
+        assert_eq!(
+            unsafe { __wolf_rt_net_write_some(conn, some, (&raw mut took) as i64) },
+            net_code::OK
+        );
+        let took = usize::try_from(took).expect("a count");
+        assert_eq!(shim_read_exactly(cli, took), &b"some"[..took]);
+        for fd in [cli, conn, l] {
+            assert_eq!(__wolf_rt_net_close(fd), net_code::OK);
+        }
+        let under = witness::ops_under_lock() - before;
+        assert_eq!(
+            under, 0,
+            "socket operations this thread made while holding the net table lock"
+        );
+    }
+
+    /// #1230: a write and a read that do not park take the table lock once
+    /// each: the lookup that hands the call its socket and its park
+    /// parameters.
+    #[test]
+    fn net_table_takes_per_ready_op() {
+        let (l, cli, conn) = shim_pair();
+        let t0 = witness::takes();
+        assert_eq!(write_shim(cli, b"ready"), net_code::OK);
+        let write_takes = witness::takes() - t0;
+        assert_eq!(wait_ready(&[conn], 5_000), Ok(vec![conn]));
+        let t1 = witness::takes();
+        let got = read_shim(conn, 16, <[u8]>::to_vec);
+        let read_takes = witness::takes() - t1;
+        assert_eq!(got, Ok(b"ready".to_vec()));
+        for fd in [cli, conn, l] {
+            assert_eq!(__wolf_rt_net_close(fd), net_code::OK);
+        }
+        assert_eq!(
+            (write_takes, read_takes),
+            (1, 1),
+            "net table lock takes for one write and one read that do not park"
+        );
+    }
+
+    /// #1230: a close that races a read still in its syscall on another
+    /// thread waits it out. The read answers from the socket it started
+    /// on, `net_close` returns only once the descriptor is closed, and the
+    /// handle is `io` afterwards. The test build's witness holds the read
+    /// inside its syscall half while the close runs.
+    #[test]
+    fn net_close_waits_out_an_in_flight_read() {
+        let (l, cli, conn) = shim_pair();
+        assert_eq!(write_shim(cli, b"hello"), net_code::OK);
+        assert_eq!(wait_ready(&[conn], 5_000), Ok(vec![conn]));
+        let serial = tbl().entry(conn).expect("live").probe.serial();
+        let (at_tx, at_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel();
+        witness::hold_read(serial, at_tx, go_rx);
+        let reader = std::thread::spawn(move || read_shim(conn, 16, <[u8]>::to_vec));
+        at_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the read reached its syscall");
+        let closer = std::thread::spawn(move || {
+            let code = __wolf_rt_net_close(conn);
+            (code, witness::closed(serial), std::time::Instant::now())
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(
+            !witness::closed(serial),
+            "the descriptor was closed under a read still in its syscall"
+        );
+        let released = std::time::Instant::now();
+        go_tx.send(()).expect("go");
+        assert_eq!(
+            reader.join().expect("reader"),
+            Ok(b"hello".to_vec()),
+            "the in-flight read answers from its own socket"
+        );
+        let (code, closed_at_return, returned) = closer.join().expect("closer");
+        assert_eq!(code, net_code::OK);
+        assert!(
+            closed_at_return,
+            "net_close returned before its descriptor was closed"
+        );
+        assert!(
+            returned >= released,
+            "net_close returned while a read was still in its syscall"
+        );
+        assert_eq!(
+            read_shim(conn, 16, <[u8]>::to_vec),
+            Err(net_code::IO),
+            "the closed handle is io"
+        );
+        for fd in [cli, l] {
+            assert_eq!(__wolf_rt_net_close(fd), net_code::OK);
+        }
     }
 }
