@@ -17,8 +17,9 @@
 //!   line and on selected `cc -fuse-ld=bfd` and `cc -fuse-ld=lld` lines,
 //!   holds neither function in its dynamic symbol table (no import, and no
 //!   definition exported over libc's), sets no pointer to its own load
-//!   address, needs no `GLIBC_2.39`, needs nothing above 2.35 (2.35 only
-//!   for #1242's `_dl_find_object`, on the default line), and runs.
+//!   address, needs no `GLIBC_2.39`, needs nothing above 2.34 on any line
+//!   (the default line no longer copies GCC's unwinder in, #1242), and
+//!   runs.
 //! - `spawn_starts_on_older_glibc`: those binaries start and spawn in stock
 //!   images of older glibc, with no network.
 //! - `spawn_asks_for_no_pidfd`: the shipped binary's spawn, under `strace`,
@@ -287,7 +288,7 @@ fn sets_load_address(line: &str) -> bool {
 }
 
 /// The row's judgement of one binary; `Err` names every way it fails.
-fn judge(exe: &Path, line: Line) -> Result<String, String> {
+fn judge(exe: &Path) -> Result<String, String> {
     let needs = glibc_needs(exe);
     let mut wrong = Vec::new();
     for f in ["pidfd_spawnp", "pidfd_getpid"] {
@@ -309,17 +310,11 @@ fn judge(exe: &Path, line: Line) -> Result<String, String> {
         wrong.push("needs GLIBC_2.39".to_string());
     }
     let top = needs.last().copied().unwrap_or(0);
-    let allowed = if line == Line::Default { 35 } else { 34 };
-    if top > allowed {
-        wrong.push(format!("needs GLIBC_2.{top}, above 2.{allowed}"));
-    }
-    if line == Line::Default && needs.contains(&35) {
-        let at35 = imports_at(exe, 35);
-        if at35.iter().any(|s| s != "_dl_find_object") {
-            wrong.push(format!(
-                "imports at GLIBC_2.35 beyond #1242's _dl_find_object: {at35:?}"
-            ));
-        }
+    if top > 34 {
+        wrong.push(format!(
+            "needs GLIBC_2.{top}, above 2.34: imports at GLIBC_2.{top}: {:?}",
+            imports_at(exe, top)
+        ));
     }
     let run = Command::new(exe)
         .stdin(Stdio::null())
@@ -422,7 +417,7 @@ fn spawn_needs_no_newer_glibc() {
         } else {
             line.name()
         };
-        match judge(&exe, line) {
+        match judge(&exe) {
             Ok(r) => eprintln!(
                 "REPORT spawn_glibc_floor {} ({linker}): ok, {r}",
                 line.name()
