@@ -1,0 +1,51 @@
+//! member: false
+//! deadline-read-write-sequence: one end shared by several quick calls.
+//! Three writes and three reads, each well inside the end, succeed; after
+//! the end has passed, a read with bytes waiting and a write with room
+//! both answer `timeout`, never a fresh budget.
+
+fn read_until(fd: int, max: int, end: int) -> str {
+    let got = net_read_bytes_until(fd, max, end) else |e| match e {
+        closed => { return "closed" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok{got.len}"
+}
+
+fn write_until(fd: int, data: List[byte], end: int) -> str {
+    net_write_bytes_until(fd, data, end) else |e| match e {
+        closed => { return "closed" },
+        invalid => { return "invalid" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok"
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let c = net_connect("127.0.0.1:{p}")?
+    let s = net_accept(l)?
+    let end = time_now_ms() + 500
+    var seen = ""
+    var i = 0
+    while i < 3 {
+        let w = write_until(s, [i as byte], end)
+        let r = read_until(c, 1, end)
+        seen = "{seen} {w}/{r}"
+        i += 1
+    }
+    let wait = end - time_now_ms() + 20
+    time_sleep_ms(wait)
+    net_write_bytes(s, [7 as byte])?
+    let late_read = read_until(c, 1, end)
+    let late_write = write_until(s, [8 as byte], end)
+    print("before{seen}")
+    print("after {late_read} {late_write}")
+    net_close(c)?
+    net_close(s)?
+    net_close(l)?
+    0
+}

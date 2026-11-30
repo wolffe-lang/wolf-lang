@@ -1,0 +1,31 @@
+//! member: false
+//! deadline-clock-domain: an end read off `time_now_ms` fires at that end
+//! on the same clock. The program first sleeps 300 ms so that an end
+//! misread as a relative budget would fire 300 ms late and fail the bound.
+//! The peer never writes; the read answers `timeout`, no earlier than the
+//! end and within 200 ms after it.
+
+fn read_until(fd: int, max: int, end: int) -> str {
+    let got = net_read_bytes_until(fd, max, end) else |e| match e {
+        closed => { return "closed" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok {got.len}"
+}
+
+fn main() -> !int {
+    time_sleep_ms(300)
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let c = net_connect("127.0.0.1:{p}")?
+    let s = net_accept(l)?
+    let end = time_now_ms() + 200
+    let got = read_until(c, 8, end)
+    let now = time_now_ms()
+    print("answer {got} no-earlier {now >= end} bounded {now - end < 200}")
+    net_close(c)?
+    net_close(s)?
+    net_close(l)?
+    0
+}

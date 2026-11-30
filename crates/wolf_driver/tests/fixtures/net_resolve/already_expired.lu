@@ -1,0 +1,73 @@
+//! member: false
+//! deadline-already-expired: an end that has passed answers `timeout`
+//! before any lookup, dial, read or write. The three bytes the peer sent
+//! are still there for a plain read afterwards; the byte the expired write
+//! would have sent never arrives; the listener sees no connection.
+
+fn read_until(fd: int, max: int, end: int) -> str {
+    let got = net_read_bytes_until(fd, max, end) else |e| match e {
+        closed => { return "closed" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok {got.len}"
+}
+
+fn write_until(fd: int, data: List[byte], end: int) -> str {
+    net_write_bytes_until(fd, data, end) else |e| match e {
+        closed => { return "closed" },
+        invalid => { return "invalid" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok"
+}
+
+fn quiet(l: int) -> bool {
+    var set = List[int]()
+    (mut set).push(l)
+    let ready = net_wait(set, 0) else |_| { return false }
+    ready.len == 0
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let c = net_connect("127.0.0.1:{p}")?
+    let s = net_accept(l)?
+    net_write_bytes(s, [1 as byte, 2 as byte, 3 as byte])?
+    let past = time_now_ms() - 1
+    let r = read_until(c, 8, past)
+    print("read {r}")
+    let kept = net_read_bytes(c, 8)?
+    print("kept {kept.len}")
+    let w = write_until(c, [9 as byte], past)
+    print("write {w}")
+    net_deadline(s, 150)?
+    let none = net_read_bytes(s, 8) else |e| match e {
+        closed => List[byte](),
+        timeout => List[byte](),
+        io => List[byte](),
+    }
+    print("sent {none.len}")
+    let found = net_resolve_until("127.0.0.1", past) else |e| match e {
+        invalid => ["invalid"],
+        not_found => ["not_found"],
+        timeout => ["timeout"],
+        io => ["io"],
+    }
+    print("resolve {found[0]}")
+    let fd = net_connect_addrs_until(["127.0.0.1"], p, past) else |e| match e {
+        invalid => { -3 },
+        refused => { -2 },
+        unreachable => { -5 },
+        timeout => { -1 },
+        unsupported => { -6 },
+        io => { -4 },
+    }
+    print("dial {fd} quiet {quiet(l)}")
+    net_close(c)?
+    net_close(s)?
+    net_close(l)?
+    0
+}

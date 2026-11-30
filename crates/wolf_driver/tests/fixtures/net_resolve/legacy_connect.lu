@@ -1,0 +1,66 @@
+//! member: false
+//! connect-legacy-den-lobo: the existing dial shapes over the existing
+//! builtins, replayed on loopback. lobo's proxy dial names `refused`,
+//! `timeout` and `io` and arms a budget with a fallback close; its
+//! resolver's dial folds every failure; the dial with a budget keeps its
+//! four rows. The output is the same before and after the new builtins.
+
+fn proxy_dial(addr: str, read_ms: int) -> int {
+    let up = net_connect(addr) else |e| match e {
+        refused => { return 502 },
+        timeout => { return 504 },
+        io => { return 502 },
+    }
+    net_deadline(up, read_ms) else |_| {
+        net_close(up) else |_| {}
+        return 502
+    }
+    net_close(up) else |_| {}
+    200
+}
+
+fn resolver_dial(addr: str) -> bool {
+    var dial_ok = true
+    let fd = net_connect(addr) else |_| {
+        dial_ok = false
+        0
+    }
+    if dial_ok {
+        net_close(fd) else |_| {}
+    }
+    dial_ok
+}
+
+fn within(addr: str, ms: int) -> str {
+    let fd = net_connect_within(addr, ms) else |e| match e {
+        refused => { return "refused" },
+        timeout => { return "timeout" },
+        invalid => { return "invalid" },
+        io => { return "io" },
+    }
+    net_close(fd) else |_| {}
+    "ok"
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let addr = "127.0.0.1:{p}"
+    let a = proxy_dial(addr, 30000)
+    let s1 = net_accept(l)?
+    net_close(s1)?
+    let b = resolver_dial(addr)
+    let s2 = net_accept(l)?
+    net_close(s2)?
+    let c = within(addr, 5000)
+    let s3 = net_accept(l)?
+    net_close(s3)?
+    let d = within(addr, 0)
+    print("open {a} {b} {c} {d}")
+    net_close(l)?
+    let e = proxy_dial(addr, 30000)
+    let f = resolver_dial(addr)
+    let g = within(addr, 5000)
+    print("closed {e} {f} {g}")
+    0
+}

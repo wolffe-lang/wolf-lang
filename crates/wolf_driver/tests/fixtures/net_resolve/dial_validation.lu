@@ -1,0 +1,91 @@
+//! member: false
+//! connect-address-validation: the whole input is checked before any dial.
+//! An empty list, a port outside 1..65535, a name, a bracket, a scope, a
+//! port in the text, a NUL, an empty address and a budget of zero or less
+//! are all `invalid`, and the listener sees no connection from any of
+//! them. A good list dials; an end already passed is `timeout` and dials
+//! nothing, after the list has been checked.
+
+fn dial(addrs: List[str], p: int, ms: int) -> str {
+    let fd = net_connect_addrs_within(addrs, p, ms) else |e| match e {
+        invalid => { return "invalid" },
+        refused => { return "refused" },
+        unreachable => { return "unreachable" },
+        timeout => { return "timeout" },
+        unsupported => { return "unsupported" },
+        io => { return "io" },
+    }
+    net_close(fd) else |_| { return "close-io" }
+    "ok"
+}
+
+fn dial_until(addrs: List[str], p: int, end: int) -> str {
+    let fd = net_connect_addrs_until(addrs, p, end) else |e| match e {
+        invalid => { return "invalid" },
+        refused => { return "refused" },
+        unreachable => { return "unreachable" },
+        timeout => { return "timeout" },
+        unsupported => { return "unsupported" },
+        io => { return "io" },
+    }
+    net_close(fd) else |_| { return "close-io" }
+    "ok"
+}
+
+fn quiet(l: int) -> bool {
+    var set = List[int]()
+    (mut set).push(l)
+    let ready = net_wait(set, 0) else |_| { return false }
+    ready.len == 0
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let one = ["127.0.0.1"]
+    let named = ["localhost"]
+    let bracket = ["[::1]"]
+    let scoped = ["fe80::1%1"]
+    let ported = ["127.0.0.1:80"]
+    let mixed = ["127.0.0.1", "nope"]
+    let nul = ["127.0.0.1\0"]
+    let blank = [""]
+    let a = dial(List[str](), p, 2000)
+    print("empty {a}")
+    let b = dial(one, 0, 2000)
+    print("port-zero {b}")
+    let c = dial(one, 65536, 2000)
+    print("port-high {c}")
+    let d = dial(named, p, 2000)
+    print("name {d}")
+    let e = dial(bracket, p, 2000)
+    print("bracket {e}")
+    let f = dial(scoped, p, 2000)
+    print("scoped {f}")
+    let g = dial(ported, p, 2000)
+    print("ported {g}")
+    let h = dial(mixed, p, 2000)
+    print("mixed {h}")
+    let i = dial(nul, p, 2000)
+    print("nul {i}")
+    let j = dial(blank, p, 2000)
+    print("blank {j}")
+    let k = dial(one, p, 0)
+    print("zero {k}")
+    let m = dial_until(named, p, time_now_ms() - 1)
+    print("until-invalid-first {m}")
+    print("quiet {quiet(l)}")
+    let ok = dial(one, p, 2000)
+    print("ok {ok}")
+    let first = net_accept(l)?
+    net_close(first)?
+    let ahead = dial_until(one, p, time_now_ms() + 2000)
+    print("until-ok {ahead}")
+    let second = net_accept(l)?
+    net_close(second)?
+    let past = dial_until(one, p, time_now_ms() - 1)
+    print("until-expired {past}")
+    print("quiet-after {quiet(l)}")
+    net_close(l)?
+    0
+}
