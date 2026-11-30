@@ -460,8 +460,7 @@ pub fn dial_by<S>(
     let mut seen_io = false;
     let mut seen_unreachable = false;
     let mut supported = 0usize;
-    for sa in targets {
-        let now = Instant::now();
+    for (sa, now) in targets.iter().zip(std::iter::repeat(Instant::now())) {
         if now >= end {
             crate::fs::os_error_set(0);
             return Err("timeout");
