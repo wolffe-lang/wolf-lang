@@ -290,7 +290,8 @@ pub struct Chan {
     boxed: bool,
     /// The monitor table's serial for this channel, or 0 (s228): set
     /// when `__wolf_rt_proc_monitor` hands the channel to compiled
-    /// code as a table handle, read when the reaper lets go of it.
+    /// code as a table handle, read when the proc's exit sequence lets go
+    /// of it.
     monitor: AtomicU64,
     st: Mutex<ChanSt>,
 }
@@ -868,7 +869,8 @@ fn settle(table: &mut SeqTable<Arc<Chan>>, serial: u64) {
     }
 }
 
-/// The reaper lets go of a monitor channel it has delivered to (s228).
+/// A proc's exit sequence lets go of a monitor channel it has delivered to
+/// (s228).
 /// If the program already received the reason, this is the last
 /// reference but the table's, and the channel goes here; if not, it
 /// goes at the end of the call that receives it ([`Held::drop`]).
