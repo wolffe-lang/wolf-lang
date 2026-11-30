@@ -29,16 +29,31 @@
 //!    or partial profile can only ADD information to the partition,
 //!    never subtract it, and an entirely unprofiled build partitions
 //!    exactly as it did before s45.
-//! 2. **Balance** — groups are then bin-packed into the cluster count
-//!    by descending size into the currently-lightest bin, so summed
-//!    WIR size is even and the parallel codegen phase has no straggler.
+//!
+//!    **A hot cycle stays whole (wolf-lang#1238).** Before affinity, a
+//!    call-graph cycle of at most `Thresholds::cluster_cycle_max` WIR is
+//!    fused into one group past the target, as refs are, and so are the
+//!    small callees it reaches that only one unit's inliner can take
+//!    (refused for import by [`importable`], at most `import_max`),
+//!    transitively. clang inlines only within a unit, so a cycle cut by
+//!    the target left its helpers' shape to the placement below.
+//! 2. **Placement** — groups are then placed, largest first, each into
+//!    the first cluster in its OWN order (SHA-256 of the group's least
+//!    function name and the cluster index) whose load stays within
+//!    `Thresholds::cluster_slack_pct` of the ideal, and into the
+//!    lightest cluster only when none does. Summed WIR size stays even
+//!    within the slack, and one group's change moves only the groups that
+//!    compete with it for a cluster: an unrelated edit no longer
+//!    reshuffles every placement after it (wolf-lang#1238), which the
+//!    lightest-bin packing before it did.
 //!
 //! # Determinism (D4)
 //!
 //! Cluster assignment is a pure function of the deduped graph. Every
 //! ordering is explicit and content-derived: edges by
-//! `(−weight, caller, callee)`, groups by `(−size, content hash,
-//! name)`, bins by `(load, index)`. No wall clock, no thread order, no
+//! `(−weight, caller, callee)`, cycles by their least member's name,
+//! groups by `(−size, content hash, name)`, each group's clusters by the
+//! hash of its name and their index, the fallback by `(load, index)`. No wall clock, no thread order, no
 //! core count, no hash-map iteration order anywhere. Budgets are
 //! iteration/count-fixed. Two clean builds of one commit therefore
 //! produce identical clusters — and identical objects.
@@ -68,7 +83,7 @@
 //! `cluster_max`, `import_max`, `import_budget` — never as scattered
 //! constants.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::Thresholds;
 use super::summary::{FuncSummary, ProgramSummary};
@@ -142,6 +157,45 @@ pub fn partition(summary: &ProgramSummary, th: &Thresholds) -> Vec<Cluster> {
             group_size[gone] = 0;
         }
     }
+    // ---- 0.5 hot cycles (wolf-lang#1238) -----------------------------
+    //
+    // A cycle within `cluster_cycle_max` is fused whole, past the target
+    // size, and pulls in the small callees only one unit can inline. Each
+    // pulled callee's own such callees follow. A callee already in a kept
+    // cycle stays there (cycles in their least member's name order).
+    let mut kept: Vec<Vec<usize>> = sccs(summary, &idx)
+        .into_iter()
+        .filter(|c| c.iter().map(|&i| size[i] as u64).sum::<u64>() <= th.cluster_cycle_max as u64)
+        .collect();
+    kept.sort_by(|a, b| summary.funcs[a[0]].name.cmp(&summary.funcs[b[0]].name));
+    let mut pinned: BTreeSet<usize> = BTreeSet::new();
+    for c in &kept {
+        for &j in &c[1..] {
+            union(&mut uf, &mut group_size, c[0], j);
+        }
+        pinned.insert(find(&mut uf, c[0]));
+    }
+    for c in &kept {
+        let mut work: VecDeque<usize> = c.iter().copied().collect();
+        while let Some(i) = work.pop_front() {
+            for e in &summary.funcs[i].calls {
+                let Some(&j) = idx.get(e.callee.as_str()) else {
+                    continue;
+                };
+                let rj = find(&mut uf, j);
+                if pinned.contains(&rj) {
+                    continue;
+                }
+                let f = &summary.funcs[j];
+                if f.size <= th.import_max && !importable(f, th) && group_size[rj] <= th.import_max
+                {
+                    union(&mut uf, &mut group_size, c[0], j);
+                    pinned.insert(find(&mut uf, c[0]));
+                    work.push_back(j);
+                }
+            }
+        }
+    }
     // ---- 1. affinity agglomeration ------------------------------------
     let mut edges: Vec<(u32, usize, usize)> = Vec::new();
     for (i, f) in summary.funcs.iter().enumerate() {
@@ -169,7 +223,7 @@ pub fn partition(summary: &ProgramSummary, th: &Thresholds) -> Vec<Cluster> {
         group_size[keep] += group_size[gone];
         group_size[gone] = 0;
     }
-    // ---- 2. balanced bin packing --------------------------------------
+    // ---- 2. placement --------------------------------------------------
     let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for i in 0..n {
         let r = find(&mut uf, i);
@@ -196,13 +250,28 @@ pub fn partition(summary: &ProgramSummary, th: &Thresholds) -> Vec<Cluster> {
         .collect();
     order.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)).then(a.2.cmp(b.2)));
     let mut bins: Vec<(u32, Vec<usize>)> = vec![(0, Vec::new()); clusters];
-    for (sz, _, _, g) in order {
-        let (bi, _) = bins
+    // Within the slack: 100 × (load + size) × clusters ≤ (100 + slack) ×
+    // total, in integers.
+    let within = |load: u32, sz: u32| {
+        100 * (load as u64 + sz as u64) * clusters as u64
+            <= (100 + th.cluster_slack_pct as u64) * total
+    };
+    for (sz, _, name, g) in order {
+        let mut pref: Vec<(String, usize)> = (0..clusters)
+            .map(|k| (crate::hash::sha256_hex(format!("{name}/{k}").as_bytes()), k))
+            .collect();
+        pref.sort();
+        let bi = pref
             .iter()
-            .enumerate()
-            .min_by_key(|(i, (load, _))| (*load, *i))
-            .map(|(i, b)| (i, b.0))
-            .expect("at least one bin");
+            .map(|&(_, k)| k)
+            .find(|&k| within(bins[k].0, sz))
+            .unwrap_or_else(|| {
+                bins.iter()
+                    .enumerate()
+                    .min_by_key(|(i, (load, _))| (*load, *i))
+                    .map(|(i, _)| i)
+                    .expect("at least one bin")
+            });
         bins[bi].0 += sz;
         bins[bi].1.extend(g);
     }
@@ -233,6 +302,93 @@ fn edge_weight(c: &super::summary::CallEdge, callee_hot: Option<u32>, th: &Thres
         Some(h) if h >= th.hot_rank => base.saturating_mul(th.cluster_hot_boost.max(1)),
         _ => base,
     }
+}
+
+/// Fuse the groups of `a` and `b`, keeping the smaller root (the refs and
+/// affinity steps' rule).
+fn union(uf: &mut [usize], group_size: &mut [u32], a: usize, b: usize) {
+    let (ra, rb) = (find(uf, a), find(uf, b));
+    if ra == rb {
+        return;
+    }
+    let (keep, gone) = if ra < rb { (ra, rb) } else { (rb, ra) };
+    uf[gone] = keep;
+    group_size[keep] += group_size[gone];
+    group_size[gone] = 0;
+}
+
+/// The call graph's cycles of more than one function, each as sorted
+/// indices. Iterative Tarjan over the summary's call edges, nodes in index
+/// (name) order and edges in callee-name order, so the answer is a pure
+/// function of the summary.
+fn sccs(summary: &ProgramSummary, idx: &BTreeMap<&str, usize>) -> Vec<Vec<usize>> {
+    let n = summary.funcs.len();
+    let adj: Vec<Vec<usize>> = summary
+        .funcs
+        .iter()
+        .map(|f| {
+            f.calls
+                .iter()
+                .filter_map(|c| idx.get(c.callee.as_str()).copied())
+                .collect()
+        })
+        .collect();
+    let mut index = vec![usize::MAX; n];
+    let mut low = vec![0usize; n];
+    let mut on = vec![false; n];
+    let mut stack: Vec<usize> = Vec::new();
+    let mut out = Vec::new();
+    let mut next = 0usize;
+    for root in 0..n {
+        if index[root] != usize::MAX {
+            continue;
+        }
+        // (node, position in its adjacency list)
+        let mut walk: Vec<(usize, usize)> = vec![(root, 0)];
+        index[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on[root] = true;
+        while let Some(&(v, pos)) = walk.last() {
+            if pos < adj[v].len() {
+                let w = adj[v][pos];
+                if let Some(top) = walk.last_mut() {
+                    top.1 += 1;
+                }
+                if index[w] == usize::MAX {
+                    index[w] = next;
+                    low[w] = next;
+                    next += 1;
+                    stack.push(w);
+                    on[w] = true;
+                    walk.push((w, 0));
+                } else if on[w] {
+                    low[v] = low[v].min(index[w]);
+                }
+                continue;
+            }
+            walk.pop();
+            if let Some(&(parent, _)) = walk.last() {
+                low[parent] = low[parent].min(low[v]);
+            }
+            if low[v] == index[v] {
+                let mut comp = Vec::new();
+                while let Some(w) = stack.pop() {
+                    on[w] = false;
+                    comp.push(w);
+                    if w == v {
+                        break;
+                    }
+                }
+                if comp.len() > 1 {
+                    comp.sort_unstable();
+                    out.push(comp);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn find(uf: &mut [usize], mut x: usize) -> usize {
