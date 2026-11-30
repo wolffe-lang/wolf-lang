@@ -106,6 +106,9 @@ struct WorkerSlot {
     thread: Mutex<Option<Thread>>,
     deque: Deque<Task>,
     lifo: AtomicPtr<Task>,
+    /// Idle parks of the workers that held this slot ([`idle_parks`]):
+    /// counted per slot so the count adds no shared line to the park.
+    idle_parks: std::sync::atomic::AtomicU64,
 }
 
 impl WorkerSlot {
@@ -115,6 +118,7 @@ impl WorkerSlot {
             thread: Mutex::new(None),
             deque: Deque::new(),
             lifo: AtomicPtr::new(std::ptr::null_mut()),
+            idle_parks: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -692,7 +696,9 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
             continue;
         }
         sched_point(SchedEvent::Park { worker: slot });
-        IDLE_PARKS.fetch_add(1, SeqCst);
+        p.slot(slot)
+            .idle_parks
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let sleep = WorkerSleep { p, slot };
         if extra {
             if p.unblocked.load(SeqCst) > p.target {
@@ -765,12 +771,19 @@ pub(crate) const IDLE_TRIM: std::time::Duration = RETIRE_WINDOW;
 
 /// Idle parks, every worker's, since the process started: each time a
 /// worker found no work and went to sleep. Read by the rows that hold a
-/// busy pool's parks to no stack trim (wolf-lang#1249).
-static IDLE_PARKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// [`IDLE_PARKS`], for the rows.
+/// busy pool's parks to no stack trim (wolf-lang#1249). Summed over the
+/// slots, so a read during a park may miss that one park.
 pub fn idle_parks() -> u64 {
-    IDLE_PARKS.load(SeqCst)
+    let Some(p) = POOL.get() else {
+        return 0;
+    };
+    (0..p.made())
+        .map(|i| {
+            p.slot(i)
+                .idle_parks
+                .load(std::sync::atomic::Ordering::Relaxed)
+        })
+        .sum()
 }
 
 /// What an idle worker's sleep needs from its thread, so the rule it
