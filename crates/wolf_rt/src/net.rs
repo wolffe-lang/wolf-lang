@@ -794,8 +794,8 @@ fn finish_close(mut e: std::sync::Arc<Entry>) {
         match std::sync::Arc::try_unwrap(e) {
             Ok(entry) => break entry,
             Err(still) => {
-                e = still;
-                wait_out(&mut round);
+                drop(still);
+                return;
             }
         }
     };
