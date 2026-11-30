@@ -336,4 +336,127 @@ mod tests {
         let src = format!("decl @external({{i64, i64, i64}}) -> i64\n{src}");
         assert_eq!(count(&src), 0);
     }
+
+    /// A caller whose call comes after a short-circuit `||`: `{mid}` sits
+    /// in the branch that is not short-circuited, `{join}` in the join
+    /// block before the call.
+    fn across(mid: &str, join: &str) -> String {
+        format!(
+            "decl @reader({{i64, i64, i64}}, bool) -> i64
+             decl @opaque()
+             fn @reader({{i64, i64, i64}}, bool) -> i64 {{
+             b0(%0: {{i64, i64, i64}}, %f: bool):
+               %1 = agg.get %0, 0
+               ret %1
+             }}
+             fn @caller(mut ptr, mem.r0, bool, bool) -> i64 {{
+             b0(%0: ptr, %1: mem.r0, %p: bool, %q: bool):
+               %2 = iconst.i64 8
+               %3 = ptr.off %0, %2, 1
+               %4 = iconst.i64 16
+               %5 = ptr.off %0, %4, 1
+               %6 = load.i64 %0, %1
+               %7 = load.i64 %3, %1
+               %8 = load.i64 %5, %1
+               %9 = agg.make %6, %7, %8
+               %t = bconst true
+               br %p, b2(%t), b1
+             b1:
+               {mid}
+               jmp b2(%q)
+             b2(%f: bool):
+               {join}
+               %10 = call @reader(%9, %f)
+               ret %10
+             }}"
+        )
+    }
+
+    #[test]
+    fn lends_across_the_blocks_of_a_short_circuit_argument() {
+        assert_eq!(count(&across("", "")), 1);
+    }
+
+    #[test]
+    fn lends_past_a_comparison_in_the_same_block() {
+        let src = fixture("", "")
+            .replace(
+                "@reader({i64, i64, i64}) -> i64",
+                "@reader({i64, i64, i64}, bool) -> i64",
+            )
+            .replace(
+                "b0(%0: {i64, i64, i64}):",
+                "b0(%0: {i64, i64, i64}, %f: bool):",
+            )
+            .replace(
+                "%10 = call @reader(%9)",
+                "%cmp = icmp.slt %6, %7\n%10 = call @reader(%9, %cmp)",
+            );
+        assert_eq!(count(&src), 1);
+    }
+
+    #[test]
+    fn keeps_a_snapshot_when_one_path_writes() {
+        assert_eq!(count(&across("%w = store.i64 %2, %0, %1", "")), 0);
+    }
+
+    #[test]
+    fn keeps_a_snapshot_when_one_path_calls() {
+        assert_eq!(count(&across("call @opaque()", "")), 0);
+    }
+
+    #[test]
+    fn keeps_a_snapshot_when_the_join_writes_before_the_call() {
+        assert_eq!(count(&across("", "%w = store.i64 %2, %0, %1")), 0);
+    }
+
+    /// The call's block is a loop that does not pass through the loads'
+    /// block: a later turn's call would read the address after the write
+    /// that follows the first call.
+    #[test]
+    fn keeps_a_snapshot_when_the_call_is_in_a_loop() {
+        let src = "decl @reader({i64, i64, i64}) -> i64
+             fn @reader({i64, i64, i64}) -> i64 {
+             b0(%0: {i64, i64, i64}):
+               %1 = agg.get %0, 0
+               ret %1
+             }
+             fn @caller(mut ptr, mem.r0, bool) -> i64 {
+             b0(%0: ptr, %1: mem.r0, %p: bool):
+               %2 = iconst.i64 8
+               %3 = ptr.off %0, %2, 1
+               %4 = iconst.i64 16
+               %5 = ptr.off %0, %4, 1
+               %6 = load.i64 %0, %1
+               %7 = load.i64 %3, %1
+               %8 = load.i64 %5, %1
+               %9 = agg.make %6, %7, %8
+               jmp b1(%1)
+             b1(%tk: mem.r0):
+               %10 = call @reader(%9)
+               %w = store.i64 %10, %0, %tk
+               br %p, b1(%w), b2
+             b2:
+               ret %10
+             }";
+        assert_eq!(count(src), 0);
+    }
+
+    #[test]
+    fn does_not_lend_across_blocks_into_a_call_with_a_mut_argument() {
+        let src = across("", "")
+            .replace(
+                "@reader({i64, i64, i64}, bool) -> i64",
+                "@reader({i64, i64, i64}, bool, mut ptr, mem.r0) -> i64",
+            )
+            .replace(
+                "b0(%0: {i64, i64, i64}, %f: bool):",
+                "b0(%0: {i64, i64, i64}, %f: bool, %ptr: ptr, %tok: mem.r0):",
+            )
+            .replace(
+                "%10 = call @reader(%9, %f)",
+                "%10, %end = call @reader(%9, %f, %0, %1)",
+            );
+        assert_eq!(count(&src), 0);
+    }
 }
