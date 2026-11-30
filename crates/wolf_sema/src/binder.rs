@@ -24,7 +24,7 @@
 //! rename fix reads its binding table, so the reports are made when a
 //! file's walk is complete.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use wolf_ast::{EnumDecl, EnumVariant, GreenNode, SyntaxKind, TypeDecl};
 use wolf_diag::{Applicability, Diagnostic, Suggestion, codes};
@@ -114,7 +114,11 @@ pub(crate) fn binder_names(pat: &GreenNode, out: &mut Vec<(Span, Site)>) {
 /// The variants an enum item declares, whichever form declared it
 /// (`enum K { … }` or `type K = enum { … }`); `None` for any other item.
 fn enum_variants<'p>(pkg: &'p Package, item: &Item) -> Option<Vec<EnumVariant<'p>>> {
-    let node = crate::sig::item_node(pkg, item);
+    node_variants(crate::sig::item_node(pkg, item))
+}
+
+/// [`enum_variants`] of an item's own node.
+fn node_variants(node: &GreenNode) -> Option<Vec<EnumVariant<'_>>> {
     match node.kind {
         SyntaxKind::EnumDecl => EnumDecl::cast(node).map(|d| d.variants().collect()),
         SyntaxKind::TypeDecl => TypeDecl::cast(node)
@@ -171,6 +175,56 @@ pub(crate) fn variant_homes(
         }
     }
     out
+}
+
+/// Every variant name the module's own enums declare, in either form,
+/// spelled as the resolver spells a binder name. [`variant_homes`] reads
+/// only these enums and the ones the file imports by item
+/// ([`imported_variant_names`]), so a name in neither set has no home, and
+/// the resolver asks the sets before it walks. The walk copies, sorts and
+/// re-reads the whole module, and once ran for every binder name
+/// (wolf-lang#1255). This is one pass over each file's top-level items, made
+/// once per module.
+pub(crate) fn module_variant_names(pkg: &Package, module: usize) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for &fi in &pkg.modules[module].files {
+        let unit = &pkg.files[fi];
+        for node in unit.parse.root.nodes().filter(|n| n.kind.is_item()) {
+            insert_variant_names(node, &unit.raw.src, &mut out);
+        }
+    }
+    out
+}
+
+/// Every variant name of the enums a file imports by item: the other half
+/// of what [`variant_homes`] reads. Made once per file.
+pub(crate) fn imported_variant_names(pkg: &Package, bindings: &[Binding]) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for b in bindings {
+        let BindTarget::Item {
+            module: home,
+            name: item_name,
+        } = &b.target
+        else {
+            continue;
+        };
+        if let Some(item) = pkg.tables[*home].get(item_name) {
+            let src = &pkg.files[item.file].raw.src;
+            insert_variant_names(crate::sig::item_node(pkg, item), src, &mut out);
+        }
+    }
+    out
+}
+
+/// A name [`home_in`] matches is valid UTF-8 and equals the variant
+/// token's bytes, so its lossy spelling here is the same string.
+fn insert_variant_names(node: &GreenNode, src: &[u8], out: &mut HashSet<String>) {
+    for v in node_variants(node).into_iter().flatten() {
+        if let Some(t) = v.name() {
+            let text = &src[t.span.lo as usize..t.span.hi as usize];
+            out.insert(String::from_utf8_lossy(text).into_owned());
+        }
+    }
 }
 
 /// The snake-case spelling of a name: `Drink` → `drink`, `fast` → `fast`,
