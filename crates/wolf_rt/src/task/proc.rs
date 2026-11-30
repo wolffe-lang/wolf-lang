@@ -2793,6 +2793,7 @@ mod tests {
                 true,
             ),
         ];
+        let mut failed = Vec::new();
         for (what, at, killed) in windows {
             assert!(!crate::fork::busy(), "{what}: busy before the proc");
             exit_seam::arm(at);
@@ -2824,23 +2825,33 @@ mod tests {
             assert_eq!(recv_reason(&m), want, "{what}: delivered before the seam");
             let tried = try_fork();
             exit_seam::release();
-            match tried {
-                ForkTry::Busy => println!("FORK-WINDOW busy: {what}"),
-                ForkTry::Refused(code) => panic!("{what}: the fork answered {code}, not busy"),
+            let verdict = match tried {
+                ForkTry::Busy => None,
+                ForkTry::Refused(code) => Some(format!("the fork answered {code}, not busy")),
                 ForkTry::Forked(pid) => {
                     reap_forked(pid);
-                    panic!("{what}: a fork got past the busy rule");
+                    Some("a fork got past the busy rule".to_string())
                 }
                 ForkTry::Waiting(rx) => {
                     if let Ok(Ok((pid, _))) = rx.recv_timeout(Duration::from_secs(30)) {
                         reap_forked(pid);
                     }
-                    panic!("{what}: a fork got past the busy rule and waited for the sequence");
+                    Some("a fork got past the busy rule and waited for the sequence".to_string())
+                }
+            };
+            // Every window is tried and named, so a plant shows each one it
+            // turns red; the row fails at the end.
+            match verdict {
+                None => println!("FORK-WINDOW busy: {what}"),
+                Some(why) => {
+                    println!("FORK-WINDOW RED: {what}: {why}");
+                    failed.push(format!("{what}: {why}"));
                 }
             }
             wait_until(&format!("{what}: the busy rule clearing"), || {
                 !crate::fork::busy()
             });
         }
+        assert!(failed.is_empty(), "{failed:#?}");
     }
 }
