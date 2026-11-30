@@ -384,7 +384,9 @@ impl ScopeInner {
                 !self.proc_scope || st.hooked,
                 "a proc scope's last child finished with no exit hook installed"
             );
-            st.on_quiescent.take().map(|hook| (hook, st.first_fail.take()))
+            st.on_quiescent
+                .take()
+                .map(|hook| (hook, st.first_fail.take()))
         } else {
             None
         };
