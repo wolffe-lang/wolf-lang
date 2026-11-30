@@ -15,9 +15,10 @@
 //!
 //! - `spawn_needs_no_newer_glibc`: a spawning program, built on the default
 //!   line and on selected `cc -fuse-ld=bfd` and `cc -fuse-ld=lld` lines,
-//!   imports neither function, needs no `GLIBC_2.39`, needs nothing above
-//!   2.35 (2.35 only for #1242's `_dl_find_object`, on the default line),
-//!   and runs.
+//!   holds neither function in its dynamic symbol table (no import, and no
+//!   definition exported over libc's), needs no `GLIBC_2.39`, needs nothing
+//!   above 2.35 (2.35 only for #1242's `_dl_find_object`, on the default
+//!   line), and runs.
 //! - `spawn_starts_on_older_glibc`: those binaries start and spawn in stock
 //!   images of older glibc, with no network.
 //! - `spawn_asks_for_no_pidfd`: a spawn asks the kernel for no pidfd. That
@@ -216,9 +217,27 @@ fn imports_at(exe: &Path, minor: u32) -> Vec<String> {
         .collect()
 }
 
-/// Whether `exe` imports a symbol named `name`, at any version.
-fn imports(exe: &Path, name: &str) -> bool {
-    und_symbols(exe).iter().any(|(n, _)| n == name)
+/// How one `readelf --dyn-syms -W` line holds the symbol `name`, at any
+/// version: `imports` (`UND`), `exports` (defined in the program, so it
+/// would stand in for libc's for everyone), or not at all.
+fn dynsym_use(line: &str, name: &str) -> Option<&'static str> {
+    let mut words = line.split_whitespace();
+    if !words.clone().any(|w| w.split('@').next() == Some(name)) {
+        return None;
+    }
+    Some(if words.any(|w| w == "UND") {
+        "imports"
+    } else {
+        "exports"
+    })
+}
+
+/// Every way `exe`'s dynamic symbol table holds `name`.
+fn dynamic_uses(exe: &Path, name: &str) -> Vec<&'static str> {
+    readelf(&["--dyn-syms", "-W"], exe)
+        .lines()
+        .filter_map(|l| dynsym_use(l, name))
+        .collect()
 }
 
 /// The row's judgement of one binary; `Err` names every way it fails.
@@ -226,8 +245,8 @@ fn judge(exe: &Path, line: Line) -> Result<String, String> {
     let needs = glibc_needs(exe);
     let mut wrong = Vec::new();
     for f in ["pidfd_spawnp", "pidfd_getpid"] {
-        if imports(exe, f) {
-            wrong.push(format!("imports {f}"));
+        for how in dynamic_uses(exe, f) {
+            wrong.push(format!("{how} {f}"));
         }
     }
     if needs.contains(&39) {
@@ -278,6 +297,29 @@ fn default_linker() -> &'static str {
 
 #[test]
 fn spawn_needs_no_newer_glibc() {
+    // The detector first, on planted lines, so the row can see both an
+    // import and an exported definition.
+    let sym = |l: &str| dynsym_use(l, "pidfd_spawnp");
+    assert_eq!(
+        sym(
+            "     5: 0000000000000000     0 FUNC    WEAK   DEFAULT  UND pidfd_spawnp@GLIBC_2.39 (12)"
+        ),
+        Some("imports")
+    );
+    assert_eq!(
+        sym("    12: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  ABS pidfd_spawnp"),
+        Some("exports")
+    );
+    assert_eq!(
+        sym(
+            "     7: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND posix_spawnp@GLIBC_2.15 (3)"
+        ),
+        None
+    );
+    assert_eq!(
+        sym("    13: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  ABS pidfd_spawnp_planted"),
+        None
+    );
     let dir = scratch("needs");
     let glibc = host_glibc();
     let can_show = glibc.is_some_and(|g| g >= (2, 39));
