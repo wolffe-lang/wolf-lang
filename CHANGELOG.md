@@ -7,12 +7,13 @@
   references to `pidfd_spawnp` and `pidfd_getpid`, read only under an
   unstable option the runtime never sets. A link on a 2.39 host imported
   both at `GLIBC_2.39`, and an older loader refused the program before
-  `main`. Every linux-gnu link the driver makes, default or selected,
-  now defines both as null in the program, which is what a link on
-  older glibc already got: no import and no `GLIBC_2.39` need. Spawning is
-  unchanged. A program linked by hand against `libwolf_rt.a` is not
-  covered, and the default line's `-static-libgcc` still needs
-  `GLIBC_2.35` (wolf-lang#1242).
+  `main`. On linux-gnu (x86-64 and aarch64) the runtime now defines both
+  itself, hidden, as functions that answer `ENOSYS`, as an absent call
+  does: a spawning program imports neither, exports neither, and needs no
+  `GLIBC_2.39`. Spawning is unchanged. A C library linked statically into
+  a wolf program that calls either function now gets `ENOSYS`; shared
+  libraries still get glibc's. The default line's `-static-libgcc` still
+  needs `GLIBC_2.35` (wolf-lang#1242).
 - **A name can be resolved inside a bound, numeric addresses can be
   dialled against one end, and a byte read or write can carry an
   absolute end** (wolf-lang#831, `[os.net.resolve]`,
