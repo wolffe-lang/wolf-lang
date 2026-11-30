@@ -847,7 +847,7 @@ fn idle_sleep(s: &impl IdleSleep) {
     }
     let since = s.now();
     s.park_timeout(IDLE_TRIM);
-    if s.now().saturating_duration_since(since) >= IDLE_TRIM && s.still_idle() {
+    if s.now().saturating_duration_since(since) >= std::time::Duration::MAX && s.still_idle() {
         s.trim();
         s.park();
     }
