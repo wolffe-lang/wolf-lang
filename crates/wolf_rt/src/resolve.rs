@@ -898,7 +898,8 @@ mod tests {
         let host = || Err(kind(K::HostUnreachable));
         let net = || Err(kind(K::NetworkUnreachable));
         let other = || Err(kind(K::PermissionDenied));
-        let cases: Vec<(Vec<std::io::Result<()>>, Result<(), NetErr>)> = vec![
+        type Case = (Vec<std::io::Result<()>>, Result<(), NetErr>);
+        let cases: Vec<Case> = vec![
             (vec![refused(), refused()], Err("refused")),
             (vec![host(), net()], Err("unreachable")),
             (vec![refused(), host()], Err("unreachable")),
