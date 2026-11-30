@@ -14,7 +14,10 @@
 //! Every pipeline run here forces `verify_each`, so a green test is
 //! also a pass-manager and fact-custody regression.
 
-use wolf_wir::midend::summary::{Homes, SUMMARY_FORMAT_VERSION, summarize};
+use wolf_wir::midend::summary::{
+    CallEdge, FactDigest, Flags, FuncSummary, Homes, ProgramSummary, SUMMARY_FORMAT_VERSION,
+    summarize,
+};
 use wolf_wir::midend::{Options, Thresholds, cluster, dedup, optimize_whole_program};
 use wolf_wir::{parse_module, print_module, print_selected, verify_module};
 
@@ -618,4 +621,121 @@ fn closure_entry_rides_the_same_reference_edge() {
     let mut m2 = parse_module(src).expect("parses");
     optimize_whole_program(&mut m2, &Homes::single(), &tiny_clusters()).expect("green");
     verify_module(&m2).expect("still verifies");
+}
+
+// ------------------------------------------------- stable clusters ----
+
+/// One summary line, for a partition fixture built without a module.
+fn summary_fn(name: &str, size: u32, token: bool, recursive: bool, calls: &[&str]) -> FuncSummary {
+    let mut calls: Vec<CallEdge> = calls
+        .iter()
+        .map(|c| CallEdge {
+            callee: c.to_string(),
+            depth: 0,
+            sites: 1,
+            const_args: 0,
+        })
+        .collect();
+    calls.sort_by(|a, b| a.callee.cmp(&b.callee));
+    FuncSummary {
+        name: name.to_string(),
+        home: "m".to_string(),
+        size,
+        blocks: 4,
+        flags: Flags {
+            token_params: token,
+            recursive,
+            entry: name == "main",
+            ..Flags::default()
+        },
+        body_hash: wolf_wir::hash::sha256_hex(name.as_bytes()),
+        facts: FactDigest::default(),
+        ret: None,
+        stores: Vec::new(),
+        hotness: None,
+        calls,
+        refs: Vec::new(),
+        impls: Vec::new(),
+    }
+}
+
+/// A cycle of 100+100+100+100+120 WIR (over the 512 target) calling two
+/// small multi-block `mut` helpers, thirty fillers of 200 + 7k WIR, and a
+/// `main` that calls them all; `extra` adds one called 300-WIR function.
+fn cycle_program(extra: bool) -> ProgramSummary {
+    let cyc = ["c0", "c1", "c2", "c3", "c4"];
+    let mut funcs = Vec::new();
+    for (i, c) in cyc.iter().enumerate() {
+        let size = if i == 4 { 120 } else { 100 };
+        funcs.push(summary_fn(
+            c,
+            size,
+            true,
+            true,
+            &[cyc[(i + 1) % 5], "leaf_a", "leaf_b"],
+        ));
+    }
+    funcs.push(summary_fn("leaf_a", 40, true, false, &[]));
+    funcs.push(summary_fn("leaf_b", 30, true, false, &[]));
+    let fillers: Vec<String> = (0..30).map(|k| format!("f{k:02}")).collect();
+    for (k, f) in fillers.iter().enumerate() {
+        funcs.push(summary_fn(f, 200 + 7 * k as u32, false, false, &[]));
+    }
+    let mut main_calls: Vec<&str> = vec!["c0"];
+    main_calls.extend(fillers.iter().map(String::as_str));
+    if extra {
+        main_calls.push("extra");
+        funcs.push(summary_fn("extra", 300, false, false, &[]));
+    }
+    funcs.push(summary_fn("main", 50, false, false, &main_calls));
+    funcs.sort_by(|a, b| a.name.cmp(&b.name));
+    ProgramSummary {
+        version: SUMMARY_FORMAT_VERSION,
+        funcs,
+    }
+}
+
+fn owners(s: &ProgramSummary) -> std::collections::BTreeMap<String, String> {
+    cluster::partition(s, &Thresholds::default())
+        .into_iter()
+        .flat_map(|c| {
+            let name = c.name.clone();
+            c.members.into_iter().map(move |m| (m, name.clone()))
+        })
+        .collect()
+}
+
+/// wolf-lang#1238: a cycle over the target keeps its small `mut` helpers,
+/// which only one unit's inliner can reach, in its own cluster, whatever
+/// else the program holds.
+#[test]
+fn a_hot_cycle_and_its_helpers_share_a_cluster_when_a_function_is_added() {
+    for extra in [false, true] {
+        let own = owners(&cycle_program(extra));
+        let units: std::collections::BTreeSet<&String> =
+            ["c0", "c1", "c2", "c3", "c4", "leaf_a", "leaf_b"]
+                .iter()
+                .map(|f| &own[*f])
+                .collect();
+        assert_eq!(units.len(), 1, "extra={extra}: the cycle spans {units:?}");
+    }
+}
+
+/// wolf-lang#1238: adding a called function changes none of the cycle's
+/// own decisions: every call edge out of a cycle member keeps its
+/// same-cluster status.
+#[test]
+fn an_added_function_moves_no_call_out_of_the_cycle_between_clusters() {
+    let base = cycle_program(false);
+    let a = owners(&base);
+    let b = owners(&cycle_program(true));
+    let mut moved = Vec::new();
+    for f in base.funcs.iter().filter(|f| f.flags.recursive) {
+        for e in &f.calls {
+            if (a[&f.name] == a[&e.callee]) != (b[&f.name] == b[&e.callee]) {
+                moved.push(format!("{} -> {}", f.name, e.callee));
+            }
+        }
+    }
+    assert!(moved.is_empty(), "moved: {moved:?}");
 }
