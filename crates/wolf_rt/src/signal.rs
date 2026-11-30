@@ -4208,6 +4208,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_action_query_reads_and_refuses_by_shape() {
+        action_query_rows();
+    }
+
+    /// The query rows read the process's dispositions before and after
+    /// the query, so a signal test that moves one between the two reads
+    /// (`the_eleven_new_meanings_round_trip` listens on BROKEN_PIPE) would
+    /// fail them though nothing is wrong.
+    #[cfg(unix)]
+    fn action_query_rows() {
         use crate::os::proc_code;
         assert_eq!(action_one(0), Err(proc_code::INVALID));
         assert_eq!(action_one(3), Err(proc_code::INVALID));
@@ -4224,5 +4233,28 @@ mod tests {
         }
         let _ = kill;
         assert_eq!(ignored(), before, "a query moves no disposition");
+    }
+
+    /// The query rows wait for the lock every signal test that moves a
+    /// disposition holds: run on another thread while this test holds it,
+    /// they do not finish until it is released. (The straddle itself, a
+    /// move between the rows' two reads, is a few microseconds wide and is
+    /// not reproduced; this row checks what rules it out.)
+    #[cfg(unix)]
+    #[test]
+    fn the_action_query_waits_for_the_signal_lock() {
+        let held = serial();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let rows = std::thread::spawn(move || {
+            action_query_rows();
+            let _ = tx.send(());
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_secs(1)).is_err(),
+            "the action query rows finished while another signal test held the lock"
+        );
+        drop(held);
+        rows.join()
+            .expect("the action query rows pass once the lock is free");
     }
 }
