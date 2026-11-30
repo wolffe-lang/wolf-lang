@@ -1,0 +1,46 @@
+//! member: false
+//! connect-refused-name (loopback leg): a port nobody listens on is
+//! `refused`, for one address, for two that both refuse, and through the
+//! absolute-end form; never `io`. The budgets leave room for a host that
+//! retries a refused handshake before giving up.
+
+fn dial(addrs: List[str], p: int, ms: int) -> str {
+    let fd = net_connect_addrs_within(addrs, p, ms) else |e| match e {
+        invalid => { return "invalid" },
+        refused => { return "refused" },
+        unreachable => { return "unreachable" },
+        timeout => { return "timeout" },
+        unsupported => { return "unsupported" },
+        io => { return "io" },
+    }
+    net_close(fd) else |_| { return "close-io" }
+    "ok"
+}
+
+fn dial_until(addrs: List[str], p: int, end: int) -> str {
+    let fd = net_connect_addrs_until(addrs, p, end) else |e| match e {
+        invalid => { return "invalid" },
+        refused => { return "refused" },
+        unreachable => { return "unreachable" },
+        timeout => { return "timeout" },
+        unsupported => { return "unsupported" },
+        io => { return "io" },
+    }
+    net_close(fd) else |_| { return "close-io" }
+    "ok"
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    net_close(l)?
+    let one = ["127.0.0.1"]
+    let two = ["127.0.0.1", "127.0.0.1"]
+    let a = dial(one, p, 5000)
+    print("one {a}")
+    let b = dial(two, p, 10000)
+    print("two {b}")
+    let c = dial_until(one, p, time_now_ms() + 5000)
+    print("until {c}")
+    0
+}

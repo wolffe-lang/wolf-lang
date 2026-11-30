@@ -1,0 +1,45 @@
+//! member: false
+//! connect-budget-shared (loopback leg): one end covers every attempt. The
+//! first address refuses at once (nobody listens on @SECOND@ at this
+//! port); the second is a listener with a full backlog, so the kernel
+//! holds the dial. The call ends with `timeout` when the one 600 ms budget
+//! is spent, never after a fresh budget for the second attempt. Unix only:
+//! windows refuses a dial past a full backlog.
+
+fn main() -> !int {
+    let l = net_listen_with("127.0.0.1:0", false, 1)?
+    let p = net_port(l)?
+    var held = List[int]()
+    var full = false
+    var k = 0
+    while k < 16 && !full {
+        let fd = net_connect_within("127.0.0.1:{p}", 300) else |e| match e {
+            timeout => {
+                full = true
+                -1
+            },
+            refused => { -2 },
+            invalid => { -3 },
+            io => { -4 },
+        }
+        if fd >= 0 {
+            (mut held).push(fd)
+        }
+        k += 1
+    }
+    let order = ["@SECOND@", "127.0.0.1"]
+    let t0 = time_now_ms()
+    let fd = net_connect_addrs_within(order, p, 600) else |e| match e {
+        invalid => { -3 },
+        refused => { -2 },
+        unreachable => { -5 },
+        timeout => { -1 },
+        unsupported => { -6 },
+        io => { -4 },
+    }
+    let spent = time_now_ms() - t0
+    let bounded = spent >= 550 && spent < 900
+    print("full {full} answer {fd} bounded {bounded}")
+    net_close(l)?
+    0
+}

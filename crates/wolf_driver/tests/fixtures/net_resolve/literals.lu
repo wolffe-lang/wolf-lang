@@ -1,0 +1,71 @@
+//! member: false
+//! resolve-literals-no-query: a numeric literal answers itself through the
+//! host's numeric parser and never reaches the resolver. An empty name, a
+//! bracket, a scope, a port, a NUL, a name over 253 bytes and a budget of
+//! zero or less are `invalid` before any lookup. An end already passed is
+//! `timeout`, but only after the name has been checked. No row here
+//! resolves a name.
+
+fn show(got: List[str]) -> str {
+    var out = "ok"
+    for a in got {
+        out = "{out} {a}"
+    }
+    out
+}
+
+fn within(name: str, ms: int) -> str {
+    let got = net_resolve(name, ms) else |e| match e {
+        invalid => { return "invalid" },
+        not_found => { return "not_found" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    show(got)
+}
+
+fn until(name: str, end: int) -> str {
+    let got = net_resolve_until(name, end) else |e| match e {
+        invalid => { return "invalid" },
+        not_found => { return "not_found" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    show(got)
+}
+
+fn main() -> !int {
+    var long = ""
+    var k = 0
+    while k < 254 {
+        long = "{long}a"
+        k += 1
+    }
+    let v4 = within("127.0.0.1", 1000)
+    print("v4 {v4}")
+    let v6 = within("::1", 1000)
+    print("v6 {v6}")
+    let empty = within("", 1000)
+    print("empty {empty}")
+    let bracket = within("[::1]", 1000)
+    print("bracket {bracket}")
+    let scoped = within("fe80::1%1", 1000)
+    print("scoped {scoped}")
+    let port = within("127.0.0.1:80", 1000)
+    print("port {port}")
+    let nul = within("a\0b", 1000)
+    print("nul {nul}")
+    let over = within(long, 1000)
+    print("long {over}")
+    let zero = within("127.0.0.1", 0)
+    print("zero {zero}")
+    let negative = within("127.0.0.1", -5)
+    print("negative {negative}")
+    let ahead = until("127.0.0.1", time_now_ms() + 1000)
+    print("until-ok {ahead}")
+    let past = until("127.0.0.1", time_now_ms() - 1)
+    print("until-expired {past}")
+    let first = until("", time_now_ms() - 1)
+    print("until-invalid-first {first}")
+    0
+}

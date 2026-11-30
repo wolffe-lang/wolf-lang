@@ -1,0 +1,53 @@
+//! member: false
+//! deadline-relative-budget-compose: the earlier of the absolute end and
+//! the socket's armed budget wins, and the armed budget is never changed.
+//! A 100 ms budget beats a 5 s end; a 100 ms end beats a 400 ms budget;
+//! afterwards a plain read still waits its whole 400 ms budget.
+
+fn read_until(fd: int, max: int, end: int) -> str {
+    let got = net_read_bytes_until(fd, max, end) else |e| match e {
+        closed => { return "closed" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok {got.len}"
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let c = net_connect("127.0.0.1:{p}")?
+    let s = net_accept(l)?
+    net_deadline(c, 100)?
+    let t1 = time_now_ms()
+    let r1 = read_until(c, 8, t1 + 5000)
+    let e1 = time_now_ms() - t1
+    print("budget-wins {r1} {e1 >= 90 && e1 < 1000}")
+    net_deadline(c, 400)?
+    let t2 = time_now_ms()
+    let r2 = read_until(c, 8, t2 + 100)
+    let e2 = time_now_ms() - t2
+    print("end-wins {r2} {e2 >= 90 && e2 < 380}")
+    let t3 = time_now_ms()
+    var r3 = "ok"
+    let got = net_read_bytes(c, 8) else |e| match e {
+        closed => {
+            r3 = "closed"
+            List[byte]()
+        },
+        timeout => {
+            r3 = "timeout"
+            List[byte]()
+        },
+        io => {
+            r3 = "io"
+            List[byte]()
+        },
+    }
+    let e3 = time_now_ms() - t3
+    print("budget-kept {r3} {got.len} {e3 >= 380 && e3 < 2000}")
+    net_close(c)?
+    net_close(s)?
+    net_close(l)?
+    0
+}

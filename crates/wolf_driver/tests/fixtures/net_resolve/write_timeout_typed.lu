@@ -1,0 +1,42 @@
+//! member: false
+//! deadline-write-timeout-typed: a peer that never reads fills the send
+//! and receive buffers; the write against a 300 ms end answers `timeout`,
+//! the typed row, never `io` or `closed`. Bytes may have left before it;
+//! the row asserts only the tag and that it came inside 2 s.
+
+fn write_until(fd: int, data: List[byte], end: int) -> str {
+    net_write_bytes_until(fd, data, end) else |e| match e {
+        closed => { return "closed" },
+        invalid => { return "invalid" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok"
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let c = net_connect("127.0.0.1:{p}")?
+    let s = net_accept(l)?
+    var chunk = List[byte]()
+    var k = 0
+    while k < 16384 {
+        (mut chunk).push(170 as byte)
+        k += 1
+    }
+    let t0 = time_now_ms()
+    let end = t0 + 300
+    var answer = "ok"
+    var n = 0
+    while answer == "ok" && n < 100000 {
+        answer = write_until(c, chunk, end)
+        n += 1
+    }
+    let spent = time_now_ms() - t0
+    print("answer {answer} bounded {spent < 2000}")
+    net_close(c)?
+    net_close(s)?
+    net_close(l)?
+    0
+}

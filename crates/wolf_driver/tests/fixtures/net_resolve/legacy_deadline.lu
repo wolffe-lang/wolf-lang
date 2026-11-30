@@ -1,0 +1,62 @@
+//! member: false
+//! deadline-legacy-den-lobo: the existing read and write shapes with the
+//! existing per-operation budget, replayed on loopback. den's byte read
+//! names `closed` and `timeout` and folds the rest into a code; its write
+//! folds every failure into `io`; lobo's text read and write. A budget of
+//! 150 ms still answers `timeout` on a silent peer, and a peer that closed
+//! still reads as `closed`.
+
+fn fill_plain(fd: int, mut got: List[byte]) -> int {
+    var code = 0
+    let data = net_read_bytes(fd, 65536) else |e| match e {
+        closed => List[byte](),
+        timeout => {
+            code = 1
+            List[byte]()
+        },
+        _ => {
+            code = 5
+            List[byte]()
+        },
+    }
+    for b in data {
+        (mut got).push(b)
+    }
+    code
+}
+
+fn send(fd: int, data: List[byte]) -> int ! {io} {
+    net_write_bytes(fd, data) else |_| { return io }
+    0
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let c = net_connect("127.0.0.1:{p}")?
+    let s = net_accept(l)?
+    net_deadline(c, 30000)?
+    send(s, [1 as byte, 2 as byte, 3 as byte])?
+    var got = List[byte]()
+    let first = fill_plain(c, mut got)
+    print("bytes {first} {got.len}")
+    net_write(s, "howl")?
+    let text = net_read(c, 16) else |e| match e {
+        closed => "closed",
+        timeout => "timeout",
+        utf8 => "utf8",
+        io => "io",
+    }
+    print("text {text}")
+    net_deadline(c, 150)?
+    var none = List[byte]()
+    let silent = fill_plain(c, mut none)
+    print("silent {silent} {none.len}")
+    net_close(s)?
+    var after = List[byte]()
+    let ended = fill_plain(c, mut after)
+    print("ended {ended} {after.len}")
+    net_close(c)?
+    net_close(l)?
+    0
+}
