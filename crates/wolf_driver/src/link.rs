@@ -54,7 +54,10 @@ pub fn supported() -> Result<(), String> {
 /// link for another target.
 pub fn unversioned_weak() -> &'static [&'static str] {
     if cfg!(all(target_os = "linux", target_env = "gnu")) {
-        &["-Wl,--defsym=pidfd_spawnp=0", "-Wl,--defsym=pidfd_getpid=0"]
+        &[
+            "-Wl,--defsym=pidfd_spawnp_planted=0",
+            "-Wl,--defsym=pidfd_getpid_planted=0",
+        ]
     } else {
         &[]
     }
