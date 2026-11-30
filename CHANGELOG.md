@@ -23,6 +23,18 @@
   of `time_now_ms`'s own clock. Existing builtins, rows and wire codes
   are unchanged. The prelude gains six functions and the mark
   `unreachable`; the runtime gains six symbols.
+- **Socket calls no longer queue on one lock** (wolf-lang#1230). The
+  process's socket table was one mutex, and every read, write, gathered
+  write, accept, bind, posture flag, `TCP_NODELAY` and close made its
+  syscall while holding it, so a server whose tasks did socket I/O at
+  once spent added cpus on that lock rather than on requests. The lock
+  now covers the lookup of a handle only. Each socket is a shared entry
+  that a call holds for its non-blocking syscall, never across a park.
+  A ready read or write takes the lock once instead of twice.
+  `net_close` waits out a call still in its syscall on the same socket,
+  so the descriptor is still closed when it returns, and a call after the
+  close is `io` as before. No builtin, row, wire code or runtime symbol
+  changes.
 
 ## 0.2.42 — 2026-11-29
 
