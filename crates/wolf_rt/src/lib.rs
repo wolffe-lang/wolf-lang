@@ -87,6 +87,9 @@ pub mod random;
 // scale story) is s60c's, behind the same seam.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod reactor;
+// `[os.net.resolve]`, `[os.net.connect.addrs]`, `[os.net.io.until]`: the
+// bounded resolver, the numeric dial and the absolute-end park loop.
+pub mod resolve;
 // s137 (#127): the reactor's LEVEL-TRIGGERED sibling — `poll(2)` /
 // `WSAPoll` over a borrowed set, for `net_wait`. Separate from the
 // reactor on purpose: it disturbs no task registration, and it
