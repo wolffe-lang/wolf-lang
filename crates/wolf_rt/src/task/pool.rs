@@ -692,12 +692,14 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
             continue;
         }
         sched_point(SchedEvent::Park { worker: slot });
-        #[cfg(unix)]
-        trim_own_stack(p, slot);
+        IDLE_PARKS.fetch_add(1, SeqCst);
+        let sleep = WorkerSleep { p, slot };
         if extra {
             if p.unblocked.load(SeqCst) > p.target {
                 // Surplus: wait out the retire window, then leave.
-                std::thread::park_timeout(std::time::Duration::from_millis(50));
+                #[cfg(unix)]
+                trim_own_stack(p, slot);
+                std::thread::park_timeout(RETIRE_WINDOW);
             } else {
                 // No surplus, so this extra cannot retire: sleep until
                 // work or a surplus wakes it (s231). Until s231 it woke
@@ -709,7 +711,7 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
                 // unpark that lands before the park.
                 p.sleepers.fetch_add(1, SeqCst);
                 if p.unblocked.load(SeqCst) <= p.target {
-                    std::thread::park();
+                    idle_sleep(&sleep);
                 }
                 p.sleepers.fetch_sub(1, SeqCst);
             }
@@ -744,9 +746,76 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
                 return;
             }
         } else {
-            std::thread::park();
+            idle_sleep(&sleep);
         }
     }
+}
+
+/// The retire window: how long an idle extra with a surplus behind it
+/// waits before it leaves the pool.
+const RETIRE_WINDOW: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Idle parks, every worker's, since the process started: each time a
+/// worker found no work and went to sleep. Read by the rows that hold a
+/// busy pool's parks to no stack trim (wolf-lang#1249).
+static IDLE_PARKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// [`IDLE_PARKS`], for the rows.
+pub fn idle_parks() -> u64 {
+    IDLE_PARKS.load(SeqCst)
+}
+
+/// What an idle worker's sleep needs from its thread, so the rule it
+/// follows ([`idle_sleep`]) can be driven at a fixed clock by the rows.
+pub(crate) trait IdleSleep {
+    #[allow(dead_code)] // the idle-trim rule's (wolf-lang#1249)
+    fn now(&self) -> std::time::Instant;
+    #[allow(dead_code)] // the idle-trim rule's (wolf-lang#1249)
+    fn park_timeout(&self, d: std::time::Duration);
+    fn park(&self);
+    #[allow(dead_code)] // the idle-trim rule's (wolf-lang#1249)
+    fn still_idle(&self) -> bool;
+    fn trim(&self);
+    /// Whether this host trims at all (unix does; windows' stacks are
+    /// the kernel's and are not trimmed here).
+    #[allow(dead_code)] // the idle-trim rule's (wolf-lang#1249)
+    fn trims(&self) -> bool;
+}
+
+/// A pool worker's own sleep: the real clock, the thread's park, the
+/// pool's idle list and the worker's stack.
+struct WorkerSleep<'a> {
+    p: &'a Pool,
+    slot: usize,
+}
+
+impl IdleSleep for WorkerSleep<'_> {
+    fn now(&self) -> std::time::Instant {
+        std::time::Instant::now()
+    }
+    fn park_timeout(&self, d: std::time::Duration) {
+        std::thread::park_timeout(d);
+    }
+    fn park(&self) {
+        std::thread::park();
+    }
+    fn still_idle(&self) -> bool {
+        self.p.idle.lock().unwrap().contains(&self.slot)
+    }
+    fn trim(&self) {
+        #[cfg(unix)]
+        trim_own_stack(self.p, self.slot);
+    }
+    fn trims(&self) -> bool {
+        cfg!(unix)
+    }
+}
+
+/// An idle worker's sleep. The rule: trim the stack, then sleep until
+/// work comes.
+fn idle_sleep(s: &impl IdleSleep) {
+    s.trim();
+    s.park();
 }
 
 fn have_visible_work(p: &Pool) -> bool {

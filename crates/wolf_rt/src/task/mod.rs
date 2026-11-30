@@ -124,7 +124,9 @@ pub(crate) use pool::{backoff, fork_child, fork_hold, fork_release, on_worker};
 #[cfg(unix)]
 pub(crate) use scope::live_tasks;
 // s246 (#783, #784): the stack guard's choice for a SENT fault signal.
-pub use pool::{Body, SendPtr, TaskCtx, blocking, counters, current_scope, initialized};
+pub use pool::{
+    Body, SendPtr, TaskCtx, blocking, counters, current_scope, idle_parks, initialized,
+};
 pub use proc::{
     __wolf_rt_proc_cancel, __wolf_rt_proc_join, __wolf_rt_proc_kill, __wolf_rt_proc_link,
     __wolf_rt_proc_monitor, __wolf_rt_proc_owe, __wolf_rt_proc_self, __wolf_rt_proc_spawn,
@@ -133,6 +135,10 @@ pub use proc::{
     monitor, owe, proc_ledger, set_trap_exit, spawn_proc, supervise, with_handler,
 };
 pub use scope::{ExitReason, ScopeInner, TaskState, dump};
+// wolf-lang#1249: the stack trim's `madvise` count, for the rows that
+// hold a busy pool's parks to none.
+#[cfg(unix)]
+pub use stack::madvise_calls as stack_madvise_calls;
 #[cfg(unix)]
 pub(crate) use stack::{ignored_sent_faults, note_self_send, reinstall_after_exec, set_sent_fault};
 // s272 (#975): the action query reads the program's choice behind the guard.

@@ -175,17 +175,29 @@ pub fn trim_range(lo: usize, len: usize, sp: usize) {
         return;
     }
     let n = keep_to - lo;
+    MADVISE_CALLS.fetch_add(1, SeqCst);
     // SAFETY: [lo, keep_to) is inside the mapping, at least FLOOR
     // bytes below the caller's live stack pointer; MADV_FREE only
     // marks pages reclaimable (the region is dead stack space).
     unsafe {
         #[cfg(target_os = "linux")]
         if libc::madvise(lo as *mut _, n, libc::MADV_FREE) != 0 {
+            MADVISE_CALLS.fetch_add(1, SeqCst);
             libc::madvise(lo as *mut _, n, libc::MADV_DONTNEED);
         }
         #[cfg(not(target_os = "linux"))]
         libc::madvise(lo as *mut _, n, libc::MADV_FREE);
     }
+}
+
+/// Every `madvise` the trim has made in this process; the runtime has
+/// no other caller of it. Read by the rows that hold a busy pool's
+/// parks to none (wolf-lang#1249).
+static MADVISE_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// [`MADVISE_CALLS`], for the rows.
+pub fn madvise_calls() -> u64 {
+    MADVISE_CALLS.load(SeqCst)
 }
 
 // ---- guard registry + the overflow report --------------------------------
