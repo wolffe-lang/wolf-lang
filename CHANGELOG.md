@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A proc is one task** (wolf-lang#1249). A proc's exit sequence (its
+  reason, the kill and wait of procs it still owes, the free, the publish
+  and the delivery) now runs on the thread whose task was the proc's last
+  to finish, after that task's scope lock is released. It used to run on a
+  second task per proc, which waited out the tree in a blocking join. A
+  proc spawn now queues one task, not two. The sequence's steps and their
+  order are unchanged. `os_fork` still answers `busy` until a proc's
+  teardown is over: the proc counts as a live task from its spawn to the
+  sequence's last act. The task dump no longer lists `proc-reaper:<name>`
+  tasks, nor the `root-supervisor` scope that held them.
 - **Programs built on Ubuntu 24.04 and other new Linux hosts start on
   glibc 2.34 again** (wolf-lang#1242). 0.2.42's default link on Linux
   with glibc passed `-static-libgcc`, copying GCC's unwinder into every
