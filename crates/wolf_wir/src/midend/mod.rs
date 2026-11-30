@@ -109,6 +109,16 @@ pub struct Thresholds {
     pub import_max: u32,
     /// Whole-program: total imported WIR instructions per cluster.
     pub import_budget: u32,
+    /// Whole-program: the largest call-graph cycle, in summed WIR
+    /// instructions, that stays in one cluster past `cluster_target_size`,
+    /// together with the small callees only one unit's inliner can reach
+    /// (wolf-lang#1238). A larger cycle is cut by affinity as before.
+    pub cluster_cycle_max: u32,
+    /// Whole-program: placement slack, in percent of the ideal cluster
+    /// load. A group goes to the first cluster in its own order whose load
+    /// stays within this slack, so one group's change moves no other
+    /// group (wolf-lang#1238).
+    pub cluster_slack_pct: u32,
     // ---- PGO (s45) -----------------------------------------------
     //
     // Three knobs, all in the ONE table with everything else, and all
@@ -172,6 +182,8 @@ impl Default for Thresholds {
             cluster_max: 8,
             import_max: 96,
             import_budget: 512,
+            cluster_cycle_max: 2048,
+            cluster_slack_pct: 10,
             hot_rank: 100,
             inline_hot_bonus: 0,
             inline_cold_penalty: 0,
