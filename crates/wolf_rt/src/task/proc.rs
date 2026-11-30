@@ -751,7 +751,84 @@ fn reap(proc: &Arc<Proc>) {
         // values; cross-proc data moved or froze, D14).
         let (monitors, links) = publish(reason);
         deliver(reason, monitors, &links);
+        #[cfg(test)]
+        exit_seam::pause(exit_seam::At::BeforeFree);
         bulk_free(&owned);
+    }
+    #[cfg(test)]
+    exit_seam::pause(exit_seam::At::LastAct);
+}
+
+/// A pause inside the exit sequence, in test builds only (wolf-lang#1249):
+/// the fork row holds a proc's teardown at one point and tries a real fork
+/// there. Armed for one point at a time, by a row that runs alone in its
+/// own process; unarmed, a pass costs one uncontended lock.
+#[cfg(test)]
+pub(crate) mod exit_seam {
+    use std::sync::{Condvar, Mutex};
+    use std::time::{Duration, Instant};
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(crate) enum At {
+        /// A normal exit, after the publish and the delivery, before the free.
+        BeforeFree,
+        /// The sequence's last act: after the free, the publish and the
+        /// delivery, in whichever order the reason took.
+        LastAct,
+    }
+
+    struct St {
+        armed: Option<At>,
+        held: bool,
+        released: bool,
+    }
+
+    static ST: Mutex<St> = Mutex::new(St {
+        armed: None,
+        held: false,
+        released: false,
+    });
+    static CV: Condvar = Condvar::new();
+
+    /// The next sequence to reach `at` holds there until [`release`].
+    pub(crate) fn arm(at: At) {
+        *ST.lock().unwrap() = St {
+            armed: Some(at),
+            held: false,
+            released: false,
+        };
+    }
+
+    pub(super) fn pause(at: At) {
+        let mut st = ST.lock().unwrap();
+        if st.armed != Some(at) {
+            return;
+        }
+        st.armed = None;
+        st.held = true;
+        CV.notify_all();
+        while !st.released {
+            st = CV.wait(st).unwrap();
+        }
+    }
+
+    /// Whether a sequence came to the armed point within `limit`.
+    pub(crate) fn wait_held(limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        let mut st = ST.lock().unwrap();
+        while !st.held {
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            st = CV.wait_timeout(st, deadline - now).unwrap().0;
+        }
+        true
+    }
+
+    pub(crate) fn release() {
+        ST.lock().unwrap().released = true;
+        CV.notify_all();
     }
 }
 
@@ -2520,5 +2597,250 @@ mod tests {
     #[test]
     fn join_of_a_stale_id_is_stale() {
         assert_eq!(join(u64::MAX), Err(ProcErr::Stale));
+    }
+
+    /// wolf-lang#1249 step 3: a proc's reason waits for its last task.
+    /// The body returns while a task it spawned still sleeps; the monitor
+    /// must not hear the reason before that task has set its flag.
+    #[test]
+    fn the_exit_waits_for_the_last_task() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let f = flag.clone();
+        let w = spawn_proc("outlived", move |ctx| {
+            pool::spawn_task(
+                &ctx.scope,
+                "outliving",
+                Body::Rust(Box::new(move |_| {
+                    std::thread::sleep(Duration::from_millis(50));
+                    f.store(true, SeqCst);
+                    ExitReason::Normal
+                })),
+            );
+            ProcOutcome::Value(3)
+        });
+        let m = monitor(w).unwrap();
+        assert_eq!(recv_reason(&m), ProcExit::Normal { value: 3 });
+        assert!(
+            flag.load(SeqCst),
+            "the reason came before the proc's last task had ended"
+        );
+    }
+
+    /// wolf-lang#1249 step 3: under load the exit runs once a proc, after
+    /// its last task. A thousand procs each end eight tasks together: the
+    /// body spawns seven that wait on a gate, opens it and returns, and
+    /// every one of the eight counts itself out as its last act. Each
+    /// monitor receives one reason, when all eight have counted, and no
+    /// second one.
+    #[test]
+    fn the_exit_runs_once_under_load() {
+        use super::super::Selected;
+        use std::sync::atomic::AtomicUsize;
+        const PROCS: usize = 1_000;
+        const TASKS: usize = 8;
+        let mut watched = Vec::with_capacity(PROCS);
+        for i in 0..PROCS {
+            let done = Arc::new(AtomicUsize::new(0));
+            let d = done.clone();
+            let w = spawn_proc(&format!("loaded{i}"), move |ctx| {
+                let gate = Arc::new(super::super::Gate::new());
+                for t in 1..TASKS {
+                    let (g, d) = (gate.clone(), d.clone());
+                    pool::spawn_task(
+                        &ctx.scope,
+                        &format!("loaded{i}-{t}"),
+                        Body::Rust(Box::new(move |ctx| {
+                            g.wait(ctx);
+                            d.fetch_add(1, SeqCst);
+                            ExitReason::Normal
+                        })),
+                    );
+                }
+                gate.open();
+                d.fetch_add(1, SeqCst);
+                ProcOutcome::Value(i as i64)
+            });
+            watched.push((monitor(w).unwrap(), done));
+        }
+        for (i, (m, done)) in watched.iter().enumerate() {
+            assert_eq!(
+                recv_reason(m),
+                ProcExit::Normal { value: i as i64 },
+                "proc {i}"
+            );
+            assert_eq!(
+                done.load(SeqCst),
+                TASKS,
+                "proc {i}: the reason came before its last task had ended"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        for (i, (m, _)) in watched.iter().enumerate() {
+            assert!(
+                matches!(select(&[Arm::Recv(m)], None, true), Selected::Else),
+                "proc {i}: a second reason"
+            );
+        }
+    }
+
+    /// wolf-lang#1249 step 3 (`[os.proc.fork]`): a proc's teardown keeps
+    /// the fork's busy rule to its last act. In a copy of this test binary
+    /// that runs this row alone, so the process-wide task count is the
+    /// proc's own, the exit sequence is held at a point and a real fork is
+    /// tried there; it must answer `busy`. Two windows: a proc whose body
+    /// returns, held after the publish and the delivery and before the
+    /// free; and a killed proc, held at the sequence's last act, after the
+    /// free, the publish and the delivery. After each, the rule must clear.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_exit_sequence_holds_the_fork_rule() {
+        const NAME: &str = "the_exit_sequence_holds_the_fork_rule";
+        if std::env::var_os("WOLF_EXIT_SEAM_CHILD").is_some() {
+            fork_rule_windows();
+            return;
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().expect("exe"))
+            .args([
+                "--exact",
+                &format!("task::proc::tests::{NAME}"),
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("WOLF_EXIT_SEAM_CHILD", "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("re-exec");
+        let cap = Instant::now() + Duration::from_secs(60);
+        let code = loop {
+            if let Some(st) = child.try_wait().expect("the child's status") {
+                break st.code();
+            }
+            if Instant::now() > cap {
+                // The child this row started, by its pid.
+                let _ = child.kill();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let out = child.wait_with_output().expect("the child's output");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            code,
+            Some(0),
+            "{NAME}, in a child of the test binary (None: killed at the 60 s cap):\n{stdout}{stderr}"
+        );
+        assert_eq!(
+            stdout.matches("FORK-WINDOW busy").count(),
+            2,
+            "both windows ran and were refused:\n{stdout}{stderr}"
+        );
+    }
+
+    /// The outcome of one fork attempt made off the pool.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    enum ForkTry {
+        Busy,
+        Refused(i64),
+        Forked(i64),
+        /// Past the busy rule and waiting in the fork's hold for the
+        /// held sequence's worker; the fork lands once it is released.
+        Waiting(std::sync::mpsc::Receiver<Result<(i64, i64), i64>>),
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn try_fork() -> ForkTry {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = crate::fork::fork();
+            if let Ok((0, _)) = r {
+                // SAFETY: the forked child ends at once.
+                unsafe { libc::_exit(0) };
+            }
+            let _ = tx.send(r);
+        });
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(Err(code)) if code == crate::os::proc_code::BUSY => ForkTry::Busy,
+            Ok(Err(code)) => ForkTry::Refused(code),
+            Ok(Ok((pid, _))) => ForkTry::Forked(pid),
+            Err(_) => ForkTry::Waiting(rx),
+        }
+    }
+
+    /// Reap a child a failed window forked.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn reap_forked(pid: i64) {
+        let mut status = 0;
+        // SAFETY: waitpid on the child this process just forked.
+        unsafe { libc::waitpid(pid as libc::pid_t, &mut status, 0) };
+    }
+
+    /// [`the_exit_sequence_holds_the_fork_rule`]'s body, in its own process.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn fork_rule_windows() {
+        use exit_seam::At;
+        let windows = [
+            (
+                "a proc whose body returns, held after the delivery and before the free",
+                At::BeforeFree,
+                false,
+            ),
+            (
+                "a killed proc, held at the sequence's last act",
+                At::LastAct,
+                true,
+            ),
+        ];
+        for (what, at, killed) in windows {
+            assert!(!crate::fork::busy(), "{what}: busy before the proc");
+            exit_seam::arm(at);
+            let parked = Arc::new(AtomicBool::new(false));
+            let p = parked.clone();
+            let w = spawn_proc("fork-window", move |_| {
+                if !killed {
+                    return ProcOutcome::Value(1);
+                }
+                let ch = Chan::new(0);
+                p.store(true, SeqCst);
+                let _ = ch.recv();
+                ProcOutcome::Value(0)
+            });
+            let m = monitor(w).unwrap();
+            if killed {
+                wait_until("the proc parking", || parked.load(SeqCst));
+                kill(w).unwrap();
+            }
+            assert!(
+                exit_seam::wait_held(Duration::from_secs(10)),
+                "{what}: the sequence never came to the seam"
+            );
+            let want = if killed {
+                ProcExit::Killed
+            } else {
+                ProcExit::Normal { value: 1 }
+            };
+            assert_eq!(recv_reason(&m), want, "{what}: delivered before the seam");
+            let tried = try_fork();
+            exit_seam::release();
+            match tried {
+                ForkTry::Busy => println!("FORK-WINDOW busy: {what}"),
+                ForkTry::Refused(code) => panic!("{what}: the fork answered {code}, not busy"),
+                ForkTry::Forked(pid) => {
+                    reap_forked(pid);
+                    panic!("{what}: a fork got past the busy rule");
+                }
+                ForkTry::Waiting(rx) => {
+                    if let Ok(Ok((pid, _))) = rx.recv_timeout(Duration::from_secs(30)) {
+                        reap_forked(pid);
+                    }
+                    panic!("{what}: a fork got past the busy rule and waited for the sequence");
+                }
+            }
+            wait_until(&format!("{what}: the busy rule clearing"), || {
+                !crate::fork::busy()
+            });
+        }
     }
 }
