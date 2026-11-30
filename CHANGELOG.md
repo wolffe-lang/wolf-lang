@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A program that spawns, built on glibc 2.39, starts on older glibc**
+  (wolf-lang#1243). The standard library's spawn path holds weak
+  references to `pidfd_spawnp` and `pidfd_getpid`, read only under an
+  unstable option the runtime never sets. A link on a 2.39 host imported
+  both at `GLIBC_2.39`, and an older loader refused the program before
+  `main`. Every linux-gnu link the driver makes, default or selected,
+  now defines both as null in the program, which is what a link on
+  older glibc already got: no import and no `GLIBC_2.39` need. Spawning is
+  unchanged. A program linked by hand against `libwolf_rt.a` is not
+  covered, and the default line's `-static-libgcc` still needs
+  `GLIBC_2.35` (wolf-lang#1242).
 - **A name can be resolved inside a bound, numeric addresses can be
   dialled against one end, and a byte read or write can carry an
   absolute end** (wolf-lang#831, `[os.net.resolve]`,
