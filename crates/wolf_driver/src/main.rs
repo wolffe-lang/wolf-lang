@@ -2668,15 +2668,13 @@ fn link_staged(
     cmd.args(["-lpthread", "-lm"]);
     #[cfg(not(target_os = "macos"))]
     cmd.args(["-lpthread", "-ldl", "-lm"]);
-    // GCC's unwinder linked in (`libgcc_eh.a`) instead of loading
-    // `libgcc_s.so.1` at start: nine system calls and about 120 kB less
-    // resident for every program. Only the runtime's own Rust frames
-    // unwind (a task's caught panic); wolf frames carry no unwind tables
-    // (`[abi.native.nounwind]`), so a foreign library that throws keeps
-    // its own unwinder, and a throw reaching a wolf frame ends the
-    // process, as before.
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    cmd.arg("-static-libgcc");
+    // No `-static-libgcc` on linux-gnu: GCC's unwinder stays in the host's
+    // `libgcc_s.so.1`, loaded at start (wolf-lang#1242). Linked in from
+    // `libgcc_eh.a` it saved nine system calls and about 180 kB at every
+    // start, but GCC 12 and later built against glibc 2.35 or later make
+    // that copy call `_dl_find_object`, a glibc 2.35 function, so every
+    // program built on such a host (Ubuntu 24.04) refused to start on a
+    // glibc 2.34. `glibc_floor` holds the floor.
     // s32 Target 1 ("a wolf binary that never spawns is a C binary"):
     // rustc emits function sections, so section GC drops every
     // wolf_rt entry point the program never calls — the no-spawn CI
