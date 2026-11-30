@@ -249,8 +249,8 @@ pub fn host_lookup(name: &str) -> Result<Vec<IpAddr>, LookupFail> {
 /// A lookup failure as its row.
 pub fn lookup_tag(fail: LookupFail) -> NetErr {
     match fail {
-        LookupFail::NoName => "not_found",
-        LookupFail::Temporary | LookupFail::Other(_) => "io",
+        LookupFail::NoName | LookupFail::Temporary => "not_found",
+        LookupFail::Other(_) => "io",
     }
 }
 
