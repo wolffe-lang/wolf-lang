@@ -288,7 +288,7 @@ impl Pool {
     fn admit(&'static self) -> Option<Slot> {
         self.in_flight
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < self.cap).then_some(n + 1)
+                (n <= self.cap).then_some(n + 1)
             })
             .ok()
             .map(|_| Slot(self))
