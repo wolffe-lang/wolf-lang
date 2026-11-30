@@ -720,6 +720,7 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
         let mut st = proc.st.lock().unwrap();
         st.phase = Phase::Exited(reason);
         proc.cv.notify_all();
+        super::scope::release_live();
         (
             std::mem::take(&mut st.monitors),
             std::mem::take(&mut st.links),
@@ -755,7 +756,6 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
     exit_seam::pause(exit_seam::At::LastAct);
     // The last act (`[os.proc.fork]`): the proc's own live count goes,
     // after the free, the publish and the delivery, in either order.
-    super::scope::release_live();
 }
 
 /// A pause inside the exit sequence, in test builds only (wolf-lang#1249):
