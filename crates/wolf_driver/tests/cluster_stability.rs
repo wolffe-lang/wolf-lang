@@ -11,6 +11,12 @@
 //!   unit in each build;
 //! - every call edge between functions of `base.lu` keeps its same-unit
 //!   status in `added.lu`.
+//!
+//! The partition is the mid-end's, chosen before any target is, and the
+//! report is printed before the backend starts. Off the release tier's
+//! matrix (linux/x86-64 and macOS/aarch64) the backend then refuses the
+//! host by name, so there the rows read the same report from a refused
+//! build: every claim is still checked, and only that refusal is accepted.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -29,8 +35,14 @@ fn fixture(name: &str) -> PathBuf {
 /// builds both fixtures.
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 
-/// (function -> cluster, call edges) from one build's codegen report.
-fn report(name: &str) -> (BTreeMap<String, String>, BTreeSet<(String, String)>) {
+type Report = (BTreeMap<String, String>, BTreeSet<(String, String)>);
+
+/// The hosts the release tier targets; anywhere else its backend refuses.
+const OFF_MATRIX: bool = !(cfg!(all(target_os = "linux", target_arch = "x86_64"))
+    || cfg!(all(target_os = "macos", target_arch = "aarch64")));
+
+/// One build of a fixture with the codegen report: (exited 0, stderr).
+fn build(name: &str) -> (bool, String) {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("cluster_stability")
         .join(format!(
@@ -54,8 +66,30 @@ fn report(name: &str) -> (BTreeMap<String, String>, BTreeSet<(String, String)>) 
         ])
         .output()
         .expect("wolf runs");
-    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(out.status.success(), "{name}: {stderr}");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// (function -> cluster, call edges) from one build's codegen report. On
+/// the matrix the build must succeed; off it, the one failure accepted is
+/// the backend's refusal of the host, after the report was printed whole.
+fn read_report(name: &str, succeeded: bool, off_matrix: bool, stderr: &str) -> Report {
+    if off_matrix && !succeeded {
+        assert!(
+            stderr.contains("this host cannot run the release tier"),
+            "{name}: off the release tier's matrix only the host refusal may stop the build: {stderr}"
+        );
+    } else {
+        assert!(succeeded, "{name}: {stderr}");
+    }
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l.trim_start().starts_with("whole-program:")),
+        "{name}: the codegen report did not finish:\n{stderr}"
+    );
     let mut owner = BTreeMap::new();
     let mut edges = BTreeSet::new();
     for line in stderr.lines() {
@@ -84,6 +118,14 @@ fn report(name: &str) -> (BTreeMap<String, String>, BTreeSet<(String, String)>) 
     }
     assert!(!owner.is_empty(), "{name}: no cluster lines in\n{stderr}");
     (owner, edges)
+}
+
+fn report(name: &str) -> Report {
+    let (succeeded, stderr) = build(name);
+    if OFF_MATRIX && !succeeded {
+        eprintln!("{name}: the release tier refused this host after the report; read from it");
+    }
+    read_report(name, succeeded, OFF_MATRIX, &stderr)
 }
 
 fn units_of_hot(owner: &BTreeMap<String, String>) -> BTreeSet<&str> {
@@ -159,3 +201,41 @@ fn an_added_function_moves_few_call_edges_between_units() {
         common.len()
     );
 }
+
+/// The refused build's report reads as the same partition: what an off-matrix
+/// host checks is what the matrix checks.
+#[test]
+fn a_host_refusal_after_the_report_reads_as_the_same_partition() {
+    let (succeeded, stderr) = build("base.lu");
+    let here = read_report("base.lu", succeeded, OFF_MATRIX, &stderr);
+    let refused = if succeeded {
+        format!("{stderr}wolf build: {REFUSAL}\n")
+    } else {
+        stderr
+    };
+    assert_eq!(read_report("base.lu", false, true, &refused), here);
+}
+
+/// Off the matrix, any other failure is a failure.
+#[test]
+#[should_panic(expected = "only the host refusal may stop the build")]
+fn off_the_matrix_a_compile_error_is_not_read_as_a_report() {
+    read_report(
+        "base.lu",
+        false,
+        true,
+        "error[E0301]: cannot find `x`\nwolf build: the package does not compile\n",
+    );
+}
+
+/// On the matrix, even the host refusal is a failure.
+#[test]
+#[should_panic(expected = "base.lu: wolf build:")]
+fn on_the_matrix_a_refused_build_fails() {
+    read_report("base.lu", false, false, &format!("wolf build: {REFUSAL}\n"));
+}
+
+/// The backend's refusal of a host the release tier does not target, as
+/// `wolf_codegen_llvm` words it.
+const REFUSAL: &str = "this host cannot run the release tier: the release tier targets \
+                       linux/x86-64 and macOS/aarch64";
