@@ -38,7 +38,13 @@ fn now_anchor() -> Instant {
 /// reading is long past); an end further than [`crate::resolve::FAR`] is
 /// that far, so no deadline arithmetic overflows.
 pub(crate) fn end_of(until_ms: i64) -> Option<Instant> {
-    todo!("not yet implemented")
+    let ms = u64::try_from(until_ms).ok()?;
+    let now = Instant::now();
+    let far = now + crate::resolve::FAR;
+    let end = now_anchor()
+        .checked_add(std::time::Duration::from_millis(ms))
+        .map_or(far, |t| t.min(far));
+    (now < end).then_some(end)
 }
 
 /// `time_now_ms() -> int` — monotonic ms since the anchor.
