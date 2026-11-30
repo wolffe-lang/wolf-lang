@@ -136,6 +136,9 @@ pub mod facts;
 pub mod forcopy;
 pub mod json;
 pub mod loans;
+// `[os.net.resolve]`, `[os.net.connect.addrs]`: the checked machine's hand
+// mirror of the runtime's bounded resolver and numeric dial.
+pub mod net_resolve;
 mod lower;
 mod moves;
 pub mod pairswalk;
