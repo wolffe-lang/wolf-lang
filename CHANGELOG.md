@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **A struct passed by value from a `mut` parameter is not copied when
+  the call comes after another argument's `||` or `&&`** (wolf-lang#1235,
+  in part). The release tier already passed the parameter's own address,
+  with no copy, when the struct's fields were loaded right before the
+  call, in the same block. It now does so when the call is in a later
+  block too, as long as nothing on any path between the loads and the
+  call writes memory or calls a function, and the call is not in a loop
+  that could write before its next turn. Between the loads and the call,
+  a comparison or an arithmetic argument no longer forces a copy either.
+  What still copies: a struct whose fields are stored in a different
+  layout than a by-value argument uses (narrow fields such as `bool`
+  ahead of wider ones), a struct with a field the function wrote just
+  before the call, and a struct from a local variable rather than a
+  parameter. Program results are unchanged.
+
 - **A name can be resolved inside a bound, numeric addresses can be
   dialled against one end, and a byte read or write can carry an
   absolute end** (wolf-lang#831, `[os.net.resolve]`,
