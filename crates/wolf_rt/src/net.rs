@@ -2774,7 +2774,7 @@ unsafe fn connect_addrs_shim(hdr: i64, port: i64, end: Result<std::time::Instant
     let dialled = crate::resolve::dial_by(&targets, end, &mut |sa, left| {
         crate::host_wait(|| TcpStream::connect_timeout(&sa, left))
     });
-    match dialled.and_then(|s| tbl().push_stream(Sock::Stream(s))) {
+    match dialled.and_then(|s| enter_stream(Sock::Stream(s), false)) {
         Ok(fd) => fd,
         Err(t) => -code_of_tag(t),
     }
@@ -2851,7 +2851,7 @@ fn read_until_shim<R>(
     until: i64,
     emit: impl FnOnce(&[u8]) -> R,
 ) -> Result<R, i64> {
-    let (raw, budget) = tbl().park_spec(fd, true).map_err(code_of_tag)?;
+    let (first, (raw, budget)) = lookup(fd, true).map_err(code_of_tag)?;
     let Some(end) = crate::time::end_of(until) else {
         crate::fs::os_error_set(0);
         return Err(net_code::TIMEOUT);
@@ -2860,9 +2860,10 @@ fn read_until_shim<R>(
     if max <= 0 {
         return Ok(emit(&[]));
     }
+    let mut first = Some(first);
     crate::scratch::with_read_buf(crate::scratch::clamp(max), |buf| {
         let n = {
-            let mut attempt = || tbl().read_ready(fd, &mut *buf);
+            let mut attempt = || attempt_entry(&mut first, fd)?.read_ready(&mut *buf);
             crate::resolve::park_loop(deadline, &mut attempt, &mut |d| {
                 wait_raw(raw, Interest::Read, d)
             })
@@ -2890,8 +2891,8 @@ fn read_until_shim<R>(
 /// end is `TIMEOUT`, which the row declares.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn write_until_shim(fd: i64, bytes: &[u8], until: i64) -> i64 {
-    let (raw, budget) = match tbl().park_spec(fd, true) {
-        Ok(spec) => spec,
+    let (first, (raw, budget)) = match lookup(fd, true) {
+        Ok(found) => found,
         Err(t) => return code_of_tag(t),
     };
     let Some(end) = crate::time::end_of(until) else {
@@ -2899,10 +2900,11 @@ fn write_until_shim(fd: i64, bytes: &[u8], until: i64) -> i64 {
         return net_code::TIMEOUT;
     };
     let deadline = crate::resolve::earlier(budget, Some(end));
+    let mut first = Some(first);
     let mut at = 0usize;
     let mut attempt = || {
-        tbl()
-            .write_ready(fd, bytes, &mut at)
+        attempt_entry(&mut first, fd)?
+            .write_ready(bytes, &mut at)
             .map(|done| done.then_some(()))
     };
     match crate::resolve::park_loop(deadline, &mut attempt, &mut |d| {
