@@ -18,7 +18,7 @@ expression: lexed.dump(&bytes)
     lead  Whitespace 369..371 "\n\n"
 Kw(Struct) 371..377 "struct"
     trail Whitespace 377..378 " "
-Ident 378..381 "Big"
+Ident 378..381 "Bog"
     trail Whitespace 381..382 " "
 Punct(LBrace) 382..383 "{"
     lead  Whitespace 383..388 "\n    "
