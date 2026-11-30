@@ -470,6 +470,7 @@ impl ChildTable {
         {
             exec_last(&mut cmd, plan);
         }
+        crate::pidfd_absent::keep();
         let spawned = cmd.spawn();
         match spawned {
             Err(e) => Err(spawn_refusal(&e)),
@@ -587,6 +588,7 @@ impl ChildTable {
         {
             exec_last(&mut cmd, plan);
         }
+        crate::pidfd_absent::keep();
         match cmd.spawn() {
             Err(e) => Err(spawn_refusal(&e)),
             Ok(child) => {
@@ -763,6 +765,7 @@ impl ChildTable {
             if let Some(plan) = ExecPlan::new(exe, args, &[]) {
                 exec_last(&mut cmd, plan);
             }
+            crate::pidfd_absent::keep();
             match cmd.spawn() {
                 Err(e) => Err(spawn_refusal(&e)),
                 Ok(child) => {

@@ -62,6 +62,10 @@ pub mod map;
 pub mod native;
 pub mod net;
 pub mod os;
+// wolf-lang#1243: hidden `pidfd_spawnp`/`pidfd_getpid` that answer as an
+// absent call does, so a spawning program built on glibc 2.39 imports
+// neither and starts on older glibc.
+pub(crate) mod pidfd_absent;
 // s272 (wolf-lang#921, #922): the calling process's root and nice value —
 // `[os.proc.chroot]`, `[os.proc.priority]`.
 pub mod procattr;
