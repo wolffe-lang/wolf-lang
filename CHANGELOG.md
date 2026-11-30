@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Programs built on Ubuntu 24.04 and other new Linux hosts start on
+  glibc 2.34 again** (wolf-lang#1242). 0.2.42's default link on Linux
+  with glibc passed `-static-libgcc`, copying GCC's unwinder into every
+  program. GCC 12 and later, built against glibc 2.35 or later, compile
+  that unwinder to call `_dl_find_object`, a glibc 2.35 function, so a
+  program built on such a host needed glibc 2.35 and did not start on
+  AlmaLinux 9.0 or Fedora 35. The default link no longer passes the flag:
+  the unwinder stays in the host's `libgcc_s.so.1`, loaded at start, and
+  a program's newest glibc need is 2.34 again, one that spawns included
+  (with wolf-lang#1243's change). This gives up the start-up saving
+  0.2.42 made with the flag: every program again makes nine more system
+  calls at start and has about 180 kB more resident. A selected linker
+  (`--linker`, `WOLF_LD`) never carried the flag, and the release
+  archives, built on Ubuntu 22.04, were not affected; neither changes.
 - **A struct passed by value from a `mut` parameter is not copied when
   the call comes after another argument's `||` or `&&`** (wolf-lang#1235,
   in part). The release tier already passed the parameter's own address,
@@ -27,8 +41,7 @@
   does: a spawning program imports neither, exports neither, and needs no
   `GLIBC_2.39`. Spawning is unchanged. A C library linked statically into
   a wolf program that calls either function now gets `ENOSYS`; shared
-  libraries still get glibc's. The default line's `-static-libgcc` still
-  needs `GLIBC_2.35` (wolf-lang#1242).
+  libraries still get glibc's.
 - **A name can be resolved inside a bound, numeric addresses can be
   dialled against one end, and a byte read or write can carry an
   absolute end** (wolf-lang#831, `[os.net.resolve]`,
