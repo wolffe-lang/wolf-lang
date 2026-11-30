@@ -823,7 +823,7 @@ fn recorded_holders(arch: &str) -> Option<Vec<(&'static str, &'static str)>> {
     match arch {
         "x86_64" => Some(vec![
             (
-                "std::sys::pal::unix::linux::pidfd::PidFd::pid",
+                "std::sys::pal::unix::linux::pidfd::PidFd::pid_planted",
                 "pidfd_getpid",
             ),
             (
