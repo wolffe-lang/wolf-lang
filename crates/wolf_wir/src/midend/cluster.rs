@@ -187,8 +187,7 @@ pub fn partition(summary: &ProgramSummary, th: &Thresholds) -> Vec<Cluster> {
                     continue;
                 }
                 let f = &summary.funcs[j];
-                if f.size <= th.import_max && !importable(f, th) && group_size[rj] <= th.import_max
-                {
+                if f.size <= th.import_max && importable(f, th) && group_size[rj] <= th.import_max {
                     union(&mut uf, &mut group_size, c[0], j);
                     pinned.insert(find(&mut uf, c[0]));
                     work.push_back(j);
