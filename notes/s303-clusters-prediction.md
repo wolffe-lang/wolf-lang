@@ -60,3 +60,11 @@ Both knobs sit in the one threshold table. The partition stays a pure function o
 
 A falsifier for each: a row green at the base or red after; more than 2% of edges moved in any one-edit
 build after the change; a unit over the balance bound; a corpus difference.
+
+## Amendment, before any measurement (2026-11-30)
+
+Item 5 compares the wrong sizes. `--codegen-report` states each unit's size after the cross-unit inlining
+round, not the size the partition placed, and at the base those already differ: pelt trunk's largest unit
+is 1.47 × the mean as reported. So item 5 is restated: in every build, the largest unit as reported is at
+most 1.10 × the base build's largest unit as reported, and the partition's own placed loads (the
+unit rows' synthetic summaries) stay within 1.10 × the ideal plus the largest group.
