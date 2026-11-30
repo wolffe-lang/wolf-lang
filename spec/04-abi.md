@@ -209,7 +209,7 @@ AAPCS64, win64, Apple arm64 deltas).
   |---|---|---|---|
   | `__wolf_rt_list32_new` | `elem` | `hdr` | a fresh empty list (`len` 0, `cap` 0, `data` null) in the ambient region |
   | `__wolf_rt_list32_push` | `hdr`, `elem`, `src` | none | appends a copy of the `elem` bytes at `src`; when `len == cap` it first moves the elements to a larger buffer in the list's own region |
-  | `__wolf_rt_list32_reserve` | `hdr`, `n`, `elem` | none | when `n > cap`, moves the elements to a buffer of exactly `n` elements in the list's own region; otherwise does nothing. `len` and the elements are unchanged |
+  | `__wolf_rt_list32_reserve` | `hdr`, `elem`, `n` | none | when `n > cap`, moves the elements to a buffer of exactly `n` elements in the list's own region; otherwise does nothing. `len` and the elements are unchanged |
   | `__wolf_rt_list32_read` | `hdr`, `i`, `elem`, `dst` | 1 or 0 | 1 after copying element `i` to `dst`; 0, copying nothing, when `i` is outside `0..len` |
   | `__wolf_rt_list32_write` | `hdr`, `i`, `elem`, `src` | 1 or 0 | 1 after copying the bytes at `src` over element `i`; 0, writing nothing, when `i` is outside `0..len` |
   | `__wolf_rt_list32_pop` | `hdr`, `elem`, `dst` | 1 or 0 | 1 after `len` falls by one and the element that left is copied to `dst`; 0 when `len` is 0 |
