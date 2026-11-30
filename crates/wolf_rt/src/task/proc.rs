@@ -8,11 +8,17 @@
 //! channels (`[conc.proc.1]`). Procs interact by message only — the
 //! id is opaque, no memory handle crosses this API, so the post-v1
 //! OS-process backend fits behind the same surface (03 Q1; the COPL
-//! checklist, Armstrong thesis ~L956–976). The registry, the root
-//! supervisor scope, and the region-ledger hooks are all lazily
-//! initialized on the first proc spawn: a program that never spawns a
-//! proc links none of this (D15 — the driver's `--gc-sections` test
-//! bans the `__wolf_rt_proc_*` symbols from no-proc binaries).
+//! checklist, Armstrong thesis ~L956–976). The registry and the
+//! region-ledger hooks are lazily initialized on the first proc spawn:
+//! a program that never spawns a proc links none of this (D15 — the
+//! driver's `--gc-sections` test bans the `__wolf_rt_proc_*` symbols
+//! from no-proc binaries).
+//!
+//! A proc is one task tree and no other task: its exit sequence runs on
+//! the thread whose task was the tree's last to finish, from that
+//! task's `child_done`, once the scope's lock is released
+//! (wolf-lang#1249). Through 0.2.42 a second task per proc, its reaper,
+//! waited out the tree in a blocking join and ran the sequence.
 //!
 //! # Exit reasons and the two teardown laws
 //!
@@ -434,12 +440,6 @@ struct Registry {
 
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
 
-/// The root supervisor scope (D16 escape 2): process-lifetime, never
-/// joined; reaper tasks and daemon-shaped procs hang under it, so the
-/// structured dump enumerates them (`[conc.task.root]` — there is no
-/// detached proc).
-static ROOT_SCOPE: OnceLock<Arc<ScopeInner>> = OnceLock::new();
-
 static LEDGER_HOOKS: native::RegionLedgerHooks = native::RegionLedgerHooks {
     on_new: ledger_on_new,
     on_free: ledger_on_free,
@@ -464,10 +464,6 @@ fn registry() -> &'static Mutex<Registry> {
             owner_of: HashMap::new(),
         })
     })
-}
-
-fn root_scope() -> &'static Arc<ScopeInner> {
-    ROOT_SCOPE.get_or_init(|| ScopeInner::new("root-supervisor", None))
 }
 
 /// Pack (generation, index) — generation in the high word so id 0 is
@@ -541,13 +537,17 @@ struct Proc {
 
 /// Spawn a proc under the root supervisor (`[conc.task.root]`):
 /// `body` runs as the proc-main task of a fresh, parentless scope —
-/// the failure domain's boundary — and a reaper task under the root
-/// supervisor waits out the tree, decides the exit reason, and runs
-/// the delivery/free sequence. Returns the proc's opaque id.
+/// the failure domain's boundary — and when the last task of that
+/// scope is done, its thread decides the exit reason and runs the
+/// delivery/free sequence ([`exit_sequence`]). Returns the proc's
+/// opaque id.
 pub fn spawn_proc(name: &str, body: impl FnOnce(&TaskCtx) -> ProcOutcome + Send + 'static) -> u64 {
     // The proc's root task scope: parentless — enclosing-scope
     // cancellation must NOT reach into a foreign failure domain.
-    let scope = ScopeInner::new(&format!("proc:{name}"), None);
+    let scope = ScopeInner::new_proc(&format!("proc:{name}"));
+    // `[os.proc.fork]`: the proc counts as a live task from here to its
+    // exit sequence's last act, so a fork is `busy` through its teardown.
+    super::scope::hold_live();
     let proc = {
         let mut reg = registry().lock().unwrap();
         let index = u32::try_from(reg.exits.push_running()).expect("proc ids exhausted");
@@ -574,8 +574,13 @@ pub fn spawn_proc(name: &str, body: impl FnOnce(&TaskCtx) -> ProcOutcome + Send 
     };
     sched_point(SchedEvent::ProcSpawn { proc: proc.id });
 
-    // proc-main FIRST (the scope must be non-quiescent before the
-    // reaper's join can observe it), then the reaper.
+    // The exit hook FIRST, then proc-main: the scope's live count can
+    // reach 0 only after a child has counted in and finished, so the
+    // hook is there for the child that ends the tree.
+    let exit_proc = proc.clone();
+    scope.on_quiescent(Box::new(move |first_fail| {
+        exit_sequence(&exit_proc, first_fail);
+    }));
     let main_proc = proc.clone();
     pool::spawn_task(
         &scope,
@@ -592,25 +597,16 @@ pub fn spawn_proc(name: &str, body: impl FnOnce(&TaskCtx) -> ProcOutcome + Send 
             }
         })),
     );
-    let reaper_proc = proc.clone();
-    pool::spawn_task(
-        root_scope(),
-        &format!("proc-reaper:{name}"),
-        Body::Rust(Box::new(move |_| {
-            reap(&reaper_proc);
-            ExitReason::Normal
-        })),
-    );
     proc.id
 }
 
-/// The exit sequence — runs on the reaper task once per proc.
-fn reap(proc: &Arc<Proc>) {
-    // Wait out the task tree (`[conc.task.join]` — the crash path's
-    // "once the tree is quiescent"). First failure in schedule order
-    // is the crash reason.
-    let first_fail = proc.scope.join();
-
+/// The exit sequence — runs once per proc, on the thread whose task was
+/// the last of the proc's tree to finish, after that task's `child_done`
+/// has released the scope's lock. The tree is quiescent by construction
+/// (`[conc.task.join]` — the crash path's "once the tree is
+/// quiescent"); `first_fail`, the first failure in schedule order, is
+/// the crash reason.
+fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
     // Decide the reason (`[conc.proc.exit]`) — but do NOT publish it
     // yet: publication (phase + tombstone) is what lets a racing
     // `monitor()` deliver immediately, and on the kill-ordered path
@@ -741,7 +737,7 @@ fn reap(proc: &Arc<Proc>) {
         // reclaimed wholesale, so a supervisor that admits work on the
         // reason never races the memory it was promised back. The
         // reason publishes AFTER the free, so even a monitor that
-        // races the reaper cannot read it early.
+        // races the exit sequence cannot read it early.
         bulk_free(&owned);
         let (monitors, links) = publish(reason);
         deliver(reason, monitors, &links);
@@ -757,6 +753,9 @@ fn reap(proc: &Arc<Proc>) {
     }
     #[cfg(test)]
     exit_seam::pause(exit_seam::At::LastAct);
+    // The last act (`[os.proc.fork]`): the proc's own live count goes,
+    // after the free, the publish and the delivery, in either order.
+    super::scope::release_live();
 }
 
 /// A pause inside the exit sequence, in test builds only (wolf-lang#1249):
@@ -848,17 +847,17 @@ fn bulk_free(owned: &[usize]) {
 /// Deliver `reason` to every monitor, then walk the links
 /// (`[conc.proc.2]`): abnormal reasons kill the partner — unless it
 /// traps exits, then the reason arrives as a message. Deliveries are
-/// non-blocking sends (a full mailbox never wedges a reaper).
+/// non-blocking sends (a full mailbox never wedges an exit sequence).
 fn deliver(reason: ProcExit, monitors: Vec<Arc<Chan>>, links: &[u64]) {
     let word = reason.encode();
     for m in monitors {
         // Monitor channels are runtime-created with capacity 1 and
         // receive exactly one delivery — but never block on a
         // misbehaving receiver: the else-arm drops the delivery
-        // rather than wedging the reaper.
+        // rather than wedging the exit sequence.
         let _ = select(&[Arm::Send(&m, word)], None, true);
         // s228 (#662): the proc's reference goes here, not at the end
-        // of the reap — a compiled monitor's channel is dropped by
+        // of the exit sequence — a compiled monitor's channel is dropped by
         // whoever lets go of it last, and the program may already
         // have received.
         super::chan::monitor_delivered(m);
@@ -888,7 +887,7 @@ fn deliver(reason: ProcExit, monitors: Vec<Arc<Chan>>, links: &[u64]) {
 
 /// Begin kill teardown for `p` (`[conc.proc.kill]` step 1): mark the
 /// proc and its scope killed and wake every blocking point. The
-/// reaper completes steps 3–4.
+/// exit sequence completes steps 3–4.
 fn kill_mark(p: &Arc<Proc>) {
     sched_point(SchedEvent::ProcKill { proc: p.id });
     {
@@ -907,8 +906,8 @@ fn kill_mark(p: &Arc<Proc>) {
 /// (`[conc.proc.1]`): record `fault(kind)` — the first decided
 /// teardown wins — begin the killed-proc sequence for the rest of the
 /// tree (`[conc.proc.kill]`: no further user code, so no `defer`
-/// below the boundary runs), retire the trapping task so the reaper's
-/// join can quiesce, and PARK this thread for good. Parking is the
+/// below the boundary runs), retire the trapping task so the tree can
+/// quiesce, and PARK this thread for good. Parking is the
 /// no-unwinding law made mechanism: compiled wolf frames are never
 /// unwound (`[abi.native.nounwind]`) and never resumed either — the
 /// measured containment cost is one held worker thread (and its
@@ -934,8 +933,8 @@ fn contain_trap(kind: i32) {
 /// The root supervisor domain died abnormally (`[conc.proc.root]`):
 /// run the killed-proc sequence for every live proc, then terminate
 /// the process with the nonzero [`ROOT_DEATH_EXIT`]. Never returns
-/// (except for the racing second caller, whose reaper simply finishes
-/// while the first exits the process).
+/// (except for the racing second caller, whose own exit sequence simply
+/// finishes while the first exits the process).
 fn root_died(reason: ProcExit) {
     static DYING: AtomicBool = AtomicBool::new(false);
     if DYING.swap(true, SeqCst) {
@@ -995,7 +994,8 @@ fn wait_exited_unless_killed(p: &Arc<Proc>) {
     });
 }
 
-/// Block (with compensation) until `p`'s reaper records the reason.
+/// Block (with compensation) until `p`'s exit sequence publishes the
+/// reason.
 fn wait_exited(p: &Arc<Proc>) -> ProcExit {
     pool::blocking(|| {
         let mut st = p.st.lock().unwrap();
@@ -2474,7 +2474,7 @@ mod tests {
             0
         }
         // The channel goes when its LAST holder lets go — the call
-        // that received, or the reaper a moment after its send — so
+        // that received, or the exit sequence a moment after its send — so
         // "dropped" is waited for, briefly.
         fn dropped(m: *mut core::ffi::c_void) -> bool {
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -2502,7 +2502,7 @@ mod tests {
             __wolf_rt_chan_free(m);
             assert!(monitor_held(m), "kept: the delivery is still owed");
             gate.send(0).unwrap();
-            // The receive parks until the reaper delivers.
+            // The receive parks until the exit sequence delivers.
             let mut word = 0u64;
             assert_eq!(__wolf_rt_chan_recv(m, &raw mut word), 0);
             assert_eq!(ProcExit::decode(word), ProcExit::Normal { value: 7 });
