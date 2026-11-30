@@ -198,7 +198,7 @@ fn clear_between(
     let none: Vec<Block> = Vec::new();
     let forward = reach(succs, succs.get(&home).unwrap_or(&none), home);
     let back = reach(preds, preds.get(&call_block).unwrap_or(&none), home);
-    if !forward.contains(&call_block) || back.contains(&call_block) {
+    if forward.contains(&call_block) || back.contains(&call_block) {
         return false;
     }
     forward
