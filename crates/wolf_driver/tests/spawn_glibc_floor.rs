@@ -21,9 +21,13 @@
 //!   line), and runs.
 //! - `spawn_starts_on_older_glibc`: those binaries start and spawn in stock
 //!   images of older glibc, with no network.
-//! - `spawn_asks_for_no_pidfd`: a spawn asks the kernel for no pidfd. That
-//!   is true at trunk too. It is the alarm for the day a std change starts
-//!   calling the functions on a stable path.
+//! - `spawn_asks_for_no_pidfd`: a spawn asks the kernel for no pidfd, traced
+//!   in the shipped binary and in one linked as trunk links (a `cc` wrapper
+//!   removes the two definitions), which on a 2.39 host imports both
+//!   functions. That is true at trunk too. It is the alarm for the day a std
+//!   change starts reaching them on a stable path: in the shipped binary
+//!   the null definitions would quietly turn that route off, so only the
+//!   as-trunk binary can show it.
 
 #![cfg(all(target_os = "linux", target_env = "gnu"))]
 
@@ -76,6 +80,7 @@ enum Line {
     Default,
     Bfd,
     Lld,
+    AsTrunk,
 }
 
 impl Line {
@@ -84,9 +89,26 @@ impl Line {
             Line::Default => "default",
             Line::Bfd => "selected cc -fuse-ld=bfd",
             Line::Lld => "selected cc -fuse-ld=lld",
+            Line::AsTrunk => "selected cc, linked as trunk (#1243's definitions removed)",
         }
     }
 }
+
+/// A `cc` that links as trunk did before #1243: it removes the two
+/// link-line definitions, so on a 2.39 host the binary imports both
+/// functions and std could reach them. Each argument it removes is logged
+/// to `cc-wrapper.removed` beside it.
+const AS_TRUNK_WRAPPER: &str = r#"#!/bin/sh
+for a; do
+    shift
+    case $a in
+    -Wl,--defsym=pidfd_spawnp=0 | -Wl,--defsym=pidfd_getpid=0)
+        printf '%s\n' "$a" >> "$0.removed" ;;
+    *) set -- "$@" "$a" ;;
+    esac
+done
+exec cc "$@"
+"#;
 
 fn on_path(tool: &str) -> bool {
     Command::new("sh")
@@ -114,13 +136,14 @@ fn build(dir: &Path, line: Line) -> Option<PathBuf> {
         .arg(&exe)
         .arg("--no-cache");
     if line != Line::Default {
-        let fuse = if line == Line::Bfd { "bfd" } else { "lld" };
+        let script = match line {
+            Line::Bfd => "#!/bin/sh\nexec cc -fuse-ld=bfd \"$@\"\n",
+            Line::Lld => "#!/bin/sh\nexec cc -fuse-ld=lld \"$@\"\n",
+            Line::AsTrunk => AS_TRUNK_WRAPPER,
+            Line::Default => unreachable!("the default line has no wrapper"),
+        };
         let wrapper = at.join("cc-wrapper");
-        std::fs::write(
-            &wrapper,
-            format!("#!/bin/sh\nexec cc -fuse-ld={fuse} \"$@\"\n"),
-        )
-        .expect("wrapper written");
+        std::fs::write(&wrapper, script).expect("wrapper written");
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))
             .expect("wrapper executable");
@@ -473,14 +496,55 @@ fn spawn_asks_for_no_pidfd() {
         return;
     }
     let dir = scratch("pidfd");
-    let Some(exe) = build(&dir, Line::Default) else {
+    let Some(shipped) = build(&dir, Line::Default) else {
         return;
     };
-    let trace = dir.join("trace.txt");
+    let Some(as_trunk) = build(&dir, Line::AsTrunk) else {
+        return;
+    };
+    let removed =
+        std::fs::read_to_string(dir.join("astrunk").join("cc-wrapper.removed")).unwrap_or_default();
+    eprintln!(
+        "REPORT spawn_glibc_floor: the as-trunk wrapper removed {:?}",
+        removed.lines().collect::<Vec<_>>()
+    );
+    if host_glibc().is_some_and(|g| g >= (2, 39)) {
+        assert_eq!(
+            dynamic_uses(&as_trunk, "pidfd_spawnp"),
+            ["imports"],
+            "on a 2.39 host the as-trunk binary must import pidfd_spawnp, or its trace could not \
+             see std reach it"
+        );
+        eprintln!(
+            "REPORT spawn_glibc_floor: the as-trunk binary imports pidfd_spawnp, so std could \
+             reach it: its trace is the sentinel"
+        );
+    } else {
+        eprintln!(
+            "REPORT spawn_glibc_floor: this host's libc has no pidfd_spawnp, so the as-trunk \
+             binary's pointers are null too: the traces see only a pidfd asked for another way"
+        );
+    }
+    let mut asked = trace_spawn(&dir, &shipped, "default line");
+    asked.extend(trace_spawn(&dir, &as_trunk, "as trunk"));
+    assert!(
+        asked.is_empty(),
+        "a wolf spawn asked the kernel for a pidfd, so the standard library now reaches one on a \
+         stable path. If only the as-trunk binary asks, std goes through pidfd_spawnp or \
+         pidfd_getpid, and the link-line definitions of both as null (#1243) quietly turn that \
+         off in every shipped program: decide whether they still should. If the shipped binary \
+         asks too, std reaches a pidfd another way: {asked:#?}"
+    );
+}
+
+/// `exe` run under `strace`: it must spawn and show at least one process
+/// or thread creation; returns every line that asks for a pidfd.
+fn trace_spawn(dir: &Path, exe: &Path, label: &str) -> Vec<String> {
+    let trace = dir.join(format!("trace-{}.txt", label.replace(' ', "-")));
     let out = Command::new("strace")
         .args(["-f", "-e", "trace=clone,clone3,vfork,fork,pidfd_open", "-o"])
         .arg(&trace)
-        .arg(&exe)
+        .arg(exe)
         .stdin(Stdio::null())
         .output()
         .expect("strace runs");
@@ -488,7 +552,7 @@ fn spawn_asks_for_no_pidfd() {
     assert_eq!(
         stdout.trim(),
         SPAWNED,
-        "the traced spawn ran: {:?}",
+        "the traced spawn ({label}) ran: {:?}",
         String::from_utf8_lossy(&out.stderr)
     );
     let text = std::fs::read_to_string(&trace).expect("the trace");
@@ -501,21 +565,18 @@ fn spawn_asks_for_no_pidfd() {
         })
         .collect();
     eprintln!(
-        "REPORT spawn_glibc_floor trace: {} process or thread creations",
+        "REPORT spawn_glibc_floor trace ({label}): {} process or thread creations",
         creations.len()
     );
     for l in &creations {
-        eprintln!("REPORT spawn_glibc_floor trace: {l}");
+        eprintln!("REPORT spawn_glibc_floor trace ({label}): {l}");
     }
     assert!(
         !creations.is_empty(),
-        "the trace saw no creation at all, so it proves nothing: {text}"
+        "the trace ({label}) saw no creation at all, so it proves nothing: {text}"
     );
-    let asked: Vec<&str> = text.lines().filter(|l| asks_for_pidfd(l)).collect();
-    assert!(
-        asked.is_empty(),
-        "a wolf spawn asked the kernel for a pidfd: the standard library now uses pidfd_spawnp or \
-         pidfd_getpid on a stable path, which the link-line definitions of both as null (#1243) \
-         would break on glibc 2.39: {asked:#?}"
-    );
+    text.lines()
+        .filter(|l| asks_for_pidfd(l))
+        .map(str::to_string)
+        .collect()
 }
