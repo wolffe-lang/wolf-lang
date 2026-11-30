@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- **A name can be resolved inside a bound, numeric addresses can be
+  dialled against one end, and a byte read or write can carry an
+  absolute end** (wolf-lang#831, `[os.net.resolve]`,
+  `[os.net.connect.addrs]`, `[os.net.io.until]`). Six new builtins:
+  `net_resolve(name, within_ms)` and `net_resolve_until(name, until_ms)`
+  answer the host resolver's numeric addresses for a name as a
+  `List[str]`, in its order with each once, or `invalid`, `not_found`,
+  `timeout` or `io`. A literal never reaches the resolver; a temporary
+  or server failure is `io`, never `not_found`; at most four lookups are
+  in flight per process, a fifth is `io` at once, and a late answer
+  reaches nobody. `net_connect_addrs_within(addrs, port, within_ms)` and
+  `net_connect_addrs_until(addrs, port, until_ms)` dial numeric
+  addresses only, one end over every attempt, and answer `invalid`,
+  `refused`, `unreachable` (a new row tag), `timeout`, `unsupported` or
+  `io` by a fixed precedence. `net_read_bytes_until(fd, max, until_ms)`
+  and `net_write_bytes_until(fd, data, until_ms)` wait until the earlier
+  of the end and the socket's armed budget, which they never change; the
+  write's fired end is `timeout`, not `io`. Every `until_ms` is a reading
+  of `time_now_ms`'s own clock. Existing builtins, rows and wire codes
+  are unchanged. The prelude gains six functions and the mark
+  `unreachable`; the runtime gains six symbols.
+
 ## 0.2.42 — 2026-11-29
 
 Pairs with **lupin 0.1.63** again, conformance pin
