@@ -92,14 +92,22 @@ fn fork() -> Result<(i64, i64), i64> {
     Err(proc_code::UNSUPPORTED)
 }
 
+/// The busy rule (`[os.proc.fork]`): a fork is refused from a worker,
+/// inside the deterministic scheduler's domain, or while any task is live
+/// anywhere in the process.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn fork() -> Result<(i64, i64), i64> {
+pub(crate) fn busy() -> bool {
+    crate::task::on_worker() || crate::task::det_in_domain() || crate::task::live_tasks() > 0
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn fork() -> Result<(i64, i64), i64> {
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
     /// One fork at a time (a second caller could only be a thread the
     /// runtime did not make).
     static FORKING: AtomicBool = AtomicBool::new(false);
     crate::fs::os_error_clear();
-    if crate::task::on_worker() || crate::task::det_in_domain() || crate::task::live_tasks() > 0 {
+    if busy() {
         return Err(proc_code::BUSY);
     }
     if FORKING.swap(true, SeqCst) {
