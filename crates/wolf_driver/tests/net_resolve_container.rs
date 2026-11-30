@@ -331,7 +331,11 @@ fn probe(engine: &str, scratch: &Path, names: &[&str]) -> Vec<(String, String)> 
             "--test-threads=1",
         ],
     );
+    // The harness prints `test resolver_probe_child ... ` and no newline
+    // before the test's own first line, so a probe line is found where it
+    // starts, not only at the start of a line.
     let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let after = |l: &str, tag: &str| l.find(tag).map(|i| l[i + tag.len()..].to_string());
     loud(&format!(
         "PROBE-RUN exit {:?}\n{text}{}",
         out.status.code(),
@@ -339,22 +343,24 @@ fn probe(engine: &str, scratch: &Path, names: &[&str]) -> Vec<(String, String)> 
     ));
     assert!(out.status.success(), "the probe failed");
     assert!(
-        text.lines().any(|l| l == "FILES differ=[]"),
+        text.lines()
+            .any(|l| after(l, "FILES ").as_deref() == Some("differ=[]")),
         "the container's resolver files are not the row's own"
     );
     assert!(
-        text.lines().any(|l| l == "IFACES lo"),
+        text.lines()
+            .any(|l| after(l, "IFACES ").as_deref() == Some("lo")),
         "the container has an interface other than loopback"
     );
     names
         .iter()
         .map(|n| {
             let prefix = format!("PROBE {n} ");
-            let line = text
+            let answer = text
                 .lines()
-                .find(|l| l.starts_with(&prefix))
+                .find_map(|l| after(l, &prefix))
                 .unwrap_or_else(|| panic!("no probe line for {n}"));
-            ((*n).to_string(), line[prefix.len()..].to_string())
+            ((*n).to_string(), answer)
         })
         .collect()
 }
