@@ -728,7 +728,10 @@ mod tests {
         let spent = t0.elapsed();
         assert_eq!(silent, Err("timeout"));
         assert!(spent >= Duration::from_millis(150), "{spent:?}");
-        assert!(spent < Duration::from_millis(250), "{spent:?}");
+        // The gate never opens before this point, so an unbounded wait
+        // never returns; a second of slack is for a loaded host (the hosted
+        // macOS runner took 293 ms for this 150 ms budget).
+        assert!(spent < Duration::from_millis(1150), "{spent:?}");
         gate.open();
         let next = resolve(
             pool,
@@ -981,7 +984,11 @@ mod tests {
             "second attempt given {:?}",
             given[1]
         );
-        assert!(spent < Duration::from_millis(480), "{spent:?}");
+        // The given budget above is what tells one end from a fresh one
+        // per attempt; the total only has to end near the one end, with a
+        // second of slack for a loaded host (the hosted macOS runner took
+        // 557 ms for this 400 ms end).
+        assert!(spent < Duration::from_millis(1400), "{spent:?}");
     }
 
     /// connect-address-validation (the runtime's leg): the whole list is
