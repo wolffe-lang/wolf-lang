@@ -175,6 +175,68 @@ AAPCS64, win64, Apple arm64 deltas).
   the native tier's partition had filed the synthetic `.fv` shim under
   the root module's object.) Same stability status as everything in
   this section: `[abi.native.unstable]` governs.
+- `[abi.native.list]` **A `List` value is one word: the address of a
+  32-byte header.** The header is four 8-byte words at 8-byte
+  alignment:
+
+  | offset | word | read by | written by |
+  |---|---|---|---|
+  | 0 | `data`: the element buffer, null while `cap` is 0 | compiled code, the runtime | the runtime |
+  | 8 | `len`: the live element count, `0 <= len <= cap` | compiled code, the runtime | compiled code, the runtime |
+  | 16 | `cap`: the elements the buffer holds | compiled code, the runtime | the runtime |
+  | 24 | `region`: opaque | the runtime | the runtime |
+
+  Element `i` is the `elem` bytes at `data + i × elem`, where `elem` is
+  the element type's size as compiled code stores an element; the
+  runtime moves elements as bytes and never reads inside one. Compiled
+  code may store `len` (a pop, a clear, a push when `len < cap`, always
+  a value in `0..=cap`) and may write element bytes below `cap`. It
+  never stores `data`, `cap` or `region`, and never reads `region`,
+  which holds the region the list was born in and, in its low three
+  bits, the class of its element width. The header and every buffer
+  of one list live in the region that was ambient when the list was
+  made (`[mem.region.create.3]`): a buffer the runtime replaces is
+  abandoned to that region, never freed on its own. The header has no
+  element size. Every entry that moves elements takes it as an
+  argument, `elem`, which must be the same for every call on one list;
+  an `elem` below 1 is taken as 1.
+- `[abi.native.list.entries]` **The runtime's list entries.** Each has
+  the target's C calling convention (`[abi.c.targets]`); every argument
+  and every answer is one 64-bit word, and `hdr` is a header's address.
+  `src` and `dst` address `elem` bytes the caller owns.
+
+  | entry | arguments, in order | answer | meaning |
+  |---|---|---|---|
+  | `__wolf_rt_list32_new` | `elem` | `hdr` | a fresh empty list (`len` 0, `cap` 0, `data` null) in the ambient region |
+  | `__wolf_rt_list32_push` | `hdr`, `elem`, `src` | none | appends a copy of the `elem` bytes at `src`; when `len == cap` it first moves the elements to a larger buffer in the list's own region |
+  | `__wolf_rt_list32_reserve` | `hdr`, `n`, `elem` | none | when `n > cap`, moves the elements to a buffer of exactly `n` elements in the list's own region; otherwise does nothing. `len` and the elements are unchanged |
+  | `__wolf_rt_list32_read` | `hdr`, `i`, `elem`, `dst` | 1 or 0 | 1 after copying element `i` to `dst`; 0, copying nothing, when `i` is outside `0..len` |
+  | `__wolf_rt_list32_write` | `hdr`, `i`, `elem`, `src` | 1 or 0 | 1 after copying the bytes at `src` over element `i`; 0, writing nothing, when `i` is outside `0..len` |
+  | `__wolf_rt_list32_pop` | `hdr`, `elem`, `dst` | 1 or 0 | 1 after `len` falls by one and the element that left is copied to `dst`; 0 when `len` is 0 |
+  | `__wolf_rt_list32_slice` | `hdr`, `lo`, `hi`, `elem` | `hdr` | a fresh list in the ambient region holding a byte copy of elements `lo..hi`, at exact capacity. The trapping bounds check is the caller's; the runtime clamps to `0 <= lo <= hi <= len` |
+  | `__wolf_rt_list32_copy` | `hdr`, `elem` | `hdr` | a fresh list in the ambient region holding a byte copy of every live element, at exact capacity; copying what an element owns is the caller's |
+  | `__wolf_rt_list32_enter` | `hdr` | `prev` | makes the list's own region ambient and answers the region that was ambient, which the caller passes to `__wolf_rt_region_ambient_leave` when its copy into the list is made |
+  | `__wolf_rt_list_len` | `hdr` | `len` | the live element count |
+  | `__wolf_rt_list_clear` | `hdr` | none | `len` to 0; `cap` and the buffer kept |
+  | `__wolf_rt_par32_map` | `hdr`, `elem`, `shim`, `rec`, `out_elem`, `out_hdr` | 0 or a tag | `xs.par(f)` (`[conc.task.par]`): a list of `len` elements of `out_elem` bytes in the ambient region, its header stored at `out_hdr`, element `i` written by `shim(rec, &xs[i], &out[i])`, which answers 0 or a failure's tag; answers 0, or the first failure's tag |
+
+  The names carry the contract (`[abi.native.unstable]`). `list32`
+  names the 32-byte header, which carries no element size, and the
+  entries of the earlier 40-byte header (`__wolf_rt_list_new`, `_push`,
+  `_reserve`, `_read`, `_write`, `_pop`, `_slice`, `_copy` and
+  `__wolf_rt_par_map`) are not defined, so an object compiled against
+  them does not link. `__wolf_rt_list_len` and `__wolf_rt_list_clear`
+  touch only `len`, which did not move, and keep their names. An object
+  that reads `data`, `len` or `cap` directly reads words no later
+  convention has moved; one that needs a list's region calls
+  `__wolf_rt_list32_enter`. Witness:
+  `crates/wolf_driver/tests/list_abi_spec.rs`, which reads both tables
+  and checks them, in both directions, against the compiler's runtime
+  symbol table (arguments and answers), the runtime's own header
+  layout, and the list entries the runtime archive defines; given
+  `WOLF_RT_ARCHIVE`, it checks a shipped `libwolf_rt.a` instead.
+  (Added for wolf 0.2.42's runtime, wolf-lang#1177: until then the
+  chapter stated only the renaming rule.)
 
 ## §2 C membranes `[abi.c]`
 
