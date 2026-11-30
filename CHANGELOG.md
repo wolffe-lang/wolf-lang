@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **An unrelated edit no longer reshuffles a release build's codegen
+  units** (wolf-lang#1238). The release tier compiles a program as up to
+  eight units, and clang inlines only within a unit. It placed groups of
+  functions, largest first, each into the lightest unit, so one group's
+  change of size moved every group placed after it, and a hot function's
+  small helpers were inlined or called depending on edits anywhere in
+  the program. Now each group takes the first unit in its own fixed order
+  that stays within 10% of an even share, so an edit moves only the groups
+  that compete with it for a unit. And a call-graph cycle of up to 2,048
+  WIR instructions stays in one unit with the small `mut` helpers only one
+  unit can inline, even past the 512-instruction target. In pelt, a
+  never-true test added to one function had split the arithmetic
+  evaluator, a cycle of 682 instructions, across two units, and changed
+  the cost of every arithmetic expansion. Units may differ in size by up
+  to 10% more than before. Program results are unchanged.
 - **A struct passed by value from a `mut` parameter is not copied when
   the call comes after another argument's `||` or `&&`** (wolf-lang#1235,
   in part). The release tier already passed the parameter's own address,
