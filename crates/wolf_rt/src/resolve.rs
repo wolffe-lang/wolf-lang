@@ -298,6 +298,9 @@ impl Pool {
 /// The process's lookup slots.
 pub static POOL: Pool = Pool::new(MAX_LOOKUPS);
 
+/// A worker's one-answer channel.
+pub type Pending = std::sync::mpsc::Receiver<Result<Vec<IpAddr>, LookupFail>>;
+
 /// The end `within_ms` from now, clamped at [`FAR`]; `None` for zero or
 /// less, which the shims answer `invalid`.
 pub fn end_within(within_ms: i64) -> Option<Instant> {
@@ -310,17 +313,13 @@ pub fn end_within(within_ms: i64) -> Option<Instant> {
 /// Resolve `name` before `end`, through `lookup` on a worker holding one
 /// of `pool`'s slots (the module doc has the whole posture). `wait` waits
 /// on the worker's answer until the end it is given: the runtime's is
-/// [`wait_answer`]; the checked machine passes one that lets its other
-/// tasks run.
+/// [`wait_answer`].
 pub fn resolve_by<L>(
     pool: &'static Pool,
     lookup: L,
     name: &str,
     end: Instant,
-    wait: &mut dyn FnMut(
-        &std::sync::mpsc::Receiver<Result<Vec<IpAddr>, LookupFail>>,
-        Instant,
-    ) -> Answer,
+    wait: &mut dyn FnMut(&Pending, Instant) -> Answer,
 ) -> Result<Vec<String>, NetErr>
 where
     L: FnOnce(&str) -> Result<Vec<IpAddr>, LookupFail> + Send + 'static,
@@ -381,10 +380,7 @@ pub enum Answer {
 
 /// The runtime's wait on a worker: the channel, until `end`, with the
 /// pool told the thread is waiting (`crate::host_wait`).
-pub fn wait_answer(
-    rx: &std::sync::mpsc::Receiver<Result<Vec<IpAddr>, LookupFail>>,
-    end: Instant,
-) -> Answer {
+pub fn wait_answer(rx: &Pending, end: Instant) -> Answer {
     use std::sync::mpsc::RecvTimeoutError;
     let left = end.saturating_duration_since(Instant::now());
     match crate::host_wait(|| rx.recv_timeout(left)) {
