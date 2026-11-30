@@ -114,20 +114,47 @@ pub enum DialFail {
 /// Check a name before any lookup ([`MAX_NAME`] and the module doc's
 /// rules); a numeric literal is read by the host's numeric parser.
 pub fn check_name(name: &str) -> Result<NameKind, NetErr> {
-    todo!("not yet implemented")
+    if name.is_empty() || name.len() > MAX_NAME {
+        return Err("invalid");
+    }
+    if name.contains(['\0', '[', ']', '%']) {
+        return Err("invalid");
+    }
+    if let Some(ip) = numeric(name) {
+        return Ok(NameKind::Literal(ip));
+    }
+    if name.contains(':') {
+        return Err("invalid");
+    }
+    Ok(NameKind::Host)
 }
 
 /// The host's numeric parser: `getaddrinfo` with `AI_NUMERICHOST`, which
 /// never queries a resolver. `None` when `name` is not a literal.
 #[cfg(unix)]
 fn numeric(name: &str) -> Option<IpAddr> {
-    todo!("not yet implemented")
+    let c = std::ffi::CString::new(name).ok()?;
+    // SAFETY: an all-zero `addrinfo` is the documented empty hints value.
+    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    hints.ai_family = libc::AF_UNSPEC;
+    hints.ai_socktype = libc::SOCK_STREAM;
+    hints.ai_flags = libc::AI_NUMERICHOST;
+    let mut res: *mut libc::addrinfo = std::ptr::null_mut();
+    // SAFETY: a NUL-terminated node, no service, valid hints and out word.
+    let rc = unsafe { libc::getaddrinfo(c.as_ptr(), std::ptr::null(), &hints, &mut res) };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: `res` is the list getaddrinfo answered; freed once below.
+    let first = unsafe { addrs_of(res) }.into_iter().next();
+    unsafe { libc::freeaddrinfo(res) };
+    first
 }
 
 /// Off unix the numeric parser is std's.
 #[cfg(not(unix))]
 fn numeric(name: &str) -> Option<IpAddr> {
-    todo!("not yet implemented")
+    name.parse().ok()
 }
 
 /// The IPv4 and IPv6 addresses of an `addrinfo` list, in its order.
@@ -137,32 +164,90 @@ fn numeric(name: &str) -> Option<IpAddr> {
 /// `res` is null or a list `getaddrinfo` answered and not yet freed.
 #[cfg(unix)]
 unsafe fn addrs_of(mut res: *const libc::addrinfo) -> Vec<IpAddr> {
-    todo!("not yet implemented")
+    let mut out = Vec::new();
+    while !res.is_null() {
+        // SAFETY: a live node of the list.
+        let ai = unsafe { &*res };
+        if !ai.ai_addr.is_null() {
+            match ai.ai_family {
+                libc::AF_INET => {
+                    // SAFETY: an AF_INET node holds a sockaddr_in.
+                    let sin = unsafe { &*(ai.ai_addr as *const libc::sockaddr_in) };
+                    out.push(IpAddr::from(u32::from_be(sin.sin_addr.s_addr).to_be_bytes()));
+                }
+                libc::AF_INET6 => {
+                    // SAFETY: an AF_INET6 node holds a sockaddr_in6.
+                    let sin6 = unsafe { &*(ai.ai_addr as *const libc::sockaddr_in6) };
+                    out.push(IpAddr::from(sin6.sin6_addr.s6_addr));
+                }
+                _ => {}
+            }
+        }
+        res = ai.ai_next;
+    }
+    out
 }
 
 /// A `getaddrinfo` return code as the failure it names.
 #[cfg(unix)]
 pub fn gai_fail(code: i32) -> LookupFail {
-    todo!("not yet implemented")
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    if code == libc::EAI_NODATA {
+        return LookupFail::NoName;
+    }
+    match code {
+        libc::EAI_NONAME => LookupFail::NoName,
+        libc::EAI_AGAIN | libc::EAI_FAIL => LookupFail::Temporary,
+        libc::EAI_SYSTEM => LookupFail::Other(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)),
+        _ => LookupFail::Other(0),
+    }
 }
 
 /// The host resolver, on the calling thread (a worker's): every address
 /// of `name` in its order, with `net_connect`'s hints.
 #[cfg(unix)]
 pub fn host_lookup(name: &str) -> Result<Vec<IpAddr>, LookupFail> {
-    todo!("not yet implemented")
+    let Ok(c) = std::ffi::CString::new(name) else {
+        return Err(LookupFail::NoName);
+    };
+    // SAFETY: an all-zero `addrinfo` is the documented empty hints value.
+    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    hints.ai_family = libc::AF_UNSPEC;
+    hints.ai_socktype = libc::SOCK_STREAM;
+    let mut res: *mut libc::addrinfo = std::ptr::null_mut();
+    // SAFETY: a NUL-terminated node, no service, valid hints and out word.
+    let rc = unsafe { libc::getaddrinfo(c.as_ptr(), std::ptr::null(), &hints, &mut res) };
+    if rc != 0 {
+        return Err(gai_fail(rc));
+    }
+    // SAFETY: `res` is the list getaddrinfo answered; freed once below.
+    let addrs = unsafe { addrs_of(res) };
+    unsafe { libc::freeaddrinfo(res) };
+    Ok(addrs)
 }
 
 /// Off unix, std's lookup; winsock's "no such host" and "no data" are
 /// `NoName`, its "try again" `Temporary`.
 #[cfg(not(unix))]
 pub fn host_lookup(name: &str) -> Result<Vec<IpAddr>, LookupFail> {
-    todo!("not yet implemented")
+    use std::net::ToSocketAddrs as _;
+    match (name, 0u16).to_socket_addrs() {
+        Ok(it) => Ok(it.map(|sa| sa.ip()).collect()),
+        Err(e) => Err(match e.raw_os_error() {
+            Some(11001) | Some(11004) => LookupFail::NoName,
+            Some(11002) => LookupFail::Temporary,
+            Some(n) => LookupFail::Other(n),
+            None => LookupFail::Other(0),
+        }),
+    }
 }
 
 /// A lookup failure as its row.
 pub fn lookup_tag(fail: LookupFail) -> NetErr {
-    todo!("not yet implemented")
+    match fail {
+        LookupFail::NoName => "not_found",
+        LookupFail::Temporary | LookupFail::Other(_) => "io",
+    }
 }
 
 /// The lookup slots one process has: at most `cap` in flight.
@@ -212,7 +297,10 @@ pub static POOL: Pool = Pool::new(MAX_LOOKUPS);
 /// The end `within_ms` from now, clamped at [`FAR`]; `None` for zero or
 /// less, which the shims answer `invalid`.
 pub fn end_within(within_ms: i64) -> Option<Instant> {
-    todo!("not yet implemented")
+    let ms = u64::try_from(within_ms).ok().filter(|&m| m > 0)?;
+    let span = Duration::from_millis(ms).min(FAR);
+    let now = Instant::now();
+    Some(now.checked_add(span).unwrap_or(now + FAR))
 }
 
 /// Resolve `name` before `end`, through `lookup` on a worker holding one
@@ -230,7 +318,47 @@ pub fn resolve_by<L>(
 where
     L: FnOnce(&str) -> Result<Vec<IpAddr>, LookupFail> + Send + 'static,
 {
-    todo!("not yet implemented")
+    let kind = check_name(name)?;
+    if Instant::now() >= end {
+        return Err("timeout");
+    }
+    let addrs = match kind {
+        NameKind::Literal(ip) => vec![ip],
+        NameKind::Host => {
+            let Some(slot) = pool.admit() else {
+                return Err("io");
+            };
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            let owned = name.to_owned();
+            let spawned = std::thread::Builder::new()
+                .name("wolf-resolve".into())
+                .spawn(move || {
+                    let held = slot;
+                    let answer = lookup(&owned);
+                    // A caller that gave up dropped its receiver: the
+                    // answer is freed here and reaches nobody.
+                    let _ = tx.send(answer);
+                    drop(held);
+                });
+            if spawned.is_err() {
+                return Err("io");
+            }
+            match wait(&rx, end) {
+                Answer::Got(Ok(a)) => a,
+                Answer::Got(Err(fail)) => return Err(lookup_tag(fail)),
+                Answer::Late => return Err("timeout"),
+                Answer::Lost => return Err("io"),
+            }
+        }
+    };
+    if Instant::now() >= end {
+        return Err("timeout");
+    }
+    let unique = unique_text(&addrs);
+    if unique.is_empty() {
+        return Err("not_found");
+    }
+    Ok(unique)
 }
 
 /// What a wait on a worker found.
@@ -250,22 +378,68 @@ pub fn wait_answer(
     rx: &std::sync::mpsc::Receiver<Result<Vec<IpAddr>, LookupFail>>,
     end: Instant,
 ) -> Answer {
-    todo!("not yet implemented")
+    use std::sync::mpsc::RecvTimeoutError;
+    let left = end.saturating_duration_since(Instant::now());
+    match crate::host_wait(|| rx.recv_timeout(left)) {
+        Ok(a) => Answer::Got(a),
+        Err(RecvTimeoutError::Timeout) => Answer::Late,
+        Err(RecvTimeoutError::Disconnected) => Answer::Lost,
+    }
 }
 
 /// Each address's text, first occurrence kept, in order.
 pub fn unique_text(addrs: &[IpAddr]) -> Vec<String> {
-    todo!("not yet implemented")
+    let mut seen: Vec<IpAddr> = Vec::new();
+    let mut out = Vec::new();
+    for ip in addrs {
+        if !seen.contains(ip) {
+            seen.push(*ip);
+            out.push(ip.to_string());
+        }
+    }
+    out
 }
 
 /// Check a dial's whole input before any dial (the module doc's rules).
 pub fn check_addrs(addrs: &[&str], port: i64) -> Result<Vec<SocketAddr>, NetErr> {
-    todo!("not yet implemented")
+    if addrs.is_empty() {
+        return Err("invalid");
+    }
+    let Some(port) = u16::try_from(port).ok().filter(|&p| p != 0) else {
+        return Err("invalid");
+    };
+    let mut out = Vec::with_capacity(addrs.len());
+    for a in addrs {
+        if a.contains(['\0', '[', ']', '%']) {
+            return Err("invalid");
+        }
+        let Ok(ip) = a.parse::<IpAddr>() else {
+            return Err("invalid");
+        };
+        out.push(SocketAddr::new(ip, port));
+    }
+    Ok(out)
 }
 
 /// One attempt's error as the failure it names.
 pub fn dial_fail(e: &std::io::Error) -> DialFail {
-    todo!("not yet implemented")
+    use std::io::ErrorKind as K;
+    match e.kind() {
+        K::TimedOut => return DialFail::Timeout,
+        K::ConnectionRefused => return DialFail::Refused,
+        K::HostUnreachable | K::NetworkUnreachable => return DialFail::Unreachable,
+        _ => {}
+    }
+    #[cfg(unix)]
+    if matches!(e.raw_os_error(), Some(libc::EAFNOSUPPORT) | Some(libc::EPROTONOSUPPORT)) {
+        return DialFail::Unsupported;
+    }
+    // WSAEAFNOSUPPORT, WSAEPROTONOSUPPORT.
+    #[cfg(windows)]
+    if matches!(e.raw_os_error(), Some(10047) | Some(10043)) {
+        return DialFail::Unsupported;
+    }
+    DialFail::Io
 }
 
 /// Dial `targets` in order before `end` through `attempt` (given each
@@ -277,7 +451,52 @@ pub fn dial_by<S>(
     end: Instant,
     attempt: &mut dyn FnMut(SocketAddr, Duration) -> std::io::Result<S>,
 ) -> Result<S, NetErr> {
-    todo!("not yet implemented")
+    let mut seen_io = false;
+    let mut seen_unreachable = false;
+    let mut supported = 0usize;
+    for sa in targets {
+        let now = Instant::now();
+        if now >= end {
+            crate::fs::os_error_set(0);
+            return Err("timeout");
+        }
+        let left = end - now;
+        match attempt(*sa, left) {
+            Ok(s) => {
+                if Instant::now() >= end {
+                    drop(s);
+                    crate::fs::os_error_set(0);
+                    return Err("timeout");
+                }
+                return Ok(s);
+            }
+            Err(e) => {
+                let fail = dial_fail(&e);
+                if fail == DialFail::Unsupported {
+                    continue;
+                }
+                crate::fs::os_error_record(&e);
+                supported += 1;
+                match fail {
+                    DialFail::Timeout => return Err("timeout"),
+                    DialFail::Refused | DialFail::Unsupported => {}
+                    DialFail::Unreachable => seen_unreachable = true,
+                    DialFail::Io => seen_io = true,
+                }
+            }
+        }
+    }
+    if supported == 0 {
+        crate::fs::os_error_set(0);
+        return Err("unsupported");
+    }
+    Err(if seen_io {
+        "io"
+    } else if seen_unreachable {
+        "unreachable"
+    } else {
+        "refused"
+    })
 }
 
 /// The absolute-end park loop of `net_read_bytes_until` and
@@ -291,12 +510,24 @@ pub fn park_loop<T>(
     attempt: &mut dyn FnMut() -> Result<Option<T>, NetErr>,
     wait: &mut dyn FnMut(Option<Instant>) -> Result<(), NetErr>,
 ) -> Result<T, NetErr> {
-    todo!("not yet implemented")
+    loop {
+        if let Some(answer) = attempt()? {
+            return Ok(answer);
+        }
+        if deadline.is_some_and(|d| Instant::now() >= d) {
+            return Err("timeout");
+        }
+        wait(deadline)?;
+    }
 }
 
 /// The earlier of two optional deadlines.
 pub fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
-    todo!("not yet implemented")
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, None) => x,
+        (None, y) => y,
+    }
 }
 
 #[cfg(test)]
