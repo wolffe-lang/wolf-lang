@@ -54,7 +54,7 @@ use wolf_wir::types::{TypeData, TypeId};
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
 /// exits 1, the documented D30 process behavior for a `main` that
 /// returns an error value.
-pub const RT_SYMBOLS: [(&str, usize, bool); 292] = [
+pub const RT_SYMBOLS: [(&str, usize, bool); 298] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
@@ -327,6 +327,13 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 292] = [
     ("__wolf_rt_net_connect", 2, true),
     // wolf-lang#1146: (addr ptr, addr len, budget ms) -> fd or -code.
     ("__wolf_rt_net_connect_within", 3, true),
+    // `[os.net.resolve]`: (name ptr, name len, end, out) -> code; the
+    // addresses' list header through `out`.
+    ("__wolf_rt_net_resolve", 4, true),
+    ("__wolf_rt_net_resolve_until", 4, true),
+    // `[os.net.connect.addrs]`: (addresses header, port, end) -> fd or -code.
+    ("__wolf_rt_net_connect_addrs_within", 3, true),
+    ("__wolf_rt_net_connect_addrs_until", 3, true),
     ("__wolf_rt_net_read", 3, true),
     ("__wolf_rt_net_write", 3, true),
     // s115/#137: the byte twins — `List[int]` in/out, no UTF-8 gate,
@@ -335,6 +342,9 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 292] = [
     // `write_bytes` reads the caller's `List[int]` header.
     ("__wolf_rt_net_read_bytes", 3, true),
     ("__wolf_rt_net_write_bytes", 2, true),
+    // `[os.net.io.until]`: the byte pair with an end as the last word in.
+    ("__wolf_rt_net_read_bytes_until", 4, true),
+    ("__wolf_rt_net_write_bytes_until", 3, true),
     // s141/#254: the gathered write (a `List[List[byte]]` header in)
     // and the stream option (fd, on-as-i64) — `[os.net.writev]`,
     // `[os.net.nodelay]`.
