@@ -42,9 +42,19 @@
 //! every linker.
 //!
 //! **How they reach a program.** The two functions and an anchor share one
-//! section. The spawn code refers to the anchor ([`keep`]), so a program
-//! that spawns carries them, and `--gc-sections` drops them from one that
-//! does not. Weak references alone would not pull them out of the archive.
+//! section, written entirely in assembly. `pidfd_getpid` sets `errno`
+//! itself through libc's `__errno_location`, so the section refers to
+//! nothing else in the program. The spawn code refers to the anchor
+//! ([`keep`]), so a program that spawns carries them. Weak references alone
+//! would not pull them out of the archive.
+//!
+//! **What a program that never spawns keeps.** lld's `--gc-sections` drops
+//! the section. GNU ld keeps it: it roots a hidden definition of a name that
+//! a linked shared library also defines, here `libc.so.6`, even when nothing
+//! refers to it. So under GNU ld such a program carries this one section
+//! (26 bytes on x86-64), hidden, and unreachable, since std's code that
+//! would call it is collected. The row `no_spawn_reaches_neither` holds it
+//! to 64 bytes.
 //!
 //! **What else changes.** A C library linked statically into a wolf program
 //! that calls either function gets the `ENOSYS` answer, where it used to get
@@ -74,7 +84,12 @@ core::arch::global_asm!(
     ".hidden pidfd_getpid",
     ".type pidfd_getpid,@function",
     "pidfd_getpid:",
-    "jmp {getpid_absent}",
+    "push %rax",
+    "call __errno_location@PLT",
+    "movl ${enosys}, (%rax)",
+    "pop %rcx",
+    "mov $-1, %eax",
+    "ret",
     ".size pidfd_getpid, .-pidfd_getpid",
     ".globl __wolf_rt_pidfd_absent_anchor",
     ".hidden __wolf_rt_pidfd_absent_anchor",
@@ -84,7 +99,6 @@ core::arch::global_asm!(
     ".size __wolf_rt_pidfd_absent_anchor, .-__wolf_rt_pidfd_absent_anchor",
     ".popsection",
     enosys = const libc::ENOSYS,
-    getpid_absent = sym getpid_absent,
     options(att_syntax),
 );
 
@@ -102,7 +116,14 @@ core::arch::global_asm!(
     ".hidden pidfd_getpid",
     ".type pidfd_getpid,@function",
     "pidfd_getpid:",
-    "b {getpid_absent}",
+    "stp x29, x30, [sp, #-16]!",
+    "mov x29, sp",
+    "bl __errno_location",
+    "mov w1, #{enosys}",
+    "str w1, [x0]",
+    "mov w0, #-1",
+    "ldp x29, x30, [sp], #16",
+    "ret",
     ".size pidfd_getpid, .-pidfd_getpid",
     ".globl __wolf_rt_pidfd_absent_anchor",
     ".hidden __wolf_rt_pidfd_absent_anchor",
@@ -112,21 +133,7 @@ core::arch::global_asm!(
     ".size __wolf_rt_pidfd_absent_anchor, .-__wolf_rt_pidfd_absent_anchor",
     ".popsection",
     enosys = const libc::ENOSYS,
-    getpid_absent = sym getpid_absent,
 );
-
-/// `pidfd_getpid`'s body: -1 with `errno` set to `ENOSYS`, as glibc's
-/// answers when it cannot read a pid.
-#[cfg(all(
-    target_os = "linux",
-    target_env = "gnu",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
-extern "C" fn getpid_absent(_pidfd: libc::c_int) -> libc::pid_t {
-    // SAFETY: `__errno_location` returns the calling thread's errno slot.
-    unsafe { *libc::__errno_location() = libc::ENOSYS };
-    -1
-}
 
 /// Keeps the two definitions in every program that spawns, by referring to
 /// their anchor, which sits in the same section. Every spawn through std's
