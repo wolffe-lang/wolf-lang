@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A proc is one task** (wolf-lang#1249). A proc's exit sequence (its
+  reason, the kill and wait of procs it still owes, the free, the publish
+  and the delivery) now runs on the thread whose task was the proc's last
+  to finish, after that task's scope lock is released. It used to run on a
+  second task per proc, which waited out the tree in a blocking join. A
+  proc spawn now queues one task, not two. The sequence's steps and their
+  order are unchanged. `os_fork` still answers `busy` until a proc's
+  teardown is over: the proc counts as a live task from its spawn to the
+  sequence's last act. The task dump no longer lists `proc-reaper:<name>`
+  tasks, nor the `root-supervisor` scope that held them.
 - **An unrelated edit no longer reshuffles a release build's codegen
   units** (wolf-lang#1238). The release tier compiles a program as up to
   eight units, and clang inlines only within a unit. It placed groups of
