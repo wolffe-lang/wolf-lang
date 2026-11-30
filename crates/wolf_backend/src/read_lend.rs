@@ -9,15 +9,23 @@
 //! source is an exclusive `mut` parameter, suspended until the call
 //! returns ([mem.tier0.mode.read], [mem.tier0.excl.1]).
 //!
-//! A write or opaque call during argument evaluation keeps the snapshot.
-//! So do a second use, a non-exclusive source, a consuming argument, a
+//! A write or a call that can run between the first load and the call
+//! keeps the snapshot: an instruction that is a call of any kind or makes
+//! a memory token (every store, allocation and reference-count operation
+//! does), in the loads' block after the first load, in any block on a
+//! path from there to the call's block, or in the call's block before the
+//! call. The loads and the rebuilt value are in one block; the call may be
+//! in a later one (an argument with a short-circuit `||` after the
+//! struct, say), but never in a block on a cycle that avoids the loads'
+//! block, where a later turn would read the address after a write. So do
+//! a second use, a non-exclusive source, a consuming argument, a
 //! C/unknown callee, and calls carrying any `mut` argument. This last
 //! restriction is deliberately conservative: a Copy aggregate may be
 //! read alongside a conflicting `mut` argument's pre-call value.
 //! The analysis runs after optimization, independently on each emitted
 //! function. No pointer view escapes into WIR or changes its SSA rules.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wolf_wir::ir::{Aux, Block, Function, Inst, Mode, Module, Value, ValueDef};
 use wolf_wir::ops::Opcode;
 use wolf_wir::types::TypeData;
@@ -47,25 +55,21 @@ pub fn borrowed_aggregates(m: &Module, f: &Function) -> HashMap<Value, Value> {
             }
         }
     }
+    // Prefix counts of barriers per block make the no-intervening-effect
+    // check constant time even for the 400-field witness (or several
+    // arguments).
+    let mut barriers: HashMap<Block, Vec<usize>> = HashMap::new();
+    for &block in &f.layout {
+        let mut prefix = vec![0usize];
+        for &inst in &f.blocks[block].insts {
+            prefix.push(prefix.last().unwrap() + usize::from(is_barrier(m, f, inst)));
+        }
+        barriers.insert(block, prefix);
+    }
+    let (succs, preds) = block_edges(f);
     let mut out = HashMap::new();
     for &block in &f.layout {
         let insts = &f.blocks[block].insts;
-        // Prefix counts make the no-intervening-effect check constant
-        // time even for the 400-field witness (or several arguments).
-        let mut barriers = vec![0usize];
-        for &inst in insts {
-            let harmless = matches!(
-                f.insts[inst].op,
-                Opcode::Iconst
-                    | Opcode::Fconst
-                    | Opcode::Bconst
-                    | Opcode::PtrOff
-                    | Opcode::Load
-                    | Opcode::AggMake
-                    | Opcode::AggGet
-            );
-            barriers.push(barriers.last().unwrap() + usize::from(!harmless));
-        }
         for (i, &inst) in insts.iter().enumerate() {
             let data = f.insts[inst];
             if data.op != Opcode::Call {
@@ -89,7 +93,13 @@ pub fn borrowed_aggregates(m: &Module, f: &Function) -> HashMap<Value, Value> {
                 {
                     continue;
                 }
-                let Some(image) = image(m, f, v, block, &positions, &uses) else {
+                let ValueDef::Result(made, 0) = f.values[v].def else {
+                    continue;
+                };
+                let Some(&(home, _)) = positions.get(&made) else {
+                    continue;
+                };
+                let Some(image) = image(m, f, v, home, &positions, &uses) else {
                     continue;
                 };
                 let ValueDef::Param(entry, idx) = f.values[image.root].def else {
@@ -97,16 +107,103 @@ pub fn borrowed_aggregates(m: &Module, f: &Function) -> HashMap<Value, Value> {
                 };
                 if Some(&entry) != f.layout.first()
                     || m.sigs[f.sig].params[idx as usize].mode != Mode::Mut
-                    || image.first >= i
-                    || barriers[image.first] != barriers[i]
                 {
                     continue;
                 }
-                out.extend(image.views);
+                let clear = if home == block {
+                    image.first < i && barriers[&block][image.first] == barriers[&block][i]
+                } else {
+                    clear_between(&succs, &preds, &barriers, (home, image.first), (block, i))
+                };
+                if clear {
+                    out.extend(image.views);
+                }
             }
         }
     }
     out
+}
+
+/// A call of any kind, a region's free, or an instruction that makes a
+/// memory token: every other write (store, allocation, reference count,
+/// freeze) mints its region's next token, so an instruction that makes
+/// none writes nothing.
+fn is_barrier(m: &Module, f: &Function, inst: Inst) -> bool {
+    let data = f.insts[inst];
+    data.op.is_call()
+        || data.op == Opcode::RegionFree
+        || f.vpool
+            .get(data.results)
+            .into_iter()
+            .any(|r| m.types.is_token(f.value_ty(r)))
+}
+
+/// Successor and predecessor blocks, from each block's terminator.
+type Edges = HashMap<Block, Vec<Block>>;
+
+fn block_edges(f: &Function) -> (Edges, Edges) {
+    let mut succs: Edges = HashMap::new();
+    let mut preds: Edges = HashMap::new();
+    for &block in &f.layout {
+        let Some(&last) = f.blocks[block].insts.last() else {
+            continue;
+        };
+        let to = match f.insts[last].aux {
+            Aux::Jump(a) => vec![a.block],
+            Aux::Br(a, b) => vec![a.block, b.block],
+            _ => vec![],
+        };
+        for t in to {
+            succs.entry(block).or_default().push(t);
+            preds.entry(t).or_default().push(block);
+        }
+    }
+    (succs, preds)
+}
+
+/// The blocks reachable through `map` from `start`, never entering `avoid`.
+fn reach(map: &Edges, start: &[Block], avoid: Block) -> HashSet<Block> {
+    let mut seen = HashSet::new();
+    let mut work: Vec<Block> = start.iter().copied().filter(|&b| b != avoid).collect();
+    while let Some(b) = work.pop() {
+        if !seen.insert(b) {
+            continue;
+        }
+        for &n in map.get(&b).into_iter().flatten() {
+            if n != avoid && !seen.contains(&n) {
+                work.push(n);
+            }
+        }
+    }
+    seen
+}
+
+/// No barrier between instruction `from.1` of block `from.0` (the first
+/// load) and instruction `to.1` of block `to.0` (the call) on any path
+/// that does not run the loads again; and the call's block is on no cycle
+/// that avoids the loads' block.
+fn clear_between(
+    succs: &Edges,
+    preds: &Edges,
+    barriers: &HashMap<Block, Vec<usize>>,
+    from: (Block, usize),
+    to: (Block, usize),
+) -> bool {
+    let (home, first) = from;
+    let (call_block, at) = to;
+    let tail = &barriers[&home];
+    if tail[tail.len() - 1] != tail[first] || barriers[&call_block][at] != 0 {
+        return false;
+    }
+    let none: Vec<Block> = Vec::new();
+    let forward = reach(succs, succs.get(&home).unwrap_or(&none), home);
+    let back = reach(preds, preds.get(&call_block).unwrap_or(&none), home);
+    if !forward.contains(&call_block) || back.contains(&call_block) {
+        return false;
+    }
+    forward
+        .intersection(&back)
+        .all(|b| barriers[b].last() == Some(&0))
 }
 
 struct Image {
@@ -120,7 +217,8 @@ struct Image {
 /// Recognize only an exact, naturally laid-out reconstruction. Layout
 /// equality is essential: `mut` spill layout and ABI layout must agree,
 /// including nested fields and padding. Reordered or mixed loads stay
-/// copies, as do loads from another block.
+/// copies, as do loads from another block than the rebuilt value's, and a
+/// field whose value was forwarded from a store instead of loaded.
 fn image(
     m: &Module,
     f: &Function,
