@@ -170,26 +170,41 @@ impl Sock {
         }
     }
 
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+    /// One read. A shared borrow (std reads a `&TcpStream`), so a call
+    /// makes it on a socket it holds with the table lock released
+    /// (wolf-lang#1230).
+    fn read(&self, buf: &mut [u8]) -> std::io::Result<usize> {
         #[cfg(test)]
         witness::op();
         match self {
-            Sock::Stream(s) => s.read(buf),
+            Sock::Stream(s) => {
+                let mut s: &TcpStream = s;
+                s.read(buf)
+            }
             #[cfg(unix)]
-            Sock::UnixStream(s) => s.read(buf),
+            Sock::UnixStream(s) => {
+                let mut s: &UnixStream = s;
+                s.read(buf)
+            }
             _ => Err(std::io::Error::from(std::io::ErrorKind::Other)),
         }
     }
 
     /// One write: what the kernel took, which a non-blocking stream
     /// may answer short (s141 — the drain loop is the caller's).
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+    fn write(&self, bytes: &[u8]) -> std::io::Result<usize> {
         #[cfg(test)]
         witness::op();
         match self {
-            Sock::Stream(s) => s.write(bytes),
+            Sock::Stream(s) => {
+                let mut s: &TcpStream = s;
+                s.write(bytes)
+            }
             #[cfg(unix)]
-            Sock::UnixStream(s) => s.write(bytes),
+            Sock::UnixStream(s) => {
+                let mut s: &UnixStream = s;
+                s.write(bytes)
+            }
             _ => Err(std::io::Error::from(std::io::ErrorKind::Other)),
         }
     }
@@ -197,13 +212,19 @@ impl Sock {
     /// One gathered write (s141, #254): std's `write_vectored`, which
     /// is `writev(2)` on unix and `WSASend` on windows — no copy, one
     /// syscall for every part the kernel takes at once.
-    fn write_vectored(&mut self, bufs: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
+    fn write_vectored(&self, bufs: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
         #[cfg(test)]
         witness::op();
         match self {
-            Sock::Stream(s) => s.write_vectored(bufs),
+            Sock::Stream(s) => {
+                let mut s: &TcpStream = s;
+                s.write_vectored(bufs)
+            }
             #[cfg(unix)]
-            Sock::UnixStream(s) => s.write_vectored(bufs),
+            Sock::UnixStream(s) => {
+                let mut s: &UnixStream = s;
+                s.write_vectored(bufs)
+            }
             _ => Err(std::io::Error::from(std::io::ErrorKind::Other)),
         }
     }
@@ -212,7 +233,7 @@ impl Sock {
     /// the socket's mode: `send(2)` with `MSG_DONTWAIT` on unix (and
     /// `MSG_NOSIGNAL` where the host has it: macOS's sockets carry std's
     /// `SO_NOSIGPIPE`), the non-blocking stream's own write on windows.
-    fn send_now(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+    fn send_now(&self, bytes: &[u8]) -> std::io::Result<usize> {
         #[cfg(test)]
         witness::op();
         #[cfg(unix)]
@@ -336,20 +357,21 @@ impl Sock {
 /// never pays it at all, which is the whole of wolf-lang#290's second
 /// syscall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum Nodelay {
     /// A TCP stream that has sent nothing yet: no unacknowledged data
     /// exists, so no write can be delayed and the option can wait.
-    Fresh,
+    Fresh = 0,
     /// A TCP stream with bytes in flight and the option still unset:
     /// the NEXT write syscall pays it first.
-    InFlight,
+    InFlight = 1,
     /// The option is set — by a write that needed it, or by the
     /// program asking for it.
-    Set,
+    Set = 2,
     /// The program asked for Nagle BACK (`net_nodelay(fd, false)`), or
     /// this socket has no such option (a listener, a unix-domain
     /// stream): the runtime never sets it behind the program's back.
-    Never,
+    Never = 3,
 }
 
 impl Nodelay {
@@ -362,22 +384,48 @@ impl Nodelay {
             Nodelay::Never
         }
     }
+
+    fn from_u8(v: u8) -> Nodelay {
+        match v {
+            0 => Nodelay::Fresh,
+            1 => Nodelay::InFlight,
+            2 => Nodelay::Set,
+            _ => Nodelay::Never,
+        }
+    }
 }
 
-/// One socket table slot: the socket plus its armed deadline budget.
+/// One socket of the table: the socket, its armed deadline budget and
+/// where `TCP_NODELAY` stands.
+///
+/// wolf-lang#1230: an entry is SHARED (`Arc`). The table lock covers the
+/// lookup of a handle and nothing else; a call clones the entry, releases
+/// the lock and makes its syscall on the entry, so the sockets of one
+/// process no longer queue on one lock for each other's syscalls. Until
+/// then every read, write, accept and close ran inside the table lock,
+/// and a server whose tasks did socket I/O at once spent its added cpus
+/// on that lock (lobo: 171.5 µs of cpu a request on four cpus against
+/// 51.0 on one, at the same rate). A call holds the entry only for its
+/// non-blocking syscall half, never across a park, and a close waits out
+/// such a call before it closes the descriptor ([`finish_close`]). The
+/// deadline and the option state are atomics so that a shared borrow can
+/// read and move them; one logical owner per socket (the corpus
+/// discipline) means they are not contended, and a race between two
+/// owners can at worst pay the option twice.
 #[derive(Debug)]
 struct Entry {
     sock: Sock,
-    /// Per-op deadline budget ([`NetTable::set_deadline`]; honored by
-    /// the reactor route — linux and macOS since s59).
+    /// Per-op deadline budget in milliseconds, 0 for none
+    /// ([`NetTable::set_deadline`]; honored by the reactor route —
+    /// linux and macOS since s59).
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
         allow(dead_code)
     )]
-    deadline: Option<std::time::Duration>,
+    deadline_ms: std::sync::atomic::AtomicU64,
     /// `[os.net.nodelay]`'s default, and when it was paid to the
-    /// kernel (s149, #290).
-    nodelay: Nodelay,
+    /// kernel (s149, #290): a [`Nodelay`] as its `u8`.
+    nodelay: std::sync::atomic::AtomicU8,
     /// The lock rows' witness of this socket's close (test builds only).
     /// The last field, so it drops after the socket.
     #[cfg(test)]
@@ -385,6 +433,37 @@ struct Entry {
 }
 
 impl Entry {
+    fn new(s: Sock) -> Entry {
+        Entry {
+            nodelay: std::sync::atomic::AtomicU8::new(Nodelay::of(&s) as u8),
+            sock: s,
+            deadline_ms: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            probe: witness::Probe::new(),
+        }
+    }
+
+    fn nodelay(&self) -> Nodelay {
+        Nodelay::from_u8(self.nodelay.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn set_nodelay_state(&self, n: Nodelay) {
+        self.nodelay
+            .store(n as u8, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The armed budget, if any.
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+        allow(dead_code)
+    )]
+    fn deadline(&self) -> Option<std::time::Duration> {
+        match self.deadline_ms.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            ms => Some(std::time::Duration::from_millis(ms)),
+        }
+    }
+
     /// Pay `TCP_NODELAY` if this write could otherwise be the one
     /// Nagle holds back — that is, if bytes of this stream are already
     /// in flight and the option is still unset. Called before EVERY
@@ -393,26 +472,357 @@ impl Entry {
     /// would sit on. A kernel that refuses the option is `io` here
     /// rather than at acquisition, which is the one place the
     /// deferral moves a row.
-    fn arm_nodelay(&mut self) -> Result<(), NetErr> {
-        if self.nodelay == Nodelay::InFlight {
+    fn arm_nodelay(&self) -> Result<(), NetErr> {
+        if self.nodelay() == Nodelay::InFlight {
             let Sock::Stream(s) = &self.sock else {
                 return Ok(());
             };
             #[cfg(test)]
             witness::op();
             s.set_nodelay(true).map_err(|e| host_io(&e))?;
-            self.nodelay = Nodelay::Set;
+            self.set_nodelay_state(Nodelay::Set);
         }
         Ok(())
     }
 
     /// Record that a write left bytes with the kernel: from here on
     /// this stream owes the option before its next write.
-    fn wrote(&mut self, n: usize) {
-        if n > 0 && self.nodelay == Nodelay::Fresh {
-            self.nodelay = Nodelay::InFlight;
+    fn wrote(&self, n: usize) {
+        if n > 0 {
+            let _ = self.nodelay.compare_exchange(
+                Nodelay::Fresh as u8,
+                Nodelay::InFlight as u8,
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
     }
+
+    /// What a park needs (s141): the raw OS handle (a stream when
+    /// `want_stream`, else a listener; the wrong kind is `io`) and the
+    /// armed deadline as an absolute instant, so every park a call makes
+    /// goes against the budget computed when the call began.
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    fn spec(&self, want_stream: bool) -> Result<ParkSpec, NetErr> {
+        let Some(raw) = self.sock.raw(want_stream) else {
+            return Err("io");
+        };
+        Ok((raw, self.deadline().map(|d| std::time::Instant::now() + d)))
+    }
+
+    /// Off the reactor hosts there is nothing to park on: the spec is
+    /// the bare check that the socket is the right kind.
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    fn spec(&self, want_stream: bool) -> Result<ParkSpec, NetErr> {
+        if self.sock.is_stream() == want_stream {
+            Ok(())
+        } else {
+            Err("io")
+        }
+    }
+
+    /// [`NetTable::read`]'s syscall half, into the caller's buffer
+    /// (s222: the shims lend the thread's reusable one —
+    /// `crate::scratch` — so no read allocates or zeroes a buffer of
+    /// its own). `buf` is non-empty. `Ok(None)` is `WouldBlock`:
+    /// nothing there yet, the caller parks.
+    fn read_ready(&self, buf: &mut [u8]) -> Result<Option<usize>, NetErr> {
+        if !self.sock.is_stream() {
+            return Err("io");
+        }
+        #[cfg(test)]
+        witness::hold_if_armed(self.probe.serial());
+        match self.sock.read(buf) {
+            Ok(0) => Err("closed"),
+            Ok(n) => Ok(Some(n)),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
+            Err(e) => Err(host_err(&e)),
+        }
+    }
+
+    /// [`NetTable::write`]'s syscall half: drain from `at`, recording
+    /// progress there. `Ok(false)` is `WouldBlock` with the buffer not
+    /// yet drained — the caller parks and calls again from `at`.
+    fn write_ready(&self, bytes: &[u8], at: &mut usize) -> Result<bool, NetErr> {
+        if !self.sock.is_stream() {
+            return Err("io");
+        }
+        while *at < bytes.len() {
+            // s149 (#290): the option before the write it could
+            // delay, never before the write it could not.
+            self.arm_nodelay()?;
+            match self.sock.write(&bytes[*at..]) {
+                // std's `write_all` verdict on a zero-length write of a
+                // non-empty buffer (`WriteZero`): `io`.
+                Ok(0) => return Err("io"),
+                Ok(n) => {
+                    *at += n;
+                    self.wrote(n);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(false),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(host_err(&e)),
+            }
+        }
+        Ok(true)
+    }
+
+    /// [`NetTable::writev`]'s syscall half: `bufs` is advanced past
+    /// what the kernel took, so a retry after a park continues from the
+    /// right byte of the right part. `Ok(false)` is `WouldBlock` with
+    /// parts remaining.
+    fn writev_ready(&self, bufs: &mut &mut [std::io::IoSlice<'_>]) -> Result<bool, NetErr> {
+        if !self.sock.is_stream() {
+            return Err("io");
+        }
+        while !bufs.is_empty() {
+            // s149 (#290), as in `write_ready`: a gathered write is
+            // one write, and a continuation of one is the segment
+            // Nagle would sit on.
+            self.arm_nodelay()?;
+            match self.sock.write_vectored(bufs) {
+                Ok(0) => return Err("io"),
+                Ok(n) => {
+                    std::io::IoSlice::advance_slices(bufs, n);
+                    self.wrote(n);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(false),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(host_err(&e)),
+            }
+        }
+        Ok(true)
+    }
+
+    /// [`NetTable::accept`]'s syscall half: the connection the kernel
+    /// hands over and whether its posture rode the accept (`accept4`),
+    /// not yet in any table. `Ok(None)` is "nothing to take": no
+    /// connection is pending (`WouldBlock`), or the one that was pending
+    /// was aborted by its peer before the take (`ECONNABORTED`, whose
+    /// manual says to retry). The caller parks against its budget and
+    /// tries again.
+    fn accept_ready(&self) -> Result<Option<(Sock, bool)>, NetErr> {
+        if self.sock.is_stream() {
+            return Err("io");
+        }
+        match self.sock.accept() {
+            Ok(taken) => Ok(Some(taken)),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(host_err(&e)),
+        }
+    }
+
+    /// [`NetTable::write_some`]'s whole body: one send, never a park.
+    fn write_some(&self, bytes: &[u8]) -> Result<usize, NetErr> {
+        if !self.sock.is_stream() {
+            return Err("io");
+        }
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        self.arm_nodelay()?;
+        loop {
+            match self.sock.send_now(bytes) {
+                Ok(0) => return Err("io"),
+                Ok(n) => {
+                    self.wrote(n);
+                    return Ok(n);
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    crate::fs::os_error_record(&err);
+                    return Err("busy");
+                }
+                Err(err) => return Err(host_err(&err)),
+            }
+        }
+    }
+
+    /// [`NetTable::port`]'s body.
+    fn port(&self) -> Result<i64, NetErr> {
+        #[cfg(test)]
+        witness::op();
+        let addr = match &self.sock {
+            Sock::Listener(l) => l.local_addr(),
+            Sock::Stream(s) => s.local_addr(),
+            // A unix-domain socket has no port: `io`, the wrong-kind
+            // answer.
+            #[cfg(unix)]
+            _ => return Err("io"),
+        };
+        addr.map(|a| i64::from(a.port())).map_err(|e| host_err(&e))
+    }
+
+    /// [`NetTable::set_nodelay`]'s body.
+    fn set_nodelay(&self, on: bool) -> Result<(), NetErr> {
+        let Sock::Stream(s) = &self.sock else {
+            return Err("io");
+        };
+        // s149 (#290): a program that ASKS is answered at once — the
+        // deferral is the runtime's own default finding a cheaper
+        // moment, never a program's call being put off. `false` also
+        // ends the deferral: the runtime does not set an option the
+        // program has told it not to want.
+        #[cfg(test)]
+        witness::op();
+        s.set_nodelay(on).map_err(|e| host_io(&e))?;
+        self.set_nodelay_state(if on { Nodelay::Set } else { Nodelay::Never });
+        Ok(())
+    }
+
+    /// [`NetTable::peer_cred`]'s body (unix; windows answers
+    /// `unsupported` before any handle is looked at).
+    #[cfg(unix)]
+    fn peer_cred(&self) -> Result<(i64, i64, i64), NetErr> {
+        use std::os::fd::AsRawFd as _;
+        let Sock::UnixStream(s) = &self.sock else {
+            return Err("io");
+        };
+        #[cfg(test)]
+        witness::op();
+        peer_cred_of(s.as_raw_fd()).map_err(|e| host_io(&e))
+    }
+
+    /// The OS descriptor behind this socket.
+    #[cfg(unix)]
+    fn raw_fd(&self) -> std::os::fd::RawFd {
+        use std::os::fd::AsRawFd as _;
+        match &self.sock {
+            Sock::Listener(l) => l.as_raw_fd(),
+            Sock::Stream(s) => s.as_raw_fd(),
+            Sock::UnixListener(l, _) => l.as_raw_fd(),
+            Sock::UnixStream(s) => s.as_raw_fd(),
+        }
+    }
+}
+
+/// A listener's posture before it enters a table (s138): non-blocking
+/// on the reactor hosts, so the accept after a wake takes the
+/// connection or answers `WouldBlock`. A listener the runtime cannot put
+/// under its posture is `io`.
+fn listener_posture(s: &Sock) -> Result<(), NetErr> {
+    if REACTOR_HOST && let Err(e) = s.set_nonblocking(true) {
+        return Err(host_io(&e));
+    }
+    Ok(())
+}
+
+/// A stream's posture before it enters a table (s141): non-blocking on
+/// the reactor hosts unless the kernel already handed it over so
+/// (`already`, `accept4`). `TCP_NODELAY` is deferred to the first write
+/// Nagle could hold back ([`Entry::arm_nodelay`]).
+fn stream_posture(s: &Sock, already: bool) -> Result<(), NetErr> {
+    if REACTOR_HOST
+        && !already
+        && let Err(e) = s.set_nonblocking(true)
+    {
+        return Err(host_io(&e));
+    }
+    Ok(())
+}
+
+/// Bind + listen a TCP socket ([`NetTable::listen`]), not yet in any
+/// table, so the shim tier binds with the table lock released.
+fn bind_tcp(addr: &str) -> Result<Sock, NetErr> {
+    #[cfg(test)]
+    witness::op();
+    TcpListener::bind(addr)
+        .map(Sock::Listener)
+        .map_err(|e| host_err(&e))
+}
+
+/// [`bind_tcp`] with the two listener options ([`NetTable::listen_with`]).
+fn bind_tcp_with(addr: &str, reuse_port: bool, backlog: i64) -> Result<Sock, NetErr> {
+    #[cfg(test)]
+    witness::op();
+    #[cfg(unix)]
+    {
+        bind_with(addr, reuse_port, backlog)
+            .map(Sock::Listener)
+            .map_err(|e| host_err(&e))
+    }
+    #[cfg(not(unix))]
+    {
+        if reuse_port {
+            return Err("unsupported");
+        }
+        // The backlog hint is the runtime's default on this host
+        // at this pin (std's bind; named in docs/platforms.md).
+        let _ = backlog;
+        TcpListener::bind(addr)
+            .map(Sock::Listener)
+            .map_err(|e| host_err(&e))
+    }
+}
+
+/// Bind + listen an `AF_UNIX` socket at `path`
+/// ([`NetTable::listen_unix`]); windows `unsupported`, by name.
+fn bind_unix(path: &str) -> Result<Sock, NetErr> {
+    #[cfg(test)]
+    witness::op();
+    #[cfg(unix)]
+    {
+        UnixListener::bind(path)
+            .map(|l| Sock::UnixListener(l, std::path::PathBuf::from(path)))
+            .map_err(|e| host_err(&e))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Err("unsupported")
+    }
+}
+
+/// The last half of a close (wolf-lang#1230), for a socket the table no
+/// longer lists: wait out any call still in its non-blocking syscall on
+/// it — each holds the entry only for that syscall, never across a park
+/// — and close the descriptor HERE, so it is closed when the close
+/// returns, as it was when the close ran inside the lock. A unix-domain
+/// listener's path is unlinked after its descriptor closes (s136); an
+/// EMPTY path is an adopted listener (s137, `[os.proc.inherit]`), whose
+/// file the parent bound and the parent removes.
+fn finish_close(mut e: std::sync::Arc<Entry>) {
+    let mut round = 0u32;
+    let entry = loop {
+        match std::sync::Arc::try_unwrap(e) {
+            Ok(entry) => break entry,
+            Err(still) => {
+                e = still;
+                wait_out(&mut round);
+            }
+        }
+    };
+    #[cfg(unix)]
+    if let Sock::UnixListener(_, path) = &entry.sock {
+        let path = path.clone();
+        drop(entry);
+        if !path.as_os_str().is_empty() {
+            let _ = std::fs::remove_file(path);
+        }
+        return;
+    }
+    drop(entry);
+}
+
+/// One step of a close's wait for a call in its syscall: a call that
+/// holds an entry is in a non-blocking syscall, so the wait is short —
+/// spin, then yield, then sleep briefly.
+fn wait_out(round: &mut u32) {
+    if *round < 64 {
+        std::hint::spin_loop();
+    } else if *round < 256 {
+        std::thread::yield_now();
+    } else {
+        std::thread::sleep(std::time::Duration::from_micros(50));
+    }
+    *round = round.saturating_add(1);
 }
 
 /// The process-local socket table, keyed by the `int` fd wolf code
@@ -425,7 +835,7 @@ impl Entry {
 /// argument).
 #[derive(Debug)]
 pub struct NetTable {
-    socks: Handles<Entry>,
+    socks: Handles<std::sync::Arc<Entry>>,
     /// s137 (#235, `[os.proc.inherit]`): the OS descriptors this table
     /// ADOPTED through [`NetTable::adopt_listener`]. An adopted fd is
     /// owned by exactly one slot; adopting the same number twice would
@@ -924,14 +1334,9 @@ impl NetTable {
         }
     }
 
+    /// A socket already under its posture enters the table: no syscall.
     fn push(&mut self, s: Sock) -> i64 {
-        self.socks.insert(Entry {
-            nodelay: Nodelay::of(&s),
-            sock: s,
-            deadline: None,
-            #[cfg(test)]
-            probe: witness::Probe::new(),
-        })
+        self.socks.insert(std::sync::Arc::new(Entry::new(s)))
     }
 
     /// A LISTENER enters the table (s138, #242, `[os.net.accept]`):
@@ -948,9 +1353,7 @@ impl NetTable {
     /// accept would answer `WouldBlock` to a program that asked to
     /// wait.
     fn push_listener(&mut self, s: Sock) -> Result<i64, NetErr> {
-        if REACTOR_HOST && let Err(e) = s.set_nonblocking(true) {
-            return Err(host_io(&e));
-        }
+        listener_posture(&s)?;
         Ok(self.push(s))
     }
 
@@ -987,21 +1390,22 @@ impl NetTable {
     /// with the connection, on macOS and windows it costs the flag
     /// write it always did.
     fn push_stream_under(&mut self, s: Sock, already: bool) -> Result<i64, NetErr> {
-        if REACTOR_HOST
-            && !already
-            && let Err(e) = s.set_nonblocking(true)
-        {
-            return Err(host_io(&e));
-        }
+        stream_posture(&s, already)?;
         Ok(self.push(s))
     }
 
-    fn entry(&mut self, fd: i64) -> Option<&mut Entry> {
-        self.socks.get_mut(fd)
+    fn entry(&self, fd: i64) -> Option<&std::sync::Arc<Entry>> {
+        self.socks.get(fd)
     }
 
-    fn get(&mut self, fd: i64) -> Option<&mut Sock> {
-        self.entry(fd).map(|e| &mut e.sock)
+    /// The entry behind `fd`, held past the table lock (wolf-lang#1230):
+    /// the shim tier's lookup, the one thing its lock covers.
+    fn held(&self, fd: i64) -> Result<std::sync::Arc<Entry>, NetErr> {
+        self.entry(fd).cloned().ok_or("io")
+    }
+
+    fn get(&self, fd: i64) -> Option<&Sock> {
+        self.entry(fd).map(|e| &e.sock)
     }
 
     /// What a park needs, snapshotted under the table lock BEFORE the
@@ -1014,25 +1418,8 @@ impl NetTable {
     /// `Mutex`) takes this under a short lock and parks with the lock
     /// RELEASED — a blocked accept holding the table would deadlock the
     /// connect that resolves it.
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     fn park_spec(&mut self, fd: i64, want_stream: bool) -> Result<ParkSpec, NetErr> {
-        let Some(e) = self.entry(fd) else {
-            return Err("io");
-        };
-        let Some(raw) = e.sock.raw(want_stream) else {
-            return Err("io");
-        };
-        Ok((raw, e.deadline.map(|d| std::time::Instant::now() + d)))
-    }
-
-    /// Off the reactor hosts there is nothing to park on: the spec is
-    /// the bare check that the handle is the right kind.
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    fn park_spec(&mut self, fd: i64, want_stream: bool) -> Result<ParkSpec, NetErr> {
-        match self.get(fd) {
-            Some(s) if s.is_stream() == want_stream => Ok(()),
-            _ => Err("io"),
-        }
+        self.entry(fd).ok_or("io")?.spec(want_stream)
     }
 
     /// Park in the reactor until `fd` (a stream when `want_stream`,
@@ -1059,10 +1446,9 @@ impl NetTable {
             let Some(e) = self.entry(fd) else {
                 return Err("io");
             };
-            e.deadline = u64::try_from(millis)
-                .ok()
-                .filter(|&m| m > 0)
-                .map(std::time::Duration::from_millis);
+            let ms = u64::try_from(millis).ok().filter(|&m| m > 0).unwrap_or(0);
+            e.deadline_ms
+                .store(ms, std::sync::atomic::Ordering::Relaxed);
             Ok(())
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
@@ -1076,12 +1462,8 @@ impl NetTable {
     /// an ephemeral port (the corpus discipline: loopback + port 0,
     /// never a fixed port, never an external host).
     pub fn listen(&mut self, addr: &str) -> Result<i64, NetErr> {
-        #[cfg(test)]
-        witness::op();
-        match TcpListener::bind(addr) {
-            Ok(l) => self.push_listener(Sock::Listener(l)),
-            Err(e) => Err(host_err(&e)),
-        }
+        let s = bind_tcp(addr)?;
+        self.push_listener(s)
     }
 
     /// `net_listen_with(addr, reuse_port, backlog)` (s137, #234,
@@ -1106,28 +1488,8 @@ impl NetTable {
         reuse_port: bool,
         backlog: i64,
     ) -> Result<i64, NetErr> {
-        #[cfg(test)]
-        witness::op();
-        #[cfg(unix)]
-        {
-            match bind_with(addr, reuse_port, backlog) {
-                Ok(l) => self.push_listener(Sock::Listener(l)),
-                Err(e) => Err(host_err(&e)),
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            if reuse_port {
-                return Err("unsupported");
-            }
-            // The backlog hint is the runtime's default on this host
-            // at this pin (std's bind; named in docs/platforms.md).
-            let _ = backlog;
-            match TcpListener::bind(addr) {
-                Ok(l) => self.push_listener(Sock::Listener(l)),
-                Err(e) => Err(host_err(&e)),
-            }
-        }
+        let s = bind_tcp_with(addr, reuse_port, backlog)?;
+        self.push_listener(s)
     }
 
     /// `net_adopt_listener(fd)` (s137, #235, `[os.proc.inherit]`): take
@@ -1257,20 +1619,8 @@ impl NetTable {
     /// winsock binding beyond `WSAPoll` (D15); the serving rung is
     /// named, not silently `io`.
     pub fn listen_unix(&mut self, path: &str) -> Result<i64, NetErr> {
-        #[cfg(test)]
-        witness::op();
-        #[cfg(unix)]
-        {
-            match UnixListener::bind(path) {
-                Ok(l) => self.push_listener(Sock::UnixListener(l, std::path::PathBuf::from(path))),
-                Err(e) => Err(host_err(&e)),
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            Err("unsupported")
-        }
+        let s = bind_unix(path)?;
+        self.push_listener(s)
     }
 
     /// `net_connect_unix(path)` (s136, #227): dial the `AF_UNIX`
@@ -1285,16 +1635,7 @@ impl NetTable {
     /// The local port a listener (or stream) is bound to — how a
     /// port-0 bind learns what it got.
     pub fn port(&mut self, fd: i64) -> Result<i64, NetErr> {
-        #[cfg(test)]
-        witness::op();
-        let addr = match self.get(fd) {
-            Some(Sock::Listener(l)) => l.local_addr(),
-            Some(Sock::Stream(s)) => s.local_addr(),
-            // A unix-domain socket has no port: `io`, the wrong-kind
-            // answer.
-            _ => return Err("io"),
-        };
-        addr.map(|a| i64::from(a.port())).map_err(|e| host_err(&e))
+        self.entry(fd).ok_or("io")?.port()
     }
 
     /// Park until one connection is this handle's (reactor-routed on
@@ -1325,31 +1666,15 @@ impl NetTable {
     }
 
     /// [`NetTable::accept`]'s syscall half — tried FIRST (s141), and
-    /// again after every readiness wake. `Ok(None)` is "nothing to
-    /// take": no connection is pending (`WouldBlock` off the
-    /// non-blocking listener — the ordinary answer of a call that
-    /// arrives before any dial, and the lost-race answer of s138), or
-    /// the one that was pending was aborted by its peer before the take
-    /// (`ECONNABORTED`, which linux reports at accept and whose manual
-    /// says to retry). The caller parks against its budget and tries
-    /// again. The shim tier calls this under the table lock, which the
-    /// park never holds.
+    /// again after every readiness wake ([`Entry::accept_ready`]); the
+    /// connection it takes enters this table under the stream posture.
+    /// `Ok(None)` is "nothing to take", and the caller parks against its
+    /// budget and tries again.
     fn accept_ready(&mut self, fd: i64) -> Result<Option<i64>, NetErr> {
-        let accepted = match self.get(fd) {
-            Some(l) if !l.is_stream() => l.accept(),
-            _ => return Err("io"),
-        };
-        match accepted {
-            Ok((s, already)) => self.push_stream_under(s, already).map(Some),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::ConnectionAborted
-                ) =>
-            {
-                Ok(None)
-            }
-            Err(e) => Err(host_err(&e)),
+        let taken = self.entry(fd).ok_or("io")?.accept_ready()?;
+        match taken {
+            Some((s, already)) => self.push_stream_under(s, already).map(Some),
+            None => Ok(None),
         }
     }
 
@@ -1390,23 +1715,9 @@ impl NetTable {
         Ok(buf)
     }
 
-    /// [`NetTable::read`]'s syscall half, into the caller's buffer
-    /// (s222: the shims lend the thread's reusable one —
-    /// `crate::scratch` — so no read allocates or zeroes a buffer of
-    /// its own). `buf` is non-empty. `Ok(None)` is `WouldBlock`:
-    /// nothing there yet, the caller parks.
+    /// [`NetTable::read`]'s syscall half ([`Entry::read_ready`]).
     fn read_ready(&mut self, fd: i64, buf: &mut [u8]) -> Result<Option<usize>, NetErr> {
-        let Some(e) = self.entry(fd).filter(|e| e.sock.is_stream()) else {
-            return Err("io");
-        };
-        #[cfg(test)]
-        witness::hold_if_armed(e.probe.serial());
-        match e.sock.read(buf) {
-            Ok(0) => Err("closed"),
-            Ok(n) => Ok(Some(n)),
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
-            Err(e) => Err(host_err(&e)),
-        }
+        self.entry(fd).ok_or("io")?.read_ready(buf)
     }
 
     /// Write the whole buffer, the syscall first (s141): what the send
@@ -1419,31 +1730,9 @@ impl NetTable {
         drain(spec, bytes, |bytes, at| self.write_ready(fd, bytes, at))
     }
 
-    /// [`NetTable::write`]'s syscall half: drain from `at`, recording
-    /// progress there. `Ok(false)` is `WouldBlock` with the buffer not
-    /// yet drained — the caller parks and calls again from `at`.
+    /// [`NetTable::write`]'s syscall half ([`Entry::write_ready`]).
     fn write_ready(&mut self, fd: i64, bytes: &[u8], at: &mut usize) -> Result<bool, NetErr> {
-        let Some(e) = self.entry(fd).filter(|e| e.sock.is_stream()) else {
-            return Err("io");
-        };
-        while *at < bytes.len() {
-            // s149 (#290): the option before the write it could
-            // delay, never before the write it could not.
-            e.arm_nodelay()?;
-            match e.sock.write(&bytes[*at..]) {
-                // std's `write_all` verdict on a zero-length write of a
-                // non-empty buffer (`WriteZero`): `io`.
-                Ok(0) => return Err("io"),
-                Ok(n) => {
-                    *at += n;
-                    e.wrote(n);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(false),
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(host_err(&e)),
-            }
-        }
-        Ok(true)
+        self.entry(fd).ok_or("io")?.write_ready(bytes, at)
     }
 
     /// `net_writev` (s141, #254, `[os.net.writev]`): every part, in
@@ -1462,35 +1751,13 @@ impl NetTable {
         drain_vectored(spec, &mut gather, |bufs| self.writev_ready(fd, bufs))
     }
 
-    /// [`NetTable::writev`]'s syscall half: `bufs` is advanced past
-    /// what the kernel took, so a retry after a park continues from the
-    /// right byte of the right part. `Ok(false)` is `WouldBlock` with
-    /// parts remaining.
+    /// [`NetTable::writev`]'s syscall half ([`Entry::writev_ready`]).
     fn writev_ready(
         &mut self,
         fd: i64,
         bufs: &mut &mut [std::io::IoSlice<'_>],
     ) -> Result<bool, NetErr> {
-        let Some(e) = self.entry(fd).filter(|e| e.sock.is_stream()) else {
-            return Err("io");
-        };
-        while !bufs.is_empty() {
-            // s149 (#290), as in `write_ready`: a gathered write is
-            // one write, and a continuation of one is the segment
-            // Nagle would sit on.
-            e.arm_nodelay()?;
-            match e.sock.write_vectored(bufs) {
-                Ok(0) => return Err("io"),
-                Ok(n) => {
-                    std::io::IoSlice::advance_slices(bufs, n);
-                    e.wrote(n);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(false),
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(host_err(&e)),
-            }
-        }
-        Ok(true)
+        self.entry(fd).ok_or("io")?.writev_ready(bufs)
     }
 
     /// `net_write_some(fd, bytes)` (s290, `[os.net.write.some]`): ONE send
@@ -1506,28 +1773,7 @@ impl NetTable {
     /// std), so it never parks whatever the socket's mode; on windows the
     /// stream lives non-blocking under the runtime (`[os.net.io]`).
     pub fn write_some(&mut self, fd: i64, bytes: &[u8]) -> Result<usize, NetErr> {
-        let Some(e) = self.entry(fd).filter(|e| e.sock.is_stream()) else {
-            return Err("io");
-        };
-        if bytes.is_empty() {
-            return Ok(0);
-        }
-        e.arm_nodelay()?;
-        loop {
-            match e.sock.send_now(bytes) {
-                Ok(0) => return Err("io"),
-                Ok(n) => {
-                    e.wrote(n);
-                    return Ok(n);
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    crate::fs::os_error_record(&err);
-                    return Err("busy");
-                }
-                Err(err) => return Err(host_err(&err)),
-            }
-        }
+        self.entry(fd).ok_or("io")?.write_some(bytes)
     }
 
     /// `net_peer_cred(fd)` (s290, `[os.net.peer.cred]`): `(pid, uid, gid)` of
@@ -1540,13 +1786,7 @@ impl NetTable {
     pub fn peer_cred(&mut self, fd: i64) -> Result<(i64, i64, i64), NetErr> {
         #[cfg(unix)]
         {
-            use std::os::fd::AsRawFd as _;
-            let Some(Sock::UnixStream(s)) = self.get(fd) else {
-                return Err("io");
-            };
-            #[cfg(test)]
-            witness::op();
-            peer_cred_of(s.as_raw_fd()).map_err(|e| host_io(&e))
+            self.entry(fd).ok_or("io")?.peer_cred()
         }
         #[cfg(not(unix))]
         {
@@ -1561,68 +1801,51 @@ impl NetTable {
     /// unix-domain stream (the option is TCP's), a forged or closed
     /// handle: `io`.
     pub fn set_nodelay(&mut self, fd: i64, on: bool) -> Result<(), NetErr> {
-        let Some(e) = self.entry(fd) else {
-            return Err("io");
-        };
-        let Sock::Stream(s) = &e.sock else {
-            return Err("io");
-        };
-        // s149 (#290): a program that ASKS is answered at once — the
-        // deferral is the runtime's own default finding a cheaper
-        // moment, never a program's call being put off. `false` also
-        // ends the deferral: the runtime does not set an option the
-        // program has told it not to want.
-        #[cfg(test)]
-        witness::op();
-        s.set_nodelay(on).map_err(|e| host_io(&e))?;
-        e.nodelay = if on { Nodelay::Set } else { Nodelay::Never };
-        Ok(())
+        self.entry(fd).ok_or("io")?.set_nodelay(on)
     }
+
     /// Close a socket; drop closes. Double close (or a forged fd) is
     /// the `io` row. A unix-domain LISTENER's path is unlinked here
     /// (s136, `[os.net.unix]`): the runtime bound it, the runtime
     /// removes it, so a clean shutdown leaves no stale socket file
     /// for the next bind to refuse as `exists`. A stream's close never
-    /// touches the path.
+    /// touches the path. The two halves are [`NetTable::unlist`] and
+    /// [`finish_close`].
     pub fn close(&mut self, fd: i64) -> Result<(), NetErr> {
-        match self.socks.remove(fd) {
-            Some(gone) => {
-                let gone = Some(gone);
-                #[cfg(unix)]
-                {
-                    // s137: an adopted descriptor leaves the adopted
-                    // set with its slot (the number may come back
-                    // through a later adopt, legitimately).
-                    if let Some(e) = &gone {
-                        use std::os::fd::AsRawFd as _;
-                        let raw = match &e.sock {
-                            Sock::Listener(l) => l.as_raw_fd(),
-                            Sock::Stream(s) => s.as_raw_fd(),
-                            Sock::UnixListener(l, _) => l.as_raw_fd(),
-                            Sock::UnixStream(s) => s.as_raw_fd(),
-                        };
-                        self.adopted.retain(|&a| a != raw);
-                    }
-                    if let Some(Entry {
-                        sock: Sock::UnixListener(l, path),
-                        ..
-                    }) = gone
-                    {
-                        drop(l);
-                        // An EMPTY path is an adopted listener (s137,
-                        // `[os.proc.inherit]`): the parent bound the
-                        // file, the parent removes it.
-                        if !path.as_os_str().is_empty() {
-                            let _ = std::fs::remove_file(path);
-                        }
-                    }
-                }
-                #[cfg(not(unix))]
-                drop(gone);
-                Ok(())
-            }
-            _ => Err("io"),
+        let (gone, adopted) = self.unlist(fd).ok_or("io")?;
+        #[cfg(unix)]
+        let raw = gone.raw_fd();
+        finish_close(gone);
+        #[cfg(unix)]
+        if adopted {
+            self.unadopt(raw);
         }
+        #[cfg(not(unix))]
+        let _ = adopted;
+        Ok(())
+    }
+
+    /// The first half of a close (wolf-lang#1230): the handle leaves the
+    /// table — the shim tier does this under the lock — and the entry
+    /// comes back with whether its descriptor was ADOPTED (s137). An
+    /// adopted number stays in the adopted set until its descriptor is
+    /// closed ([`NetTable::unadopt`]), so a second adopt of a number that
+    /// is still open is `io`, as before.
+    fn unlist(&mut self, fd: i64) -> Option<(std::sync::Arc<Entry>, bool)> {
+        let gone = self.socks.remove(fd)?;
+        #[cfg(unix)]
+        let adopted = self.adopted.contains(&gone.raw_fd());
+        #[cfg(not(unix))]
+        let adopted = false;
+        Some((gone, adopted))
+    }
+
+    /// s137: an adopted descriptor leaves the adopted set once it is
+    /// closed (the number may come back through a later adopt,
+    /// legitimately).
+    #[cfg(unix)]
+    fn unadopt(&mut self, raw: std::os::fd::RawFd) {
+        self.adopted.retain(|&a| a != raw);
     }
 }
 
@@ -1638,25 +1861,34 @@ impl NetTable {
 // shims' shape symbol for symbol.
 //
 // LOCK DISCIPLINE (the one place this family may not be fs-verbatim):
-// the process table is one `Mutex<NetTable>`, and accept/read/write
-// may PARK — under native tasks a blocked accept holds its thread
-// until the connect that resolves it runs on another. Holding the
-// table across a park would deadlock exactly that pair, so the
-// parking shims snapshot the park parameters under a short lock
-// ([`NetTable::park_spec`]), try the syscall half (`*_ready`) under
-// another short lock, and only when the kernel answers `WouldBlock`
-// park in the reactor with the lock RELEASED, then relock and try
-// again (s141, [`try_then_park`]). The window between readiness and
-// syscall is the same one `std::net` callers live with. For streams
-// the corpus discipline (one logical owner per socket) keeps it
-// moot; for a LISTENER it is not moot — N processes share one by
+// the process table is one `Mutex<NetTable>`, and since wolf-lang#1230
+// it covers the LOOKUP of a handle and nothing else. Each socket is a
+// shared [`Entry`]: a call takes the lock once ([`lookup`]), clones the
+// entry, releases the lock, reads the park parameters off the entry and
+// makes its syscall on it. No socket syscall runs inside the lock — not
+// the read or write, the accept, the bind, a posture, an option, or the
+// close of a descriptor ([`finish_close`]). Until #1230 each call took the
+// lock twice and made its non-blocking syscall inside it, so the threads
+// of a server queued on one lock for each other's syscalls (lobo: 24
+// futex waits a request on one address at four cpus).
+// accept/read/write may PARK — under native tasks a blocked accept holds
+// its thread until the connect that resolves it runs on another — and
+// the entry is held only for one attempt's syscall, never across a park:
+// after a wake the handle is looked up again ([`attempt_entry`]), so a
+// close made during the park is the next attempt's `io`, as it always
+// was. A holder never takes the lock while it holds an entry, so a close
+// that waits out a holder can never wait on itself. The window between
+// readiness and syscall is the same one `std::net` callers live with.
+// For streams the corpus discipline (one logical owner per socket) keeps
+// it moot; for a LISTENER it is not moot — N processes share one by
 // design (`[os.proc.inherit]`) — and a take that finds nothing goes
 // back to the reactor against the budget computed at entry (s138,
-// `[os.net.accept]`).
+// `[os.net.accept]`). The few calls that still work under the lock do so
+// for their order against a close: the adopt (the adopted set), the
+// readiness-set and spawn maps, and a close's readiness-set removal.
 // Off the reactor hosts the shims keep the v0 blocking-syscall
-// posture — the syscall itself blocks under the lock, the honest
-// mirror of the checked lane's own path (native codegen is
-// linux-gated at this tier anyway).
+// posture — the syscall itself blocks, now with the lock released, so
+// a socket waiting there no longer stops every other one.
 
 /// Error codes of the net family (lowering maps them to row tags,
 /// coarsening any the call's row does not declare to `io` — the
@@ -1925,6 +2157,50 @@ fn tbl() -> Table {
     Table(guard)
 }
 
+/// The shim tier's lookup for a call on `fd` (wolf-lang#1230): ONE take
+/// of the table lock, for the entry, which the call holds past the lock;
+/// the park parameters are read off the entry with the lock released.
+/// The wrong kind, a forged or a closed handle is `io`.
+fn lookup(fd: i64, want_stream: bool) -> Result<(std::sync::Arc<Entry>, ParkSpec), NetErr> {
+    let e = tbl().held(fd)?;
+    let spec = e.spec(want_stream)?;
+    Ok((e, spec))
+}
+
+/// The entry for one attempt of a parking call: the one [`lookup`]
+/// returned, for the first attempt; after a park, the handle looked up
+/// again, so a close made during the park is the attempt's `io`, as it
+/// always was. The attempt drops it before it returns, so no park holds
+/// an entry and a close never waits on a park.
+fn attempt_entry(
+    first: &mut Option<std::sync::Arc<Entry>>,
+    fd: i64,
+) -> Result<std::sync::Arc<Entry>, NetErr> {
+    match first.take() {
+        Some(e) => Ok(e),
+        None => tbl().held(fd),
+    }
+}
+
+/// The entry behind `fd` for a call that never parks, taken from the
+/// table under one short take and held past it.
+fn held(fd: i64) -> Result<std::sync::Arc<Entry>, NetErr> {
+    tbl().held(fd)
+}
+
+/// A listener the shim tier bound enters the process table under its
+/// posture: the flag write with the lock released, then one short take.
+fn enter_listener(s: Sock) -> Result<i64, NetErr> {
+    listener_posture(&s)?;
+    Ok(tbl().push(s))
+}
+
+/// A stream the shim tier dialed or accepted, likewise.
+fn enter_stream(s: Sock, already: bool) -> Result<i64, NetErr> {
+    stream_posture(&s, already)?;
+    Ok(tbl().push(s))
+}
+
 /// The lock rows' witnesses, compiled into test builds only.
 ///
 /// Per thread: how many times the table lock was taken, whether it is
@@ -2062,7 +2338,7 @@ pub unsafe extern "C" fn __wolf_rt_net_listen(ap: i64, al: i64) -> i64 {
     // entry; a host refusal leaves its own (`[os.fs.error]`).
     crate::fs::os_error_clear();
     let addr = unsafe { view(ap, al) };
-    match tbl().listen(addr) {
+    match bind_tcp(addr).and_then(enter_listener) {
         Ok(fd) => fd,
         Err(t) => -code_of_tag(t),
     }
@@ -2080,7 +2356,7 @@ pub unsafe extern "C" fn __wolf_rt_net_listen(ap: i64, al: i64) -> i64 {
 pub unsafe extern "C" fn __wolf_rt_net_listen_unix(pp: i64, pl: i64) -> i64 {
     crate::fs::os_error_clear();
     let path = unsafe { view(pp, pl) };
-    match tbl().listen_unix(path) {
+    match bind_unix(path).and_then(enter_listener) {
         Ok(fd) => fd,
         Err(t) => -code_of_tag(t),
     }
@@ -2103,7 +2379,7 @@ pub unsafe extern "C" fn __wolf_rt_net_listen_with(
 ) -> i64 {
     crate::fs::os_error_clear();
     let addr = unsafe { view(ap, al) };
-    match tbl().listen_with(addr, reuse != 0, backlog) {
+    match bind_tcp_with(addr, reuse != 0, backlog).and_then(enter_listener) {
         Ok(fd) => fd,
         Err(t) => -code_of_tag(t),
     }
@@ -2242,7 +2518,7 @@ pub unsafe extern "C" fn __wolf_rt_net_wait(hdr: i64, deadline: i64, out: i64) -
 unsafe fn __wolf_rt_net_connect_unix_parks(pp: i64, pl: i64) -> i64 {
     crate::fs::os_error_clear();
     let path = unsafe { view(pp, pl) };
-    match dial_unix(path).and_then(|s| tbl().push_stream(s)) {
+    match dial_unix(path).and_then(|s| enter_stream(s, false)) {
         Ok(fd) => fd,
         Err(t) => -code_of_tag(t),
     }
@@ -2267,7 +2543,8 @@ pub unsafe extern "C" fn __wolf_rt_net_connect_unix(pp: i64, pl: i64) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_net_port(fd: i64) -> i64 {
     crate::fs::os_error_clear();
-    match tbl().port(fd) {
+    let entry = held(fd);
+    match entry.and_then(|e| e.port()) {
         Ok(p) => p,
         Err(t) => -code_of_tag(t),
     }
@@ -2284,11 +2561,15 @@ pub extern "C" fn __wolf_rt_net_port(fd: i64) -> i64 {
 /// already queued is answered with no park.
 fn __wolf_rt_net_accept_parks(fd: i64) -> i64 {
     crate::fs::os_error_clear();
-    let spec = match tbl().park_spec(fd, false) {
-        Ok(spec) => spec,
+    let (first, spec) = match lookup(fd, false) {
+        Ok(found) => found,
         Err(t) => return -code_of_tag(t),
     };
-    match try_then_park(spec, Interest::Read, || tbl().accept_ready(fd)) {
+    let mut first = Some(first);
+    let taken = try_then_park(spec, Interest::Read, || {
+        attempt_entry(&mut first, fd)?.accept_ready()
+    });
+    match taken.and_then(|(s, already)| enter_stream(s, already)) {
         Ok(nfd) => nfd,
         Err(t) => -code_of_tag(t),
     }
@@ -2314,7 +2595,7 @@ pub extern "C" fn __wolf_rt_net_accept(fd: i64) -> i64 {
 unsafe fn __wolf_rt_net_connect_parks(ap: i64, al: i64) -> i64 {
     crate::fs::os_error_clear();
     let addr = unsafe { view(ap, al) };
-    match dial(addr).and_then(|s| tbl().push_stream(s)) {
+    match dial(addr).and_then(|s| enter_stream(s, false)) {
         Ok(fd) => fd,
         Err(t) => -code_of_tag(t),
     }
@@ -2348,7 +2629,8 @@ unsafe fn __wolf_rt_net_connect_within_parks(ap: i64, al: i64, within: i64) -> i
         return -net_code::INVALID;
     };
     let addr = unsafe { view(ap, al) };
-    match dial_within(addr, std::time::Duration::from_millis(ms)).and_then(|s| tbl().push_stream(s))
+    match dial_within(addr, std::time::Duration::from_millis(ms))
+        .and_then(|s| enter_stream(s, false))
     {
         Ok(fd) => fd,
         Err(t) => -code_of_tag(t),
@@ -2708,16 +2990,19 @@ pub unsafe extern "C" fn __wolf_rt_net_write_bytes_until(fd: i64, hdr: i64, unti
 /// `emit` sees the bytes read, in the thread's reusable buffer (s222,
 /// #635: never a fresh zeroed one), and copies out what it keeps.
 fn read_shim<R>(fd: i64, max: i64, emit: impl FnOnce(&[u8]) -> R) -> Result<R, i64> {
-    let spec = match tbl().park_spec(fd, true) {
-        Ok(spec) => spec,
+    let (first, spec) = match lookup(fd, true) {
+        Ok(found) => found,
         Err(t) => return Err(code_of_tag(t)),
     };
     if max <= 0 {
         return Ok(emit(&[]));
     }
+    let mut first = Some(first);
     crate::scratch::with_read_buf(crate::scratch::clamp(max), |buf| {
-        let n = try_then_park(spec, Interest::Read, || tbl().read_ready(fd, &mut *buf))
-            .map_err(code_of_tag)?;
+        let n = try_then_park(spec, Interest::Read, || {
+            attempt_entry(&mut first, fd)?.read_ready(&mut *buf)
+        })
+        .map_err(code_of_tag)?;
         Ok(emit(&buf[..n]))
     })
 }
@@ -2725,11 +3010,14 @@ fn read_shim<R>(fd: i64, max: i64, emit: impl FnOnce(&[u8]) -> R) -> Result<R, i
 /// The write shims' shared body: snapshot, then drain from the top
 /// ([`drain`]), each park with the table lock released.
 fn write_shim(fd: i64, bytes: &[u8]) -> i64 {
-    let spec = match tbl().park_spec(fd, true) {
-        Ok(spec) => spec,
+    let (first, spec) = match lookup(fd, true) {
+        Ok(found) => found,
         Err(t) => return code_of_tag(t),
     };
-    match drain(spec, bytes, |bytes, at| tbl().write_ready(fd, bytes, at)) {
+    let mut first = Some(first);
+    match drain(spec, bytes, |bytes, at| {
+        attempt_entry(&mut first, fd)?.write_ready(bytes, at)
+    }) {
         Ok(()) => net_code::OK,
         Err(t) => code_of_tag(t),
     }
@@ -2895,11 +3183,14 @@ unsafe fn __wolf_rt_net_writev_parks(fd: i64, hdr: i64) -> i64 {
         };
         gather.push(part);
     }
-    let spec = match tbl().park_spec(fd, true) {
-        Ok(spec) => spec,
+    let (first, spec) = match lookup(fd, true) {
+        Ok(found) => found,
         Err(t) => return code_of_tag(t),
     };
-    match drain_vectored(spec, &mut gather, |bufs| tbl().writev_ready(fd, bufs)) {
+    let mut first = Some(first);
+    match drain_vectored(spec, &mut gather, |bufs| {
+        attempt_entry(&mut first, fd)?.writev_ready(bufs)
+    }) {
         Ok(()) => net_code::OK,
         Err(t) => code_of_tag(t),
     }
@@ -2952,11 +3243,14 @@ unsafe fn __wolf_rt_net_writev_head_parks(fd: i64, hp: i64, hl: i64, hdr: i64) -
         };
         gather.push(part);
     }
-    let spec = match tbl().park_spec(fd, true) {
-        Ok(spec) => spec,
+    let (first, spec) = match lookup(fd, true) {
+        Ok(found) => found,
         Err(t) => return code_of_tag(t),
     };
-    match drain_vectored(spec, &mut gather, |bufs| tbl().writev_ready(fd, bufs)) {
+    let mut first = Some(first);
+    match drain_vectored(spec, &mut gather, |bufs| {
+        attempt_entry(&mut first, fd)?.writev_ready(bufs)
+    }) {
         Ok(()) => net_code::OK,
         Err(t) => code_of_tag(t),
     }
@@ -2990,7 +3284,8 @@ pub unsafe extern "C" fn __wolf_rt_net_write_some(fd: i64, hdr: i64, out: i64) -
     let Some(bytes) = (unsafe { crate::list::u8_elems(hdr) }) else {
         return net_code::INVALID;
     };
-    match tbl().write_some(fd, bytes) {
+    let entry = held(fd);
+    match entry.and_then(|e| e.write_some(bytes)) {
         Ok(n) => {
             unsafe { crate::str::write_word(out, n as i64) };
             net_code::OK
@@ -3009,7 +3304,14 @@ pub unsafe extern "C" fn __wolf_rt_net_write_some(fd: i64, hdr: i64, out: i64) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_net_peer_cred(fd: i64, out: i64) -> i64 {
     crate::fs::os_error_clear();
-    match tbl().peer_cred(fd) {
+    #[cfg(unix)]
+    let cred = held(fd).and_then(|e| e.peer_cred());
+    #[cfg(not(unix))]
+    let cred: Result<(i64, i64, i64), NetErr> = {
+        let _ = fd;
+        Err("unsupported")
+    };
+    match cred {
         Ok((pid, uid, gid)) => {
             unsafe {
                 crate::str::write_word(out, pid);
@@ -3028,7 +3330,8 @@ pub unsafe extern "C" fn __wolf_rt_net_peer_cred(fd: i64, out: i64) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_net_nodelay(fd: i64, on: i64) -> i64 {
     crate::fs::os_error_clear();
-    match tbl().set_nodelay(fd, on != 0) {
+    let entry = held(fd);
+    match entry.and_then(|e| e.set_nodelay(on != 0)) {
         Ok(()) => net_code::OK,
         Err(t) => code_of_tag(t),
     }
@@ -3039,16 +3342,31 @@ pub extern "C" fn __wolf_rt_net_nodelay(fd: i64, on: i64) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_net_close(fd: i64) -> i64 {
     crate::fs::os_error_clear();
-    let mut t = tbl();
-    // s290 (`[os.ready.set]`): the handle leaves every readiness set while
-    // its descriptor is still open (the table's lock, then the sets').
-    if t.entry(fd).is_some() {
-        crate::ready::forget(crate::ready::Table::Net, fd);
+    let gone = {
+        let mut t = tbl();
+        // s290 (`[os.ready.set]`): the handle leaves every readiness set
+        // while its descriptor is still open (the table's lock, then the
+        // sets').
+        if t.entry(fd).is_some() {
+            crate::ready::forget(crate::ready::Table::Net, fd);
+        }
+        t.unlist(fd)
+    };
+    let Some((e, adopted)) = gone else {
+        return net_code::IO;
+    };
+    // wolf-lang#1230: the descriptor closes with the lock released, once
+    // any call still in its syscall on this socket has finished.
+    #[cfg(unix)]
+    let raw = e.raw_fd();
+    finish_close(e);
+    #[cfg(unix)]
+    if adopted {
+        tbl().unadopt(raw);
     }
-    match t.close(fd) {
-        Ok(()) => net_code::OK,
-        Err(t) => code_of_tag(t),
-    }
+    #[cfg(not(unix))]
+    let _ = adopted;
+    net_code::OK
 }
 
 /// `net_deadline(fd, ms) -> () ! {io}` — arm (`ms > 0`) or clear
