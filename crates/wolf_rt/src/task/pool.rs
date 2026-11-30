@@ -697,8 +697,6 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
         if extra {
             if p.unblocked.load(SeqCst) > p.target {
                 // Surplus: wait out the retire window, then leave.
-                #[cfg(unix)]
-                trim_own_stack(p, slot);
                 std::thread::park_timeout(RETIRE_WINDOW);
             } else {
                 // No surplus, so this extra cannot retire: sleep until
@@ -743,6 +741,11 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
                 EXITING.fetch_add(1, SeqCst);
                 p.vacate(slot);
                 p.running.fetch_sub(1, SeqCst);
+                // Its stack goes back to the store for the next worker:
+                // trimmed, so a stored stack pins no pages (wolf-lang#1249:
+                // until then the trim before every park did this).
+                #[cfg(unix)]
+                trim_own_stack(p, slot);
                 return;
             }
         } else {
@@ -758,7 +761,6 @@ const RETIRE_WINDOW: std::time::Duration = std::time::Duration::from_millis(50);
 /// How long a worker must stay parked with no work before it trims its
 /// stack (wolf-lang#1249): the retire window, the pool's one measure of
 /// a worker that is idle and not merely between tasks.
-#[allow(dead_code)] // the idle-trim rule's, which the next change applies
 pub(crate) const IDLE_TRIM: std::time::Duration = RETIRE_WINDOW;
 
 /// Idle parks, every worker's, since the process started: each time a
@@ -774,17 +776,13 @@ pub fn idle_parks() -> u64 {
 /// What an idle worker's sleep needs from its thread, so the rule it
 /// follows ([`idle_sleep`]) can be driven at a fixed clock by the rows.
 pub(crate) trait IdleSleep {
-    #[allow(dead_code)] // the idle-trim rule's (wolf-lang#1249)
     fn now(&self) -> std::time::Instant;
-    #[allow(dead_code)] // the idle-trim rule's (wolf-lang#1249)
     fn park_timeout(&self, d: std::time::Duration);
     fn park(&self);
-    #[allow(dead_code)] // the idle-trim rule's (wolf-lang#1249)
     fn still_idle(&self) -> bool;
     fn trim(&self);
     /// Whether this host trims at all (unix does; windows' stacks are
     /// the kernel's and are not trimmed here).
-    #[allow(dead_code)] // the idle-trim rule's (wolf-lang#1249)
     fn trims(&self) -> bool;
 }
 
@@ -817,11 +815,29 @@ impl IdleSleep for WorkerSleep<'_> {
     }
 }
 
-/// An idle worker's sleep. The rule: trim the stack, then sleep until
-/// work comes.
+/// An idle worker's sleep (wolf-lang#1249). The rule: park for
+/// [`IDLE_TRIM`]; if the whole window passed by the clock and the worker
+/// is still on the idle list (no spawn took it), trim the stack once and
+/// sleep until work comes. A park that ends sooner trims nothing and
+/// returns: work came, an extra was woken for its retire check, or a
+/// stale wake-up, and the worker's next park starts a new window.
+///
+/// Until #1249 the trim ran before every park, so a pool handing short
+/// tasks back and forth made a `madvise` per park (about two per proc)
+/// and, on a multi-cpu host, the TLB shootdowns they bring. The trim's
+/// `MADV_FREE` is lazy, so trimming a window later changes no resident
+/// count: the pages stay resident until the kernel needs them either way.
 fn idle_sleep(s: &impl IdleSleep) {
-    s.trim();
-    s.park();
+    if !s.trims() {
+        s.park();
+        return;
+    }
+    let since = s.now();
+    s.park_timeout(IDLE_TRIM);
+    if s.now().saturating_duration_since(since) >= IDLE_TRIM && s.still_idle() {
+        s.trim();
+        s.park();
+    }
 }
 
 fn have_visible_work(p: &Pool) -> bool {
