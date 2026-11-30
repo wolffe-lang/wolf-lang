@@ -10907,6 +10907,15 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // wolf-lang#1146 (`[os.net.connect.within]`): the dial with a
                 // budget rides the fd shape.
                 | "net_connect_within"
+                // `[os.net.resolve]`, `[os.net.connect.addrs]`,
+                // `[os.net.io.until]`: the bounded resolver, the numeric
+                // dial and the byte pair against an absolute end.
+                | "net_resolve"
+                | "net_resolve_until"
+                | "net_connect_addrs_within"
+                | "net_connect_addrs_until"
+                | "net_read_bytes_until"
+                | "net_write_bytes_until"
                 | "net_read"
                 | "net_write"
                 | "net_read_bytes"
@@ -15186,6 +15195,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             (10, "exists"),
             // s290 (`[os.net.write.some]`): the one send found no room.
             (11, "busy"),
+            // `[os.net.connect.addrs]`: a host or network unreachable.
+            (12, "unreachable"),
         ]
         .into_iter()
         .map(|(c, t)| {
@@ -15215,7 +15226,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             // unix-domain pair (s136, #227) rides the same shape.
             "net_listen" | "net_connect" | "net_listen_unix" | "net_connect_unix"
             | "net_listen_with" | "net_adopt_listener" | "net_port" | "net_accept"
-            | "net_connect_within" => {
+            | "net_connect_within" | "net_connect_addrs_within" | "net_connect_addrs_until" => {
                 let rc = match name {
                     "net_listen" | "net_connect" | "net_listen_unix" | "net_connect_unix" => {
                         let s = arg(0)?;
@@ -15240,6 +15251,21 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                             &[p, l, within],
                             Some(types::I64),
                         )
+                    }
+                    // `[os.net.connect.addrs]`: the `List[str]` of numeric
+                    // addresses is one header the shim READS (the foreign
+                    // chain, as `net_write_bytes`), then the port and the
+                    // end as they stand.
+                    "net_connect_addrs_within" | "net_connect_addrs_until" => {
+                        let addrs = arg(0)?;
+                        let port = arg(1)?;
+                        let end = arg(2)?;
+                        let sym = if name == "net_connect_addrs_within" {
+                            "__wolf_rt_net_connect_addrs_within"
+                        } else {
+                            "__wolf_rt_net_connect_addrs_until"
+                        };
+                        self.rt_call_foreign(sym, &[addrs, port, end], None, Some(types::I64))
                     }
                     // s137 (#234): the address, then the two options —
                     // `reuse_port` widened to the wire word the shim
@@ -15313,6 +15339,57 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     .rt_call_foreign(
                         "__wolf_rt_net_wait",
                         &[set, deadline],
+                        Some((slot, region)),
+                        Some(types::I64),
+                    )
+                    .expect("rc");
+                let hit = zero_eq(self, rc);
+                let eu = self.eu_ty_of(e.span)?;
+                let out = self.eu_join(
+                    eu,
+                    hit,
+                    |z| Ok(Some(z.load_flat(types::PTR, slot, region, e.span)?)),
+                    |zelf| Ok(zelf.code_tag_chain(rc, &tag_pairs, "io")),
+                )?;
+                Ok(Flow::Val(Some(out)))
+            }
+            // `[os.net.resolve]`: the name's `{ptr, len}` and the end; the
+            // addresses are MINTED into the container regions and handed
+            // back through the out slot (the `net_wait` posture).
+            "net_resolve" | "net_resolve_until" => {
+                let s = arg(0)?;
+                let (np, nl) = self.str_parts(s);
+                let end = arg(1)?;
+                let sym = if name == "net_resolve" {
+                    "__wolf_rt_net_resolve"
+                } else {
+                    "__wolf_rt_net_resolve_until"
+                };
+                let (region, slot) = self.rt_slot(8);
+                let rc = self
+                    .rt_call_foreign(sym, &[np, nl, end], Some((slot, region)), Some(types::I64))
+                    .expect("rc");
+                let hit = zero_eq(self, rc);
+                let eu = self.eu_ty_of(e.span)?;
+                let out = self.eu_join(
+                    eu,
+                    hit,
+                    |z| Ok(Some(z.load_flat(types::PTR, slot, region, e.span)?)),
+                    |zelf| Ok(zelf.code_tag_chain(rc, &tag_pairs, "io")),
+                )?;
+                Ok(Flow::Val(Some(out)))
+            }
+            // `[os.net.io.until]`: `net_read_bytes` with the end as a third
+            // word, the same minted list through the out slot.
+            "net_read_bytes_until" => {
+                let fd = arg(0)?;
+                let max = arg(1)?;
+                let end = arg(2)?;
+                let (region, slot) = self.rt_slot(8);
+                let rc = self
+                    .rt_call_foreign(
+                        "__wolf_rt_net_read_bytes_until",
+                        &[fd, max, end],
                         Some((slot, region)),
                         Some(types::I64),
                     )
@@ -15438,7 +15515,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 Ok(Flow::Val(Some(out)))
             }
             "net_write" | "net_close" | "net_deadline" | "net_write_bytes" | "net_writev"
-            | "net_writev_head" | "net_nodelay" => {
+            | "net_writev_head" | "net_nodelay" | "net_write_bytes_until" => {
                 let rc = match name {
                     "net_write" => {
                         let fd = arg(0)?;
@@ -15456,6 +15533,20 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         self.rt_call_foreign(
                             "__wolf_rt_net_write_bytes",
                             &[fd, hdr],
+                            None,
+                            Some(types::I64),
+                        )
+                    }
+                    // `[os.net.io.until]`: `net_write_bytes` with the end as
+                    // a third word; a fired end is `timeout`, which this
+                    // row declares.
+                    "net_write_bytes_until" => {
+                        let fd = arg(0)?;
+                        let hdr = arg(1)?;
+                        let end = arg(2)?;
+                        self.rt_call_foreign(
+                            "__wolf_rt_net_write_bytes_until",
+                            &[fd, hdr, end],
                             None,
                             Some(types::I64),
                         )
