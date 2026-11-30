@@ -1,0 +1,37 @@
+//! member: false
+//! resolve-budget-silent (container leg): the row's name server never
+//! answers these names, and the host resolver would wait 3 s for each; the
+//! lookup answers `timeout` inside its 300 ms bound, for a budget and for
+//! an end alike.
+
+fn within(name: str, ms: int) -> str {
+    let got = net_resolve(name, ms) else |e| match e {
+        invalid => { return "invalid" },
+        not_found => { return "not_found" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok {got.len}"
+}
+
+fn until(name: str, end: int) -> str {
+    let got = net_resolve_until(name, end) else |e| match e {
+        invalid => { return "invalid" },
+        not_found => { return "not_found" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok {got.len}"
+}
+
+fn main() -> int {
+    let t0 = time_now_ms()
+    let a = within("silent-a.resolver.test", 300)
+    let spent = time_now_ms() - t0
+    print("within {a} bounded {spent >= 280 && spent < 800}")
+    let end = time_now_ms() + 300
+    let b = until("silent-b.resolver.test", end)
+    let late = time_now_ms() - end
+    print("until {b} bounded {late >= 0 && late < 500}")
+    0
+}

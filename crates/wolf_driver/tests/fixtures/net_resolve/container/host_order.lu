@@ -1,0 +1,25 @@
+//! member: false
+//! resolve-host-order (container leg): every address the host resolver
+//! answers, in its order, each once, IPv6 in RFC 5952 text. `multi` comes
+//! from the row's hosts file (one address on two lines); `dns` comes from
+//! the row's own name server on loopback.
+
+fn show(name: str) -> str {
+    let got = net_resolve(name, 2000) else |e| match e {
+        invalid => { return "invalid" },
+        not_found => { return "not_found" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    var out = "ok"
+    for a in got {
+        out = "{out} {a}"
+    }
+    out
+}
+
+fn main() -> int {
+    print("multi {show("multi.resolver.test")}")
+    print("dns {show("dns.resolver.test")}")
+    0
+}

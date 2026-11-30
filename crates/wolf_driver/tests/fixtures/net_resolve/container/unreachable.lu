@@ -1,0 +1,36 @@
+//! member: false
+//! connect-unreachable-name (container leg): the container has no network
+//! but loopback, so the kernel answers a dial to the documentation address
+//! the row's hosts file gives `far.resolver.test` with "network
+//! unreachable" and no packet leaves. A name whose only address is
+//! unreachable is `unreachable`; a refusal alone is `refused`; with both,
+//! `unreachable` outranks `refused`.
+
+fn dial(addrs: List[str]) -> str {
+    let fd = net_connect_addrs_within(addrs, 9, 1000) else |e| match e {
+        invalid => { return "invalid" },
+        refused => { return "refused" },
+        unreachable => { return "unreachable" },
+        timeout => { return "timeout" },
+        unsupported => { return "unsupported" },
+        io => { return "io" },
+    }
+    net_close(fd) else |_| {}
+    "ok"
+}
+
+fn main() -> int {
+    let far = net_resolve("far.resolver.test", 2000) else |_| {
+        print("far did not resolve")
+        return 1
+    }
+    var shown = "far"
+    for a in far {
+        shown = "{shown} {a}"
+    }
+    print(shown)
+    print("name-dial {dial(far)}")
+    print("refused-only {dial(["127.0.0.1"])}")
+    print("mixed {dial(["192.0.2.1", "127.0.0.1"])}")
+    0
+}

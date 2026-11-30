@@ -1,0 +1,36 @@
+//! member: false
+//! resolve-worker-cap (container leg): four lookups the name server never
+//! answers each time out at 200 ms and keep their worker until the host
+//! resolver gives up (3 s); a fifth lookup meanwhile is `io` at once and
+//! starts nothing. Once the host resolver returns, the late answers are
+//! dropped, the slots are free, and a lookup answers again.
+
+fn within(name: str, ms: int) -> str {
+    let got = net_resolve(name, ms) else |e| match e {
+        invalid => { return "invalid" },
+        not_found => { return "not_found" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok {got.len}"
+}
+
+fn main() -> int {
+    var k = 0
+    while k < 4 {
+        print("silent {k} {within("silent-{k}.resolver.test", 200)}")
+        k += 1
+    }
+    let t0 = time_now_ms()
+    let fifth = within("localhost", 2000)
+    print("fifth {fifth} quick {time_now_ms() - t0 < 100}")
+    var freed = false
+    let give_up = time_now_ms() + 20000
+    while !freed && time_now_ms() < give_up {
+        time_sleep_ms(250)
+        let again = within("localhost", 2000)
+        freed = again != "io"
+    }
+    print("freed {freed}")
+    0
+}
