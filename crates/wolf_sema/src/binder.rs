@@ -414,7 +414,12 @@ pub(crate) fn report(b: &BinderVariant, new: &str, rename: Vec<(Span, String)>) 
 
 #[cfg(test)]
 mod tests {
-    use super::snake_case;
+    use std::path::{Path, PathBuf};
+
+    use super::{
+        imported_variant_names, module_variant_names, snake_case, spelled_names, variant_homes,
+    };
+    use crate::graph::{AliasTable, MemoryLoader};
 
     #[test]
     fn snake_case_splits_words_and_acronyms() {
@@ -423,5 +428,167 @@ mod tests {
         assert_eq!(snake_case("HTTPCode"), "http_code");
         assert_eq!(snake_case("A"), "a");
         assert_eq!(snake_case("Stage2Done"), "stage2_done");
+    }
+
+    /// One package: (module path, file name, source) per file.
+    type Files = Vec<(Vec<String>, String, String)>;
+
+    fn file(module: &[&str], name: &str, src: &str) -> (Vec<String>, String, String) {
+        let module = module.iter().map(|s| s.to_string()).collect();
+        (module, name.to_string(), src.to_string())
+    }
+
+    /// Packages built to reach every way a name can find a home: local enums
+    /// in both forms, two enums sharing a variant, a duplicated variant, a
+    /// lowercase variant, non-ASCII names, an enum imported by item, under an
+    /// alias, beside an import of a non-enum, and an import spelled like a
+    /// local enum.
+    fn adversarial() -> Vec<Files> {
+        let kinds = "pub enum Kind { Drink, Food }\n\n\
+                     pub type Shade = enum { light, dark(int) }\n\n\
+                     pub struct Drink { n: int }\n\n\
+                     pub fn none() -> int {\n    0\n}\n";
+        vec![
+            vec![file(
+                &[],
+                "main.lu",
+                "enum Kind { Drink, Food, Gratuity }\nenum Menu { Drink, Dessert }\n\
+                 type Mode = enum { fast, slow }\nenum Twice { Same, Same }\n\
+                 enum Été { Café, thé }\n\n\
+                 fn main() -> !int {\n    let (Drink, n) = (3, 4)\n    let fast = 1\n    \
+                 let Café = 2\n    var thé = 3\n    for (Same, k) in [(1, 2)] {\n        \
+                 thé = thé + k\n    }\n    let a = pick(0) else |Dessert| 7\n    \
+                 Drink + n + fast + Café + thé + a - 17\n}\n\n\
+                 fn pick(n: int) -> int ! {gone} {\n    if n > 0 { n } else { gone }\n}\n",
+            )],
+            vec![
+                file(
+                    &[],
+                    "main.lu",
+                    "use kinds\nuse kinds.Kind\nuse kinds.none\n\n\
+                     fn main() -> !int {\n    let (Food, light) = (Kind.Drink, 3)\n    \
+                     let Drink = none()\n    light + Drink - 3\n}\n",
+                ),
+                file(
+                    &[],
+                    "other.lu",
+                    "use kinds.Shade as Tone\n\n\
+                     fn tone() -> int {\n    let dark = 1\n    let light = 2\n    \
+                     dark + light\n}\n",
+                ),
+                file(&["kinds"], "kinds.lu", kinds),
+            ],
+            vec![
+                file(
+                    &[],
+                    "main.lu",
+                    "use kinds.Kind\n\nenum Kind { Other }\n\n\
+                     fn main() -> !int {\n    let Food = 1\n    let Other = 2\n    \
+                     Food + Other - 3\n}\n",
+                ),
+                file(&["kinds"], "kinds.lu", kinds),
+            ],
+        ]
+    }
+
+    /// Every corpus entry that spells `enum`, with the modules of the
+    /// directories beside a `main.lu` entry.
+    fn corpus() -> Vec<Files> {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+                .expect("read a corpus directory")
+                .map(|e| e.expect("a corpus entry").path())
+                .collect();
+            entries.sort();
+            for p in entries {
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "lu") {
+                    out.push(p);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+        let mut paths = Vec::new();
+        walk(&root, &mut paths);
+        let mut out = Vec::new();
+        for p in paths {
+            let src = std::fs::read_to_string(&p).expect("read a corpus file");
+            if !src.contains("enum") {
+                continue;
+            }
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            let mut files = vec![(Vec::new(), name.clone(), src)];
+            if name == "main.lu" {
+                let dir = p.parent().unwrap();
+                let mut subs: Vec<PathBuf> = std::fs::read_dir(dir)
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .filter(|d| d.is_dir())
+                    .collect();
+                subs.sort();
+                for d in subs {
+                    let module = d.file_name().unwrap().to_string_lossy().into_owned();
+                    let mut lus: Vec<PathBuf> = std::fs::read_dir(&d)
+                        .unwrap()
+                        .map(|e| e.unwrap().path())
+                        .filter(|f| f.extension().is_some_and(|x| x == "lu"))
+                        .collect();
+                    lus.sort();
+                    for f in lus {
+                        let fname = f.file_name().unwrap().to_string_lossy().into_owned();
+                        let fsrc = std::fs::read_to_string(&f).unwrap();
+                        files.push((vec![module.clone()], fname, fsrc));
+                    }
+                }
+            }
+            out.push(files);
+        }
+        out
+    }
+
+    /// The filter in front of the walk (wolf-lang#1255) never drops a name
+    /// the walk would find: in every module and file of every package, every
+    /// identifier any file spells that has a home is in the module's set or
+    /// the file's. A name outside both sets skips the walk, so this is what
+    /// keeps every W0801 and E0806 report as it was.
+    #[test]
+    fn variant_filter_keeps_every_name_the_walk_finds() {
+        let packages: Vec<Files> = adversarial().into_iter().chain(corpus()).collect();
+        assert!(packages.len() >= 70, "the corpus walk found its enum files");
+        let (mut checked, mut homed) = (0usize, 0usize);
+        for files in &packages {
+            let mut ml = MemoryLoader::new("t");
+            for (m, n, s) in files {
+                let m: Vec<&str> = m.iter().map(String::as_str).collect();
+                ml.add_file(&m, n, s);
+            }
+            let res = crate::resolve_package_with(&mut ml, &AliasTable::default(), true)
+                .unwrap_or_else(|e| panic!("{}: the root loads: {e}", files[0].1));
+            let pkg = &res.package;
+            let mut names = std::collections::BTreeSet::new();
+            for unit in &pkg.files {
+                names.extend(spelled_names(&unit.parse.root, &unit.raw.src));
+            }
+            for (module, data) in pkg.modules.iter().enumerate() {
+                let local = module_variant_names(pkg, module);
+                for bindings in &data.bindings {
+                    let imported = imported_variant_names(pkg, bindings);
+                    for name in &names {
+                        checked += 1;
+                        if variant_homes(pkg, module, bindings, name).is_empty() {
+                            continue;
+                        }
+                        homed += 1;
+                        assert!(
+                            local.contains(name) || imported.contains(name),
+                            "{}: `{name}` has a home in module {module}, but neither set holds it",
+                            files[0].1
+                        );
+                    }
+                }
+            }
+        }
+        assert!(homed >= 100, "the walk found homes ({homed} of {checked})");
     }
 }
