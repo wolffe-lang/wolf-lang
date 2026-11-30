@@ -2452,7 +2452,7 @@ fn write_until_shim(fd: i64, bytes: &[u8], until: i64) -> i64 {
         wait_raw(raw, Interest::Write, d)
     }) {
         Ok(()) => net_code::OK,
-        Err(t) => code_of_tag(t),
+        Err(t) => code_of_tag(if t == "timeout" { "io" } else { t }),
     }
 }
 
