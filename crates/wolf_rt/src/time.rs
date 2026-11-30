@@ -29,6 +29,18 @@ fn now_anchor() -> Instant {
     *T0.get_or_init(Instant::now)
 }
 
+/// The instant an `until_ms` reading names (`[os.net.io.until]`): the
+/// anchor [`__wolf_rt_time_now_ms`] counts from, plus `until_ms`
+/// milliseconds, so an end a program computed from `time_now_ms` is the
+/// same instant here, never Unix time and never a relative budget.
+/// `time_now_ms() >= until_ms` exactly when `Instant::now()` has reached
+/// the answer. `None` when that end has already been reached (a negative
+/// reading is long past); an end further than [`crate::resolve::FAR`] is
+/// that far, so no deadline arithmetic overflows.
+pub(crate) fn end_of(until_ms: i64) -> Option<Instant> {
+    todo!("not yet implemented")
+}
+
 /// `time_now_ms() -> int` — monotonic ms since the anchor.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_time_now_ms() -> i64 {
@@ -116,6 +128,25 @@ mod tests {
             ns / 1_000_000 - ms <= 1_000,
             "the same anchor: {ns} ns, {ms} ms"
         );
+    }
+
+    /// deadline-clock-domain (the runtime's leg): an end read off
+    /// `time_now_ms` is that instant on the same anchor; a passed or
+    /// negative reading is no end at all; a huge one is clamped.
+    #[test]
+    fn deadline_clock_domain() {
+        let now_ms = __wolf_rt_time_now_ms();
+        let end = end_of(now_ms + 200).expect("an end ahead");
+        let left = end.saturating_duration_since(Instant::now());
+        assert!(left <= std::time::Duration::from_millis(200), "{left:?}");
+        assert!(left >= std::time::Duration::from_millis(190), "{left:?}");
+        assert_eq!(end_of(now_ms - 1), None);
+        assert_eq!(end_of(-5), None);
+        let far = end_of(i64::MAX).expect("clamped, not wrapped");
+        assert!(far > Instant::now() + std::time::Duration::from_secs(3600));
+        __wolf_rt_time_sleep_ms(30);
+        let gone = __wolf_rt_time_now_ms();
+        assert_eq!(end_of(gone), None, "an end equal to now is reached");
     }
 
     #[test]
