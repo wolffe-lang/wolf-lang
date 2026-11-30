@@ -27,8 +27,12 @@
 //!   `/fdinfo/` path), and the child still exits 7.
 //! - `spawn_defines_the_two_names_hidden`: in each spawning binary both
 //!   names are defined functions with hidden visibility, in a real section.
-//! - `no_spawn_carries_neither`: a program that never spawns holds neither
-//!   name, nor the runtime's anchor for them, in either symbol table.
+//! - `no_spawn_reaches_neither`: a program that never spawns names neither
+//!   function in its dynamic symbol table, needs no `GLIBC_2.39`, and holds
+//!   none of std's code that refers to them. Where the runtime's definitions
+//!   and anchor remain (GNU ld keeps a hidden definition of a name a linked
+//!   library also defines, even unreferenced; lld drops it), they are
+//!   hidden functions of at most 64 bytes in all, reported, so growth fails.
 //! - `std_pidfd_references_are_known`: the sentinel. The pinned toolchain's
 //!   std rlib for this target holds relocations against the two names in
 //!   exactly the functions recorded here, so a toolchain bump that moves or
@@ -703,8 +707,31 @@ fn spawn_defines_the_two_names_hidden() {
     );
 }
 
+/// std's functions that hold the references to the two names (measured in
+/// Rust 1.97.1, `std_pidfd_references_are_known`).
+const STD_REFERRERS: [&str; 2] = [
+    "std::sys::process::unix::unix::common::Command::spawn",
+    "std::sys::pal::unix::linux::pidfd::PidFd::pid",
+];
+
+/// Every entry `readelf -s -W` prints for `name`, with its size in bytes.
+fn symtab_entries_sized(exe: &Path, name: &str) -> Vec<([String; 4], u64)> {
+    readelf(&["-s", "-W"], exe)
+        .lines()
+        .filter_map(|l| {
+            let e = symtab_entry(l, name)?;
+            let size = l.split_whitespace().nth(2)?;
+            let size = match size.strip_prefix("0x") {
+                Some(hex) => u64::from_str_radix(hex, 16).ok()?,
+                None => size.parse().ok()?,
+            };
+            Some((e, size))
+        })
+        .collect()
+}
+
 #[test]
-fn no_spawn_carries_neither() {
+fn no_spawn_reaches_neither() {
     let dir = scratch("nospawn");
     let mut failed = Vec::new();
     for line in [Line::Default, Line::Bfd] {
@@ -716,37 +743,71 @@ fn no_spawn_carries_neither() {
             .output()
             .expect("the program runs");
         let stdout = String::from_utf8_lossy(&run.stdout);
-        let mut held = Vec::new();
+        let mut wrong = Vec::new();
+        let dynamic: Vec<String> = readelf(&["--dyn-syms", "-W"], &exe)
+            .lines()
+            .filter(|l| l.contains("pidfd_"))
+            .map(|l| l.trim().to_string())
+            .collect();
+        if !dynamic.is_empty() {
+            wrong.push(format!(".dynsym names pidfd_: {dynamic:?}"));
+        }
+        if glibc_needs(&exe).contains(&39) {
+            wrong.push("needs GLIBC_2.39".to_string());
+        }
+        let reaching: Vec<String> = readelf(&["-s", "-W"], &exe)
+            .lines()
+            .filter_map(|l| l.split_whitespace().nth(7))
+            .map(v0_path)
+            .filter(|p| STD_REFERRERS.contains(&p.as_str()))
+            .collect();
+        if !reaching.is_empty() {
+            wrong.push(format!(
+                "holds std's code that refers to the names: {reaching:?}"
+            ));
+        }
+        let mut kept = Vec::new();
+        let mut bytes = 0;
         for name in ["pidfd_spawnp", "pidfd_getpid", ANCHOR] {
-            let entries = symtab_entries(&exe, name);
-            if !entries.is_empty() {
-                held.push(format!("{name} {entries:?}"));
+            for (entry, size) in symtab_entries_sized(&exe, name) {
+                if !defined_hidden(&entry) {
+                    wrong.push(format!("{name} kept, and not a hidden function: {entry:?}"));
+                }
+                kept.push(format!("{name} {entry:?} {size} bytes"));
+                bytes += size;
             }
         }
-        let needs = glibc_needs(&exe);
-        if needs.contains(&39) {
-            held.push("needs GLIBC_2.39".to_string());
+        if bytes > 64 {
+            wrong.push(format!(
+                "the kept definitions take {bytes} bytes, above the 64 allowed"
+            ));
         }
         if !run.status.success() || stdout.trim() != "no spawn here" {
-            held.push(format!("ran {:?}: {stdout:?}", run.status));
+            wrong.push(format!("ran {:?}: {stdout:?}", run.status));
         }
         eprintln!(
-            "REPORT spawn_glibc_floor no-spawn {}: {}",
+            "REPORT spawn_glibc_floor no-spawn {}: {}; {}",
             line.name(),
-            if held.is_empty() {
-                "holds neither name nor the anchor".to_string()
+            if kept.is_empty() {
+                "keeps neither definition nor the anchor".to_string()
             } else {
-                held.join("; ")
+                format!("keeps {} = {bytes} bytes", kept.join(", "))
+            },
+            if wrong.is_empty() {
+                "ok".to_string()
+            } else {
+                wrong.join("; ")
             }
         );
-        if !held.is_empty() {
-            failed.push(format!("{}: {}", line.name(), held.join("; ")));
+        if !wrong.is_empty() {
+            failed.push(format!("{}: {}", line.name(), wrong.join("; ")));
         }
     }
     assert!(
         failed.is_empty(),
-        "a program that never spawns must carry neither definition, reference nor anchor \
-         (#1243): {failed:#?}"
+        "a program that never spawns must import or export neither name, hold none of std's \
+         code that refers to them, and keep the definitions, if at all, hidden and within 64 \
+         bytes (#1243): {failed:#?}"
     );
 }
 
@@ -774,7 +835,7 @@ fn v0_path(sym: &str) -> String {
                 i += 1;
             }
             let end = (i + n).min(b.len());
-            out.push(&sym[i..end]);
+            out.push(String::from_utf8_lossy(&b[i..end]).into_owned());
             i = end;
         } else {
             i += 1;
