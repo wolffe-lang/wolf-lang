@@ -755,6 +755,12 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
 /// waits before it leaves the pool.
 const RETIRE_WINDOW: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// How long a worker must stay parked with no work before it trims its
+/// stack (wolf-lang#1249): the retire window, the pool's one measure of
+/// a worker that is idle and not merely between tasks.
+#[allow(dead_code)] // the idle-trim rule's, which the next change applies
+pub(crate) const IDLE_TRIM: std::time::Duration = RETIRE_WINDOW;
+
 /// Idle parks, every worker's, since the process started: each time a
 /// worker found no work and went to sleep. Read by the rows that hold a
 /// busy pool's parks to no stack trim (wolf-lang#1249).
@@ -1430,5 +1436,105 @@ mod hook_tests {
             Some((true, 1, 7)),
             "(on a worker, waits through the hook, the wait's value)"
         );
+    }
+}
+
+/// wolf-lang#1249: the idle-trim rule, driven at a fixed clock. A worker
+/// trims its stack only when it has stayed parked with no work for
+/// [`IDLE_TRIM`]; a park that work (or anything else) ends sooner trims
+/// nothing. No row here sleeps: the clock is a number the script moves.
+#[cfg(test)]
+mod idle_trim_tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::time::{Duration, Instant};
+
+    /// One idle park, scripted: the timed park lasts `lasts` on the fixed
+    /// clock, and when `work` is set a spawn takes the worker off the idle
+    /// list during it. Every call `idle_sleep` makes is logged in order.
+    struct Script {
+        base: Instant,
+        at: Cell<Duration>,
+        lasts: Duration,
+        work: bool,
+        idle: Cell<bool>,
+        log: RefCell<Vec<&'static str>>,
+    }
+
+    impl IdleSleep for Script {
+        fn now(&self) -> Instant {
+            self.base + self.at.get()
+        }
+        fn park_timeout(&self, d: Duration) {
+            assert_eq!(d, IDLE_TRIM, "the timed park asks for the idle-trim window");
+            self.log.borrow_mut().push("park_timeout");
+            self.at.set(self.at.get() + self.lasts);
+            if self.work {
+                self.idle.set(false);
+            }
+        }
+        fn park(&self) {
+            self.log.borrow_mut().push("park");
+        }
+        fn still_idle(&self) -> bool {
+            self.idle.get()
+        }
+        fn trim(&self) {
+            self.log.borrow_mut().push("trim");
+        }
+        fn trims(&self) -> bool {
+            true
+        }
+    }
+
+    /// The calls one idle sleep makes, with the timed park lasting `lasts`.
+    fn sleep(lasts: Duration, work: bool) -> Vec<&'static str> {
+        let s = Script {
+            base: Instant::now(),
+            at: Cell::new(Duration::ZERO),
+            lasts,
+            work,
+            idle: Cell::new(true),
+            log: RefCell::new(Vec::new()),
+        };
+        idle_sleep(&s);
+        s.log.into_inner()
+    }
+
+    #[test]
+    fn work_before_the_window_ends_trims_nothing() {
+        let got = sleep(IDLE_TRIM - Duration::from_micros(1), true);
+        assert_eq!(got, ["park_timeout"], "work came at 49.999 ms: {got:?}");
+    }
+
+    #[test]
+    fn a_window_with_no_work_trims_once_then_sleeps() {
+        let got = sleep(IDLE_TRIM, false);
+        let after: Vec<_> = got
+            .iter()
+            .copied()
+            .filter(|c| *c != "park_timeout")
+            .collect();
+        assert_eq!(
+            after,
+            ["trim", "park"],
+            "idle for the whole window: one trim, then a park with no timeout: {got:?}"
+        );
+    }
+
+    #[test]
+    fn an_early_wake_with_no_work_trims_nothing() {
+        let got = sleep(Duration::from_millis(10), false);
+        assert_eq!(
+            got,
+            ["park_timeout"],
+            "woken at 10 ms with nothing to do: no trim, back to the loop: {got:?}"
+        );
+    }
+
+    #[test]
+    fn work_as_the_window_ends_trims_nothing() {
+        let got = sleep(IDLE_TRIM, true);
+        assert_eq!(got, ["park_timeout"], "work came at 50 ms: {got:?}");
     }
 }
