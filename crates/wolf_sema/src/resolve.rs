@@ -343,6 +343,9 @@ fn resolve_module(pkg: &Package, module: usize) -> ModuleResolved {
             sink.suppress(region);
         }
     }
+    // The variant names the module's own enums declare, made on the first
+    // binder name any of its files asks about ([`Resolver::may_spell_variant`]).
+    let module_variants = std::cell::OnceCell::new();
     for (slot, &fi) in pkg.modules[module].files.iter().enumerate() {
         let bindings = &pkg.modules[module].bindings[slot];
         let mut r = Resolver {
@@ -358,6 +361,8 @@ fn resolve_module(pkg: &Package, module: usize) -> ModuleResolved {
             aliased: vec![false; bindings.len()],
             binder_variants: Vec::new(),
             shorthand_inits: std::collections::HashSet::new(),
+            module_variants: &module_variants,
+            imported_variants: None,
         };
         r.run();
         refs.push((fi, r.refs));
@@ -408,6 +413,12 @@ struct Resolver<'a> {
     /// The name tokens of struct-literal shorthand fields (`P { x }`): a
     /// rename that reaches one spells the field out (`x: y`).
     shorthand_inits: std::collections::HashSet<Span>,
+    /// Every variant name the module's own enums declare, shared by the
+    /// module's files and made once ([`crate::binder::module_variant_names`]).
+    module_variants: &'a std::cell::OnceCell<std::collections::HashSet<String>>,
+    /// Every variant name of the enums this file imports by item, made on
+    /// the file's first binder name ([`crate::binder::imported_variant_names`]).
+    imported_variants: Option<std::collections::HashSet<String>>,
 }
 
 impl Resolver<'_> {
@@ -784,6 +795,9 @@ impl Resolver<'_> {
         crate::binder::binder_names(pat, &mut names);
         for (span, site) in names {
             let name = self.text(span);
+            if !self.may_spell_variant(&name) {
+                continue;
+            }
             let homes = crate::binder::variant_homes(self.pkg, self.module, self.bindings, &name);
             if homes.is_empty() {
                 continue;
@@ -801,6 +815,22 @@ impl Resolver<'_> {
                 channel: channel.clone(),
             });
         }
+    }
+
+    /// Could `name` have a home ([`crate::binder::variant_homes`])? Only if
+    /// an enum of the module, or one the file imports by item, declares it.
+    /// Every other name skips the walk, which reads the whole module
+    /// (wolf-lang#1255): resolution stays linear in the program, and the
+    /// walk runs once per name that warns.
+    fn may_spell_variant(&mut self, name: &str) -> bool {
+        let (pkg, module, bindings) = (self.pkg, self.module, self.bindings);
+        self.module_variants
+            .get_or_init(|| crate::binder::module_variant_names(pkg, module))
+            .contains(name)
+            || self
+                .imported_variants
+                .get_or_insert_with(|| crate::binder::imported_variant_names(pkg, bindings))
+                .contains(name)
     }
 
     /// Report the held binder names. The rename fix renames the binder
