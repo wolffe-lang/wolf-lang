@@ -1,0 +1,32 @@
+//! member: false
+//! resolve-not-found and resolve-temporary-not-negative (container leg),
+//! two names each: a name the name server says does not exist and a name no
+//! source has are `not_found`; a server failure and a refusal are `io`,
+//! never `not_found`; `net_resolve` and `net_resolve_until` alike.
+
+fn within(name: str) -> str {
+    let got = net_resolve(name, 2000) else |e| match e {
+        invalid => { return "invalid" },
+        not_found => { return "not_found" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok {got.len}"
+}
+
+fn until(name: str) -> str {
+    let got = net_resolve_until(name, time_now_ms() + 2000) else |e| match e {
+        invalid => { return "invalid" },
+        not_found => { return "not_found" },
+        timeout => { return "timeout" },
+        io => { return "io" },
+    }
+    "ok {got.len}"
+}
+
+fn main() -> int {
+    for name in ["@A@", "@B@"] {
+        print("{name} {within(name)} {until(name)}")
+    }
+    0
+}

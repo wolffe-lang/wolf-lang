@@ -1,0 +1,19 @@
+//! member: false
+//! resolve-localhost-special (container leg): `localhost` goes to the host
+//! resolver like any other name and answers what the row's hosts file
+//! says, in the resolver's order.
+
+fn main() -> int {
+    let got = net_resolve("localhost", 2000) else |e| match e {
+        invalid => { return 2 },
+        not_found => { return 3 },
+        timeout => { return 4 },
+        io => { return 5 },
+    }
+    var out = "localhost ok"
+    for a in got {
+        out = "{out} {a}"
+    }
+    print(out)
+    0
+}

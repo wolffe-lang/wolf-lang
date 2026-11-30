@@ -1,0 +1,8 @@
+127.0.0.1 localhost
+::1 localhost ip6-localhost
+127.0.0.3 multi.resolver.test
+::1 multi.resolver.test
+127.0.0.2 multi.resolver.test
+127.0.0.3 multi.resolver.test
+192.0.2.1 far.resolver.test
+127.0.0.1 dial.resolver.test

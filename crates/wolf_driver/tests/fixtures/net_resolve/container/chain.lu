@@ -1,0 +1,36 @@
+//! member: false
+//! resolve-connect-chain (container leg): one end, made once, covers the
+//! lookup of a name from the row's hosts file, the dial of what it answers,
+//! and a write and a read on the connection.
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let end = time_now_ms() + 3000
+    let addrs = net_resolve_until("dial.resolver.test", end) else |e| match e {
+        invalid => { return 2 },
+        not_found => { return 3 },
+        timeout => { return 4 },
+        io => { return 5 },
+    }
+    let c = net_connect_addrs_until(addrs, p, end) else |e| match e {
+        invalid => { return 6 },
+        refused => { return 7 },
+        unreachable => { return 8 },
+        timeout => { return 9 },
+        unsupported => { return 10 },
+        io => { return 11 },
+    }
+    let s = net_accept(l)?
+    net_write_bytes_until(c, "ping".bytes(), end) else |_| {
+        return 12
+    }
+    let got = net_read_bytes_until(s, 4, end) else |_| {
+        return 13
+    }
+    print("chain {addrs.len} {got.len} {time_now_ms() < end}")
+    net_close(c)?
+    net_close(s)?
+    net_close(l)?
+    0
+}
