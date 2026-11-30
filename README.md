@@ -136,6 +136,16 @@ windows answer `unsupported`. See `[os.net.connect.within]`,
 `[os.proc.subreaper]` and `[os.proc.poll.adopted]` in
 [the OS chapter](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/11-os.md).
 
+In the next release a name can be resolved inside a bound
+(`net_resolve`, `net_resolve_until`: numeric addresses in the host
+resolver's order, `not_found` apart from a temporary failure, at most four
+lookups in flight), numeric addresses can be dialled against one end
+(`net_connect_addrs_within`, `net_connect_addrs_until`, with a new
+`unreachable` row), and a byte read or write can carry an absolute end on
+`time_now_ms`'s clock (`net_read_bytes_until`, `net_write_bytes_until`).
+See `[os.net.resolve]`, `[os.net.connect.addrs]` and `[os.net.io.until]` in
+[the OS chapter](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/11-os.md).
+
 ### Debugging native programs
 
 Native debug builds describe source scalars, structs, tuples, strings, container
