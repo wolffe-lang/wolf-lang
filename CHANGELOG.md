@@ -62,6 +62,14 @@
   so the descriptor is still closed when it returns, and a call after the
   close is `io` as before. No builtin, row, wire code or runtime symbol
   changes.
+- **Name resolution is linear in the program again** (wolf-lang#1255).
+  Since 0.2.38 every name a `let`, `var`, `for`, `else |…|` handler or
+  `select` receive binds walked the whole module to look for a variant it
+  might spell, so a large program paid seconds in resolution on every
+  compile, and one file of N declarations cost N³. The resolver now asks
+  the variant names of the enums in scope first and walks only for a name
+  one of them declares. W0801, E0806, their homes, names and fixes, and
+  every other diagnostic are unchanged.
 
 ## 0.2.42 — 2026-11-29
 
