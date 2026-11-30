@@ -1651,6 +1651,9 @@ pub mod net_code {
     /// s290 (`[os.net.write.some]`): the one send found no room
     /// (`[os.fs.nonblock]`'s mark, the same number as the fs family's).
     pub const BUSY: i64 = 11;
+    /// `[os.net.connect.addrs]`: every supported address a host or
+    /// network unreachable, none failing otherwise.
+    pub const UNREACHABLE: i64 = 12;
 }
 
 /// The process-wide socket table behind the shim family — the fs
@@ -1867,6 +1870,7 @@ fn code_of_tag(tag: NetErr) -> i64 {
         "exists" => net_code::EXISTS,
         "busy" => net_code::BUSY,
         "invalid" => net_code::INVALID,
+        "unreachable" => net_code::UNREACHABLE,
         _ => net_code::IO,
     }
 }
@@ -2185,6 +2189,334 @@ unsafe fn __wolf_rt_net_connect_within_parks(ap: i64, al: i64, within: i64) -> i
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_net_connect_within(ap: i64, al: i64, within: i64) -> i64 {
     let r = unsafe { __wolf_rt_net_connect_within_parks(ap, al, within) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// `[os.net.resolve]`'s shared body: the name checked first, whatever the
+/// end says; then the end (`None` is one already reached, `timeout`); then
+/// [`crate::resolve::resolve_by`] over the process's slots and the host
+/// resolver. The addresses are minted as a `List[str]` through `out`.
+fn resolve_shim(name: &str, end: Option<std::time::Instant>, out: i64) -> i64 {
+    if let Err(t) = crate::resolve::check_name(name) {
+        return code_of_tag(t);
+    }
+    let Some(end) = end else {
+        crate::fs::os_error_set(0);
+        return net_code::TIMEOUT;
+    };
+    match crate::resolve::resolve_by(
+        &crate::resolve::POOL,
+        crate::resolve::host_lookup,
+        name,
+        end,
+        &mut crate::resolve::wait_answer,
+    ) {
+        Ok(addrs) => {
+            let hdr = crate::list::new_list(16);
+            for a in &addrs {
+                crate::list::push_str(hdr, a);
+            }
+            // SAFETY: `out` addresses the caller's 8-byte out word.
+            unsafe { crate::str::write_word(out, hdr as i64) };
+            net_code::OK
+        }
+        Err(t) => code_of_tag(t),
+    }
+}
+
+/// `net_resolve(name, within_ms) -> List[str] ! {invalid, not_found,
+/// timeout, io}` (`[os.net.resolve]`): a `within_ms` of zero or less is
+/// `invalid`; otherwise [`resolve_shim`] against `now + within_ms`.
+///
+/// # Safety
+///
+/// A valid str pair; `out` must address 8 writable bytes.
+unsafe fn __wolf_rt_net_resolve_parks(np: i64, nl: i64, within: i64, out: i64) -> i64 {
+    crate::fs::os_error_clear();
+    let name = unsafe { view(np, nl) };
+    let Some(end) = crate::resolve::end_within(within) else {
+        return net_code::INVALID;
+    };
+    resolve_shim(name, Some(end), out)
+}
+
+/// The exported shim: [`__wolf_rt_net_resolve_parks`], then a killed
+/// compiled task leaves instead of returning into the program.
+///
+/// # Safety
+///
+/// As [`__wolf_rt_net_resolve_parks`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_net_resolve(np: i64, nl: i64, within: i64, out: i64) -> i64 {
+    let r = unsafe { __wolf_rt_net_resolve_parks(np, nl, within, out) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// `net_resolve_until(name, until_ms)` (`[os.net.resolve]`): the end is
+/// `until_ms` on `time_now_ms`'s clock ([`crate::time::end_of`]).
+///
+/// # Safety
+///
+/// A valid str pair; `out` must address 8 writable bytes.
+unsafe fn __wolf_rt_net_resolve_until_parks(np: i64, nl: i64, until: i64, out: i64) -> i64 {
+    crate::fs::os_error_clear();
+    let name = unsafe { view(np, nl) };
+    resolve_shim(name, crate::time::end_of(until), out)
+}
+
+/// The exported shim: [`__wolf_rt_net_resolve_until_parks`], then a
+/// killed compiled task leaves instead of returning into the program.
+///
+/// # Safety
+///
+/// As [`__wolf_rt_net_resolve_until_parks`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_net_resolve_until(
+    np: i64,
+    nl: i64,
+    until: i64,
+    out: i64,
+) -> i64 {
+    let r = unsafe { __wolf_rt_net_resolve_until_parks(np, nl, until, out) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// `[os.net.connect.addrs]`'s shared body: the whole list and the port
+/// checked first ([`crate::resolve::check_addrs`]); then the end (`None` is
+/// one already reached, `timeout`, before any dial); then
+/// [`crate::resolve::dial_by`], each attempt std's connect with what is
+/// left of the end, waiting with blocking compensation as the dial does.
+/// The stream's handle, or `-code`.
+///
+/// # Safety
+///
+/// `hdr` must be a live `List[str]` header whose elements are valid str
+/// pairs.
+unsafe fn connect_addrs_shim(hdr: i64, port: i64, end: Result<std::time::Instant, i64>) -> i64 {
+    let Some(pairs) = (unsafe { crate::list::str_pair_elems(hdr) }) else {
+        return -net_code::INVALID;
+    };
+    let texts: Vec<&str> = pairs.iter().map(|&[p, l]| unsafe { view(p, l) }).collect();
+    let targets = match crate::resolve::check_addrs(&texts, port) {
+        Ok(t) => t,
+        Err(t) => return -code_of_tag(t),
+    };
+    let end = match end {
+        Ok(e) => e,
+        Err(code) => {
+            crate::fs::os_error_set(0);
+            return -code;
+        }
+    };
+    let dialled = crate::resolve::dial_by(&targets, end, &mut |sa, left| {
+        crate::host_wait(|| TcpStream::connect_timeout(&sa, left))
+    });
+    match dialled.and_then(|s| tbl().push_stream(Sock::Stream(s))) {
+        Ok(fd) => fd,
+        Err(t) => -code_of_tag(t),
+    }
+}
+
+/// `net_connect_addrs_within(addrs, port_number, within_ms) -> int !
+/// {invalid, refused, unreachable, timeout, unsupported, io}`
+/// (`[os.net.connect.addrs]`): a `within_ms` of zero or less is `invalid`.
+///
+/// # Safety
+///
+/// As [`connect_addrs_shim`].
+unsafe fn __wolf_rt_net_connect_addrs_within_parks(hdr: i64, port: i64, within: i64) -> i64 {
+    crate::fs::os_error_clear();
+    let end = crate::resolve::end_within(within).ok_or(net_code::INVALID);
+    unsafe { connect_addrs_shim(hdr, port, end) }
+}
+
+/// The exported shim: [`__wolf_rt_net_connect_addrs_within_parks`], then a
+/// killed compiled task leaves instead of returning into the program.
+///
+/// # Safety
+///
+/// As [`connect_addrs_shim`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_net_connect_addrs_within(hdr: i64, port: i64, within: i64) -> i64 {
+    let r = unsafe { __wolf_rt_net_connect_addrs_within_parks(hdr, port, within) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// `net_connect_addrs_until(addrs, port_number, until_ms)`
+/// (`[os.net.connect.addrs]`): the end is `until_ms` on `time_now_ms`'s
+/// clock; one already reached is `timeout`, after the list is checked.
+///
+/// # Safety
+///
+/// As [`connect_addrs_shim`].
+unsafe fn __wolf_rt_net_connect_addrs_until_parks(hdr: i64, port: i64, until: i64) -> i64 {
+    crate::fs::os_error_clear();
+    let end = crate::time::end_of(until).ok_or(net_code::TIMEOUT);
+    unsafe { connect_addrs_shim(hdr, port, end) }
+}
+
+/// The exported shim: [`__wolf_rt_net_connect_addrs_until_parks`], then a
+/// killed compiled task leaves instead of returning into the program.
+///
+/// # Safety
+///
+/// As [`connect_addrs_shim`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_net_connect_addrs_until(hdr: i64, port: i64, until: i64) -> i64 {
+    let r = unsafe { __wolf_rt_net_connect_addrs_until_parks(hdr, port, until) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// `[os.net.io.until]`'s read: the park spec first (the `io` check for a
+/// wrong-kind or forged handle, and the socket's armed budget as an
+/// instant), then the end (one already reached is `timeout`, before any
+/// syscall), then `max <= 0` reads nothing. The syscall goes first; every
+/// park is against the earlier of the end and the budget
+/// ([`crate::resolve::park_loop`]). `Err` is a code to return as is.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn read_until_shim<R>(
+    fd: i64,
+    max: i64,
+    until: i64,
+    emit: impl FnOnce(&[u8]) -> R,
+) -> Result<R, i64> {
+    let (raw, budget) = tbl().park_spec(fd, true).map_err(code_of_tag)?;
+    let Some(end) = crate::time::end_of(until) else {
+        crate::fs::os_error_set(0);
+        return Err(net_code::TIMEOUT);
+    };
+    let deadline = crate::resolve::earlier(budget, Some(end));
+    if max <= 0 {
+        return Ok(emit(&[]));
+    }
+    crate::scratch::with_read_buf(crate::scratch::clamp(max), |buf| {
+        let n = {
+            let mut attempt = || tbl().read_ready(fd, &mut *buf);
+            crate::resolve::park_loop(deadline, &mut attempt, &mut |d| {
+                wait_raw(raw, Interest::Read, d)
+            })
+        }
+        .map_err(code_of_tag)?;
+        Ok(emit(&buf[..n]))
+    })
+}
+
+/// Off the reactor hosts there is no park to bound: `io`, as
+/// `net_deadline` answers there, never an end that cannot fire.
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+fn read_until_shim<R>(
+    _fd: i64,
+    _max: i64,
+    _until: i64,
+    _emit: impl FnOnce(&[u8]) -> R,
+) -> Result<R, i64> {
+    Err(net_code::IO)
+}
+
+/// `[os.net.io.until]`'s write: the park spec, then the end (one already
+/// reached is `timeout`, before any byte is sent), then the whole drain,
+/// every park against the earlier of the end and the armed budget. A fired
+/// end is `TIMEOUT`, which the row declares.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn write_until_shim(fd: i64, bytes: &[u8], until: i64) -> i64 {
+    let (raw, budget) = match tbl().park_spec(fd, true) {
+        Ok(spec) => spec,
+        Err(t) => return code_of_tag(t),
+    };
+    let Some(end) = crate::time::end_of(until) else {
+        crate::fs::os_error_set(0);
+        return net_code::TIMEOUT;
+    };
+    let deadline = crate::resolve::earlier(budget, Some(end));
+    let mut at = 0usize;
+    let mut attempt = || {
+        tbl()
+            .write_ready(fd, bytes, &mut at)
+            .map(|done| done.then_some(()))
+    };
+    match crate::resolve::park_loop(deadline, &mut attempt, &mut |d| {
+        wait_raw(raw, Interest::Write, d)
+    }) {
+        Ok(()) => net_code::OK,
+        Err(t) => code_of_tag(t),
+    }
+}
+
+/// Off the reactor hosts: `io`, as the read.
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+fn write_until_shim(_fd: i64, _bytes: &[u8], _until: i64) -> i64 {
+    net_code::IO
+}
+
+/// `net_read_bytes_until(fd, max, until_ms) -> List[byte] ! {closed,
+/// timeout, io}` (`[os.net.io.until]`): [`read_until_shim`], the bytes
+/// minted as `net_read_bytes`'s are.
+///
+/// # Safety
+///
+/// `out` must address 8 writable bytes (the list header word).
+unsafe fn __wolf_rt_net_read_bytes_until_parks(fd: i64, max: i64, until: i64, out: i64) -> i64 {
+    crate::fs::os_error_clear();
+    let emit = |bytes: &[u8]| {
+        unsafe { write_bytes_list(out, bytes) };
+        net_code::OK
+    };
+    read_until_shim(fd, max, until, emit).unwrap_or_else(|code| code)
+}
+
+/// The exported shim: [`__wolf_rt_net_read_bytes_until_parks`], then a
+/// killed compiled task leaves instead of returning into the program.
+///
+/// # Safety
+///
+/// As [`__wolf_rt_net_read_bytes_until_parks`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_net_read_bytes_until(
+    fd: i64,
+    max: i64,
+    until: i64,
+    out: i64,
+) -> i64 {
+    let r = unsafe { __wolf_rt_net_read_bytes_until_parks(fd, max, until, out) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// `net_write_bytes_until(fd, data, until_ms) -> () ! {closed, invalid,
+/// timeout, io}` (`[os.net.io.until]`): a list of the wrong element width
+/// is `INVALID` before anything; otherwise [`write_until_shim`].
+///
+/// # Safety
+///
+/// `hdr` must be a live `List[byte]` header.
+unsafe fn __wolf_rt_net_write_bytes_until_parks(fd: i64, hdr: i64, until: i64) -> i64 {
+    crate::fs::os_error_clear();
+    let Some(bytes) = (unsafe { crate::list::u8_elems(hdr) }) else {
+        return net_code::INVALID;
+    };
+    write_until_shim(fd, bytes, until)
+}
+
+/// The exported shim: [`__wolf_rt_net_write_bytes_until_parks`], then a
+/// killed compiled task leaves instead of returning into the program.
+///
+/// # Safety
+///
+/// As [`__wolf_rt_net_write_bytes_until_parks`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_net_write_bytes_until(fd: i64, hdr: i64, until: i64) -> i64 {
+    let r = unsafe { __wolf_rt_net_write_bytes_until_parks(fd, hdr, until) };
     // SAFETY: the shim's last step; the body's locals are dropped.
     unsafe { crate::leave_if_killed() };
     r
