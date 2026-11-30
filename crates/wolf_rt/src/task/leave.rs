@@ -31,15 +31,16 @@
 //!
 //! # What the discarded frames held, and who answers for it
 //!
-//! - **The proc's regions** are its ledger's: the reaper bulk-frees them
-//!   (step 3), after the tree has quiesced. A frame's ambient region is
-//!   the thread's, and `with_root_ambient` above the entry puts it back.
+//! - **The proc's regions** are its ledger's: the proc's exit sequence
+//!   bulk-frees them (step 3), after the tree has quiesced. A frame's
+//!   ambient region is the thread's, and `with_root_ambient` above the
+//!   entry puts it back.
 //! - **Scopes the task opened and had not joined** (a `scope { }` block
 //!   the park sat in) are joined here, innermost first, before the task
 //!   is retired: their children are in the killed tree and leave at
 //!   their own parks, and a task never outlives its scope
-//!   (`[conc.task.join]`) — so the reaper's join still sees the whole
-//!   tree come to rest before the regions go.
+//!   (`[conc.task.join]`) — so the exit sequence still starts only once
+//!   the whole tree has come to rest, before the regions go.
 //! - **A `when` set held** stays held: shared state across procs belongs
 //!   to channels and supervisors (step 1's stated consequence), and the
 //!   release is the body's own exit. The thread's holder token is renewed
