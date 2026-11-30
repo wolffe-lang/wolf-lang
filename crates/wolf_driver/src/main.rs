@@ -2677,6 +2677,10 @@ fn link_staged(
     // process, as before.
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     cmd.arg("-static-libgcc");
+    // #1243: the standard library's weak `pidfd_*` references defined null
+    // in the program, so a link on glibc 2.39 writes no `GLIBC_2.39` need
+    // (`link::unversioned_weak` says why that loses nothing).
+    cmd.args(link::unversioned_weak());
     // s32 Target 1 ("a wolf binary that never spawns is a C binary"):
     // rustc emits function sections, so section GC drops every
     // wolf_rt entry point the program never calls — the no-spawn CI

@@ -25,6 +25,41 @@ pub fn supported() -> Result<(), String> {
     }
 }
 
+/// wolf-lang#1243: define `pidfd_spawnp` and `pidfd_getpid` as null in the
+/// program itself, on every linux-gnu link the driver makes (the default
+/// line and a selected one), so a program needs only what it calls.
+///
+/// The runtime spawns through the Rust standard library's `Command`, whose
+/// glibc `posix_spawn` path declares both as extern-weak statics (Rust
+/// 1.97.1, `library/std/src/sys/process/unix/unix.rs`; `weak!` is
+/// `#[linkage = "extern_weak"]` on ELF, `sys/pal/unix/weak/weak_linkage.rs`).
+/// A link on a glibc 2.39 host finds them in `libc.so.6` and imports both
+/// at `GLIBC_2.39`, with a version need the loader enforces, so the program
+/// would not start on any older glibc. std reads the two pointers only under
+/// `get_create_pidfd()`, the unstable `CommandExt::create_pidfd`, which the
+/// runtime never asks for. With both defined null here, a 2.39 link behaves
+/// as a pre-2.39 link already does: both pointers null, nothing imported, no
+/// version need. Not covered: a program linked by hand against
+/// `libwolf_rt.a`, not through the driver.
+///
+/// If a later std reaches either function on a stable path, a program
+/// linked here keeps std's pre-2.39 fallback, which std keeps for the older
+/// glibc it supports: it still spawns, without a pidfd. The row
+/// `spawn_asks_for_no_pidfd` traces a binary linked as trunk links and fails
+/// on any pidfd asked for, so that day is a decision, not a silent change.
+///
+/// Only linux-gnu: macOS links Mach-O and windows COFF through their own
+/// paths, the driver makes no musl or wasm link, and a freestanding target
+/// links nothing. Hosted links are for the host, so the flag never reaches a
+/// link for another target.
+pub fn unversioned_weak() -> &'static [&'static str] {
+    if cfg!(all(target_os = "linux", target_env = "gnu")) {
+        &["-Wl,--defsym=pidfd_spawnp=0", "-Wl,--defsym=pidfd_getpid=0"]
+    } else {
+        &[]
+    }
+}
+
 pub fn selected(
     linker: &Path,
     paths: &[PathBuf],
@@ -38,6 +73,7 @@ pub fn selected(
     command.args(layout_args);
     command.arg("-o").arg(out).args(paths).arg(rt);
     command.args(["-lpthread", "-ldl", "-lm", "-Wl,--gc-sections"]);
+    command.args(unversioned_weak());
     if trap_hook {
         command.args([
             "-Wl,--undefined=__wolf_rt_trap_at",
