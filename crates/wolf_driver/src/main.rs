@@ -2675,6 +2675,8 @@ fn link_staged(
     // that copy call `_dl_find_object`, a glibc 2.35 function, so every
     // program built on such a host (Ubuntu 24.04) refused to start on a
     // glibc 2.34. `glibc_floor` holds the floor.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    cmd.arg("-static-libgcc");
     // s32 Target 1 ("a wolf binary that never spawns is a C binary"):
     // rustc emits function sections, so section GC drops every
     // wolf_rt entry point the program never calls — the no-spawn CI
