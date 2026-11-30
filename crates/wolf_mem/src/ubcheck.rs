@@ -9271,6 +9271,201 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
+            // `[os.net.resolve]`: the name checked first, then the end;
+            // a literal answers itself, any other name waits on a worker
+            // of the machine's own four slots while the other tasks run
+            // (`crate::net_resolve`, the runtime's hand mirror).
+            "net_resolve" | "net_resolve_until" => {
+                let (Some(host), Some(n)) = (str_arg(0), int_arg(1)) else {
+                    return self.refuse("this net call shape", span);
+                };
+                if let Err(t) = crate::net_resolve::check_name(&host) {
+                    return Ok(tag(t));
+                }
+                let end = if name == "net_resolve" {
+                    match crate::net_resolve::end_within(n) {
+                        Some(e) => e,
+                        None => return Ok(tag("invalid")),
+                    }
+                } else {
+                    match crate::net_resolve::end_of(self.t0, n) {
+                        Some(e) => e,
+                        None => {
+                            FS_HOST_ERROR.with(|c| c.set(0));
+                            return Ok(tag("timeout"));
+                        }
+                    }
+                };
+                let answer = match crate::net_resolve::begin(
+                    &crate::net_resolve::POOL,
+                    crate::net_resolve::host_lookup,
+                    &host,
+                ) {
+                    Err(t) => return Ok(tag(t)),
+                    Ok(crate::net_resolve::Begun::Literal(ip)) => {
+                        crate::net_resolve::Answer::Got(Ok(vec![ip]))
+                    }
+                    Ok(crate::net_resolve::Begun::Pending(rx)) => self.resolve_wait(&rx, end, span)?,
+                };
+                match crate::net_resolve::finish(answer, end) {
+                    Err(t) => Ok(tag(t)),
+                    Ok(addrs) => {
+                        self.charge_mem(addrs.iter().map(|a| a.len() as u64).sum())?;
+                        let items: Vec<Value> = addrs.into_iter().map(Value::Str).collect();
+                        let id = self.mint_list(items, span)?;
+                        Ok(Flow::Val(Value::List(id)))
+                    }
+                }
+            }
+            // `[os.net.connect.addrs]`: the whole list checked first, then
+            // the end; the dial runs as `net_connect_within`'s does, on a
+            // host thread while the other tasks run.
+            "net_connect_addrs_within" | "net_connect_addrs_until" => {
+                let (Some(Value::List(id)), Some(port), Some(n)) = (argv.first(), int_arg(1), int_arg(2))
+                else {
+                    return self.refuse("this net call shape", span);
+                };
+                let mut texts = Vec::new();
+                for v in self.lists.get(*id).into_iter().flatten() {
+                    match v {
+                        Value::Str(s) => texts.push(s.clone()),
+                        _ => return self.refuse("a non-str address", span),
+                    }
+                }
+                let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+                let targets = match crate::net_resolve::check_addrs(&refs, port) {
+                    Ok(t) => t,
+                    Err(t) => return Ok(tag(t)),
+                };
+                let end = if name == "net_connect_addrs_within" {
+                    match crate::net_resolve::end_within(n) {
+                        Some(e) => e,
+                        None => return Ok(tag("invalid")),
+                    }
+                } else {
+                    match crate::net_resolve::end_of(self.t0, n) {
+                        Some(e) => e,
+                        None => {
+                            FS_HOST_ERROR.with(|c| c.set(0));
+                            return Ok(tag("timeout"));
+                        }
+                    }
+                };
+                let dialled = self.dial_parked(
+                    move || {
+                        Ok(crate::net_resolve::dial_by(&targets, end, &mut |sa, left| {
+                            std::net::TcpStream::connect_timeout(&sa, left)
+                        }))
+                    },
+                    span,
+                )?;
+                match dialled {
+                    Err(e) => Ok(tag(&coarse(&e, &["io"]))),
+                    Ok(Err((t, last))) => {
+                        match last {
+                            Some(e) => fs_host_error(&e),
+                            None => FS_HOST_ERROR.with(|c| c.set(0)),
+                        }
+                        Ok(tag(t))
+                    }
+                    Ok(Ok(s)) => match NetSock::Stream(s).under_posture() {
+                        Err(e) => Ok(tag(&coarse(&e, &["io"]))),
+                        Ok(s) => {
+                            let fd = self.socks.len() as i64;
+                            self.socks.push(Some(s));
+                            Ok(Flow::Val(Value::Int(fd)))
+                        }
+                    },
+                }
+            }
+            // `[os.net.io.until]`: the handle checked first, then the end;
+            // the read waits for readiness until the earlier of the end
+            // and the armed budget, never changing the budget.
+            "net_read_bytes_until" => {
+                let (Some(fd), Some(max), Some(until)) = (int_arg(0), int_arg(1), int_arg(2)) else {
+                    return self.refuse("this net call shape", span);
+                };
+                if !self.sock(fd).is_some_and(|s| s.is_stream()) {
+                    return Ok(tag("io"));
+                }
+                let Some(end) = crate::net_resolve::end_of(self.t0, until) else {
+                    FS_HOST_ERROR.with(|c| c.set(0));
+                    return Ok(tag("timeout"));
+                };
+                let budget = self.sock(fd).and_then(|s| s.read_budget());
+                let deadline = crate::net_resolve::earlier(
+                    budget.map(|b| std::time::Instant::now() + b),
+                    Some(end),
+                )
+                .unwrap_or(end);
+                if max <= 0 {
+                    return Ok(Flow::Val(self.byte_list_value(&[], span)?));
+                }
+                if !self.net_until_ready(fd, deadline, false, span)? {
+                    FS_HOST_ERROR.with(|c| c.set(0));
+                    return Ok(tag("timeout"));
+                }
+                let Some(s) = self.sock(fd).filter(|s| s.is_stream()) else {
+                    return Ok(tag("io"));
+                };
+                let mut buf = vec![0u8; (max as u64).min(1 << 20) as usize];
+                match s.read(&mut buf) {
+                    Err(e) => Ok(tag(&coarse(&e, &["closed", "timeout", "io"]))),
+                    Ok(0) => Ok(tag("closed")),
+                    Ok(n) => {
+                        buf.truncate(n);
+                        self.charge_mem(n as u64)?;
+                        Ok(Flow::Val(self.byte_list_value(&buf, span)?))
+                    }
+                }
+            }
+            // `[os.net.io.until]`: a list of the wrong width is `invalid`;
+            // then the handle, then the end; what the socket takes goes at
+            // once, and each wait for room is against the same deadline.
+            "net_write_bytes_until" => {
+                let (Some(fd), Some(until)) = (int_arg(0), int_arg(2)) else {
+                    return self.refuse("this net call shape", span);
+                };
+                let bytes = match self.bytes_of(argv.get(1)) {
+                    None => return self.refuse("this net call shape", span),
+                    Some(Err(())) => return Ok(tag("invalid")),
+                    Some(Ok(b)) => b,
+                };
+                if !self.sock(fd).is_some_and(|s| s.is_stream()) {
+                    return Ok(tag("io"));
+                }
+                let Some(end) = crate::net_resolve::end_of(self.t0, until) else {
+                    FS_HOST_ERROR.with(|c| c.set(0));
+                    return Ok(tag("timeout"));
+                };
+                let budget = self.sock(fd).and_then(|s| s.write_budget());
+                let deadline = crate::net_resolve::earlier(
+                    budget.map(|b| std::time::Instant::now() + b),
+                    Some(end),
+                )
+                .unwrap_or(end);
+                let mut at = 0usize;
+                while at < bytes.len() {
+                    if !self.net_until_ready(fd, deadline, true, span)? {
+                        FS_HOST_ERROR.with(|c| c.set(0));
+                        return Ok(tag("timeout"));
+                    }
+                    let Some(s) = self.sock(fd) else {
+                        return Ok(tag("io"));
+                    };
+                    match s.write_now(&[std::io::IoSlice::new(&bytes[at..])]) {
+                        Ok(0) => return Ok(tag("io")),
+                        Ok(n) => at += n,
+                        Err(e)
+                            if matches!(
+                                e.kind(),
+                                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                            ) => {}
+                        Err(e) => return Ok(tag(&coarse(&e, &["closed", "io"]))),
+                    }
+                }
+                Ok(Flow::Val(Value::Unit))
+            }
             "net_read" => {
                 let (Some(fd), Some(max)) = (int_arg(0), int_arg(1)) else {
                     return self.refuse("this net call shape", span);
@@ -9723,6 +9918,78 @@ impl<'t> Machine<'t> {
                 // Nobody else to run: wait for the answer, as the one
                 // blocking connect did.
                 return Ok(rx.recv().unwrap_or_else(|_| Err(lost())));
+            }
+        }
+    }
+
+    /// `[os.net.resolve]`: the machine's wait on a lookup's worker until
+    /// `end`. Beside other tasks it asks a millisecond at a time and lets
+    /// them run between asks (`dial_parked`'s posture); alone, it waits
+    /// for what is left of the end in one ask.
+    fn resolve_wait(
+        &mut self,
+        rx: &crate::net_resolve::Pending,
+        end: std::time::Instant,
+        span: Span,
+    ) -> E<crate::net_resolve::Answer> {
+        use crate::net_resolve::Answer;
+        use std::sync::mpsc::RecvTimeoutError;
+        let mut concurrent = self.sched.concurrent;
+        let wait = self.host_wait();
+        loop {
+            let now = std::time::Instant::now();
+            if now >= end {
+                return Ok(Answer::Late);
+            }
+            let left = end - now;
+            let step = if concurrent {
+                left.min(std::time::Duration::from_millis(1))
+            } else {
+                left
+            };
+            match rx.recv_timeout(step) {
+                Ok(a) => return Ok(Answer::Got(a)),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(Answer::Lost),
+            }
+            if concurrent && !self.yield_now(&wait, span)? {
+                concurrent = false;
+            }
+        }
+    }
+
+    /// `[os.net.io.until]`: wait until `fd` can be read (or written, with
+    /// `write`) or `deadline` passes; `false` is the deadline. Each poll is
+    /// against what is left of the SAME deadline, so a wake that finds
+    /// nothing, or an interrupted poll, renews nothing. Beside other tasks
+    /// the polls are a millisecond each and the tasks run between them.
+    fn net_until_ready(
+        &mut self,
+        fd: i64,
+        deadline: std::time::Instant,
+        write: bool,
+        span: Span,
+    ) -> E<bool> {
+        let mut concurrent = self.sched.concurrent;
+        let wait = self.host_wait();
+        loop {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return Ok(false);
+            }
+            let ms = (deadline - now).as_millis().clamp(1, i32::MAX as u128) as i32;
+            let step = if concurrent { 1 } else { ms };
+            let ready = match self.sock(fd) {
+                Some(s) if write => s.poll_writable(step),
+                Some(s) => s.poll_readable(step),
+                None => return Ok(true),
+            };
+            match ready {
+                Ok(true) | Err(_) => return Ok(true),
+                Ok(false) => {}
+            }
+            if concurrent && !self.yield_now(&wait, span)? {
+                concurrent = false;
             }
         }
     }
@@ -13624,6 +13891,10 @@ impl<'t> Machine<'t> {
             | "net_adopt_listener" | "net_wait" | "net_port" | "net_accept" | "net_connect"
             // wolf-lang#1146: the dial with a budget.
             | "net_connect_within"
+            // `[os.net.resolve]`, `[os.net.connect.addrs]`,
+            // `[os.net.io.until]`.
+            | "net_resolve" | "net_resolve_until" | "net_connect_addrs_within"
+            | "net_connect_addrs_until" | "net_read_bytes_until" | "net_write_bytes_until"
             // s290: the send that counts and the peer's credentials.
             | "net_write_some" | "net_peer_cred"
             | "net_read" | "net_write" | "net_read_bytes" | "net_write_bytes" | "net_close"
