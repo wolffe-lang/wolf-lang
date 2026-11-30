@@ -110,7 +110,7 @@ fn read_lends_do_not_reserve_a_struct_sized_frame() {
                         .args(["-d", "--no-show-raw-insn"])
                         .arg(&bin))
                 };
-                for name in ["step_read", "step_mut", "step_inline"] {
+                for name in ["step_read", "step_mut", "step_inline", "step_across"] {
                     if release
                         && name == "step_inline"
                         && !dis
@@ -122,6 +122,11 @@ fn read_lends_do_not_reserve_a_struct_sized_frame() {
                     }
                     let bytes = frame(&dis, name);
                     eprintln!("read-lend-frame {tier} {name}: reserved={bytes} bytes");
+                    // The argument after a `||` is lent by the release
+                    // tier's elision; the native tier's frame is printed.
+                    if !release && name == "step_across" {
+                        continue;
+                    }
                     assert!(
                         bytes <= 256,
                         "{tier} {name} copies the 3208-byte struct: frame={bytes}"
