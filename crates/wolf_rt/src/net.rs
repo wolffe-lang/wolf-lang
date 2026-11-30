@@ -2343,7 +2343,11 @@ unsafe fn __wolf_rt_net_connect_addrs_within_parks(hdr: i64, port: i64, within: 
 ///
 /// As [`connect_addrs_shim`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn __wolf_rt_net_connect_addrs_within(hdr: i64, port: i64, within: i64) -> i64 {
+pub unsafe extern "C" fn __wolf_rt_net_connect_addrs_within(
+    hdr: i64,
+    port: i64,
+    within: i64,
+) -> i64 {
     let r = unsafe { __wolf_rt_net_connect_addrs_within_parks(hdr, port, within) };
     // SAFETY: the shim's last step; the body's locals are dropped.
     unsafe { crate::leave_if_killed() };

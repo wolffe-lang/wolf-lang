@@ -118,7 +118,9 @@ unsafe fn addrs_of(mut res: *const libc::addrinfo) -> Vec<IpAddr> {
                 libc::AF_INET => {
                     // SAFETY: an AF_INET node holds a sockaddr_in.
                     let sin = unsafe { &*(ai.ai_addr as *const libc::sockaddr_in) };
-                    out.push(IpAddr::from(u32::from_be(sin.sin_addr.s_addr).to_be_bytes()));
+                    out.push(IpAddr::from(
+                        u32::from_be(sin.sin_addr.s_addr).to_be_bytes(),
+                    ));
                 }
                 libc::AF_INET6 => {
                     // SAFETY: an AF_INET6 node holds a sockaddr_in6.
@@ -143,7 +145,9 @@ pub fn gai_fail(code: i32) -> LookupFail {
     match code {
         libc::EAI_NONAME => LookupFail::NoName,
         libc::EAI_AGAIN | libc::EAI_FAIL => LookupFail::Temporary,
-        libc::EAI_SYSTEM => LookupFail::Other(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)),
+        libc::EAI_SYSTEM => {
+            LookupFail::Other(std::io::Error::last_os_error().raw_os_error().unwrap_or(0))
+        }
         _ => LookupFail::Other(0),
     }
 }
@@ -381,7 +385,10 @@ pub fn dial_fail(e: &std::io::Error) -> DialFail {
         _ => {}
     }
     #[cfg(unix)]
-    if matches!(e.raw_os_error(), Some(libc::EAFNOSUPPORT) | Some(libc::EPROTONOSUPPORT)) {
+    if matches!(
+        e.raw_os_error(),
+        Some(libc::EAFNOSUPPORT) | Some(libc::EPROTONOSUPPORT)
+    ) {
         return DialFail::Unsupported;
     }
     #[cfg(windows)]
@@ -497,9 +504,18 @@ mod tests {
     #[test]
     fn resolve_temporary_not_negative() {
         let end = Instant::now() + Duration::from_secs(5);
-        assert_eq!(finish(Answer::Got(Err(LookupFail::NoName)), end), Err("not_found"));
-        assert_eq!(finish(Answer::Got(Err(LookupFail::Temporary)), end), Err("io"));
-        assert_eq!(finish(Answer::Got(Err(LookupFail::Other(5))), end), Err("io"));
+        assert_eq!(
+            finish(Answer::Got(Err(LookupFail::NoName)), end),
+            Err("not_found")
+        );
+        assert_eq!(
+            finish(Answer::Got(Err(LookupFail::Temporary)), end),
+            Err("io")
+        );
+        assert_eq!(
+            finish(Answer::Got(Err(LookupFail::Other(5))), end),
+            Err("io")
+        );
         assert_eq!(finish(Answer::Got(Ok(Vec::new())), end), Err("not_found"));
         assert_eq!(finish(Answer::Late, end), Err("timeout"));
         assert_eq!(finish(Answer::Lost, end), Err("io"));

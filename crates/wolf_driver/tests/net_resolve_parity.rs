@@ -49,7 +49,10 @@ fn names_are_checked_alike() {
         assert_eq!(rt_name(name), checked_name(name), "{name:?}");
     }
     assert_eq!(wolf_rt::resolve::MAX_NAME, wolf_mem::net_resolve::MAX_NAME);
-    assert_eq!(wolf_rt::resolve::MAX_LOOKUPS, wolf_mem::net_resolve::MAX_LOOKUPS);
+    assert_eq!(
+        wolf_rt::resolve::MAX_LOOKUPS,
+        wolf_mem::net_resolve::MAX_LOOKUPS
+    );
     assert_eq!(wolf_rt::resolve::FAR, wolf_mem::net_resolve::FAR);
 }
 
@@ -151,11 +154,12 @@ fn aggregates_are_alike() {
             Err(e)
         });
         let mut j = 0;
-        let checked = wolf_mem::net_resolve::dial_by::<()>(&targets[..script.len()], end, &mut |_, _| {
-            let e = make(script[j]);
-            j += 1;
-            Err(e)
-        });
+        let checked =
+            wolf_mem::net_resolve::dial_by::<()>(&targets[..script.len()], end, &mut |_, _| {
+                let e = make(script[j]);
+                j += 1;
+                Err(e)
+            });
         assert_eq!(rt.err(), checked.err().map(|(t, _)| t), "{script:?}");
         assert_eq!(i, j, "attempts made for {script:?}");
     }

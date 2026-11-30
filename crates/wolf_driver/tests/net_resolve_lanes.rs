@@ -154,7 +154,10 @@ fn answers(row: &str, entry: &Path, verdict: &str, stdout: &str) {
             }
         }
     }
-    loud(&format!("RAN {row} on {ran} of {} machines", MACHINES.len()));
+    loud(&format!(
+        "RAN {row} on {ran} of {} machines",
+        MACHINES.len()
+    ));
     assert!(wrong.is_empty(), "{row}: {}", wrong.join("\n"));
     assert!(ran > 0, "no machine ran {row}");
 }

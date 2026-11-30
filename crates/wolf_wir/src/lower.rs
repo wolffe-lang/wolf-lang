@@ -15224,9 +15224,17 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         match name {
             // The fd family: the handle (>= 0), or `-code`. The
             // unix-domain pair (s136, #227) rides the same shape.
-            "net_listen" | "net_connect" | "net_listen_unix" | "net_connect_unix"
-            | "net_listen_with" | "net_adopt_listener" | "net_port" | "net_accept"
-            | "net_connect_within" | "net_connect_addrs_within" | "net_connect_addrs_until" => {
+            "net_listen"
+            | "net_connect"
+            | "net_listen_unix"
+            | "net_connect_unix"
+            | "net_listen_with"
+            | "net_adopt_listener"
+            | "net_port"
+            | "net_accept"
+            | "net_connect_within"
+            | "net_connect_addrs_within"
+            | "net_connect_addrs_until" => {
                 let rc = match name {
                     "net_listen" | "net_connect" | "net_listen_unix" | "net_connect_unix" => {
                         let s = arg(0)?;
@@ -15514,8 +15522,14 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 )?;
                 Ok(Flow::Val(Some(out)))
             }
-            "net_write" | "net_close" | "net_deadline" | "net_write_bytes" | "net_writev"
-            | "net_writev_head" | "net_nodelay" | "net_write_bytes_until" => {
+            "net_write"
+            | "net_close"
+            | "net_deadline"
+            | "net_write_bytes"
+            | "net_writev"
+            | "net_writev_head"
+            | "net_nodelay"
+            | "net_write_bytes_until" => {
                 let rc = match name {
                     "net_write" => {
                         let fd = arg(0)?;

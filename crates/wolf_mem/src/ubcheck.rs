@@ -9305,7 +9305,9 @@ impl<'t> Machine<'t> {
                     Ok(crate::net_resolve::Begun::Literal(ip)) => {
                         crate::net_resolve::Answer::Got(Ok(vec![ip]))
                     }
-                    Ok(crate::net_resolve::Begun::Pending(rx)) => self.resolve_wait(&rx, end, span)?,
+                    Ok(crate::net_resolve::Begun::Pending(rx)) => {
+                        self.resolve_wait(&rx, end, span)?
+                    }
                 };
                 match crate::net_resolve::finish(answer, end) {
                     Err(t) => Ok(tag(t)),
@@ -9321,7 +9323,8 @@ impl<'t> Machine<'t> {
             // the end; the dial runs as `net_connect_within`'s does, on a
             // host thread while the other tasks run.
             "net_connect_addrs_within" | "net_connect_addrs_until" => {
-                let (Some(Value::List(id)), Some(port), Some(n)) = (argv.first(), int_arg(1), int_arg(2))
+                let (Some(Value::List(id)), Some(port), Some(n)) =
+                    (argv.first(), int_arg(1), int_arg(2))
                 else {
                     return self.refuse("this net call shape", span);
                 };
@@ -9353,9 +9356,11 @@ impl<'t> Machine<'t> {
                 };
                 let dialled = self.dial_parked(
                     move || {
-                        Ok(crate::net_resolve::dial_by(&targets, end, &mut |sa, left| {
-                            std::net::TcpStream::connect_timeout(&sa, left)
-                        }))
+                        Ok(crate::net_resolve::dial_by(
+                            &targets,
+                            end,
+                            &mut |sa, left| std::net::TcpStream::connect_timeout(&sa, left),
+                        ))
                     },
                     span,
                 )?;
@@ -9382,7 +9387,8 @@ impl<'t> Machine<'t> {
             // the read waits for readiness until the earlier of the end
             // and the armed budget, never changing the budget.
             "net_read_bytes_until" => {
-                let (Some(fd), Some(max), Some(until)) = (int_arg(0), int_arg(1), int_arg(2)) else {
+                let (Some(fd), Some(max), Some(until)) = (int_arg(0), int_arg(1), int_arg(2))
+                else {
                     return self.refuse("this net call shape", span);
                 };
                 if !self.sock(fd).is_some_and(|s| s.is_stream()) {

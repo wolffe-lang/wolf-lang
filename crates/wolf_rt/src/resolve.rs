@@ -173,7 +173,9 @@ unsafe fn addrs_of(mut res: *const libc::addrinfo) -> Vec<IpAddr> {
                 libc::AF_INET => {
                     // SAFETY: an AF_INET node holds a sockaddr_in.
                     let sin = unsafe { &*(ai.ai_addr as *const libc::sockaddr_in) };
-                    out.push(IpAddr::from(u32::from_be(sin.sin_addr.s_addr).to_be_bytes()));
+                    out.push(IpAddr::from(
+                        u32::from_be(sin.sin_addr.s_addr).to_be_bytes(),
+                    ));
                 }
                 libc::AF_INET6 => {
                     // SAFETY: an AF_INET6 node holds a sockaddr_in6.
@@ -198,7 +200,9 @@ pub fn gai_fail(code: i32) -> LookupFail {
     match code {
         libc::EAI_NONAME => LookupFail::NoName,
         libc::EAI_AGAIN | libc::EAI_FAIL => LookupFail::Temporary,
-        libc::EAI_SYSTEM => LookupFail::Other(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)),
+        libc::EAI_SYSTEM => {
+            LookupFail::Other(std::io::Error::last_os_error().raw_os_error().unwrap_or(0))
+        }
         _ => LookupFail::Other(0),
     }
 }
@@ -313,7 +317,10 @@ pub fn resolve_by<L>(
     lookup: L,
     name: &str,
     end: Instant,
-    wait: &mut dyn FnMut(&std::sync::mpsc::Receiver<Result<Vec<IpAddr>, LookupFail>>, Instant) -> Answer,
+    wait: &mut dyn FnMut(
+        &std::sync::mpsc::Receiver<Result<Vec<IpAddr>, LookupFail>>,
+        Instant,
+    ) -> Answer,
 ) -> Result<Vec<String>, NetErr>
 where
     L: FnOnce(&str) -> Result<Vec<IpAddr>, LookupFail> + Send + 'static,
@@ -431,7 +438,10 @@ pub fn dial_fail(e: &std::io::Error) -> DialFail {
         _ => {}
     }
     #[cfg(unix)]
-    if matches!(e.raw_os_error(), Some(libc::EAFNOSUPPORT) | Some(libc::EPROTONOSUPPORT)) {
+    if matches!(
+        e.raw_os_error(),
+        Some(libc::EAFNOSUPPORT) | Some(libc::EPROTONOSUPPORT)
+    ) {
         return DialFail::Unsupported;
     }
     // WSAEAFNOSUPPORT, WSAEPROTONOSUPPORT.
@@ -570,7 +580,13 @@ mod tests {
         name: &str,
         within: Duration,
     ) -> Result<Vec<String>, NetErr> {
-        resolve_by(pool, lookup, name, Instant::now() + within, &mut wait_answer)
+        resolve_by(
+            pool,
+            lookup,
+            name,
+            Instant::now() + within,
+            &mut wait_answer,
+        )
     }
 
     fn settle(pool: &Pool, want: usize) {
@@ -614,7 +630,11 @@ mod tests {
         assert_eq!(check_name(&at_limit), Ok(NameKind::Host));
         let past = format!("{}.", "a".repeat(MAX_NAME));
         assert_eq!(check_name(&past), Err("invalid"));
-        assert_eq!(asked.load(Ordering::SeqCst), 0, "no literal or refusal looked up");
+        assert_eq!(
+            asked.load(Ordering::SeqCst),
+            0,
+            "no literal or refusal looked up"
+        );
         assert_eq!(end_within(0), None);
         assert_eq!(end_within(-5), None);
     }
@@ -628,7 +648,16 @@ mod tests {
         let doc = IpAddr::V6("2001:db8:0:0:0:0:0:1".parse().unwrap());
         let got = resolve(
             pool,
-            move |_| Ok(vec![six, v4(127, 0, 0, 1), six, v4(10, 0, 0, 1), v4(127, 0, 0, 1), doc]),
+            move |_| {
+                Ok(vec![
+                    six,
+                    v4(127, 0, 0, 1),
+                    six,
+                    v4(10, 0, 0, 1),
+                    v4(127, 0, 0, 1),
+                    doc,
+                ])
+            },
             "order.test",
             Duration::from_secs(1),
         );
@@ -658,8 +687,17 @@ mod tests {
         }
         let empty = resolve(pool, |_| Ok(Vec::new()), "x.test", Duration::from_secs(1));
         assert_eq!(empty, Err("not_found"), "no usable address");
-        let after = resolve(pool, |_| Ok(vec![v4(192, 0, 2, 9)]), "x.test", Duration::from_secs(1));
-        assert_eq!(after, Ok(vec!["192.0.2.9".to_string()]), "no failure is cached");
+        let after = resolve(
+            pool,
+            |_| Ok(vec![v4(192, 0, 2, 9)]),
+            "x.test",
+            Duration::from_secs(1),
+        );
+        assert_eq!(
+            after,
+            Ok(vec!["192.0.2.9".to_string()]),
+            "no failure is cached"
+        );
         #[cfg(unix)]
         {
             assert_eq!(gai_fail(libc::EAI_NONAME), LookupFail::NoName);
@@ -696,8 +734,17 @@ mod tests {
         assert!(spent >= Duration::from_millis(150), "{spent:?}");
         assert!(spent < Duration::from_millis(250), "{spent:?}");
         gate.open();
-        let next = resolve(pool, |_| Ok(vec![v4(198, 51, 100, 7)]), "next.test", Duration::from_secs(1));
-        assert_eq!(next, Ok(vec!["198.51.100.7".to_string()]), "the late answer reached nobody");
+        let next = resolve(
+            pool,
+            |_| Ok(vec![v4(198, 51, 100, 7)]),
+            "next.test",
+            Duration::from_secs(1),
+        );
+        assert_eq!(
+            next,
+            Ok(vec!["198.51.100.7".to_string()]),
+            "the late answer reached nobody"
+        );
         settle(pool, 0);
     }
 
@@ -736,13 +783,25 @@ mod tests {
             Duration::from_secs(1),
         );
         assert_eq!(fifth, Err("io"));
-        assert!(t0.elapsed() < Duration::from_millis(50), "{:?}", t0.elapsed());
+        assert!(
+            t0.elapsed() < Duration::from_millis(50),
+            "{:?}",
+            t0.elapsed()
+        );
         std::thread::sleep(Duration::from_millis(20));
-        assert!(!started.load(Ordering::SeqCst), "the fifth lookup never started");
+        assert!(
+            !started.load(Ordering::SeqCst),
+            "the fifth lookup never started"
+        );
         assert_eq!(pool.in_flight(), MAX_LOOKUPS, "no fifth slot");
         gate.open();
         settle(pool, 0);
-        let after = resolve(pool, |_| Ok(vec![v4(192, 0, 2, 2)]), "after.test", Duration::from_secs(1));
+        let after = resolve(
+            pool,
+            |_| Ok(vec![v4(192, 0, 2, 2)]),
+            "after.test",
+            Duration::from_secs(1),
+        );
         assert_eq!(after, Ok(vec!["192.0.2.2".to_string()]));
         // The process's exit: a child of this test binary leaves four
         // lookups stalled for good and returns; it must be gone in well
@@ -750,14 +809,23 @@ mod tests {
         let me = std::env::current_exe().expect("this test binary");
         let t1 = Instant::now();
         let status = std::process::Command::new(me)
-            .args(["--exact", "resolve::tests::exit_child", "--nocapture", "--test-threads=1"])
+            .args([
+                "--exact",
+                "resolve::tests::exit_child",
+                "--nocapture",
+                "--test-threads=1",
+            ])
             .env("WOLF_RESOLVE_EXIT_CHILD", "1")
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
             .expect("run the exit child");
         assert!(status.success(), "{status}");
-        assert!(t1.elapsed() < Duration::from_secs(5), "exit waited {:?}", t1.elapsed());
+        assert!(
+            t1.elapsed() < Duration::from_secs(5),
+            "exit waited {:?}",
+            t1.elapsed()
+        );
     }
 
     /// Not a row: `resolve_worker_cap`'s child, a no-op unless asked.
@@ -805,14 +873,22 @@ mod tests {
 
     /// Dial three addresses whose attempts answer `script` in turn.
     fn scripted(script: Vec<std::io::Result<()>>) -> (Result<(), NetErr>, usize) {
-        let targets = [sa(v4(192, 0, 2, 1)), sa(v4(192, 0, 2, 2)), sa(v4(192, 0, 2, 3))];
+        let targets = [
+            sa(v4(192, 0, 2, 1)),
+            sa(v4(192, 0, 2, 2)),
+            sa(v4(192, 0, 2, 3)),
+        ];
         let n = script.len();
         let mut it = script.into_iter();
         let mut tried = 0;
-        let got = dial_by(&targets[..n], Instant::now() + Duration::from_secs(5), &mut |_, _| {
-            tried += 1;
-            it.next().expect("an answer per attempt")
-        });
+        let got = dial_by(
+            &targets[..n],
+            Instant::now() + Duration::from_secs(5),
+            &mut |_, _| {
+                tried += 1;
+                it.next().expect("an answer per attempt")
+            },
+        );
         (got, tried)
     }
 
@@ -862,7 +938,10 @@ mod tests {
     fn connect_unreachable_name() {
         use std::io::ErrorKind as K;
         assert_eq!(dial_fail(&kind(K::HostUnreachable)), DialFail::Unreachable);
-        assert_eq!(dial_fail(&kind(K::NetworkUnreachable)), DialFail::Unreachable);
+        assert_eq!(
+            dial_fail(&kind(K::NetworkUnreachable)),
+            DialFail::Unreachable
+        );
         #[cfg(unix)]
         {
             assert_eq!(
@@ -900,7 +979,11 @@ mod tests {
         let spent = t0.elapsed();
         assert_eq!(got, Err("timeout"));
         assert_eq!(given.len(), 2);
-        assert!(given[1] <= Duration::from_millis(260), "second attempt given {:?}", given[1]);
+        assert!(
+            given[1] <= Duration::from_millis(260),
+            "second attempt given {:?}",
+            given[1]
+        );
         assert!(spent < Duration::from_millis(480), "{spent:?}");
     }
 
@@ -912,8 +995,19 @@ mod tests {
         assert_eq!(check_addrs(&["127.0.0.1"], 0), Err("invalid"));
         assert_eq!(check_addrs(&["127.0.0.1"], 65536), Err("invalid"));
         assert_eq!(check_addrs(&["127.0.0.1"], -1), Err("invalid"));
-        for bad in ["localhost", "[::1]", "fe80::1%1", "127.0.0.1:80", "", "127.0.0.1\0"] {
-            assert_eq!(check_addrs(&["127.0.0.1", bad], 80), Err("invalid"), "{bad:?}");
+        for bad in [
+            "localhost",
+            "[::1]",
+            "fe80::1%1",
+            "127.0.0.1:80",
+            "",
+            "127.0.0.1\0",
+        ] {
+            assert_eq!(
+                check_addrs(&["127.0.0.1", bad], 80),
+                Err("invalid"),
+                "{bad:?}"
+            );
         }
         assert_eq!(
             check_addrs(&["127.0.0.1", "::1"], 443),
@@ -950,7 +1044,10 @@ mod tests {
             assert_eq!(got, Err("timeout"));
             assert!(spent >= Duration::from_millis(100), "{spent:?}");
             assert!(spent < Duration::from_millis(160), "{spent:?}");
-            assert!(seen.iter().all(|d| *d == deadline), "a park renewed the deadline");
+            assert!(
+                seen.iter().all(|d| *d == deadline),
+                "a park renewed the deadline"
+            );
             assert!(progress >= 2);
         }
         assert_eq!(earlier(None, None), None);
