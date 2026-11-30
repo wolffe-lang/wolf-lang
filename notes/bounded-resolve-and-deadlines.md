@@ -54,8 +54,9 @@ Decisions, each as implemented:
 
 - Changing any existing builtin, row tag, wire code, runtime symbol or caller.
 - Resolving a public name or dialling off loopback in any row. Name resolution through a resolver runs only in a
-  container leg with its own hosts file and resolver configuration; macOS resolves no name in any row, because its
-  system resolver cannot be given a configuration of the row's own.
+  `--network none` container with its own hosts file, resolver configuration and name server; macOS resolves no
+  name in any row, because its system resolver cannot be given a configuration of the row's own. The one dial off
+  loopback, to the documentation address `192.0.2.1`, is answered by the kernel of a container with no route.
 - A row that waits without a bound: every driver row has a 60 s limit and kills its child past it.
 
 ## Inputs, verified
@@ -73,26 +74,34 @@ Nine numbered claims, in the prediction file. Measured against them in the evide
 
 Records and their `END` lines are in the pull request.
 
+Two layers. The runtime and checked-machine unit rows inject the lookup and the dial, so they run on every host.
+The container rows (`crates/wolf_driver/tests/net_resolve_container.rs`) resolve through the C library's own
+`getaddrinfo` in a throwaway `--network none` linux container with the row's hosts file, resolver configuration
+and a name server on loopback of the row's own, and compare each machine's answer with what `getaddrinfo` answers
+in the same container; they run in the hosted Linux job, which requires them. macOS resolves no name in any row.
+
 | row | where | macOS arm64 | Linux x86-64 | PAX |
 |---|---|---|---|---|
-| resolve-literals-no-query | runtime unit, driver lanes | run | container take | image take |
-| resolve-host-order | runtime unit (injected lookup) | run | container: hosts file and stub server | image take |
-| resolve-localhost-special, resolve-not-found | container only | not run: no row-local resolver | container take | image take |
-| resolve-temporary-not-negative | runtime unit, parity | run | container: SERVFAIL and REFUSED stub | image take |
-| resolve-budget-silent | runtime unit | run | container: silent stub | image take |
-| resolve-worker-cap | runtime unit, checked unit | run | container take | image take |
-| connect-address-validation | runtime unit, driver lanes | run | container take | image take |
-| connect-refused-name | driver lanes | run | container take | image take |
-| connect-unreachable-name | runtime unit | run | container: unreachable route | not run: no route tool assumed |
-| connect-budget-shared | runtime unit, driver lanes (unix) | run | container take | image take |
-| connect-error-aggregate | runtime unit, parity | run | container take | not rerun |
-| deadline-clock-domain | runtime unit, driver lanes | run | container take | image take |
-| deadline-already-expired | driver lanes | run | container take | image take |
-| deadline-read-write-sequence | driver lanes | run | container take | image take |
-| deadline-write-timeout-typed | driver lanes | run | container take | image take |
-| deadline-eintr-ready-race | runtime unit | run | container take | not rerun |
-| deadline-relative-budget-compose | driver lanes | run | container take | image take |
-| connect-legacy-den-lobo, deadline-legacy-den-lobo | driver lanes | run | container take | not run |
+| resolve-literals-no-query | runtime unit, driver lanes | run | gauntlet | image |
+| resolve-host-order | runtime unit (injected); container | unit run; container not run | unit: gauntlet; container: hosted CI | not run |
+| resolve-localhost-special | container | not run | hosted CI | not run |
+| resolve-not-found | container | not run | hosted CI | not run |
+| resolve-temporary-not-negative | runtime and checked unit, parity; container | unit run | unit: gauntlet; container: hosted CI | not run |
+| resolve-budget-silent | runtime unit; container | unit run | unit: gauntlet; container: hosted CI | not run |
+| resolve-worker-cap | runtime and checked unit; container | unit run | unit: gauntlet; container: hosted CI | not run |
+| resolve-connect-chain | container | not run | hosted CI | not run |
+| connect-address-validation | runtime unit, driver lanes | run | gauntlet | image |
+| connect-refused-name | driver lanes | run | gauntlet | image |
+| connect-unreachable-name | runtime unit; container | unit run | unit: gauntlet; container: hosted CI | not run |
+| connect-budget-shared | runtime unit, driver lanes (unix) | run | gauntlet | image |
+| connect-error-aggregate | runtime unit, parity | run | gauntlet | not run |
+| deadline-clock-domain | runtime unit, driver lanes | run | gauntlet | image |
+| deadline-already-expired | driver lanes | run | gauntlet | image |
+| deadline-read-write-sequence | driver lanes | run | gauntlet | image |
+| deadline-write-timeout-typed | driver lanes | run | gauntlet | image |
+| deadline-eintr-ready-race | runtime unit | run | gauntlet | not run |
+| deadline-relative-budget-compose | driver lanes | run | gauntlet | image |
+| connect-legacy-den-lobo, deadline-legacy-den-lobo | driver lanes | run | gauntlet | image |
 
 Plants, one commit, one file, one hunk each, off the line, each red by its named rows: the budget reset for each
 address (connect-budget-shared); a temporary resolver failure mapped to `not_found`
