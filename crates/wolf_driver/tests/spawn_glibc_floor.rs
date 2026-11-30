@@ -16,9 +16,9 @@
 //! - `spawn_needs_no_newer_glibc`: a spawning program, built on the default
 //!   line and on selected `cc -fuse-ld=bfd` and `cc -fuse-ld=lld` lines,
 //!   holds neither function in its dynamic symbol table (no import, and no
-//!   definition exported over libc's), needs no `GLIBC_2.39`, needs nothing
-//!   above 2.35 (2.35 only for #1242's `_dl_find_object`, on the default
-//!   line), and runs.
+//!   definition exported over libc's), sets no pointer to its own load
+//!   address, needs no `GLIBC_2.39`, needs nothing above 2.35 (2.35 only
+//!   for #1242's `_dl_find_object`, on the default line), and runs.
 //! - `spawn_starts_on_older_glibc`: those binaries start and spawn in stock
 //!   images of older glibc, with no network.
 //! - `spawn_asks_for_no_pidfd`: a spawn asks the kernel for no pidfd, traced
@@ -263,6 +263,17 @@ fn dynamic_uses(exe: &Path, name: &str) -> Vec<&'static str> {
         .collect()
 }
 
+/// Whether one `readelf -r -W` line sets a pointer to the program's own load
+/// address: an `R_*_RELATIVE` whose addend is 0. Nothing in a program points
+/// at its ELF header, so such a line is a symbol the linker took as
+/// section-relative though its value was meant as an absolute 0 (what GNU ld
+/// does with `--defsym=…=0` in a PIE: the pointer std tests reads the load
+/// address, not null).
+fn sets_load_address(line: &str) -> bool {
+    let w: Vec<&str> = line.split_whitespace().collect();
+    w.len() == 4 && w[2].ends_with("_RELATIVE") && w[3].chars().all(|c| c == '0')
+}
+
 /// The row's judgement of one binary; `Err` names every way it fails.
 fn judge(exe: &Path, line: Line) -> Result<String, String> {
     let needs = glibc_needs(exe);
@@ -272,6 +283,16 @@ fn judge(exe: &Path, line: Line) -> Result<String, String> {
             wrong.push(format!("{how} {f}"));
         }
     }
+    let at_base = readelf(&["-r", "-W"], exe)
+        .lines()
+        .filter(|l| sets_load_address(l))
+        .count();
+    if at_base > 0 {
+        wrong.push(format!(
+            "{at_base} pointers set to the load address (R_*_RELATIVE, addend 0)"
+        ));
+    }
+    let relr = readelf(&["-S", "-W"], exe).contains(".relr.dyn");
     if needs.contains(&39) {
         wrong.push("needs GLIBC_2.39".to_string());
     }
@@ -300,7 +321,12 @@ fn judge(exe: &Path, line: Line) -> Result<String, String> {
             String::from_utf8_lossy(&run.stderr)
         ));
     }
-    let report = format!("needs GLIBC_2.{needs:?}");
+    let mut report = format!("needs GLIBC_2.{needs:?}");
+    if relr {
+        report.push_str(
+            "; packed relative relocations (.relr.dyn) present, whose addends this row does not read",
+        );
+    }
     if wrong.is_empty() {
         Ok(report)
     } else {
@@ -320,8 +346,20 @@ fn default_linker() -> &'static str {
 
 #[test]
 fn spawn_needs_no_newer_glibc() {
-    // The detector first, on planted lines, so the row can see both an
-    // import and an exported definition.
+    // The detectors first, on planted lines, so the row can see an import,
+    // an exported definition and a pointer set to the load address.
+    assert!(sets_load_address(
+        "00000000000a99c0  0000000000000008 R_X86_64_RELATIVE                 0"
+    ));
+    assert!(!sets_load_address(
+        "0000000000003db8  0000000000000008 R_X86_64_RELATIVE                 1170"
+    ));
+    assert!(!sets_load_address(
+        "0000000000004010  0000000000000025 R_X86_64_IRELATIVE                0"
+    ));
+    assert!(!sets_load_address(
+        "0000000000003fd8  0000000100000006 R_X86_64_GLOB_DAT      0000000000000000 __libc_start_main@GLIBC_2.34 + 0"
+    ));
     let sym = |l: &str| dynsym_use(l, "pidfd_spawnp");
     assert_eq!(
         sym(
@@ -437,11 +475,13 @@ fn spawn_starts_on_older_glibc() {
     let mut built = std::collections::HashMap::new();
     let mut failed = Vec::new();
     for (image, line) in cells {
-        if !built.contains_key(&line) {
-            let Some(e) = build(&dir, line) else { return };
-            built.insert(line, e);
-        }
-        let exe = &built[&line];
+        let exe = match built.entry(line) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(v) => {
+                let Some(e) = build(&dir, line) else { return };
+                v.insert(e)
+            }
+        };
         let bin_dir = exe.parent().expect("the binary's directory");
         let out = Command::new(&engine)
             .args(["run", "--rm", "--network", "none", "--read-only", "-v"])
