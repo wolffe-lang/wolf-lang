@@ -4817,7 +4817,8 @@ mod tests {
     /// witness ([`witness::op`]: every syscall on a socket of the table,
     /// the bind, and the close) over 1,000 round trips of 16 bytes and
     /// the calls around them: listen, port, dial, accept, deadline, a
-    /// gathered write, a one-send write and three closes. The adopt, the
+    /// gathered write, a one-send write, the until byte pair, a dial of
+    /// an address list and five closes. The adopt, the
     /// readiness-set and spawn maps, and the readiness-set removal at a
     /// close keep their few calls under the lock by design (their order
     /// against a close is the point of them) and are not in this row.
@@ -4844,7 +4845,26 @@ mod tests {
         );
         let took = usize::try_from(took).expect("a count");
         assert_eq!(shim_read_exactly(cli, took), &b"some"[..took]);
-        for fd in [cli, conn, l] {
+        let until = crate::time::__wolf_rt_time_now_ms() + 5_000;
+        let data = bytes_list(b"until");
+        assert_eq!(
+            unsafe { __wolf_rt_net_write_bytes_until(cli, data, until) },
+            net_code::OK
+        );
+        let mut got = 0i64;
+        assert_eq!(
+            unsafe { __wolf_rt_net_read_bytes_until(conn, 5, until, (&raw mut got) as i64) },
+            net_code::OK
+        );
+        assert_eq!(unsafe { crate::list::u8_elems(got) }, Some(&b"until"[..]));
+        let addrs = crate::list::new_list(16);
+        crate::list::push_str(addrs, "127.0.0.1");
+        let port = __wolf_rt_net_port(l);
+        let dialled = unsafe { __wolf_rt_net_connect_addrs_within(addrs as i64, port, 5_000) };
+        assert!(dialled >= 0, "the address-list dial");
+        let taken = __wolf_rt_net_accept(l);
+        assert!(taken >= 0, "its accept");
+        for fd in [dialled, taken, cli, conn, l] {
             assert_eq!(__wolf_rt_net_close(fd), net_code::OK);
         }
         let under = witness::ops_under_lock() - before;
