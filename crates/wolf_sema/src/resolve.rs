@@ -795,9 +795,7 @@ impl Resolver<'_> {
         crate::binder::binder_names(pat, &mut names);
         for (span, site) in names {
             let name = self.text(span);
-            if !self.may_spell_variant(&name) {
-                continue;
-            }
+            let _ = self.may_spell_variant(&name);
             let homes = crate::binder::variant_homes(self.pkg, self.module, self.bindings, &name);
             if homes.is_empty() {
                 continue;
