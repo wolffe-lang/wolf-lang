@@ -111,7 +111,17 @@ struct ScopeState {
     context: Vec<ExitReason>,
     /// Live children for the dump: id → (name, state).
     tasks: IdMap<(std::sync::Arc<str>, TaskState)>,
+    /// A proc scope's exit sequence (wolf-lang#1249): taken by the
+    /// [`ScopeInner::child_done`] that brings `live` to 0, and run once
+    /// the lock is released.
+    on_quiescent: Option<ExitHook>,
+    /// Whether an exit hook was installed (the debug check's witness).
+    hooked: bool,
 }
+
+/// What a proc scope runs when its last task is done: the proc's exit
+/// sequence, given the scope's first failure.
+pub(crate) type ExitHook = Box<dyn FnOnce(Option<ExitReason>) + Send>;
 
 /// The runtime scope object — the capability behind a `scope` block's
 /// handle value.
@@ -119,6 +129,9 @@ pub struct ScopeInner {
     id: u64,
     name: Box<str>,
     parent: Option<Weak<ScopeInner>>,
+    /// A proc's own scope ([`ScopeInner::new_proc`]): parentless, and
+    /// quiescent once, when its exit hook runs.
+    proc_scope: bool,
     cancelled: AtomicBool,
     /// Kill teardown (s34, `[conc.proc.kill]`): a killed scope is also
     /// cancelled, but blocking points additionally refuse to return to
@@ -153,6 +166,18 @@ pub(crate) fn live_tasks() -> usize {
     LIVE_TASKS.load(SeqCst)
 }
 
+/// wolf-lang#1249 (`[os.proc.fork]`): a proc counts as one live task of
+/// its own, from its spawn to its exit sequence's last act — the span a
+/// second task's count covered while a reaper task ran the sequence.
+pub(crate) fn hold_live() {
+    LIVE_TASKS.fetch_add(1, SeqCst);
+}
+
+/// The proc's count, released as its exit sequence's last act.
+pub(crate) fn release_live() {
+    LIVE_TASKS.fetch_sub(1, SeqCst);
+}
+
 /// Global scope registry for the dump. Lazily created on first scope
 /// (a binary that never opens a scope never touches it — D15).
 static REGISTRY: OnceLock<Mutex<Vec<Weak<ScopeInner>>>> = OnceLock::new();
@@ -160,10 +185,23 @@ static REGISTRY: OnceLock<Mutex<Vec<Weak<ScopeInner>>>> = OnceLock::new();
 impl ScopeInner {
     /// Open a scope. `parent` is the creating task's scope, if any.
     pub fn new(name: &str, parent: Option<&Arc<ScopeInner>>) -> Arc<ScopeInner> {
+        Self::open(name, parent, false)
+    }
+
+    /// Open a proc's own scope (wolf-lang#1249): parentless, the failure
+    /// domain's boundary, so enclosing cancellation never reaches into
+    /// it. Its exit hook ([`Self::on_quiescent`]) must be installed
+    /// before its first child.
+    pub(crate) fn new_proc(name: &str) -> Arc<ScopeInner> {
+        Self::open(name, None, true)
+    }
+
+    fn open(name: &str, parent: Option<&Arc<ScopeInner>>, proc_scope: bool) -> Arc<ScopeInner> {
         let scope = Arc::new(ScopeInner {
             id: NEXT_SCOPE.fetch_add(1, SeqCst),
             name: name.into(),
             parent: parent.map(Arc::downgrade),
+            proc_scope,
             cancelled: AtomicBool::new(false),
             killed: AtomicBool::new(false),
             state: Mutex::new(ScopeState {
@@ -171,6 +209,8 @@ impl ScopeInner {
                 first_fail: None,
                 context: Vec::new(),
                 tasks: IdMap::default(),
+                on_quiescent: None,
+                hooked: false,
             }),
             cv: Condvar::new(),
             envs: Mutex::new(Vec::new()),
@@ -282,6 +322,20 @@ impl ScopeInner {
         id
     }
 
+    /// Install a proc scope's exit hook. It must come before the scope's
+    /// first child: `live` can reach 0 only after a child has counted in
+    /// ([`Self::add_child`], under this lock) and finished, so a hook
+    /// installed first is always there when the last child is done.
+    pub(crate) fn on_quiescent(&self, hook: ExitHook) {
+        let mut st = self.state.lock().unwrap();
+        debug_assert!(
+            self.proc_scope && st.live == 0 && !st.hooked,
+            "an exit hook goes on a proc scope once, before its first child"
+        );
+        st.on_quiescent = Some(hook);
+        st.hooked = true;
+    }
+
     /// Dump-state transition for a live child.
     pub fn child_state(&self, id: u64, state: TaskState) {
         let mut st = self.state.lock().unwrap();
@@ -319,6 +373,24 @@ impl ScopeInner {
         st.live -= 1;
         if st.live == 0 {
             self.cv.notify_all();
+        }
+        // wolf-lang#1249: the last child out of a proc scope runs the
+        // proc's exit sequence. It is decided and taken under the lock,
+        // and run only after the lock is released: the sequence takes the
+        // registry's lock and the proc's, and a kill takes the registry's
+        // and then a scope's.
+        let exit = if st.live == 0 {
+            debug_assert!(
+                !self.proc_scope || st.hooked,
+                "a proc scope's last child finished with no exit hook installed"
+            );
+            st.on_quiescent.take().map(|hook| (hook, st.first_fail.take()))
+        } else {
+            None
+        };
+        drop(st);
+        if let Some((hook, first_fail)) = exit {
+            run_exit_hook(hook, first_fail);
         }
     }
 
@@ -397,6 +469,28 @@ impl ScopeInner {
         for (id, (name, state)) in tasks {
             let _ = writeln!(out, "  task #{id} '{name}' {state:?}");
         }
+    }
+}
+
+/// Run a proc's exit sequence on the thread whose child ended the proc:
+/// a worker after its task's body, or a contained trap's thread before it
+/// parks for good. Neither may unwind (a worker into its scheduler loop,
+/// D30; a trap's thread into compiled frames with no unwind tables), so a
+/// panic in the sequence, which only a runtime bug can raise, ends the
+/// process with one line on standard error.
+fn run_exit_hook(hook: ExitHook, first_fail: Option<ExitReason>) {
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || hook(first_fail)));
+    if let Err(payload) = ran {
+        use std::io::Write as _;
+        let what = payload
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_string())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "a payload that is not text".to_string());
+        let mut err = std::io::stderr().lock();
+        let _ = writeln!(err, "wolf-proc: exit sequence panicked: {what}");
+        let _ = err.flush();
+        std::process::abort();
     }
 }
 
