@@ -15566,6 +15566,38 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![str_, int_],
             rowed(table, int_, &["refused", "timeout", "invalid", "io"]),
         ),
+        // `[os.net.resolve]`: a name to its numeric addresses inside one
+        // end, `within_ms` from the call or `until_ms` on `time_now_ms`'s
+        // clock; the host resolver, at most four lookups in flight.
+        "net_resolve" | "net_resolve_until" => {
+            let list_str = table.intern(TyKind::List(str_));
+            (
+                vec![str_, int_],
+                rowed(table, list_str, &["invalid", "not_found", "timeout", "io"]),
+            )
+        }
+        // `[os.net.connect.addrs]`: numeric addresses only, one port, one
+        // end over every attempt; `unreachable` is a host or network
+        // unreachable, `unsupported` every address of a family the host
+        // does not have.
+        "net_connect_addrs_within" | "net_connect_addrs_until" => {
+            let list_str = table.intern(TyKind::List(str_));
+            (
+                vec![list_str, int_, int_],
+                rowed(
+                    table,
+                    int_,
+                    &[
+                        "invalid",
+                        "refused",
+                        "unreachable",
+                        "timeout",
+                        "unsupported",
+                        "io",
+                    ],
+                ),
+            )
+        }
         "net_read" => (
             vec![int_, int_],
             rowed(table, str_, &["closed", "timeout", "utf8", "io"]),
@@ -15588,6 +15620,23 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             (
                 vec![int_, list_byte],
                 rowed(table, unit, &["closed", "invalid", "io"]),
+            )
+        }
+        // `[os.net.io.until]`: the byte pair against the earlier of an
+        // absolute end on `time_now_ms`'s clock and the armed budget; a
+        // fired end is `timeout` on the write too.
+        "net_read_bytes_until" => {
+            let list_byte = byte_list(table);
+            (
+                vec![int_, int_, int_],
+                rowed(table, list_byte, &["closed", "timeout", "io"]),
+            )
+        }
+        "net_write_bytes_until" => {
+            let list_byte = byte_list(table);
+            (
+                vec![int_, list_byte, int_],
+                rowed(table, unit, &["closed", "invalid", "timeout", "io"]),
             )
         }
         // s141 (#254, `[os.net.writev]`): the gathered write — a

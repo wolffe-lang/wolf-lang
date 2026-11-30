@@ -290,6 +290,12 @@ pub const PRELUDE: &[Ambient] = &[
     host("net_connect"),
     // wolf-lang#1146 (`[os.net.connect.within]`): the dial with a budget.
     host("net_connect_within"),
+    // `[os.net.resolve]`, `[os.net.connect.addrs]`: the bounded resolver
+    // and the numeric dial with one end.
+    host("net_resolve"),
+    host("net_resolve_until"),
+    host("net_connect_addrs_within"),
+    host("net_connect_addrs_until"),
     host("net_read"),
     host("net_write"),
     // s115 (#137): the byte twins — `List[int]` in/out, no UTF-8 gate,
@@ -297,6 +303,9 @@ pub const PRELUDE: &[Ambient] = &[
     // for the socket). The str variants stay for text.
     host("net_read_bytes"),
     host("net_write_bytes"),
+    // `[os.net.io.until]`: the byte pair against an absolute end.
+    host("net_read_bytes_until"),
+    host("net_write_bytes_until"),
     // s141 (#254): the gathered write — every part of a
     // `List[List[byte]]` in one syscall, `net_write`'s rows —
     // `[os.net.writev]`; and the one socket option a stream takes
