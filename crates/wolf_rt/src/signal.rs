@@ -4218,6 +4218,7 @@ mod tests {
     #[cfg(unix)]
     fn action_query_rows() {
         use crate::os::proc_code;
+        let _g = serial();
         assert_eq!(action_one(0), Err(proc_code::INVALID));
         assert_eq!(action_one(3), Err(proc_code::INVALID));
         assert_eq!(action_one(1 << 28), Err(proc_code::INVALID));
