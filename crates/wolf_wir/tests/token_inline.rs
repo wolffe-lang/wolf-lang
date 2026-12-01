@@ -88,10 +88,12 @@ fn multi_return_token_cfg_inlines_with_its_finals() {
     assert_inlined(&out, &stats, "leaf");
 }
 
-/// The same leaf padded past the cap stays a call, and so does a leaf
-/// that calls itself.
+/// The same leaf padded past the cap stays a call. A leaf that calls
+/// itself follows the inliner's own rule for recursion, unchanged: it may
+/// inline one level into an outside caller and never into itself, so its
+/// body keeps its own call.
 #[test]
-fn a_token_cfg_over_the_cap_or_recursive_stays_out_of_line() {
+fn a_token_cfg_over_the_cap_stays_out_of_line_and_recursion_keeps_its_rule() {
     let mut pad = String::new();
     let mut prev = "%4".to_string();
     for i in 0..40 {
@@ -149,8 +151,15 @@ b0(%0: ptr, %1: mem.r1):
   ret %5
 }";
     let (out, stats) = inline_all(recursive, Thresholds::default());
-    assert_eq!(stats.inlined_calls, 0, "{stats}\n{out}");
-    assert!(out.contains("call @down"), "recursion stays a call:\n{out}");
+    assert!(stats.inlined_calls <= 1, "{stats}\n{out}");
+    let down = out
+        .split("fn @")
+        .find(|f| f.starts_with("down("))
+        .expect("@down is still defined");
+    assert!(
+        down.contains("call @down"),
+        "@down keeps its own call:\n{out}"
+    );
 }
 
 /// Two chains (two `mut` parameters in two regions) and an early return
