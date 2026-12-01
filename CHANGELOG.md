@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`wolf build --release --one-unit` builds a program as one codegen
+  unit** (wolf-lang#1238). The release tier splits a program into up to
+  eight units that clang compiles in parallel, and clang inlines only
+  within a unit, so whether a call is inlined depends on how the program
+  splits. With `--one-unit` every function lands in one unit: every call
+  is one clang may inline, and the binary no longer depends on the split.
+  The build gives up parallel codegen, so it takes longer and the one
+  clang process holds the whole program's IR. `wolf run` takes the flag
+  too; the debug tier refuses it by name. The default build does not
+  change.
 - **A proc is one task** (wolf-lang#1249). A proc's exit sequence (its
   reason, the kill and wait of procs it still owes, the free, the publish
   and the delivery) now runs on the thread whose task was the proc's last
