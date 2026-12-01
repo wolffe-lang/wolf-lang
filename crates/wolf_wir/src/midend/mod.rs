@@ -175,7 +175,7 @@ impl Default for Thresholds {
             inline_always: 16,
             inline_max: 64,
             inline_single_use: 96,
-            inline_token_blocks_max: 32,
+            inline_token_blocks_max: 0,
             inline_depth_bonus: 16,
             inline_const_arg_bonus: 8,
             simplify_iters: 4,
