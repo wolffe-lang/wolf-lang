@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`wolf build --release --one-unit` builds a program as one codegen
+  unit** (wolf-lang#1238). The release tier splits a program into up to
+  eight units that clang compiles in parallel, and clang inlines only
+  within a unit, so whether a call is inlined depends on how the program
+  splits. With `--one-unit` every function lands in one unit: every call
+  is one clang may inline, and the binary no longer depends on the split.
+  The build gives up parallel codegen, so it takes longer and the one
+  clang process holds the whole program's IR. `wolf run` takes the flag
+  too; the debug tier refuses it by name. The default build does not
+  change.
 - **Programs built on Ubuntu 24.04 and other new Linux hosts start on
   glibc 2.34 again** (wolf-lang#1242). 0.2.42's default link on Linux
   with glibc passed `-static-libgcc`, copying GCC's unwinder into every
