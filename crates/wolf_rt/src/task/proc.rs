@@ -729,7 +729,7 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
         // (wolf-lang#1249 step 4): `join` waits on a monitor channel, so most
         // exits have no one to wake, and each sleeper counts itself under
         // this lock before it waits.
-        if st.sleepers > 0 {
+        if true {
             #[cfg(test)]
             super::scope::wake_seam::PUBLISH_WAKES.fetch_add(1, SeqCst);
             proc.cv.notify_all();
