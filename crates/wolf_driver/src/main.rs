@@ -930,8 +930,15 @@ struct BuildOpts {
     /// `--codegen-report` (s43): dump the frozen summary index and the
     /// cluster/import decisions to stderr. OUR diagnostic surface, not
     /// a tuning knob — cluster count and size stay compiler-chosen
-    /// (s43 non-target: no user-facing knobs at v1).
+    /// (s43 non-target: no user-facing knobs at v1), but for `one_unit`.
     codegen_report: bool,
+    /// `--one-unit` (`wolf build`/`run --release`, #1238): the
+    /// whole-program phase partitions with at most one cluster, so the
+    /// release backend hands clang the whole program as one unit and
+    /// every call is one clang may inline. Off by default: it gives up
+    /// parallel codegen. The release cache keys each unit on its
+    /// content, so switching it rebuilds once.
+    one_unit: bool,
     /// `--profile-gen[=<dir>]` (s45): build an INSTRUMENTED binary that
     /// writes a `.wprof` when it exits. The value is the directory the
     /// profile lands in; `None` means "not instrumented", which is
@@ -980,6 +987,7 @@ impl BuildOpts {
             lints: LintLevels::new(),
             report_warnings: false,
             codegen_report: false,
+            one_unit: false,
             profile_gen: None,
             profile_use: None,
             // The differential/conformance rungs compare whole
@@ -1479,15 +1487,16 @@ fn compile_native_inner(
     let mut branch_weights: Option<wolf_codegen_llvm::BranchWeights> = None;
     if opts.release && !midend_off {
         let homes = wolf_wir::midend::summary::Homes::from_package(&res.package, &module);
-        let wp = wolf_wir::midend::optimize_whole_program(
-            &mut module,
-            &homes,
-            &wolf_wir::midend::Options {
-                profile: profile.clone(),
-                ..wolf_wir::midend::Options::default()
-            },
-        )
-        .unwrap_or_else(|e| ice(e));
+        let mut mid = wolf_wir::midend::Options {
+            profile: profile.clone(),
+            ..wolf_wir::midend::Options::default()
+        };
+        // `--one-unit`: at most one cluster, so one codegen unit.
+        if opts.one_unit {
+            mid.thresholds.cluster_max = 1;
+        }
+        let wp = wolf_wir::midend::optimize_whole_program(&mut module, &homes, &mid)
+            .unwrap_or_else(|e| ice(e));
         if mid_stats {
             eprintln!("{}", wp.stats);
         }
@@ -3062,6 +3071,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
         lints: LintLevels::new(),
         report_warnings: true,
         codegen_report: false,
+        one_unit: false,
         profile_gen: None,
         profile_use: None,
         error_limit: DEFAULT_ERROR_LIMIT,
@@ -3211,6 +3221,9 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
         } else if a == "--codegen-report" {
             // s43: dump the summary index + cluster/import decisions.
             opts.codegen_report = true;
+        } else if a == "--one-unit" {
+            // #1238: the whole program as one codegen unit (release).
+            opts.one_unit = true;
         } else if a == "--profile-gen" {
             // s45: instrument, dumping `default.wprof` in the CWD.
             opts.profile_gen = Some(PathBuf::new());
@@ -3251,6 +3264,9 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
     }
     if opts.emit == Emit::LlvmIr && !opts.release {
         fail("--emit=llvm-ir is the release tier's IR; pass --release");
+    }
+    if opts.one_unit && !opts.release {
+        fail("--one-unit sets the release tier's codegen units; pass --release");
     }
     // Both PGO flags are release-tier surface: the consumers are the
     // s42 inliner, the s43 clusterer and the LLVM tier's block
@@ -3600,7 +3616,12 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
         "{:?}",
         (
             BUILD_COMMIT,
-            (cli.opts.release, cli.opts.checked, cli.opts.debug_frame),
+            (
+                cli.opts.release,
+                cli.opts.one_unit,
+                cli.opts.checked,
+                cli.opts.debug_frame,
+            ),
             (&cli.opts.target, &cli.std_root, &cli.opts.lints),
             (
                 &cli.opts.assembler,
