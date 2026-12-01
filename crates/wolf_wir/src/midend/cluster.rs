@@ -512,7 +512,9 @@ fn importable(f: &FuncSummary, th: &Thresholds) -> bool {
     if f.flags.recursive || f.flags.task_seam {
         return false;
     }
-    if f.flags.token_params && !f.flags.single_block {
+    // The inliner's own rule for a multi-block body that takes effect
+    // tokens (wolf-lang#978): only at or under its cap.
+    if f.flags.token_params && !f.flags.single_block && f.size > th.inline_token_blocks_max {
         return false;
     }
     // The inliner's own hard cap still applies at the site; importing a
