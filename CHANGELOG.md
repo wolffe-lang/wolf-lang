@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The bundled standard library is wolf-std `20e8daba`**, from
+  `d58f9e1c`. It adds `deadline_after`, `remaining` and `is_expired` to
+  `std.time`, for an operation's end that no clock change moves;
+  `connect_within` to `std.net`, a dial bounded by a duration
+  (wolffe-lang/wolf-std#170); and ALPN to the experimental TLS client
+  (wolffe-lang/wolf-std#173). The release archive's `dist-smoke` now runs
+  a second witness, a `use std.time` program that calls the deadline
+  helpers from the archive's own `std/`, so a bundle without them fails
+  by name.
 - **A proc is one task** (wolf-lang#1249). A proc's exit sequence (its
   reason, the kill and wait of procs it still owes, the free, the publish
   and the delivery) now runs on the thread whose task was the proc's last
