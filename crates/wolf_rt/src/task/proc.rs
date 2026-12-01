@@ -521,6 +521,11 @@ struct ProcSt {
     /// Trap-exit mailbox: link deaths arrive as messages instead of
     /// kills (the acceptance's "trap converts to a message").
     trap_exit: Option<Arc<Chan>>,
+    /// Threads asleep on the proc's condvar for its exit (wolf-lang#1249):
+    /// counted under this lock before each wait and uncounted after it, so
+    /// the publish's wake, decided under the same lock, knows whether
+    /// anyone can hear it.
+    sleepers: u32,
 }
 
 /// One supervised failure domain (D13). Runtime-internal: the public
@@ -564,6 +569,7 @@ pub fn spawn_proc(name: &str, body: impl FnOnce(&TaskCtx) -> ProcOutcome + Send 
                 links: Vec::new(),
                 monitors: Vec::new(),
                 trap_exit: None,
+                sleepers: 0,
             }),
             cv: Condvar::new(),
         });
@@ -989,7 +995,9 @@ fn wait_exited_unless_killed(p: &Arc<Proc>) {
             if matches!(st.phase, Phase::Exited(_)) || me.as_ref().is_some_and(|s| s.is_killed()) {
                 return;
             }
+            st.sleepers += 1;
             st = p.cv.wait(st).unwrap();
+            st.sleepers -= 1;
         }
     });
 }
@@ -1003,7 +1011,9 @@ fn wait_exited(p: &Arc<Proc>) -> ProcExit {
             if let Phase::Exited(r) = st.phase {
                 return r;
             }
+            st.sleepers += 1;
             st = p.cv.wait(st).unwrap();
+            st.sleepers -= 1;
         }
     })
 }
