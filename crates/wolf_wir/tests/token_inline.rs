@@ -2,7 +2,7 @@
 //! carries one) inline when they are small, and the splice rebuilds each
 //! token chain's final version at every return (wolf-lang#978).
 //!
-//! s268 pinned these two shapes out of line: the splice then scanned only
+//! An earlier guard pinned these two shapes out of line: the splice scanned only
 //! the entry block for a chain's final version (a single-return plant read
 //! a consumed token, `token-order`), and its multi-return join carried no
 //! token results. Now each `ret` block's final version is the last
