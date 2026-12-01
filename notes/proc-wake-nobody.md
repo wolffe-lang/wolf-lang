@@ -102,7 +102,8 @@ wakes by stack.
 
 ### The misses, and the trace's part in each
 
-**F3: mostly the trace.** Addendum 1 (stamped before the rerun that measured F3) predicted this.
+**F3: mostly the trace.** Addendum 1 (`notes/proc-wake-nobody-prediction-addendum-1.md`, stamped 11:17Z before the
+rerun that measured F3, committed verbatim after it) predicted this.
 - Under `strace -k`, a futex call stops its thread for the length of a stack unwind.
 - At the base, the worker's path to the delivery made two futex calls, the two removed wakes. While it was stopped
   at them, main got the cpu, registered on the monitor channel and slept, and the delivery then woke it.
