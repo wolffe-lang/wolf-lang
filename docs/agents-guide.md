@@ -1,8 +1,8 @@
 # An agent's guide to writing good wolf
 
 This guide is for a model (or a person) about to write wolf. Read it before
-the first line. It is current at **wolf 0.2.42**, **lupin 0.1.63** and the
-standard library bundled in the 0.2.42 archive (wolf-std `d58f9e1c`). No
+the first line. It is current at **wolf 0.2.43**, **lupin 0.1.63** and the
+standard library bundled in the 0.2.43 archive (wolf-std `20e8daba`). No
 model has seen much wolf in training, so what you think you remember about
 it is probably a guess; this file is what the released toolchain actually
 does.
@@ -17,7 +17,7 @@ does.
   answer differently, and the header says how.
 - The check is [`agents-guide-check.sh`](agents-guide-check.sh) beside this
   file. Each release runs it with that release's archives before the tag,
-  and moves the version line above. At 0.2.42 it ran on macOS arm64.
+  and moves the version line above. At 0.2.43 it ran on macOS arm64.
 
 ```sh
 WOLF=path/to/wolf LUPIN=path/to/lupin docs/agents-guide-check.sh docs/agents-guide.md
@@ -88,7 +88,7 @@ prevents it. They are written to be pasted into a brief.
 | A keyword as a field or function name | There are no raw identifiers; see [Names](#names) for the 50 keywords. |
 | A function with a `mut` parameter used as a value | Not yet compilable (wolf-lang#917). A table of handlers is an id per row and one `match`. |
 | Deep recursion over input | Parse and walk with explicit stacks. Native code traps `stack-overflow`; the checked machine and lupin stop far sooner. |
-| `if let x = e; cond { }` | Specified for a later release and not in 0.2.42. Do not write it until a release carries it. |
+| `if let x = e; cond { }` | Specified for a later release and not in 0.2.43. Do not write it until a release carries it. |
 | A checked-machine claim from `wolf run --checked`, or from a `wolf` on `PATH` | The checked machine is `wolf conform-run FILE --json --checked`, run with the pinned binary. Quote the command. |
 | Reading exit 2 or 4 from `wolf build` as a skip | 2 is a rejected program, 4 is "cannot compile this yet". Neither is a skip. |
 | An expected answer computed by code you also wrote | Expected answers come from the reference tool or the spec, never from a second program with the same misunderstanding. |
@@ -367,9 +367,9 @@ fn main() {
 }
 ```
 
-`wolf prelude` prints the list your binary has (249 names at 0.2.42, and
-`--json` for a program to read). These 133 joined the prelude between 0.2.14
-and 0.2.42; none left. If code you are reading defines one of them itself, it
+`wolf prelude` prints the list your binary has (255 names at 0.2.43, and
+`--json` for a program to read). These 139 joined the prelude between 0.2.14
+and 0.2.43; none left. If code you are reading defines one of them itself, it
 was written for an older pin.
 
 <!-- prelude-since:begin -->
@@ -386,7 +386,9 @@ was written for an older pin.
   `fs_set_owner_fd` `fs_set_times` `fs_stat` `fs_stat_at` `fs_statfs`
   `fs_symlink` `fs_symlink_at` `fs_sync` `fs_sync_dir` `fs_tell`
   `fs_truncate` `fs_unlock` `fs_write_some`
-- Sockets: `net_connect_within` `net_peer_cred` `net_write_some`
+- Sockets: `net_connect_addrs_until` `net_connect_addrs_within`
+  `net_connect_within` `net_peer_cred` `net_read_bytes_until` `net_resolve`
+  `net_resolve_until` `net_write_bytes_until` `net_write_some`
 - Processes and identity: `os_arch` `os_chdir` `os_chroot` `os_clock_ns`
   `os_core_limit` `os_core_off` `os_egid` `os_error` `os_error_text`
   `os_euid` `os_exec` `os_fork` `os_getpriority` `os_gid` `os_groups`
@@ -1282,6 +1284,15 @@ not use tasks for I/O. They wait in one place for whatever is ready:
   `net_connect` itself waits as long as the host's own connect timeout
   (about two minutes on Linux for an address that drops the handshake), so
   dial with a budget anywhere a peer can stall.
+- Since 0.2.43, `net_resolve(name, within_ms)` and
+  `net_resolve_until(name, until_ms)` resolve a name inside a bound and
+  answer its numeric addresses in the resolver's order (`not_found` is a
+  definite answer, a temporary failure is `io`, and at most four lookups are
+  in flight). `net_connect_addrs_within` and `net_connect_addrs_until` dial
+  numeric addresses against one end and can answer `unreachable`.
+  `net_read_bytes_until` and `net_write_bytes_until` read and write against
+  an absolute end on `time_now_ms`'s clock, and a write whose end has passed
+  is `timeout`. lupin 0.1.63 does not resolve these six.
 - `os_subreaper_set(on)` and `os_subreaper()` make a supervisor adopt the
   orphans its children leave behind, and `os_wait_adopted_poll()` reaps
   them without waiting, answering `(0, 0)` when none has ended. Linux only:
@@ -1601,7 +1612,7 @@ line 2
 | a function with a `mut` or `take` parameter as a value | wolf-lang#917, open |
 | integers past 64 bits | wolf-std#100, open (`std.bigint` or `u128`) |
 | `print` reporting a failed write | wolf-lang#408, open; write through `fs_write_chunk(1, …)` to see `io` |
-| `if let x = e; cond { }` and `while var x = e; cond { }` | specified for a later release, not in 0.2.42 |
+| `if let x = e; cond { }` and `while var x = e; cond { }` | specified for a later release, not in 0.2.43 |
 
 Permissions, process ids, `chdir`, `isatty`, symbolic and hard links,
 owners, file times, the directory-relative `*_at` calls, `statfs`,
@@ -1799,11 +1810,11 @@ verifies at 0.2.40 with the mid-end on.
 - Every example in a README is pasted from the binary, and licence text is
   copied from the official file, byte for byte.
 
-## Not in 0.2.42
+## Not in 0.2.43
 
 - The binding header `if let x = e; cond { }` and `while var x = e; cond
   { }` (one binder, a literal `;`, braces only) is specified
-  (`[gram.expr.if.head]`) and planned for a later release. The 0.2.42
+  (`[gram.expr.if.head]`) and planned for a later release. The 0.2.43
   compiler does not accept it.
 
 Since 0.2.41, `wolf fmt` keeps a one-statement `if c then …` with no `else`
