@@ -797,7 +797,7 @@ fn chain_versions(callee: &Function, chains: &[(Value, TypeId)]) -> Versions {
                     [one] => *one,
                     [] => Ver::Val(p),
                     _ if seen.iter().all(|x| *x == seen[0]) => seen[0],
-                    _ => Ver::Join(b),
+                    _ => seen[0],
                 }
             };
             let mut at_end = at_entry;
