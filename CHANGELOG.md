@@ -17,8 +17,9 @@
   more than one block, so a helper with an `if` or an early return stayed
   a call whatever its size, and was inlined or not depending on which
   codegen unit clang saw it in. Such a helper of at most 32 WIR
-  instructions now inlines under the usual budget, before the program is
-  split into units. Larger ones, and recursive ones, stay calls. Programs
+  instructions, with no loop in its body, now inlines under the usual
+  budget, before the program is split into units. Larger ones, looping
+  ones and recursive ones stay calls. Programs
   built with `--release` change their code accordingly; their output does
   not.
 
