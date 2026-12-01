@@ -605,9 +605,15 @@ jobs:
           # worst measured: test 744 s + clippy 33 s + setup ≈ 14 min;
           # wolf-lang#837: ~29 min when it passed on 2026-10-20 (runs
           # 39380940132, 39364850695), cancelled at 30 on s251's and
-          # s252's full runs, so 45 (tl23's windows margin)
+          # s252's full runs, so 45 (tl23's windows margin).
+          # wolf-lang#1278: its ten runs to 2026-12-01 took 24.5 to 43.2
+          # min (run 46710143752 at a4c84064: 41.4), and run 46733499226
+          # was cancelled at 45 twice with the same cache key and the same
+          # 418 test binaries on slower runners (the shard 44.0 min, then
+          # cut at 44.1 with about 51 projected), so 60: #1217's rule, the
+          # longest healthy run plus a third, to 5 minutes (43.2 -> 60).
           - shard: build
-            timeout: 45
+            timeout: 60
           # worst measured: corpus 160 s + dist-smoke 146 s + the rest
           # ≈ 6 min, plus this job's own build of wolf
           - shard: gates
