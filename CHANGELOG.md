@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A proc's teardown makes no wake when no one waits for it**
+  (wolf-lang#1249). On Linux a condvar's `notify_all` is a futex system
+  call whether or not anyone sleeps on it. A proc's teardown made two
+  such calls: when its scope's last task finished, and when its reason
+  was published. Programs that only spawn and join had no one waiting on
+  either, because a join waits on a monitor channel. Each scope and each
+  proc now counts the threads asleep on its condvar under the same lock,
+  and those two wakes are made only when the count is above 0. Joins,
+  kills, monitors and links behave as before.
 - **`wolf build --release --one-unit` builds a program as one codegen
   unit** (wolf-lang#1238). The release tier splits a program into up to
   eight units that clang compiles in parallel, and clang inlines only
