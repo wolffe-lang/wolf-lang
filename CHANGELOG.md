@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Small helpers that take `mut` parameters now inline in release
+  builds** (wolf-lang#978, wolf-lang#1238). The release tier's own
+  inliner refused every function with a `mut` parameter whose body had
+  more than one block, so a helper with an `if` or an early return stayed
+  a call whatever its size, and was inlined or not depending on which
+  codegen unit clang saw it in. Such a helper of at most 32 WIR
+  instructions now inlines under the usual budget, before the program is
+  split into units. Larger ones, and recursive ones, stay calls. Programs
+  built with `--release` change their code accordingly; their output does
+  not.
 - **`wolf build --release --one-unit` builds a program as one codegen
   unit** (wolf-lang#1238). The release tier splits a program into up to
   eight units that clang compiles in parallel, and clang inlines only
