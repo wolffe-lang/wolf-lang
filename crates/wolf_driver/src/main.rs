@@ -3616,12 +3616,7 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
         "{:?}",
         (
             BUILD_COMMIT,
-            (
-                cli.opts.release,
-                cli.opts.one_unit,
-                cli.opts.checked,
-                cli.opts.debug_frame,
-            ),
+            (cli.opts.release, cli.opts.checked, cli.opts.debug_frame),
             (&cli.opts.target, &cli.std_root, &cli.opts.lints),
             (
                 &cli.opts.assembler,
