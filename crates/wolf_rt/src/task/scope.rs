@@ -377,6 +377,8 @@ impl ScopeInner {
         }
         st.live -= 1;
         if st.live == 0 {
+            #[cfg(test)]
+            wake_seam::SCOPE_WAKES.fetch_add(1, SeqCst);
             self.cv.notify_all();
         }
         // wolf-lang#1249: the last child out of a proc scope runs the
@@ -408,6 +410,8 @@ impl ScopeInner {
     pub fn join(&self) -> Option<ExitReason> {
         sched_point(SchedEvent::Join { scope: self.id });
         pool::blocking(|| {
+            #[cfg(test)]
+            wake_seam::pause(wake_seam::At::Join, self.id);
             let mut st = self.state.lock().unwrap();
             while st.live > 0 {
                 st.sleepers += 1;
@@ -454,6 +458,18 @@ impl ScopeInner {
         // Kill teardown (s34): a killed scope's task terminates here
         // rather than resuming user code (`[conc.proc.kill]` step 1).
         pool::kill_teardown_check(self);
+    }
+
+    /// Threads asleep on this scope's condvar now (tests).
+    #[cfg(test)]
+    pub(crate) fn sleepers(&self) -> u32 {
+        self.state.lock().unwrap().sleepers
+    }
+
+    /// Children not yet finished (tests).
+    #[cfg(test)]
+    pub(crate) fn live(&self) -> usize {
+        self.state.lock().unwrap().live
     }
 
     /// Failure context attached after the first (`[conc.task.fail]`).
@@ -527,5 +543,88 @@ impl super::parked::Wake for ScopeInner {
     fn wake(&self) {
         let _g = self.state.lock().unwrap();
         self.cv.notify_all();
+    }
+}
+
+/// Test-only seams for wolf-lang#1249 step 4's rows: the two wakes the
+/// exit path makes, counted where `notify_all` is called, and a hold that
+/// stops a waiter just before it takes its lock. A hold is armed for one
+/// scope or proc id, so every other test's scopes and procs pass through.
+#[cfg(test)]
+pub(crate) mod wake_seam {
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::{Condvar, Mutex};
+    use std::time::{Duration, Instant};
+
+    /// `child_done`'s wake when a scope's `live` reaches 0.
+    pub(crate) static SCOPE_WAKES: AtomicUsize = AtomicUsize::new(0);
+    /// The exit sequence's wake when it publishes a proc's reason.
+    pub(crate) static PUBLISH_WAKES: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(crate) enum At {
+        /// A scope's `join`, before it takes the scope's lock.
+        Join,
+        /// `kill`'s wait for a proc's exit, before it takes the proc's lock.
+        KillWait,
+    }
+
+    struct Hold {
+        at: At,
+        id: u64,
+        held: bool,
+        released: bool,
+    }
+
+    static HOLDS: Mutex<Vec<Hold>> = Mutex::new(Vec::new());
+    static CV: Condvar = Condvar::new();
+
+    /// The next thread to reach `at` for `id` holds there until [`release`].
+    pub(crate) fn arm(at: At, id: u64) {
+        HOLDS.lock().unwrap().push(Hold {
+            at,
+            id,
+            held: false,
+            released: false,
+        });
+    }
+
+    pub(crate) fn pause(at: At, id: u64) {
+        let mut holds = HOLDS.lock().unwrap();
+        let Some(i) = holds
+            .iter()
+            .position(|h| h.at == at && h.id == id && !h.held)
+        else {
+            return;
+        };
+        holds[i].held = true;
+        CV.notify_all();
+        while !holds.iter().any(|h| h.at == at && h.id == id && h.released) {
+            holds = CV.wait(holds).unwrap();
+        }
+        holds.retain(|h| !(h.at == at && h.id == id));
+    }
+
+    /// Whether a thread came to the hold for `at` and `id` within `limit`.
+    pub(crate) fn wait_held(at: At, id: u64, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        let mut holds = HOLDS.lock().unwrap();
+        while !holds.iter().any(|h| h.at == at && h.id == id && h.held) {
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            holds = CV.wait_timeout(holds, deadline - now).unwrap().0;
+        }
+        true
+    }
+
+    pub(crate) fn release(at: At, id: u64) {
+        for h in HOLDS.lock().unwrap().iter_mut() {
+            if h.at == at && h.id == id {
+                h.released = true;
+            }
+        }
+        CV.notify_all();
     }
 }
