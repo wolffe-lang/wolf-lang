@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A proc's teardown makes no wake when no one waits for it**
+  (wolf-lang#1249). On Linux a condvar's `notify_all` is a futex system
+  call whether or not anyone sleeps on it. A proc's teardown made two
+  such calls: when its scope's last task finished, and when its reason
+  was published. Programs that only spawn and join had no one waiting on
+  either, because a join waits on a monitor channel. Each scope and each
+  proc now counts the threads asleep on its condvar under the same lock,
+  and those two wakes are made only when the count is above 0. Joins,
+  kills, monitors and links behave as before.
 - **A proc is one task** (wolf-lang#1249). A proc's exit sequence (its
   reason, the kill and wait of procs it still owes, the free, the publish
   and the delivery) now runs on the thread whose task was the proc's last
