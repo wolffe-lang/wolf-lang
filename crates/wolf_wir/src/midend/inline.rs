@@ -19,12 +19,15 @@
 //!
 //! Error-union calls inline like any call — values, no unwinding (D30).
 //!
-//! v0 restriction (recorded for the closeout; s43's summaries extend
-//! this): callees with effect-token parameters inline only when their
-//! body is a single block (the final token version per chain is then
-//! syntactically evident); multi-block pure/eu callees inline freely
-//! with a join continuation. Recursive and SCC-internal calls never
-//! inline.
+//! Callees with effect-token parameters (every `mut` parameter carries
+//! one) inline under the usual budget when their body is a single block,
+//! and when it has more blocks only at or under
+//! `Thresholds::inline_token_blocks_max` (wolf-lang#978). At each `ret`
+//! the final version of every token chain is the last definition of the
+//! chain's type up the dominator tree ([`token_finals`]); a multi-return
+//! callee passes those versions to its join continuation beside the
+//! return values. Multi-block pure/eu callees inline freely with the same
+//! join. Recursive and SCC-internal calls never inline.
 //!
 //! s43 adds a [`Scope`]: which callees this run may CONSIDER at all.
 //! The whole-program pipeline uses it twice — the module phase sees
@@ -439,17 +442,17 @@ fn decide(
         .map(|&b| callee.blocks[b].insts.len())
         .sum();
     let size = size as u32;
-    // Token-parameter callees: single-block bodies only (v0).
+    // Token-parameter callees with more than one block: only small ones
+    // (wolf-lang#978); `splice` rebuilds each chain's final version at
+    // every `ret` and joins multi-return bodies at a continuation.
     let entry = callee.entry().expect("verified callee");
     let has_token_params = callee
         .block_params(entry)
         .iter()
         .any(|&p| m.types.is_token(callee.value_ty(p)));
-    if has_token_params && callee.layout.len() > 1 {
+    if has_token_params && callee.layout.len() > 1 && size > th.inline_token_blocks_max {
         return false;
     }
-    // Multi-result rets join at a continuation; token finals need the
-    // single-block shape — both hold by the checks above.
     if size <= th.inline_always {
         return true;
     }
@@ -518,8 +521,9 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
         bmap.insert(cb, nb);
     }
 
-    // The continuation block. Multi-ret callees pass their results as
-    // continuation parameters; single-ret callees map results directly.
+    // The continuation block. Multi-ret callees pass their results, then
+    // each token chain's final version, as continuation parameters;
+    // single-ret callees map results directly.
     let ret_sites: Vec<Inst> = callee
         .layout
         .iter()
@@ -529,14 +533,25 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
     let multi_ret = ret_sites.len() > 1;
     let declared: usize = view.sigs[callee.sig].results.len();
     let cont = if multi_ret {
-        let ptys: Vec<TypeId> = call_results[..declared]
-            .iter()
-            .map(|&v| f.value_ty(v))
-            .collect();
+        let ptys: Vec<TypeId> = call_results.iter().map(|&v| f.value_ty(v)).collect();
         f.make_block(&ptys)
     } else {
         f.make_block(&[])
     };
+    // The callee's token chains, in the order the call's token results
+    // follow its declared ones.
+    let entry = callee.entry().expect("verified callee");
+    let token_params: Vec<Value> = callee
+        .block_params(entry)
+        .into_iter()
+        .filter(|&p| view.types.is_token(remap_ty(callee.value_ty(p))))
+        .collect();
+    let doms =
+        (call_results.len() > declared).then(|| analysis::dominators(&analysis::cfg(callee)));
+    // Each `ret`, with its copy's block and its mapped values: joined to
+    // `cont` once every block is copied, because a dominator that defines
+    // a chain's final version may come later in the layout.
+    let mut rets: Vec<(Block, Vec<Value>, Block, Inst)> = Vec::new();
     f.blocks[cont].insts = tail;
 
     // Callee ext-func imports, deduplicated into the caller.
@@ -555,19 +570,8 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
                 .map(|v| vmap[&v])
                 .collect();
             if data.op == Opcode::Ret {
-                // ret → jmp cont(results...).
-                if multi_ret {
-                    let edge = f.block_call(cont, &args[..declared.min(args.len())]);
-                    f.append_inst(nb, Opcode::Jmp, &[], &[], Aux::Jump(edge));
-                } else {
-                    // Map the call's declared results to the returned
-                    // values; token results to the final chain values.
-                    for (&res, &val) in call_results.iter().zip(&args) {
-                        final_repl.insert(res, val);
-                    }
-                    let edge = f.block_call(cont, &[]);
-                    f.append_inst(nb, Opcode::Jmp, &[], &[], Aux::Jump(edge));
-                }
+                // ret → jmp cont(...), after the copy (see `rets`).
+                rets.push((nb, args, cb, ci));
                 continue;
             }
             let result_tys: Vec<TypeId> = callee
@@ -623,33 +627,32 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
         }
     }
 
-    // Token results of the call: the final version of each chain in a
-    // single-block callee (the only token-carrying shape we accept) is
-    // the last def of that token type in the block — or the entry
-    // param itself when the chain was never consumed.
-    if call_results.len() > declared {
-        let entry = callee.entry().expect("verified callee");
-        let mut current: HashMap<TypeId, Value> = HashMap::new();
-        let mut token_params: Vec<Value> = Vec::new();
-        for &p in &callee.block_params(entry) {
-            let t = callee.value_ty(p);
-            if view.types.is_token(remap_ty(t)) {
-                current.insert(t, p);
-                token_params.push(p);
+    // ret → jmp cont. A multi-ret callee passes its declared values and
+    // each chain's final version at that `ret`; a single-ret callee maps
+    // the call's declared results to the returned values and its token
+    // results to the final versions.
+    for (nb, args, cb, ci) in rets {
+        let finals: Vec<Value> = match &doms {
+            Some(doms) => token_finals(callee, doms, cb, ci, &token_params)
+                .into_iter()
+                .map(|v| vmap[&v])
+                .collect(),
+            None => Vec::new(),
+        };
+        if multi_ret {
+            let mut eargs = args[..declared.min(args.len())].to_vec();
+            eargs.extend(finals);
+            let edge = f.block_call(cont, &eargs);
+            f.append_inst(nb, Opcode::Jmp, &[], &[], Aux::Jump(edge));
+        } else {
+            for (&res, &val) in call_results[..declared].iter().zip(&args) {
+                final_repl.insert(res, val);
             }
-        }
-        for &ci in &callee.blocks[entry].insts {
-            for r in callee.vpool.get(callee.insts[ci].results) {
-                let t = callee.value_ty(r);
-                if current.contains_key(&t) {
-                    current.insert(t, r);
-                }
+            for (&tok_res, &fin) in call_results[declared..].iter().zip(&finals) {
+                final_repl.insert(tok_res, fin);
             }
-        }
-        for (i, &tok_res) in call_results[declared..].iter().enumerate() {
-            let p = token_params[i];
-            let fin = current[&callee.value_ty(p)];
-            final_repl.insert(tok_res, vmap[&fin]);
+            let edge = f.block_call(cont, &[]);
+            f.append_inst(nb, Opcode::Jmp, &[], &[], Aux::Jump(edge));
         }
     }
 
@@ -686,18 +689,64 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
 
     // Replace the call's result values everywhere (the tail moved to
     // `cont`, and dominated uses elsewhere see the same map). For
-    // multi-ret callees the declared results come from cont's params.
+    // multi-ret callees every result, declared and token, comes from
+    // cont's params.
     if multi_ret {
-        for (i, &res) in call_results[..declared].iter().enumerate() {
+        for (i, &res) in call_results.iter().enumerate() {
             final_repl.insert(res, f.block_params(cont)[i]);
         }
-        debug_assert_eq!(
-            call_results.len(),
-            declared,
-            "multi-ret token callees are rejected at decide()"
-        );
     }
     analysis::replace_uses(f, &final_repl);
     f.span_cursor = None;
     // The call instruction itself was dropped with the block truncate.
+}
+
+/// The final version of each of `callee`'s token chains (`token_params`,
+/// its entry's token parameters) at the `ret` `ret_inst` in block `rb`:
+/// the last value of the chain's type defined in `rb` before the `ret`,
+/// else at the end of each dominator in turn, else the entry parameter
+/// (wolf-lang#978). Tokens are linear SSA values, so the version live at
+/// the `ret` is the one that dominates it; a block that joins two versions
+/// takes the chain as a block parameter, which counts as a definition.
+fn token_finals(
+    callee: &Function,
+    doms: &analysis::Doms,
+    rb: Block,
+    ret_inst: Inst,
+    token_params: &[Value],
+) -> Vec<Value> {
+    token_params
+        .iter()
+        .map(|&p| {
+            let t = callee.value_ty(p);
+            let mut cur = Some(rb);
+            while let Some(b) = cur {
+                let insts = &callee.blocks[b].insts;
+                let upto = if b == rb {
+                    insts
+                        .iter()
+                        .position(|&i| i == ret_inst)
+                        .unwrap_or(insts.len())
+                } else {
+                    insts.len()
+                };
+                for &ci in insts[..upto].iter().rev() {
+                    let results = callee.vpool.get(callee.insts[ci].results);
+                    if let Some(&r) = results.iter().rev().find(|&&r| callee.value_ty(r) == t) {
+                        return r;
+                    }
+                }
+                if let Some(&bp) = callee
+                    .block_params(b)
+                    .iter()
+                    .rev()
+                    .find(|&&v| callee.value_ty(v) == t)
+                {
+                    return bp;
+                }
+                cur = doms.idom(b);
+            }
+            p
+        })
+        .collect()
 }

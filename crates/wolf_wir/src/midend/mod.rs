@@ -80,6 +80,11 @@ pub struct Thresholds {
     pub inline_max: u32,
     /// Size cap for a callee with exactly one call site in the module.
     pub inline_single_use: u32,
+    /// Size cap for a callee that takes effect tokens (every `mut`
+    /// parameter carries one) and has more than one block
+    /// (wolf-lang#978): its chains' final versions are rebuilt at every
+    /// `ret` by the splice. A single-block token callee is not held to it.
+    pub inline_token_blocks_max: u32,
     /// Budget bonus per loop-depth level of the call site.
     pub inline_depth_bonus: u32,
     /// Budget bonus per constant or `read`-mode argument.
@@ -170,6 +175,7 @@ impl Default for Thresholds {
             inline_always: 16,
             inline_max: 64,
             inline_single_use: 96,
+            inline_token_blocks_max: 32,
             inline_depth_bonus: 16,
             inline_const_arg_bonus: 8,
             simplify_iters: 4,
