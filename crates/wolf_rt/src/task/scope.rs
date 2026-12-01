@@ -169,14 +169,10 @@ pub(crate) fn live_tasks() -> usize {
 /// wolf-lang#1249 (`[os.proc.fork]`): a proc counts as one live task of
 /// its own, from its spawn to its exit sequence's last act — the span a
 /// second task's count covered while a reaper task ran the sequence.
-pub(crate) fn hold_live() {
-    LIVE_TASKS.fetch_add(1, SeqCst);
-}
+pub(crate) fn hold_live() {}
 
 /// The proc's count, released as its exit sequence's last act.
-pub(crate) fn release_live() {
-    LIVE_TASKS.fetch_sub(1, SeqCst);
-}
+pub(crate) fn release_live() {}
 
 /// Global scope registry for the dump. Lazily created on first scope
 /// (a binary that never opens a scope never touches it — D15).
