@@ -725,6 +725,8 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
         }
         let mut st = proc.st.lock().unwrap();
         st.phase = Phase::Exited(reason);
+        #[cfg(test)]
+        super::scope::wake_seam::PUBLISH_WAKES.fetch_add(1, SeqCst);
         proc.cv.notify_all();
         (
             std::mem::take(&mut st.monitors),
@@ -990,6 +992,8 @@ fn wait_exited_unless_killed(p: &Arc<Proc>) {
     let me = pool::current_scope();
     pool::blocking(|| {
         let _parked = me.is_some().then(|| super::parked::park_on(&**p));
+        #[cfg(test)]
+        super::scope::wake_seam::pause(super::scope::wake_seam::At::KillWait, p.id);
         let mut st = p.st.lock().unwrap();
         loop {
             if matches!(st.phase, Phase::Exited(_)) || me.as_ref().is_some_and(|s| s.is_killed()) {
@@ -2863,5 +2867,242 @@ mod tests {
             });
         }
         assert!(failed.is_empty(), "{failed:#?}");
+    }
+}
+
+/// wolf-lang#1249 step 4: the wake that a proc's teardown makes on a
+/// condvar nobody waits on, and the waits that must still be woken. A
+/// plant that loses a wake hangs any join or kill that sleeps, so these
+/// rows keep their own deadlines and a plant's run selects this module
+/// alone.
+#[cfg(test)]
+mod wake_rows {
+    use super::super::scope::wake_seam::{self, At};
+    use super::*;
+    use std::sync::mpsc;
+
+    /// Re-run this test binary with only `path` selected and `env` set,
+    /// and answer its standard output; the child must exit 0 within 60 s.
+    fn run_alone(path: &str, env: &str) -> String {
+        let mut child = std::process::Command::new(std::env::current_exe().expect("exe"))
+            .args(["--exact", path, "--nocapture", "--test-threads=1"])
+            .env(env, "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("re-exec");
+        let cap = Instant::now() + Duration::from_secs(60);
+        let code = loop {
+            if let Some(st) = child.try_wait().expect("the child's status") {
+                break st.code();
+            }
+            if Instant::now() > cap {
+                // The child this row started, by its pid.
+                let _ = child.kill();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let out = child.wait_with_output().expect("the child's output");
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert_eq!(
+            code,
+            Some(0),
+            "{path}, in a child of the test binary (None: killed at the 60 s cap):\n{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        stdout
+    }
+
+    fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !cond() {
+            assert!(Instant::now() < deadline, "{what} never happened");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn proc_sleepers(w: u64) -> u32 {
+        live_proc(w).map_or(0, |p| p.st.lock().unwrap().sleepers)
+    }
+
+    /// A proc no one waits on makes no wake: neither its scope's last
+    /// child nor its publish calls `notify_all`, which on Linux is a
+    /// futex syscall whether or not anyone sleeps. Alone in its own
+    /// process, so the two counts are these procs' own.
+    #[test]
+    fn a_proc_no_one_waits_on_makes_no_wake() {
+        const ENV: &str = "WOLF_WAKE_ROWS_CHILD";
+        if std::env::var_os(ENV).is_some() {
+            let monitors: Vec<Arc<Chan>> = (0..100)
+                .map(|i| monitor(spawn_proc("unwaited", move |_| ProcOutcome::Value(i))).unwrap())
+                .collect();
+            for (i, m) in monitors.iter().enumerate() {
+                let word = m.recv().expect("the monitor delivers");
+                assert_eq!(ProcExit::decode(word), ProcExit::Normal { value: i as i64 });
+            }
+            let scope = wake_seam::SCOPE_WAKES.load(SeqCst);
+            let publish = wake_seam::PUBLISH_WAKES.load(SeqCst);
+            println!("WAKES scope={scope} publish={publish}");
+            assert_eq!(
+                (scope, publish),
+                (0, 0),
+                "100 procs no one waited on made wakes: {scope} at their scopes' last child, \
+                 {publish} at their publish"
+            );
+            return;
+        }
+        let out = run_alone(
+            "task::proc::wake_rows::a_proc_no_one_waits_on_makes_no_wake",
+            ENV,
+        );
+        assert!(out.contains("WAKES scope=0 publish=0"), "{out}");
+    }
+
+    /// Every waiter that races the exit is woken: 5,000 kills racing a
+    /// proc's own normal exit, then 5,000 scope joins racing their one
+    /// child. A lost wake leaves its thread asleep for good, so the row
+    /// fails at its deadline.
+    #[test]
+    fn a_waiter_racing_the_exit_is_always_woken() {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..5_000 {
+                let w = spawn_proc("raced", |_| ProcOutcome::Value(1));
+                kill(w).expect("a proc that has or has not exited");
+            }
+            let _ = tx.send("kill");
+            for _ in 0..5_000 {
+                let sc = ScopeInner::new("raced", None);
+                pool::spawn_task(&sc, "one", Body::Rust(Box::new(|_| ExitReason::Normal)));
+                let _ = sc.join();
+            }
+            let _ = tx.send("scope join");
+        });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        for half in ["kill", "scope join"] {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert_eq!(
+                rx.recv_timeout(left).ok(),
+                Some(half),
+                "the {half} half did not finish within 30 s: a waiter was not woken"
+            );
+        }
+    }
+
+    /// The two orders of a waiter's and a waker's critical sections, each
+    /// forced, at both sites. Waiter first: the waiter is shown asleep with
+    /// a count of 1 before the waker may run, and must be woken. Waker
+    /// first: the waiter is held before it takes the lock until the waker
+    /// has finished, and must return without being woken.
+    #[test]
+    fn both_orders_of_the_wake_decision_wake_the_waiter() {
+        let limit = Duration::from_secs(10);
+
+        // A scope's join against its one child's `child_done`, waiter first.
+        let sc = ScopeInner::new("order-waiter-first", None);
+        let (go, gate) = mpsc::channel::<()>();
+        pool::spawn_task(
+            &sc,
+            "child",
+            Body::Rust(Box::new(move |_| {
+                let _ = gate.recv();
+                ExitReason::Normal
+            })),
+        );
+        let (done, joined) = mpsc::channel();
+        let s2 = sc.clone();
+        std::thread::spawn(move || {
+            let _ = s2.join();
+            let _ = done.send(());
+        });
+        wait_for("the join asleep with a count of 1", || sc.sleepers() == 1);
+        go.send(()).unwrap();
+        assert!(
+            joined.recv_timeout(limit).is_ok(),
+            "scope, waiter first: the join was not woken"
+        );
+
+        // The same, waker first.
+        let sc = ScopeInner::new("order-waker-first", None);
+        wake_seam::arm(At::Join, sc.id());
+        let (go, gate) = mpsc::channel::<()>();
+        pool::spawn_task(
+            &sc,
+            "child",
+            Body::Rust(Box::new(move |_| {
+                let _ = gate.recv();
+                ExitReason::Normal
+            })),
+        );
+        let (done, joined) = mpsc::channel();
+        let s2 = sc.clone();
+        std::thread::spawn(move || {
+            let _ = s2.join();
+            let _ = done.send(());
+        });
+        assert!(
+            wake_seam::wait_held(At::Join, sc.id(), limit),
+            "the join never came to the hold"
+        );
+        go.send(()).unwrap();
+        wait_for("the child finished", || sc.live() == 0);
+        assert_eq!(sc.sleepers(), 0, "nothing slept on the scope");
+        wake_seam::release(At::Join, sc.id());
+        assert!(
+            joined.recv_timeout(limit).is_ok(),
+            "scope, waker first: the join did not return"
+        );
+
+        // A kill's wait against the publish, waiter first. The body blocks
+        // outside the runtime, so the kill cannot end it before the gate.
+        let (go, gate) = mpsc::channel::<()>();
+        let w = spawn_proc("order-kill-waiter-first", move |_| {
+            let _ = gate.recv();
+            ProcOutcome::Value(0)
+        });
+        let (done, killed) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = kill(w);
+            let _ = done.send(());
+        });
+        wait_for("the kill asleep with a count of 1", || {
+            proc_sleepers(w) == 1
+        });
+        go.send(()).unwrap();
+        assert!(
+            killed.recv_timeout(limit).is_ok(),
+            "proc, waiter first: the kill was not woken"
+        );
+
+        // The same, waker first.
+        let (go, gate) = mpsc::channel::<()>();
+        let w = spawn_proc("order-kill-waker-first", move |_| {
+            let _ = gate.recv();
+            ProcOutcome::Value(0)
+        });
+        wake_seam::arm(At::KillWait, w);
+        let m = monitor(w).unwrap();
+        let (done, killed) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = kill(w);
+            let _ = done.send(());
+        });
+        assert!(
+            wake_seam::wait_held(At::KillWait, w, limit),
+            "the kill never came to the hold"
+        );
+        go.send(()).unwrap();
+        assert_eq!(
+            ProcExit::decode(m.recv().expect("the monitor delivers")),
+            ProcExit::Killed,
+            "the reason is published before the kill's wait is released"
+        );
+        wake_seam::release(At::KillWait, w);
+        assert!(
+            killed.recv_timeout(limit).is_ok(),
+            "proc, waker first: the kill did not return"
+        );
     }
 }
