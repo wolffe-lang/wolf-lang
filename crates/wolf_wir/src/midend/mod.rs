@@ -188,7 +188,7 @@ impl Default for Thresholds {
             cluster_max: 8,
             import_max: 96,
             import_budget: 512,
-            cluster_cycle_max: 2048,
+            cluster_cycle_max: 0,
             cluster_slack_pct: 10,
             hot_rank: 100,
             inline_hot_bonus: 0,
