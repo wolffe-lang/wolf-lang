@@ -117,6 +117,10 @@ struct ScopeState {
     on_quiescent: Option<ExitHook>,
     /// Whether an exit hook was installed (the debug check's witness).
     hooked: bool,
+    /// Threads asleep on this scope's condvar (wolf-lang#1249): counted
+    /// under the lock before each wait and uncounted after it, so a wake
+    /// decided under the same lock knows whether anyone can hear it.
+    sleepers: u32,
 }
 
 /// What a proc scope runs when its last task is done: the proc's exit
@@ -211,6 +215,7 @@ impl ScopeInner {
                 tasks: IdMap::default(),
                 on_quiescent: None,
                 hooked: false,
+                sleepers: 0,
             }),
             cv: Condvar::new(),
             envs: Mutex::new(Vec::new()),
@@ -405,7 +410,9 @@ impl ScopeInner {
         pool::blocking(|| {
             let mut st = self.state.lock().unwrap();
             while st.live > 0 {
+                st.sleepers += 1;
                 st = self.cv.wait(st).unwrap();
+                st.sleepers -= 1;
             }
         });
         self.state.lock().unwrap().first_fail.take()
@@ -432,6 +439,7 @@ impl ScopeInner {
                 if cancelled {
                     return;
                 }
+                st.sleepers += 1;
                 st = if poll {
                     self.cv
                         .wait_timeout(st, std::time::Duration::from_millis(5))
@@ -440,6 +448,7 @@ impl ScopeInner {
                 } else {
                     self.cv.wait(st).unwrap()
                 };
+                st.sleepers -= 1;
             }
         });
         // Kill teardown (s34): a killed scope's task terminates here
