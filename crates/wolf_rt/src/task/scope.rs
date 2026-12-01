@@ -376,7 +376,12 @@ impl ScopeInner {
             st.context.push(reason);
         }
         st.live -= 1;
-        if st.live == 0 {
+        // wolf-lang#1249 step 4: wake only when someone sleeps here. On Linux
+        // `notify_all` is a futex syscall whether or not anyone waits, and a
+        // proc scope's last child never has anyone to wake. Every sleeper
+        // counts itself under this lock before it waits, so a count of 0
+        // read under it cannot miss one.
+        if st.live == 0 && st.sleepers > 0 {
             #[cfg(test)]
             wake_seam::SCOPE_WAKES.fetch_add(1, SeqCst);
             self.cv.notify_all();
