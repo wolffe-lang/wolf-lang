@@ -9,8 +9,8 @@
   a call whatever its size, and was inlined or not depending on which
   codegen unit clang saw it in. Such a helper of at most 32 WIR
   instructions, with no loop in its body, now inlines under the usual
-  budget, before the program is split into units. Larger ones, looping
-  ones and recursive ones stay calls. Programs
+  budget, before the program is split into units. Larger ones and
+  looping ones stay calls. Programs
   built with `--release` change their code accordingly; their output does
   not.
 - **`wolf build --release --one-unit` builds a program as one codegen
