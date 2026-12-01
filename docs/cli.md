@@ -63,6 +63,27 @@ keys; warm and uncached builds use the same placement rules. Whole-script execut
 the code-generation policy, so a warm script cannot ignore a changed cold
 request or compilation tier.
 
+## Codegen units
+
+`wolf build --release` splits a program into up to eight codegen units, which
+clang compiles in parallel. clang inlines only within a unit, so whether a call
+is inlined depends on which unit each function lands in, and an edit elsewhere
+in the program can move a function to another unit. `--codegen-report` prints
+one `cluster` line per unit, with the functions it holds.
+
+`--one-unit`, with `--release`, builds the program as one codegen unit, on
+`wolf build` and `wolf run`. Every call is then one clang may inline, and the
+binary no longer depends on how the program splits. It gives up parallel
+codegen: the release build takes longer, and the one clang process holds the
+whole program's IR in memory. `--verbose` prints `codegen 1 unit(s)`. The debug
+tier refuses the flag by name. The release object cache keys each unit on its
+content, and a cached script's key includes the setting, so switching it
+rebuilds once.
+
+```sh
+wolf build --release --one-unit main.lu
+```
+
 ## Progress
 
 On a terminal, stderr shows a single updating `Building` line: completed /
