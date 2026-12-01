@@ -419,9 +419,7 @@ impl ScopeInner {
             wake_seam::pause(wake_seam::At::Join, self.id);
             let mut st = self.state.lock().unwrap();
             while st.live > 0 {
-                st.sleepers += 1;
                 st = self.cv.wait(st).unwrap();
-                st.sleepers -= 1;
             }
         });
         self.state.lock().unwrap().first_fail.take()
