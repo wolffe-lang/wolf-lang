@@ -725,9 +725,15 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
         }
         let mut st = proc.st.lock().unwrap();
         st.phase = Phase::Exited(reason);
-        #[cfg(test)]
-        super::scope::wake_seam::PUBLISH_WAKES.fetch_add(1, SeqCst);
-        proc.cv.notify_all();
+        // Wake only a `kill`, an owner's or the root's wait that sleeps here
+        // (wolf-lang#1249 step 4): `join` waits on a monitor channel, so most
+        // exits have no one to wake, and each sleeper counts itself under
+        // this lock before it waits.
+        if st.sleepers > 0 {
+            #[cfg(test)]
+            super::scope::wake_seam::PUBLISH_WAKES.fetch_add(1, SeqCst);
+            proc.cv.notify_all();
+        }
         (
             std::mem::take(&mut st.monitors),
             std::mem::take(&mut st.links),
