@@ -379,7 +379,7 @@ impl ScopeInner {
         // and run only after the lock is released: the sequence takes the
         // registry's lock and the proc's, and a kill takes the registry's
         // and then a scope's.
-        let exit = if st.live == 0 {
+        let exit = if st.live <= 1 {
             debug_assert!(
                 !self.proc_scope || st.hooked,
                 "a proc scope's last child finished with no exit hook installed"
