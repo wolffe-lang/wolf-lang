@@ -75,7 +75,7 @@ pub const COMMANDS: &[Cmd] = &[
         summary: "compile an entry file to a native executable",
         usage: &[
             "build <file.lu> [-o OUT] [--emit=wir|obj|bin|llvm-ir] [--no-cache]",
-            "[--verbose] [--checked] [-g] [--release] [--codegen-report]",
+            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--codegen-report]",
             "[--cold-function <qualified-name>]",
             "[-q|--quiet] [--timings|--timings=json:<file>]",
             "[--profile-gen[=<dir>]] [--profile=<file.wprof>] [--std-root <dir>]",
@@ -110,6 +110,14 @@ COFF, and a link through a selected ligature, keep the existing placement
 (`--verbose` notes that the layout guarantee does not apply); cold requests
 are refused there by name. Freestanding builds use their own sections and
 linker scripts. See docs/cli.md for the layout rules.
+
+`--one-unit`, with `--release`, builds the program as one codegen unit.
+The release tier splits a program into up to eight units that clang
+compiles in parallel, and clang inlines only within a unit, so a function's
+code can change when an unrelated edit moves it to another unit. One unit
+lets every call be inlined and keeps the binary from depending on the
+split, at the cost of parallel codegen: the build takes longer and clang
+needs more memory. The debug tier refuses it by name.
 
 `--assembler PATH` (or `--assembler=PATH`) overrides `WOLF_AS` for
 root-manifest assembly sources. The selected program receives `--64`
@@ -158,7 +166,7 @@ hosted runtime, allocates, or uses a float is refused by name.",
         summary: "build an entry file and run it, passing on its exit code",
         usage: &[
             "run <file.lu> [-o OUT] [--emit=wir|obj|bin|llvm-ir] [--no-cache]",
-            "[--verbose] [--checked] [-g] [--release] [--codegen-report]",
+            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--codegen-report]",
             "[--cold-function <qualified-name>]",
             "[-q|--quiet] [--timings|--timings=json:<file>]",
             "[--profile-gen[=<dir>]] [--profile=<file.wprof>] [--std-root <dir>]",
