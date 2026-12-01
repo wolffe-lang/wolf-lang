@@ -21,14 +21,13 @@
 //!
 //! Callees with effect-token parameters (every `mut` parameter carries
 //! one) inline under the usual budget when their body is a single block,
-//! and when it has more blocks only when the body is acyclic and at or
-//! under `Thresholds::inline_token_blocks_max` (wolf-lang#978). The splice
-//! rebuilds each token chain's version per block ([`chain_versions`]),
-//! giving a block's copy a parameter where two versions meet, and maps the
-//! call's token results to the versions at each `ret`; a multi-return
-//! callee passes them to its join continuation beside the return values.
-//! Multi-block pure/eu callees inline freely with the same join. Recursive
-//! and SCC-internal calls never inline.
+//! and when it has more blocks only at or under
+//! `Thresholds::inline_token_blocks_max` (wolf-lang#978). At each `ret`
+//! the final version of every token chain is the last definition of the
+//! chain's type up the dominator tree ([`token_finals`]); a multi-return
+//! callee passes those versions to its join continuation beside the
+//! return values. Multi-block pure/eu callees inline freely with the same
+//! join. Recursive and SCC-internal calls never inline.
 //!
 //! s43 adds a [`Scope`]: which callees this run may CONSIDER at all.
 //! The whole-program pipeline uses it twice — the module phase sees
@@ -443,19 +442,15 @@ fn decide(
         .map(|&b| callee.blocks[b].insts.len())
         .sum();
     let size = size as u32;
-    // Token-parameter callees with more than one block: only small,
-    // acyclic ones (wolf-lang#978); `splice` rebuilds each chain's version
-    // per block, joining where two versions meet, and passes the final
-    // versions at every `ret`.
+    // Token-parameter callees with more than one block: only small ones
+    // (wolf-lang#978); `splice` rebuilds each chain's final version at
+    // every `ret` and joins multi-return bodies at a continuation.
     let entry = callee.entry().expect("verified callee");
     let has_token_params = callee
         .block_params(entry)
         .iter()
         .any(|&p| m.types.is_token(callee.value_ty(p)));
-    if has_token_params
-        && callee.layout.len() > 1
-        && (size > th.inline_token_blocks_max || !acyclic(callee))
-    {
+    if has_token_params && callee.layout.len() > 1 && size > th.inline_token_blocks_max {
         return false;
     }
     if size <= th.inline_always {
@@ -509,49 +504,19 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
 
     let remap_ty = |t: TypeId| plan.ty_map.get(&t).copied().unwrap_or(t);
 
-    // The callee's token chains, in the order the call's token results
-    // follow its declared ones, and each chain's version in every block
-    // (wolf-lang#978, [`chain_versions`]).
-    let declared: usize = view.sigs[callee.sig].results.len();
-    let entry = callee.entry().expect("verified callee");
-    let chains: Vec<(Value, TypeId)> = if call_results.len() > declared {
-        callee
-            .block_params(entry)
-            .into_iter()
-            .filter(|&p| view.types.is_token(remap_ty(callee.value_ty(p))))
-            .map(|p| (p, callee.value_ty(p)))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let versions = chain_versions(callee, &chains);
-
     // Create the callee's blocks in the caller (params included; the
-    // entry copy receives the call arguments via a jmp). A block that two
-    // versions of a chain reach, with no parameter for it, gets one.
+    // entry copy receives the call arguments via a jmp).
     let mut bmap: HashMap<Block, Block> = HashMap::new();
     let mut vmap: HashMap<Value, Value> = HashMap::new();
-    let mut joins: HashMap<(Block, usize), Value> = HashMap::new();
     for &cb in &callee.layout {
-        let mut ptys: Vec<TypeId> = callee
+        let ptys: Vec<TypeId> = callee
             .block_params(cb)
             .iter()
             .map(|&p| remap_ty(callee.value_ty(p)))
             .collect();
-        let added: Vec<usize> = (0..chains.len())
-            .filter(|&k| versions.at_entry(cb, k, &chains) == Ver::Join(cb))
-            .collect();
-        for &k in &added {
-            ptys.push(remap_ty(chains[k].1));
-        }
         let nb = f.make_block(&ptys);
-        let params = f.block_params(nb);
-        for (&old, &new) in callee.block_params(cb).iter().zip(&params) {
+        for (&old, &new) in callee.block_params(cb).iter().zip(&f.block_params(nb)) {
             vmap.insert(old, new);
-        }
-        let base = callee.block_params(cb).len();
-        for (i, &k) in added.iter().enumerate() {
-            joins.insert((cb, k), params[base + i]);
         }
         bmap.insert(cb, nb);
     }
@@ -566,14 +531,26 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
         .filter(|&i| callee.insts[i].op == Opcode::Ret)
         .collect();
     let multi_ret = ret_sites.len() > 1;
+    let declared: usize = view.sigs[callee.sig].results.len();
     let cont = if multi_ret {
         let ptys: Vec<TypeId> = call_results.iter().map(|&v| f.value_ty(v)).collect();
         f.make_block(&ptys)
     } else {
         f.make_block(&[])
     };
+    // The callee's token chains, in the order the call's token results
+    // follow its declared ones.
+    let entry = callee.entry().expect("verified callee");
+    let token_params: Vec<Value> = callee
+        .block_params(entry)
+        .into_iter()
+        .filter(|&p| view.types.is_token(remap_ty(callee.value_ty(p))))
+        .collect();
+    let doms =
+        (call_results.len() > declared).then(|| analysis::dominators(&analysis::cfg(callee)));
     // Each `ret`, with its copy's block and its mapped values: joined to
-    // `cont` once every block is copied.
+    // `cont` once every block is copied, because a dominator that defines
+    // a chain's final version may come later in the layout.
     let mut rets: Vec<(Block, Vec<Value>, Block, Inst)> = Vec::new();
     f.blocks[cont].insts = tail;
 
@@ -605,34 +582,31 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
                 .collect();
             let aux = match data.aux {
                 Aux::Jump(bc) => {
-                    let mut eargs: Vec<Value> = callee
+                    let eargs: Vec<Value> = callee
                         .vpool
                         .get(bc.args)
                         .into_iter()
                         .map(|v| vmap[&v])
                         .collect();
-                    eargs.extend(join_args(&versions, &chains, cb, bc.block, &vmap, &joins));
                     Aux::Jump(f.block_call(bmap[&bc.block], &eargs))
                 }
                 Aux::Br(t, e) => {
                     let nt = {
-                        let mut eargs: Vec<Value> = callee
+                        let eargs: Vec<Value> = callee
                             .vpool
                             .get(t.args)
                             .into_iter()
                             .map(|v| vmap[&v])
                             .collect();
-                        eargs.extend(join_args(&versions, &chains, cb, t.block, &vmap, &joins));
                         f.block_call(bmap[&t.block], &eargs)
                     };
                     let ne = {
-                        let mut eargs: Vec<Value> = callee
+                        let eargs: Vec<Value> = callee
                             .vpool
                             .get(e.args)
                             .into_iter()
                             .map(|v| vmap[&v])
                             .collect();
-                        eargs.extend(join_args(&versions, &chains, cb, e.block, &vmap, &joins));
                         f.block_call(bmap[&e.block], &eargs)
                     };
                     Aux::Br(nt, ne)
@@ -657,10 +631,14 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
     // each chain's final version at that `ret`; a single-ret callee maps
     // the call's declared results to the returned values and its token
     // results to the final versions.
-    for (nb, args, cb, _ret) in rets {
-        let finals: Vec<Value> = (0..chains.len())
-            .map(|k| resolve(versions.at_end(cb, k, &chains), k, &vmap, &joins))
-            .collect();
+    for (nb, args, cb, ci) in rets {
+        let finals: Vec<Value> = match &doms {
+            Some(doms) => token_finals(callee, doms, cb, ci, &token_params)
+                .into_iter()
+                .map(|v| vmap[&v])
+                .collect(),
+            None => Vec::new(),
+        };
         if multi_ret {
             let mut eargs = args[..declared.min(args.len())].to_vec();
             eargs.extend(finals);
@@ -723,139 +701,52 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
     // The call instruction itself was dropped with the block truncate.
 }
 
-/// A token chain's version at a point of the callee: a callee value, or
-/// the parameter a block's copy gains when two versions reach it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Ver {
-    Val(Value),
-    Join(Block),
-}
-
-/// Each chain's version at the entry and at the end of every reachable
-/// block (wolf-lang#978). Tokens are linear SSA values, and WIR gives a
-/// block a parameter for a chain only when something after the join
-/// consumes it: a helper whose `if` consumes the chain on one arm and
-/// then returns reaches its `ret` with two versions and no parameter.
-/// `decide` admits a multi-block token callee only when its body is
-/// acyclic, so one pass in reverse postorder sees every predecessor
-/// first: a block's version is its own parameter of the chain's type,
-/// else the one version all its predecessors end with, else a join.
-struct Versions {
-    entry: HashMap<(Block, usize), Ver>,
-    end: HashMap<(Block, usize), Ver>,
-}
-
-impl Versions {
-    /// An unreachable block's version is the chain's entry parameter:
-    /// its copy never runs, and the parameter's type is the chain's.
-    fn at_entry(&self, b: Block, k: usize, chains: &[(Value, TypeId)]) -> Ver {
-        self.entry
-            .get(&(b, k))
-            .copied()
-            .unwrap_or(Ver::Val(chains[k].0))
-    }
-    fn at_end(&self, b: Block, k: usize, chains: &[(Value, TypeId)]) -> Ver {
-        self.end
-            .get(&(b, k))
-            .copied()
-            .unwrap_or(Ver::Val(chains[k].0))
-    }
-}
-
-fn chain_versions(callee: &Function, chains: &[(Value, TypeId)]) -> Versions {
-    let mut v = Versions {
-        entry: HashMap::new(),
-        end: HashMap::new(),
-    };
-    if chains.is_empty() {
-        return v;
-    }
-    let entry = callee.entry().expect("verified callee");
-    let cfg = analysis::cfg(callee);
-    for &b in &cfg.rpo {
-        for (k, &(p, t)) in chains.iter().enumerate() {
-            let at_entry = if b == entry {
-                Ver::Val(p)
-            } else if let Some(&bp) = callee
-                .block_params(b)
-                .iter()
-                .rev()
-                .find(|&&x| callee.value_ty(x) == t)
-            {
-                Ver::Val(bp)
-            } else {
-                let mut seen: Vec<Ver> = cfg
-                    .preds
-                    .get(&b)
-                    .into_iter()
-                    .flatten()
-                    .filter(|pb| cfg.reachable.contains(pb))
-                    .map(|&pb| v.at_end(pb, k, chains))
-                    .collect();
-                seen.dedup();
-                match seen.as_slice() {
-                    [one] => *one,
-                    [] => Ver::Val(p),
-                    _ if seen.iter().all(|x| *x == seen[0]) => seen[0],
-                    _ => Ver::Join(b),
-                }
-            };
-            let mut at_end = at_entry;
-            for &ci in &callee.blocks[b].insts {
-                for r in callee.vpool.get(callee.insts[ci].results) {
-                    if callee.value_ty(r) == t {
-                        at_end = Ver::Val(r);
+/// The final version of each of `callee`'s token chains (`token_params`,
+/// its entry's token parameters) at the `ret` `ret_inst` in block `rb`:
+/// the last value of the chain's type defined in `rb` before the `ret`,
+/// else at the end of each dominator in turn, else the entry parameter
+/// (wolf-lang#978). Tokens are linear SSA values, so the version live at
+/// the `ret` is the one that dominates it; a block that joins two versions
+/// takes the chain as a block parameter, which counts as a definition.
+fn token_finals(
+    callee: &Function,
+    doms: &analysis::Doms,
+    rb: Block,
+    ret_inst: Inst,
+    token_params: &[Value],
+) -> Vec<Value> {
+    token_params
+        .iter()
+        .map(|&p| {
+            let t = callee.value_ty(p);
+            let mut cur = Some(rb);
+            while let Some(b) = cur {
+                let insts = &callee.blocks[b].insts;
+                let upto = if b == rb {
+                    insts
+                        .iter()
+                        .position(|&i| i == ret_inst)
+                        .unwrap_or(insts.len())
+                } else {
+                    insts.len()
+                };
+                for &ci in insts[..upto].iter().rev() {
+                    let results = callee.vpool.get(callee.insts[ci].results);
+                    if let Some(&r) = results.iter().rev().find(|&&r| callee.value_ty(r) == t) {
+                        return r;
                     }
                 }
+                if let Some(&bp) = callee
+                    .block_params(b)
+                    .iter()
+                    .rev()
+                    .find(|&&v| callee.value_ty(v) == t)
+                {
+                    return bp;
+                }
+                cur = doms.idom(b);
             }
-            v.entry.insert((b, k), at_entry);
-            v.end.insert((b, k), at_end);
-        }
-    }
-    v
-}
-
-/// A version's value in the caller: the copy of a callee value, or the
-/// join parameter a block's copy gained.
-fn resolve(
-    ver: Ver,
-    k: usize,
-    vmap: &HashMap<Value, Value>,
-    joins: &HashMap<(Block, usize), Value>,
-) -> Value {
-    match ver {
-        Ver::Val(x) => vmap[&x],
-        Ver::Join(b) => joins[&(b, k)],
-    }
-}
-
-/// The extra arguments an edge from `from` to `to` passes: for each chain
-/// `to`'s copy joins, `from`'s version at its end.
-fn join_args(
-    versions: &Versions,
-    chains: &[(Value, TypeId)],
-    from: Block,
-    to: Block,
-    vmap: &HashMap<Value, Value>,
-    joins: &HashMap<(Block, usize), Value>,
-) -> Vec<Value> {
-    (0..chains.len())
-        .filter(|&k| versions.at_entry(to, k, chains) == Ver::Join(to))
-        .map(|k| resolve(versions.at_end(from, k, chains), k, vmap, joins))
+            p
+        })
         .collect()
-}
-
-/// Whether `f`'s reachable blocks form no cycle: no edge runs from a block
-/// to one at or before it in reverse postorder.
-fn acyclic(f: &Function) -> bool {
-    let cfg = analysis::cfg(f);
-    let index: HashMap<Block, usize> = cfg.rpo.iter().enumerate().map(|(i, &b)| (b, i)).collect();
-    cfg.rpo.iter().all(|b| {
-        cfg.preds
-            .get(b)
-            .into_iter()
-            .flatten()
-            .filter(|pb| cfg.reachable.contains(pb))
-            .all(|pb| index.get(pb).is_some_and(|&i| i < index[b]))
-    })
 }
