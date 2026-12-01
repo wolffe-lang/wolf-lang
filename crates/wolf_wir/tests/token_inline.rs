@@ -126,7 +126,8 @@ b0(%0: ptr, %1: bool, %2: mem.r1):
         "over the cap stays a call:\n{out}"
     );
 
-    let recursive = "fn @down(mut ptr, i64, mem.r0) -> i64 {
+    let recursive = "decl @down(mut ptr, i64, mem.r0) -> i64
+fn @down(mut ptr, i64, mem.r0) -> i64 {
 b0(%0: ptr, %1: i64, %2: mem.r0):
   %3 = iconst.i64 0
   %4 = icmp.sle %1, %3
@@ -181,4 +182,66 @@ b0(%0: ptr, %1: mem.r2, %2: ptr, %3: mem.r3, %4: bool):
 }";
     let (out, stats) = inline_all(src, Thresholds::default());
     assert_inlined(&out, &stats, "pair");
+}
+
+/// One arm consumes the chain (a store through the `mut` place) and both
+/// arms meet at a `ret` with no parameter for the chain: WIR adds one only
+/// when something after the join consumes the token. Two versions reach
+/// the `ret`, so the inlined copy needs a join parameter, and the caller's
+/// read after the call must take it, not the version before the arm.
+#[test]
+fn a_chain_consumed_on_one_arm_joins_before_the_caller_reads_it() {
+    let src = "fn @maybe(mut ptr, bool, mem.r0) -> i64 {
+b0(%0: ptr, %1: bool, %2: mem.r0):
+  %3 = iconst.i64 1
+  br %1, b1(%2), b2
+b1(%4: mem.r0):
+  %5 = iconst.i64 7
+  %6 = store.i64 %5, %0, %4
+  jmp b3
+b2:
+  jmp b3
+b3:
+  ret %3
+}
+fn @caller(mut ptr, bool, mem.r1) -> i64 {
+b0(%0: ptr, %1: bool, %2: mem.r1):
+  %3, %4 = call @maybe(%0, %1, %2)
+  %5 = load.i64 %0, %4
+  %6 = iadd.chk %3, %5
+  ret %6
+}";
+    let (out, stats) = inline_all(src, Thresholds::default());
+    assert_inlined(&out, &stats, "maybe");
+}
+
+/// A small token callee whose body loops stays a call: the splice rebuilds
+/// chain versions in one pass, which needs an acyclic body.
+#[test]
+fn a_small_token_callee_with_a_loop_stays_out_of_line() {
+    let src = "fn @spin(mut ptr, i64, mem.r0) {
+b0(%0: ptr, %1: i64, %2: mem.r0):
+  %3 = iconst.i64 0
+  jmp b1(%3, %2)
+b1(%4: i64, %5: mem.r0):
+  %6 = icmp.slt %4, %1
+  br %6, b2, b3
+b2:
+  %7 = store.i64 %4, %0, %5
+  %8 = iconst.i64 1
+  %9 = iadd.chk %4, %8
+  jmp b1(%9, %7)
+b3:
+  ret
+}
+fn @caller(mut ptr, mem.r1) -> i64 {
+b0(%0: ptr, %1: mem.r1):
+  %2 = iconst.i64 3
+  %3 = call @spin(%0, %2, %1)
+  %4 = load.i64 %0, %3
+  ret %4
+}";
+    let (out, stats) = inline_all(src, Thresholds::default());
+    assert_eq!(stats.inlined_calls, 0, "{stats}\n{out}");
+    assert!(out.contains("call @spin"), "a loop stays a call:\n{out}");
 }

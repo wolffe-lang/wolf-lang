@@ -147,7 +147,9 @@ fn frame(dis: &str, name: &str) -> u64 {
 }
 
 /// The holder read-lends `b`; inlined into `wrap`, whose `b` is a local,
-/// the lend must still not copy the 3,208-byte struct into `wrap`'s frame.
+/// the lend must not copy the 3,208-byte struct into `wrap`'s frame:
+/// `wrap` reserves no more than `wrap_out`, its twin whose holder stays a
+/// call.
 #[test]
 fn an_inlined_lending_holder_copies_no_struct() {
     if !cfg!(any(target_os = "linux", target_os = "macos")) || OFF_MATRIX {
@@ -167,7 +169,7 @@ fn an_inlined_lending_holder_copies_no_struct() {
         let ran = Command::new(dir.join(&exe))
             .output()
             .expect("the program runs");
-        assert_eq!(text(&ran.stdout), "holder: 801\n", "{tier}");
+        assert_eq!(text(&ran.stdout), "holder: 801 801\n", "{tier}");
         let dis = if cfg!(target_os = "macos") {
             Command::new("otool")
                 .arg("-tvV")
@@ -189,10 +191,11 @@ fn an_inlined_lending_holder_copies_no_struct() {
             if holder { "a function" } else { "inlined" }
         );
         let bytes = frame(&dis, "wrap");
-        eprintln!("holder {tier}: wrap reserves {bytes} bytes");
+        let twin = frame(&dis, "wrap_out");
+        eprintln!("holder {tier}: wrap reserves {bytes} bytes, its twin {twin}");
         assert!(
-            bytes <= 3208 + 512,
-            "{tier}: wrap copies the 3,208-byte struct a second time: frame={bytes}"
+            bytes <= twin + 256,
+            "{tier}: wrap copies the 3,208-byte struct once more than its twin: {bytes} against {twin}"
         );
     }
 }
