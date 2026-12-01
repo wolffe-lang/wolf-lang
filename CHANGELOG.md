@@ -1,6 +1,55 @@
 # Changelog
 
-## Unreleased
+## 0.2.43 — 2026-12-02
+
+Pairs with **lupin 0.1.63** again, conformance pin
+`5f1f1c949582f53121e4047bc83c86f23ff72240` (the interpreter has not
+changed since 0.2.41's pairing), and bundles **wolf-std
+`20e8daba49745fa56d92bfd3d6a3c76de0457f4d`**: `std.time`'s deadline
+helpers and `std.net.connect_within` (wolffe-lang/wolf-std#170), and
+ALPN for the experimental TLS client (wolffe-lang/wolf-std#173). See
+[the release note](docs/releases/0.2.43.md).
+
+### Read this before you bump the pin
+
+- **Programs built on Ubuntu 24.04 and other new Linux hosts start on
+  glibc 2.34 again** (wolf-lang#1242, wolf-lang#1243). Built by 0.2.42 on
+  such a host, a program needed glibc 2.35 (`_dl_find_object`), and one
+  that spawns needed 2.39 (`pidfd_spawnp`, `pidfd_getpid`). A project that
+  recorded its floor at 0.2.42 reads it again. Start-up gives back
+  0.2.42's saving: nine more system calls and about 180 kB more resident.
+- **Six new prelude names**: `net_resolve`, `net_resolve_until`,
+  `net_connect_addrs_within`, `net_connect_addrs_until`,
+  `net_read_bytes_until` and `net_write_bytes_until`, with the new mark
+  `unreachable`. A function of one of these names now shadows a builtin
+  (W0304, fatal under `--deny-warnings`).
+- **The native ABI is still `wolf-abi-3`.** No runtime entry is renamed
+  or removed: an object compiled by 0.2.42 links against 0.2.43's
+  runtime, which adds the six network builtins' entries.
+- **A C library linked statically into a wolf program** that calls
+  `pidfd_spawnp` or `pidfd_getpid` now gets `ENOSYS` on linux-gnu; shared
+  libraries still get glibc's.
+- **Known issue: a program that frees and reallocates a block of 128 KiB
+  or more in a loop faults its pages back in each time**, on linux-gnu
+  (wolf-lang#1265). Since 0.2.42 the runtime fixes glibc's mmap threshold
+  at 128 KiB, so each such block is its own mapping. Setting
+  `MALLOC_MMAP_THRESHOLD_` alone does not undo it (the churn moves to
+  `brk`): set `MALLOC_TRIM_THRESHOLD_` with it, both above the size the
+  program reuses. wolf-lang#1175, the resident-memory case the threshold
+  was set for, stays open.
+- **Known cost: the runtime's list entries take 13 to 24% more
+  instructions per call** than 0.2.41's (wolf-lang#1276), since 0.2.42's
+  smaller list header sends every push, copy, new, slice and reserve
+  through the general path. A list-heavy program measured 2.3% more
+  instructions at the release tier, with a heap peak 9.8% lower.
+- **Other known issues:** the nightly's large property sweep allows
+  cascade diagnostics after single-token mutations (wolf-lang#1178,
+  wolf-lang#1231; invalid source only); a struct passed by value from a
+  `mut` binding is still copied in the cases wolf-lang#1235 lists;
+  `net_wait` starts compensation threads even when it does not block
+  (wolf-lang#836).
+
+### The changes
 
 - **`wolf build --release --one-unit` builds a program as one codegen
   unit** (wolf-lang#1238). The release tier splits a program into up to
