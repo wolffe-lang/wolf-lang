@@ -128,13 +128,17 @@ fn report(name: &str) -> Report {
     read_report(name, succeeded, OFF_MATRIX, &stderr)
 }
 
+/// The cycle's small `mut` helpers. One the release inliner took into
+/// every caller (wolf-lang#978) is no longer a function, so it is in no
+/// cluster: its code is in its callers' units by construction.
+const HELPERS: &[&str] = &["peek", "skip"];
+
 fn units_of_hot(owner: &BTreeMap<String, String>) -> BTreeSet<&str> {
     HOT.iter()
-        .map(|h| {
-            owner
-                .get(*h)
-                .unwrap_or_else(|| panic!("{h} is in no cluster"))
-                .as_str()
+        .filter_map(|h| match owner.get(*h) {
+            Some(unit) => Some(unit.as_str()),
+            None if HELPERS.contains(h) => None,
+            None => panic!("{h} is in no cluster"),
         })
         .collect()
 }
