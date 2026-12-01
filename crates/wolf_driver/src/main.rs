@@ -1493,7 +1493,7 @@ fn compile_native_inner(
         };
         // `--one-unit`: at most one cluster, so one codegen unit.
         if opts.one_unit {
-            mid.thresholds.cluster_max = 1;
+            mid.thresholds.cluster_max = wolf_wir::midend::Thresholds::default().cluster_max;
         }
         let wp = wolf_wir::midend::optimize_whole_program(&mut module, &homes, &mid)
             .unwrap_or_else(|e| ice(e));
