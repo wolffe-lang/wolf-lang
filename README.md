@@ -46,13 +46,13 @@ installs the same two ways (`lupin`, `lupin-bin`).
 
 ## What runs today
 
-The current release is v0.2.42, under the codename wolfgang. See the
-[0.2.42 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.42.md)
-for the native ABI change (`wolf-abi-3`) a project with a prebuilt runtime
-must move with, building very large programs in about the memory 0.2.37
-needed, the values a `for` binding, `get`, `first`, `last`, a slice and a
-pool's `init` now hold of their own, the release tier's bounds fix, the
-machine's host name, and the bundled std's fs wrappers.
+The current release is v0.2.43, under the codename wolfgang. See the
+[0.2.43 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.43.md)
+for programs built on new Linux hosts starting on glibc 2.34 again, a
+name resolved inside a bound, numeric dials and byte reads and writes
+against one end, `--one-unit`, name resolution linear again, socket calls
+off one lock, the bundled std's deadline helpers and `connect_within`,
+and the known cost and the known issue it carries.
 
 There are two compilation tiers. `wolf build` and `wolf run` compile
 `.lu` source to native machine code through the compiler's own backend,
@@ -142,7 +142,7 @@ on: the kernel's node name, read on every call, with no domain added and no
 lookup made. Windows answers `unsupported`. See `[os.hostname]` in
 [the OS chapter](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/11-os.md).
 
-In the next release a name can be resolved inside a bound
+From 0.2.43, a name can be resolved inside a bound
 (`net_resolve`, `net_resolve_until`: numeric addresses in the host
 resolver's order, `not_found` apart from a temporary failure, at most four
 lookups in flight), numeric addresses can be dialled against one end
@@ -180,7 +180,7 @@ mistaken for the release. `cargo xtask dist` stamps the commit; a plain
 `cargo build` cannot verify one and prints `+dev.unknown`.
 
 [`CHANGELOG.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/CHANGELOG.md)
-tells the history of v0.2.42 by campaign, and
+tells the history of v0.2.43 by campaign, and
 [`docs/release/NOTES-v0.1.0.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/release/NOTES-v0.1.0.md)
 describes the first release feature by feature.
 
