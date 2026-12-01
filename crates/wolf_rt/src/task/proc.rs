@@ -1005,9 +1005,7 @@ fn wait_exited_unless_killed(p: &Arc<Proc>) {
             if matches!(st.phase, Phase::Exited(_)) || me.as_ref().is_some_and(|s| s.is_killed()) {
                 return;
             }
-            st.sleepers += 1;
             st = p.cv.wait(st).unwrap();
-            st.sleepers -= 1;
         }
     });
 }
