@@ -1,7 +1,7 @@
 //! Small multi-block callees with `mut` parameters inline at the WIR level
 //! on the release tier (wolf-lang#978): the early-return helper is gone from
 //! the codegen report and every tier prints the same; and a holder that
-//! read-lends a local, once inlined, copies no struct into its caller.
+//! read-lends a large local copies no more than its out-of-line twin.
 //!
 //! Off the release tier's matrix (linux/x86-64 and macOS/aarch64) the
 //! release rows say so and stop; the frame row reads a disassembly on
@@ -146,12 +146,15 @@ fn frame(dis: &str, name: &str) -> u64 {
     bytes
 }
 
-/// The holder read-lends `b`; inlined into `wrap`, whose `b` is a local,
-/// the lend must not copy the 3,208-byte struct into `wrap`'s frame:
-/// `wrap` reserves no more than `wrap_out`, its twin whose holder stays a
-/// call.
+/// The holder read-lends `b`, a 3,208-byte struct. At the WIR level a
+/// by-value struct argument is copied field by field (the backend turns it
+/// into a lend when the root is an entry `mut` parameter), so this holder
+/// is about 1,200 WIR and far over the 32-WIR cap: a helper small enough to
+/// inline can lend a struct of at most about a dozen words. The row guards
+/// the large case for any later cap: `wrap` reserves no more than
+/// `wrap_out`, its twin whose holder stays a call, on either tier.
 #[test]
-fn an_inlined_lending_holder_copies_no_struct() {
+fn a_lending_holder_copies_no_more_than_its_twin() {
     if !cfg!(any(target_os = "linux", target_os = "macos")) || OFF_MATRIX {
         eprintln!("SKIP: the frame reading runs on the release tier's Linux and macOS hosts");
         return;
