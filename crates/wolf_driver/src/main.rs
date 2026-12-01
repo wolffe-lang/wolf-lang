@@ -930,7 +930,7 @@ struct BuildOpts {
     /// `--codegen-report` (s43): dump the frozen summary index and the
     /// cluster/import decisions to stderr. OUR diagnostic surface, not
     /// a tuning knob — cluster count and size stay compiler-chosen
-    /// (s43 non-target: no user-facing knobs at v1), but for `one_unit`.
+    /// (s43 non-target: no user-facing knobs at v1).
     codegen_report: bool,
     /// `--one-unit` (`wolf build`/`run --release`, #1238): the
     /// whole-program phase partitions with at most one cluster, so the
