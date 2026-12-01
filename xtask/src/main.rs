@@ -5414,11 +5414,14 @@ fn stage_std(stage: &Path) -> Result<String, String> {
     Ok(pin)
 }
 
-/// The std smoke (s204): the witness `use std.env` program, run by the
-/// UNPACKED `wolf` with `WOLF_STD` removed and no `--std-root` and no
-/// `wolf.pkg` — the default root beside the binary is the only std it can
-/// reach. The checked tier answers on every host; the native tier must
-/// print the same or refuse by name (exit 2) where it is unserved.
+/// The std smoke (s204): witness programs run by the UNPACKED `wolf` with
+/// `WOLF_STD` removed and no `--std-root` and no `wolf.pkg` — the default
+/// root beside the binary is the only std they can reach. The checked tier
+/// answers on every host; the native tier must print the same or refuse by
+/// name (exit 2) where it is unserved. Two witnesses: `use std.env`, which
+/// any bundled std answers, and `use std.time`'s deadline helpers, which a
+/// std older than wolffe-lang/wolf-std#170 does not have — so a STD-PIN that
+/// moves backwards past them is red here by name.
 fn smoke_std(
     smoke: &Path,
     unpacked_dir: &Path,
@@ -5433,15 +5436,41 @@ fn smoke_std(
             rev.trim()
         ));
     }
-    let dir = smoke.join("std_env");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(
-        dir.join("main.lu"),
-        "use std.env\n\nfn main() -> !int {\n    print(\"{env.has(\"S204_NEVER_SET\")}\")\n    0\n}\n",
-    )
-    .map_err(|e| e.to_string())?;
     let wolf = std::path::absolute(unpacked_wolf).map_err(|e| e.to_string())?;
-    let rec = Command::new(&wolf)
+    smoke_witness(
+        smoke,
+        &wolf,
+        "std_env",
+        "`use std.env`",
+        "use std.env\n\nfn main() -> !int {\n    print(\"{env.has(\"S204_NEVER_SET\")}\")\n    0\n}\n",
+        "false\n",
+    )?;
+    smoke_witness(
+        smoke,
+        &wolf,
+        "std_time_deadline",
+        "`use std.time` (deadline_after, remaining, is_expired)",
+        "use std.time\n\nfn main() -> !int {\n    let end = time.deadline_after(time.seconds(60))?\n    \
+         print(\"{time.is_expired(end)} {time.as_millis(time.remaining(end)) > 0}\")\n    0\n}\n",
+        "false true\n",
+    )
+}
+
+/// One witness of [`smoke_std`]: `src` as `<smoke>/<dir>/main.lu`, run on the
+/// checked tier (`exit(0)` printing exactly `want`) and then natively (the
+/// same, or exit 2 with the native tier's refusal by name).
+fn smoke_witness(
+    smoke: &Path,
+    wolf: &Path,
+    dir: &str,
+    what: &str,
+    src: &str,
+    want: &str,
+) -> Result<(), String> {
+    let dir = smoke.join(dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("main.lu"), src).map_err(|e| e.to_string())?;
+    let rec = Command::new(wolf)
         .current_dir(&dir)
         .args(["conform-run", "main.lu", "--checked", "--json"])
         .env_remove("WOLF_STD")
@@ -5453,13 +5482,15 @@ fn smoke_std(
             String::from_utf8_lossy(&rec.stderr)
         )
     })?;
-    if v["verdict"] != "exit(0)" || v["stdout_inline"] != "false\n" {
+    if v["verdict"] != "exit(0)" || v["stdout_inline"] != want {
         return Err(format!(
-            "checked tier: `use std.env` with no std configured answered {} {}, not exit(0) \"false\"",
-            v["verdict"], v["stdout_inline"]
+            "checked tier: {what} with no std configured answered {} {}, not exit(0) {:?}",
+            v["verdict"],
+            v["stdout_inline"],
+            want.trim_end()
         ));
     }
-    let run = Command::new(&wolf)
+    let run = Command::new(wolf)
         .current_dir(&dir)
         .args(["run", "main.lu"])
         .env_remove("WOLF_STD")
@@ -5468,19 +5499,17 @@ fn smoke_std(
         .map_err(|e| format!("cannot run {}: {e}", wolf.display()))?;
     let out = String::from_utf8_lossy(&run.stdout);
     let err = String::from_utf8_lossy(&run.stderr);
-    if run.status.success() && out == "false\n" {
-        eprintln!(
-            "dist: smoke — `use std.env` ran from the archive's own std/ (checked and native)"
-        );
+    if run.status.success() && out == want {
+        eprintln!("dist: smoke — {what} ran from the archive's own std/ (checked and native)");
         Ok(())
     } else if run.status.code() == Some(2) && err.contains("cannot run the native tier") {
         eprintln!(
-            "dist: smoke — `use std.env` ran from the archive's own std/ (checked; native unserved here, by name)"
+            "dist: smoke — {what} ran from the archive's own std/ (checked; native unserved here, by name)"
         );
         Ok(())
     } else {
         Err(format!(
-            "native tier: `use std.env` with no std configured: {} stdout {out:?} stderr {err}",
+            "native tier: {what} with no std configured: {} stdout {out:?} stderr {err}",
             run.status
         ))
     }
