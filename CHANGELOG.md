@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`wolf build --release --one-unit` builds a program as one codegen
+  unit** (wolf-lang#1238). The release tier splits a program into up to
+  eight units that clang compiles in parallel, and clang inlines only
+  within a unit, so whether a call is inlined depends on how the program
+  splits. With `--one-unit` every function lands in one unit: every call
+  is one clang may inline, and the binary no longer depends on the split.
+  The build gives up parallel codegen, so it takes longer and the one
+  clang process holds the whole program's IR. `wolf run` takes the flag
+  too; the debug tier refuses it by name. The default build does not
+  change.
 - **The bundled standard library is wolf-std `20e8daba`**, from
   `d58f9e1c`. It adds `deadline_after`, `remaining` and `is_expired` to
   `std.time`, for an operation's end that no clock change moves;
