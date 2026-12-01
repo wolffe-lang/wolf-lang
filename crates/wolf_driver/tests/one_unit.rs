@@ -324,3 +324,58 @@ fn switching_rebuilds_once() {
         "the same setting reuses: {units:?}"
     );
 }
+
+/// A script's whole-executable cache must not hand back a default build
+/// when the flag is asked for: `wolf run --release` warms the script,
+/// `--one-unit` then builds one unit, and only the same setting is warm.
+#[test]
+fn a_warm_script_does_not_ignore_the_flag() {
+    if OFF_MATRIX {
+        eprintln!("SKIP: the release tier does not target this host; no script can be built");
+        return;
+    }
+    ensure_rt_staticlib();
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("one_unit")
+        .join(format!(
+            "script-{}-{}",
+            std::process::id(),
+            CALLS.fetch_add(1, Ordering::Relaxed)
+        ));
+    let _ = std::fs::remove_dir_all(&root);
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).expect("scratch home");
+    let source = root.join("s.lu");
+    std::fs::write(
+        &source,
+        "#!/usr/bin/env wolf\nfn helper(x: int) -> int { x + 1 }\nfn main() -> int { helper(-1) }\n",
+    )
+    .expect("write the script");
+    let call = |flags: &[&str]| -> String {
+        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+            .args(["run", "--release", "--verbose"])
+            .args(flags)
+            .arg(&source)
+            .env("WOLF_CACHE", root.join("cache"))
+            .env("HOME", &home)
+            .env("SHELL", "/bin/sh")
+            .output()
+            .expect("wolf runs");
+        let err = stderr(&out);
+        assert!(out.status.success(), "wolf run {flags:?}: {err}");
+        err
+    };
+    let warm = |err: &str| err.contains("warm —");
+    assert!(!warm(&call(&[])), "the first run builds");
+    assert!(warm(&call(&[])), "the same setting is warm");
+    let one = call(&["--one-unit"]);
+    assert!(
+        !warm(&one),
+        "the flag must not reuse the default build:\n{one}"
+    );
+    assert_eq!(codegen_units(&one), Some(1), "one unit:\n{one}");
+    assert!(
+        warm(&call(&["--one-unit"])),
+        "the same setting is warm again"
+    );
+}
