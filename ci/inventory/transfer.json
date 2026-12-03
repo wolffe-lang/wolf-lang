@@ -1,0 +1,30 @@
+{
+  "files": [
+    {
+      "mode": "0644",
+      "path": "run.sh",
+      "sha256": "d13c5fe275f0bb8b9fc1eedee4bb93665d2b36297a661dab3893be3eab5d8307"
+    },
+    {
+      "mode": "0644",
+      "path": "verify.py",
+      "sha256": "8c08b5fb9873294a2893f9d3e95bbce3b499475c461c196eb0932a8f1ba7448b"
+    },
+    {
+      "mode": "0644",
+      "path": "test_verify.py",
+      "sha256": "74387bd4d7bb958ccfdb2d24467906ebe9deb2d64e47388a25c59d8ec0bfcd0c"
+    },
+    {
+      "mode": "0644",
+      "path": "red.manifest",
+      "sha256": "2a84a7a68514c425ecdf6f900bcb0230af459530177564fae09628177aefff85"
+    },
+    {
+      "mode": "0644",
+      "path": "memory.manifest",
+      "sha256": "62dd306c7aec0997c2639773263f69de1ad1e1ddee5ee7e5ce473beabcec7953"
+    }
+  ],
+  "version": 1
+}
