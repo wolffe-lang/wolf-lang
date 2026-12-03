@@ -20,6 +20,7 @@ export HOME="$root/target/filesystem-home" TMPDIR="$root/target/filesystem-tmp"
 case "${1:?phase required}" in
     preflight)
         [ "$(uname -s)" = Linux ] || { echo 'REFUSED Linux card on another platform'; exit 75; }
+        [ "$EUID" != 0 ] || { echo 'REFUSED ordinary test uid required'; exit 75; }
         rustc --version | grep -Eq '^rustc 1\.97\.1 ' || { echo 'REFUSED Rust toolchain pin'; exit 75; }
         cargo --version
         clang --version
