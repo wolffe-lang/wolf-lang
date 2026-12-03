@@ -22,6 +22,15 @@
   looping ones stay calls. Programs
   built with `--release` change their code accordingly; their output does
   not.
+- **`wolf build --strip=debug` and `--strip=all` leave debug information
+  out of an executable** (opt-in). On Linux `--strip=debug` drops every
+  `.debug_*` section, the runtime's DWARF that is most of a static
+  binary; on macOS it writes no debug map and no `.dSYM`. `--strip=all`
+  drops the symbol table too. Debuggers, perf and addr2line then show no
+  source lines; wolf's trap reports keep their `at file:line:col`, which
+  come from the program. `wolf run` takes the flag as well. A selected
+  ligature, a freestanding target and the hosted Windows link refuse it by
+  name. Builds without the flag do not change.
 
 ## 0.2.43 — 2026-12-02
 
