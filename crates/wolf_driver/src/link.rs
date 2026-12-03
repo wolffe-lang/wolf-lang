@@ -25,6 +25,7 @@ pub fn supported() -> Result<(), String> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn selected(
     linker: &Path,
     paths: &[PathBuf],
@@ -33,11 +34,16 @@ pub fn selected(
     verbose: bool,
     trap_hook: bool,
     layout_args: &[std::ffi::OsString],
+    strip_flag: Option<&str>,
 ) -> Result<(), String> {
     let mut command = std::process::Command::new(linker);
     command.args(layout_args);
     command.arg("-o").arg(out).args(paths).arg(rt);
     command.args(["-lpthread", "-ldl", "-lm", "-Wl,--gc-sections"]);
+    // `--strip=debug|all` (a selection named ligature refuses it earlier).
+    if let Some(flag) = strip_flag {
+        command.arg(flag);
+    }
     if trap_hook {
         command.args([
             "-Wl,--undefined=__wolf_rt_trap_at",

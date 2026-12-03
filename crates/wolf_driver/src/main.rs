@@ -894,6 +894,30 @@ enum Emit {
 }
 
 /// Build options (s31 driver v0).
+/// `--strip=debug|all` (`wolf build`/`run`): what the link leaves out of
+/// the executable. `Keep` is every default build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum Strip {
+    #[default]
+    Keep,
+    /// No DWARF: no `.debug_*` section on ELF; no debug map and no
+    /// `.dSYM` on Mach-O. The symbol table stays.
+    Debug,
+    /// No DWARF and no symbol table.
+    All,
+}
+
+impl Strip {
+    /// The flag a cc-shaped ELF link line takes for this level.
+    fn elf_link_flag(self) -> Option<&'static str> {
+        match self {
+            Strip::Keep => None,
+            Strip::Debug => Some("-Wl,--strip-debug"),
+            Strip::All => Some("-Wl,--strip-all"),
+        }
+    }
+}
+
 struct BuildOpts {
     status: Option<status::Options>,
     /// Bypass `.lu-cache` reads AND writes (the determinism oracle:
@@ -939,6 +963,8 @@ struct BuildOpts {
     /// parallel codegen. The release cache keys each unit on its
     /// content, so switching it rebuilds once.
     one_unit: bool,
+    /// `--strip=debug|all`: what the link leaves out (see [`Strip`]).
+    strip: Strip,
     /// `--profile-gen[=<dir>]` (s45): build an INSTRUMENTED binary that
     /// writes a `.wprof` when it exits. The value is the directory the
     /// profile lands in; `None` means "not instrumented", which is
@@ -988,6 +1014,7 @@ impl BuildOpts {
             report_warnings: false,
             codegen_report: false,
             one_unit: false,
+            strip: Strip::Keep,
             profile_gen: None,
             profile_use: None,
             // The differential/conformance rungs compare whole
@@ -1609,6 +1636,9 @@ fn compile_native_inner(
     if target.is_freestanding() {
         if !opts.cold_functions.is_empty() {
             return Err(BuildStop::Environment("--cold-function requires a hosted layout; a freestanding build controls placement through its sections and linker script".into()));
+        }
+        if opts.strip != Strip::Keep {
+            return Err(BuildStop::Environment("--strip requires a hosted link; a freestanding build controls its sections through its linker script".into()));
         }
     } else {
         // A link through ligature keeps its cc-shaped line and today's
@@ -2274,6 +2304,7 @@ fn compile_native_inner(
         opts.linker.as_deref(),
         &module,
         shim,
+        opts.strip,
     )
 }
 
@@ -2564,6 +2595,7 @@ fn path_lld() -> Option<&'static PathLld> {
 /// [`windows_linker`]'s documented order. Objects are staged under
 /// deterministic temp names so cached and `--no-cache` links see
 /// identical inputs (the CI determinism check's ground).
+#[allow(clippy::too_many_arguments)]
 fn link_objects(
     objects: &[(String, Vec<u8>)],
     out: &Path,
@@ -2572,6 +2604,7 @@ fn link_objects(
     linker: Option<&Path>,
     module: &wolf_wir::Module,
     shim: Option<wolf_wir::FuncId>,
+    strip: Strip,
 ) -> Result<(), BuildStop> {
     let selected = link::selection(linker, std::env::var_os("WOLF_LD"));
     if selected.is_some() {
@@ -2612,13 +2645,63 @@ fn link_objects(
     let layout_args =
         code_layout::link_args(module, shim, &dir, objects).map_err(BuildStop::Environment)?;
     let result = if let Some(linker) = selected {
-        link::selected(&linker, &paths, out, &rt, verbose, trap_hook, &layout_args)
-            .map_err(BuildStop::Environment)
+        link::selected(
+            &linker,
+            &paths,
+            out,
+            &rt,
+            verbose,
+            trap_hook,
+            &layout_args,
+            strip.elf_link_flag(),
+        )
+        .map_err(BuildStop::Environment)
     } else {
-        link_staged(&paths, out, &rt, &dir, verbose, trap_hook, &layout_args)
+        link_staged(
+            &paths,
+            out,
+            &rt,
+            &dir,
+            verbose,
+            trap_hook,
+            &layout_args,
+            strip,
+        )
     };
-    let result = result
-        .and_then(|()| code_layout::verify(out, module, shim).map_err(BuildStop::Environment));
+    // The stable layout's check reads the linked image's function symbols.
+    // An ELF `--strip=all` link leaves none, so the check is skipped there
+    // (the ordering arguments were still passed); on macOS `strip` runs
+    // after the check.
+    let checked = !(cfg!(not(target_os = "macos")) && strip == Strip::All);
+    if !checked && verbose {
+        eprintln!(
+            "wolf build: note: --strip=all leaves no symbols, so the stable layout is not checked in {}",
+            out.display()
+        );
+    }
+    let result = result.and_then(|()| {
+        if checked {
+            code_layout::verify(out, module, shim).map_err(BuildStop::Environment)
+        } else {
+            Ok(())
+        }
+    });
+    #[cfg(target_os = "macos")]
+    let result = result.and_then(|()| {
+        if strip != Strip::All {
+            return Ok(());
+        }
+        let s = status::run_tool(std::process::Command::new("strip").arg(out))
+            .map_err(|e| BuildStop::Environment(format!("cannot run `strip`: {e}")))?;
+        if s.success() {
+            Ok(())
+        } else {
+            Err(BuildStop::Environment(format!(
+                "`strip {}` failed ({s})",
+                out.display()
+            )))
+        }
+    });
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
@@ -2639,6 +2722,7 @@ const OBJ_EXT: &str = if cfg!(windows) { "obj" } else { "o" };
 /// The unix link: `cc` + `-fuse-ld=lld` when found. Staged objects,
 /// the rt archive, the platform's pthread/dl/m set, section GC.
 #[cfg(not(windows))]
+#[allow(clippy::too_many_arguments)]
 fn link_staged(
     paths: &[PathBuf],
     out: &Path,
@@ -2647,6 +2731,7 @@ fn link_staged(
     verbose: bool,
     trap_hook: bool,
     layout_args: &[std::ffi::OsString],
+    strip: Strip,
 ) -> Result<(), BuildStop> {
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
     let mut cmd = std::process::Command::new(&cc);
@@ -2708,6 +2793,18 @@ fn link_staged(
             "-Wl,--defsym=wolf_trap=__wolf_rt_trap_at",
         ]);
     }
+    // `--strip`: on ELF the link drops the DWARF (`--strip-debug`) or the
+    // DWARF and the symbol table (`--strip-all`); on macOS `-S` writes no
+    // debug map, so there is nothing for `dsymutil` (skipped below), and
+    // `--strip=all` runs `strip` after the layout check (`link_objects`).
+    #[cfg(not(target_os = "macos"))]
+    if let Some(flag) = strip.elf_link_flag() {
+        cmd.arg(flag);
+    }
+    #[cfg(target_os = "macos")]
+    if strip != Strip::Keep {
+        cmd.arg("-Wl,-S");
+    }
     if let Some(flag) = lld_fuse_flag() {
         cmd.arg(flag);
     }
@@ -2722,7 +2819,7 @@ fn link_staged(
     // dsymutil runs from the staging dir (and the out path must be
     // absolute to survive that cwd change).
     #[cfg(target_os = "macos")]
-    if matches!(&status, Ok(s) if s.success()) {
+    if strip == Strip::Keep && matches!(&status, Ok(s) if s.success()) {
         let out_abs = std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf());
         match status::run_tool(
             std::process::Command::new("dsymutil")
@@ -2770,6 +2867,7 @@ fn link_staged(
 /// `/DEBUG:DWARF`; `link.exe` has no such switch and drops them — the
 /// debugger story on windows is s60's, not the bring-up's.
 #[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
 fn link_staged(
     paths: &[PathBuf],
     out: &Path,
@@ -2778,6 +2876,8 @@ fn link_staged(
     verbose: bool,
     trap_hook: bool,
     layout_args: &[std::ffi::OsString],
+    // Refused by name at parse time: the hosted Windows link takes no `--strip`.
+    _strip: Strip,
 ) -> Result<(), BuildStop> {
     let linker = windows_linker()?;
     if verbose {
@@ -3072,6 +3172,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
         report_warnings: true,
         codegen_report: false,
         one_unit: false,
+        strip: Strip::Keep,
         profile_gen: None,
         profile_use: None,
         error_limit: DEFAULT_ERROR_LIMIT,
@@ -3224,6 +3325,12 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
         } else if a == "--one-unit" {
             // #1238: the whole program as one codegen unit (release).
             opts.one_unit = true;
+        } else if a == "--strip" || a.starts_with("--strip=") {
+            opts.strip = match a.strip_prefix("--strip=") {
+                Some("debug") => Strip::Debug,
+                Some("all") => Strip::All,
+                _ => fail("--strip takes a level: --strip=debug or --strip=all"),
+            };
         } else if a == "--profile-gen" {
             // s45: instrument, dumping `default.wprof` in the CWD.
             opts.profile_gen = Some(PathBuf::new());
@@ -3267,6 +3374,18 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
     }
     if opts.one_unit && !opts.release {
         fail("--one-unit sets the release tier's codegen units; pass --release");
+    }
+    if opts.strip != Strip::Keep {
+        if cfg!(windows) {
+            fail("--strip is not supported for the hosted Windows link");
+        }
+        // As `--cold-function` is: ligature keeps its own cc-shaped line.
+        if link::selection(opts.linker.as_deref(), std::env::var_os("WOLF_LD"))
+            .as_deref()
+            .is_some_and(link::is_ligature)
+        {
+            fail("stripping with ligature is not supported (`--strip`)");
+        }
     }
     // Both PGO flags are release-tier surface: the consumers are the
     // s42 inliner, the s43 clusterer and the LLVM tier's block
@@ -3619,6 +3738,7 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
             (
                 cli.opts.release,
                 cli.opts.one_unit,
+                cli.opts.strip,
                 cli.opts.checked,
                 cli.opts.debug_frame,
             ),
