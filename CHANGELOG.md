@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Six inventory prelude names: `fs_dir_cursor_open`, `fs_dir_cursor_next`,
+  `fs_dir_cursor_close`, `fs_lstat_component`, `fs_open_component` and
+  `fs_read_link_component`, plus the marks `budget` and `changed`. These
+  additions can produce W0304 on downstream declarations of the same name.
+- Inventory cursors share the directory stream's fixed 4096-byte backend,
+  admit before copying and enforce four caller limits with 64 live cursors.
+  Byte-component calls preserve held-parent and expected inode identity;
+  bounded link reads never return a truncated target as complete. FreeBSD
+  narrowly declines cursor open, while retaining byte-component service;
+  Windows declines new opens/components after shape validation. A raced
+  special-file replacement may have open side effects before classification;
+  no mismatched descriptor is returned or read.
 - Six new filesystem prelude names: `fs_dir_stream_open`, `fs_dir_stream_next`,
   `fs_dir_stream_close`, `fs_set_times_fd`, `fs_open_regular` and
   `fs_rename_noreplace`. A downstream declaration of one of these names now
