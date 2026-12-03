@@ -75,8 +75,8 @@ pub const COMMANDS: &[Cmd] = &[
         summary: "compile an entry file to a native executable",
         usage: &[
             "build <file.lu> [-o OUT] [--emit=wir|obj|bin|llvm-ir] [--no-cache]",
-            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--codegen-report]",
-            "[--cold-function <qualified-name>]",
+            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--strip=debug|all]",
+            "[--codegen-report] [--cold-function <qualified-name>]",
             "[-q|--quiet] [--timings|--timings=json:<file>]",
             "[--profile-gen[=<dir>]] [--profile=<file.wprof>] [--std-root <dir>]",
             "[--allow|--warn|--deny <W####|W##xx|warnings>] [--deny-warnings]",
@@ -118,6 +118,16 @@ code can change when an unrelated edit moves it to another unit. One unit
 lets every call be inlined and keeps the binary from depending on the
 split, at the cost of parallel codegen: the build takes longer and clang
 needs more memory. The debug tier refuses it by name.
+
+`--strip=debug` leaves the debug information out of the executable: on
+Linux no `.debug_*` section (the runtime's DWARF is most of a static
+binary), on macOS no debug map and no `.dSYM`. Debuggers, perf and
+addr2line then show no source lines or variables; the symbol table
+stays, and wolf's trap reports keep their `at file:line:col`, which come
+from the program, not from DWARF. `--strip=all` also drops the symbol
+table, so profiles, backtraces and `nm` show no function names. A selected
+ligature, a freestanding target and the hosted Windows link refuse it by
+name.
 
 `--assembler PATH` (or `--assembler=PATH`) overrides `WOLF_AS` for
 root-manifest assembly sources. The selected program receives `--64`
@@ -166,8 +176,8 @@ hosted runtime, allocates, or uses a float is refused by name.",
         summary: "build an entry file and run it, passing on its exit code",
         usage: &[
             "run <file.lu> [-o OUT] [--emit=wir|obj|bin|llvm-ir] [--no-cache]",
-            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--codegen-report]",
-            "[--cold-function <qualified-name>]",
+            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--strip=debug|all]",
+            "[--codegen-report] [--cold-function <qualified-name>]",
             "[-q|--quiet] [--timings|--timings=json:<file>]",
             "[--profile-gen[=<dir>]] [--profile=<file.wprof>] [--std-root <dir>]",
             "[--allow|--warn|--deny <W####|W##xx|warnings>] [--deny-warnings]",
