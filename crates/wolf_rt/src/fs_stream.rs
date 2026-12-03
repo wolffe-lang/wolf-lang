@@ -75,21 +75,26 @@ pub unsafe extern "C" fn __wolf_rt_fs_dir_stream_next(id: i64, out: i64) -> i64 
         let Some(d) = guard.as_mut() else {
             return fs_code::INVALID;
         };
-        let name = match d.next_name() {
+        let mut name = match d.next_name() {
             Ok(Some(n)) => n,
             Ok(None) => return fs_code::EOF,
             Err(e) => return failure(e),
         };
-        let c = match std::ffi::CString::new(name.as_slice()) {
+        if name.try_reserve_exact(1).is_err() {
+            return fs_code::IO;
+        }
+        name.push(0);
+        let c = match std::ffi::CStr::from_bytes_with_nul(&name) {
             Ok(c) => c,
             Err(_) => return fs_code::IO,
         };
-        let record = match crate::fs_at::stream_record(d.file().as_raw_fd(), &c) {
+        let record = match crate::fs_at::stream_record(d.file().as_raw_fd(), c) {
             Ok(Some(r)) => r,
             Ok(None) => return fs_code::IO,
             Err(e) => return failure(host::Failure::host(e)),
         };
         drop(guard);
+        name.pop();
         let words = crate::list::new_list(8);
         for word in record {
             crate::list::push_int(words, word);
