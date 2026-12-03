@@ -17,8 +17,15 @@ const BUILTINS: [(&str, usize); 6] = [
 #[test]
 fn new_filesystem_capability_refusal() {
     for (name, _) in BUILTINS {
-        assert_eq!(host_stub(name), Some(SandboxCategory::Fs), "FAIL new-filesystem-capability-refusal {name}");
-        assert!(!pure_builtin(name), "FAIL new-filesystem-comptime-refusal {name}");
+        assert_eq!(
+            host_stub(name),
+            Some(SandboxCategory::Fs),
+            "FAIL new-filesystem-capability-refusal {name}"
+        );
+        assert!(
+            !pure_builtin(name),
+            "FAIL new-filesystem-comptime-refusal {name}"
+        );
     }
 }
 
@@ -28,6 +35,10 @@ fn new_filesystem_symbol_and_prelude_census() {
     for (name, arity) in BUILTINS {
         let (params, _) = wolf_sema::check::host_builtin_sig(&mut table, name)
             .unwrap_or_else(|| panic!("FAIL new-filesystem-symbol-and-prelude-census {name}"));
-        assert_eq!(params.len(), arity, "FAIL new-filesystem-symbol-and-prelude-census {name}");
+        assert_eq!(
+            params.len(),
+            arity,
+            "FAIL new-filesystem-symbol-and-prelude-census {name}"
+        );
     }
 }
