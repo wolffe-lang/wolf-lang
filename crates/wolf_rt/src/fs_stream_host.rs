@@ -133,6 +133,45 @@ mod platform {
                 terminal: None,
             })
         }
+        #[cfg(test)]
+        pub(crate) fn replace_file_for_test(&mut self, file: File) {
+            self.file = file;
+        }
+        #[cfg(test)]
+        pub(crate) fn synthetic_for_test(file: File, names: &[&[u8]]) -> Self {
+            let mut d = Self {
+                file,
+                buffer: Buffer([0; BUFFER_BYTES]),
+                pos: 0,
+                end: 0,
+                remaining: 0,
+                eof: false,
+                terminal: None,
+            };
+            for name in names {
+                #[cfg(target_os = "linux")]
+                {
+                    let len = (20 + name.len()).next_multiple_of(8);
+                    let record = &mut d.buffer.0[d.end..d.end + len];
+                    record[16..18].copy_from_slice(&(len as u16).to_ne_bytes());
+                    record[19..19 + name.len()].copy_from_slice(name);
+                    d.end += len;
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let len = (37 + name.len()).next_multiple_of(8);
+                    let record = &mut d.buffer.0[d.end..d.end + len];
+                    record[..4].copy_from_slice(&(len as u32).to_ne_bytes());
+                    record[4..8].copy_from_slice(&0xa0000001u32.to_ne_bytes());
+                    record[28..32].copy_from_slice(&8u32.to_ne_bytes());
+                    record[32..36].copy_from_slice(&((name.len() + 1) as u32).to_ne_bytes());
+                    record[36..36 + name.len()].copy_from_slice(name);
+                    d.end += len;
+                    d.remaining += 1;
+                }
+            }
+            d
+        }
         pub(crate) fn file(&self) -> &File {
             &self.file
         }
