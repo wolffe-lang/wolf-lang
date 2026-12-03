@@ -10889,6 +10889,12 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 | "fs_link_at"
                 | "fs_read_dir_entries_at"
                 | "fs_set_mode_fd"
+                | "fs_dir_stream_open"
+                | "fs_dir_stream_next"
+                | "fs_dir_stream_close"
+                | "fs_set_times_fd"
+                | "fs_open_regular"
+                | "fs_rename_noreplace"
         ) {
             return self.lower_fs_builtin(&callee_text, d, e);
         }
@@ -14767,6 +14773,29 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 )?;
                 Ok(Flow::Val(Some(out)))
             }
+            "fs_dir_stream_open" | "fs_dir_stream_next" => {
+                let sema = self.expr_sema_ty(e.span).ok_or_else(|| refuse("a directory stream without its result type", e.span))?;
+                let TyKind::ErrUnion(ok, _) = self.table.kind(self.strip_sema(sema)).clone() else {
+                    return Err(refuse("a directory stream without its row type", e.span));
+                };
+                let ty = wir_ty(&mut self.b.module.types, self.table, self.sigs, ok, e.span)?
+                    .ok_or_else(|| refuse("a directory stream without its value type", e.span))?;
+                let (region, slot) = self.rt_slot(if name == "fs_dir_stream_next" { 16 } else { 8 });
+                let rc = if name == "fs_dir_stream_open" {
+                    let (p, l) = self.str_parts(arg(0)?);
+                    self.rt_call_foreign("__wolf_rt_fs_dir_stream_open", &[p, l], Some((slot, region)), Some(types::I64))
+                } else {
+                    let id = arg(0)?;
+                    self.rt_call_foreign("__wolf_rt_fs_dir_stream_next", &[id], Some((slot, region)), Some(types::I64))
+                }.expect("rc");
+                let hit = zero_eq(self, rc);
+                let eu = self.eu_ty_of(e.span)?;
+                let declared = self.row_tag_names(e.span);
+                let out = self.eu_join(eu, hit,
+                    |z| Ok(Some(z.load_flat(ty, slot, region, e.span)?)),
+                    |z| Ok(z.fs_code_tag(rc, &declared)))?;
+                Ok(Flow::Val(Some(out)))
+            }
             "fs_fstat" | "fs_fstat_record" => {
                 let fd = arg(0)?;
                 let (region, slot) = self.rt_slot(8);
@@ -14811,8 +14840,22 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             // s277 (#707, #1029, #1030, #1031, #1033): the changes relative
             // to a held directory and the mode on a handle, the same shape.
             | "fs_remove_at" | "fs_remove_dir_at" | "fs_create_dir_at" | "fs_symlink_at"
-            | "fs_link_at" | "fs_set_mode_fd" => {
+            | "fs_link_at" | "fs_set_mode_fd"
+            | "fs_dir_stream_close" | "fs_set_times_fd" | "fs_rename_noreplace" => {
                 let rc = match name {
+                    "fs_dir_stream_close" => {
+                        let id = arg(0)?;
+                        self.rt_call("__wolf_rt_fs_dir_stream_close", &[id], Some(types::I64))
+                    }
+                    "fs_set_times_fd" => {
+                        let args = [arg(0)?, arg(1)?, arg(2)?, arg(3)?, arg(4)?];
+                        self.rt_call("__wolf_rt_fs_set_times_fd", &args, Some(types::I64))
+                    }
+                    "fs_rename_noreplace" => {
+                        let (fp, fl) = self.str_parts(arg(0)?);
+                        let (tp, tl) = self.str_parts(arg(1)?);
+                        self.rt_call("__wolf_rt_fs_rename_noreplace", &[fp, fl, tp, tl], Some(types::I64))
+                    }
                     // s277 (`[os.fs.at.remove]`, `[os.fs.at.remove.dir]`):
                     // the handle, the name pair, `rmdir`.
                     "fs_remove_at" | "fs_remove_dir_at" => {
@@ -15077,8 +15120,15 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             // the same way, from the held directory, the name, the open
             // word and the permission.
             "fs_open" | "fs_create" | "fs_open_mode" | "fs_open_perm" | "os_umask" | "fs_adopt"
-            | "fs_open_at" => {
+            | "fs_open_at" | "fs_open_regular" => {
                 let rc = match name {
+                    "fs_open_regular" => {
+                        let (p, l) = self.str_parts(arg(0)?);
+                        let mut args = vec![p, l];
+                        for i in 1..8 { args.push(self.widen_to_wire(arg(i)?, e.span)?); }
+                        args.push(arg(8)?);
+                        self.rt_call("__wolf_rt_fs_open_regular", &args, Some(types::I64))
+                    }
                     "fs_open_at" => {
                         let dir = arg(0)?;
                         let (np, nl) = self.str_parts(arg(1)?);

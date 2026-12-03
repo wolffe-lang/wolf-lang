@@ -183,6 +183,12 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         | "fs_open_at" | "fs_stat_at" | "fs_lstat_at" | "fs_remove_at" | "fs_remove_dir_at"
         | "fs_create_dir_at" | "fs_symlink_at" | "fs_link_at" | "fs_read_dir_entries_at"
         | "fs_set_mode_fd"
+        | "fs_dir_stream_open"
+        | "fs_dir_stream_next"
+        | "fs_dir_stream_close"
+        | "fs_set_times_fd"
+        | "fs_open_regular"
+        | "fs_rename_noreplace"
         // s253 (#815): an inherited descriptor made an fs handle — `fs`.
         | "fs_adopt" => {
             SandboxCategory::Fs

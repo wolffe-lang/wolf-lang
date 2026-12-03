@@ -15435,6 +15435,66 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         }
         // s277 (#1033, `[os.fs.mode.fd]`; R-s277-9): `fchmod` — the mode of
         // the file a handle holds; `fs_set_owner_fd`'s rows.
+        "fs_dir_stream_open" => (
+            vec![str_],
+            rowed(
+                table,
+                int_,
+                &["not_found", "denied", "invalid", "unsupported", "io"],
+            ),
+        ),
+        "fs_dir_stream_next" => {
+            let bytes = byte_list(table);
+            let words = table.intern(TyKind::List(int_));
+            let pair = table.intern(TyKind::Tuple(vec![bytes, words]));
+            (
+                vec![int_],
+                rowed(
+                    table,
+                    pair,
+                    &["eof", "not_found", "denied", "invalid", "unsupported", "io"],
+                ),
+            )
+        }
+        "fs_dir_stream_close" => (
+            vec![int_],
+            rowed(table, unit, &["invalid", "unsupported", "io"]),
+        ),
+        "fs_set_times_fd" => (
+            vec![int_; 5],
+            rowed(table, unit, &["denied", "invalid", "unsupported", "io"]),
+        ),
+        "fs_open_regular" => (
+            vec![str_, bool_, bool_, bool_, bool_, bool_, bool_, bool_, int_],
+            rowed(
+                table,
+                int_,
+                &[
+                    "not_found",
+                    "denied",
+                    "exists",
+                    "invalid",
+                    "unsupported",
+                    "io",
+                ],
+            ),
+        ),
+        "fs_rename_noreplace" => (
+            vec![str_, str_],
+            rowed(
+                table,
+                unit,
+                &[
+                    "not_found",
+                    "denied",
+                    "exists",
+                    "cross_device",
+                    "invalid",
+                    "unsupported",
+                    "io",
+                ],
+            ),
+        ),
         "fs_set_mode_fd" => (
             vec![int_, int_],
             rowed(table, unit, &["denied", "invalid", "unsupported", "io"]),
