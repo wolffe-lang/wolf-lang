@@ -1,0 +1,50 @@
+//! member: false
+//! wolf-lang#1283: preserve a literal path's execve error; only a
+//! bare name searches PATH. The harness supplies the files and PATH.
+
+fn report(call: str, label: str, row: str) {
+    let code = os_error()
+    print("{call} {label}: {row} os_error={code}")
+}
+
+fn spawned(call: str, label: str, h: int) {
+    let status = os_wait_status(h) else -99
+    print("{call} {label}: ran status={status}")
+}
+
+fn stale_error() {
+    // A different error immediately before each spawn must not survive it.
+    let fd = fs_create(".") else -1
+    let code = os_error()
+    print("stale os_error={code}")
+}
+
+fn row(label: str, exe: str) {
+    stale_error()
+    let plain = os_spawn([exe, "-d"]) else |e| {
+        report("plain", label, "{e}")
+        -1
+    }
+    if plain >= 0 { spawned("plain", label, plain) }
+    stale_error()
+    let mapped = os_spawn_fds(exe, ["-d"], [1, 1]) else |e| {
+        report("map", label, "{e}")
+        -1
+    }
+    if mapped >= 0 { spawned("map", label, mapped) }
+    stale_error()
+    let job = os_spawn_job(exe, ["-d"], List[int](), -1, -1, 0) else |e| {
+        report("job", label, "{e}")
+        -1
+    }
+    if job >= 0 { spawned("job", label, job) }
+}
+
+fn main() {
+    row("literal-notdir", "file/prog")
+    row("literal-missing", "./missing")
+    row("literal-denied", "./nox")
+    row("path-missing", "missingcmd")
+    row("path-denied", "noxcmd")
+    row("path-later", "okcmd")
+}
