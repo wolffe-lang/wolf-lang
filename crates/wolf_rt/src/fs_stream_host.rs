@@ -500,6 +500,106 @@ mod platform {
         }
         Ok((pos + len, Ok(component(&name[..name.len() - 1])?)))
     }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn directory_stream_linux_record_bounds() {
+            let mut record = [0u8; 24];
+            record[16..18].copy_from_slice(&24u16.to_ne_bytes());
+            record[19] = b'a';
+            assert_eq!(parse_linux(&record, 0).unwrap().1.unwrap(), b"a");
+            for len in 0..24 {
+                assert!(
+                    parse_linux(&record[..len], 0).is_err(),
+                    "short length {len}"
+                );
+            }
+            for len in [0u16, 8, 19, 20, 23, 25, 32, u16::MAX] {
+                let mut bad = record;
+                bad[16..18].copy_from_slice(&len.to_ne_bytes());
+                assert!(parse_linux(&bad, 0).is_err(), "bad d_reclen {len}");
+            }
+            let mut bad = record;
+            bad[19..].fill(b'x');
+            assert!(parse_linux(&bad, 0).is_err());
+            bad = record;
+            bad[19] = b'/';
+            assert!(parse_linux(&bad, 0).is_err());
+            assert!(parse_linux(&record, usize::MAX).is_err());
+        }
+
+        #[test]
+        fn directory_stream_darwin_record_bounds() {
+            let mut record = [0u8; 40];
+            record[0..4].copy_from_slice(&40u32.to_ne_bytes());
+            record[4..8].copy_from_slice(&0xa0000001u32.to_ne_bytes());
+            record[28..32].copy_from_slice(&8u32.to_ne_bytes());
+            record[32..36].copy_from_slice(&2u32.to_ne_bytes());
+            record[36] = b'a';
+            assert_eq!(parse_darwin(&record, 0).unwrap().1.unwrap(), b"a");
+            for len in 0..40 {
+                assert!(
+                    parse_darwin(&record[..len], 0).is_err(),
+                    "short group {len}"
+                );
+            }
+            for offset in [i32::MIN, -1, 0, 7, 16, i32::MAX] {
+                let mut bad = record;
+                bad[28..32].copy_from_slice(&offset.to_ne_bytes());
+                assert!(parse_darwin(&bad, 0).is_err(), "bad reference {offset}");
+            }
+            let mut bad = record;
+            bad[37] = b'x';
+            assert!(parse_darwin(&bad, 0).is_err());
+            bad = record;
+            bad[4..8].copy_from_slice(&0x80000000u32.to_ne_bytes());
+            assert!(parse_darwin(&bad, 0).is_err());
+            let mut error = [0u8; 32];
+            error[0..4].copy_from_slice(&32u32.to_ne_bytes());
+            error[4..8].copy_from_slice(&0xa0000000u32.to_ne_bytes());
+            error[24..28].copy_from_slice(&(libc::ENOENT as u32).to_ne_bytes());
+            let (next, result) = parse_darwin(&error, 0).unwrap();
+            assert_eq!(next, 32);
+            assert_eq!(result.unwrap_err().errno, libc::ENOENT);
+        }
+
+        #[test]
+        fn directory_stream_buffer_bound() {
+            assert!(std::mem::size_of::<Directory>() <= BUFFER_BYTES + 256);
+            let mut record = [0u8; BUFFER_BYTES];
+            record[16..18].copy_from_slice(&((BUFFER_BYTES + 8) as u16).to_ne_bytes());
+            assert!(parse_linux(&record, 0).is_err());
+            record[..4].copy_from_slice(&((BUFFER_BYTES + 8) as u32).to_ne_bytes());
+            assert!(parse_darwin(&record, 0).is_err());
+        }
+
+        #[test]
+        fn directory_stream_pages_and_eof() {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/stream-host-tests")
+                .join(format!("pages-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).unwrap();
+            let expected: std::collections::BTreeSet<_> = (0..96)
+                .map(|i| format!("{i:03}-{}", "n".repeat(100)).into_bytes())
+                .collect();
+            for name in &expected {
+                std::fs::write(root.join(std::str::from_utf8(name).unwrap()), b"x").unwrap();
+            }
+            let mut d = Directory::open(root.to_str().unwrap()).unwrap();
+            let mut got = std::collections::BTreeSet::new();
+            while let Some(name) = d.next_name().unwrap() {
+                assert!(got.insert(name));
+            }
+            assert_eq!(got, expected);
+            std::fs::write(root.join("later"), b"new").unwrap();
+            assert!(d.next_name().unwrap().is_none());
+            d.close().unwrap();
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -530,3 +630,32 @@ mod platform {
 }
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) use platform::*;
+
+#[cfg(test)]
+mod validation_tests {
+    use super::*;
+    #[test]
+    fn regular_open_boolean_table() {
+        let valid = (0u8..128)
+            .filter(|mask| {
+                RegularOptions::new(std::array::from_fn(|i| mask & (1 << i) != 0), 0o600).is_ok()
+            })
+            .count();
+        assert_eq!(valid, 54);
+        assert!(RegularOptions::new([true, false, false, false, false, false, false], -1).is_err());
+        assert!(
+            RegularOptions::new([true, false, false, false, false, false, false], 0o10000).is_err()
+        );
+    }
+    #[test]
+    fn file_times_host_range_and_validation() {
+        assert!(time_shape([(i64::MIN, -1), (i64::MAX, -2)], true).is_ok());
+        assert!(time_shape([(0, -3), (0, 0)], false).is_err());
+        assert!(time_shape([(0, 0), (0, 1_000_000_000)], false).is_err());
+        assert!(time_shape([(4_294_967_295, 999_999_999), (-1, 1)], true).is_ok());
+        assert!(time_shape([(9_223_372_036, 854_775_807), (0, -2)], true).is_ok());
+        assert!(time_shape([(9_223_372_036, 854_775_808), (0, -2)], true).is_err());
+        assert!(time_shape([(-9_223_372_037, 145_224_192), (0, -2)], true).is_ok());
+        assert!(time_shape([(-9_223_372_037, 145_224_191), (0, -2)], true).is_err());
+    }
+}
