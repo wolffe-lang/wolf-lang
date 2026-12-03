@@ -187,7 +187,7 @@ mod platform {
                     #[cfg(target_os = "macos")]
                     let fetched = {
                         let mut attrs = libc::attrlist {
-                            bitmapcount: libc::ATTR_BIT_MAP_COUNT as u16,
+                            bitmapcount: libc::ATTR_BIT_MAP_COUNT,
                             reserved: 0,
                             commonattr: libc::ATTR_CMN_NAME
                                 | libc::ATTR_CMN_RETURNED_ATTRS
