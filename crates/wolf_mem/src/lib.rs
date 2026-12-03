@@ -134,6 +134,7 @@ pub mod cfg;
 mod excl;
 pub mod facts;
 pub mod forcopy;
+mod fs_stream_host;
 pub mod json;
 pub mod loans;
 mod lower;
