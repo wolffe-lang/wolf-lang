@@ -7,15 +7,15 @@ fn main() -> !int {
     fs_set_times_fd(999999, 0, 1000000000, 0, -2) else |e| {
         shape = match e { invalid => os_error() == 0, _ => false }
     }
-    var handle = false
+    var valid_handle = false
     fs_set_times_fd(999999, 0, -1, 0, -2) else |e| {
-        handle = match e {
+        valid_handle = match e {
             io => os_error() == 0,
             unsupported => os_error() == 0 && (os_name() == "windows" || os_name() == "freebsd"),
             _ => false,
         }
     }
     print("time_shape={shape}")
-    print("handle={handle}")
+    print("handle={valid_handle}")
     0
 }
