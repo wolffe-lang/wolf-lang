@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Six new filesystem prelude names: `fs_dir_stream_open`, `fs_dir_stream_next`,
+  `fs_dir_stream_close`, `fs_set_times_fd`, `fs_open_regular` and
+  `fs_rename_noreplace`. A downstream declaration of one of these names now
+  draws W0304. Existing file APIs and metadata layouts are unchanged.
+- Directory streams use one fixed 4096-byte record buffer, descriptor times
+  follow the held inode, regular opens grant exact requested access and
+  delay truncation until classification, and no-replace rename never falls
+  back to replacement or copying. Windows and FreeBSD explicitly decline
+  these new operations. Linux rename EINVAL remains io when topology and
+  unsupported filesystem flags cannot be distinguished; PAX's known flag
+  refusal is unsupported with its host errno.
+
 ## 0.2.43 — 2026-12-02
 
 Pairs with **lupin 0.1.63** again, conformance pin

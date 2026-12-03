@@ -1,5 +1,11 @@
 # wolf
 
+On trunk, the filesystem adds a fixed-buffer directory stream, descriptor
+nanosecond timestamp updates, exact-rights regular-file opens and native
+no-replace rename. Existing file APIs are unchanged. These new calls explicitly
+refuse on Windows and FreeBSD; see the filesystem clauses in `spec/11-os.md`.
+
+
 <img src="https://raw.githubusercontent.com/wolffe-lang/wolf-lang/trunk/assets/wolf-logo.svg" alt="the wolf mark" width="120" align="right"/>
 
 Wolf is a compiled systems language. Memory lives in regions that the
