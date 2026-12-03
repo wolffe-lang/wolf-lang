@@ -297,6 +297,12 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 298] = [
     ("__wolf_rt_fs_link_at", 7, true),
     ("__wolf_rt_fs_read_dir_entries_at", 2, true),
     ("__wolf_rt_fs_set_mode_fd", 2, true),
+    ("__wolf_rt_fs_dir_stream_open", 3, true),
+    ("__wolf_rt_fs_dir_stream_next", 2, true),
+    ("__wolf_rt_fs_dir_stream_close", 1, true),
+    ("__wolf_rt_fs_set_times_fd", 5, true),
+    ("__wolf_rt_fs_open_regular", 10, true),
+    ("__wolf_rt_fs_rename_noreplace", 4, true),
     ("__wolf_rt_os_umask", 1, true),
     // s199 (#426): the handle's offset — seek (fd, off, whence, out),
     // tell (fd, out), and the positional read (fd, off, max, out).

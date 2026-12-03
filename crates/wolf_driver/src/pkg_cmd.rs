@@ -1527,6 +1527,12 @@ mod builtin_cap_tests {
             ("fs_link_at", Cap::Fs),
             ("fs_read_dir_entries_at", Cap::Fs),
             ("fs_set_mode_fd", Cap::Fs),
+            ("fs_dir_stream_open", Cap::Fs),
+            ("fs_dir_stream_next", Cap::Fs),
+            ("fs_dir_stream_close", Cap::Fs),
+            ("fs_set_times_fd", Cap::Fs),
+            ("fs_open_regular", Cap::Fs),
+            ("fs_rename_noreplace", Cap::Fs),
             // s248 (#795): the wait over several descriptors is signal
             // control, `exec` with `os_signal_wait_fd`.
             ("os_signal_wait_fds", Cap::Exec),

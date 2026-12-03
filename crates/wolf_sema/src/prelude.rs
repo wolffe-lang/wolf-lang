@@ -272,6 +272,12 @@ pub const PRELUDE: &[Ambient] = &[
     host("fs_link_at"),
     host("fs_read_dir_entries_at"),
     host("fs_set_mode_fd"),
+    host("fs_dir_stream_open"),
+    host("fs_dir_stream_next"),
+    host("fs_dir_stream_close"),
+    host("fs_set_times_fd"),
+    host("fs_open_regular"),
+    host("fs_rename_noreplace"),
     // s199 (#426): the handle's offset — `[os.fs.seek]`,
     // `[os.fs.tell]`, `[os.fs.read_at]`.
     host("fs_seek"),
