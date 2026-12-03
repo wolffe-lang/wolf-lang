@@ -1376,10 +1376,6 @@ impl ExecPlan {
             // arrays, all the plan's own and alive.
             unsafe { libc::execve(p.as_ptr(), self.argp.as_ptr(), self.envp.as_ptr()) };
             let e = std::io::Error::last_os_error();
-            // #1283: a literal path's error stands; only a search skips.
-            if self.literal {
-                return e;
-            }
             match e.raw_os_error() {
                 Some(libc::ENOENT | libc::ENOTDIR) => {}
                 Some(libc::EACCES) => denied = true,
