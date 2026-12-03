@@ -432,3 +432,250 @@ fn navigation_degrades_honestly_without_typecheck() {
             .is_none()
     );
 }
+
+// ---- an imported module opened without its importer (wolf-lang#1282) ----
+
+const FRAG_MAIN: &str = "\
+use checkout
+
+fn main() -> !int {
+    if common.empty(\"x\") {
+        return 2
+    }
+    match checkout.inspect(\"p\") {
+        checkout.State.Foreign => 1,
+        checkout.State.Clean => 0,
+    }
+}
+";
+
+const FRAG_LIB: &str = "\
+use common
+
+pub enum State {
+    Foreign,
+    Clean,
+}
+
+pub struct Stray {
+    dir: str,
+}
+
+pub fn inspect(path: str) -> State {
+    let s = Stray { dir: path }
+    if common.empty(s.dir) { return State.Foreign }
+    State.Clean
+}
+";
+
+const FRAG_COMMON: &str = "\
+pub fn empty(s: str) -> bool {
+    s.len == 0
+}
+";
+
+fn fragment() -> Pkg {
+    Pkg::new(
+        "fragment",
+        &[
+            ("main.lu", FRAG_MAIN),
+            ("checkout/checkout.lu", FRAG_LIB),
+            ("common/common.lu", FRAG_COMMON),
+        ],
+    )
+}
+
+fn located(refs: &[wolf_query::DefResult]) -> Vec<(PathBuf, u32)> {
+    refs.iter().map(|r| (r.path.clone(), r.span.lo)).collect()
+}
+
+/// The report: a variant of a module that imports a sibling, asked from
+/// that module's own file with no importer open.
+#[test]
+fn references_variant_when_only_the_imported_module_is_open() {
+    let pkg = fragment();
+    let host = QueryHost::new();
+    let snap = host.snapshot();
+    let lib = pkg.path("checkout/checkout.lu");
+    let refs = snap
+        .references(&lib, at(FRAG_LIB, "Foreign", 0), true)
+        .unwrap()
+        .expect("the variant has references");
+    assert_eq!(
+        located(&refs),
+        vec![
+            (pkg.path("checkout/checkout.lu"), at(FRAG_LIB, "Foreign", 0)),
+            (pkg.path("checkout/checkout.lu"), at(FRAG_LIB, "Foreign", 1)),
+            (pkg.path("main.lu"), at(FRAG_MAIN, "Foreign", 0)),
+        ]
+    );
+}
+
+#[test]
+fn references_struct_field_when_only_the_imported_module_is_open() {
+    let pkg = fragment();
+    let host = QueryHost::new();
+    let snap = host.snapshot();
+    let lib = pkg.path("checkout/checkout.lu");
+    let refs = snap
+        .references(&lib, at(FRAG_LIB, "dir: str", 0), true)
+        .unwrap()
+        .expect("the field has references");
+    assert_eq!(
+        refs.len(),
+        3,
+        "declaration, the literal, the read: {refs:?}"
+    );
+}
+
+#[test]
+fn references_function_when_only_the_imported_module_is_open() {
+    let pkg = fragment();
+    let host = QueryHost::new();
+    let snap = host.snapshot();
+    let lib = pkg.path("checkout/checkout.lu");
+    let refs = snap
+        .references(&lib, at(FRAG_LIB, "inspect", 0), true)
+        .unwrap()
+        .expect("the function has references");
+    assert_eq!(
+        refs.len(),
+        2,
+        "declaration and the call in main.lu: {refs:?}"
+    );
+}
+
+#[test]
+fn references_same_result_whether_or_not_the_importer_is_open() {
+    let pkg = fragment();
+    let lib = pkg.path("checkout/checkout.lu");
+    let main = pkg.path("main.lu");
+    let closed = {
+        let host = QueryHost::new();
+        let snap = host.snapshot();
+        snap.references(&lib, at(FRAG_LIB, "Foreign", 0), true)
+            .unwrap()
+    };
+    let open = {
+        let host = QueryHost::new();
+        host.apply_change(wolf_query::Change::Open {
+            path: main,
+            text: FRAG_MAIN.as_bytes().to_vec(),
+        });
+        let snap = host.snapshot();
+        snap.references(&lib, at(FRAG_LIB, "Foreign", 0), true)
+            .unwrap()
+    };
+    assert!(open.is_some());
+    assert_eq!(closed.as_deref().map(located), open.as_deref().map(located));
+}
+
+#[test]
+fn references_prefer_the_open_buffer_over_the_disk_importer() {
+    let pkg = fragment();
+    let lib = pkg.path("checkout/checkout.lu");
+    let unsaved = FRAG_MAIN.replace(
+        "checkout.State.Foreign => 1,",
+        "checkout.State.Foreign => 1,\n        checkout.State.Foreign => 2,",
+    );
+    let host = QueryHost::new();
+    host.apply_change(wolf_query::Change::Open {
+        path: pkg.path("main.lu"),
+        text: unsaved.as_bytes().to_vec(),
+    });
+    let snap = host.snapshot();
+    let refs = snap
+        .references(&lib, at(FRAG_LIB, "Foreign", 0), true)
+        .unwrap()
+        .expect("references");
+    assert_eq!(refs.len(), 4, "the unsaved second pattern counts: {refs:?}");
+}
+
+/// No importer anywhere: the file keeps its in-file answer.
+#[test]
+fn references_with_no_importer_anywhere_stay_the_standalone_answer() {
+    let pkg = Pkg::new("lone", &[("only/only.lu", GEO)]);
+    let host = QueryHost::new();
+    let snap = host.snapshot();
+    let only = pkg.path("only/only.lu");
+    let refs = snap
+        .references(&only, at(GEO, "pub fn area", 0) + 7, true)
+        .unwrap()
+        .expect("in-file references");
+    assert_eq!(refs.len(), 2);
+}
+
+/// A rename that can see only part of a package refuses by name; a
+/// partial edit would break the importer it could not see.
+#[test]
+fn rename_refuses_a_fragment_of_a_package() {
+    // The importer is unreachable: the module sits where no ancestor
+    // directory holds a file that imports it.
+    let pkg = Pkg::new(
+        "orphan",
+        &[("a/lib.lu", FRAG_LIB), ("common/common.lu", FRAG_COMMON)],
+    );
+    let host = QueryHost::new();
+    let snap = host.snapshot();
+    let lib = pkg.path("a/lib.lu");
+    let out = snap
+        .rename(&lib, at(FRAG_LIB, "inspect", 0), "look")
+        .unwrap()
+        .expect("a name");
+    match out {
+        RenameOutcome::Refused(r) => assert!(r.contains("part of a package"), "{r}"),
+        RenameOutcome::Edits(e) => panic!("a partial edit: {e:?}"),
+    }
+    assert!(matches!(
+        snap.prepare_rename(&lib, at(FRAG_LIB, "inspect", 0)).unwrap(),
+        Some(RenamePrep::Refused(r)) if r.contains("part of a package")
+    ));
+}
+
+/// With the importer found on disk the same rename is complete.
+#[test]
+fn rename_is_complete_when_the_importer_is_found_on_disk() {
+    let pkg = fragment();
+    let host = QueryHost::new();
+    let snap = host.snapshot();
+    let lib = pkg.path("checkout/checkout.lu");
+    let out = snap
+        .rename(&lib, at(FRAG_LIB, "inspect", 0), "look")
+        .unwrap()
+        .expect("a name");
+    let RenameOutcome::Edits(files) = out else {
+        panic!("refused: {out:?}");
+    };
+    assert_eq!(files.len(), 2, "the module and its importer: {files:?}");
+}
+
+/// The search is bounded: a directory of unrelated files still answers.
+#[test]
+fn references_disk_search_is_bounded() {
+    let mut files: Vec<(String, String)> = (0..100)
+        .map(|i| {
+            (
+                format!("u{i:03}.lu"),
+                format!("fn f{i}() -> int {{ {i} }}\n"),
+            )
+        })
+        .collect();
+    files.push(("checkout/checkout.lu".into(), FRAG_LIB.into()));
+    files.push(("common/common.lu".into(), FRAG_COMMON.into()));
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let pkg = Pkg::new("crowded", &refs);
+    let host = QueryHost::new();
+    let snap = host.snapshot();
+    let lib = pkg.path("checkout/checkout.lu");
+    // No importer exists: the answer is the standalone one, reached
+    // without analysing a hundred files.
+    let started = std::time::Instant::now();
+    let refs = snap
+        .references(&lib, at(FRAG_LIB, "Foreign", 0), true)
+        .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(60));
+    let _ = refs;
+}
