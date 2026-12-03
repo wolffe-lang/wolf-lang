@@ -1597,6 +1597,8 @@ struct Machine<'t> {
     /// Open file handles (s38 fs tier): index = the `int` fd wolf code
     /// holds; `None` after close.
     files: Vec<Option<std::fs::File>>,
+    stream_cursors: HashMap<i64, crate::fs_stream_host::Directory>,
+    stream_next: i64,
     /// Open sockets (s39 net tier): a separate handle namespace from
     /// `files`, same discipline — index = the `int` fd, `None` after
     /// close, forged/foreign fds are the `io` row.
@@ -3155,6 +3157,8 @@ impl<'t> Machine<'t> {
             stdin: String::new(),
             stdin_pos: 0,
             files: Vec::new(),
+            stream_cursors: HashMap::new(),
+            stream_next: -1,
             socks: Vec::new(),
             sock_deadlines: HashMap::new(),
             ready_sets: Vec::new(),
@@ -7095,6 +7099,10 @@ impl<'t> Machine<'t> {
                 payload: Vec::new(),
             })
         }
+        fn stream_tag(e: crate::fs_stream_host::Failure) -> Flow {
+            FS_HOST_ERROR.with(|c| c.set(i64::from(e.errno)));
+            tag(e.tag)
+        }
         // s90 widens the map with `exists` (AlreadyExists) and
         // `cross_device` (EXDEV / ERROR_NOT_SAME_DEVICE). Both arrive
         // from `io::ErrorKind` like `not_found`/`denied`, so both take
@@ -7171,6 +7179,155 @@ impl<'t> Machine<'t> {
                 };
                 self.charge_mem(line.len() as u64)?;
                 Ok(Flow::Val(Value::Str(line)))
+            }
+            "fs_dir_stream_open" => {
+                let Some(path) = path_arg(0) else {
+                    return self.refuse("this directory stream call shape", span);
+                };
+                if path.as_bytes().contains(&0) {
+                    return Ok(tag("invalid"));
+                }
+                let next = match self.stream_next.checked_sub(1) {
+                    Some(n) => n,
+                    None => return Ok(tag("io")),
+                };
+                match crate::fs_stream_host::Directory::open(&path) {
+                    Err(e) => Ok(stream_tag(e)),
+                    Ok(d) => {
+                        let id = self.stream_next;
+                        self.stream_next = next;
+                        self.stream_cursors.insert(id, d);
+                        Ok(Flow::Val(Value::Int(id)))
+                    }
+                }
+            }
+            "fs_dir_stream_close" => {
+                let Some(id) = int_arg(0) else {
+                    return self.refuse("this directory stream call shape", span);
+                };
+                if !crate::fs_stream_host::SUPPORTED {
+                    return Ok(tag("unsupported"));
+                }
+                let Some(d) = self.stream_cursors.remove(&id) else {
+                    return Ok(tag("invalid"));
+                };
+                if self.stream_cursors.capacity() > 64
+                    && self.stream_cursors.len() * 4 < self.stream_cursors.capacity()
+                {
+                    self.stream_cursors.shrink_to(16);
+                }
+                match d.close() {
+                    Ok(()) => Ok(Flow::Val(Value::Unit)),
+                    Err(e) => Ok(stream_tag(e)),
+                }
+            }
+            "fs_dir_stream_next" => {
+                let Some(id) = int_arg(0) else {
+                    return self.refuse("this directory stream call shape", span);
+                };
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                {
+                    use std::os::fd::AsRawFd;
+                    let Some(d) = self.stream_cursors.get_mut(&id) else {
+                        return Ok(tag("invalid"));
+                    };
+                    let name = match d.next_name() {
+                        Ok(Some(n)) => n,
+                        Ok(None) => return Ok(tag("eof")),
+                        Err(e) => return Ok(stream_tag(e)),
+                    };
+                    let Ok(c) = std::ffi::CString::new(name.as_slice()) else {
+                        return Ok(tag("io"));
+                    };
+                    let words = match checked_at::fstatat_words(d.file().as_raw_fd(), &c, false) {
+                        Ok(w) => w,
+                        Err(e) => return Ok(stream_tag(crate::fs_stream_host::Failure::host(e))),
+                    };
+                    let Some(record) = checked_at::record_of(&words) else {
+                        return Ok(tag("io"));
+                    };
+                    let bytes = self.byte_list_value(&name, span)?;
+                    self.charge_mem(8 * record.len() as u64)?;
+                    let items = record.into_iter().map(Value::Int).collect();
+                    let list = self.mint_list(items, span)?;
+                    Ok(Flow::Val(Value::Struct {
+                        fields: vec![("0".into(), bytes), ("1".into(), Value::List(list))],
+                    }))
+                }
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+                {
+                    let _ = id;
+                    Ok(tag("unsupported"))
+                }
+            }
+            "fs_open_regular" => {
+                let (Some(path), Some(mode)) = (path_arg(0), int_arg(8)) else {
+                    return self.refuse("this regular open call shape", span);
+                };
+                let mut bits = [false; 7];
+                for (i, bit) in bits.iter_mut().enumerate() {
+                    let Some(Value::Bool(b)) = argv.get(i + 1) else {
+                        return self.refuse("this regular open call shape", span);
+                    };
+                    *bit = *b;
+                }
+                let options = match crate::fs_stream_host::RegularOptions::new(bits, mode) {
+                    Ok(o) => o,
+                    Err(e) => return Ok(stream_tag(e)),
+                };
+                if path.as_bytes().contains(&0) {
+                    return Ok(tag("invalid"));
+                }
+                match crate::fs_stream_host::open_regular(&path, options) {
+                    Err(e) => Ok(stream_tag(e)),
+                    Ok(f) => {
+                        if self.files.len() < FS_FIRST_HANDLE {
+                            self.files.resize_with(FS_FIRST_HANDLE, || None);
+                        }
+                        let id = self.files.len() as i64;
+                        self.files.push(Some(f));
+                        Ok(Flow::Val(Value::Int(id)))
+                    }
+                }
+            }
+            "fs_set_times_fd" => {
+                let (Some(fd), Some(as_), Some(an), Some(ms), Some(mn)) =
+                    (int_arg(0), int_arg(1), int_arg(2), int_arg(3), int_arg(4))
+                else {
+                    return self.refuse("this descriptor time call shape", span);
+                };
+                let times = [(as_, an), (ms, mn)];
+                if let Err(e) =
+                    crate::fs_stream_host::time_shape(times, checked_host::words().0 == "pax")
+                {
+                    return Ok(stream_tag(e));
+                }
+                if !crate::fs_stream_host::SUPPORTED {
+                    return Ok(tag("unsupported"));
+                }
+                let Some(f) = self.fs_handle(fd) else {
+                    return Ok(tag("io"));
+                };
+                match crate::fs_stream_host::set_times(&f, times) {
+                    Ok(()) => Ok(Flow::Val(Value::Unit)),
+                    Err(e) => Ok(stream_tag(e)),
+                }
+            }
+            "fs_rename_noreplace" => {
+                let (Some(from), Some(to)) = (path_arg(0), path_arg(1)) else {
+                    return self.refuse("this no-replace rename call shape", span);
+                };
+                if from.as_bytes().contains(&0) || to.as_bytes().contains(&0) {
+                    return Ok(tag("invalid"));
+                }
+                match crate::fs_stream_host::rename_noreplace(
+                    &from,
+                    &to,
+                    checked_host::words().0 == "pax",
+                ) {
+                    Ok(()) => Ok(Flow::Val(Value::Unit)),
+                    Err(e) => Ok(stream_tag(e)),
+                }
             }
             "fs_read_text" => {
                 let Some(path) = path_arg(0) else {
@@ -13877,7 +14034,14 @@ impl<'t> Machine<'t> {
             // a held directory and the mode set on a handle.
             | "fs_open_at" | "fs_stat_at" | "fs_lstat_at" | "fs_remove_at"
             | "fs_remove_dir_at" | "fs_create_dir_at" | "fs_symlink_at" | "fs_link_at"
-            | "fs_read_dir_entries_at" | "fs_set_mode_fd" => {
+            | "fs_read_dir_entries_at" | "fs_set_mode_fd"
+            | "fs_dir_stream_open"
+            | "fs_dir_stream_next"
+            | "fs_dir_stream_close"
+            | "fs_set_times_fd"
+            | "fs_open_regular"
+            | "fs_rename_noreplace"
+            => {
                 let mut argv = Vec::new();
                 for a in d.args().into_iter().flat_map(|l| l.args()) {
                     if let Some(v) = Arg::value(a) {
