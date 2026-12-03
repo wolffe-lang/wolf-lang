@@ -1641,6 +1641,27 @@ fn compile_native_inner(
             return Err(BuildStop::Environment("--strip requires a hosted link; a freestanding build controls its sections through its linker script".into()));
         }
     } else {
+        // `--strip` names the hosted link that will run, so it is refused
+        // here, once the target is known to be hosted, and never by the
+        // host alone: a freestanding build refuses it above on every host
+        // and whatever linker is selected. The hosted Windows link has no
+        // strip level yet; ligature keeps its own cc-shaped line, as it
+        // does for `--cold-function`.
+        if opts.strip != Strip::Keep {
+            if cfg!(windows) {
+                return Err(BuildStop::Environment(
+                    "--strip is not supported for the hosted Windows link".into(),
+                ));
+            }
+            if link::selection(opts.linker.as_deref(), std::env::var_os("WOLF_LD"))
+                .as_deref()
+                .is_some_and(link::is_ligature)
+            {
+                return Err(BuildStop::Environment(
+                    "stripping with ligature is not supported (`--strip`)".into(),
+                ));
+            }
+        }
         // A link through ligature keeps its cc-shaped line and today's
         // objects until it can order input sections (ligature#38).
         let ligature = opts.emit == Emit::Bin
@@ -3374,18 +3395,6 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
     }
     if opts.one_unit && !opts.release {
         fail("--one-unit sets the release tier's codegen units; pass --release");
-    }
-    if opts.strip != Strip::Keep {
-        if cfg!(windows) {
-            fail("--strip is not supported for the hosted Windows link");
-        }
-        // As `--cold-function` is: ligature keeps its own cc-shaped line.
-        if link::selection(opts.linker.as_deref(), std::env::var_os("WOLF_LD"))
-            .as_deref()
-            .is_some_and(link::is_ligature)
-        {
-            fail("stripping with ligature is not supported (`--strip`)");
-        }
     }
     // Both PGO flags are release-tier surface: the consumers are the
     // s42 inliner, the s43 clusterer and the LLVM tier's block
