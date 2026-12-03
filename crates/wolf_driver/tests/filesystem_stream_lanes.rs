@@ -15,17 +15,13 @@ fn run(cmd: &mut Command, dir: &Path) -> Output {
         .expect("run test process")
 }
 
-fn witness(name: &str, source: &str, setup: impl FnOnce(&Path)) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+fn witness(name: &str, source: &str, setup: impl Fn(&Path)) {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("filesystem_stream")
         .join(name);
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).unwrap();
+    if base.exists() {
+        std::fs::remove_dir_all(&base).unwrap();
     }
-    std::fs::create_dir_all(dir.join("home")).unwrap();
-    setup(&dir);
-    let entry = dir.join("main.lu");
-    std::fs::write(&entry, source).unwrap();
     let lanes = std::env::var("WOLF_FILESYSTEM_STREAM_TIERS").unwrap_or_else(|_| {
         if cfg!(windows) {
             "native,checked".into()
@@ -34,6 +30,11 @@ fn witness(name: &str, source: &str, setup: impl FnOnce(&Path)) {
         }
     });
     for lane in lanes.split(',') {
+        let dir = base.join(lane);
+        std::fs::create_dir_all(dir.join("home")).unwrap();
+        setup(&dir);
+        let entry = dir.join("main.lu");
+        std::fs::write(&entry, source).unwrap();
         assert!(
             matches!(lane, "native" | "release" | "checked"),
             "unknown tier {lane}"
@@ -266,6 +267,175 @@ fn main() -> !int {
         |d| {
             std::fs::write(d.join("from"), b"source").unwrap();
             std::fs::write(d.join("to"), b"destination").unwrap();
+        },
+    );
+}
+
+#[test]
+fn file_times_keep_range_offset_and_held_inode() {
+    witness(
+        "file-times-keep-range-offset-and-held-inode",
+        r#"
+fn check(ok: bool, row: str) {
+    if !ok { print("FAIL {row}"); os_exit(1) }
+    print("PASS {row}")
+}
+fn main() -> !int {
+    if os_name() == "windows" || os_name() == "freebsd" { return 0 }
+    let f = fs_open("file")?
+    fs_seek(f, 2, 0)?
+    fs_rename("file", "held")?
+    fs_write_text("file", "replacement")?
+    fs_set_times("file", 1500000000, 0, 1500000000, 0, true)?
+    fs_set_times_fd(f, 1234567890, 123456789, 1500000001, 987654321)?
+    let before = fs_fstat_record(f)?
+    var invalid_time = false
+    fs_set_times_fd(f, 1, 0, 2, 1000000000) else |e| {
+        invalid_time = match e { invalid => os_error() == 0, _ => false }
+    }
+    let unchanged = fs_fstat_record(f)?
+    check(invalid_time && unchanged[12] == before[12] && unchanged[13] == before[13] && unchanged[14] == before[14] && unchanged[15] == before[15], "file-times-invalid-no-mutation")
+    fs_set_times_fd(f, 0, -2, 1500000002, 111222333)?
+    let one = fs_fstat_record(f)?
+    check(one[12] == before[12] && one[13] == before[13] && one[14] == 1500000002 && one[15] == 111222333, "file-times-keep-one")
+    fs_set_times_fd(f, 0, -2, 0, -2)?
+    let both = fs_fstat_record(f)?
+    check(both[12] == one[12] && both[13] == one[13] && both[14] == one[14] && both[15] == one[15], "file-times-keep-both")
+    fs_set_times_fd(f, 0 - 1, 123, 0 - 2, 456)?
+    let negative = fs_fstat_record(f)?
+    check(negative[12] == 0 - 1 && negative[13] == 123 && negative[14] == 0 - 2 && negative[15] == 456, "file-times-negative-seconds")
+    check(fs_tell(f)? == 2, "file-times-data-offset-unchanged")
+    let named = fs_stat("file")?
+    check(named[14] == 1500000000 && named[10] != negative[10], "file-times-held-inode-after-rename-and-unlink")
+    fs_remove("held")?
+    fs_set_times_fd(f, 1234567891, 1, 1500000003, 3)?
+    let unlinked = fs_fstat_record(f)?
+    check(unlinked[14] == 1500000003 && unlinked[15] == 3, "file-times-read-only-owner")
+    fs_close(f)?
+    var forged = false
+    fs_set_times_fd(f, 0, -1, 0, -2) else |e| { forged = match e { io => os_error() == 0, _ => false } }
+    check(forged, "file-times-forged-handle-io")
+    0
+}
+"#,
+        |d| {
+            std::fs::write(d.join("file"), b"original").unwrap();
+        },
+    );
+}
+
+#[test]
+fn regular_open_truncate_append_and_nofollow() {
+    witness(
+        "regular-open-truncate-append-and-nofollow",
+        r#"
+fn check(ok: bool, row: str) {
+    if !ok { print("FAIL {row}"); os_exit(1) }
+    print("PASS {row}")
+}
+fn main() -> !int {
+    if os_name() == "windows" || os_name() == "freebsd" { return 0 }
+    let f = fs_open_regular("file", false, true, false, true, true, false, false, 384)?
+    let truncated = fs_fstat_record(f)?
+    check(truncated[1] == 0, "regular-open-truncate-held-inode")
+    fs_write(f, "a")?
+    fs_seek(f, 0, 0)?
+    fs_write(f, "b")?
+    fs_close(f)?
+    check(fs_read_text("file")? == "ab", "regular-open-append-after-seek")
+    var no_create = false
+    fs_open_regular("absent", true, false, false, false, false, false, false, 384) else |e| {
+        no_create = match e { not_found => true, _ => false }
+        0 - 1
+    }
+    check(no_create && !fs_exists("absent"), "regular-open-read-only-no-create")
+    var symlink = false
+    fs_open_regular("link", true, false, false, false, false, false, true, 384) else |e| {
+        symlink = match e { invalid => os_error() != 0, _ => false }
+        0 - 1
+    }
+    check(symlink, "regular-open-final-nofollow-and-middle-link")
+    var existing = false
+    fs_open_regular("dangling", false, true, true, false, false, true, true, 384) else |e| {
+        existing = match e { exists => true, _ => false }
+        0 - 1
+    }
+    let dangling = fs_lstat("dangling")?
+    check(existing && dangling[0] == 3, "regular-open-exclusive-dangling-link")
+    var directory = false
+    fs_open_regular("directory", true, false, false, false, false, false, false, 384) else |e| {
+        directory = match e { invalid => os_error() == 0, _ => false }
+        0 - 1
+    }
+    check(directory, "regular-open-nonregular-rejected")
+    0
+}
+"#,
+        |d| {
+            std::fs::write(d.join("file"), b"long tail").unwrap();
+            std::fs::create_dir(d.join("directory")).unwrap();
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink("file", d.join("link")).unwrap();
+                std::os::unix::fs::symlink("missing", d.join("dangling")).unwrap();
+            }
+        },
+    );
+}
+
+#[test]
+fn rename_no_replace_names_links_and_topology() {
+    witness(
+        "rename-no-replace-names-links-and-topology",
+        r#"
+fn check(ok: bool, row: str) {
+    if !ok { print("FAIL {row}"); os_exit(1) }
+    print("PASS {row}")
+}
+fn exists(from: str, to: str) -> !bool {
+    fs_rename_noreplace(from, to) else |e| { return match e { exists => true, _ => false } }
+    false
+}
+fn main() -> !int {
+    if os_name() == "windows" || os_name() == "freebsd" || os_name() == "pax" { return 0 }
+    check(exists("from", "from")? && exists("from", "alias")?, "rename-no-replace-same-path-and-hardlink")
+    check(exists("from", "empty")? && exists("from", "nonempty")?, "rename-no-replace-existing-directories")
+    check(exists("from", "dangling")?, "rename-no-replace-dangling-link")
+    fs_rename_noreplace("source-link", "moved-link")?
+    let moved = fs_lstat("moved-link")?
+    check(moved[0] == 3 && fs_read_text("from")? == "source", "rename-no-replace-source-symlink")
+    fs_rename_noreplace("move-file", "moved-file")?
+    fs_rename_noreplace("move-dir", "moved-dir")?
+    check(fs_read_text("moved-file")? == "move" && fs_is_dir("moved-dir") && !fs_exists("move-file") && !fs_exists("move-dir"), "rename-no-replace-file-and-directory")
+    var missing = false
+    fs_rename_noreplace("no-source", "unused") else |e| { missing = match e { not_found => os_error() != 0, _ => false } }
+    check(missing, "rename-no-replace-source-missing")
+    var topology = false
+    fs_rename_noreplace("parent", "parent/child/new") else |e| {
+        topology = match e {
+            io => os_name() == "linux" && os_error() != 0,
+            invalid => os_name() == "macos" && os_error() != 0,
+            _ => false,
+        }
+    }
+    check(topology && fs_is_dir("parent/child"), "rename-no-replace-topology-errno")
+    0
+}
+"#,
+        |d| {
+            std::fs::write(d.join("from"), b"source").unwrap();
+            std::fs::hard_link(d.join("from"), d.join("alias")).unwrap();
+            std::fs::create_dir(d.join("empty")).unwrap();
+            std::fs::create_dir(d.join("nonempty")).unwrap();
+            std::fs::write(d.join("nonempty/child"), b"child").unwrap();
+            std::fs::write(d.join("move-file"), b"move").unwrap();
+            std::fs::create_dir(d.join("move-dir")).unwrap();
+            std::fs::create_dir_all(d.join("parent/child")).unwrap();
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink("missing", d.join("dangling")).unwrap();
+                std::os::unix::fs::symlink("from", d.join("source-link")).unwrap();
+            }
         },
     );
 }
