@@ -40,11 +40,11 @@ case "${1:?phase required}" in
         ;;
     census-runtime)
         export WOLF_FILESYSTEM_STREAM_LARGE=1
-        cargo test -p wolf_rt --lib directory_stream_constant_owned_memory --no-fail-fast -- --nocapture --test-threads=1
+        cargo test -p wolf_rt --test filesystem_stream_owned directory_stream_constant_owned_memory --no-fail-fast -- --nocapture --test-threads=1
         ;;
     census-checked)
         export WOLF_FILESYSTEM_STREAM_LARGE=1
-        cargo test -p wolf_mem --lib directory_stream_constant_owned_memory --no-fail-fast -- --nocapture --test-threads=1
+        cargo test -p wolf_mem --test filesystem_stream_owned directory_stream_constant_owned_memory --no-fail-fast -- --nocapture --test-threads=1
         ;;
     driver)
         cargo test -p wolf_driver --test filesystem_stream_lanes --no-fail-fast -- --nocapture --test-threads=1
