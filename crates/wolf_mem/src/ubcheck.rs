@@ -16451,10 +16451,13 @@ fn spawn_refusal(e: &std::io::Error) -> &'static str {
 /// directory), `argv` and the child's whole environment (the host's,
 /// this machine's overlay applied), all built before the fork.
 /// `ENOENT`/`ENOTDIR` try the next candidate, `EACCES` is remembered,
-/// anything else is the spawn's error.
+/// anything else is the spawn's error. A name holding `/` is no search:
+/// its one `execve` error is the spawn's as it stands (wolf-lang#1283).
 #[cfg(unix)]
 struct ExecPlan {
     paths: Vec<std::ffi::CString>,
+    /// The name held `/`: `paths` is that one file, not a `PATH` search.
+    literal: bool,
     _argv: Vec<std::ffi::CString>,
     argp: Vec<*const libc::c_char>,
     _envs: Vec<std::ffi::CString>,
@@ -16487,8 +16490,9 @@ impl ExecPlan {
             .find(|(k, _)| k.as_slice() == b"PATH")
             .map(|(_, v)| v.clone())
             .unwrap_or_else(|| EXEC_DEFAULT_PATH.as_bytes().to_vec());
+        let literal = exe.contains('/');
         let mut paths = Vec::new();
-        if exe.contains('/') {
+        if literal {
             paths.push(CString::new(exe).ok()?);
         } else {
             for dir in search.split(|&b| b == b':') {
@@ -16524,6 +16528,7 @@ impl ExecPlan {
         envp.push(std::ptr::null());
         Some(ExecPlan {
             paths,
+            literal,
             _argv: argv,
             argp,
             _envs: envs,
@@ -16540,6 +16545,10 @@ impl ExecPlan {
             // NULL-terminated pointer arrays.
             unsafe { libc::execve(p.as_ptr(), self.argp.as_ptr(), self.envp.as_ptr()) };
             let e = std::io::Error::last_os_error();
+            // wolf-lang#1283: a literal path's error stands; only a search skips.
+            if self.literal {
+                return e;
+            }
             match e.raw_os_error() {
                 Some(libc::ENOENT | libc::ENOTDIR) => {}
                 Some(libc::EACCES) => denied = true,
