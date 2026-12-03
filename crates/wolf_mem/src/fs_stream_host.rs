@@ -576,6 +576,35 @@ mod platform {
         }
 
         #[test]
+        fn directory_stream_error_then_next_lifecycle() {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/stream-host-tests")
+                .join(format!("error-next-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("directory")).unwrap();
+            std::fs::write(root.join("regular"), b"not a directory").unwrap();
+            let mut d = Directory::open(root.join("directory").to_str().unwrap()).unwrap();
+            // A fully consumed previous batch followed by a real syscall
+            // error. The private adapter fixture substitutes an owned regular
+            // fd; no language handle or foreign descriptor is dereferenced.
+            d.pos = 24;
+            d.end = 24;
+            d.remaining = 0;
+            d.file = File::open(root.join("regular")).unwrap();
+            assert!(d.next_name().is_err(), "REFUSED nondirectory error fixture");
+            assert!(
+                (d.pos, d.end, d.remaining) == (0, 0, 0),
+                "FAIL directory-stream-error-then-next-lifecycle stale batch survived an enumeration error"
+            );
+            d.file = Directory::open(root.join("directory").to_str().unwrap())
+                .unwrap()
+                .file;
+            assert!(d.next_name().unwrap().is_none());
+            d.close().unwrap();
+            std::fs::remove_dir_all(root).unwrap();
+        }
+
+        #[test]
         fn directory_stream_pages_and_eof() {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../target/stream-host-tests")
