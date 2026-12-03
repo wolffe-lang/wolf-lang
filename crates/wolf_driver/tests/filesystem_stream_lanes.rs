@@ -73,7 +73,7 @@ fn witness(name: &str, source: &str, setup: impl Fn(&Path)) {
             let record = stdout
                 .lines()
                 .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-                .last()
+                .next_back()
                 .unwrap_or_else(|| {
                     panic!("FAIL {name} tier={lane} missing record\n{stdout}\n{stderr}")
                 });
@@ -87,7 +87,7 @@ fn witness(name: &str, source: &str, setup: impl Fn(&Path)) {
             stdout
                 .lines()
                 .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-                .last()
+                .next_back()
                 .and_then(|v| v["stdout_inline"].as_str().map(str::to_owned))
                 .unwrap_or_default()
         } else {
