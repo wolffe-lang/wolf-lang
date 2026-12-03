@@ -26,6 +26,25 @@
   unsupported filesystem flags cannot be distinguished; PAX's known flag
   refusal is unsupported with its host errno.
 
+### `wolf lsp` finds an imported module's package when its importer is closed (wolf-lang#1282)
+
+A module that other files import, opened by itself, was analysed as its
+own entry. Its sibling imports then failed to resolve, and references,
+definition, hover and rename answered from the file alone: `null` for an
+enum variant, and for a rename of a function an edit at the declaration
+that left every caller alone. Only an open importer repaired it.
+
+When no open file contains the module, the query now looks on disk: the
+`.lu` files directly in each directory above the file, outermost first,
+up to a directory that holds `wolf.pkg` or `.git`, at most 32 files and
+8 directories. An open buffer's text still wins over the disk's. The
+first entry that typechecks and reaches the file supplies the package.
+
+`prepareRename` and `rename` refuse by name when the file still stands
+alone with imports it cannot resolve, instead of answering a partial
+edit. Diagnostics are unchanged. The cost of the disk search was not
+measured here.
+
 ## 0.2.44 — 2026-12-03
 
 Pairs with **lupin 0.1.63** again, conformance pin
