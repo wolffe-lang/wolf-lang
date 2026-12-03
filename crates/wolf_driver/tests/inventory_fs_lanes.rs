@@ -283,6 +283,70 @@ fn every_machine_with(
     eprintln!("PASS {row} tiers={}", ran.join(","));
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum RawAdmission {
+    Ready,
+    Skip,
+    Fatal,
+}
+
+fn raw_admission(errno: Option<i32>, _filesystem: &str) -> RawAdmission {
+    if errno.is_none() {
+        RawAdmission::Ready
+    } else {
+        RawAdmission::Fatal
+    }
+}
+
+#[test]
+fn fs_cursor_fixture_admission_reporting() {
+    let row = "fs_cursor_fixture_admission_reporting";
+    let cases = [
+        (None, "apfs", RawAdmission::Ready),
+        (Some(libc::EILSEQ), "apfs", RawAdmission::Skip),
+        (Some(libc::EACCES), "apfs", RawAdmission::Fatal),
+        (
+            Some(libc::EILSEQ),
+            "another-filesystem",
+            RawAdmission::Fatal,
+        ),
+    ];
+    for (errno, filesystem, expected) in cases {
+        if raw_admission(errno, filesystem) != expected {
+            fail(row, "fixture admission was not separately reported");
+        }
+    }
+    eprintln!("PASS {row}");
+}
+
+#[test]
+fn fs_cursor_registry_churn() {
+    let row = "fs_cursor_registry_churn";
+    let d = scratch(row);
+    let body = r#"
+    let root = fs_open_mode("source", 48)?
+    let stale = cursor(root, 1, 255, 255, 8)
+    fs_dir_cursor_close(stale)?
+    var last = stale
+    var i = 0
+    while i < 4096 {
+        let c = cursor(root, 1, 255, 255, 8)
+        if c <= last { return 2 }
+        if next_row(stale) != "io" { return 3 }
+        fs_dir_cursor_close(c)?
+        last = c
+        i = i + 1
+    }
+    let stream = fs_dir_stream_open("source")?
+    print("churn: {last > stale} {next_row(stream)} {close_row(stale)}")
+    fs_dir_stream_close(stream)?
+    fs_close(root)?
+"#;
+    every_machine(row, &d, body, "churn: true io io\n", &|d| {
+        fresh(d, &[(b"a", b"x")])
+    });
+}
+
 /// A fresh `source` directory holding `files` (name, bytes).
 fn fresh(dir: &Path, files: &[(&[u8], &[u8])]) {
     use std::os::unix::ffi::OsStrExt as _;
