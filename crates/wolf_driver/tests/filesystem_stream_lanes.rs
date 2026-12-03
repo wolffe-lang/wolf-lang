@@ -83,6 +83,19 @@ fn witness(name: &str, source: &str, setup: impl Fn(&Path)) {
             out.status.success()
         };
         assert!(pass, "FAIL {name} tier={lane}\n{stdout}\n{stderr}");
+        let lines = if lane == "checked" {
+            stdout
+                .lines()
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                .last()
+                .and_then(|v| v["stdout_inline"].as_str().map(str::to_owned))
+                .unwrap_or_default()
+        } else {
+            stdout.to_string()
+        };
+        for line in lines.lines().filter(|line| line.starts_with("PASS ")) {
+            eprintln!("{line} tier={lane}");
+        }
         eprintln!("PASS {name} tier={lane}");
     }
 }
