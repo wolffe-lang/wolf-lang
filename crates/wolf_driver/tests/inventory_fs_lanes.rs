@@ -290,12 +290,32 @@ enum RawAdmission {
     Fatal,
 }
 
-fn raw_admission(errno: Option<i32>, _filesystem: &str) -> RawAdmission {
-    if errno.is_none() {
-        RawAdmission::Ready
-    } else {
-        RawAdmission::Fatal
+fn raw_admission(errno: Option<i32>, filesystem: &str) -> RawAdmission {
+    match errno {
+        None => RawAdmission::Ready,
+        Some(libc::EILSEQ) if filesystem == "apfs" => RawAdmission::Skip,
+        _ => RawAdmission::Fatal,
     }
+}
+
+fn fixture_filesystem(path: &Path) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        let mut st = std::mem::MaybeUninit::<libc::statfs>::uninit();
+        // SAFETY: a live NUL-terminated path and a writable statfs record.
+        if unsafe { libc::statfs(path.as_ptr(), st.as_mut_ptr()) } == 0 {
+            // SAFETY: successful statfs initialized its fixed, NUL-terminated
+            // filesystem-type field. No implementation source is involved.
+            let st = unsafe { st.assume_init() };
+            return unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) }
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
+    let _ = path;
+    "unqualified".into()
 }
 
 #[test]
@@ -438,8 +458,7 @@ fn fs_cursor_independent_offsets() {
 }
 
 /// An admitted invalid-UTF-8 component must arrive whole, never repaired.
-/// Fixture admission reporting is intentionally not repaired in this red
-/// baseline: its filesystem refusal must be observed before the policy fix.
+/// Only APFS fixture rejection with EILSEQ is an explicitly unmeasured row.
 #[test]
 fn fs_cursor_raw_names() {
     let row = "fs_cursor_raw_names";
@@ -452,6 +471,50 @@ fn fs_cursor_raw_names() {
     print("end: {next_row(c)} {close_row(c)}")
     fs_close(root)?
 "#;
+    let entry = program(&d, "main", true, body);
+    let checked_shape = command(Path::new(env!("CARGO_BIN_EXE_wolf")), &d)
+        .args(["conform-run", "--json", "--phase=typecheck"])
+        .arg(&entry)
+        .output()
+        .unwrap();
+    let shape_text = text(&checked_shape.stdout);
+    let shape = shape_text
+        .lines()
+        .rev()
+        .find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok());
+    if !checked_shape.status.success() || !shape.is_some_and(|v| v["verdict"] == "pass") {
+        fail(
+            row,
+            &format!(
+                "typecheck before fixture admission: {shape_text}\n{}",
+                text(&checked_shape.stderr)
+            ),
+        );
+    }
+    use std::os::unix::ffi::OsStrExt;
+    let probe = d.join("raw-admission");
+    std::fs::create_dir(&probe).unwrap();
+    let result = std::fs::write(probe.join(std::ffi::OsStr::from_bytes(&[255])), b"raw");
+    let filesystem = fixture_filesystem(&probe);
+    let errno = result.as_ref().err().and_then(std::io::Error::raw_os_error);
+    match raw_admission(errno, &filesystem) {
+        RawAdmission::Skip => {
+            eprintln!(
+                "SKIP {row} reason=fixture-filesystem-rejects-invalid-utf8 filesystem={filesystem} errno={}",
+                errno.unwrap()
+            );
+            return;
+        }
+        RawAdmission::Fatal => fail(
+            row,
+            &format!("unexpected fixture refusal filesystem={filesystem}: {result:?}"),
+        ),
+        RawAdmission::Ready => {
+            if result.is_err() {
+                fail(row, "fixture failure had no host errno");
+            }
+        }
+    }
     every_machine(row, &d, body, "raw: 2 0 255\nend: eof ok\n", &|d| {
         fresh(d, &[(&[255], b"raw")])
     });
