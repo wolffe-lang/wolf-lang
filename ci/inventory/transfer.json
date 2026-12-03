@@ -3,27 +3,32 @@
     {
       "mode": "0644",
       "path": "run.sh",
-      "sha256": "d13c5fe275f0bb8b9fc1eedee4bb93665d2b36297a661dab3893be3eab5d8307"
+      "sha256": "1c9e0308febe5c60d2c5ad1cb01a584fe43b0bc35831146cb5ba6b06b3b93b93"
+    },
+    {
+      "mode": "0644",
+      "path": "record.sh",
+      "sha256": "7b61fd2c27f073a8bd931f8000e8964204b72cb8a37cfe551271c9ce4f734680"
     },
     {
       "mode": "0644",
       "path": "verify.py",
-      "sha256": "8c08b5fb9873294a2893f9d3e95bbce3b499475c461c196eb0932a8f1ba7448b"
+      "sha256": "82d4b007e3328e7f989c2a1c8faa6ee637ed2c4d5640b2b4228960bd22c5e48a"
     },
     {
       "mode": "0644",
       "path": "test_verify.py",
-      "sha256": "74387bd4d7bb958ccfdb2d24467906ebe9deb2d64e47388a25c59d8ec0bfcd0c"
+      "sha256": "34ab08a699464b2a73bad616d8f61d3e22a7ee1bd94ddfc1a90eb296cfe72035"
     },
     {
       "mode": "0644",
       "path": "red.manifest",
-      "sha256": "2a84a7a68514c425ecdf6f900bcb0230af459530177564fae09628177aefff85"
+      "sha256": "cb26928072b9142a4d34a9649cd64f00cb02d60b7907a7fae06760cab8c05d15"
     },
     {
       "mode": "0644",
       "path": "memory.manifest",
-      "sha256": "62dd306c7aec0997c2639773263f69de1ad1e1ddee5ee7e5ce473beabcec7953"
+      "sha256": "7c0ef31954a18e15a751fb482dcb5f4ca95c01998dfeeb5ac0fdac21f4d13f3f"
     }
   ],
   "version": 1

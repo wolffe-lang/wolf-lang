@@ -1,5 +1,10 @@
 """Negative controls for the expected-red recognizer, never real records."""
 import importlib.util
+import contextlib
+import io
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -42,6 +47,39 @@ class Recognition(unittest.TestCase):
     def test_memory_needs_measured_positive_controls(self):
         text=self.dry().replace("fs_directory_entry_and_byte_limit_one_past", "fs_directory_admission_before_allocation")
         self.assertTrue(verify.check("memory", text, 101, "native-cursor-compile")[0])
+
+
+    def test_record_requires_each_end_and_footer(self):
+        head="1"*40
+        text=(f"RECORD repo=wolf-lang head={head} tree={'2'*40} preflight=ok\n"
+              "START inventory-memory-posture\nEND inventory-memory-posture exit=0 secs=0\n"
+              "START inventory-memory-bootstrap\nEND inventory-memory-bootstrap exit=0 secs=0\n"
+              "START inventory-memory-baseline\nFAIL fs_directory_admission_before_allocation expected\n"
+              "END inventory-memory-baseline exit=101 secs=1\n"
+              "RECORD-END worst=101 steps=3 end=2026-12-03T00:00:00Z\n")
+        with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as td:
+            path=Path(td)/"fixture.record"
+            with contextlib.redirect_stdout(io.StringIO()):
+                path.write_text(text)
+                self.assertFalse(verify.record_check("memory", path, head))
+                path.write_text(text.replace("END inventory-memory-bootstrap exit=0 secs=0\n", ""))
+                self.assertTrue(verify.record_check("memory", path, head))
+                path.write_text(text.replace("worst=101", "worst=0"))
+                self.assertTrue(verify.record_check("memory", path, head))
+
+    def test_failed_dry_never_starts_recorder(self):
+        with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as td:
+            root=Path(td); rig=root/"rig"; rig.mkdir(); out=root/"out"
+            audit=root/"audit.sh"; audit.write_text("exit 0\n")
+            (rig/"run.sh").write_text('if [ "$1" = dry ]; then exit 7; fi\nexit 0\n')
+            recorder=root/"recorder.sh"; recorder.write_text(f'touch "{root}/recorder-ran"\nexit 0\n')
+            env=os.environ.copy(); env.update(INVENTORY_RIG_DIR=str(rig), INVENTORY_OUTPUT=str(out),
+                INVENTORY_HEAD="1"*40, INVENTORY_AUDIT=str(audit), INVENTORY_RECORDER=str(recorder),
+                HOME=str(root), SHELL="/bin/sh")
+            result=subprocess.run(["bash", str(Path(__file__).with_name("record.sh")), "red"], env=env, capture_output=True)
+            self.assertEqual(result.returncode, 7, result.stderr)
+            self.assertFalse((root/"recorder-ran").exists())
+            self.assertEqual((out/"driver.exit").read_text().strip(), "7")
 
 
 if __name__ == "__main__":
