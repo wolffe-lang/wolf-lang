@@ -7099,10 +7099,39 @@ impl<'t> Machine<'t> {
                 payload: Vec::new(),
             })
         }
-        fn stream_tag(e: crate::fs_stream_host::Failure) -> Flow {
+        let stream_tag = |e: crate::fs_stream_host::Failure| -> Flow {
             FS_HOST_ERROR.with(|c| c.set(i64::from(e.errno)));
-            tag(e.tag)
-        }
+            let allowed: &[&str] = match name {
+                "fs_dir_stream_open" | "fs_dir_stream_next" => {
+                    &["not_found", "denied", "invalid", "unsupported", "io"]
+                }
+                "fs_dir_stream_close" => &["invalid", "unsupported", "io"],
+                "fs_set_times_fd" => &["denied", "invalid", "unsupported", "io"],
+                "fs_open_regular" => &[
+                    "not_found",
+                    "denied",
+                    "exists",
+                    "invalid",
+                    "unsupported",
+                    "io",
+                ],
+                "fs_rename_noreplace" => &[
+                    "not_found",
+                    "denied",
+                    "exists",
+                    "cross_device",
+                    "invalid",
+                    "unsupported",
+                    "io",
+                ],
+                _ => &["io"],
+            };
+            tag(if allowed.contains(&e.tag) {
+                e.tag
+            } else {
+                "io"
+            })
+        };
         // s90 widens the map with `exists` (AlreadyExists) and
         // `cross_device` (EXDEV / ERROR_NOT_SAME_DEVICE). Both arrive
         // from `io::ErrorKind` like `not_found`/`denied`, so both take
