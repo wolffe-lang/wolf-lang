@@ -1,0 +1,20 @@
+{
+  "files": [
+    {
+      "mode": "0644",
+      "path": "run.sh",
+      "sha256": "0cf71875523aab2c190be9da474c4fa611d7c441484a656c57e4fbd71256f6d1"
+    },
+    {
+      "mode": "0644",
+      "path": "steps.manifest",
+      "sha256": "560f1375d3863cb5aa30651b33e4b7c01ef73117b0edf244dbe70ad059f2818e"
+    },
+    {
+      "mode": "0644",
+      "path": "plant.manifest",
+      "sha256": "986df1e325514891edda89e622cd1ac04e5a31eaea21742bf49d59ffad38f2c7"
+    }
+  ],
+  "version": 1
+}
