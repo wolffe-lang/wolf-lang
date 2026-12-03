@@ -1,6 +1,41 @@
 # Changelog
 
-## Unreleased
+## 0.2.44 — 2026-12-04
+
+Pairs with **lupin 0.1.63** again, conformance pin
+`5f1f1c949582f53121e4047bc83c86f23ff72240` (the interpreter has not
+changed since 0.2.41's pairing; on a literal spawn path it already
+answers what this release's compiler now answers), and bundles
+**wolf-std `20e8daba49745fa56d92bfd3d6a3c76de0457f4d`**, as 0.2.43 did.
+See [the release note](docs/releases/0.2.44.md).
+
+### Read this before you bump the pin
+
+- **A spawn of a literal path whose directory part is a regular file
+  now fails with `io` and `os_error()` 20 (ENOTDIR)**, where it failed
+  with `not_found` and 2 (wolf-lang#1283). This holds for a spawn with a
+  descriptor map and a job spawn everywhere, and for the plain spawn off
+  Linux glibc. Code that branches on `not_found` for such a path takes
+  the other branch. A bare name's `PATH` search is unchanged.
+- **Release builds' code changes** where small helpers with `mut`
+  parameters now inline (wolf-lang#978, wolf-lang#1238, both in part).
+  Program output does not change; a release binary's size and its
+  profile can.
+- **No new prelude names or marks.** The native ABI is still
+  `wolf-abi-3`.
+- **Known cost, still open: the runtime's list entries take 13 to 24%
+  more instructions per call** than 0.2.41's (wolf-lang#1276), as in
+  0.2.42 and 0.2.43.
+- **Known issue, still open: a program that frees and reallocates a
+  block of 128 KiB or more in a loop faults its pages back in each
+  time**, on linux-gnu (wolf-lang#1265). Set `MALLOC_TRIM_THRESHOLD_`
+  with `MALLOC_MMAP_THRESHOLD_`, both above the size the program reuses;
+  `MALLOC_MMAP_THRESHOLD_` alone moves the churn to `brk`.
+  wolf-lang#1175 stays open.
+- **Other known issues:** as in 0.2.43 (wolf-lang#1178, wolf-lang#1231,
+  wolf-lang#1235, wolf-lang#836).
+
+### The changes
 
 - **A spawn of a literal path keeps the kernel's error**
   (wolf-lang#1283). When the program name holds a `/` and `execve`
@@ -16,8 +51,8 @@
   candidates are skipped and EACCES is preferred. The checked machine
   agrees.
 - **A proc's teardown makes no wake when no one waits for it**
-  (wolf-lang#1249). On Linux a condvar's `notify_all` is a futex system
-  call whether or not anyone sleeps on it. A proc's teardown made two
+  (wolf-lang#1249, in part). On Linux a condvar's `notify_all` is a
+  futex system call whether or not anyone sleeps on it. A proc's teardown made two
   such calls: when its scope's last task finished, and when its reason
   was published. Programs that only spawn and join had no one waiting on
   either, because a join waits on a monitor channel. Each scope and each
@@ -25,8 +60,8 @@
   and those two wakes are made only when the count is above 0. Joins,
   kills, monitors and links behave as before.
 - **Small helpers that take `mut` parameters now inline in release
-  builds** (wolf-lang#978, wolf-lang#1238). The release tier's own
-  inliner refused every function with a `mut` parameter whose body had
+  builds** (wolf-lang#978, wolf-lang#1238, both in part). The release
+  tier's own inliner refused every function with a `mut` parameter whose body had
   more than one block, so a helper with an `if` or an early return stayed
   a call whatever its size, and was inlined or not depending on which
   codegen unit clang saw it in. Such a helper of at most 32 WIR
