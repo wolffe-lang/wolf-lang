@@ -1,0 +1,6 @@
+floor 35
+rig run.sh committed=../..:HEAD:ci/filesystem-stream/run.sh
+rig steps.manifest committed=../..:HEAD:ci/filesystem-stream/steps.manifest
+rig plant.manifest committed=../..:HEAD:ci/filesystem-stream/plant.manifest
+rig transfer.json committed=../..:HEAD:ci/filesystem-stream/transfer.json
+step filesystem-plant tools=cargo,rustc,git,clang script=run.sh -- plant

@@ -1,0 +1,14 @@
+floor 35
+rig run.sh committed=../..:HEAD:ci/filesystem-stream/run.sh
+rig steps.manifest committed=../..:HEAD:ci/filesystem-stream/steps.manifest
+rig plant.manifest committed=../..:HEAD:ci/filesystem-stream/plant.manifest
+rig transfer.json committed=../..:HEAD:ci/filesystem-stream/transfer.json
+step filesystem-surface tools=cargo,rustc,git script=run.sh -- surface
+step filesystem-runtime tools=cargo,rustc,git script=run.sh -- runtime
+step filesystem-checked-adapter tools=cargo,rustc,git script=run.sh -- checked-adapter
+step filesystem-runtime-owned-memory tools=cargo,rustc,git script=run.sh -- census-runtime
+step filesystem-checked-owned-memory tools=cargo,rustc,git script=run.sh -- census-checked
+step filesystem-driver tools=cargo,rustc,git,clang script=run.sh -- driver
+step workspace tools=cargo,rustc,git,clang script=run.sh -- workspace
+step xtask-tests tools=cargo,rustc,git script=run.sh -- xtask
+step ci tools=cargo,rustc,git,clang,python3 script=run.sh -- ci
