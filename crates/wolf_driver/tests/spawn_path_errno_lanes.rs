@@ -88,6 +88,9 @@ fn collect(tier: &str) -> Option<Runs> {
         if tier == "release" {
             b.arg("--release");
         }
+        // The fully static tier's rows exist only on Linux (`tier_rows!`
+        // below), so its link and its ELF check compile only there.
+        #[cfg(target_os = "linux")]
         if tier == "fully_static" {
             let linker = std::env::var_os("WOLF_TEST_STATIC_LINKER");
             let rt = std::env::var_os("WOLF_TEST_STATIC_RT");
@@ -95,7 +98,6 @@ fn collect(tier: &str) -> Option<Runs> {
                 eprintln!("SKIP: static: set WOLF_TEST_STATIC_LINKER and WOLF_TEST_STATIC_RT");
                 return None;
             }
-            assert!(cfg!(target_os = "linux"), "static coverage requires Linux");
             b.arg("--linker")
                 .arg(linker.expect("static linker required"))
                 .env("WOLF_RT_LIB", rt.expect("matching static runtime required"));
@@ -109,6 +111,7 @@ fn collect(tier: &str) -> Option<Runs> {
             out,
             &format!("{tier} build (a compile failure is not a red witness)"),
         );
+        #[cfg(target_os = "linux")]
         if tier == "fully_static" {
             use object::Object as _;
             let bytes = std::fs::read(&exe).unwrap();
