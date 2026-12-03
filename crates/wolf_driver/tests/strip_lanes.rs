@@ -7,7 +7,7 @@
 //! - Every level keeps wolf's own trap report (`at file:line:col`), which comes from sites compiled
 //!   into the program, not from DWARF.
 //! - A selected linker receives the strip flag; a selection named `ligature` refuses `--strip` by
-//!   name, before any work.
+//!   name for a hosted build, before codegen.
 //! - A freestanding target refuses `--strip` by name, as it refuses `--cold-function`; so does the
 //!   hosted Windows link, which has no strip level yet.
 //!
@@ -345,7 +345,7 @@ fn recording_linker(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// A selected linker receives the strip flag on its cc-shaped line; a selection named `ligature`
-/// refuses `--strip` by name before any work.
+/// refuses `--strip` by name for a hosted build, before codegen and before any link.
 #[test]
 fn a_selected_linker_receives_the_strip_flag() {
     if !cfg!(target_os = "linux") {
@@ -478,7 +478,10 @@ fn a_warm_script_does_not_ignore_strip() {
 }
 
 /// A freestanding target controls its sections through its linker script: `--strip` is refused by
-/// name once the target is known, before codegen, as `--cold-function` is. Every host runs this row.
+/// name once the target is known, before codegen, as `--cold-function` is. The refusal follows the
+/// target, not the host or a linker selection: neither the hosted Windows link nor ligature is ever
+/// reached by a freestanding build, so a Windows host and a `WOLF_LD` naming ligature give the same
+/// refusal. Every host runs this row.
 #[test]
 fn a_freestanding_build_refuses_strip_by_name() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -492,37 +495,46 @@ fn a_freestanding_build_refuses_strip_by_name() {
     std::fs::create_dir_all(&dir).expect("scratch directory");
     std::fs::write(dir.join("f.lu"), "export fn helper(x: i64) -> i64 { x }\n").unwrap();
     for level in ["--strip=debug", "--strip=all"] {
-        let out = wolf(
-            &dir,
-            &[
-                "build",
-                "--target",
-                "x86_64-unknown-none",
-                "--emit=obj",
-                level,
-                "f.lu",
-            ],
-        );
-        let err = text(&out.stderr);
-        assert_eq!(out.status.code(), Some(2), "{level}: {err}");
-        assert!(
-            err.contains("--strip requires a hosted link"),
-            "{level}: {err}"
-        );
-        let written: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.ends_with(".o") || n.ends_with(".obj"))
-            .collect();
-        assert!(
-            written.is_empty(),
-            "{level}: an object was written: {written:?}"
-        );
+        for ld in [None, Some("ligature")] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+            cmd.current_dir(&dir)
+                .args([
+                    "build",
+                    "--target",
+                    "x86_64-unknown-none",
+                    "--emit=obj",
+                    level,
+                    "f.lu",
+                ])
+                .env("SHELL", "/bin/sh")
+                .env_remove("WOLF_LD");
+            if let Some(ld) = ld {
+                cmd.env("WOLF_LD", ld);
+            }
+            let out = cmd.output().expect("wolf runs");
+            let err = text(&out.stderr);
+            let leg = format!("{level}, WOLF_LD={}", ld.unwrap_or("unset"));
+            assert_eq!(out.status.code(), Some(2), "{leg}: {err}");
+            assert!(
+                err.contains("--strip requires a hosted link"),
+                "{leg}: {err}"
+            );
+            let written: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".o") || n.ends_with(".obj"))
+                .collect();
+            assert!(
+                written.is_empty(),
+                "{leg}: an object was written: {written:?}"
+            );
+        }
     }
 }
 
-/// The hosted Windows link has no strip level yet: `--strip` is refused by name, before any work.
+/// The hosted Windows link has no strip level yet: a hosted build on Windows refuses `--strip` by
+/// name once the target is known to be hosted, before codegen and before any link.
 #[test]
 fn the_windows_link_refuses_strip_by_name() {
     if !cfg!(windows) {
