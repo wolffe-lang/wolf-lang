@@ -3396,6 +3396,17 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
     if opts.one_unit && !opts.release {
         fail("--one-unit sets the release tier's codegen units; pass --release");
     }
+    if opts.strip != Strip::Keep {
+        if cfg!(windows) {
+            fail("--strip is not supported for the hosted Windows link");
+        }
+        if link::selection(opts.linker.as_deref(), std::env::var_os("WOLF_LD"))
+            .as_deref()
+            .is_some_and(link::is_ligature)
+        {
+            fail("stripping with ligature is not supported (`--strip`)");
+        }
+    }
     // Both PGO flags are release-tier surface: the consumers are the
     // s42 inliner, the s43 clusterer and the LLVM tier's block
     // placement, none of which the debug tier runs. Saying so is
