@@ -201,18 +201,25 @@ fn controls(tier: &str) {
                 &format!("{call} literal-missing: not_found os_error=2"),
             );
             line(text, &format!("{call} literal-denied: denied os_error=13"));
-            line(text, &format!("{call} path-missing: not_found os_error=2"));
         }
+        line(
+            &r.search,
+            &format!("{call} path-missing: not_found os_error=2"),
+        );
         line(
             &r.search,
             &format!("{call} path-denied: denied os_error=13"),
         );
         line(&r.search, &format!("{call} path-later: ran status=7"));
-        for label in ["path-denied", "path-later"] {
-            line(
-                &r.file_only,
-                &format!("{call} {label}: not_found os_error=2"),
-            );
+        // glibc's hookless plain spawn may retain the last PATH candidate's
+        // ENOTDIR. Pin the single-candidate search of our ExecPlan, not libc.
+        if call != "plain" {
+            for label in ["path-missing", "path-denied", "path-later"] {
+                line(
+                    &r.file_only,
+                    &format!("{call} {label}: not_found os_error=2"),
+                );
+            }
         }
     }
     eprintln!("PASS {tier}_path_enoent_eacces_controls");
