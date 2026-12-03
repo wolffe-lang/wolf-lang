@@ -4,6 +4,7 @@
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/filesystem_stream_owned.rs"]
 mod census;
+#[cfg(target_os = "linux")]
 #[allow(dead_code)]
 #[path = "../src/fs_stream_host.rs"]
 mod host;
