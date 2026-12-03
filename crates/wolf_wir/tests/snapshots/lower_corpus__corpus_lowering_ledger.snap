@@ -173,6 +173,7 @@ fs/change_rows.lu: lowers
 fs/copy_chunk.lu: lowers
 fs/copy_chunk_dev_full.lu: lowers
 fs/copy_chunk_failed_write.lu: lowers
+fs/dir_stream.lu: lowers
 fs/error_row.lu: lowers
 fs/fstat.lu: lowers
 fs/hard_link.lu: lowers
@@ -182,12 +183,15 @@ fs/mode_fd.lu: lowers
 fs/mode_symlink.lu: lowers
 fs/open_directory.lu: lowers
 fs/open_nonblock.lu: lowers
+fs/open_regular.lu: lowers
 fs/os_error.lu: lowers
 fs/read_at.lu: lowers
 fs/remove_dir_refused.lu: lowers
+fs/rename_noreplace.lu: lowers
 fs/roundtrip.lu: lowers
 fs/seek_tell.lu: lowers
 fs/set_times.lu: lowers
+fs/set_times_fd.lu: lowers
 fs/statfs_rows.lu: lowers
 fs/std_write_bytes.lu: lowers
 fs/symlink_at.lu: lowers
