@@ -1636,9 +1636,9 @@
       "ratio": 0.956
     },
     "corpus/memory/map_set_generic.lu": {
-      "midend": 99,
+      "midend": 110,
       "naive": 116,
-      "ratio": 0.853
+      "ratio": 0.948
     },
     "corpus/memory/map_std_keys.lu": {
       "midend": 414,
@@ -1661,9 +1661,9 @@
       "ratio": 0.928
     },
     "corpus/memory/mut_claim_cond_write.lu": {
-      "midend": 45,
+      "midend": 55,
       "naive": 82,
-      "ratio": 0.549
+      "ratio": 0.671
     },
     "corpus/memory/mut_claim_if_else.lu": {
       "midend": 69,
@@ -3451,9 +3451,9 @@
       "ratio": 0.891
     },
     "corpus/typecheck/unit_tail_value_discard.lu": {
-      "midend": 104,
+      "midend": 129,
       "naive": 138,
-      "ratio": 0.754
+      "ratio": 0.935
     },
     "corpus/typecheck/variant_value/main.lu": {
       "midend": 15,
