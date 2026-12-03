@@ -1,0 +1,10 @@
+floor 35
+rig run.sh committed=../rig-source:HEAD:ci/inventory/run.sh
+rig verify.py committed=../rig-source:HEAD:ci/inventory/verify.py
+rig test_verify.py committed=../rig-source:HEAD:ci/inventory/test_verify.py
+rig red.manifest committed=../rig-source:HEAD:ci/inventory/red.manifest
+rig memory.manifest committed=../rig-source:HEAD:ci/inventory/memory.manifest
+rig transfer.json committed=../rig-source:HEAD:ci/inventory/transfer.json
+step inventory-memory-posture tools=bash,git,python3,cargo,rustc script=run.sh -- posture
+step inventory-memory-bootstrap needs=inventory-memory-posture tools=bash,git,cargo,rustc,clang script=run.sh -- bootstrap
+step inventory-memory-baseline needs=inventory-memory-bootstrap tools=bash,git,cargo,rustc,clang,python3 script=run.sh -- memory

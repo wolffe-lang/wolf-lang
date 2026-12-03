@@ -1,0 +1,15 @@
+floor 35
+rig run.sh committed=../rig-source:HEAD:ci/inventory/run.sh
+rig verify.py committed=../rig-source:HEAD:ci/inventory/verify.py
+rig test_verify.py committed=../rig-source:HEAD:ci/inventory/test_verify.py
+rig red.manifest committed=../rig-source:HEAD:ci/inventory/red.manifest
+rig memory.manifest committed=../rig-source:HEAD:ci/inventory/memory.manifest
+rig transfer.json committed=../rig-source:HEAD:ci/inventory/transfer.json
+step inventory-posture tools=bash,git,python3,cargo,rustc script=run.sh -- posture
+step inventory-bootstrap needs=inventory-posture tools=bash,git,cargo,rustc,clang script=run.sh -- bootstrap
+step inventory-red-surface needs=inventory-bootstrap tools=bash,git,cargo,rustc,python3 script=run.sh -- surface
+step inventory-red-runtime-controls needs=inventory-bootstrap tools=bash,git,cargo,rustc,python3 script=run.sh -- controls wolf_rt
+step inventory-red-checked-controls needs=inventory-bootstrap tools=bash,git,cargo,rustc,python3 script=run.sh -- controls wolf_mem
+step inventory-red-native needs=inventory-bootstrap tools=bash,git,cargo,rustc,clang,python3 script=run.sh -- driver native
+step inventory-red-release needs=inventory-bootstrap tools=bash,git,cargo,rustc,clang,python3 script=run.sh -- driver release
+step inventory-red-checked needs=inventory-bootstrap tools=bash,git,cargo,rustc,python3 script=run.sh -- driver checked
