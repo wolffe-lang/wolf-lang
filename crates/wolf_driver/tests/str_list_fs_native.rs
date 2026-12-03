@@ -866,6 +866,13 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_fs_set_times_fd",
         "__wolf_rt_fs_open_regular",
         "__wolf_rt_fs_rename_noreplace",
+        // wolf-std#156: `[os.fs.cursor]`, `[os.fs.component]`.
+        "__wolf_rt_fs_dir_cursor_open",
+        "__wolf_rt_fs_dir_cursor_next",
+        "__wolf_rt_fs_dir_cursor_close",
+        "__wolf_rt_fs_lstat_component",
+        "__wolf_rt_fs_open_component",
+        "__wolf_rt_fs_read_link_component",
         // s290: `[os.proc.session]`, `[os.term.session]`.
         "__wolf_rt_os_spawn_session",
         "__wolf_rt_os_setsid",
@@ -915,7 +922,7 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     }
     assert_eq!(
         wolf_codegen_clif::RT_SYMBOLS.len(),
-        304,
+        310,
         "RT_SYMBOLS count moved — keep the s40/s73 families in sync with wolf_rt"
     );
 }

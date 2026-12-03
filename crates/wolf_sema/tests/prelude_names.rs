@@ -60,7 +60,7 @@ fn the_list_by_kind() {
             ("function", 220),
             ("intrinsic", 8),
             ("provisional", 6),
-            ("mark", 20),
+            ("mark", 22),
             // s289 (wolf-lang#708): `min` and `zip` cite `[type.min]` and
             // `[type.min.zip]`, and the free `zip` draws no W0304.
             ("unanchored", 28),
