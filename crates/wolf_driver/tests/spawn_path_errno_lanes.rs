@@ -1,6 +1,9 @@
 //! wolf-lang#1283: literal paths keep ENOTDIR; PATH searches skip it.
 //! Each literal spawn form has a named row, independent of the controls.
 //! A single-entry PATH containing a regular file is still a search.
+//! Routes: `map` (a non-empty map) and `job` (group 0) always end with the
+//! runtime's exec plan; `plain` does too off glibc, and on glibc keeps the
+//! C library's spawn, whose search answers differently (see `controls`).
 //! Optional fully static Linux coverage uses WOLF_TEST_STATIC_LINKER (a
 //! cc-shaped static musl driver) and WOLF_TEST_STATIC_RT (matching runtime).
 //! Missing tools never turn a compile failure into a passing row.
@@ -211,18 +214,27 @@ fn controls(tier: &str) {
             &format!("{call} path-denied: denied os_error=13"),
         );
         line(&r.search, &format!("{call} path-later: ran status=7"));
-        // glibc's hookless plain spawn may retain the last PATH candidate's
-        // ENOTDIR. Pin the single-candidate search of our ExecPlan, not libc.
-        if call != "plain" {
-            for label in ["path-missing", "path-denied", "path-later"] {
-                line(
-                    &r.file_only,
-                    &format!("{call} {label}: not_found os_error=2"),
-                );
-            }
+        // PATH is one regular file, so a bare name's only candidate fails
+        // with ENOTDIR. The exec plan skips it as a miss and ends with
+        // ENOENT: still a search, not a literal path. glibc's own search
+        // keeps the last candidate's error when none was EACCES.
+        let want = if call == "plain" && plain_is_glibc_spawn(tier) {
+            "io os_error=20"
+        } else {
+            "not_found os_error=2"
+        };
+        for label in ["path-missing", "path-denied", "path-later"] {
+            line(&r.file_only, &format!("{call} {label}: {want}"));
         }
     }
     eprintln!("PASS {tier}_path_enoent_eacces_controls");
+}
+
+/// Whether `tier`'s plain spawn is the C library's (`posix_spawn`, no
+/// hook) rather than the runtime's exec plan: only on glibc, where the
+/// fully static tier's musl runtime does not count.
+fn plain_is_glibc_spawn(tier: &str) -> bool {
+    cfg!(all(target_os = "linux", target_env = "gnu")) && tier != "fully_static"
 }
 
 macro_rules! tier_rows {
