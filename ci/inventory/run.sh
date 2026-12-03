@@ -53,7 +53,8 @@ PY
 red() {
     local mode=$1 tier=$2 rc verify_rc
     shift 2
-    local log="$INVENTORY_OUTPUT/${GAUNTLET_STEP:-dry}-$mode-$tier.log"
+    local log="$INVENTORY_OUTPUT/${GAUNTLET_STEP:-dry-$$}-$mode-$tier.log"
+    [ ! -e "$log" ] || { echo 'REFUSED existing evidence log'; return 75; }
     "$@" > "$log" 2>&1
     rc=$?
     # Keep original test output. The recorder indents it and passes our

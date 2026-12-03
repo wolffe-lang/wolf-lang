@@ -53,7 +53,49 @@ def check(mode, text, status, tier):
     return problems, expected
 
 
+def record_check(kind, path, head):
+    text = Path(path).read_text(errors="replace")
+    first = text.splitlines()[0]
+    required = ({"inventory-posture": 0, "inventory-bootstrap": 0,
+                 "inventory-red-surface": 101, "inventory-red-runtime-controls": 101,
+                 "inventory-red-checked-controls": 101, "inventory-red-native": 101,
+                 "inventory-red-release": 101, "inventory-red-checked": 101}
+                if kind == "red" else
+                {"inventory-memory-posture": 0, "inventory-memory-bootstrap": 0,
+                 "inventory-memory-baseline": 101})
+    errors = []
+    if not first.startswith(f"RECORD repo=wolf-lang head={head} ") or " preflight=ok" not in first:
+        errors.append("wrong engine head/repo or missing successful heavy preflight")
+    ends = re.findall(r"^END (\S+) exit=(\d+) secs=\S+$", text, re.M)
+    actual = {name: int(code) for name, code in ends}
+    if len(ends) != len(required) or actual != required:
+        errors.append(f"required ENDs differ: {actual}")
+    if re.search(r"^(?:SKIP |CARRY )", text, re.M):
+        errors.append("unexpected skipped/carried baseline step")
+    for name, code in required.items():
+        if not code:
+            continue
+        block = re.search(rf"^START {re.escape(name)}\n(.*?)^END {re.escape(name)} exit=", text, re.M | re.S)
+        wanted = (SURFACE if name.endswith("surface") else CONTROLS if name.endswith("controls")
+                  else {"fs_directory_admission_before_allocation"} if kind == "memory" else DRIVER)
+        rows = set(re.findall(r"^FAIL (\w+)", block[1], re.M)) if block else set()
+        if rows != wanted:
+            errors.append(f"wrong canonical failure set in {name}: {sorted(rows ^ wanted)}")
+    if not re.search(rf"^RECORD-END worst=101 steps={len(required)} end=\S+$", text, re.M):
+        errors.append("missing expected-red recorder footer")
+    for error in errors:
+        print(f"INVALID-RED-RECORD {error}")
+    if not errors:
+        print(f"EXPECTED-RED-RECORD exact kind={kind} steps={len(required)} head={head}")
+    return bool(errors)
+
+
 def main():
+    if len(sys.argv) == 5 and sys.argv[1] == "--record":
+        kind, path, head = sys.argv[2:]
+        if kind not in ("red", "memory") or not re.fullmatch(r"[0-9a-f]{40}", head):
+            raise SystemExit("invalid record kind/head")
+        return record_check(kind, path, head)
     if len(sys.argv) != 5:
         raise SystemExit("usage: verify.py MODE LOG CARGO_EXIT TIER")
     mode, path, status, tier = sys.argv[1:]

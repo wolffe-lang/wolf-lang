@@ -1,5 +1,6 @@
 floor 35
 rig run.sh committed=../rig-source:HEAD:ci/inventory/run.sh
+rig record.sh committed=../rig-source:HEAD:ci/inventory/record.sh
 rig verify.py committed=../rig-source:HEAD:ci/inventory/verify.py
 rig test_verify.py committed=../rig-source:HEAD:ci/inventory/test_verify.py
 rig red.manifest committed=../rig-source:HEAD:ci/inventory/red.manifest
