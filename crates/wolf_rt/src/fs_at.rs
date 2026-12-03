@@ -398,6 +398,16 @@ fn stat_words(dirfd: libc::c_int, name: &std::ffi::CStr, follow: bool) -> std::i
     fstatat_words(dirfd, name, follow)
 }
 
+/// The streaming cursor uses precisely the same metadata decoder, but
+/// reads relative to its independently held directory without a language fd.
+#[cfg(unix)]
+pub(crate) fn stream_record(
+    fd: libc::c_int,
+    name: &std::ffi::CStr,
+) -> std::io::Result<Option<[i64; stat_word::WORDS]>> {
+    fstatat_words(fd, name, false).map(|words| record_of(&words))
+}
+
 /// `fs_stat_at(dir, name)` (follow = 1) / `fs_lstat_at(dir, name)` (follow
 /// = 0) `-> List[int] ! {denied, invalid, io, not_found, unsupported}`
 /// (`[os.fs.at.stat]`, `[os.fs.at.lstat]`) — `[os.fs.stat]`'s twenty-word

@@ -1,0 +1,532 @@
+//! Bounded directory records and exact descriptor operations. No language
+//! handle table lives here. The checked machine has its own adapter and state;
+//! this module never owns language regions or accumulates returned entries.
+
+use std::fs::File;
+
+pub(crate) const SUPPORTED: bool = cfg!(any(target_os = "linux", target_os = "macos"));
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) const BUFFER_BYTES: usize = 4096;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Failure {
+    pub tag: &'static str,
+    pub errno: i32,
+}
+impl Failure {
+    pub(crate) const fn new(tag: &'static str) -> Self {
+        Self { tag, errno: 0 }
+    }
+    #[cfg(unix)]
+    pub(crate) fn host(e: std::io::Error) -> Self {
+        let errno = e.raw_os_error().unwrap_or(0);
+        if errno == libc::ENOTSUP || errno == libc::EOPNOTSUPP {
+            return Self {
+                tag: "unsupported",
+                errno,
+            };
+        }
+        let tag = match errno {
+            libc::ENOENT | libc::ENOTDIR => "not_found",
+            libc::EACCES | libc::EPERM | libc::EROFS => "denied",
+            libc::EEXIST | libc::ENOTEMPTY => "exists",
+            libc::EXDEV => "cross_device",
+            libc::ENOSYS | libc::EOPNOTSUPP => "unsupported",
+            _ => "io",
+        };
+        Self { tag, errno }
+    }
+}
+pub(crate) type Result<T> = std::result::Result<T, Failure>;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RegularOptions {
+    pub bits: [bool; 7],
+    pub mode: i64,
+}
+impl RegularOptions {
+    pub(crate) fn new(bits: [bool; 7], mode: i64) -> Result<Self> {
+        let [read, write, create, truncate, append, exclusive, _] = bits;
+        if !(read || write)
+            || ((truncate || append) && !write)
+            || (exclusive && !create)
+            || !(0..=0o7777).contains(&mode)
+        {
+            return Err(Failure::new("invalid"));
+        }
+        Ok(Self { bits, mode })
+    }
+}
+
+pub(crate) fn time_shape(times: [(i64, i64); 2], pax: bool) -> Result<()> {
+    for (s, ns) in times {
+        if ns == -1 || ns == -2 {
+            continue;
+        }
+        if !(0..1_000_000_000).contains(&ns) {
+            return Err(Failure::new("invalid"));
+        }
+        let n = i128::from(s) * 1_000_000_000 + i128::from(ns);
+        if pax && i64::try_from(n).is_err() {
+            return Err(Failure::new("invalid"));
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if (s as libc::time_t) as i128 != i128::from(s) {
+            return Err(Failure::new("invalid"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod platform {
+    use super::*;
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
+
+    fn path(s: &str) -> Result<CString> {
+        CString::new(s).map_err(|_| Failure::new("invalid"))
+    }
+    fn last() -> Failure {
+        Failure::host(std::io::Error::last_os_error())
+    }
+
+    #[repr(align(8))]
+    struct Buffer([u8; BUFFER_BYTES]);
+
+    pub(crate) struct Directory {
+        file: File,
+        buffer: Buffer,
+        pos: usize,
+        end: usize,
+        remaining: usize,
+        eof: bool,
+        terminal: Option<Failure>,
+    }
+    impl Directory {
+        pub(crate) fn open(s: &str) -> Result<Self> {
+            let p = path(s)?;
+            // SAFETY: p is NUL terminated; flags request only a readable,
+            // close-on-exec, final-nofollow directory descriptor.
+            let fd = unsafe {
+                libc::openat(
+                    libc::AT_FDCWD,
+                    p.as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if fd < 0 {
+                let mut e = last();
+                if matches!(e.errno, libc::ENOTDIR | libc::ELOOP) {
+                    e.tag = "invalid";
+                }
+                return Err(e);
+            }
+            Ok(Self {
+                // SAFETY: fd is a newly owned descriptor.
+                file: unsafe { File::from_raw_fd(fd) },
+                buffer: Buffer([0; BUFFER_BYTES]),
+                pos: 0,
+                end: 0,
+                remaining: 0,
+                eof: false,
+                terminal: None,
+            })
+        }
+        pub(crate) fn file(&self) -> &File {
+            &self.file
+        }
+        pub(crate) fn close(self) -> Result<()> {
+            let fd = self.file.into_raw_fd();
+            // SAFETY: ownership was removed from File. Never retry close,
+            // including EINTR; no destructor can close a reused fd.
+            if unsafe { libc::close(fd) } == 0 {
+                Ok(())
+            } else {
+                Err(last())
+            }
+        }
+        pub(crate) fn next_name(&mut self) -> Result<Option<Vec<u8>>> {
+            if let Some(e) = self.terminal {
+                return Err(e);
+            }
+            if self.eof {
+                return Ok(None);
+            }
+            loop {
+                if self.pos == self.end {
+                    self.pos = 0;
+                    #[cfg(target_os = "linux")]
+                    let fetched = loop {
+                        // SAFETY: a live directory fd and a fixed writable
+                        // 4096-byte buffer; linux_dirent64 is parsed below.
+                        let n = unsafe {
+                            libc::syscall(
+                                libc::SYS_getdents64,
+                                self.file.as_raw_fd(),
+                                self.buffer.0.as_mut_ptr(),
+                                BUFFER_BYTES,
+                            )
+                        };
+                        if n >= 0 {
+                            break Ok((n as usize, 0));
+                        }
+                        let mut e = last();
+                        if e.errno == libc::EINTR {
+                            continue;
+                        }
+                        if e.errno == libc::EINVAL {
+                            e.tag = "unsupported";
+                        }
+                        break Err(e);
+                    };
+                    #[cfg(target_os = "macos")]
+                    let fetched = loop {
+                        let mut attrs = libc::attrlist {
+                            bitmapcount: libc::ATTR_BIT_MAP_COUNT as u16,
+                            reserved: 0,
+                            commonattr: libc::ATTR_CMN_NAME
+                                | libc::ATTR_CMN_RETURNED_ATTRS
+                                | libc::ATTR_CMN_ERROR,
+                            volattr: 0,
+                            dirattr: 0,
+                            fileattr: 0,
+                            forkattr: 0,
+                        };
+                        unsafe extern "C" {
+                            fn getattrlistbulk(
+                                fd: libc::c_int,
+                                attrs: *mut libc::attrlist,
+                                buffer: *mut libc::c_void,
+                                bytes: usize,
+                                options: u64,
+                            ) -> libc::c_int;
+                        }
+                        // SAFETY: published attrlist ABI, aligned fixed buffer,
+                        // no invalid-attribute packing and no other fd reader.
+                        let n = unsafe {
+                            getattrlistbulk(
+                                self.file.as_raw_fd(),
+                                &mut attrs,
+                                self.buffer.0.as_mut_ptr().cast(),
+                                BUFFER_BYTES,
+                                0,
+                            )
+                        };
+                        if n >= 0 {
+                            break Ok((if n == 0 { 0 } else { BUFFER_BYTES }, n as usize));
+                        }
+                        let mut e = last();
+                        if e.errno == libc::EINTR {
+                            continue;
+                        }
+                        if e.errno == libc::ERANGE {
+                            e.tag = "unsupported";
+                        }
+                        break Err(e);
+                    };
+                    let (end, remaining) = match fetched {
+                        Ok(pair) => pair,
+                        Err(e) => {
+                            if e.tag == "unsupported" {
+                                self.terminal = Some(e);
+                            }
+                            return Err(e);
+                        }
+                    };
+                    if end == 0 {
+                        self.eof = true;
+                        return Ok(None);
+                    }
+                    if end > BUFFER_BYTES || remaining > BUFFER_BYTES / 24 {
+                        let e = Failure::new("io");
+                        self.terminal = Some(e);
+                        return Err(e);
+                    }
+                    self.end = end;
+                    self.remaining = remaining;
+                    if self.remaining > BUFFER_BYTES / 24 {
+                        return Err(Failure::new("io"));
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                let parsed = parse_linux(&self.buffer.0[..self.end], self.pos);
+                #[cfg(target_os = "macos")]
+                let parsed = parse_darwin(&self.buffer.0[..self.end], self.pos);
+                let (next, name) = match parsed {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.terminal = Some(e);
+                        return Err(e);
+                    }
+                };
+                self.pos = next;
+                #[cfg(target_os = "macos")]
+                {
+                    self.remaining -= 1;
+                    if self.remaining == 0 {
+                        self.end = self.pos;
+                    }
+                }
+                let name = name?;
+                if name == b"." || name == b".." {
+                    continue;
+                }
+                let mut copied = Vec::new();
+                copied
+                    .try_reserve_exact(name.len())
+                    .map_err(|_| Failure::new("io"))?;
+                copied.extend_from_slice(name);
+                return Ok(Some(copied));
+            }
+        }
+    }
+
+    pub(crate) fn open_regular(s: &str, o: RegularOptions) -> Result<File> {
+        let p = path(s)?;
+        let [read, write, create, truncate, append, exclusive, nofollow] = o.bits;
+        let mut flags = if read && write {
+            libc::O_RDWR
+        } else if write {
+            libc::O_WRONLY
+        } else {
+            libc::O_RDONLY
+        };
+        flags |= libc::O_NONBLOCK | libc::O_CLOEXEC;
+        for (on, bit) in [
+            (create, libc::O_CREAT),
+            (append, libc::O_APPEND),
+            (exclusive, libc::O_EXCL),
+            (nofollow, libc::O_NOFOLLOW),
+        ] {
+            if on {
+                flags |= bit;
+            }
+        }
+        // SAFETY: checked mode, exact access and a NUL-terminated path. There
+        // is deliberately no O_TRUNC before descriptor classification.
+        let fd = unsafe { libc::openat(libc::AT_FDCWD, p.as_ptr(), flags, o.mode as libc::mode_t) };
+        if fd < 0 {
+            let mut e = last();
+            if e.errno == libc::ENXIO || (nofollow && e.errno == libc::ELOOP) {
+                e.tag = "invalid";
+            }
+            return Err(e);
+        }
+        // SAFETY: newly owned descriptor. All failure paths drop it once;
+        // errno is already captured independently of cleanup.
+        let f = unsafe { File::from_raw_fd(fd) };
+        let md = f.metadata().map_err(|e| Failure {
+            tag: "io",
+            errno: e.raw_os_error().unwrap_or(0),
+        })?;
+        if !md.is_file() {
+            return Err(Failure::new("invalid"));
+        }
+        if truncate {
+            f.set_len(0).map_err(|e| Failure {
+                tag: "io",
+                errno: e.raw_os_error().unwrap_or(0),
+            })?;
+        }
+        Ok(f)
+    }
+
+    pub(crate) fn set_times(f: &File, times: [(i64, i64); 2]) -> Result<()> {
+        let mut ts = [libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        }; 2];
+        for (out, (s, ns)) in ts.iter_mut().zip(times) {
+            out.tv_sec = if ns < 0 { 0 } else { s as libc::time_t };
+            out.tv_nsec = match ns {
+                -1 => libc::UTIME_NOW,
+                -2 => libc::UTIME_OMIT,
+                _ => ns as _,
+            };
+        }
+        #[cfg(target_os = "linux")]
+        // SAFETY: descriptor form of Linux utimensat, not a pathname wrapper;
+        // validated timespecs, NULL path and zero flags.
+        let rc = unsafe {
+            libc::syscall(
+                libc::SYS_utimensat,
+                f.as_raw_fd(),
+                std::ptr::null::<libc::c_char>(),
+                ts.as_ptr(),
+                0,
+            )
+        };
+        #[cfg(target_os = "macos")]
+        // SAFETY: two validated timespecs and the borrowed live descriptor.
+        let rc = unsafe { libc::futimens(f.as_raw_fd(), ts.as_ptr()) };
+        if rc == 0 {
+            return Ok(());
+        }
+        let mut e = last();
+        if matches!(e.errno, libc::EINVAL | libc::EOVERFLOW) {
+            e.tag = "invalid";
+        }
+        Err(e)
+    }
+
+    pub(crate) fn rename_noreplace(from: &str, to: &str, pax: bool) -> Result<()> {
+        let from = path(from)?;
+        let to = path(to)?;
+        #[cfg(target_os = "linux")]
+        // SAFETY: two NUL-terminated paths, fixed native no-replace flag.
+        let rc = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                from.as_ptr(),
+                libc::AT_FDCWD,
+                to.as_ptr(),
+                1u32,
+            )
+        };
+        #[cfg(target_os = "macos")]
+        // SAFETY: two NUL-terminated paths and Darwin's RENAME_EXCL only.
+        let rc = unsafe {
+            libc::renameatx_np(
+                libc::AT_FDCWD,
+                from.as_ptr(),
+                libc::AT_FDCWD,
+                to.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        };
+        if rc == 0 {
+            return Ok(());
+        }
+        let mut e = last();
+        if e.errno == libc::EINVAL {
+            e.tag = if pax {
+                "unsupported"
+            } else if cfg!(target_os = "macos") {
+                "invalid"
+            } else {
+                "io"
+            };
+        }
+        Err(e)
+    }
+
+    fn component(name: &[u8]) -> Result<&[u8]> {
+        if name.is_empty() || name.contains(&b'/') || name.contains(&0) {
+            return Err(Failure::new("io"));
+        }
+        Ok(name)
+    }
+    #[cfg(any(target_os = "macos", test))]
+    fn word(buf: &[u8], at: usize) -> Result<u32> {
+        let bytes = buf
+            .get(at..at.checked_add(4).ok_or(Failure::new("io"))?)
+            .ok_or(Failure::new("io"))?;
+        Ok(u32::from_ne_bytes(
+            bytes.try_into().map_err(|_| Failure::new("io"))?,
+        ))
+    }
+    type Parsed<'a> = Result<(usize, Result<&'a [u8]>)>;
+
+    #[cfg(any(target_os = "linux", test))]
+    fn parse_linux(buf: &[u8], pos: usize) -> Parsed<'_> {
+        let rest = buf.get(pos..).ok_or(Failure::new("io"))?;
+        if pos % 8 != 0 || rest.len() < 20 {
+            return Err(Failure::new("io"));
+        }
+        let len = usize::from(u16::from_ne_bytes([rest[16], rest[17]]));
+        if len < 24 || len % 8 != 0 || len > rest.len() {
+            return Err(Failure::new("io"));
+        }
+        let area = &rest[19..len];
+        let nul = area
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or(Failure::new("io"))?;
+        Ok((pos + len, Ok(component(&area[..nul])?)))
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn parse_darwin(buf: &[u8], pos: usize) -> Parsed<'_> {
+        if pos % 8 != 0 {
+            return Err(Failure::new("io"));
+        }
+        let len = word(buf, pos)? as usize;
+        if len < 24 || len % 8 != 0 || len > buf.len().saturating_sub(pos) {
+            return Err(Failure::new("io"));
+        }
+        let record = &buf[pos..pos + len];
+        let bits = word(record, 4)?;
+        // Published common-attribute bit values: NAME, ERROR, RETURNED_ATTRS.
+        if bits & !(0x00000001 | 0x20000000 | 0x80000000) != 0
+            || (8..24)
+                .step_by(4)
+                .any(|i| word(record, i).unwrap_or(1) != 0)
+        {
+            return Err(Failure::new("io"));
+        }
+        let mut field = 24;
+        let error = if bits & 0x20000000 != 0 {
+            let e = word(record, field)?;
+            field += 4;
+            e
+        } else {
+            0
+        };
+        if error != 0 {
+            let error = i32::try_from(error).map_err(|_| Failure::new("io"))?;
+            return Ok((
+                pos + len,
+                Err(Failure::host(std::io::Error::from_raw_os_error(error))),
+            ));
+        }
+        if bits & 1 == 0 {
+            return Err(Failure::new("io"));
+        }
+        let offset = word(record, field)? as i32;
+        let bytes = word(record, field + 4)? as usize;
+        let start = (field as i64)
+            .checked_add(i64::from(offset))
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or(Failure::new("io"))?;
+        let end = start.checked_add(bytes).ok_or(Failure::new("io"))?;
+        if start < field + 8 || bytes < 2 || end > record.len() {
+            return Err(Failure::new("io"));
+        }
+        let name = &record[start..end];
+        if name.last() != Some(&0) {
+            return Err(Failure::new("io"));
+        }
+        Ok((pos + len, Ok(component(&name[..name.len() - 1])?)))
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use platform::*;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+mod platform {
+    use super::*;
+    pub(crate) struct Directory;
+    impl Directory {
+        pub(crate) fn open(_: &str) -> Result<Self> {
+            Err(Failure::new("unsupported"))
+        }
+        pub(crate) fn close(self) -> Result<()> {
+            Err(Failure::new("unsupported"))
+        }
+    }
+    pub(crate) fn open_regular(_: &str, o: RegularOptions) -> Result<File> {
+        let _ = (o.bits, o.mode);
+        Err(Failure::new("unsupported"))
+    }
+    pub(crate) fn set_times(_: &File, _: [(i64, i64); 2]) -> Result<()> {
+        Err(Failure::new("unsupported"))
+    }
+    pub(crate) fn rename_noreplace(_: &str, _: &str, _: bool) -> Result<()> {
+        Err(Failure::new("unsupported"))
+    }
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(crate) use platform::*;

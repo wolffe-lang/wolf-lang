@@ -37,6 +37,8 @@ pub mod fs_gaps;
 // calls relative to a held directory and the mode set on a handle —
 // `[os.fs.at]` and its clauses, `[os.fs.mode.fd]`.
 pub mod fs_at;
+pub mod fs_stream;
+mod fs_stream_host;
 // s253 (wolf-lang#819): which OS and architecture the program runs on, as
 // the kernel answers — `[os.uname]`.
 pub mod host;
