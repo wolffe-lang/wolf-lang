@@ -523,3 +523,156 @@ fn file_times_readonly_mount_denied() {
         true,
     );
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn rename_no_replace_creator_race() {
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("filesystem_stream/creator-race");
+    if base.exists() {
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    let entry = base.join("main.lu");
+    std::fs::write(
+        &entry,
+        r#"
+fn main() -> !int {
+    fs_write_text("ready", "ready")?
+    var polls = 0
+    while !fs_exists("start") {
+        polls += 1
+        if polls > 1000000 { return 2 }
+    }
+    var won = true
+    fs_rename_noreplace("source", "destination") else |e| {
+        won = match e { exists => false, _ => return 1 }
+    }
+    print("won={won}")
+    0
+}
+"#,
+    )
+    .unwrap();
+    let tiers = std::env::var("WOLF_FILESYSTEM_STREAM_TIERS")
+        .unwrap_or_else(|_| "native,release,checked".into());
+    for tier in tiers.split(',') {
+        assert!(matches!(tier, "native" | "release" | "checked"));
+        let binary = base.join(format!("race-{tier}"));
+        if tier != "checked" {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+            cmd.arg("build")
+                .arg(&entry)
+                .arg("--no-cache")
+                .arg("-o")
+                .arg(&binary);
+            if tier == "release" {
+                cmd.arg("--release");
+            }
+            let out = run(&mut cmd, &base);
+            assert!(
+                out.status.success(),
+                "FAIL rename-no-replace-creator-race tier={tier} compile\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        for trial in 0..32 {
+            let dir = base.join(format!("{tier}-{trial}"));
+            std::fs::create_dir_all(dir.join("home")).unwrap();
+            let source = format!("source-{trial}");
+            let rival = format!("creator-{trial}");
+            std::fs::write(dir.join("source"), &source).unwrap();
+            let actor_dir = dir.clone();
+            let actor_bytes = rival.clone();
+            // The actor is joined for every trial. Readiness is fixture
+            // synchronization, not a detached workload or external watcher.
+            let actor = std::thread::spawn(move || -> std::io::Result<bool> {
+                let deadline = Instant::now() + Duration::from_secs(30);
+                while !actor_dir.join("ready").exists() {
+                    if Instant::now() >= deadline {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "fixture actor did not see ready",
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                std::fs::write(actor_dir.join("start"), b"start")?;
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(actor_dir.join("destination"))
+                {
+                    Ok(mut file) => {
+                        file.write_all(actor_bytes.as_bytes())?;
+                        Ok(true)
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+                    Err(e) => Err(e),
+                }
+            });
+            let mut cmd = if tier == "checked" {
+                let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+                cmd.args(["conform-run", "--json", "--checked"]).arg(&entry);
+                cmd
+            } else {
+                Command::new(&binary)
+            };
+            let out = cmd
+                .current_dir(&dir)
+                .env("SHELL", "/bin/sh")
+                .env("HOME", dir.join("home"))
+                .output();
+            let actor_result = actor.join();
+            let out = out.expect("run race process");
+            let created = actor_result
+                .expect("fixture actor joins")
+                .expect("fixture actor runs");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stdout = if tier == "checked" {
+                let record: serde_json::Value =
+                    serde_json::from_str(stdout.trim()).expect("checked record");
+                assert_eq!(
+                    record["verdict"], "exit(0)",
+                    "FAIL rename-no-replace-creator-race tier={tier} trial={trial}: {record}"
+                );
+                record["stdout_inline"]
+                    .as_str()
+                    .expect("short checked output")
+                    .to_string()
+            } else {
+                assert!(
+                    out.status.success(),
+                    "FAIL rename-no-replace-creator-race tier={tier} trial={trial}\n{}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                stdout.to_string()
+            };
+            let moved = match stdout.trim() {
+                "won=true" => true,
+                "won=false" => false,
+                _ => panic!("FAIL rename-no-replace-creator-race unexpected reply {stdout}"),
+            };
+            assert_ne!(
+                moved, created,
+                "FAIL rename-no-replace-creator-race tier={tier} trial={trial} both or neither won"
+            );
+            assert_eq!(
+                std::fs::read_to_string(dir.join("destination")).unwrap(),
+                if created {
+                    rival.clone()
+                } else {
+                    source.clone()
+                },
+                "FAIL rename-no-replace-creator-race winner destroyed"
+            );
+            if created {
+                assert_eq!(std::fs::read_to_string(dir.join("source")).unwrap(), source);
+            } else {
+                assert!(!dir.join("source").exists());
+            }
+        }
+        eprintln!("PASS rename-no-replace-creator-race tier={tier} trials=32");
+    }
+}
