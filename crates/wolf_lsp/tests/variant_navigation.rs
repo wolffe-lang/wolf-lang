@@ -225,7 +225,30 @@ fn variant_context_tracks_unsaved_import_edits_and_close() {
         "textDocument/didClose",
         json!({"textDocument": {"uri": root}}),
     );
+    // Closed again, the importer is still on disk and still imports the
+    // member, so its package is found there (wolf-lang#1282).
     let id = client.request("textDocument/references", p);
-    assert_eq!(client.wait_response(id).unwrap(), Value::Null);
+    assert_eq!(client.wait_response(id).unwrap(), expected_refs(true));
+    client.shutdown();
+}
+
+/// The importer is closed: only the member file is open. Its package is
+/// found on disk, so the answer is the one the open-importer case gives
+/// (wolf-lang#1282).
+#[test]
+fn variant_references_find_a_closed_importer_on_disk() {
+    let (mut client, _) = Client::start(&["utf-8"]);
+    let uri = client.open_from_disk(&fixture(MEMBER));
+    let _ = client.wait_publish(&uri);
+    for (rel, nth) in [(MEMBER, 0), (MEMBER, 2), (MEMBER, 3)] {
+        let mut p = params(rel, nth);
+        p["context"] = json!({"includeDeclaration": true});
+        let id = client.request("textDocument/references", p);
+        assert_eq!(
+            client.wait_response(id).unwrap(),
+            expected_refs(true),
+            "{rel}/{nth}"
+        );
+    }
     client.shutdown();
 }
