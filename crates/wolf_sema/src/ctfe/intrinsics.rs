@@ -189,6 +189,10 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         | "fs_set_times_fd"
         | "fs_open_regular"
         | "fs_rename_noreplace"
+        // wolf-std#156: the cursor and the component calls read the
+        // filesystem — `fs`, with the family.
+        | "fs_dir_cursor_open" | "fs_dir_cursor_next" | "fs_dir_cursor_close"
+        | "fs_lstat_component" | "fs_open_component" | "fs_read_link_component"
         // s253 (#815): an inherited descriptor made an fs handle — `fs`.
         | "fs_adopt" => {
             SandboxCategory::Fs
