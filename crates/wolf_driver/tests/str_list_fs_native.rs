@@ -860,6 +860,12 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_fs_link_at",
         "__wolf_rt_fs_read_dir_entries_at",
         "__wolf_rt_fs_set_mode_fd",
+        "__wolf_rt_fs_dir_stream_open",
+        "__wolf_rt_fs_dir_stream_next",
+        "__wolf_rt_fs_dir_stream_close",
+        "__wolf_rt_fs_set_times_fd",
+        "__wolf_rt_fs_open_regular",
+        "__wolf_rt_fs_rename_noreplace",
         // s290: `[os.proc.session]`, `[os.term.session]`.
         "__wolf_rt_os_spawn_session",
         "__wolf_rt_os_setsid",
