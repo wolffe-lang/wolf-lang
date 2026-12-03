@@ -452,3 +452,74 @@ fn main() -> !int {
         },
     );
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn denied_times_fixture(name: &str, variable: &str, readonly_mount: bool) {
+    use std::os::unix::fs::MetadataExt;
+    let Some(path) = std::env::var_os(variable).map(PathBuf::from) else {
+        eprintln!("SKIP {name} reason=disposable-operator-fixture-not-provided");
+        return;
+    };
+    let path = std::fs::canonicalize(path).expect("REFUSED inaccessible disposable fixture");
+    let md = std::fs::metadata(&path).expect("fixture metadata");
+    assert!(md.is_file(), "REFUSED fixture is not a regular file");
+    // SAFETY: geteuid has no arguments and only reads this test process's uid.
+    let uid = unsafe { libc::geteuid() };
+    if readonly_mount {
+        assert_eq!(
+            md.uid(),
+            uid,
+            "REFUSED read-only fixture must be owned by the test uid"
+        );
+    } else {
+        assert_ne!(
+            md.uid(),
+            uid,
+            "REFUSED ownership fixture needs a different uid"
+        );
+    }
+    let errno_test = if readonly_mount {
+        format!("os_error() == {}", libc::EROFS)
+    } else {
+        "os_error() != 0".into()
+    };
+    let source = format!(
+        r#"
+fn main() -> !int {{
+    let f = fs_open("file")?
+    let before = fs_fstat_record(f)?
+    var refused = false
+    fs_set_times_fd(f, 1500000000, 1, 1500000000, 1) else |e| {{
+        refused = match e {{ denied => {errno_test}, _ => false }}
+    }}
+    let after = fs_fstat_record(f)?
+    fs_close(f)?
+    if !refused || before[12] != after[12] || before[13] != after[13] || before[14] != after[14] || before[15] != after[15] {{ return 1 }}
+    0
+}}
+"#
+    );
+    witness(name, &source, |dir| {
+        std::os::unix::fs::symlink(&path, dir.join("file")).unwrap();
+    });
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn file_times_owner_denied() {
+    denied_times_fixture(
+        "file-times-owner-denied",
+        "WOLF_FILESYSTEM_TIME_FOREIGN",
+        false,
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn file_times_readonly_mount_denied() {
+    denied_times_fixture(
+        "file-times-readonly-mount-denied",
+        "WOLF_FILESYSTEM_TIME_READONLY",
+        true,
+    );
+}
