@@ -247,7 +247,9 @@ fn macos_strip_debug_writes_no_dsym() {
     }
 }
 
-/// Mach-O: `--strip=all` leaves no wolf function name in the symbol table.
+/// Mach-O: `--strip=all` leaves no function name in the symbol table. The default build defines
+/// hundreds of symbols (the runtime's alone); the stripped one keeps at most the loader's header and
+/// `_main`, and no wolf name (`_W…$`, which Mach-O shows as `__W…$`).
 #[test]
 fn macos_strip_all_leaves_no_function_names() {
     if !cfg!(target_os = "macos") {
@@ -255,33 +257,39 @@ fn macos_strip_all_leaves_no_function_names() {
         return;
     }
     ensure_rt_staticlib();
-    let wolf_fn = |l: &str| {
-        l.split_whitespace()
-            .last()
-            // Mach-O prefixes every symbol with `_`: wolf's `_Wmain$…` shows as `__Wmain$…`.
-            .is_some_and(|s| {
-                let s = s.trim_start_matches('_');
-                s.starts_with('W') && s.contains('$')
-            })
+    let defined = |exe: &Path| -> Vec<String> {
+        nm(&["-U"], exe)
+            .lines()
+            .filter_map(|l| l.split_whitespace().last().map(String::from))
+            .collect()
+    };
+    let wolf_fn = |s: &String| {
+        let s = s.trim_start_matches('_');
+        s.starts_with('W') && s.contains('$')
     };
     for (tier, flags) in tiers() {
         let dir = scratch("mall", &repo("corpus/hello.lu"));
         let plain = build(&dir, "plain", flags, &[]);
+        let before = defined(&plain);
         assert!(
-            nm(&[], &plain).lines().any(wolf_fn),
-            "{tier}: the default build names its functions"
+            before.len() > 100,
+            "{tier}: the default build defines {} symbols",
+            before.len()
         );
         let stripped = build(&dir, "stripped", flags, &["--strip=all"]);
         assert!(
             !dir.join("stripped.dSYM").exists(),
             "{tier}: a .dSYM was written"
         );
-        let left: Vec<String> = nm(&[], &stripped)
-            .lines()
-            .filter(|l| wolf_fn(l))
-            .map(String::from)
+        let left: Vec<String> = defined(&stripped)
+            .into_iter()
+            .filter(|s| s != "__mh_execute_header" && s != "_main")
             .collect();
-        assert!(left.is_empty(), "{tier}: function names left: {left:?}");
+        assert!(left.is_empty(), "{tier}: symbols left: {left:?}");
+        assert!(
+            !defined(&stripped).iter().any(wolf_fn),
+            "{tier}: a wolf name is left"
+        );
         assert_eq!(
             run(&stripped),
             run(&plain),
