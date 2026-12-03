@@ -187,7 +187,7 @@ mod platform {
                             reserved: 0,
                             commonattr: libc::ATTR_CMN_NAME
                                 | libc::ATTR_CMN_RETURNED_ATTRS
-                                | libc::ATTR_CMN_ERROR,
+                                | 0x20000000, /* ATTR_CMN_ERROR, published Darwin attribute bitmap */
                             volattr: 0,
                             dirattr: 0,
                             fileattr: 0,
@@ -305,7 +305,7 @@ mod platform {
         }
         // SAFETY: checked mode, exact access and a NUL-terminated path. There
         // is deliberately no O_TRUNC before descriptor classification.
-        let fd = unsafe { libc::openat(libc::AT_FDCWD, p.as_ptr(), flags, o.mode as libc::mode_t) };
+        let fd = unsafe { libc::openat(libc::AT_FDCWD, p.as_ptr(), flags, o.mode as libc::c_uint) };
         if fd < 0 {
             let mut e = last();
             if e.errno == libc::ENXIO || (nofollow && e.errno == libc::ELOOP) {
