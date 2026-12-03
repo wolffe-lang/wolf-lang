@@ -126,6 +126,59 @@ fn main() -> !int {
 }
 
 #[test]
+fn regular_open_boolean_table() {
+    let mut source = String::from("fn main() -> !int {\n");
+    let mut accepted = 0;
+    for mask in 0u8..128 {
+        let b: Vec<bool> = (0..7).map(|i| mask & (1 << i) != 0).collect();
+        let valid = (b[0] || b[1]) && (!b[3] || b[1]) && (!b[4] || b[1]) && (!b[5] || b[2]);
+        accepted += usize::from(valid);
+        let options = b.iter().map(bool::to_string).collect::<Vec<_>>().join(", ");
+        let expected = if !valid { "invalid" } else if b[5] { "exists" } else { "ok" };
+        source.push_str(&format!(r#"
+    var row{mask} = "ok"
+    let f{mask} = fs_open_regular("file", {options}, 384) else |e| {{
+        row{mask} = match e {{ invalid => "invalid", exists => "exists", unsupported => "unsupported", _ => "other" }}
+        0 - 1
+    }}
+    if f{mask} >= 0 {{ fs_close(f{mask})? }}
+    if row{mask} != "{expected}" && !(row{mask} == "unsupported" && {valid} && (os_name() == "windows" || os_name() == "freebsd")) {{ return 1 }}
+"#));
+    }
+    assert_eq!(accepted, 54);
+    source.push_str("    0\n}\n");
+    witness("regular-open-boolean-table", &source, |d| {
+        std::fs::write(d.join("file"), b"data").unwrap();
+    });
+}
+
+#[test]
+fn regular_open_write_only_no_read() {
+    witness("regular-open-write-only-no-read", r#"
+fn main() -> !int {
+    if os_name() == "windows" || os_name() == "freebsd" {
+        fs_open_regular("file", false, true, false, false, false, false, false, 384) else |e| {
+            return match e { unsupported => 0, _ => 1 }
+        }
+        return 2
+    }
+    let f = fs_open_regular("file", false, true, false, false, false, false, false, 384)?
+    fs_write(f, "x")?
+    fs_close(f)?
+    0
+}
+"#, |d| {
+        std::fs::write(d.join("file"), b"data").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(d.join("file"), std::fs::Permissions::from_mode(0o200)).unwrap();
+            assert!(std::fs::read(d.join("file")).is_err(), "REFUSED write-only control can still read; use an ordinary account");
+        }
+    });
+}
+
+#[test]
 fn rename_no_replace_existing_file() {
     witness("rename-no-replace-existing-file", r#"
 fn main() -> !int {
