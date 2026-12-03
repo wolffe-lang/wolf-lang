@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **A spawn of a literal path keeps the kernel's error**
+  (wolf-lang#1283). When the program name holds a `/` and `execve`
+  fails with ENOTDIR, because a component of the path is a regular file
+  (`file/prog`), a spawn with a descriptor map and a job spawn
+  (`process.start_job` with a group, signal defaults or a map) reported
+  `not_found` and `os_error()` 2. The runtime's own exec handled that
+  one path as if it were a `PATH` candidate and skipped its error. It
+  now answers `io` and `os_error()` 20, as the plain spawn already did
+  on Linux with glibc. Every spawn that ends with the runtime's own
+  exec changes the same way, and off Linux glibc that includes the plain
+  spawn. A bare name's `PATH` search is unchanged: ENOENT and ENOTDIR
+  candidates are skipped and EACCES is preferred. The checked machine
+  agrees.
 - **A proc's teardown makes no wake when no one waits for it**
   (wolf-lang#1249). On Linux a condvar's `notify_all` is a futex system
   call whether or not anyone sleeps on it. A proc's teardown made two
