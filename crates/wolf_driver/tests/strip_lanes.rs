@@ -258,7 +258,11 @@ fn macos_strip_all_leaves_no_function_names() {
     let wolf_fn = |l: &str| {
         l.split_whitespace()
             .last()
-            .is_some_and(|s| s.starts_with("_W") && s.contains('$'))
+            // Mach-O prefixes every symbol with `_`: wolf's `_Wmain$…` shows as `__Wmain$…`.
+            .is_some_and(|s| {
+                let s = s.trim_start_matches('_');
+                s.starts_with('W') && s.contains('$')
+            })
     };
     for (tier, flags) in tiers() {
         let dir = scratch("mall", &repo("corpus/hello.lu"));
