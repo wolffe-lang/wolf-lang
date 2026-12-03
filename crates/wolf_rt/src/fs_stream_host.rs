@@ -434,11 +434,11 @@ mod platform {
     #[cfg(any(target_os = "linux", test))]
     fn parse_linux(buf: &[u8], pos: usize) -> Parsed<'_> {
         let rest = buf.get(pos..).ok_or(Failure::new("io"))?;
-        if pos % 8 != 0 || rest.len() < 20 {
+        if !pos.is_multiple_of(8) || rest.len() < 20 {
             return Err(Failure::new("io"));
         }
         let len = usize::from(u16::from_ne_bytes([rest[16], rest[17]]));
-        if len < 24 || len % 8 != 0 || len > rest.len() {
+        if len < 24 || !len.is_multiple_of(8) || len > rest.len() {
             return Err(Failure::new("io"));
         }
         let area = &rest[19..len];
@@ -451,11 +451,11 @@ mod platform {
 
     #[cfg(any(target_os = "macos", test))]
     fn parse_darwin(buf: &[u8], pos: usize) -> Parsed<'_> {
-        if pos % 8 != 0 {
+        if !pos.is_multiple_of(8) {
             return Err(Failure::new("io"));
         }
         let len = word(buf, pos)? as usize;
-        if len < 24 || len % 8 != 0 || len > buf.len().saturating_sub(pos) {
+        if len < 24 || !len.is_multiple_of(8) || len > buf.len().saturating_sub(pos) {
             return Err(Failure::new("io"));
         }
         let record = &buf[pos..pos + len];
