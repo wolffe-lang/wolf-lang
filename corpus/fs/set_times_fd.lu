@@ -5,7 +5,10 @@
 fn main() -> !int {
     var shape = false
     fs_set_times_fd(999999, 0, 1000000000, 0, -2) else |e| {
-        shape = match e { invalid => os_error() == 0, _ => false }
+        shape = match e {
+            invalid => os_error() == 0,
+            _ => false,
+        }
     }
     var valid_handle = false
     fs_set_times_fd(999999, 0, -1, 0, -2) else |e| {
