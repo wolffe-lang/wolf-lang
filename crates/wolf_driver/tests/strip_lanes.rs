@@ -8,6 +8,8 @@
 //!   into the program, not from DWARF.
 //! - A selected linker receives the strip flag; a selection named `ligature` refuses `--strip` by
 //!   name, before any work.
+//! - A freestanding target refuses `--strip` by name, as it refuses `--cold-function`; so does the
+//!   hosted Windows link, which has no strip level yet.
 //!
 //! Each host runs the rows for its own format and says why it stops on the others. The release
 //! tier runs where it targets the host (linux/x86-64 and macOS/aarch64).
@@ -473,4 +475,69 @@ fn a_warm_script_does_not_ignore_strip() {
         !warm(&call(&["--strip=all"])),
         "--strip=all is its own build"
     );
+}
+
+/// A freestanding target controls its sections through its linker script: `--strip` is refused by
+/// name once the target is known, before codegen, as `--cold-function` is. Every host runs this row.
+#[test]
+fn a_freestanding_build_refuses_strip_by_name() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("strip_lanes")
+        .join(format!(
+            "free-{}-{}",
+            std::process::id(),
+            CALLS.fetch_add(1, Ordering::Relaxed)
+        ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scratch directory");
+    std::fs::write(dir.join("f.lu"), "export fn helper(x: i64) -> i64 { x }\n").unwrap();
+    for level in ["--strip=debug", "--strip=all"] {
+        let out = wolf(
+            &dir,
+            &[
+                "build",
+                "--target",
+                "x86_64-unknown-none",
+                "--emit=obj",
+                level,
+                "f.lu",
+            ],
+        );
+        let err = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{level}: {err}");
+        assert!(
+            err.contains("--strip requires a hosted link"),
+            "{level}: {err}"
+        );
+        let written: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".o") || n.ends_with(".obj"))
+            .collect();
+        assert!(
+            written.is_empty(),
+            "{level}: an object was written: {written:?}"
+        );
+    }
+}
+
+/// The hosted Windows link has no strip level yet: `--strip` is refused by name, before any work.
+#[test]
+fn the_windows_link_refuses_strip_by_name() {
+    if !cfg!(windows) {
+        eprintln!("SKIP: the Windows row runs on Windows");
+        return;
+    }
+    let dir = scratch("win", &repo("corpus/hello.lu"));
+    for level in ["--strip=debug", "--strip=all"] {
+        let out = wolf(&dir, &["build", "--no-cache", level, "p.lu", "-o", "p.exe"]);
+        let err = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{level}: {err}");
+        assert!(
+            err.contains("--strip is not supported for the hosted Windows link"),
+            "{level}: {err}"
+        );
+        assert!(!dir.join("p.exe").exists(), "{level}: a program was built");
+    }
 }
