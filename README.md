@@ -46,13 +46,12 @@ installs the same two ways (`lupin`, `lupin-bin`).
 
 ## What runs today
 
-The current release is v0.2.43, under the codename wolfgang. See the
-[0.2.43 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.43.md)
-for programs built on new Linux hosts starting on glibc 2.34 again, a
-name resolved inside a bound, numeric dials and byte reads and writes
-against one end, `--one-unit`, name resolution linear again, socket calls
-off one lock, the bundled std's deadline helpers and `connect_within`,
-and the known cost and the known issue it carries.
+The current release is v0.2.44, under the codename wolfgang. See the
+[0.2.44 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.44.md)
+for a literal spawn path keeping its ENOTDIR, small `mut` helpers
+inlining in release builds, `--strip=debug|all`, a proc's teardown making
+no wake when no one waits, and the known cost and the known issue it
+still carries.
 
 There are two compilation tiers. `wolf build` and `wolf run` compile
 `.lu` source to native machine code through the compiler's own backend,
@@ -180,7 +179,7 @@ mistaken for the release. `cargo xtask dist` stamps the commit; a plain
 `cargo build` cannot verify one and prints `+dev.unknown`.
 
 [`CHANGELOG.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/CHANGELOG.md)
-tells the history of v0.2.43 by campaign, and
+tells the history of v0.2.44 by campaign, and
 [`docs/release/NOTES-v0.1.0.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/release/NOTES-v0.1.0.md)
 describes the first release feature by feature.
 
