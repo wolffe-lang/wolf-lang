@@ -1257,7 +1257,9 @@ pub(crate) fn keep_pipe_ignore(cmd: &mut Command) -> bool {
 // built in the parent, and the child walks the candidates with `execve`
 // alone — `ENOENT`/`ENOTDIR` try the next, `EACCES` is remembered and the
 // search goes on, anything else (`ENOEXEC` among them) is the spawn's
-// error, which the standard library carries back to the parent. A spawn
+// error, which the standard library carries back to the parent. A name
+// holding `/` is no search: its one `execve` error is the spawn's as it
+// stands (#1283: a path through a regular file is `ENOTDIR`). A spawn
 // with no hook keeps the standard library's `posix_spawn` path, which
 // does not fall back on glibc (the empty-map rows were already `io`) but
 // does on macOS, so off glibc every spawn ends with the hook
@@ -1280,6 +1282,8 @@ pub(crate) const EXEC_ALWAYS_OURS: bool = !cfg!(all(target_os = "linux", target_
 #[cfg(unix)]
 pub(crate) struct ExecPlan {
     paths: Vec<std::ffi::CString>,
+    /// The name held `/`: `paths` is that one file, not a `PATH` search.
+    literal: bool,
     _argv: Vec<std::ffi::CString>,
     argp: Vec<*const libc::c_char>,
     _envs: Vec<std::ffi::CString>,
@@ -1315,8 +1319,9 @@ impl ExecPlan {
             .find(|(k, _)| k.as_slice() == b"PATH")
             .map(|(_, v)| v.clone())
             .unwrap_or_else(|| crate::exec::DEFAULT_PATH.as_bytes().to_vec());
+        let literal = exe.contains('/');
         let mut paths = Vec::new();
-        if exe.contains('/') {
+        if literal {
             paths.push(CString::new(exe).ok()?);
         } else {
             for dir in search.split(|&b| b == b':') {
@@ -1352,6 +1357,7 @@ impl ExecPlan {
         envp.push(std::ptr::null());
         Some(ExecPlan {
             paths,
+            literal,
             _argv: argv,
             argp,
             _envs: envs,
@@ -1370,6 +1376,10 @@ impl ExecPlan {
             // arrays, all the plan's own and alive.
             unsafe { libc::execve(p.as_ptr(), self.argp.as_ptr(), self.envp.as_ptr()) };
             let e = std::io::Error::last_os_error();
+            // #1283: a literal path's error stands; only a search skips.
+            if self.literal {
+                return e;
+            }
             match e.raw_os_error() {
                 Some(libc::ENOENT | libc::ENOTDIR) => {}
                 Some(libc::EACCES) => denied = true,
