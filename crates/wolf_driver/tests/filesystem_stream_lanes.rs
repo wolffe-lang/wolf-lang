@@ -96,7 +96,11 @@ fn witness(name: &str, source: &str, setup: impl Fn(&Path)) {
         for line in lines.lines().filter(|line| line.starts_with("PASS ")) {
             eprintln!("{line} tier={lane}");
         }
-        eprintln!("PASS {name} tier={lane}");
+        if lines.lines().any(|line| line.starts_with("SKIP ")) {
+            eprintln!("SKIP {name} reason=backend-declines-positive-cases tier={lane}");
+        } else {
+            eprintln!("PASS {name} tier={lane}");
+        }
     }
 }
 
@@ -294,7 +298,7 @@ fn check(ok: bool, row: str) {
     print("PASS {row}")
 }
 fn main() -> !int {
-    if os_name() == "windows" || os_name() == "freebsd" { return 0 }
+    if os_name() == "windows" || os_name() == "freebsd" { print("SKIP positive-filesystem-cases reason=backend-declines"); return 0 }
     let f = fs_open("file")?
     fs_seek(f, 2, 0)?
     fs_rename("file", "held")?
@@ -347,7 +351,7 @@ fn check(ok: bool, row: str) {
     print("PASS {row}")
 }
 fn main() -> !int {
-    if os_name() == "windows" || os_name() == "freebsd" { return 0 }
+    if os_name() == "windows" || os_name() == "freebsd" { print("SKIP positive-filesystem-cases reason=backend-declines"); return 0 }
     let f = fs_open_regular("file", false, true, false, true, true, false, false, 384)?
     let truncated = fs_fstat_record(f)?
     check(truncated[1] == 0, "regular-open-truncate-held-inode")
@@ -410,7 +414,7 @@ fn exists(from: str, to: str) -> !bool {
     false
 }
 fn main() -> !int {
-    if os_name() == "windows" || os_name() == "freebsd" || os_name() == "pax" { return 0 }
+    if os_name() == "windows" || os_name() == "freebsd" || os_name() == "pax" { print("SKIP positive-filesystem-cases reason=backend-declines-rename"); return 0 }
     check(exists("from", "from")? && exists("from", "alias")?, "rename-no-replace-same-path-and-hardlink")
     check(exists("from", "empty")? && exists("from", "nonempty")?, "rename-no-replace-existing-directories")
     check(exists("from", "dangling")?, "rename-no-replace-dangling-link")
@@ -675,4 +679,27 @@ fn main() -> !int {
         }
         eprintln!("PASS rename-no-replace-creator-race tier={tier} trials=32");
     }
+}
+
+#[test]
+fn rename_no_replace_no_copy() {
+    witness(
+        "rename-no-replace-no-copy",
+        r#"
+fn main() -> !int {
+    if os_name() == "windows" || os_name() == "freebsd" || os_name() == "pax" {
+        print("SKIP positive-filesystem-cases reason=backend-declines-rename")
+        return 0
+    }
+    let before = fs_stat("large")?
+    fs_rename_noreplace("large", "moved")?
+    let after = fs_stat("moved")?
+    if before[9] != after[9] || before[10] != after[10] || after[1] != 16777216 || fs_exists("large") { return 1 }
+    0
+}
+"#,
+        |dir| {
+            std::fs::write(dir.join("large"), vec![0x5au8; 16 * 1024 * 1024]).unwrap();
+        },
+    );
 }
