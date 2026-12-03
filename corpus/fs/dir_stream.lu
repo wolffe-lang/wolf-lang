@@ -5,7 +5,10 @@
 fn main() -> !int {
     var shape = false
     fs_dir_stream_open("bad\0name") else |e| {
-        shape = match e { invalid => os_error() == 0, _ => false }
+        shape = match e {
+            invalid => os_error() == 0,
+            _ => false,
+        }
         0
     }
     var next = false
