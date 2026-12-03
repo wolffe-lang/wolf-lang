@@ -84,6 +84,37 @@ rebuilds once.
 wolf build --release --one-unit main.lu
 ```
 
+## Stripping
+
+`--strip=debug` and `--strip=all` (on `wolf build` and `wolf run`, either tier) leave debug information out of
+the executable. Without the flag a build keeps it, as before.
+
+- On Linux, a wolf executable carries the runtime's DWARF, most of a static binary's size. `--strip=debug` drops
+  every `.debug_*` section; `--strip=all` drops the symbol table too.
+- On macOS the executable holds a debug map and `dsymutil` writes the DWARF to `<out>.dSYM`. `--strip=debug`
+  writes neither; `--strip=all` then also runs `strip`, so `nm` names no wolf function.
+
+What each level loses:
+
+| | `--strip=debug` | `--strip=all` |
+| --- | --- | --- |
+| source lines and stepping in gdb and lldb | lost | lost |
+| source lines in perf and addr2line, variable locations | lost | lost |
+| wolf's debugger on the binary | lost | lost |
+| function names in profiles, backtraces and `nm` | kept | lost |
+| wolf's trap report, `at file:line:col` | kept | kept |
+
+The trap report comes from sites compiled into the program, not from DWARF, so every level keeps it.
+
+A selected linker (`--linker`, `WOLF_LD`) receives `-Wl,--strip-debug` or `-Wl,--strip-all`; a selection named
+`ligature` refuses `--strip` by name. A freestanding target and the hosted Windows link refuse it too. On Linux,
+`--strip=all` leaves no symbols to check the stable function layout against, so that check is skipped
+(`--verbose` says so); the layout arguments are still passed.
+
+```sh
+wolf build --strip=debug main.lu
+```
+
 ## Progress
 
 On a terminal, stderr shows a single updating `Building` line: completed /
