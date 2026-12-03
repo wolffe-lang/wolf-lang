@@ -155,9 +155,15 @@ mod platform {
             }
             loop {
                 if self.pos == self.end {
+                    // Invalidate the exhausted batch before the next syscall.
+                    // A recoverable host error must not replay the old buffer
+                    // or decrement a stale Darwin entry count on the retry.
                     self.pos = 0;
+                    self.end = 0;
+                    self.remaining = 0;
+                    self.buffer.0.fill(0);
                     #[cfg(target_os = "linux")]
-                    let fetched = loop {
+                    let fetched = {
                         // SAFETY: a live directory fd and a fixed writable
                         // 4096-byte buffer; linux_dirent64 is parsed below.
                         let n = unsafe {
@@ -169,19 +175,17 @@ mod platform {
                             )
                         };
                         if n >= 0 {
-                            break Ok((n as usize, 0));
+                            Ok((n as usize, 0))
+                        } else {
+                            let mut e = last();
+                            if e.errno == libc::EINVAL {
+                                e.tag = "unsupported";
+                            }
+                            Err(e)
                         }
-                        let mut e = last();
-                        if e.errno == libc::EINTR {
-                            continue;
-                        }
-                        if e.errno == libc::EINVAL {
-                            e.tag = "unsupported";
-                        }
-                        break Err(e);
                     };
                     #[cfg(target_os = "macos")]
-                    let fetched = loop {
+                    let fetched = {
                         let mut attrs = libc::attrlist {
                             bitmapcount: libc::ATTR_BIT_MAP_COUNT as u16,
                             reserved: 0,
@@ -214,16 +218,14 @@ mod platform {
                             )
                         };
                         if n >= 0 {
-                            break Ok((if n == 0 { 0 } else { BUFFER_BYTES }, n as usize));
+                            Ok((if n == 0 { 0 } else { BUFFER_BYTES }, n as usize))
+                        } else {
+                            let mut e = last();
+                            if e.errno == libc::ERANGE {
+                                e.tag = "unsupported";
+                            }
+                            Err(e)
                         }
-                        let mut e = last();
-                        if e.errno == libc::EINTR {
-                            continue;
-                        }
-                        if e.errno == libc::ERANGE {
-                            e.tag = "unsupported";
-                        }
-                        break Err(e);
                     };
                     let (end, remaining) = match fetched {
                         Ok(pair) => pair,
