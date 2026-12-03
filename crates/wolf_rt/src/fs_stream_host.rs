@@ -384,7 +384,7 @@ mod platform {
                 from.as_ptr(),
                 libc::AT_FDCWD,
                 to.as_ptr(),
-                1u32,
+                0u32,
             )
         };
         #[cfg(target_os = "macos")]
