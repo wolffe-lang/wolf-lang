@@ -133,6 +133,35 @@ mod platform {
                 terminal: None,
             })
         }
+        /// Independently open the held directory, never duplicate its offset.
+        pub(crate) fn open_at(parent: libc::c_int) -> Result<Self> {
+            // SAFETY: the caller holds parent live; a new owned description
+            // opens only dot as a final-nofollow readable directory.
+            let fd = unsafe {
+                libc::openat(
+                    parent,
+                    c".".as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if fd < 0 {
+                let mut e = last();
+                if matches!(e.errno, libc::ENOTDIR | libc::ELOOP) {
+                    e.tag = "invalid";
+                }
+                return Err(e);
+            }
+            Ok(Self {
+                // SAFETY: openat just transferred unique descriptor ownership.
+                file: unsafe { File::from_raw_fd(fd) },
+                buffer: Buffer([0; BUFFER_BYTES]),
+                pos: 0,
+                end: 0,
+                remaining: 0,
+                eof: false,
+                terminal: None,
+            })
+        }
         #[cfg(test)]
         pub(crate) fn replace_file_for_test(&mut self, file: File) {
             self.file = file;
@@ -186,139 +215,233 @@ mod platform {
             }
         }
         pub(crate) fn next_name(&mut self) -> Result<Option<Vec<u8>>> {
+            loop {
+                let result = self.with_next_record(|name| {
+                    if name == b"." || name == b".." {
+                        return Ok(None);
+                    }
+                    let mut copied = Vec::new();
+                    copied
+                        .try_reserve_exact(name.len())
+                        .map_err(|_| Failure::new("io"))?;
+                    copied.extend_from_slice(name);
+                    Ok(Some(copied))
+                })?;
+                match result {
+                    None => return Ok(None),
+                    Some(Ok(None)) => continue,
+                    Some(result) => return result,
+                }
+            }
+        }
+        pub(crate) fn into_inventory(self, limits: [i64; 4]) -> Inventory {
+            Inventory {
+                directory: self,
+                limits,
+                entries: 0,
+                bytes: 0,
+                scanned: 0,
+                terminal: None,
+            }
+        }
+        pub(crate) fn with_next_record<R>(
+            &mut self,
+            f: impl FnOnce(&[u8]) -> R,
+        ) -> Result<Option<R>> {
             if let Some(e) = self.terminal {
                 return Err(e);
             }
             if self.eof {
                 return Ok(None);
             }
-            loop {
-                if self.pos == self.end {
-                    // Invalidate the exhausted batch before the next syscall.
-                    // A recoverable host error must not replay the old buffer
-                    // or decrement a stale Darwin entry count on the retry.
-                    self.pos = 0;
-                    self.end = 0;
-                    self.remaining = 0;
-                    self.buffer.0.fill(0);
-                    #[cfg(target_os = "linux")]
-                    let fetched = {
-                        // SAFETY: a live directory fd and a fixed writable
-                        // 4096-byte buffer; linux_dirent64 is parsed below.
-                        let n = unsafe {
-                            libc::syscall(
-                                libc::SYS_getdents64,
-                                self.file.as_raw_fd(),
-                                self.buffer.0.as_mut_ptr(),
-                                BUFFER_BYTES,
-                            )
-                        };
-                        if n >= 0 {
-                            Ok((n as usize, 0))
-                        } else {
-                            let mut e = last();
-                            if e.errno == libc::EINVAL {
-                                e.tag = "unsupported";
-                            }
-                            Err(e)
-                        }
-                    };
-                    #[cfg(target_os = "macos")]
-                    let fetched = {
-                        let mut attrs = libc::attrlist {
-                            bitmapcount: libc::ATTR_BIT_MAP_COUNT as u16,
-                            reserved: 0,
-                            commonattr: libc::ATTR_CMN_NAME
-                                | libc::ATTR_CMN_RETURNED_ATTRS
-                                | 0x20000000, /* ATTR_CMN_ERROR, published Darwin attribute bitmap */
-                            volattr: 0,
-                            dirattr: 0,
-                            fileattr: 0,
-                            forkattr: 0,
-                        };
-                        unsafe extern "C" {
-                            fn getattrlistbulk(
-                                fd: libc::c_int,
-                                attrs: *mut libc::attrlist,
-                                buffer: *mut libc::c_void,
-                                bytes: usize,
-                                options: u64,
-                            ) -> libc::c_int;
-                        }
-                        // SAFETY: published attrlist ABI, aligned fixed buffer,
-                        // no invalid-attribute packing and no other fd reader.
-                        let n = unsafe {
-                            getattrlistbulk(
-                                self.file.as_raw_fd(),
-                                &mut attrs,
-                                self.buffer.0.as_mut_ptr().cast(),
-                                BUFFER_BYTES,
-                                0,
-                            )
-                        };
-                        if n >= 0 {
-                            Ok((if n == 0 { 0 } else { BUFFER_BYTES }, n as usize))
-                        } else {
-                            let mut e = last();
-                            if e.errno == libc::ERANGE {
-                                e.tag = "unsupported";
-                            }
-                            Err(e)
-                        }
-                    };
-                    let (end, remaining) = match fetched {
-                        Ok(pair) => pair,
-                        Err(e) => {
-                            if e.tag == "unsupported" {
-                                self.terminal = Some(e);
-                            }
-                            return Err(e);
-                        }
-                    };
-                    if end == 0 {
-                        self.eof = true;
-                        return Ok(None);
-                    }
-                    if end > BUFFER_BYTES || remaining > BUFFER_BYTES / 24 {
-                        let e = Failure::new("io");
-                        self.terminal = Some(e);
-                        return Err(e);
-                    }
-                    self.end = end;
-                    self.remaining = remaining;
-                    if self.remaining > BUFFER_BYTES / 24 {
-                        return Err(Failure::new("io"));
-                    }
-                }
+            if self.pos == self.end {
+                // Invalidate the exhausted batch before the next syscall.
+                // A recoverable host error must not replay the old buffer
+                // or decrement a stale Darwin entry count on the retry.
+                self.pos = 0;
+                self.end = 0;
+                self.remaining = 0;
+                self.buffer.0.fill(0);
                 #[cfg(target_os = "linux")]
-                let parsed = parse_linux(&self.buffer.0[..self.end], self.pos);
+                let fetched = {
+                    // SAFETY: a live directory fd and a fixed writable
+                    // 4096-byte buffer; linux_dirent64 is parsed below.
+                    let n = unsafe {
+                        libc::syscall(
+                            libc::SYS_getdents64,
+                            self.file.as_raw_fd(),
+                            self.buffer.0.as_mut_ptr(),
+                            BUFFER_BYTES,
+                        )
+                    };
+                    if n >= 0 {
+                        Ok((n as usize, 0))
+                    } else {
+                        let mut e = last();
+                        if e.errno == libc::EINVAL {
+                            e.tag = "unsupported";
+                        }
+                        Err(e)
+                    }
+                };
                 #[cfg(target_os = "macos")]
-                let parsed = parse_darwin(&self.buffer.0[..self.end], self.pos);
-                let (next, name) = match parsed {
-                    Ok(v) => v,
+                let fetched = {
+                    let mut attrs = libc::attrlist {
+                        bitmapcount: libc::ATTR_BIT_MAP_COUNT as u16,
+                        reserved: 0,
+                        commonattr: libc::ATTR_CMN_NAME
+                            | libc::ATTR_CMN_RETURNED_ATTRS
+                            | 0x20000000, /* ATTR_CMN_ERROR, published Darwin attribute bitmap */
+                        volattr: 0,
+                        dirattr: 0,
+                        fileattr: 0,
+                        forkattr: 0,
+                    };
+                    unsafe extern "C" {
+                        fn getattrlistbulk(
+                            fd: libc::c_int,
+                            attrs: *mut libc::attrlist,
+                            buffer: *mut libc::c_void,
+                            bytes: usize,
+                            options: u64,
+                        ) -> libc::c_int;
+                    }
+                    // SAFETY: published attrlist ABI, aligned fixed buffer,
+                    // no invalid-attribute packing and no other fd reader.
+                    let n = unsafe {
+                        getattrlistbulk(
+                            self.file.as_raw_fd(),
+                            &mut attrs,
+                            self.buffer.0.as_mut_ptr().cast(),
+                            BUFFER_BYTES,
+                            0,
+                        )
+                    };
+                    if n >= 0 {
+                        Ok((if n == 0 { 0 } else { BUFFER_BYTES }, n as usize))
+                    } else {
+                        let mut e = last();
+                        if e.errno == libc::ERANGE {
+                            e.tag = "unsupported";
+                        }
+                        Err(e)
+                    }
+                };
+                let (end, remaining) = match fetched {
+                    Ok(pair) => pair,
                     Err(e) => {
-                        self.terminal = Some(e);
+                        if e.tag == "unsupported" {
+                            self.terminal = Some(e);
+                        }
                         return Err(e);
                     }
                 };
-                self.pos = next;
-                #[cfg(target_os = "macos")]
-                {
-                    self.remaining -= 1;
-                    if self.remaining == 0 {
-                        self.end = self.pos;
+                if end == 0 {
+                    self.eof = true;
+                    return Ok(None);
+                }
+                if end > BUFFER_BYTES || remaining > BUFFER_BYTES / 24 {
+                    let e = Failure::new("io");
+                    self.terminal = Some(e);
+                    return Err(e);
+                }
+                self.end = end;
+                self.remaining = remaining;
+                if self.remaining > BUFFER_BYTES / 24 {
+                    return Err(Failure::new("io"));
+                }
+            }
+            #[cfg(target_os = "linux")]
+            let parsed = parse_linux(&self.buffer.0[..self.end], self.pos);
+            #[cfg(target_os = "macos")]
+            let parsed = parse_darwin(&self.buffer.0[..self.end], self.pos);
+            let (next, name) = match parsed {
+                Ok(v) => v,
+                Err(e) => {
+                    self.terminal = Some(e);
+                    return Err(e);
+                }
+            };
+            self.pos = next;
+            #[cfg(target_os = "macos")]
+            {
+                self.remaining -= 1;
+                if self.remaining == 0 {
+                    self.end = self.pos;
+                }
+            }
+            Ok(Some(f(name?)))
+        }
+    }
+
+    /// Inventory admission policy over the same bounded record parser.
+    /// Names are copied only after every admission check; host-read errors
+    /// latch inventory io without changing the stream adapter's recovery.
+    pub(crate) struct Inventory {
+        directory: Directory,
+        limits: [i64; 4],
+        entries: i64,
+        bytes: i64,
+        scanned: i64,
+        terminal: Option<Failure>,
+    }
+    impl Inventory {
+        pub(crate) fn file(&self) -> &File {
+            self.directory.file()
+        }
+        pub(crate) fn close(self) -> Result<()> {
+            self.directory.close()
+        }
+        #[cfg(test)]
+        pub(crate) fn replace_file_for_test(&mut self, file: File) {
+            self.directory.replace_file_for_test(file);
+        }
+        pub(crate) fn next_name(&mut self) -> Result<Option<Vec<u8>>> {
+            let Self {
+                directory,
+                limits,
+                entries,
+                bytes,
+                scanned,
+                terminal,
+            } = self;
+            if let Some(e) = *terminal {
+                return Err(e);
+            }
+            loop {
+                let result = directory.with_next_record(|name| {
+                    // Check before increment so even i64::MAX never wraps.
+                    if *scanned >= limits[3] {
+                        *terminal = Some(Failure::new("budget"));
+                        return Err(Failure::new("budget"));
                     }
+                    *scanned += 1;
+                    if name == b"." || name == b".." {
+                        return Ok(None);
+                    }
+                    let len = name.len() as i64;
+                    if *entries >= limits[0] || len > limits[2] || len > limits[1] - *bytes {
+                        return Err(Failure::new("budget"));
+                    }
+                    let mut copied = Vec::new();
+                    copied
+                        .try_reserve_exact(name.len())
+                        .map_err(|_| Failure::new("io"))?;
+                    copied.extend_from_slice(name);
+                    *entries += 1;
+                    *bytes += len;
+                    Ok(Some(copied))
+                });
+                match result {
+                    Err(mut e) => {
+                        *terminal = Some(Failure::new("io"));
+                        e.tag = "io";
+                        return Err(e);
+                    }
+                    Ok(None) => return Ok(None),
+                    Ok(Some(Ok(None))) => continue,
+                    Ok(Some(result)) => return result,
                 }
-                let name = name?;
-                if name == b"." || name == b".." {
-                    continue;
-                }
-                let mut copied = Vec::new();
-                copied
-                    .try_reserve_exact(name.len())
-                    .map_err(|_| Failure::new("io"))?;
-                copied.extend_from_slice(name);
-                return Ok(Some(copied));
             }
         }
     }
