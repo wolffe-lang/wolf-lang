@@ -137,6 +137,11 @@ impl PackageAnalysis {
     }
 }
 
+/// Files a disk search for a package entry may analyse per query.
+const DISK_ENTRY_LIMIT: usize = 32;
+/// Directories above a file that a disk search for a package entry visits.
+const DISK_ENTRY_LEVELS: usize = 8;
+
 fn first_error(ds: &[Diagnostic]) -> bool {
     ds.iter().any(|d| d.severity == wolf_diag::Severity::Error)
 }
@@ -169,11 +174,25 @@ impl Snapshot {
     /// disappear and prevents typecheck from recording member references.
     /// Prefer the outermost open entry whose resolved import graph really
     /// contains the requested file; path order breaks ties deterministically.
-    /// A failed ancestor analysis never hides a usable standalone analysis.
-    /// Diagnostics still use `analysis` directly: their CLI ladder is unchanged.
+    /// When no open file does (the importer is closed), look on disk: the
+    /// `.lu` files directly in each directory above the file, outermost
+    /// first, up to a directory that holds `wolf.pkg` or `.git`
+    /// (wolf-lang#1282). The search analyses at most [`DISK_ENTRY_LIMIT`]
+    /// files and reads through the overlays, so an open buffer's text wins
+    /// over the disk's. A failed ancestor analysis never hides a usable
+    /// standalone analysis. Diagnostics still use `analysis` directly:
+    /// their CLI ladder is unchanged.
     pub(crate) fn analysis_in_open_package(&self, entry: &Path) -> Option<Arc<PackageAnalysis>> {
+        self.navigation_package(entry).map(|(a, _)| a)
+    }
+
+    /// [`Self::analysis_in_open_package`], and whether the answer is only
+    /// a fragment of a package: no entry that contains the file was found
+    /// and the file's own imports do not resolve, so an edit built from it
+    /// would miss the files it could not see.
+    pub(crate) fn navigation_package(&self, entry: &Path) -> Option<(Arc<PackageAnalysis>, bool)> {
         let entry = crate::overlay::normalize(entry);
-        let mut candidates: Vec<_> = self
+        let mut open: Vec<PathBuf> = self
             .overlays
             .paths()
             .filter(|p| {
@@ -181,25 +200,80 @@ impl Snapshot {
                     && p.extension().is_some_and(|e| e == "lu")
                     && p.parent().is_some_and(|dir| entry.starts_with(dir))
             })
+            .cloned()
             .collect();
-        candidates.sort_by(|a, b| {
+        open.sort_by(|a, b| {
             a.components()
                 .count()
                 .cmp(&b.components().count())
                 .then(a.cmp(b))
         });
-        for candidate in candidates {
-            self.checkpoint();
-            if let Some(a) = self.analysis(candidate)
-                && a.typecheck.is_some()
-                && a.resolution
-                    .as_ref()
-                    .is_some_and(|res| file_index(res, &entry).is_some())
-            {
-                return Some(a);
+        for candidate in &open {
+            if let Some(a) = self.package_containing(candidate, &entry) {
+                return Some((a, false));
             }
         }
-        self.analysis(&entry)
+        let tried: std::collections::HashSet<&PathBuf> = open.iter().collect();
+        let on_disk = self
+            .disk_entries(&entry)
+            .into_iter()
+            .filter(|p| !tried.contains(p))
+            .take(DISK_ENTRY_LIMIT);
+        for candidate in on_disk {
+            if let Some(a) = self.package_containing(&candidate, &entry) {
+                return Some((a, false));
+            }
+        }
+        let a = self.analysis(&entry)?;
+        let fragment = a
+            .diagnostics
+            .iter()
+            .any(|d| d.code == wolf_diag::codes::E0301);
+        Some((a, fragment))
+    }
+
+    /// The analysis of `candidate` when it typechecks and its resolved
+    /// import graph contains `entry`.
+    fn package_containing(&self, candidate: &Path, entry: &Path) -> Option<Arc<PackageAnalysis>> {
+        self.checkpoint();
+        let a = self.analysis(candidate)?;
+        (a.typecheck.is_some()
+            && a.resolution
+                .as_ref()
+                .is_some_and(|res| file_index(res, entry).is_some()))
+        .then_some(a)
+    }
+
+    /// The `.lu` files that sit directly in a directory above `entry`,
+    /// outermost directory first and path order within one, walking up
+    /// to the first directory that holds a package marker.
+    fn disk_entries(&self, entry: &Path) -> Vec<PathBuf> {
+        let mut dirs = Vec::new();
+        let mut dir = entry.parent();
+        while let Some(d) = dir {
+            if dirs.len() >= DISK_ENTRY_LEVELS {
+                break;
+            }
+            dirs.push(d.to_path_buf());
+            if d.join("wolf.pkg").exists() || d.join(".git").exists() {
+                break;
+            }
+            dir = d.parent();
+        }
+        dirs.reverse();
+        let mut out = Vec::new();
+        for d in dirs {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(&d)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| crate::overlay::normalize(&e.path()))
+                .filter(|p| p.extension().is_some_and(|e| e == "lu") && p != entry)
+                .collect();
+            files.sort();
+            out.extend(files);
+        }
+        out
     }
 
     fn compute_analysis(&self, entry: &Path) -> Option<PackageAnalysis> {

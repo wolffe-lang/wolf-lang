@@ -236,11 +236,10 @@ fn references_are_package_wide_and_ordered() {
         ]
     );
 
-    // From the declaration in geo.lu, declaration included. The
-    // package is the one around the ENTRY (the v0 single-entry model,
-    // D32): asked from the sibling, the reachable set is the `shapes`
-    // module alone — main.lu's use is not in it. Honest, and named as
-    // the workspace-root residue in COMPAT.
+    // From the declaration in geo.lu, declaration included. main.lu is
+    // not open, but it sits in a directory above geo.lu and imports it,
+    // so the package is found on disk and its use is in the answer
+    // (wolf-lang#1282).
     let refs = snap
         .references(&geo, at(GEO, "pub fn area", 0) + 7, true)
         .unwrap()
@@ -249,6 +248,7 @@ fn references_are_package_wide_and_ordered() {
     assert_eq!(
         shape,
         vec![
+            (main.clone(), at(MAIN, "shapes.area(3)", 0) + 7),
             (geo.clone(), at(GEO, "pub fn area", 0) + 7),
             (geo.clone(), at(GEO, "area(side)", 0)),
         ]
@@ -437,6 +437,7 @@ fn navigation_degrades_honestly_without_typecheck() {
 
 const FRAG_MAIN: &str = "\
 use checkout
+use common
 
 fn main() -> !int {
     if common.empty(\"x\") {

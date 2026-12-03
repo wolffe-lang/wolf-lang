@@ -194,7 +194,7 @@ impl Snapshot {
     }
 
     fn prepare_rename_impl(&self, entry: &Path, offset: u32) -> Option<RenamePrep> {
-        let a = self.analysis_in_open_package(entry)?;
+        let (a, fragment) = self.navigation_package(entry)?;
         let res = a.resolution.as_ref()?;
         let file_idx = file_index(res, entry)?;
         let unit = &res.package.files[file_idx];
@@ -211,6 +211,15 @@ impl Snapshot {
             return None;
         }
         let (_, symbol) = symbol_at(&a, file_idx, offset)?;
+        // A file that stands alone with imports it cannot resolve is part
+        // of a package it was not read with: an edit built from it would
+        // leave out the files that use the name (wolf-lang#1282).
+        if fragment && refuse_symbol(res, &symbol, &text).is_none() {
+            return Some(RenamePrep::Refused(
+                "this file is part of a package whose other files were not found, so a rename would miss uses there; open the file that imports it"
+                    .to_string(),
+            ));
+        }
         Some(match refuse_symbol(res, &symbol, &text) {
             Some(reason) => RenamePrep::Refused(reason),
             None => RenamePrep::Ok {
