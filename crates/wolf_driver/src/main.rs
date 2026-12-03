@@ -2627,6 +2627,10 @@ fn link_objects(
     shim: Option<wolf_wir::FuncId>,
     strip: Strip,
 ) -> Result<(), BuildStop> {
+    let strip = {
+        let _ = strip;
+        Strip::Keep
+    };
     let selected = link::selection(linker, std::env::var_os("WOLF_LD"));
     if selected.is_some() {
         link::supported().map_err(BuildStop::Environment)?;
