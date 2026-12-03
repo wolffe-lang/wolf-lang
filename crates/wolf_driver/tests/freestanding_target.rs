@@ -822,6 +822,48 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`fs_set_mode_fd`",
             "hosted runtime",
         ),
+        (
+            "fs_dir_stream_open",
+            "",
+            "let d = fs_dir_stream_open(\".\") else |e| { return 0 }; d",
+            "`fs_dir_stream_open`",
+            "hosted runtime",
+        ),
+        (
+            "fs_dir_stream_next",
+            "",
+            "let (n, info) = fs_dir_stream_next(0 - 1) else |e| { return 0 }; n.len + info.len",
+            "`fs_dir_stream_next`",
+            "hosted runtime",
+        ),
+        (
+            "fs_dir_stream_close",
+            "",
+            "fs_dir_stream_close(0 - 1) else |e| { return 0 }; 1",
+            "`fs_dir_stream_close`",
+            "hosted runtime",
+        ),
+        (
+            "fs_set_times_fd",
+            "",
+            "fs_set_times_fd(3, 0, -1, 0, -2) else |e| { return 0 }; 1",
+            "`fs_set_times_fd`",
+            "hosted runtime",
+        ),
+        (
+            "fs_open_regular",
+            "",
+            "let f = fs_open_regular(\"f\", true, false, false, false, false, false, false, 384) else |e| { return 0 }; f",
+            "`fs_open_regular`",
+            "hosted runtime",
+        ),
+        (
+            "fs_rename_noreplace",
+            "",
+            "fs_rename_noreplace(\"a\", \"b\") else |e| { return 0 }; 1",
+            "`fs_rename_noreplace`",
+            "hosted runtime",
+        ),
         // s272 (#686, #921, #922, #975): the file system's record, the root,
         // the nice value and its set, a meaning's action — each a hosted
         // symbol.

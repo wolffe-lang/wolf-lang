@@ -105,7 +105,7 @@ fn main() -> !int {
     fs_create_dir("tree")?
     fs_write_text("tree/replacement", "wrong")?
     let (name, info) = fs_dir_stream_next(cursor)?
-    if name.len() != 5 || name[0] != 99 || info.len() != 20 || info[1] != 4 { return 1 }
+    if name.len != 5 || name[0] != 99 || info.len != 20 || info[1] != 4 { return 1 }
     if !at_end(cursor)? { return 2 }
     fs_write_text("held/later", "new")?
     if !at_end(cursor)? { return 3 }
