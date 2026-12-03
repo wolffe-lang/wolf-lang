@@ -33,7 +33,10 @@ fn row(label: str, exe: str) {
     }
     if mapped >= 0 { spawned("map", label, mapped) }
     stale_error()
-    let job = os_spawn_job(exe, ["-d"], List[int](), -1, -1, 0) else |e| {
+    // Group 0 (lead a new group), as `process.start_job(c, 0, ..)` asks:
+    // a job with every option off and no map is `os_spawn_fds` with an
+    // empty map, the plain spawn's route, and never reaches the job's.
+    let job = os_spawn_job(exe, ["-d"], List[int](), 0, -1, 0) else |e| {
         report("job", label, "{e}")
         -1
     }
