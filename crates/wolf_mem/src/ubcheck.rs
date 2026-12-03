@@ -7231,21 +7231,26 @@ impl<'t> Machine<'t> {
                     let Some(d) = self.stream_cursors.get_mut(&id) else {
                         return Ok(tag("invalid"));
                     };
-                    let name = match d.next_name() {
+                    let mut name = match d.next_name() {
                         Ok(Some(n)) => n,
                         Ok(None) => return Ok(tag("eof")),
                         Err(e) => return Ok(stream_tag(e)),
                     };
-                    let Ok(c) = std::ffi::CString::new(name.as_slice()) else {
+                    if name.try_reserve_exact(1).is_err() {
+                        return Ok(tag("io"));
+                    }
+                    name.push(0);
+                    let Ok(c) = std::ffi::CStr::from_bytes_with_nul(&name) else {
                         return Ok(tag("io"));
                     };
-                    let words = match checked_at::fstatat_words(d.file().as_raw_fd(), &c, false) {
+                    let words = match checked_at::fstatat_words(d.file().as_raw_fd(), c, false) {
                         Ok(w) => w,
                         Err(e) => return Ok(stream_tag(crate::fs_stream_host::Failure::host(e))),
                     };
                     let Some(record) = checked_at::record_of(&words) else {
                         return Ok(tag("io"));
                     };
+                    name.pop();
                     let bytes = self.byte_list_value(&name, span)?;
                     self.charge_mem(8 * record.len() as u64)?;
                     let items = record.into_iter().map(Value::Int).collect();
