@@ -400,7 +400,7 @@ fn stat_words(dirfd: libc::c_int, name: &std::ffi::CStr, follow: bool) -> std::i
 
 /// The streaming cursor uses precisely the same metadata decoder, but
 /// reads relative to its independently held directory without a language fd.
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn stream_record(
     fd: libc::c_int,
     name: &std::ffi::CStr,
