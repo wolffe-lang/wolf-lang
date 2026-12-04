@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "path": "run.sh",
+      "mode": "0644",
+      "sha256": "1c9e0308febe5c60d2c5ad1cb01a584fe43b0bc35831146cb5ba6b06b3b93b93"
+    },
+    {
+      "path": "record.sh",
+      "mode": "0644",
+      "sha256": "7b61fd2c27f073a8bd931f8000e8964204b72cb8a37cfe551271c9ce4f734680"
+    },
+    {
+      "path": "verify.py",
+      "mode": "0644",
+      "sha256": "82d4b007e3328e7f989c2a1c8faa6ee637ed2c4d5640b2b4228960bd22c5e48a"
+    },
+    {
+      "path": "test_verify.py",
+      "mode": "0644",
+      "sha256": "34ab08a699464b2a73bad616d8f61d3e22a7ee1bd94ddfc1a90eb296cfe72035"
+    },
+    {
+      "path": "red.manifest",
+      "mode": "0644",
+      "sha256": "cb26928072b9142a4d34a9649cd64f00cb02d60b7907a7fae06760cab8c05d15"
+    },
+    {
+      "path": "memory.manifest",
+      "mode": "0644",
+      "sha256": "7c0ef31954a18e15a751fb482dcb5f4ca95c01998dfeeb5ac0fdac21f4d13f3f"
+    },
+    {
+      "path": "transfer.json",
+      "mode": "0644",
+      "sha256": "5087d1b6d85157a73a67c6ac1a4301ba0f7fb4ad4a4c2a4524d76a5bd9b77c25"
+    },
+    {
+      "path": "run-positive.sh",
+      "mode": "0644",
+      "sha256": "716edbb8a52c4d32b4318bfb60d64ad713312da33c540a064dec6477c5a7182f"
+    },
+    {
+      "path": "record-positive.sh",
+      "mode": "0644",
+      "sha256": "cad9c9b60af1948a0d9f96c9728e90342f56c1a1b23b1fc85a4368cb7810242c"
+    },
+    {
+      "path": "verify-positive.py",
+      "mode": "0644",
+      "sha256": "34992ac599e489758954c4c4c0791f7d6bb0344c0f3cca2afe83aaff5316d826"
+    },
+    {
+      "path": "test_positive.py",
+      "mode": "0644",
+      "sha256": "2d24a373049fbeb2bd05f2783fca5893205ae8f92f373f427271cb5c03333654"
+    },
+    {
+      "path": "container-user-positive.sh",
+      "mode": "0644",
+      "sha256": "deb05237b6b0ea62016891d3dba7ff7cfda48a09c7e0135baa3c5dda91fe9433"
+    },
+    {
+      "path": "positive.manifest",
+      "mode": "0644",
+      "sha256": "a7bea70f0969064aeaaa96dc90d44dee3b2a24297284309b9281962ee4ab9c3a"
+    },
+    {
+      "path": "positive-memory.manifest",
+      "mode": "0644",
+      "sha256": "713aa5d11719a82b11ece4f1529ff1b80a1676d72906ff34a3daf7e4d0700724"
+    }
+  ]
+}

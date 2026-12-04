@@ -70,6 +70,17 @@ class Gate(unittest.TestCase):
     def test_failed_positive_dry_stops_recording(self):
         for phase in ['preflight','bootstrap','dry']:
             result,calls=self.exercise(phase);self.assertEqual(result.returncode,7,result.stderr);self.assertFalse(any(c.startswith('record:') for c in calls))
+    def test_record_gate_also_refuses_a_failed_dry(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as td:
+            root=Path(td);rig=root/'rig';rig.mkdir();out=root/'out';out.mkdir()
+            audit=root/'audit.sh';audit.write_text('exit 0\n')
+            (rig/'run-positive.sh').write_text('if [ "$1" = dry ]; then exit 7; fi\nexit 0\n')
+            recorder=root/'recorder.sh';recorder.write_text('touch "$RECORDER_MARKER"\n')
+            env=os.environ.copy();env.update(HOME=str(root),SHELL='/bin/sh',INVENTORY_RIG_DIR=str(rig),INVENTORY_OUTPUT=str(out),INVENTORY_HEAD='1'*40,INVENTORY_AUDIT=str(audit),INVENTORY_RECORDER=str(recorder),RECORDER_MARKER=str(root/'recorder-started'))
+            result=subprocess.run(['/bin/bash',str(HERE/'record-positive.sh'),'red'],env=env,capture_output=True,text=True)
+            self.assertEqual(result.returncode,7,result.stderr)
+            self.assertFalse((root/'recorder-started').exists())
+            self.assertEqual((out/'driver.exit').read_text().strip(),'7')
 
 
 if __name__=='__main__':unittest.main()

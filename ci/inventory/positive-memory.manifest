@@ -1,0 +1,19 @@
+floor 35
+rig run.sh committed=../rig-source:HEAD:ci/inventory/run.sh
+rig record.sh committed=../rig-source:HEAD:ci/inventory/record.sh
+rig verify.py committed=../rig-source:HEAD:ci/inventory/verify.py
+rig test_verify.py committed=../rig-source:HEAD:ci/inventory/test_verify.py
+rig red.manifest committed=../rig-source:HEAD:ci/inventory/red.manifest
+rig memory.manifest committed=../rig-source:HEAD:ci/inventory/memory.manifest
+rig transfer.json committed=../rig-source:HEAD:ci/inventory/transfer.json
+rig run-positive.sh committed=../rig-source:HEAD:ci/inventory/run-positive.sh
+rig record-positive.sh committed=../rig-source:HEAD:ci/inventory/record-positive.sh
+rig verify-positive.py committed=../rig-source:HEAD:ci/inventory/verify-positive.py
+rig test_positive.py committed=../rig-source:HEAD:ci/inventory/test_positive.py
+rig container-user-positive.sh committed=../rig-source:HEAD:ci/inventory/container-user-positive.sh
+rig positive.manifest committed=../rig-source:HEAD:ci/inventory/positive.manifest
+rig positive-memory.manifest committed=../rig-source:HEAD:ci/inventory/positive-memory.manifest
+rig positive-transfer.json committed=../rig-source:HEAD:ci/inventory/positive-transfer.json
+step inventory-positive-memory-posture tools=bash,git,python3,cargo,rustc,clang script=run-positive.sh -- posture
+step inventory-positive-memory-bootstrap needs=inventory-positive-memory-posture tools=bash,git,python3,cargo,rustc,clang script=run-positive.sh -- bootstrap
+step inventory-positive-memory-bounds needs=inventory-positive-memory-bootstrap tools=bash,git,python3,cargo,rustc,clang script=run-positive.sh -- memory
