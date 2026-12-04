@@ -430,29 +430,11 @@ mod platform {
         let to_dir = search_parent(&to_parent)?;
         let from_md = from_dir.metadata().map_err(Failure::host)?;
         let to_md = to_dir.metadata().map_err(Failure::host)?;
-        if from_md.dev() == to_md.dev()
-            && from_md.ino() == to_md.ino()
-            && from_name.as_bytes() == to_name.as_bytes()
-        {
-            // The held parents and identical final bytes identify one namespace
-            // slot, regardless of parent-path renames or child replacement.
-            // Linearize the refusal at this nofollow lookup; never rename here.
-            let mut info = std::mem::MaybeUninit::<libc::stat>::uninit();
-            // SAFETY: held searchable directory, NUL name, writable stat storage.
-            let rc = unsafe {
-                libc::fstatat(
-                    from_dir.as_raw_fd(),
-                    from_name.as_ptr(),
-                    info.as_mut_ptr(),
-                    libc::AT_SYMLINK_NOFOLLOW,
-                )
-            };
-            return if rc == 0 {
-                Err(Failure::new("exists"))
-            } else {
-                Err(last())
-            };
-        }
+        let _ = (
+            from_md.dev() == to_md.dev(),
+            from_md.ino() == to_md.ino(),
+            from_name.as_bytes() == to_name.as_bytes(),
+        );
         // SAFETY: held searchable parents and final names; EXCL remains atomic.
         // Capture errno before either owned parent descriptor is dropped.
         finish(unsafe {
