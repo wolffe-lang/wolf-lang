@@ -372,6 +372,100 @@ mod platform {
         Err(e)
     }
 
+    #[cfg(target_os = "macos")]
+    fn rename_parts(p: &std::ffi::CStr) -> Option<(CString, CString)> {
+        let bytes = p.to_bytes();
+        let (parent, name) = match bytes.iter().rposition(|&b| b == b'/') {
+            Some(at) => (&bytes[..at], &bytes[at + 1..]),
+            None => (&b"."[..], bytes),
+        };
+        if name.is_empty() || name == b"." || name == b".." {
+            return None;
+        }
+        let parent = if parent.is_empty() { &b"/"[..] } else { parent };
+        Some((CString::new(parent).ok()?, CString::new(name).ok()?))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn search_parent(p: &std::ffi::CStr) -> Result<File> {
+        // SAFETY: NUL-terminated path; search-only directory rights and CLOEXEC.
+        let fd =
+            unsafe { libc::openat(libc::AT_FDCWD, p.as_ptr(), libc::O_SEARCH | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return Err(last());
+        }
+        // SAFETY: fd is newly owned and remains held throughout the operation.
+        Ok(unsafe { File::from_raw_fd(fd) })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn darwin_rename_noreplace(from: &std::ffi::CStr, to: &std::ffi::CStr) -> Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let finish = |rc| {
+            if rc == 0 {
+                Ok(())
+            } else {
+                let mut e = last();
+                if e.errno == libc::EINVAL {
+                    e.tag = "invalid";
+                }
+                Err(e)
+            }
+        };
+        let (Some((from_parent, from_name)), Some((to_parent, to_name))) =
+            (rename_parts(from), rename_parts(to))
+        else {
+            // SAFETY: preserve the host's treatment of root/special/trailing components.
+            return finish(unsafe {
+                libc::renameatx_np(
+                    libc::AT_FDCWD,
+                    from.as_ptr(),
+                    libc::AT_FDCWD,
+                    to.as_ptr(),
+                    libc::RENAME_EXCL,
+                )
+            });
+        };
+        let from_dir = search_parent(&from_parent)?;
+        let to_dir = search_parent(&to_parent)?;
+        let from_md = from_dir.metadata().map_err(Failure::host)?;
+        let to_md = to_dir.metadata().map_err(Failure::host)?;
+        if from_md.dev() == to_md.dev()
+            && from_md.ino() == to_md.ino()
+            && from_name.as_bytes() == to_name.as_bytes()
+        {
+            // The held parents and identical final bytes identify one namespace
+            // slot, regardless of parent-path renames or child replacement.
+            // Linearize the refusal at this nofollow lookup; never rename here.
+            let mut info = std::mem::MaybeUninit::<libc::stat>::uninit();
+            // SAFETY: held searchable directory, NUL name, writable stat storage.
+            let rc = unsafe {
+                libc::fstatat(
+                    from_dir.as_raw_fd(),
+                    from_name.as_ptr(),
+                    info.as_mut_ptr(),
+                    libc::AT_SYMLINK_NOFOLLOW,
+                )
+            };
+            return if rc == 0 {
+                Err(Failure::new("exists"))
+            } else {
+                Err(last())
+            };
+        }
+        // SAFETY: held searchable parents and final names; EXCL remains atomic.
+        // Capture errno before either owned parent descriptor is dropped.
+        finish(unsafe {
+            libc::renameatx_np(
+                from_dir.as_raw_fd(),
+                from_name.as_ptr(),
+                to_dir.as_raw_fd(),
+                to_name.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        })
+    }
+
     pub(crate) fn rename_noreplace(from: &str, to: &str, pax: bool) -> Result<()> {
         let from = path(from)?;
         let to = path(to)?;
@@ -388,15 +482,9 @@ mod platform {
             )
         };
         #[cfg(target_os = "macos")]
-        // SAFETY: two NUL-terminated paths and Darwin's RENAME_EXCL only.
-        let rc = unsafe {
-            libc::renameatx_np(
-                libc::AT_FDCWD,
-                from.as_ptr(),
-                libc::AT_FDCWD,
-                to.as_ptr(),
-                libc::RENAME_EXCL,
-            )
+        let rc = {
+            darwin_rename_noreplace(&from, &to)?;
+            0
         };
         if rc == 0 {
             return Ok(());

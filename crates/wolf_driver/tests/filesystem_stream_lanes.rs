@@ -401,6 +401,48 @@ fn main() -> !int {
 }
 
 #[test]
+fn rename_no_replace_self_entry() {
+    witness(
+        "rename-no-replace-self-entry",
+        r#"
+fn refused(from: str, to: str) -> !bool {
+    fs_rename_noreplace(from, to) else |e| {
+        return match e {
+            exists => if os_name() == "macos" { os_error() == 0 } else { os_error() != 0 },
+            _ => false,
+        }
+    }
+    false
+}
+fn main() -> !int {
+    if os_name() == "windows" || os_name() == "freebsd" || os_name() == "pax" { print("SKIP positive-filesystem-cases reason=backend-declines-rename"); return 0 }
+    let before = fs_lstat("from")?
+    let same = refused("from", "from")? && refused("from", "./from")? && refused("from", "d/../from")? && refused("./from", "d/../from")? && refused("dir", "./dir")? && refused("link", "./link")?
+    var missing = false
+    fs_rename_noreplace("missing", "d/../missing") else |e| {
+        missing = match e { not_found => os_error() != 0, _ => false }
+    }
+    let after = fs_lstat("from")?
+    let link = fs_lstat("link")?
+    if !same || !missing || before[9] != after[9] || before[10] != after[10] || fs_read_text("from")? != "source" || !fs_is_dir("dir") || link[0] != 3 {
+        print("FAIL rename-no-replace-self-entry")
+        return 1
+    }
+    print("PASS rename-no-replace-self-entry")
+    0
+}
+"#,
+        |d| {
+            std::fs::write(d.join("from"), b"source").unwrap();
+            std::fs::create_dir(d.join("d")).unwrap();
+            std::fs::create_dir(d.join("dir")).unwrap();
+            #[cfg(unix)]
+            std::os::unix::fs::symlink("missing-target", d.join("link")).unwrap();
+        },
+    );
+}
+
+#[test]
 fn rename_no_replace_names_links_and_topology() {
     witness(
         "rename-no-replace-names-links-and-topology",
@@ -415,7 +457,7 @@ fn exists(from: str, to: str) -> !bool {
 }
 fn main() -> !int {
     if os_name() == "windows" || os_name() == "freebsd" || os_name() == "pax" { print("SKIP positive-filesystem-cases reason=backend-declines-rename"); return 0 }
-    check(exists("from", "from")? && exists("from", "alias")?, "rename-no-replace-same-path-and-hardlink")
+    check(exists("from", "alias")?, "rename-no-replace-hardlink")
     check(exists("from", "empty")? && exists("from", "nonempty")?, "rename-no-replace-existing-directories")
     check(exists("from", "dangling")?, "rename-no-replace-dangling-link")
     fs_rename_noreplace("source-link", "moved-link")?
