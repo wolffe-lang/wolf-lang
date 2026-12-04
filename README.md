@@ -163,7 +163,7 @@ bounded link reads. It reuses the bounded directory stream backend rather
 than collecting a directory before checking its limits. Linux and macOS
 serve the cursor; FreeBSD explicitly declines cursor open but retains the
 Unix byte-component calls. See `[os.fs.cursor]` and `[os.fs.component]` in
-[the OS chapter](spec/11-os.md).
+[the OS chapter](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/11-os.md).
 
 ### Debugging native programs
 
