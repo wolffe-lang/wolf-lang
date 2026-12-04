@@ -47,7 +47,7 @@ class Placement(unittest.TestCase):
         (self.transfer / "source.bundle").write_bytes(b"mock bundle, never imported by real git\n")
         (self.transfer / "transfer.json").write_text("{}\n")
         common = f"#!{sys.executable}\nimport json,os,pathlib,sys\nargs=sys.argv[1:]\nwith open(os.environ['CALLS'],'a') as f:f.write(json.dumps([pathlib.Path(sys.argv[0]).name,args])+'\\n')\n"
-        self.executable("audit", common + "sys.exit(int(os.environ.get('TEST_AUDIT_RC','0')))\n")
+        self.executable("audit", '#!/bin/bash\nexit "${TEST_AUDIT_RC:-0}"\n')
         self.executable("id", common + "print('1000')\n")
         self.executable("df", common + "print('Filesystem 1024-blocks Used Available Capacity Mounted on\\nmock 100000000 100 '+os.environ['TEST_FREE']+' 1% /')\n")
         self.executable("podman", common + """
@@ -111,6 +111,7 @@ else:sys.exit(87)
         self.assertEqual(self.run_host(TEST_FREE="36700159").returncode, 75)
         self.marker(75)
         self.assertFalse(self.calls("flock"))
+        self.assertFalse(self.calls("git"))
 
     def test_wrong_checkout_head_is_refused(self):
         self.assertEqual(self.run_host(TEST_WRONG_HEAD="0" * 40).returncode, 75)
@@ -217,6 +218,28 @@ class DryGate(unittest.TestCase):
         result, calls = self.exercise(record_status=29)
         self.assertEqual(result.returncode, 29)
         self.assertEqual(calls[-1], "record:red")
+
+
+class ContainerContract(unittest.TestCase):
+    def test_taskset_mapping_reads_actual_cpus_without_cpuset_flags(self):
+        text = (HERE / "root-entry.sh").read_text()
+        self.assertIn('command -v taskset.real || command -v taskset', text)
+        self.assertIn('"$TASKSET" -pc 0-5 1', text)
+        self.assertIn('"$TASKSET" -pc 0-5 $$', text)
+        self.assertIn('/proc/self/status', text)
+        self.assertIn('export INVENTORY_CPUS="$actual_cpus"', text)
+        self.assertNotIn('--cpuset', text)
+
+    def test_foreign_init_and_ordinary_worker_use_scratch_environment(self):
+        text = (HERE / "root-entry.sh").read_text()
+        self.assertIn('[ "$EUID" = 0 ]', text)
+        self.assertIn('[ "$INVENTORY_ROLE_UID" != 0 ]', text)
+        self.assertIn('setpriv --bounding-set=-sys_chroot', text)
+        self.assertIn('HOME=/work/home CARGO_HOME=/work/cargo-home TMPDIR=/work/tmp', text)
+        self.assertIn('CARGO_BUILD_JOBS=2', text)
+        self.assertIn('as_user /bin/bash --noprofile --norc /input/container-user.sh', text)
+        self.assertNotIn('rustup component add', text)
+        self.assertNotIn('rustup target add', text)
 
 
 if __name__ == "__main__":
