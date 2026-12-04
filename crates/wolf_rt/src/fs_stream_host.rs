@@ -668,6 +668,45 @@ mod platform {
     mod tests {
         use super::*;
 
+        fn inventory_fixture_root(label: &str) -> std::path::PathBuf {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/stream-host-tests")
+                .join(format!("inventory-{label}-{}", std::process::id()));
+            std::fs::create_dir_all(&root).unwrap();
+            root
+        }
+
+        #[test]
+        fn inventory_synthetic_records_preserve_scan_budget() {
+            let root = inventory_fixture_root("scan");
+            let d = Directory::synthetic_for_test(File::open(&root).unwrap(), &[b".", b"a"]);
+            let mut c = d.into_inventory([8, 255, 255, 1]);
+            assert_eq!(c.next_name(), Err(Failure::new("budget")));
+            assert_eq!(c.next_name(), Err(Failure::new("budget")));
+            c.close().unwrap();
+            std::fs::remove_dir_all(root).unwrap();
+        }
+
+        #[test]
+        fn inventory_io_remains_terminal_after_descriptor_repair() {
+            let root = inventory_fixture_root("io");
+            std::fs::write(root.join("regular"), b"not a directory").unwrap();
+            let mut d = Directory::open(root.to_str().unwrap()).unwrap();
+            d.replace_file_for_test(File::open(root.join("regular")).unwrap());
+            let mut c = d.into_inventory([8, 255, 255, 8]);
+            assert_eq!(
+                c.next_name(),
+                Err(Failure {
+                    tag: "io",
+                    errno: libc::ENOTDIR
+                })
+            );
+            c.replace_file_for_test(File::open(&root).unwrap());
+            assert_eq!(c.next_name(), Err(Failure::new("io")));
+            c.close().unwrap();
+            std::fs::remove_dir_all(root).unwrap();
+        }
+
         #[test]
         fn directory_stream_linux_record_bounds() {
             let mut record = [0u8; 24];
