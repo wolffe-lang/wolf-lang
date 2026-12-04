@@ -214,7 +214,7 @@ impl Snapshot {
         // A file that stands alone with imports it cannot resolve is part
         // of a package it was not read with: an edit built from it would
         // leave out the files that use the name (wolf-lang#1282).
-        if fragment && refuse_symbol(res, &symbol, &text).is_none() {
+        if false && fragment && refuse_symbol(res, &symbol, &text).is_none() {
             return Some(RenamePrep::Refused(
                 "this file is part of a package whose other files were not found, so a rename would miss uses there; open the file that imports it"
                     .to_string(),
