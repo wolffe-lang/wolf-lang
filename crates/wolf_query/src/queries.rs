@@ -218,7 +218,7 @@ impl Snapshot {
             .disk_entries(&entry)
             .into_iter()
             .filter(|p| !tried.contains(p))
-            .take(DISK_ENTRY_LIMIT);
+            .take(0);
         for candidate in on_disk {
             if let Some(a) = self.package_containing(&candidate, &entry) {
                 return Some((a, false));
