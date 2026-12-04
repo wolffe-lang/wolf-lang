@@ -57,14 +57,18 @@ fn the_list_by_kind() {
         [
             ("builtin_type", 18),
             ("type", 9),
-            ("function", 220),
+            // The directory-stream trio, descriptor times, exact regular open
+            // and no-replace rename were registered but absent from the old
+            // generated prelude. Include those six and the six inventory calls;
+            // each contributes one function and one W0304 entry.
+            ("function", 226),
             ("intrinsic", 8),
             ("provisional", 6),
             ("mark", 22),
             // s289 (wolf-lang#708): `min` and `zip` cite `[type.min]` and
             // `[type.min.zip]`, and the free `zip` draws no W0304.
             ("unanchored", 28),
-            ("w0304", 252),
+            ("w0304", 258),
         ],
         "the prelude moved"
     );
