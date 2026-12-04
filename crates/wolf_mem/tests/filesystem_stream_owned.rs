@@ -1,7 +1,7 @@
-//! Isolate the allocation observer from the library test executable.
+//! Isolate the capped Linux allocation observer from library test allocators.
+#![cfg(target_os = "linux")]
 // The same committed adapter source is measured without exposing test hooks
 // or adding a dependency between the checked machine and the runtime.
-#[cfg(target_os = "linux")]
 #[path = "../../../test-support/filesystem_stream_owned.rs"]
 mod census;
 #[allow(dead_code)]
