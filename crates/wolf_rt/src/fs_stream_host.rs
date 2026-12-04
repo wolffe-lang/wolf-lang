@@ -420,7 +420,7 @@ mod platform {
                         return Ok(None);
                     }
                     let len = name.len() as i64;
-                    if *entries >= limits[0] || len > limits[2] || len > limits[1] - *bytes {
+                    if *entries > limits[0] || len > limits[2] || len > limits[1] - *bytes {
                         return Err(Failure::new("budget"));
                     }
                     let mut copied = Vec::new();
