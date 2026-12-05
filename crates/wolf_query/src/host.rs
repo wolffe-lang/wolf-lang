@@ -1,5 +1,5 @@
 //! The host/snapshot split and the cancellation architecture (contract
-//! clause 3 — frozen for s57).
+//! clause 3 — frozen for the resident daemon).
 //!
 //! Shape (rust-analyzer's `AnalysisHost`/`Analysis`, report 09):
 //! [`QueryHost::apply_change`] cancels every outstanding [`Snapshot`]
@@ -74,7 +74,7 @@ impl LiveSnapshots {
     }
 
     /// Mark every live snapshot cancelled, then block until each has
-    /// dropped (writer priority — the s57-frozen semantics).
+    /// dropped (writer priority — the frozen semantics).
     fn cancel_all_and_wait(&self) {
         let mut live = self.lock();
         for w in live.iter() {
@@ -112,7 +112,7 @@ pub struct QueryHost {
     /// Cleared inside `apply_change`, strictly after every old
     /// snapshot has dropped — entries therefore never cross revisions.
     cache: Arc<AnalysisCache>,
-    /// Where each package's std and dependency trees are (s235);
+    /// Where each package's std and dependency trees are (wolf-lang#726);
     /// `None` = no std, the prelude stub (a [`QueryHost::new`] host).
     roots: Option<RootsResolver>,
 }
@@ -124,7 +124,7 @@ impl QueryHost {
 
     /// A host whose packages resolve `use std.…`, std's data-type
     /// methods and dependency imports against the trees `resolver`
-    /// names for each package root (contract v6, s235). The resolver
+    /// names for each package root (contract v6, wolf-lang#726). The resolver
     /// runs once per analysis, so a `wolf.pkg` edited on disk is read
     /// again at the next change.
     pub fn with_roots(resolver: RootsResolver) -> QueryHost {
