@@ -1,4 +1,4 @@
-//! wolf-lang#37 and #45 — the net builtin tier under checked execution: blocking TCP
+//! `dae8ea0` — the net builtin tier under checked execution: blocking TCP
 //! v0 (`net_listen`/`net_port`/`net_accept`/`net_connect`/`net_read`/
 //! `net_write`/`net_close`). Errors are payload rows, never traps:
 //! a dead port is `refused`, the peer's finish is `closed` (the socket
@@ -13,7 +13,7 @@
 //!
 //! These are the run-expectation twins for `corpus/net/*.lu` (the
 //! corpus pins `mem`: native lowering refuses the tier honestly at
-//! wolf-lang#37 and #45).
+//! `dae8ea0`).
 
 use wolf_mem::ubcheck::{self, Budget, Verdict};
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
@@ -310,7 +310,7 @@ fn invalid_utf8_from_a_foreign_peer_is_the_utf8_row() {
 
 /// The corpus timeout-witness twin (`corpus/net/read_deadline.lu`): a
 /// read against a deliberately-silent peer fires its armed budget as
-/// the `timeout` row — declared since wolf-lang#37 and #45, reachable since `7b5897b` —
+/// the `timeout` row — declared since `dae8ea0`, reachable since `7b5897b` —
 /// and `?` makes it the documented process outcome (tag on stdout,
 /// exit 1).
 #[test]
