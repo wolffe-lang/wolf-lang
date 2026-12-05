@@ -1,5 +1,5 @@
 // a5-hoist-call (family A) — CSE across an opaque WRITE (the #97
-// redesign; s42's witness thesis, finally measured). `probe` reads
+// redesign; `c055bf8`'s witness thesis, finally measured). `probe` reads
 // `src[0]` on both sides of a call that stores through a DIFFERENT
 // container. A `read` parameter is immutable for the whole call (spec
 // 02 §7/O2) and a `mut` parameter is exclusive, so the c04 mode
@@ -9,7 +9,7 @@
 // store may alias `src` and clang must reload — and store — every
 // iteration. Expert C writes `restrict` by hand (expert.c).
 //
-// The s79→#97 history, so nobody reintroduces it: the original callee
+// The `5b73bd8`→#97 history, so nobody reintroduces it: the original callee
 // was a PURE self-recursion, and every lane solved it — clang folded
 // the closed form and vectorized, wolf inlined and hoisted, and the
 // kernel measured one folded arithmetic loop against another (0.16x of

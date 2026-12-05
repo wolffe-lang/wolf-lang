@@ -1,6 +1,6 @@
 // d2-substr-search (family D) — count occurrences of a 5-byte needle in a
 // ~512 KiB haystack by sliding a zero-copy range slice and comparing.
-// wolf's `s[i..j]` is a checked, zero-copy view (D25) and `==` on views is
+// wolf's `s[i..j]` is a checked, zero-copy view and `==` on views is
 // a length-guarded memcmp; naive C writes the same loop over `memcmp`.
 //
 // Deliberately NOT `strstr`/`str::find`: those are hand-vectorized library

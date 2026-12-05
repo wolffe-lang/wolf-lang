@@ -4,7 +4,7 @@
  * runtime overlap check + a scalar fallback. `expert.c` is the same loop
  * with hand-written `restrict` — what experts write.
  *
- * This split is s44's honesty fix: the file s01 shipped as `ref.c` was
+ * This split is `8e6216b`'s honesty fix: the file first shipped as `ref.c` was
  * the RESTRICT version, i.e. the naive-C gate was silently being scored
  * against expert C. It now lives in `expert.c` where it belongs.
  *

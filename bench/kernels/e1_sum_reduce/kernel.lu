@@ -1,6 +1,6 @@
 //! member: false
 // ^ this file and `wrapping.lu` are two standalone programs in one
-// directory; without the opt-out, directory = module (D59) would
+// directory; without the opt-out, directory = module would
 // merge their `main`s into one E0302.
 // e1-sum-reduce (family E) — i64 summation with statically boundable
 // ranges. X3's empirical defense: every wolf add is CHECKED in every

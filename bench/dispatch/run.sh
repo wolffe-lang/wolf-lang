@@ -1,5 +1,5 @@
 #!/bin/sh
-# s268/yw08 witnesses. WOLF and OUT are explicit; never reuse cached objects
+# wolf-lang#982 and yew#88 witnesses. WOLF and OUT are explicit; never reuse cached objects
 # across development compilers that share the +dev.unknown stamp.
 set -eu
 : "${WOLF:?absolute path to the compiler under measurement}"

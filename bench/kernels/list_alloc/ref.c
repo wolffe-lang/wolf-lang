@@ -1,7 +1,7 @@
 /* list_alloc (family B), NAIVE C: build, walk and free a 10k-node
  * structure per sweep with malloc/free per node — the allocation
  * discipline most C actually has. `expert.c` hand-rolls a bump arena,
- * which is what wolf's regions are by default (D12).
+ * which is what wolf's regions are by default.
  * Protocol: argv[1]=ops; prints {"ns":..,"ops":..,"sink":..}. */
 #include <stdint.h>
 #include <stdio.h>

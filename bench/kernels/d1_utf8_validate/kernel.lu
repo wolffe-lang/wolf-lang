@@ -1,7 +1,7 @@
 // d1-utf8-validate (family D) — a UTF-8 structural scan over a ~1 MiB
 // buffer: classify every byte as ASCII / continuation / 2-, 3-, 4-byte
 // lead and reject a malformed sequence. wolf's `bytes()` is a zero-copy
-// byte view over the same storage (D25), so this is a pure byte loop in
+// byte view over the same storage, so this is a pure byte loop in
 // every lane and the comparison is about codegen, not about libraries.
 //
 // Protocol: argv[1]=ops, prints {"ns":..,"ops":..,"sink":..}.

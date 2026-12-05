@@ -1,5 +1,5 @@
 //! member: false
-//! s200 (wolf-lang#411) micro-benchmark, the BASELINE: read the file named
+//! wolf-lang#627 (wolf-lang#411) micro-benchmark, the BASELINE: read the file named
 //! by the first argument in 1 MiB chunks and sum the lengths. What the
 //! other two programs cost above this is their scan.
 
