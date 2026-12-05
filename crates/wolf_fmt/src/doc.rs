@@ -14,7 +14,7 @@
 //! `break_parent` force every enclosing group broken (Prettier's
 //! propagation rule).
 
-/// Fixed line width — locked by s11, changes ride editions (D36).
+/// Fixed line width — locked, changes ride editions.
 pub const WIDTH: usize = 100;
 /// Fixed indent — 4 spaces, no tabs (`[gram.fmt.indent]`).
 pub const INDENT: usize = 4;
@@ -46,7 +46,7 @@ pub enum Doc {
     Group(Vec<Doc>),
     /// A group whose OWN breaks are a last resort: it stays flat
     /// whenever the groups nested inside it can bring the line inside
-    /// the width by themselves (s156, wolf-lang#339). A member chain is
+    /// the width by themselves (wolf-lang#350, wolf-lang#339). A member chain is
     /// the one construct with two competing break points on one line —
     /// the receiver dots and the calls' argument lists — and a plain
     /// `Group` takes the outer one first, which is why
@@ -104,7 +104,7 @@ impl Doc {
 
 /// Does this sequence force a break of ITS OWN — a hard break in it,
 /// not in a group nested below it? A [`Doc::LastResort`] asks this
-/// rather than [`Doc::forced`] (s250, wolf-lang#809): a hard newline
+/// rather than [`Doc::forced`] (wolf-lang#825, wolf-lang#809): a hard newline
 /// inside an argument list (a braced block written multiline) is that
 /// list's break, which the list takes, and `[gram.fmt.break]` (2) makes
 /// the receiver-dot break a last resort — taken only when breaking the
@@ -188,7 +188,7 @@ pub(crate) fn wont_render_inline(d: &Doc) -> bool {
 /// `rest` is the renderer's own pending stack (its last element is the
 /// next doc to be emitted), each entry carrying the mode it will be
 /// rendered in. Measuring `docs` alone — the first-fit form this was
-/// until s156 — asks whether a construct fits *in isolation*, and the
+/// until wolf-lang#350 — asks whether a construct fits *in isolation*, and the
 /// page is not written in isolation: a parameter list ending at column
 /// 93 "fits", and then the ` -> List[byte] {` the renderer has already
 /// committed to putting after it runs the line to 103, where the only
@@ -272,7 +272,7 @@ fn fits(
                 }
             }
             Doc::LastResort(ds) => {
-                // The renderer's own choice (s250, wolf-lang#809): only
+                // The renderer's own choice (wolf-lang#825, wolf-lang#809): only
                 // a break of its own sequence forces a last resort
                 // ([`own_forced`]); a forced group nested inside it
                 // breaks by itself, and the chain around it is laid
@@ -490,7 +490,7 @@ pub fn render(doc: &Doc) -> Vec<u8> {
                 // and then those lists must actually be free to break,
                 // which is what `FlatOpen` preserves. Under a flat
                 // parent the whole subtree is already committed flat.
-                // s250 (wolf-lang#809): a break FORCED inside a nested
+                // wolf-lang#825 (wolf-lang#809): a break FORCED inside a nested
                 // group (an argument list over a braced block) is that
                 // group's, so only the sequence's own forced breaks
                 // ([`own_forced`]) take the dots unmeasured.

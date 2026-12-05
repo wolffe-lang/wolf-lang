@@ -1,7 +1,7 @@
-//! The teeth (s11 Target 5): idempotence, round-trip, and stability,
+//! The teeth: idempotence, round-trip, and stability,
 //! over the full corpus and proptest-generated inputs. Case count
 //! follows proptest's `PROPTEST_CASES` env var (nightly cranks it, per
-//! the s01 convention).
+//! the convention).
 
 use std::path::{Path, PathBuf};
 
@@ -100,7 +100,7 @@ fn corpus_stability_formatting_is_identity() {
             f.display()
         );
     }
-    // The exception is for the leading-`else` witnesses and, since s151
+    // The exception is for the leading-`else` witnesses and, since wolf-lang#317
     // (`[gram.fmt.if]`), the `then {` and width-fallback witnesses of
     // the bare `if`; the count is pinned so a stray `fmt: relaid`
     // cannot hide a drift.
