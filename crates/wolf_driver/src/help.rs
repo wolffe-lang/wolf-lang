@@ -19,7 +19,7 @@ use std::fmt::Write as _;
 /// reader has no checkout to look in.
 pub const HOMEPAGE: &str = "https://github.com/wolffe-lang/wolf-lang";
 
-/// The standard library's own repository (#251). Since ruling #29 the
+/// The standard library's own repository (#251). Today the
 /// release archive carries a pinned copy as `std/` beside the binary;
 /// the repository is where a checkout for `--std-root` comes from.
 pub const STD_REPO: &str = "https://github.com/wolffe-lang/wolf-std";
@@ -49,7 +49,7 @@ pub struct Cmd {
 pub enum Group {
     /// Write a program and run it.
     Code,
-    /// The package verbs (s51).
+    /// The package verbs (`9107242`).
     Package,
     /// Everything that inspects rather than builds.
     Tool,
@@ -806,7 +806,7 @@ mod tests {
         assert!(h.contains("wolf run hello.lu"), "a first program");
         assert!(h.contains(HOMEPAGE), "where the documentation is");
         assert!(h.contains("wolf <command> --help"), "per-command help");
-        // The D32 ambush, met BEFORE it happens (#250).
+        // The ambush, met BEFORE it happens (#250).
         assert!(h.contains("E0302"), "the second-file rule, named");
         // The std mechanism a packaged reader cannot guess (#251).
         assert!(h.contains("WOLF_STD") && h.contains(STD_REPO));
@@ -901,7 +901,7 @@ mod tests {
     fn the_table_and_the_dispatch_name_the_same_verbs() {
         // Answered by `main` directly, deliberately outside the table:
         // three are informational flags, `help` is this text itself,
-        // and `bench`/`dbg` are honest not-yet stubs (D34).
+        // and `bench`/`dbg` are honest not-yet stubs.
         const NOT_VERBS: &[&str] = &[
             "--version",
             "--explain",

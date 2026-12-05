@@ -1,15 +1,15 @@
-//! `wolf` — the single toolchain binary (D34).
+//! `wolf` — the single toolchain binary.
 //!
 //! Eventual surface: build run test bench fmt doc lsp dbg add vendor audit
-//! publish fix toolchain. v0 grows at s31 (`wolf build|run`); today the
+//! publish fix toolchain. v0 grows at `0a68e8c` (`wolf build|run`); today the
 //! binary anchors the crate graph's top, serves the differential protocol
 //! (`conform-run`, spec/06 [proto.invoke]) with the deepest implemented
-//! phase (typecheck, s13), and fronts the s10 diagnostics engine:
+//! phase (typecheck), and fronts the diagnostics engine:
 //! `wolf --explain E####` renders the registry entry, and `conform-run`
 //! reports diagnostics on stderr in the human CLI format (default) or
 //! the diag-schema JSON line format (`--error-format=json`) while stdout
 //! keeps the spec/06-minimal observation record. `wolf interface`
-//! pretty-prints the s12 `wolfi` module interfaces of a package.
+//! pretty-prints the `wolfi` module interfaces of a package.
 
 use std::path::{Path, PathBuf};
 
@@ -48,13 +48,13 @@ const PAIRING: &str = include_str!("../PAIRING");
 
 /// The build's git commit (short sha), stamped as a compile-time env by
 /// the invocation that built the binary — `cargo xtask dist` and the
-/// release pipeline — never by a build script (D33 bans them; lupin's
+/// release pipeline — never by a build script (the no-build-scripts rule bans them; lupin's
 /// r02 build.rs shape is adopted with the probe moved into the builder).
 /// Absent means unstamped: a plain `cargo build` is a dev build that
 /// cannot name its commit, and says so.
 const BUILD_COMMIT: Option<&str> = option_env!("WOLF_COMMIT");
 
-/// D57 (r03): true only when the builder stamped this build as made
+/// r03: true only when the builder stamped this build as made
 /// exactly at this crate version's own `v{version}` release tag
 /// (`WOLF_RELEASE=v{version}`, set by xtask's tag probe) AND the commit
 /// is known. A stale stamp for some other version claims nothing.
@@ -67,7 +67,7 @@ fn build_is_release() -> bool {
 /// word after the command name, and the observation record's
 /// `impl_version` (r03 target 3: the record carries the commit identity).
 ///
-/// D57: a build made exactly at its own release tag prints the bare
+/// a build made exactly at its own release tag prints the bare
 /// crate version; every other build — trunk, branch, or no stamp at
 /// all — carries `+dev.<commit>` and never claims the release.
 /// Unverifiable is dev: no stamp means no release claim.
@@ -138,7 +138,7 @@ fn emit(text: &str) {
     }
 }
 
-/// s232 (wolf-lang#681, `[os.signal.ignored]`): the SIGPIPE disposition
+/// wolf-lang#715 (wolf-lang#681, `[os.signal.ignored]`): the SIGPIPE disposition
 /// this process was started with, read before `main` — Rust's runtime
 /// sets SIGPIPE to ignored before `main` runs, and a checked program's
 /// `os_signal_ignored` must answer what the program inherited, not what
@@ -189,8 +189,8 @@ fn main() {
         return;
     }
     match args.first().map(String::as_str) {
-        // D38: the compiler is named wolfgang; the command stays `wolf`.
-        // First line: the build's own identity (D57, r03) — bare version
+        // the compiler is named wolfgang; the command stays `wolf`.
+        // First line: the build's own identity (r03) — bare version
         // only at the release tag, `+dev.<commit>` everywhere else, and
         // the build commit as a doctor-parseable pin clause when known.
         // Second line: the release pairing (r01 criteria row 7) — lupin is
@@ -246,26 +246,26 @@ fn main() {
         Some("conform-run") => conform_run(&args[1..]),
         Some("interface") => interface(&args[1..]),
         Some("audit-surface") => audit_surface(&args[1..]),
-        // s212 (ruling #39 = B): the ambient names as data.
+        // wolf-lang#591 (B): the ambient names as data.
         Some("prelude") => emit(&prelude_cmd::prelude(&args[1..])),
-        // c10: the C header importer (s46). Runs a worker process; the
+        // c10: the C header importer (`71817eb`). Runs a worker process; the
         // compiler never links a C frontend.
         Some("c-import") => cimport_cmd::c_import(&args[1..]),
         Some("fmt") => fmt(&args[1..]),
         Some("lsp") => lsp(&args[1..]),
-        // The s51 package verbs (D34: the names are forever).
+        // The `9107242` package verbs (the names are forever).
         Some("add") => pkg_cmd::add(&args[1..]),
         Some("rm") => pkg_cmd::rm(&args[1..]),
         Some("update") => pkg_cmd::update(&args[1..]),
         Some("audit") => pkg_cmd::audit(&args[1..]),
         Some("tree") => pkg_cmd::tree(&args[1..]),
         Some("why") => pkg_cmd::why(&args[1..]),
-        // s53: documentation and the script-mode cache.
+        // wolf-lang#79: documentation and the script-mode cache.
         Some("doc") => doc_cmd::doc(&args[1..]),
         Some("cache") => script_cmd::cache(&args[1..]),
         Some("profile") => profile_cmd::profile(&args[1..]),
         Some("init") => pkg_cmd::init(&args[1..]),
-        // D34: the single binary grows per-campaign; stubs are honest.
+        // the single binary grows per-campaign; stubs are honest.
         Some("vendor") => pkg_cmd::vendor(&args[1..]),
         Some("publish") => pkg_cmd::publish(&args[1..]),
         Some(cmd @ ("bench" | "dbg")) => {
@@ -289,11 +289,11 @@ fn main() {
 }
 
 /// `wolf lsp` — the compiler serving the Language Server Protocol over
-/// stdio (s52 v0, D34: one process, one truth). `--stdio` is accepted
+/// stdio (v0: one process, one truth). `--stdio` is accepted
 /// for clients that pass the conventional channel flag; sockets are
-/// s57's attachment story.
+/// the resident daemon's attachment story.
 ///
-/// The std root resolves exactly as `wolf build`'s does (s235,
+/// The std root resolves exactly as `wolf build`'s does (wolf-lang#726,
 /// wolf-lang#724), by the same functions: `--std-root <dir>`, then
 /// `WOLF_STD` — read once here, a root that is not a directory exiting
 /// 2 with build's message — then, per package, a `wolf.pkg` `std` path
@@ -330,14 +330,14 @@ fn lsp(args: &[String]) {
     }
 }
 
-/// `wolf fmt <paths…>` — the zero-option formatter (s11, D34).
+/// `wolf fmt <paths…>` — the zero-option formatter.
 ///
 /// Files and directories (recursing into `*.lu`) reformat in place;
 /// `-` formats stdin to stdout; `--check` rewrites nothing and exits
 /// nonzero listing files that are not canonical. There are no other
 /// flags, deliberately: one canonical style, fixed by spec/01 §7 and
-/// versioned per the D36 stability policy (`wolf_fmt::STYLE_VERSION`)
-/// — requests to configure are answered with the D34 rationale, not an
+/// versioned per the stability policy (`wolf_fmt::STYLE_VERSION`)
+/// — requests to configure are answered with the rationale, not an
 /// option.
 fn fmt(args: &[String]) {
     let mut check = false;
@@ -423,7 +423,7 @@ fn fmt(args: &[String]) {
         sources.add(id, display.clone(), &src);
         // A manifest is wolf-literal DATA, not a program: `wolf fmt`
         // validates it with the manifest parser and leaves the bytes
-        // alone (identity round-trip — s51). A canonical manifest
+        // alone (identity round-trip — `9107242`). A canonical manifest
         // style would have to reprint from the typed Manifest, which
         // is lossy over comments and carried-but-inert keys; until a
         // lossless literal-CST formatter exists, honesty beats
@@ -447,7 +447,7 @@ fn fmt(args: &[String]) {
         }
         let out = wolf_fmt::format_source(id, &src);
         // Invalid source is a parser refusal in both modes (#506). Keep
-        // s11's partial formatting in write mode, but never call it success.
+        // The formatter's partial formatting in write mode, but never call it success.
         if out.partial {
             partials.extend(out.diagnostics);
             partials.push(partial_diag(id, &src));
@@ -462,7 +462,7 @@ fn fmt(args: &[String]) {
         }
     }
 
-    // Report partial formats through the diagnostics engine (s10).
+    // Report partial formats through the diagnostics engine.
     if !partials.is_empty() {
         let mut reporter = HumanReporter::new(&sources, RenderOptions::default());
         for d in &partials {
@@ -580,7 +580,7 @@ fn effective_std_root(flag: Option<PathBuf>) -> Result<Option<PathBuf>, String> 
     }
 }
 
-/// The default std root (ruling #29, wolf-lang#415): a `std` directory
+/// The default std root (wolf-lang#415): a `std` directory
 /// beside the running `wolf` binary, which is where the release archive
 /// stages the wolf-std its STD-PIN names. Found exactly as `libwolf_rt.a`
 /// is ([`find_rt_lib`]): the directory of `current_exe`, no PATH search
@@ -590,7 +590,7 @@ fn effective_std_root(flag: Option<PathBuf>) -> Result<Option<PathBuf>, String> 
 ///
 /// A freestanding build (`[abi.target.none]`, the thread's build target is
 /// `x86_64-unknown-none`) gets no default: the shipped std is the hosted
-/// library, and its home modules lower hosted-only operations — s204's
+/// library, and its home modules lower hosted-only operations — wolf-lang#647's
 /// downstream census stopped 27 of pax's 29 kernels on a `str` comparison
 /// that needs the hosted runtime. Only an explicit root reaches a kernel.
 pub(crate) fn default_std_root() -> Option<PathBuf> {
@@ -653,16 +653,16 @@ fn lsp_package_roots(root: &Path, explicit: Option<&Path>) -> wolf_query::Packag
     package_roots(explicit, project.as_ref())
 }
 
-/// Run s12 resolution from an entry file; registers every loaded file
+/// Run resolution from an entry file; registers every loaded file
 /// with `sources` and returns the resolution (package + the full
 /// parse/graph/resolution diagnostic set in deterministic order).
 ///
-/// `project` is the s51 dependency resolution, when the entry's
+/// `project` is the `9107242` dependency resolution, when the entry's
 /// directory holds a real `wolf.pkg`: dep aliases become loader roots,
 /// and a `std` path-dependency roots `use std.…` when neither the
 /// `--std-root` flag nor `WOLF_STD` said otherwise (explicit beats
 /// manifest), and the std beside the binary answers when nothing did
-/// (ruling #29).
+/// (the release archive's pinned copy).
 fn resolve_from_entry(
     entry: &Path,
     sm: &mut wolf_span::SourceMap,
@@ -683,10 +683,10 @@ fn resolve_from_entry(
 }
 
 /// `wolf interface <file-or-dir>` — resolve the package and pretty-print
-/// every module's `wolfi` v0 interface, dependencies first (s12). A file
+/// every module's `wolfi` v0 interface, dependencies first. A file
 /// argument is an entry point (conform-run rules); a directory takes all
 /// of its `.lu` files as the root module. Nothing is persisted — build
-/// artifacts arrive with the incremental driver (s31).
+/// artifacts arrive with the incremental driver (`0a68e8c`).
 fn interface(args: &[String]) {
     let (args, std_root) = match take_std_root(args).and_then(|(a, f)| {
         let root = effective_std_root(f)?;
@@ -702,7 +702,7 @@ fn interface(args: &[String]) {
         crate::help::usage_exit("interface");
     };
     // No manifest is read here; the default beside the binary still
-    // answers when no explicit root did (ruling #29).
+    // answers when no explicit root did.
     let std_root = std_root_in_order(std_root.as_deref(), None);
     let p = Path::new(path);
     let mut sm = wolf_span::SourceMap::new();
@@ -749,7 +749,7 @@ fn interface(args: &[String]) {
         std::process::exit(1);
     }
     let ifaces = wolf_sema::build_interfaces(&res.package);
-    // Sealed inferred rows (s15): module-private facts — shown for
+    // Sealed inferred rows: module-private facts — shown for
     // humans, never serialized or hashed (private items are not
     // interface surface). `build_interfaces` iterates `pkg.topo`, so
     // ifaces[i] is module topo[i].
@@ -774,11 +774,11 @@ fn interface(args: &[String]) {
     }
 }
 
-/// `wolf audit-surface <file-or-dir>` — the I13 precursor (s22): the
+/// `wolf audit-surface <file-or-dir>` — the I13 precursor: the
 /// package's complete unsafety inventory, one block per module —
 /// trusted fns with their obligations, `unsafe`-block counts, `assume`
 /// sites, re-entry doors, C imports, inline C/asm. Greppable,
-/// diffable, CI-logged. Enforces the D11 ring-2 rule: a module with
+/// diffable, CI-logged. Enforces the ring-2 rule: a module with
 /// `#[trusted]` code must be declared in `wolf.pkg`'s `trusted` entry
 /// (E1303) — the mismatch is a build error (exit 1).
 fn audit_surface(args: &[String]) {
@@ -796,7 +796,7 @@ fn audit_surface(args: &[String]) {
         crate::help::usage_exit("audit-surface");
     };
     // No manifest is read here; the default beside the binary still
-    // answers when no explicit root did (ruling #29).
+    // answers when no explicit root did.
     let std_root = std_root_in_order(std_root.as_deref(), None);
     let p = Path::new(path);
     let mut sm = wolf_span::SourceMap::new();
@@ -844,7 +844,7 @@ fn audit_surface(args: &[String]) {
     let surfaces = wolf_sema::audit::surface(&res.package);
     print!("{}", wolf_sema::audit::render(&surfaces));
     // The ring-2 manifest rule (E1303): `wolf.pkg` next to the
-    // package root, s51-stub format (`trusted = mod_a, mod_b`).
+    // package root, `9107242`-stub format (`trusted = mod_a, mod_b`).
     let manifest = std::fs::read_to_string(root.join("wolf.pkg")).ok();
     let diags = wolf_sema::audit::manifest_check(&res.package, manifest.as_deref());
     if !diags.is_empty() {
@@ -880,20 +880,20 @@ enum BuildStop {
     Environment(String),
 }
 
-/// What `wolf build` emits ([--emit], s31; `llvm-ir` added s41).
+/// What `wolf build` emits ([--emit], `0a68e8c`; `llvm-ir` added `c650e73`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Emit {
     /// Link an executable (the default).
     Bin,
     /// Stop at relocatable objects.
     Obj,
-    /// Dump the canonical WIR text (s24 round-trip format).
+    /// Dump the canonical WIR text (the round-trip format).
     Wir,
-    /// Dump the release tier's LLVM IR (s41; requires `--release`).
+    /// Dump the release tier's LLVM IR (`c650e73`; requires `--release`).
     LlvmIr,
 }
 
-/// Build options (s31 driver v0).
+/// Build options (`0a68e8c` driver v0).
 /// `--strip=debug|all` (`wolf build`/`run`): what the link leaves out of
 /// the executable. `Keep` is every default build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -926,10 +926,10 @@ struct BuildOpts {
     /// Cache-hit accounting on stderr (the D7 acceptance surface).
     verbose: bool,
     /// The `--checked` profile: quarantine allocator + checked-tier
-    /// runtime hooks (plumbing only at v0; matures in s54). Folds into
+    /// runtime hooks (plumbing only at v0; matures later). Folds into
     /// every rebuild key.
     checked: bool,
-    /// The `--release` tier (s41/c09): the LLVM backend behind the
+    /// The `--release` tier (`c650e73`/c09): the LLVM backend behind the
     /// same seam, checked semantics IDENTICAL (X3 is
     /// profile-independent — only the speed changes). Folds into
     /// every rebuild key.
@@ -942,7 +942,7 @@ struct BuildOpts {
     /// (conform-run's native rung — corpus directories must not grow
     /// cache droppings).
     cache_root: Option<PathBuf>,
-    /// CLI lint levels (s67): `--allow/--warn/--deny <sel>`,
+    /// CLI lint levels (`5fb500e`): `--allow/--warn/--deny <sel>`,
     /// `--deny-warnings`. Layered over the manifest's `lints.*` rules;
     /// source `#[allow]` attributes are the most local authority.
     lints: LintLevels,
@@ -951,10 +951,10 @@ struct BuildOpts {
     /// whose own reporter renders the diagnostic set — twice would be
     /// noise).
     report_warnings: bool,
-    /// `--codegen-report` (s43): dump the frozen summary index and the
+    /// `--codegen-report`: dump the frozen summary index and the
     /// cluster/import decisions to stderr. OUR diagnostic surface, not
     /// a tuning knob — cluster count and size stay compiler-chosen
-    /// (s43 non-target: no user-facing knobs at v1).
+    /// (no user-facing knobs at v1).
     codegen_report: bool,
     /// `--one-unit` (`wolf build`/`run --release`, #1238): the
     /// whole-program phase partitions with at most one cluster, so the
@@ -965,12 +965,12 @@ struct BuildOpts {
     one_unit: bool,
     /// `--strip=debug|all`: what the link leaves out (see [`Strip`]).
     strip: Strip,
-    /// `--profile-gen[=<dir>]` (s45): build an INSTRUMENTED binary that
+    /// `--profile-gen[=<dir>]` (`9f7bdfe`): build an INSTRUMENTED binary that
     /// writes a `.wprof` when it exits. The value is the directory the
     /// profile lands in; `None` means "not instrumented", which is
     /// every build that does not ask.
     profile_gen: Option<PathBuf>,
-    /// `--profile=<f.wprof>` (s45): consume a profile. `None` is the
+    /// `--profile=<f.wprof>` (`9f7bdfe`): consume a profile. `None` is the
     /// default and is a NORMAL build — no warning, no nag, no
     /// degradation (D4: PGO is integrated, optional, never required).
     profile_use: Option<PathBuf>,
@@ -981,7 +981,7 @@ struct BuildOpts {
     /// across thousands of lines, which scrolls the *first* and most
     /// fixable one off the top of the terminal.
     error_limit: usize,
-    /// `--target <triple>` (kw04, `[abi.target]`): the build's target
+    /// `--target <triple>` (wolf-lang#554, `[abi.target]`): the build's target
     /// as the flag spells it; `None` defers to the manifest, then the
     /// host.
     target: Option<String>,
@@ -1127,8 +1127,8 @@ fn effective_lints(entry: &Path, cli: &LintLevels) -> Result<LintLevels, String>
 type UnitResult = Result<(Vec<u8>, Option<String>), BuildStop>;
 
 /// One compilation unit: a sema MODULE's functions on the debug tier
-/// (s31, the D7 spine), a codegen CLUSTER's functions on the release
-/// tier (s43 target 5) — plus its rebuild key. One shape, because the
+/// (`0a68e8c`, the D7 spine), a codegen CLUSTER's functions on the release
+/// tier — plus its rebuild key. One shape, because the
 /// cache, the DWARF split, and the entry/trap-table rule are the same
 /// question either way; only the partition differs.
 #[derive(Clone)]
@@ -1143,7 +1143,7 @@ struct ModUnit {
     comps: KeyComps,
     /// This unit carries the entry shim + trap table.
     is_entry: bool,
-    /// kw09 (`[mem.static]`, `[abi.link.script]`): this unit's object
+    /// wolf-lang#576 (`[mem.static]`, `[abi.link.script]`): this unit's object
     /// defines the program's module state — exactly one per build.
     statics_here: bool,
 }
@@ -1158,14 +1158,14 @@ struct KeyComps {
     src: String,
     deps: String,
     wir: String,
-    /// s43: `summary-format <v> <cluster content key>` for a release
+    /// `summary-format <v> <cluster content key>` for a release
     /// cluster, `-` for a debug-tier module unit (whose objects must
     /// NOT be invalidated by a summary-format bump — the dev loop is
     /// Tier-F's, D4's honest-tiers tradeoff).
     sum: String,
 }
 
-/// Compile one entry file to a native executable at `out` (s31: the
+/// Compile one entry file to a native executable at `out` (`0a68e8c`: the
 /// `wolf build` pipeline — sema → mem → wir → per-module CLIF objects
 /// through the `.lu-cache` interface-hash skeleton → lld/cc link).
 /// Diagnostics are rendered to stderr by the caller's `sources`.
@@ -1198,19 +1198,19 @@ fn compile_native_inner(
     sources: &mut Sources,
     opts: &BuildOpts,
     // `resolved`: a dependency graph the caller already resolved —
-    // script mode (s53), whose manifest rode in the script's `//!` block
+    // script mode (wolf-lang#79), whose manifest rode in the script's `//!` block
     // rather than in a `wolf.pkg` on disk. `None` means "look for a
-    // manifest next to the entry", the s51 project path.
+    // manifest next to the entry", the `9107242` project path.
     resolved: Option<&wolf_pkg::Project>,
 ) -> Result<(), BuildStop> {
     let progress_unit = file.file_stem().unwrap_or_default().to_string_lossy();
     let mut phase_progress =
         wolf_span::progress::span("package", &progress_unit, "load+resolve", "");
     let mut sm = wolf_span::SourceMap::new();
-    // The s51 hookup: a real `wolf.pkg` next to the entry file makes
+    // The `9107242` hookup: a real `wolf.pkg` next to the entry file makes
     // this a *project* build — the dependency graph resolves first
     // (path trees in place, git trees via the pinned store; reading it
-    // executes nothing, D33), and its aliases become loader roots.
+    // executes nothing), and its aliases become loader roots.
     let root = file.parent().unwrap_or(Path::new("."));
     let owned_project = match resolved {
         Some(_) => None,
@@ -1230,11 +1230,11 @@ fn compile_native_inner(
             return Err(BuildStop::Errors(first_reported_code(&project.diagnostics)));
         }
     }
-    // kw04 (`[abi.target]`, K1): the build's target — the flag, else the
+    // wolf-lang#554 (`[abi.target]`, K1): the build's target — the flag, else the
     // root manifest's `target` (for `wolf build`/`run` only), else the
     // host. Selected before the front end: `cfg(target = "…")` reads it.
     let target = build_target(opts, pkg_project)?;
-    // kw05 (`[abi.asm.link]`): the root manifest's assembly sources,
+    // wolf-lang#557 (`[abi.asm.link]`): the root manifest's assembly sources,
     // read once — for the roster now, assembled after codegen.
     let listed_asm = asm::listed(pkg_project).map_err(BuildStop::Environment)?;
     let _target_scope = target
@@ -1242,7 +1242,7 @@ fn compile_native_inner(
         .then(|| wolf_sema::attrs::enter_build_target(wolf_backend::target::FREESTANDING));
     let res = resolve_from_entry(file, &mut sm, sources, std_root, pkg_project)
         .map_err(BuildStop::Environment)?;
-    // The warning system (s67): source `#[allow]` regions + manifest
+    // The warning system (`5fb500e`): source `#[allow]` regions + manifest
     // levels + CLI levels decide each warning's fate — dropped,
     // reported, or promoted to an error that stops the build.
     let scan = wolf_sema::scan_allows(&res.package);
@@ -1262,7 +1262,7 @@ fn compile_native_inner(
     // warnings across phases so a clean build still reports them.
     let mut pending: Vec<Diagnostic> = Vec::new();
     // `last`: the mem rung, the front end's final one. Before it a
-    // deny-promoted W1002 does not stop the build (s185, wolf-lang#469,
+    // deny-promoted W1002 does not stop the build (wolf-lang#478, wolf-lang#469,
     // `wolf_diag::waits_for_mem`): the refusal that retires it may come
     // from a later rung, and stopping on it at resolve reported the
     // retired wrong diagnosis in place of the E1001.
@@ -1288,10 +1288,10 @@ fn compile_native_inner(
         Ok(())
     };
     // The entry's front end is a rung of its own, as on `conform-run`'s
-    // ladder and in the LSP (ruling #28, wolf-lang#377): a program whose
+    // ladder and in the LSP (wolf-lang#377): a program whose
     // entry does not lex and parse reports those diagnostics and stops,
     // so the code at the top of the screen is the code every lane's
-    // record carries. Until s203 the resolve rung's reports were merged
+    // record carries. Until wolf-lang#546 the resolve rung's reports were merged
     // in and sorted with them, and a name error above the first parse
     // error took the top line.
     let entry_id = sm.intern(&wolf_sema::anchor_entry(file));
@@ -1310,7 +1310,7 @@ fn compile_native_inner(
     let mut resolve_diags = res.diagnostics.clone();
     resolve_diags.extend(scan.diagnostics.iter().cloned());
     gate(sources, &mut pending, resolve_diags, false)?;
-    // I13 (s51, s217): a package whose code reaches a capability — a
+    // I13 (`9107242`, `0d1180b`): a package whose code reaches a capability — a
     // std facade import, a host builtin from the sandbox table, a std
     // module that reaches one — must declare it in its manifest —
     // E1504, an error, never a warning.
@@ -1337,9 +1337,9 @@ fn compile_native_inner(
         });
     }
     gate(sources, &mut pending, tc.diagnostics.clone(), false)?;
-    // kw05 (`[abi.asm.roster]`): on the freestanding target a package
+    // wolf-lang#557 (`[abi.asm.roster]`): on the freestanding target a package
     // that lists assembly calls only into its roster or the hooks —
-    // the trap hook, the memory functions and (s223) the runtime's
+    // the trap hook, the memory functions and (wolf-lang#646) the runtime's
     // ambient pair, which a scheduler calls at a switch.
     if target.is_freestanding() && !listed_asm.is_empty() {
         let hooks: Vec<&str> = std::iter::once(wolf_backend::target::TRAP_HOOK)
@@ -1436,7 +1436,7 @@ fn compile_native_inner(
         eprintln!("wolf build: ICE: lowered WIR failed verification\n{e}");
         std::process::exit(2);
     }
-    // `--emit=wir`: the canonical textual dump (s24 round-trip format)
+    // `--emit=wir`: the canonical textual dump (the round-trip format)
     // — every stage inspectable. Deliberately BEFORE the mid-end: the
     // dump shows lowering's honest output; `--release --emit=llvm-ir`
     // shows the optimized module.
@@ -1447,7 +1447,7 @@ fn compile_native_inner(
             .map_err(|e| BuildStop::Environment(format!("write {}: {e}", out.display())))?;
         return Ok(());
     }
-    // kw04 (`[abi.target.none]`, `[abi.target.none.alloc]`, K10): on the
+    // wolf-lang#554 (`[abi.target.none]`, `[abi.target.none.alloc]`, K10): on the
     // freestanding target every construct that needs the hosted runtime,
     // allocates, or computes with a float is refused BY NAME here, on the
     // lowered module and before the mid-end, so both tiers answer alike
@@ -1465,7 +1465,7 @@ fn compile_native_inner(
             span: None,
         });
     }
-    // kw12: read on the same lowered module the scan read (a call the
+    // wolf-lang#592: read on the same lowered module the scan read (a call the
     // mid-end later folds away still ships the archive; harmless).
     let needs_none_rt = target.is_freestanding() && wolf_backend::target::uses_none_rt(&module);
     // c28 [ct.taint.verify], first run: the constructed WIR. Refusals
@@ -1475,20 +1475,20 @@ fn compile_native_inner(
     // inspecting a refused program's IR is a debugging aid, emission
     // of code is what the tier gates.)
     ct_build_gate(sources, &module, &render)?;
-    // The Tier-R mid-end (s42) and the whole-program phase (s43).
+    // The Tier-R mid-end (`c055bf8`) and the whole-program phase.
     //
     // `--release` compiles the module graph as ONE program (D4: LTO is
-    // the model, not a flag): the s42 pipeline runs per module, bodies
+    // the model, not a flag): the `c055bf8` pipeline runs per module, bodies
     // dedup by content hash, summaries drive clustering and the import
     // decision, and cross-cluster inlining follows. The debug tier
-    // keeps the plain s42 pipeline — its own dev loop, its own
-    // granularity (D4's honest tiers). `WOLF_MIDEND=1` forces the s42
+    // keeps the plain `c055bf8` pipeline — its own dev loop, its own
+    // granularity (D4's honest tiers). `WOLF_MIDEND=1` forces the `c055bf8`
     // pipeline onto the debug tier (the conc-conservatism differential
     // litmus runs spawn corpus through Tier-F with and without it).
     //
     // `WOLF_MIDEND=0` is the reverse hatch, and it exists for exactly
-    // one consumer: s44's IR-volume lane (#70). The contract states the
-    // budget as "LLVM IR handed to LLVM <= 50% of the NAIVE s41
+    // one consumer: `8e6216b`'s IR-volume lane (#70). The contract states the
+    // budget as "LLVM IR handed to LLVM <= 50% of the NAIVE `c650e73`
     // lowering", so the naive lowering has to be reachable — otherwise
     // the denominator is a guess. It is a MEASUREMENT mode, never a
     // supported build mode: the mid-end and the whole-program phase are
@@ -1503,7 +1503,7 @@ fn compile_native_inner(
     let mid_stats = std::env::var("WOLF_MIDEND_STATS").as_deref() == Ok("1");
     let midend_off = std::env::var("WOLF_MIDEND").as_deref() == Ok("0");
     let mut whole: Option<wolf_wir::midend::WholeProgram> = None;
-    // s45: the profile, if one was given. Read BEFORE the mid-end runs
+    // `9f7bdfe`: the profile, if one was given. Read BEFORE the mid-end runs
     // — a `.wprof` this compiler cannot read is a loud build error, not
     // a silently ignored file. (Not being given one is not an error and
     // never says anything at all.)
@@ -1530,7 +1530,7 @@ fn compile_native_inner(
         if opts.codegen_report {
             eprint!("{}", codegen_report(&wp));
         }
-        // Stale tolerance (s45): ONE summary line, never an error, and
+        // Stale tolerance (`9f7bdfe`): ONE summary line, never an error, and
         // only when something was actually stale. A fully stale profile
         // produces exactly the no-profile build — the line says so
         // rather than leaving the user to wonder why PGO did nothing.
@@ -1610,7 +1610,7 @@ fn compile_native_inner(
     drop(phase_progress);
     phase_progress =
         wolf_span::progress::span("package", &progress_unit, "codegen preparation", "");
-    // Backend: the driver drives the TRAIT; ClifBackend is the s28
+    // Backend: the driver drives the TRAIT; ClifBackend is the debug
     // implementation behind it (capabilities, never identity).
     let refuse = |phase: &'static str, e: wolf_backend::BackendError| match e {
         wolf_backend::BackendError::Unsupported(reason) => BuildStop::Refused {
@@ -1690,14 +1690,14 @@ fn compile_native_inner(
         }
     }
 
-    // `--emit=llvm-ir` (s41): the release tier's whole-module IR, one
+    // `--emit=llvm-ir` (`c650e73`): the release tier's whole-module IR, one
     // inspectable text — every stage inspectable, like `--emit=wir`.
     if opts.emit == Emit::LlvmIr {
         let mut backend =
             wolf_codegen_llvm::LlvmBackend::with_options(emit_opts(branch_weights.clone(), target))
                 .map_err(|e| refuse("wir", e))?;
         let all: Vec<wolf_wir::FuncId> = module.funcs.keys().collect();
-        // s125: trap sites in the inspectable IR too — the emitted
+        // `e561c6f`: trap sites in the inspectable IR too — the emitted
         // text is the release tier's real lowering, sites included.
         {
             let mut files = std::collections::HashMap::new();
@@ -1736,7 +1736,7 @@ fn compile_native_inner(
         return Ok(());
     }
 
-    // ---- per-module units (s31: the D7 spine, coarse and batch) ----
+    // ---- per-module units (`0a68e8c`: the D7 spine, coarse and batch) ----
     let pkg = &res.package;
     // FileId index → sema module.
     let mut file_mod: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
@@ -1746,7 +1746,7 @@ fn compile_native_inner(
         }
     }
     // Group WIR functions by defining module; synthetic functions (the
-    // entry shim) ride the root module's object (index 0 by s12
+    // entry shim) ride the root module's object (index 0 by resolution
     // construction).
     let mut by_module: std::collections::HashMap<usize, Vec<wolf_wir::FuncId>> =
         std::collections::HashMap::new();
@@ -1757,7 +1757,7 @@ fn compile_native_inner(
             .unwrap_or(0);
         by_module.entry(mi).or_default().push(fid);
     }
-    // s12 interfaces, topo-indexed → per-module (pkg_hash covers the
+    // Module interfaces, topo-indexed → per-module (pkg_hash covers the
     // package-visible surface: what in-package dependents can see).
     let ifaces = wolf_sema::build_interfaces(pkg);
     let mut iface_of: std::collections::HashMap<usize, &wolf_sema::Interface> =
@@ -1805,9 +1805,9 @@ fn compile_native_inner(
     //   - the same source with a different profile is a different key,
     //     so a stale object is never reused across a profile change;
     //   - the same source with the same profile hits the cache, and the
-    //     hit is byte-identical to a cold build (the s43 invariant,
+    //     hit is byte-identical to a cold build (the invariant,
     //     unchanged);
-    //   - a build with NO profile keys as `-`, exactly as before s45,
+    //   - a build with NO profile keys as `-`, exactly as before `9f7bdfe`,
     //     so nothing about the default path moved.
     // The `.wprof` VERSION rides too: a reader change must invalidate
     // objects even when the file's bytes did not move.
@@ -1843,13 +1843,13 @@ fn compile_native_inner(
     if opts.debug_frame {
         env_comp.push_str(" debug-frame-v1");
     }
-    // kw04: a freestanding object is a different object for the same
+    // wolf-lang#554: a freestanding object is a different object for the same
     // source; a hosted build's key is unchanged.
     if target.is_freestanding() {
         env_comp.push_str(&format!(" target {}", wolf_backend::target::FREESTANDING));
     }
     let mut units: Vec<ModUnit> = Vec::new();
-    // ---- release: cluster units (s43 target 5) -------------------------
+    // ---- release: cluster units -----------------------------------------
     //
     // Release-mode incrementality is deliberately COARSE (D4): the
     // object cache is keyed per cluster on (member + import body
@@ -1881,7 +1881,7 @@ fn compile_native_inner(
                 continue;
             }
             let wir_text = wolf_wir::print_selected(&module, &funcs);
-            // s125: canonical WIR deliberately drops srcspans (D8), but
+            // `e561c6f`: canonical WIR deliberately drops srcspans (D8), but
             // trap SITES are codegen output resolved from them — a
             // line-shifting edit that leaves every body hash intact
             // must still rebuild the cluster, or a cached object serves
@@ -2009,7 +2009,7 @@ fn compile_native_inner(
             statics_here: false,
         });
     }
-    // kw09 (`[mem.static]`, `[abi.link.script]`): module state is defined
+    // wolf-lang#576 (`[mem.static]`, `[abi.link.script]`): module state is defined
     // in exactly one object — the entry unit's, else the first — and
     // imported by the rest. That object's codegen input grows by the
     // state it defines, so its key folds that text in; a program with no
@@ -2037,7 +2037,7 @@ fn compile_native_inner(
     // AND writes — the determinism oracle builds fully fresh.
     //
     // An INSTRUMENTED build never touches the object cache at all
-    // (s45): its objects are not release artifacts, they are a
+    // (`9f7bdfe`): its objects are not release artifacts, they are a
     // measuring instrument, and the surest way to keep one out of a
     // release binary is for it never to be written down. The key would
     // have kept them apart on its own; not writing them means the
@@ -2047,7 +2047,7 @@ fn compile_native_inner(
     } else {
         opts.cache_root.as_ref().map(|r| r.join(".lu-cache"))
     };
-    // s12 interface-file emission: every module's `.wolfi` + content
+    // Interface-file emission: every module's `.wolfi` + content
     // hash persists next to the objects it keys.
     if let Some(cache) = &cache {
         let ifdir = cache.join("ifaces");
@@ -2111,7 +2111,7 @@ fn compile_native_inner(
     }
 
     // Acquire object bytes per unit: cache hit or compile. Clusters
-    // lower through the backend INDEPENDENTLY (s43 target 4), so the
+    // lower through the backend INDEPENDENTLY, so the
     // release tier fans them out over the machine's cores — one
     // backend instance per worker, results collected IN UNIT ORDER so
     // the link inputs (and the accounting lines) stay byte-stable
@@ -2245,7 +2245,7 @@ fn compile_native_inner(
                     .map_err(|e| BuildStop::Environment(format!("write {}: {e}", p.display())))?;
             }
         }
-        // kw05 (`[abi.asm.link]`): each listed source's object beside
+        // wolf-lang#557 (`[abi.asm.link]`): each listed source's object beside
         // the build's own, `K.asm-<stem>.o`, for the boot code's link.
         for (spelled, src) in &listed_asm.sources {
             let obj = asm::beside(out, spelled);
@@ -2255,7 +2255,7 @@ fn compile_native_inner(
                 eprintln!("wolf build: assembled {spelled} -> {}", obj.display());
             }
         }
-        // kw12 (`[abi.target.none.alloc]`): an object that calls into the
+        // wolf-lang#592 (`[abi.target.none.alloc]`): an object that calls into the
         // freestanding runtime gets the runtime's `no_std` archive beside
         // it, `K.rt-none.a`, for the boot code's link. An object that
         // allocates nothing gets none, and imports exactly what it did.
@@ -2283,7 +2283,7 @@ fn compile_native_inner(
         }
         return Ok(());
     }
-    // kw05 (`[abi.asm.link]`): a linked build hands each listed
+    // wolf-lang#557 (`[abi.asm.link]`): a linked build hands each listed
     // source's object to the link beside the module objects. A build
     // that lists nothing links exactly as before.
     for (spelled, src) in &listed_asm.sources {
@@ -2302,7 +2302,7 @@ fn compile_native_inner(
             .unwrap_or_else(|| "asm".to_string());
         objects.push((format!("asm-{stem}"), bytes));
     }
-    // `[abi.target.none.hooks]` (kw04): the hosted toolchain defines the
+    // `[abi.target.none.hooks]` (wolf-lang#554): the hosted toolchain defines the
     // trap hook as the runtime's own report-and-exit, so a hosted program
     // that calls `wolf_trap` (as a freestanding object's logic does when
     // a hosted test links it) traps exactly as its own checks do. It is a
@@ -2329,7 +2329,7 @@ fn compile_native_inner(
     )
 }
 
-/// `--codegen-report` (s43): the whole-program phase's decisions, in
+/// `--codegen-report`: the whole-program phase's decisions, in
 /// the frozen summary format plus one line per cluster. OUR diagnostic
 /// surface — the partition itself stays compiler-chosen.
 fn codegen_report(wp: &wolf_wir::midend::WholeProgram) -> String {
@@ -2354,14 +2354,14 @@ fn codegen_report(wp: &wolf_wir::midend::WholeProgram) -> String {
 /// scoped-noalias, no `!range`/`!invariant.load`/`!prof`, alignment
 /// claims dropped to 1.
 ///
-/// This is s44's metadata-drop sentinel (D42 ruling 3), the permanent
+/// This is `8e6216b`'s metadata-drop sentinel, the permanent
 /// nightly lane that PRICES the bonus channel: metadata is a bonus (D2)
 /// — our own mid-end exploits the same facts in WIR, so dropping it
 /// costs speed, never correctness. Compiling the A-family both ways per
 /// commit is how channel decay (an LLVM bump quietly ignoring us) shows
 /// up as a number instead of as a mystery. Never a supported build
 /// mode; the flag is deliberately an env var, not a CLI switch.
-/// `branch_weights` is s45's measured `!prof` channel; `None` (no
+/// `branch_weights` is `9f7bdfe`'s measured `!prof` channel; `None` (no
 /// profile) leaves the IR byte-identical to a pre-s45 build, and
 /// `WOLF_STRIP_FACTS=1` silences it with every other channel — a
 /// measured weight is a fact like any other, and the sentinel prices
@@ -2373,16 +2373,16 @@ fn emit_opts(
     wolf_codegen_llvm::EmitOptions {
         strip_facts: std::env::var("WOLF_STRIP_FACTS").as_deref() == Ok("1"),
         branch_weights,
-        // The host target (s127): the backend resolves `None` to the
+        // The host target (`63454f6`): the backend resolves `None` to the
         // host and refuses unsupported hosts by name. The freestanding
-        // target (kw04) is pinned explicitly and emitted from any host.
+        // target (wolf-lang#554) is pinned explicitly and emitted from any host.
         target: target
             .is_freestanding()
             .then_some(wolf_codegen_llvm::ReleaseTarget::X86_64None),
     }
 }
 
-/// The build's target (kw04, `[abi.target]`, K1): `--target`, else the
+/// The build's target (wolf-lang#554, `[abi.target]`, K1): `--target`, else the
 /// root manifest's `target` when this command reads it, else the host.
 /// A freestanding build emits objects only (`[abi.target.none]`): `bin`
 /// is refused by name, as are the two hosted-runtime build modes.
@@ -2442,7 +2442,7 @@ fn load_profile(path: &Path) -> Result<wolf_wir::profile::Profile, BuildStop> {
 /// backend instance, its own DWARF builder over ONLY its files (the
 /// object must not observe other modules' file tables — cache keys
 /// don't fold them), trap table + entry shim only in the entry unit.
-/// `release` selects the LLVM tier (s41) behind the SAME trait — the
+/// `release` selects the LLVM tier (`c650e73`) behind the SAME trait — the
 /// driver branches on capabilities below, never on identity.
 fn compile_unit(
     module: &wolf_wir::Module,
@@ -2471,7 +2471,7 @@ fn compile_unit(
                 .map_err(refuse)?,
         )
     } else {
-        // kw09 (`[abi.link.section]`): per-function sections only for an
+        // wolf-lang#576 (`[abi.link.section]`): per-function sections only for an
         // object that places a function — every other object is laid
         // out exactly as before.
         let placed = u
@@ -2482,7 +2482,7 @@ fn compile_unit(
     };
     // The unit's source files as plain data — display path + line
     // starts — for two consumers with one truth: the trap-site
-    // rendering (s125, every tier) and the DWARF builder (s30, the
+    // rendering (`e561c6f`, every tier) and the DWARF builder (`8a5747d`, the
     // debug tier). Only THIS unit's files, as before (the object must
     // not observe other modules' file tables — cache keys don't fold
     // them).
@@ -2512,9 +2512,9 @@ fn compile_unit(
         );
     }
     backend.source_files(files.clone());
-    // DWARF v0 (s30): the debug tier always carries debug info — the
+    // DWARF v0 (`8a5747d`): the debug tier always carries debug info — the
     // Cranelift backend IS the debug tier (release is the LLVM tier,
-    // s41). The builder collects the DebugSink stream per object.
+    // `c650e73`). The builder collects the DebugSink stream per object.
     let mut dwarf = if backend.capabilities().dwarf_fidelity != wolf_backend::DwarfFidelity::None {
         let comp_dir = std::env::current_dir()
             .map(|d| d.display().to_string())
@@ -2557,7 +2557,7 @@ fn compile_unit(
 /// the link through lld (D1: lld ships with the toolchain — packaging
 /// is c13/s66's problem, the probe is v0's honest posture).
 ///
-/// macOS carve-out (s59): v0 links through `cc` = Apple clang = Apple
+/// macOS carve-out (`7a77edd`): v0 links through `cc` = Apple clang = Apple
 /// ld, whose AUTOMATIC ad-hoc code signature is the v0 codesigning
 /// story — an arm64 Mach-O executes only if signed, and Apple ld signs
 /// every output by itself. lld is never routed here even when a
@@ -2640,7 +2640,7 @@ fn link_objects(
     // The staging dir is UNIQUE per link (pid + nanos): two
     // concurrent links may stage byte-identical objects, and a shared
     // directory hands one link's post-link cleanup the other link's
-    // inputs (the s59 content-hash scheme collided by design exactly
+    // inputs (the `7a77edd` content-hash scheme collided by design exactly
     // when content was equal — measured as a raced `remove_dir_all`
     // deleting `00-root.o` under a running `cc`). Determinism on
     // macOS, where the binary EMBEDS staging paths in its N_OSO
@@ -2757,7 +2757,7 @@ fn link_staged(
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
     let mut cmd = std::process::Command::new(&cc);
     cmd.args(layout_args);
-    // macOS determinism, both halves (s59): ZERO_AR_DATE zeroes the
+    // macOS determinism, both halves (`7a77edd`): ZERO_AR_DATE zeroes the
     // debug map's N_OSO timestamps (ld64 honors it; dsymutil treats 0
     // as "no check" — the Rust archives already do this), and
     // `-oso_prefix` strips the unique staging prefix from the N_OSO
@@ -2777,7 +2777,7 @@ fn link_staged(
     // What a Rust staticlib needs from the platform. On linux that is
     // pthreads + libdl + libm as separate archives; on macOS every one
     // of those lives in libSystem, which `cc` links implicitly — an
-    // explicit `-ldl` has nothing to resolve to (s59).
+    // explicit `-ldl` has nothing to resolve to (`7a77edd`).
     cmd.arg(rt);
     #[cfg(target_os = "macos")]
     cmd.args(["-lpthread", "-lm"]);
@@ -2799,7 +2799,7 @@ fn link_staged(
     cmd.arg("-Wl,-dead_strip");
     #[cfg(not(target_os = "macos"))]
     cmd.arg("-Wl,--gc-sections");
-    // kw04: `wolf_trap` = the runtime's sited reporter, for a program
+    // wolf-lang#554: `wolf_trap` = the runtime's sited reporter, for a program
     // that imports the hook (see `compile_native`); the reporter is
     // forced in, since an alias alone pulls no archive member.
     if trap_hook {
@@ -2831,7 +2831,7 @@ fn link_staged(
     }
     let status = status::run_tool(&mut cmd)
         .map_err(|e| BuildStop::Environment(format!("cannot run `{cc}`: {e}")));
-    // macOS (s59): Apple's static link does NOT copy DWARF into the
+    // macOS (`7a77edd`): Apple's static link does NOT copy DWARF into the
     // executable — it writes a debug MAP whose entries point at the
     // staging objects, and `dsymutil` links those into `<out>.dSYM`.
     // That must happen BEFORE the staging dir is deleted or the map
@@ -2874,7 +2874,7 @@ fn link_staged(
     Ok(())
 }
 
-/// The windows link (s60a, the bring-up): a COFF linker in `link.exe`
+/// The windows link (wolf-lang#207, the bring-up): a COFF linker in `link.exe`
 /// dialect over the staged objects, `wolf_rt.lib`, and the import
 /// libraries a Rust staticlib needs on this host — exactly the set
 /// `rustc --print native-static-libs` names for wolf_rt
@@ -2886,7 +2886,7 @@ fn link_staged(
 /// PE timestamp so cached and `--no-cache` links are bit-identical.
 /// The lld flavors keep wolf's DWARF (`.debug_*` COFF sections) with
 /// `/DEBUG:DWARF`; `link.exe` has no such switch and drops them — the
-/// debugger story on windows is s60's, not the bring-up's.
+/// debugger story on windows is wolf-lang#207 and #218's, not the bring-up's.
 #[cfg(windows)]
 #[allow(clippy::too_many_arguments)]
 fn link_staged(
@@ -2935,7 +2935,7 @@ fn link_staged(
         "bcrypt.lib",
         "msvcrt.lib",
     ]);
-    // kw04: `wolf_trap` = the runtime's sited reporter, for a program
+    // wolf-lang#554: `wolf_trap` = the runtime's sited reporter, for a program
     // that imports the hook (see `compile_native`).
     if trap_hook {
         cmd.arg("/INCLUDE:__wolf_rt_trap_at")
@@ -2976,7 +2976,7 @@ struct WindowsLinker {
     how: &'static str,
 }
 
-/// The windows linker discovery order (s60a, documented in
+/// The windows linker discovery order (wolf-lang#207, documented in
 /// `docs/platforms.md`):
 ///
 /// 1. `WOLF_LINKER` — an explicit path, taken as-is (the `CC` twin).
@@ -2997,7 +2997,7 @@ struct WindowsLinker {
 /// with Visual Studio Build Tools' "Desktop development with C++"
 /// workload, and the discovery hands their `LIB` directories to
 /// whichever linker won. Bundling them so no install is needed at
-/// all is s47's (mingw-w64 import libs), named in the refusal.
+/// all is later work (mingw-w64 import libs), named in the refusal.
 #[cfg(windows)]
 fn windows_linker() -> Result<WindowsLinker, BuildStop> {
     const TARGET: &str = "x86_64-pc-windows-msvc";
@@ -3126,7 +3126,7 @@ fn find_rt_lib() -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-/// Locate the freestanding runtime archive (kw12,
+/// Locate the freestanding runtime archive (wolf-lang#592,
 /// [`wolf_backend::target::NONE_RT_LIB`]): `WOLF_RT_NONE_LIB` wins;
 /// otherwise next to the running `wolf` binary (the dist archive is
 /// flat); otherwise where `cargo xtask rt-none` builds it in a checkout,
@@ -3161,15 +3161,15 @@ struct BuildCli {
     /// Arguments after the file (`wolf run prog.lu -- args…` or just
     /// trailing words): the program's argv.
     prog_args: Vec<std::ffi::OsString>,
-    /// s53 script-mode posture (`--locked`, `--update`, `--offline`,
+    /// wolf-lang#79 script-mode posture (`--locked`, `--update`, `--offline`,
     /// `--yes`). Ignored by `wolf build` of a non-script.
     script: script_cmd::Posture,
 }
 
-/// Parse the shared build/run flag surface (s31): `-o|--out`,
+/// Parse the shared build/run flag surface (`0a68e8c`): `-o|--out`,
 /// `--emit=wir|obj|bin|llvm-ir`, `--no-cache`, `--verbose`,
 /// `--checked`, `--debug` (the default; accepted), `--release` (the
-/// s41 LLVM tier), `--std-root`.
+/// `c650e73` LLVM tier), `--std-root`.
 fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
     let usage = || -> ! { crate::help::usage_exit(cmd) };
     let fail = |msg: &str| -> ! {
@@ -3289,7 +3289,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
             }
             opts.assembler = Some(PathBuf::from(v));
         } else if a == "--target" {
-            // kw04 (`[abi.target]`, K1): the build's target triple.
+            // wolf-lang#554 (`[abi.target]`, K1): the build's target triple.
             i += 1;
             match args.get(i) {
                 Some(v) => opts.target = Some(v.clone()),
@@ -3337,11 +3337,11 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
             // The default tier: DWARF on, Cranelift. Accepted for
             // symmetry.
         } else if a == "--release" {
-            // The s41 LLVM tier. Checked semantics are IDENTICAL (X3
+            // The `c650e73` LLVM tier. Checked semantics are IDENTICAL (X3
             // is profile-independent) — only the speed changes.
             opts.release = true;
         } else if a == "--codegen-report" {
-            // s43: dump the summary index + cluster/import decisions.
+            // dump the summary index + cluster/import decisions.
             opts.codegen_report = true;
         } else if a == "--one-unit" {
             // #1238: the whole program as one codegen unit (release).
@@ -3353,7 +3353,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
                 _ => fail("--strip takes a level: --strip=debug or --strip=all"),
             };
         } else if a == "--profile-gen" {
-            // s45: instrument, dumping `default.wprof` in the CWD.
+            // `9f7bdfe`: instrument, dumping `default.wprof` in the CWD.
             opts.profile_gen = Some(PathBuf::new());
         } else if let Some(v) = a.strip_prefix("--profile-gen=") {
             if v.is_empty() {
@@ -3397,7 +3397,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
         fail("--one-unit sets the release tier's codegen units; pass --release");
     }
     // Both PGO flags are release-tier surface: the consumers are the
-    // s42 inliner, the s43 clusterer and the LLVM tier's block
+    // `c055bf8` inliner, the clusterer and the LLVM tier's block
     // placement, none of which the debug tier runs. Saying so is
     // better than silently instrumenting a build that will never use
     // the result.
@@ -3432,7 +3432,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
     }
 }
 
-/// `[conf.exit]` (s169, wolf-lang#32 closed into #150): the front
+/// `[conf.exit]` (wolf-lang#427, wolf-lang#32 closed into #150): the front
 /// door's process status names the OUTCOME CLASS of the command.
 ///
 /// - a **rejection** — the program is illegal — is `EXIT_REJECTED`,
@@ -3441,7 +3441,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
 /// - a **tool error** — no file, bad flag, no linker — is
 ///   `EXIT_TOOL_ERROR`.
 ///
-/// Until s169 wolf spelled all of the first two `1`, and `1` is what a
+/// Until wolf-lang#427 wolf spelled all of the first two `1`, and `1` is what a
 /// program that RAN and returned an error out of `main` exits with.
 /// The cost was measured, not hypothetical: wolf-book's sample runner
 /// carried `run(exit=1)` fences green across four pin bumps for two
@@ -3510,7 +3510,7 @@ fn report_build_stop(cmd: &str, stop: BuildStop, sources: &Sources) -> ! {
                     wolf_diag::render_source_span(span, sources, &RenderOptions::default())
                 );
             }
-            // s266 (#932, R-s266-1 A): a refusal whose construct names
+            // wolf-lang#949 and #954 (#932, answer A): a refusal whose construct names
             // a likelier mistake than a gap says so under the source.
             if let Some(note) = wolf_sema::ledger_note(&reason) {
                 eprintln!("  = note: {note}");
@@ -3526,7 +3526,7 @@ fn report_build_stop(cmd: &str, stop: BuildStop, sources: &Sources) -> ! {
 
 /// `wolf build <file.lu> [-o OUT] [--emit=…] [--no-cache] [--verbose]
 /// [--checked] [--std-root <dir>]` — an entry file becomes a native
-/// executable through the `.lu-cache` rebuild skeleton (s31). Refusals
+/// executable through the `.lu-cache` rebuild skeleton (`0a68e8c`). Refusals
 /// name the construct and the deepest completed phase (the
 /// conservatism ledger extends to codegen; nothing is silently
 /// interpreted instead).
@@ -3588,8 +3588,8 @@ fn build(args: &[String]) {
 }
 
 /// `wolf run <file.lu> [prog args…]` — build into the package cache
-/// and exec, exit code propagated (the cargo-run sugar promised at
-/// s12). All build flags apply; the binary lands in `.lu-cache/bin/`.
+/// and exec, exit code propagated (the cargo-run sugar promised early).
+/// All build flags apply; the binary lands in `.lu-cache/bin/`.
 fn run(args: &[String], raw: &[std::ffi::OsString]) {
     let mut cli = parse_build_cli("run", args, true);
     // Parsing compiler flags uses text, but the program's suffix must
@@ -3604,7 +3604,7 @@ fn run(args: &[String], raw: &[std::ffi::OsString]) {
         eprintln!("wolf run: --emit makes no sense here; use `wolf build`");
         std::process::exit(2);
     }
-    // kw04 (`[abi.target.none]`): a freestanding object has no host
+    // wolf-lang#554 (`[abi.target.none]`): a freestanding object has no host
     // process to run in. (A manifest-selected target is refused by the
     // build itself: `bin` is not emitted for it.)
     if let Some(t) = &cli.opts.target {
@@ -3624,7 +3624,7 @@ fn run(args: &[String], raw: &[std::ffi::OsString]) {
             }
         }
     }
-    // s53 script mode: a file that announces itself with `#!` or with a
+    // wolf-lang#79 script mode: a file that announces itself with `#!` or with a
     // `pkg { … }` frontmatter block is a first-class package whose state
     // lives in the cache, never next to the script.
     let text = std::fs::read_to_string(&cli.file).unwrap_or_default();
@@ -3681,7 +3681,7 @@ fn run(args: &[String], raw: &[std::ffi::OsString]) {
     }
 }
 
-/// The script-mode half of `wolf run` (s53). Never returns: a script
+/// The script-mode half of `wolf run` (wolf-lang#79). Never returns: a script
 /// either execs its program or exits with a reason.
 ///
 /// The warm path is the point. Second run: read the file, hash it with
@@ -3694,8 +3694,8 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
     let mut sources = Sources::new();
     let mut text = text.to_string();
     let mut script = script_cmd::prepare(&path, &text, cli.script, &mut sm, &mut sources);
-    // The prompt (s53 §3): in SCRIPT mode a missing dependency is a
-    // question — project mode keeps the s51 error-with-fix-it, and
+    // The prompt (wolf-lang#79 §3): in SCRIPT mode a missing dependency is a
+    // question — project mode keeps the `9107242` error-with-fix-it, and
     // nothing here changes that. Answered once, then re-resolved: the
     // accepted entry is real frontmatter, so the second pass runs the
     // ordinary path with nothing special about it.
@@ -3806,7 +3806,7 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
         std::process::exit(2);
     }
     // Artifacts live in the cache, so the script's own directory is
-    // never written to (s53: "no cache writes beyond builds/").
+    // never written to (wolf-lang#79: "no cache writes beyond builds/").
     cli.opts.cache_root = Some(script.build_dir.clone());
     let mut sources = Sources::new();
     match compile_native(
@@ -3824,8 +3824,8 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
 }
 
 /// `wolf fix <file.lu> [--apply] [--std-root <dir>]` — promote
-/// machine-applicable suggestions to applied edits (s67; the s10
-/// suggestion machinery, D34's promised subcommand).
+/// machine-applicable suggestions to applied edits (`5fb500e`; the
+/// suggestion machinery's promised subcommand).
 ///
 /// Dry-run by default: lists every fix it would make and exits 1 so
 /// scripts can gate on "fixes pending"; `--apply` writes the files.
@@ -4078,12 +4078,12 @@ fn fix(args: &[String]) {
     }
 }
 
-/// The s28 native rung for `conform-run --native`: compile the
+/// The native rung for `conform-run --native`: compile the
 /// mem-clean file to a real executable, run it, and report the run
 /// verdict — `exit(N)`, or `trap(kind)` recovered from the
 /// `wolf-trap:` stderr contract ([`wolf_rt::native`]). Refusals keep
 /// the honest phase: `mem` when lowering refused, `wir` when the
-/// backend did. `release` routes codegen through the s41 LLVM tier —
+/// backend did. `release` routes codegen through the `c650e73` LLVM tier —
 /// the differential lane that holds the two tiers to ONE behavior.
 fn native_run(
     file: &Path,
@@ -4205,7 +4205,7 @@ fn native_run(
 /// static rungs now speak in the same words, and `xtask lane-coverage`
 /// reads them off stderr for the residue report.
 ///
-/// s134 (#219): the RECORD names the construct too, as extension keys
+/// wolf-lang#221 (#219): the RECORD names the construct too, as extension keys
 /// (`[proto.record.ext]`): `x-unsupported-construct` and
 /// `x-unsupported-span`. The `diagnostics` array stays empty — an
 /// `unsupported` verdict carries no partial diagnostics, and a refusal
@@ -4231,7 +4231,7 @@ fn report_refusal(
     }
 }
 
-/// The record half of a refusal (s134, #219): the construct by name
+/// The record half of a refusal (wolf-lang#221, #219): the construct by name
 /// and, when the refusal has one, its span.
 fn record_refusal(
     x_ext: &mut Vec<(&'static str, serde_json::Value)>,
@@ -4240,7 +4240,7 @@ fn record_refusal(
     sources: &Sources,
 ) {
     x_ext.push(("x-unsupported-construct", serde_json::json!(construct)));
-    // s266 (#932): the refusal's note, where its construct has one.
+    // wolf-lang#949 and #954 (#932): the refusal's note, where its construct has one.
     if let Some(note) = wolf_sema::ledger_note(construct) {
         x_ext.push(("x-unsupported-note", serde_json::json!(note)));
     }
@@ -4270,7 +4270,7 @@ const PHASES: [&str; 8] = [
     "run",
 ];
 
-/// Execute a mem-clean package under the s23 miri-lite UB machine and
+/// Execute a mem-clean package under the miri-lite UB machine and
 /// shape the run-rung observation: verdicts per `[proto.record.verdict]`
 /// (`exit`/`trap`/`ub(mem.ub)`), UB details as `x-ub-*` extension keys
 /// (row, clause, spans — the oracle-compatible surface), and the E1401
@@ -4291,7 +4291,7 @@ fn checked_run(
     argv: &[Vec<u8>],
 ) -> (&'static str, String, Vec<Diagnostic>) {
     use wolf_mem::ubcheck::{self, Budget, RunOpts, Verdict};
-    // s226 (`[exec.checked.sched]`): `--seed=N` selects the checked
+    // wolf-lang#657 (`[exec.checked.sched]`): `--seed=N` selects the checked
     // machine's schedule; absent, every decision takes its first
     // candidate (seed 0).
     match ubcheck::run_checked_with_opts(
@@ -4331,7 +4331,7 @@ fn checked_run(
                 Verdict::Trap(t) => {
                     x_ext.push(("x-trap-clause", serde_json::json!(t.clause)));
                     x_ext.push(("x-trap-span", serde_json::json!([t.span.lo, t.span.hi])));
-                    // s169: the same site in the spelling a person
+                    // wolf-lang#427: the same site in the spelling a person
                     // reads, beside the bytes a machine compares. The
                     // native tier already prints `at <file>:<line>:<col>`
                     // ([conf.trap.report]); a record reader had only
@@ -4356,7 +4356,7 @@ fn checked_run(
                         "x-ub-tag-span",
                         serde_json::json!([f.tag_span.lo, f.tag_span.hi]),
                     ));
-                    // The s22 attribution fact the verdict traces to.
+                    // The attribution fact the verdict traces to.
                     if let Some((op, span)) = ubcheck::attribute(&f, &mem.facts) {
                         x_ext.push(("x-ub-op", serde_json::json!(op)));
                         x_ext.push(("x-ub-op-span", serde_json::json!([span.lo, span.hi])));
@@ -4440,13 +4440,13 @@ fn ct_gate(
     Err(("wir", format!("fail({code})"), all))
 }
 
-/// The s25 `wir` rung: Braun-construct WIR from the typed HIR of a
+/// The `wir` rung: Braun-construct WIR from the typed HIR of a
 /// mem-clean package. Any honest refusal keeps the ladder at
 /// `mem`/`unsupported` (the conservatism ledger). A lowered module
 /// that fails the verifier or the print→parse→print fixpoint is a
 /// compiler bug — a deterministic ICE (exit 2), never a verdict.
 ///
-/// A CLEAN lowering is `wir`/`pass` — s169's amendment
+/// A CLEAN lowering is `wir`/`pass` — wolf-lang#427's amendment
 /// ([proto.record.pass]). This is the default lane's deepest rung and
 /// it executes nothing, so `pass` is the whole of what the record can
 /// honestly say: the ladder completed and found nothing to report.
@@ -4496,14 +4496,14 @@ fn wir_rung(
             s.vtables_unique
         );
     }
-    // s169 ([proto.record.pass], wolf-lang#150/#343): the lowering is
+    // wolf-lang#427 ([proto.record.pass], wolf-lang#150/#343): the lowering is
     // clean, so the compiler HAS NO COMPLAINT about this program —
     // and the default lane runs nothing, because there is no WIR
     // interpreter. Both of those are `pass`: an explicit `--phase=wir`
     // stop and a full-ladder run that reached this lane's deepest rung
     // are the same fact, and the record spells it the same way.
     //
-    // Until s169 the second one was `unsupported`, which is a claim
+    // Until wolf-lang#427 the second one was `unsupported`, which is a claim
     // about the PROGRAM — the conservatism ledger, a construct outside
     // scope. It was not true of a single clean program, and every
     // downstream reader had to route around it: wolf-book's runner
@@ -4518,22 +4518,22 @@ fn wir_rung(
 /// SHA-256 (FIPS 180-4) for the observation record's `stdout_sha256`
 /// and every `.lu-cache` rebuild key. The implementation lives in
 /// `wolf_wir::hash` — ONE hash for the toolchain, shared with the D8
-/// content addressing the whole-program phase does over bodies (s43
+/// content addressing the whole-program phase does over bodies (the whole-program phase
 /// moved it there; wolf stays build-script- and heavy-dependency-free,
-/// D33/D15).
+/// by rule).
 fn sha256_hex(data: &[u8]) -> String {
     wolf_wir::sha256_hex(data)
 }
 
 /// Observation record ([proto.record]). The deepest implemented phase is
-/// `mem` (s18): each rung either stops with `fail(code)`, passes at
+/// `mem`: each rung either stops with `fail(code)`, passes at
 /// the requested rung, or falls through deeper; a file with any
 /// NotYetCheckable body stops at the last completed rung +
 /// `unsupported` — the conservatism ledger keeps showing exactly what
 /// the compiler cannot do yet. `--phase=none` remains the pre-s07 stub
 /// record.
 ///
-/// Diagnostics ride stderr (s10): the human CLI format by default, one
+/// Diagnostics ride stderr: the human CLI format by default, one
 /// diag-schema JSON object per line with `--error-format=json`. The
 /// stdout record's `diagnostics` array stays spec/06-minimal
 /// (`{code, span, severity}`) — the record schema is frozen by the
@@ -4556,14 +4556,14 @@ fn conform_run(args: &[String]) {
     let mut phase: Option<String> = None;
     let mut error_format = "human".to_string();
     let mut dump: Option<String> = None;
-    // The s23 miri-lite routing stub: `--checked` (or WOLF_CHECKED=1,
+    // The miri-lite routing stub: `--checked` (or WOLF_CHECKED=1,
     // for harnesses that cannot add flags) executes a mem-clean file
     // under the UB machine and reports the run rung. Full `wolf run
-    // --checked` integration lands s31.
+    // --checked` integration lands `0a68e8c`.
     let mut checked = std::env::var("WOLF_CHECKED")
         .map(|v| v == "1")
         .unwrap_or(false);
-    // The s28 native rung: `--native` (or WOLF_NATIVE=1) compiles a
+    // The native rung: `--native` (or WOLF_NATIVE=1) compiles a
     // mem-clean file through wir → Cranelift → cc and reports the RUN
     // verdict of the real binary — M1's first light. Refusals keep the
     // honest phase, exactly like `--checked`.
@@ -4571,14 +4571,14 @@ fn conform_run(args: &[String]) {
         .map(|v| v == "1")
         .unwrap_or(false);
     // `--release` (or WOLF_RELEASE=1) routes the native rung through
-    // the s41 LLVM tier — the corpus/differ release lane.
+    // the `c650e73` LLVM tier — the corpus/differ release lane.
     let mut release = std::env::var("WOLF_RELEASE")
         .map(|v| v == "1")
         .unwrap_or(false);
-    // `--zstats` (s25): peephole hit-rate counters from the wir rung's
+    // `--zstats`: peephole hit-rate counters from the wir rung's
     // builder, dumped on stderr — the Click claim, measured.
     let mut zstats = false;
-    // s169 (#49, wolf-std F-0046/F-0053): `--deny-warnings` reaches
+    // wolf-lang#427 (#49, wolf-std F-0046/F-0053): `--deny-warnings` reaches
     // `conform-run`. The flag is already on `build`, `test` and `doc`,
     // and wolf-std consumes the toolchain through `conform-run` and
     // the record protocol ALONE (its coupling doctrine) — so until now
@@ -4592,14 +4592,14 @@ fn conform_run(args: &[String]) {
     // `#[allow]` attribute is a different thing and is honored — it is
     // part of the program (spec/01 §9.3).
     let mut lints = LintLevels::new();
-    // s73: `--seed=N` reaches the native runtime (`WOLF_SCHED_SEED`
-    // drives the s32/s36 scheduler PRNG) — `[proto.seed.flag]` made
+    // `8f49989`: `--seed=N` reaches the native runtime (`WOLF_SCHED_SEED`
+    // drives the s32/`9c337ba` scheduler PRNG) — `[proto.seed.flag]` made
     // real for the native rung; the record reports `seeded` honestly.
     let mut seed: Option<u64> = None;
-    // s226: a seed reached a checked execution.
+    // wolf-lang#657: a seed reached a checked execution.
     let mut checked_seeded = false;
     let mut argv: Vec<Vec<u8>> = Vec::new();
-    // kw04 (`[abi.target]`, kw00 F1 §4): `--target <triple>`. No machine
+    // wolf-lang#554 (`[abi.target]`): `--target <triple>`. No machine
     // here runs a freestanding program — it has no `main`, no host
     // process, no runtime — so the freestanding target is refused by
     // name on every rung, never run; the host's own triple is the
@@ -4731,7 +4731,7 @@ fn conform_run(args: &[String]) {
         eprintln!("wolf conform-run: no such file: {file}");
         std::process::exit(2);
     }
-    // s232 (#691, `[os.signal.checked]`): before any thread of this
+    // wolf-lang#715 (#691, `[os.signal.checked]`): before any thread of this
     // process exists, a checked run blocks the catchable signals here,
     // so every thread made from now on (the compiler's, the run's tasks)
     // blocks them too, and the machine's own thread — which puts back
@@ -4759,15 +4759,15 @@ fn conform_run(args: &[String]) {
     // order): filled after the ladder runs, when every file the run
     // loaded has been interned.
     let mut files_table: Vec<String> = Vec::new();
-    // `--checked` run-rung observations (s23): the program's stdout
+    // `--checked` run-rung observations: the program's stdout
     // and the UB/trap extension keys ([proto.record.ext]).
     let mut run_stdout: Option<String> = None;
     let mut x_ext: Vec<(&'static str, serde_json::Value)> = Vec::new();
-    // Source `#[allow]` regions (s67): part of the program, so the
+    // Source `#[allow]` regions (`5fb500e`): part of the program, so the
     // conformance surface honors them — collected at the resolve rung,
     // applied to the final diagnostic set.
     let mut allow_regions: Vec<AllowRegion> = Vec::new();
-    // kw05 (`[abi.asm.machines]`): the checked machine names a call into
+    // wolf-lang#557 (`[abi.asm.machines]`): the checked machine names a call into
     // a routine the manifest's `asm` sources define.
     if checked {
         wolf_mem::ubcheck::set_asm_roster(asm::roster_beside(Path::new(&file)));
@@ -4797,20 +4797,20 @@ fn conform_run(args: &[String]) {
         let id = sm.intern(Path::new(&file));
         sources.add(id, file.replace('\\', "/"), &bytes);
         let lexed = wolf_lex::lex(id, &bytes);
-        // The code a refusal carries (ruling #28, wolf-lang#377,
+        // The code a refusal carries (wolf-lang#377,
         // `[proto.record.first]`): the earliest byte offset, then the
         // earlier phase — `wolf_diag::first_error`, whatever order the
         // rung handed its diagnostics over in.
         let first_error = |ds: &[Diagnostic]| wolf_diag::first_error(ds).map(|d| d.code);
         // The same question asked through the lint configuration
-        // (s169, #49). `--deny-warnings` must reject at the rung whose
+        // (wolf-lang#427, #49). `--deny-warnings` must reject at the rung whose
         // analysis produced the warning, not at the end — the verdict
         // is `fail(CODE)` and `[proto.record.phase]` wants the phase
         // that failed. Used from the resolve rung down, which is where
         // the `#[allow]` regions are known; before that the plain
         // question stands, so no attribute can be missed.
         //
-        // s185 (wolf-lang#469): except a promoted W1002, which waits for
+        // wolf-lang#478 (wolf-lang#469): except a promoted W1002, which waits for
         // the mem rung (`wolf_diag::waits_for_mem`) — the refusal that
         // retires it (E0804/E1014 at typecheck, #464's E1001 at mem)
         // comes later, and stopping at resolve reported the retired
@@ -4841,15 +4841,15 @@ fn conform_run(args: &[String]) {
                 .find(|d| wolf_diag::waits_for_mem(d))
                 .map(|d| d.code)
         };
-        // Phase ladder, deepest implemented: mem (s18). Each rung either
+        // Phase ladder, deepest implemented: mem. Each rung either
         // stops with fail(code) at that rung, passes at the requested rung,
         // or falls through deeper; past the last rung the verdict is
         // `unsupported` (conservatism ledger).
         //
-        // Lex and parse are ONE rung for that question (ruling #28): the
+        // Lex and parse are ONE rung for that question: the
         // parser reads the lexer's recovered stream over the whole file,
         // so a parse error that comes before the first lex error is the
-        // file's first diagnostic. Until s203 a lex error stopped the
+        // file's first diagnostic. Until wolf-lang#546 a lex error stopped the
         // ladder before the parser ran and the record carried the lex
         // code wherever it sat. A lex winner keeps the lex-only record
         // it always had; a parse winner records both, sorted.
@@ -4892,7 +4892,7 @@ fn conform_run(args: &[String]) {
                         std::process::exit(2);
                     }
                     Ok(res) => {
-                        // The s67 allow scan: regions for the final
+                        // The `5fb500e` allow scan: regions for the final
                         // filter, W030x lints into the resolve rung.
                         let scan = wolf_sema::scan_allows(&res.package);
                         allow_regions = scan.allows;
@@ -4909,7 +4909,7 @@ fn conform_run(args: &[String]) {
                         } else if phase.as_deref() == Some("resolve") {
                             ("resolve", "pass".to_string(), all)
                         } else {
-                            // The typecheck rung (s13). The ledger
+                            // The typecheck rung. The ledger
                             // contract: every body Checked and clean ⇒
                             // the rung completes; ANY NotYetCheckable
                             // body ⇒ the rung was *not* completed —
@@ -4945,12 +4945,12 @@ fn conform_run(args: &[String]) {
                                 } else if phase.as_deref() == Some("typecheck") {
                                     ("typecheck", "pass".to_string(), all)
                                 } else {
-                                    // The mem rung (s18): Tier-0
+                                    // The mem rung: Tier-0
                                     // exclusivity over every typed
                                     // body. Same conservatism
                                     // contract as typecheck — ANY
-                                    // NotYet (regions s19–s20,
-                                    // shared/handle s21, unsafe s22,
+                                    // NotYet (regions,
+                                    // shared/handle, unsafe,
                                     // closures c05) means the rung
                                     // was not completed and partial
                                     // memory errors are withheld.
@@ -4970,7 +4970,7 @@ fn conform_run(args: &[String]) {
                                     } else {
                                         let mut all = all;
                                         all.extend(mem.diagnostics.iter().cloned());
-                                        // s184 (#464): the mem rung's
+                                        // wolf-lang#467 (#464): the mem rung's
                                         // at-return E1001 retires W1002
                                         // on the same parameter, as the
                                         // typecheck rung's mode errors do.
@@ -5009,7 +5009,7 @@ fn conform_run(args: &[String]) {
                                                 Err(stop) => stop,
                                                 Ok(all) => {
                                                     if checked {
-                                                        // The s23 miri-lite: a
+                                                        // The miri-lite: a
                                                         // mem-clean file executes
                                                         // under the UB machine;
                                                         // refusals stay in the
@@ -5031,9 +5031,9 @@ fn conform_run(args: &[String]) {
                                                             &argv,
                                                         )
                                                     } else if native || release {
-                                                        // The s28 native rung:
+                                                        // The native rung:
                                                         // machine code, executed
-                                                        // (s41: --release selects
+                                                        // (`c650e73`: --release selects
                                                         // the LLVM tier).
                                                         native_run(
                                                             Path::new(&file),
@@ -5045,7 +5045,7 @@ fn conform_run(args: &[String]) {
                                                             &mut x_ext,
                                                         )
                                                     } else {
-                                                        // The wir rung (s25):
+                                                        // The wir rung:
                                                         // lower what typechecked
                                                         // and mem-passed; any
                                                         // refusal keeps the
@@ -5077,7 +5077,7 @@ fn conform_run(args: &[String]) {
         result
     };
 
-    // The debug dump surface (s19): every lowerable body's region
+    // The debug dump surface: every lowerable body's region
     // inference (or check CFG) — stderr only, snapshot-reviewable;
     // stdout stays the protocol's.
     if let Some(kind) = &dump {
@@ -5093,12 +5093,12 @@ fn conform_run(args: &[String]) {
             let tc = wolf_sema::typecheck_package(&res);
             let text = match kind.as_str() {
                 "regions" => wolf_mem::dump_regions_package(&res.package, &tc),
-                // s255 (`[mem.region.outer-write]`): every `mut`
+                // wolf-lang#859 (`[mem.region.outer-write]`): every `mut`
                 // parameter's ambient-clean verdict, with the first
                 // keeping store — what a per-turn `region` block will
                 // refuse, all at once.
                 "mut-clean" => wolf_mem::dump_mut_clean_package(&res.package, &tc),
-                // The lowered WIR of every lowerable body (s25);
+                // The lowered WIR of every lowerable body;
                 // refusals are listed so the dump is never silently
                 // partial.
                 "wir" => {
@@ -5146,11 +5146,11 @@ fn conform_run(args: &[String]) {
         }
     }
 
-    // Source-level `#[allow]` suppression (s67): warnings inside an
+    // Source-level `#[allow]` suppression (`5fb500e`): warnings inside an
     // allowed region drop before reporting and before the record — the
     // attribute is the program's own, so every consumer honors it.
     //
-    // s169 (#49): and the ONE flag the surface takes, `--deny-warnings`,
+    // wolf-lang#427 (#49): and the ONE flag the surface takes, `--deny-warnings`,
     // layers over it. A promoted warning becomes a `severity: "error"`
     // diagnostic, which is what makes the verdict `fail(CODE)` at the
     // rung above and drops it out of the `warnings` array — the record
@@ -5158,7 +5158,7 @@ fn conform_run(args: &[String]) {
     // what happened.
     let diagnostics = wolf_diag::lint::apply(&lints, &allow_regions, diagnostics);
 
-    // The rich diagnostic stream (s10) — stderr only, stdout is the
+    // The rich diagnostic stream — stderr only, stdout is the
     // protocol's.
     let mut reporter: Box<dyn Reporter> = if error_format == "json" {
         // Every line carries the run's index→path table, so span file
@@ -5177,7 +5177,7 @@ fn conform_run(args: &[String]) {
     }
 
     // The observation record — spec/06-minimal diagnostics, never more.
-    // `[proto.record.diag]`'s file index (s181, #437): present exactly
+    // `[proto.record.diag]`'s file index (wolf-lang#454, #437): present exactly
     // when some span lies outside the entry file, so a single-file
     // record is unchanged.
     let diag_files: Vec<usize> = diagnostics.iter().map(|d| d.span().file.index()).collect();
@@ -5214,7 +5214,7 @@ fn conform_run(args: &[String]) {
         }
         _ => (serde_json::Value::Null, serde_json::Value::Null),
     };
-    // The warnings array (s67, [proto.record.warn]): every
+    // The warnings array (`5fb500e`, [proto.record.warn]): every
     // warning-severity observation as `{code, span}` — additive within
     // protocol 1, present whenever the implementation runs its warning
     // analyses (wolfgang always does), honest-absent otherwise.
@@ -5231,7 +5231,7 @@ fn conform_run(args: &[String]) {
     let mut record = serde_json::json!({
         "protocol": 1,
         "impl": "wolfgang",
-        // r03: `impl_version` carries the D57 build identity — bare at
+        // r03: `impl_version` carries the build identity — bare at
         // the release tag, `+dev.<commit>` off it — so a record names
         // which wolfgang made it even where `commit` alone goes stale
         // in downstream quotation. `commit` stays: [proto.record.fields]
@@ -5240,9 +5240,9 @@ fn conform_run(args: &[String]) {
         "commit": BUILD_COMMIT.unwrap_or("unknown"),
         "file": file.replace('\\', "/"),
         "phase_reached": phase_reached,
-        // s73: true exactly when a --seed reached an execution
+        // `8f49989`: true exactly when a --seed reached an execution
         // ([proto.seed.flag]): the native runtime's scheduler, or —
-        // since s226 — the checked machine's.
+        // since wolf-lang#657 — the checked machine's.
         "seeded": seed.is_some() && (native || checked_seeded),
         "diagnostics": minimal,
         "warnings": warnings,
@@ -5263,7 +5263,7 @@ fn conform_run(args: &[String]) {
 mod version_tests {
     use super::{own_version_line, version_identity};
 
-    /// D57 in both directions — the release direction and the dev
+    /// Version honesty in both directions — the release direction and the dev
     /// direction each exercised, so the honesty logic's teeth are felt
     /// on every run (the pairing gate's own discipline).
     #[test]
@@ -5289,7 +5289,7 @@ mod version_tests {
 
     #[test]
     fn an_unstamped_build_is_dev_with_no_pin_clause() {
-        // Unverifiable is dev (D57): no stamp, no release claim, and no
+        // Unverifiable is dev: no stamp, no release claim, and no
         // pin clause the doctor could mistakenly verify against.
         assert_eq!(version_identity("0.2.0", None, false), "0.2.0+dev.unknown");
         assert_eq!(
