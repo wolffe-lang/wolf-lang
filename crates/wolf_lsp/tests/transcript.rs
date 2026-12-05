@@ -25,7 +25,7 @@ fn wordcount_publishes_no_diagnostics() {
 /// A broken fixture publishes the same code at the same span the CLI
 /// reports for the same bytes (`wolf conform-run` probed: E0201 at
 /// bytes [28,29] = line 1, cols 9..10 — the `x` found where the line
-/// should have ended; the token, not a point at its start (D71, s134)
+/// should have ended; the token, not a point at its start (wolf-lang#221)
 /// — the in-process half of the one-truth check; the cross-binary half
 /// lives in wolf_driver/tests).
 #[test]
@@ -246,7 +246,7 @@ fn utf16_default_and_translation() {
 }
 
 /// A diagnostic whose PRIMARY span lives in a `member: true` sibling of
-/// the opened document reaches the SIBLING's URI (D32: every `.lu` in a
+/// the opened document reaches the SIBLING's URI (every `.lu` in a
 /// directory is one module, so `wolf build` fails this package —
 /// resolve/dupdef, E0302 — and the editor must not show two clean
 /// files). The sibling is never opened; LSP permits publishing for

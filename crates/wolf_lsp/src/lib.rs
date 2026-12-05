@@ -1,5 +1,5 @@
 //! `wolf lsp` — the transport-only LSP shim over the `wolf_query`
-//! contract (s52 v0, D34: the compiler *is* the language server).
+//! contract (v0: the compiler *is* the language server).
 //!
 //! Strictly a serialization boundary (matklad's rule, report 09): this
 //! crate knows JSON-RPC, the LSP lifecycle, position encodings and
@@ -15,12 +15,12 @@
 //! `textDocument/documentSymbol`, `textDocument/formatting`
 //! (whole-document, via the one formatter), `textDocument/codeAction`
 //! (machine-applicable fix-its as quickfixes),
-//! `textDocument/completion` (s122: keywords, in-scope names, member
+//! `textDocument/completion` (`e7abf03`: keywords, in-scope names, member
 //! completion after `.` — trigger character `.`, which is both member
 //! access and the module path separator; the incomplete-buffer
 //! contract lives in `wolf_query::Snapshot::completions`),
 //! `textDocument/definition`, `textDocument/references`,
-//! `textDocument/prepareRename` + `textDocument/rename` (s133: the
+//! `textDocument/prepareRename` + `textDocument/rename` (wolf-lang#210: the
 //! navigation trio, answered from the binding table the resolver and
 //! checker keep — never a textual search; `LocationLink[]` when the
 //! client declares `linkSupport`, `documentChanges` when it declares
@@ -30,7 +30,7 @@
 //! `navigate` module docs), `$/cancelRequest` honored into the query
 //! layer.
 //!
-//! s134 adds the annotating trio over the same table: signature help
+//! wolf-lang#221 adds the annotating trio over the same table: signature help
 //! (`TypedBody::calls` — the declared parameter surface, the active
 //! parameter by the commas before the cursor, trigger `(` and `,`),
 //! semantic tokens (full and range; the closed kind set and the
@@ -67,7 +67,7 @@ pub fn run_stdio() -> Result<i32, Box<dyn std::error::Error + Send + Sync>> {
 
 /// Serve LSP over stdio until `exit`, each package resolving `std` and
 /// its dependencies against the trees `roots` names — the driver's
-/// `wolf lsp` entry, which passes `wolf build`'s order (s235).
+/// `wolf lsp` entry, which passes `wolf build`'s order (wolf-lang#726).
 pub fn run_stdio_with(
     roots: Option<RootsResolver>,
 ) -> Result<i32, Box<dyn std::error::Error + Send + Sync>> {

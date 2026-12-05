@@ -1,4 +1,4 @@
-//! Protocol-layer navigation tests (s133): `textDocument/definition`,
+//! Protocol-layer navigation tests (wolf-lang#210): `textDocument/definition`,
 //! `textDocument/references`, `textDocument/prepareRename` and
 //! `textDocument/rename` — advertised, served from the binding table,
 //! cross-file through the module graph, shaped per the client's

@@ -47,7 +47,7 @@ const DEBOUNCE: Duration = Duration::from_millis(100);
 const REQUEST_CANCELLED: i32 = ErrorCode::RequestCanceled as i32;
 const CONTENT_MODIFIED: i32 = ErrorCode::ContentModified as i32;
 /// `-32803` — the 3.17 code for "the request failed for a reason the
-/// client should not retry": rename's refusals (s133) answer with it,
+/// client should not retry": rename's refusals (wolf-lang#210) answer with it,
 /// the message naming the token and why.
 const REQUEST_FAILED: i32 = ErrorCode::RequestFailed as i32;
 
@@ -80,7 +80,7 @@ struct Cx {
     /// path → the client's own URI string for open docs (echoed
     /// byte-identically; clients compare URIs as strings).
     open_urls: Arc<Mutex<HashMap<PathBuf, Url>>>,
-    /// s133 — two client declarations that change an answer's SHAPE
+    /// wolf-lang#210 — two client declarations that change an answer's SHAPE
     /// (not its content): `textDocument.definition.linkSupport` (a
     /// `LocationLink[]` instead of `Location[]`) and
     /// `workspace.workspaceEdit.documentChanges` (a rename's edit as
@@ -88,11 +88,11 @@ struct Cx {
     /// `initialize`, fixed for the session.
     link_support: bool,
     document_changes: bool,
-    /// s134 — signature help's documentation format: markdown when
+    /// wolf-lang#221 — signature help's documentation format: markdown when
     /// the client lists it (`signatureHelp.signatureInformation.
     /// documentationFormat`), plain text otherwise.
     signature_markdown: bool,
-    /// s134 — which inlay-hint classes this session serves, from
+    /// wolf-lang#221 — which inlay-hint classes this session serves, from
     /// `initializationOptions.inlayHints.{types, parameterNames}`
     /// (both `true` when unsaid). The capability is declared either
     /// way; a class the client's configuration turned off answers
@@ -139,7 +139,7 @@ pub fn main_loop(connection: Connection) -> Result<i32, Box<dyn std::error::Erro
 }
 
 /// [`main_loop`] over a host whose packages resolve `std` and their
-/// dependencies against the trees `roots` names (s235, wolf-lang#724):
+/// dependencies against the trees `roots` names (wolf-lang#726, wolf-lang#724):
 /// the driver passes `wolf build`'s resolution order; `None` is the
 /// std-less host [`main_loop`] serves.
 pub fn main_loop_with(
@@ -302,14 +302,14 @@ fn server_capabilities(enc: Encoding) -> ServerCapabilities {
         document_symbol_provider: Some(OneOf::Left(true)),
         document_formatting_provider: Some(OneOf::Left(true)),
         code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
-        // s122: completion. `.` is wolf's member access AND its module
+        // `e7abf03`: completion. `.` is wolf's member access AND its module
         // path separator (dotted paths), so one trigger character
         // serves both. No resolve step: items arrive fully formed.
         completion_provider: Some(CompletionOptions {
             trigger_characters: Some(vec![".".to_string()]),
             ..Default::default()
         }),
-        // s133: the navigation trio, answered from the resolver's
+        // wolf-lang#210: the navigation trio, answered from the resolver's
         // binding table. Rename advertises `prepareProvider` so a
         // client asks before it opens the rename box — the refusal
         // arrives by name at that point, never as a partial edit.
@@ -319,7 +319,7 @@ fn server_capabilities(enc: Encoding) -> ServerCapabilities {
             prepare_provider: Some(true),
             work_done_progress_options: Default::default(),
         })),
-        // s134: the annotating trio, answered from the same binding
+        // wolf-lang#221: the annotating trio, answered from the same binding
         // table plus the checker's call and local records. Signature
         // help triggers on `(` and re-triggers on `,`; semantic tokens
         // are served full and by range (no delta: a full answer is
@@ -479,7 +479,7 @@ fn spawn_publish(cx: &Cx, path: PathBuf) {
                 .clone();
             // Publish per FILE of the analyzed set, keyed by each
             // diagnostic's own primary span — not only for the
-            // requesting document. D32 makes every `.lu` in a directory
+            // requesting document. Every `.lu` in a directory is
             // one module, so a duplicate definition's primary span can
             // land in a `member: true` sibling; a server that publishes
             // only entry-primary diagnostics shows two clean files for a
@@ -666,7 +666,7 @@ fn hover(
     Ok(Response::new_ok(id, hover))
 }
 
-/// s122 — `textDocument/completion`. The query owns the semantics
+/// `e7abf03` — `textDocument/completion`. The query owns the semantics
 /// (the incomplete-buffer contract included); this fn is pure wire
 /// shape. The response is a plain `CompletionItem[]`, always complete
 /// (no server-side truncation, so no `isIncomplete` list wrapper).
@@ -687,7 +687,7 @@ fn completion(
 }
 
 // ---------------------------------------------------------- navigation --
-// s133: definition / references / prepareRename / rename. The query
+// wolf-lang#210: definition / references / prepareRename / rename. The query
 // owns identity and the refusal set (`wolf_query::navigate`); these
 // fns are pure wire shape — the negotiated encoding at every span,
 // the client's declared shapes (`linkSupport`, `documentChanges`),
@@ -842,7 +842,7 @@ fn rename(
 }
 
 // ---------------------------------------------------------- annotating --
-// s134: signature help / semantic tokens / inlay hints. The query owns
+// wolf-lang#221: signature help / semantic tokens / inlay hints. The query owns
 // the answers (`wolf_query::annotate`); these fns are wire shape — the
 // negotiated encoding at every position, the client's documentation
 // format, the session's hint configuration.

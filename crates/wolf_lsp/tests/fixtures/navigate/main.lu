@@ -1,4 +1,4 @@
-//! The navigation fixture (s133): a struct with fields and a method,
+//! The navigation fixture (wolf-lang#210): a struct with fields and a method,
 //! an enum with variants, a parameter, locals, and a sibling module
 //! reached through `use` — every rung's subject in one package.
 
