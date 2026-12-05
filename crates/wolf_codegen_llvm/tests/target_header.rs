@@ -1,10 +1,10 @@
-//! s127 — the module header comes from the target, witnessed.
+//! `63454f6` — the module header comes from the target, witnessed.
 //!
 //! Three pins around the classic silent-miscompile site (the
 //! datalayout string):
-//! - the LINUX header is byte-identical to s41's, pinned on every
+//! - the LINUX header is byte-identical to `c650e73`'s, pinned on every
 //!   host (with the goldens, the linux-emission-unchanged witness);
-//! - the macOS header carries the s127 constants, pinned on every
+//! - the macOS header carries the `63454f6` constants, pinned on every
 //!   host (emission is pure text — cross-emission needs no Mach-O);
 //! - on a macOS/aarch64 HOST, the macOS datalayout is re-derived from
 //!   the host clang's own emission, so a clang whose datalayout moves
@@ -49,7 +49,7 @@ fn header_of(target: ReleaseTarget) -> Option<(String, String)> {
     Some((grab("target datalayout = \""), grab("target triple = \"")))
 }
 
-/// The linux header never moves (s41's verbatim bytes) — the header
+/// The linux header never moves (`c650e73`'s verbatim bytes) — the header
 /// half of the linux-emission-unchanged witness; the goldens pin the
 /// bodies.
 #[test]
@@ -64,7 +64,7 @@ fn linux_header_is_byte_identical_to_s41() {
     assert_eq!(triple, "x86_64-unknown-linux-gnu");
 }
 
-/// The macOS header carries the s127 constants — pinned on every host
+/// The macOS header carries the `63454f6` constants — pinned on every host
 /// (the triple deliberately unversioned; provenance in `lib.rs`).
 #[test]
 fn macos_header_carries_the_s127_constants() {

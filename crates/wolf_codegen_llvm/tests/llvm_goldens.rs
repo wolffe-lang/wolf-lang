@@ -1,12 +1,12 @@
-//! Golden LLVM-IR snapshots (s41 target 6): per-fact `insta`
+//! Golden LLVM-IR snapshots (`c650e73` target 6): per-fact `insta`
 //! snapshots so reviewers see exactly which attributes/metadata each
 //! wolf construct produces — lowering changes are reviewed diffs, and
 //! diffs on LLVM bumps are visible artifacts.
 //!
-//! Also holds the s41 acceptance invariants that are cheapest as text
+//! Also holds the `c650e73` acceptance invariants that are cheapest as text
 //! assertions over EVERY emitted module:
 //! - deterministic emission (byte-identical IR, twice);
-//! - no `invoke`/`landingpad`/personality anywhere (D30 — the CI
+//! - no `invoke`/`landingpad`/personality anywhere (the CI
 //!   grep-grade check);
 //! - every define/declare `nounwind`;
 //! - the stripped lane really is stripped (the fuzz control is
@@ -22,7 +22,7 @@ use wolf_wir::ir::{Aux, Function, Mode, Module, Param};
 use wolf_wir::ops::Opcode;
 use wolf_wir::types::{self, RegionId};
 
-/// Goldens pin the LINUX target on every host (s127): the snapshots
+/// Goldens pin the LINUX target on every host (`63454f6`): the snapshots
 /// are one truth everywhere, and running them on macOS IS the
 /// linux-emission-unchanged witness — the pre-s127 snapshots must
 /// stay byte-identical under cross-emission. The header of the HOST
@@ -45,7 +45,7 @@ fn ir_of_fixture(name: &str) -> Option<String> {
 
 // ---- per-fixture goldens (mirror the debug tier's clif_goldens) -----------
 
-/// s97 (#112): the indirect call — `func.addr` yields the defined
+/// `18931bc` (#112): the indirect call — `func.addr` yields the defined
 /// symbol as a ptr operand, and the call line goes through the VALUE
 /// (`call i64 %0(...)`), not an `@name`. Provenance note (target 7b):
 /// under PIC both tiers hand the same linker-resolved address around,
@@ -66,7 +66,7 @@ fn llvm_call_ind() {
     }
 }
 
-/// s101: the buffer-pointer alignment fact and its drops. @sum's
+/// `262fbed`: the buffer-pointer alignment fact and its drops. @sum's
 /// Header-role ptr load feeds only element addresses, so its VALUE
 /// carries `!align !{i64 16}` (the base fact the vectorizer derives
 /// widened-access alignment from — per-access `align` stays natural).
@@ -89,7 +89,7 @@ fn llvm_align_facts() {
     }
 }
 
-/// s96 (`[abi.native.dyn]`): the dyn dispatch chain on the LLVM tier.
+/// `4727bfb` (`[abi.native.dyn]`): the dyn dispatch chain on the LLVM tier.
 /// Same no-symbol assertion as `llvm_call_ind` — the dispatch call
 /// goes through the slot-loaded VALUE; a `@name` here would mean the
 /// emitter re-derived a static callee for an erased type.
@@ -122,7 +122,7 @@ fn llvm_intdot_range() {
     }
 }
 
-/// s104: the guarded-noalias pair split, and its fail-closed drop —
+/// `62da7cf`: the guarded-noalias pair split, and its fail-closed drop —
 /// one golden, both shapes. The b1 accesses (through the fact's
 /// identity-copy subjects) carry the per-pair scopes; their
 /// `!alias.scope` lists are the pair scopes ALONE and differ between
@@ -184,9 +184,9 @@ fn llvm_region_infer_tree_transform() {
     }
 }
 
-/// s86: concurrency on the release tier.
+/// `5cb458c`: concurrency on the release tier.
 ///
-/// `func.addr` is the compiled task entry's address, and until s86 it
+/// `func.addr` is the compiled task entry's address, and until `5cb458c` it
 /// was this backend's last standing refusal — it took every program
 /// containing a `spawn` with it, so `conform-run --native --release`
 /// recorded `unsupported` at `wir` for the whole conc corpus. It
@@ -366,10 +366,10 @@ fn all_modules() -> Vec<(String, Module)> {
     out
 }
 
-/// s78 acceptance (wolf-lang#82): EVERY load and store through a
+/// `7935cbd` acceptance (wolf-lang#82): EVERY load and store through a
 /// region-tagged pointer carries scope metadata — including the ones
 /// whose pointer was itself loaded out of region memory, which is what
-/// every container access looks like after s75. Machine-checked as a
+/// every container access looks like after `c7b7f02`. Machine-checked as a
 /// lower bound over every module the tier can emit: one annotated
 /// memory line per region-tokened memory op (an aggregate op lowers to
 /// several, hence `>=`), and nothing silently losing its scopes.
@@ -420,7 +420,7 @@ fn every_region_access_carries_scopes() {
     assert!(total > 0, "the guard must have something to guard");
 }
 
-/// Byte-identical IR for identical input, twice (s41 acceptance:
+/// Byte-identical IR for identical input, twice (`c650e73` acceptance:
 /// domain assignment and everything else is deterministic).
 #[test]
 fn emission_is_deterministic() {
@@ -431,9 +431,9 @@ fn emission_is_deterministic() {
     }
 }
 
-/// D30: no `invoke`, no `landingpad`, no personality, anywhere, ever —
+/// no `invoke`, no `landingpad`, no personality, anywhere, ever —
 /// and every define/declare carries `nounwind`. (The CI grep-grade
-/// check from s41 target 2.)
+/// check from `c650e73` target 2.)
 #[test]
 fn no_unwinding_constructs_ever() {
     for (name, m) in all_modules() {
@@ -489,7 +489,7 @@ fn strip_lane_is_stripped() {
     }
 }
 
-/// s83 acceptance: the call-site `!noalias` fact s78 declined, in the
+/// `0b6c37e` acceptance: the call-site `!noalias` fact `7935cbd` declined, in the
 /// half that has a theorem — emitted where the callee provably cannot
 /// reach the region, and NOT emitted where it can.
 ///

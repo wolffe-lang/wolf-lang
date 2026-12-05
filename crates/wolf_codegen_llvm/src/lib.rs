@@ -1,17 +1,17 @@
-//! Release backend (Tier-R): WIR → LLVM IR → object (c09, s41–s45).
+//! Release backend (Tier-R): WIR → LLVM IR → object (c09).
 //!
 //! Sits behind [`wolf_backend::Backend`] — the same seam the Cranelift
 //! debug tier sits behind; the driver branches on capabilities, never
 //! identity (D1). The two tiers share WIR-in and the `wolf_backend`
 //! layout/ABI plans; they diverge at instruction selection.
 //!
-//! # The rented-backend seam (s41 recorded delta)
+//! # The rented-backend seam (`c650e73` recorded delta)
 //!
 //! D1 rents LLVM. The contract recommended `inkwell`; this
 //! implementation instead emits **textual LLVM IR** and drives the
 //! system `clang` (`clang -x ir -c -O2`) to object bytes. Recorded
 //! rationale, by velocity per the contract's own rule:
-//! - D33 (no build scripts, dependency-thin) is preserved exactly —
+//! - No build scripts and few dependencies: preserved exactly —
 //!   zero new crate dependencies; `llvm-sys`/`inkwell` both carry
 //!   build scripts and hard-pin LLVM majors.
 //! - The toolchain requirement is *one binary already required by the
@@ -23,7 +23,7 @@
 //!   for identical input is trivially auditable.
 //!
 //! Everything above this crate is inkwell-compatible: swapping the
-//! text emitter for a builder API touches only this crate (the s28
+//! text emitter for a builder API touches only this crate (the backend
 //! seam holds).
 //!
 //! # LLVM version pin + bump policy
@@ -34,7 +34,7 @@
 //! (`tests/fact_fuzz.rs` with `WOLF_FACT_FUZZ_N` raised) — the
 //! Rust-noalias lesson, mechanized as policy.
 //!
-//! # The fact-disposition ledger — the RELEASE column (s28's table)
+//! # The fact-disposition ledger — the RELEASE column
 //!
 //! The debug tier's ledger (wolf_codegen_clif) records what Tier-F
 //! *erases*; this column records what Tier-R *exploits*:
@@ -52,12 +52,12 @@
 //! |                        | arith postconditions ride the overflow-    |
 //! |                        | checked CFG itself (no metadata needed)    |
 //! | `region p rN`          | USED: one `!alias.scope` domain per        |
-//! |                        | function, one scope per region CLASS (s80: |
+//! |                        | function, one scope per region CLASS (`430f5a4`: |
 //! |                        | every same-role `region.foreign` root      |
 //! |                        | shares one); every load/store lists all    |
 //! |                        | other classes in `!noalias`, and every     |
 //! |                        | CALL lists the classes it provably cannot  |
-//! |                        | reach (s83 — interprocedural-strength      |
+//! |                        | reach (`0b6c37e` — interprocedural-strength      |
 //! |                        | disjointness, reports/01 fact 2)           |
 //! | `frozen p`             | USED: `!invariant.load` on loads through   |
 //! |                        | `sync.freeze` tokens / frozen pointers     |
@@ -75,16 +75,16 @@
 //! |                        | is profile-independent)                    |
 //! | call purity bits       | NOT YET: WIR carries no purity facts at    |
 //! |                        | v0 — `memory(...)`/`willreturn` land when  |
-//! |                        | s42's analyses mint them                   |
+//! |                        | `c055bf8`'s analyses mint them                   |
 //!
-//! Metadata is the BONUS channel (D2): our own mid-end (s42) exploits
+//! Metadata is the BONUS channel (D2): our own mid-end (`c055bf8`) exploits
 //! the same facts in WIR, so LLVM dropping any of this costs speed,
 //! never correctness. *Wrong* metadata miscompiles — which is why
 //! [`EmitOptions::strip_facts`] exists and the differential fuzz rig
 //! compares stripped vs annotated lowerings at -O0/-O2/-O3
-//! (`tests/fact_fuzz.rs`; the s44 sentinel lane reuses it).
+//! (`tests/fact_fuzz.rs`; the `8e6216b` sentinel lane reuses it).
 //!
-//! # No unwinding (D30)
+//! # No unwinding
 //!
 //! Every define and declare is `nounwind`; there is no code path in
 //! this crate that can emit `invoke`, `landingpad`, or a personality —
@@ -110,22 +110,22 @@ pub use emit::{BranchWeights, EmitOptions};
 /// (bump policy in the crate docs).
 pub const CLANG_MIN_MAJOR: u32 = 15;
 
-/// The targets this tier emits for (c13: linux/x86-64 since s41,
-/// macOS/aarch64 since s127). Each carries the exact module-header
+/// The targets this tier emits for (c13: linux/x86-64 since `c650e73`,
+/// macOS/aarch64 since `63454f6`). Each carries the exact module-header
 /// constants — the triple and datalayout written into every emitted
 /// module. The datalayout is the classic silent-miscompile site, so
-/// neither string is hand-composed: the linux pair is s41's verbatim
+/// neither string is hand-composed: the linux pair is `c650e73`'s verbatim
 /// (and must never move — the linux goldens pin it byte-for-byte);
 /// the macOS pair is taken from Apple clang's own emission for this
 /// host (clang 21, 2026-08), and `tests/target_header.rs` re-derives
 /// it from the host clang on every macOS run so drift is loud.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ReleaseTarget {
-    /// x86-64 linux (SysV): the s41 target.
+    /// x86-64 linux (SysV): the `c650e73` target.
     LinuxX64,
-    /// macOS/aarch64 (AAPCS64 + Apple deltas): the s127 target.
+    /// macOS/aarch64 (AAPCS64 + Apple deltas): the `63454f6` target.
     MacosArm64,
-    /// kw04 (`[abi.target.none]`, `[abi.target.none.codegen]`): the
+    /// wolf-lang#554 (`[abi.target.none]`, `[abi.target.none.codegen]`): the
     /// freestanding `x86_64-unknown-none`, emitted from any host with a
     /// clang — never [`ReleaseTarget::host`]. ELF, the SysV C plan,
     /// small PIC; every function `noredzone`, frame pointers kept, and
@@ -202,15 +202,15 @@ pub struct LlvmBackend {
     target: ReleaseTarget,
     clang: String,
     /// The optimization level handed to clang (`-O2` per the contract;
-    /// s42 shrinks what we hand the pipeline, s44 measures it).
+    /// `c055bf8` shrinks what we hand the pipeline, `8e6216b` measures it).
     opt: &'static str,
 }
 
 impl LlvmBackend {
     /// A release backend for the host target with the default fact
-    /// emission. The tier serves linux/x86-64 (s41) and macOS/aarch64
-    /// (s127); any other host — or a missing or too-old system LLVM —
-    /// is an HONEST refusal naming the requirement (D33: system LLVM
+    /// emission. The tier serves linux/x86-64 (`c650e73`) and macOS/aarch64
+    /// (`63454f6`); any other host — or a missing or too-old system LLVM —
+    /// is an HONEST refusal naming the requirement (system LLVM
     /// is a documented toolchain requirement, provisioned by the CI
     /// lane, never a build script).
     pub fn new() -> Result<LlvmBackend, BackendError> {
@@ -344,7 +344,7 @@ impl Backend for LlvmBackend {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             supports_in_place_patching: false,
-            // Release-tier debug info is a later story (s58 territory);
+            // Release-tier debug info is a later story;
             // v0 is honest: none. The driver's DWARF builder gates on
             // this, so no dead sections are built.
             dwarf_fidelity: DwarfFidelity::None,
@@ -529,7 +529,7 @@ impl Backend for LlvmBackend {
         // -fPIC: host toolchains link PIE by default (matches the
         // debug tier's is_pic).
         let mut cmd = Command::new(&self.clang);
-        // kw07: the freestanding target names itself to the DRIVER too.
+        // wolf-lang#564: the freestanding target names itself to the DRIVER too.
         // The module's own triple sets the code clang emits, but the
         // driver validates its flags against the HOST's default target
         // first: on a windows host `-fPIC` is "unsupported for target
@@ -576,7 +576,7 @@ static SCRATCH_SEQ: AtomicU64 = AtomicU64::new(0);
 /// fails on a name that exists, so a leftover from an earlier process
 /// with the same pid is stepped over, never shared.
 ///
-/// wolf-lang#583 (s210): the driver finishes units in parallel in one
+/// wolf-lang#583 (wolf-lang#588): the driver finishes units in parallel in one
 /// process (`units.par_iter()`), and 0.2.23 named this directory by pid
 /// and wall-clock nanos with `create_dir_all`. On macOS the clock is
 /// microsecond-grained, so two units could share a directory. The
