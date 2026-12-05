@@ -5,7 +5,7 @@
 //! p addresses r's live allocation â€” and its value re-enters the safe
 //! tier governed by r's rules. STÓTIC (s22): ring + operand shapes
 //! (`region`, `*T`) nd q archeck locally; the claim itself is the P6
-//! obligation, discharged dynamically (s23/is04 check range +
+//! obligation, discharged dynamically (s23/this check range +
 //! liveness + tag compatibility at the door).
 
 fn main() -> !int {

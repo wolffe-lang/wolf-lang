@@ -72,7 +72,7 @@ fn open_brace_on_construct_line_and_else_on_close_line() {
 fn a_leading_else_is_relaid_onto_the_closing_brace_line() {
     // wolf-lang#276: the parser admits an `else` that starts a line
     // (`[gram.lex.newline]`'s lookahead); `[gram.fmt.brace]` does not
-    // move, so the maintainer's aligned layout formats to the canonical
+    // move, so the aligned layout formats to the canonical
     // `} else` form — and `check` proves the result is a fixed point.
     // The chain does not fit flat at this indent, so it breaks as ONE
     // (`[gram.fmt.if]`, s154/wolf-lang#303): until s154 each arm chose
