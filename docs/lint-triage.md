@@ -226,7 +226,7 @@ and rule (T-*). 132 entries, 132 examined.
 | F-0039 | nested rows parse on one side | DECLINE | see L-60 | syn |
 | F-0040 | no bottom type | DECLINE | language feature; L-61's dead-code lint deferred behind it | type |
 | F-0041 | row-width measurement | DECLINE | evidence *for* W0602's threshold (≥2 tags), not a hazard | syn |
-| F-0042 | `wolf test` requirements | DECLINE | wolf-lang#37's contract | n/a |
+| F-0042 | `wolf test` requirements | DECLINE | `dae8ea0`'s contract | n/a |
 | FR-01..FR-06 | register hygiene / stale interim notes / lane drift | DECLINE (FR-02/FR-04 noted) | stale-workaround sweeps belong to std's conventions rig | meta |
 
 ### error-taxonomy.md
@@ -289,7 +289,7 @@ in the mining record below.
 | ch07:913 | interp ran what wolfc rejects (X1) | ALREADY-ERROR | E1007 parity landed | type |
 | ch07:922 | E0804's blast radius on Part-1 `push` | DECLINE (as a lint) | the ask is *demoting* an error or renegotiating the book's non-target: a ruling, not a new W-code; routed to the c16 arbiter (`e94b879`) | type |
 | ch07:935/941 | pass verdicts, dump streams | DECLINE | driver chores | meta |
-| ch07:950, ch08:1126, ch08:1136, ch09:980, ch09:992, ch09:1001, ch09:1046 | internal ids / nonexistent commands / future tense / 300-char lines in reader-facing text | **LINT → catalog-text test** (ids + commands) | length/tense caps deferred to wolf-lang#75's polish pass, and the id/command test ships and cleaned five texts | meta |
+| ch07:950, ch08:1126, ch08:1136, ch09:980, ch09:992, ch09:1001, ch09:1046 | internal ids / nonexistent commands / future tense / 300-char lines in reader-facing text | **LINT → catalog-text test** (ids + commands) | length/tense caps deferred to `3b3c521`'s polish pass, and the id/command test ships and cleaned five texts | meta |
 | ch08:1085/1094/1105/1149/1161/1178/1193 | dynamic twins, place-writes, probes, verdicts, subsumption | DECLINE | parity/feature/emitter chores | n/a |
 | ch08:1188 | `xs.len` field vs `pool.count()` method | LINT (deferred) | did-you-mean on len/count; wants the std naming decision first | type |
 | ch09:941/952/962/972/1007/1017/1034/1058 | ring parity, cast-set, `*T` signatures, calloc typing, codegen/allocator gaps, probes, span drift | DECLINE | parity/feature chores | n/a |

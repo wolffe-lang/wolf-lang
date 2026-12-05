@@ -655,7 +655,7 @@ premise by construction.
   A send that fails (`closed`, `cancelled`) frees its box before it
   answers, and a channel freed while boxes are still in it frees them
   with itself. (Ruled 2026-09-10, wolf-lang#315 — wolf-lang#268's largest
-  family: the native tier carried one word since wolf-lang#37 and E1102 refused
+  family: the native tier carried one word since `dae8ea0` and E1102 refused
   every aggregate, which held chapter 12 §12.1's `channel[Doc]` on one
   machine. Witness `corpus/conc/chan_struct_payload.lu`.)
   (Extended 2026-10-11 by wolf-lang#697 for wolf-lang#665; ruled A (#66), 2026-10-11. **What

@@ -344,7 +344,7 @@ pub fn spec_docs() -> Vec<&'static str> {
 pub const FORWARD_NS: [&str; 15] = [
     "str", "err", "task", "proc", "sync", "generics", "arith", "ffi", "unsafe", "comptime", "perf",
     "mod", "std", "ty",
-    // Appended 2026-08-11 by wolf-lang#37 (the built-in test framework's litmus
+    // Appended 2026-08-11 by `dae8ea0` (the built-in test framework's litmus
     // tier; the test-framework design owns the future spec document).
     "test",
 ];

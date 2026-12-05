@@ -1,6 +1,6 @@
 # `wolf test --json`: the wolf-test/0 event stream
 
-The machine half of the built-in test framework (wolf-lang#37).
+The machine half of the built-in test framework (`dae8ea0`).
 One JSON object per line on stdout; stderr stays the human channel
 and carries the diagnostics and warnings. Every object carries
 `"schema": "wolf-test/0"`.

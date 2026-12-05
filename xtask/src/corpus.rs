@@ -187,7 +187,7 @@ pub fn parse_directives(src: &str) -> Result<Directives, String> {
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     for (i, line) in src.lines().enumerate() {
         let line = line.trim_start();
-        // wolf-lang#79: an executable script opens with `#!`, which the lexer
+        // `de9ad24`: an executable script opens with `#!`, which the lexer
         // takes as trivia at byte 0. The header block starts after it.
         if i == 0 && line.starts_with("#!") {
             continue;

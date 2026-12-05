@@ -15,7 +15,7 @@ did not start on 22.04).
 
 | host | native tier (`wolf build` / `wolf run`) | release tier (`--release`) | task layer, procs, channels, `when` | io reactor (`net` deadlines, async fs) | `os.signal` | debugger |
 |---|---|---|---|---|---|---|
-| linux x86-64 | yes | yes (`c650e73`) | yes (s32) | epoll (wolf-lang#127) | yes (`d99d81a`) | gdb transcripts |
+| linux x86-64 | yes | yes (`c650e73`) | yes (s32) | epoll (`bcbae98`) | yes (`d99d81a`) | gdb transcripts |
 | macOS aarch64 | yes (`7a77edd`) | yes (`63454f6`) | yes (`7a77edd`) | kqueue (`7a77edd`) | yes (`7a77edd`) | lldb + dSYM |
 | windows x86-64 | **yes — bring-up (wolf-lang#207)** | refuses by name | **yes (wolf-lang#218)** | WSAPoll (wolf-lang#218; IOCP: later) | **yes (wolf-lang#218)** — Ctrl+C/Break/close; external reload/upgrade the named gap | none (DWARF-in-COFF + lldb) |
 
@@ -100,7 +100,7 @@ calls wolf's `main` shim.
   `GenerateConsoleCtrlEvent` is console-wide and would reach every
   process on the console, the CI shell included. That way the loopback
   witness and a program's own reload path work for every meaning.
-- The reactor (wolf-lang#218) behind the wolf-lang#127 interface, on `WSAPoll`: the
+- The reactor (wolf-lang#218) behind the `bcbae98` interface, on `WSAPoll`: the
   `net` parking calls (`accept`/`read`/`write`) await readiness in the
   reactor thread with the pool compensating, kill teardown reaches
   them, and `net_deadline` arms the timer wheel so the `timeout` row
@@ -273,7 +273,7 @@ wins this order:
 - wolf-lang#218 (landed, 2026-09-02): the runtime crossed, with the task layer
   on the kernel's reserve-and-guard stacks and the VEH reporter,
   `os.signal` over `SetConsoleCtrlHandler`, and the reactor's
-  `WSAPoll` rung behind the wolf-lang#127 interface (`net` deadlines serve).
+  `WSAPoll` rung behind the `bcbae98` interface (`net` deadlines serve).
 - Next: what wolf-lang#218 named. The LLVM release tier on windows
   (`ReleaseTarget::WindowsX64`, clang-cl/lld); IOCP behind the same
   reactor seam (async fs, the many-socket rung); idle stack trim on
