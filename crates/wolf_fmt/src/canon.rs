@@ -2,7 +2,7 @@
 //! normalized-tree comparison the safety net and the round-trip
 //! property share.
 //!
-//! **The bar** (X4, D34): a rewrite is admissible only when it is
+//! **The bar** (X4): a rewrite is admissible only when it is
 //! provable *from syntax alone* and meaning-preserving under any future
 //! grammar. The formatter may never change program meaning; rewrites
 //! that need name resolution or types belong to `wolf fix`, not
@@ -128,7 +128,7 @@ fn eligible_let<'a>(stmt: &'a GreenNode, src: &[u8]) -> Option<(Vec<u8>, Option<
     if has_comment(stmt, src) {
         return None;
     }
-    // A capped value form stays as written (s132, [mem.region.cap.1]):
+    // A capped value form stays as written (wolf-lang#204, [mem.region.cap.1]):
     // the sugar rewrite would have to carry the budget expression
     // through the merge, and conservatism is the round-trip's friend —
     // `let r = region(cap: N)` + `in r { … }` is already canonical.
@@ -374,7 +374,7 @@ pub fn comment_multiset(file: wolf_span::FileId, src: &[u8]) -> Vec<Vec<u8>> {
                     | wolf_lex::TriviaKind::InnerDocComment
                     // The `#!` line is not prose, but losing it turns an
                     // executable script into a file the kernel refuses:
-                    // the round-trip self-check counts it too (s53).
+                    // the round-trip self-check counts it too (wolf-lang#79).
                     | wolf_lex::TriviaKind::Shebang
             ) {
                 let bytes = &src[tr.span.lo as usize..tr.span.hi as usize];
