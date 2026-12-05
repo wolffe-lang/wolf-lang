@@ -498,7 +498,7 @@ fn bom_at_file_start_is_trivia() {
 
 #[test]
 fn shebang_is_trivia_at_byte_zero_only() {
-    // wolf-lang#79: `wolf run script.lu` lexes an executable file unchanged.
+    // `de9ad24`: `wolf run script.lu` lexes an executable file unchanged.
     let src = "#!/usr/bin/env -S wolf run\n//! doc\nx\n";
     let lexed = lex(src);
     assert!(!lexed.has_errors(), "{:?}", lexed.diagnostics);
