@@ -3,7 +3,7 @@
 These ten programs specify `[gram.expr.if.head]`; they are **expected to
 fail until implementation**, not part of the gated `corpus/` suite and
 not counted as implemented conformance coverage. The pending marker is
-`//! Pending (sp01):` prose. Their standard `check:`, `phase:` and
+`//! Pending (wolf-lang#1127):` prose. Their standard `check:`, `phase:` and
 `conforms:` headers describe the intended answers **after implementation**,
 not the deepest phase today's compiler reaches. The suite's `forward:`
 marker is not used: it represents an `unsupported` response, not a blanket
