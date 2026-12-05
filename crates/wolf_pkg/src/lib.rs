@@ -19,7 +19,7 @@
 //! import-graph check). The driver owns the verbs; this crate owns the
 //! formats and never touches sema.
 //!
-//! wolf-lang#79 adds [`script`]: the same manifest schema and the same parser
+//! `de9ad24` adds [`script`]: the same manifest schema and the same parser
 //! reading a manifest that rides in a script's `//!` block, plus the
 //! cache layout ([`source::cache_root`]) every artifact lives under.
 
