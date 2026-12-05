@@ -9,7 +9,7 @@ const ESCAPE_NOTE: &str = "the escapes wolf understands are `\\n`, `\\t`, `\\r`,
      `\\\"`, `\\xNN`, and `\\u{…}`. For a literal backslash, write `\\\\`; for text with no \
      escapes at all, use a raw string `r\"…\"`.";
 
-/// The E0110 next-step note (s121, `[gram.lex.char]`).
+/// The E0110 next-step note (`a900b8c`, `[gram.lex.char]`).
 const CHAR_NOTE: &str = "a `char` literal is one Unicode scalar value in single quotes: \
      `'a'`, `'é'`, `'\\n'`, `'\\''`, `'\\u{1F43A}'`. For text, use a string literal `\"…\"`.";
 
@@ -19,7 +19,7 @@ use crate::{
 
 /// Lex `src` (arbitrary bytes) for `file`. Total: never fails, never
 /// panics — except on sources longer than `u32::MAX` bytes (spans are
-/// `u32` byte offsets, D25).
+/// `u32` byte offsets).
 pub fn lex(file: FileId, src: &[u8]) -> Lexed {
     assert!(
         src.len() <= u32::MAX as usize,
@@ -71,7 +71,7 @@ enum Decoded {
     Eof,
 }
 
-/// The UTF-8 encoding of U+FEFF — stripped at byte 0 (D74).
+/// The UTF-8 encoding of U+FEFF — stripped at byte 0.
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 /// Longest-match punctuation table (multi-byte entries first).
@@ -282,7 +282,7 @@ impl Lexer<'_> {
     }
 
     /// Is `self.pos` the first token position of the file — byte 0, or
-    /// byte 3 behind a leading byte order mark (D74: the BOM is
+    /// byte 3 behind a leading byte order mark (the BOM is
     /// stripped, so the shebang and the `#![…]` opener keep their
     /// "first thing in the file" rule behind it)?
     fn at_file_start(&self) -> bool {
@@ -292,7 +292,7 @@ impl Lexer<'_> {
     fn skip_trivia(&mut self) {
         loop {
             match self.peek(0) {
-                // A byte order mark at byte 0 is trivia (D74, s136):
+                // A byte order mark at byte 0 is trivia (wolf-lang#236):
                 // tolerated, kept by the formatter, never a diagnostic.
                 // The same bytes anywhere else are E0107 (`stray`).
                 Some(0xEF) if self.pos == 0 && self.src.starts_with(BOM) => {
@@ -300,7 +300,7 @@ impl Lexer<'_> {
                     self.push_trivia(TriviaKind::Bom, 0, BOM.len());
                 }
                 Some(b'\n') => {
-                    // D74 (s136, wolf-lang#230): a plain string whose
+                    // wolf-lang#236, wolf-lang#230: a plain string whose
                     // interpolation is still open when its line ends
                     // is E0102 — the bare `{` case. Reported and
                     // unwound here, before the newline is trivia.
@@ -333,7 +333,7 @@ impl Lexer<'_> {
                     // newline, and the newline may become a Term token.
                     self.push_trivia(TriviaKind::Whitespace, start, self.pos);
                 }
-                // `#!` at byte 0: the script interpreter line (s53).
+                // `#!` at byte 0: the script interpreter line (wolf-lang#79).
                 // Trivia, so `wolf run script.lu` lexes an executable
                 // file unchanged and the formatter round-trips it. One
                 // offset only — a `#!` on line 2 stays E0107 — and only
@@ -567,14 +567,14 @@ impl Lexer<'_> {
         self.emit(kind, lo, self.pos);
     }
 
-    /// `'a'` — a `char` literal (s121, `[gram.lex.char]`): exactly one
+    /// `'a'` — a `char` literal (`a900b8c`, `[gram.lex.char]`): exactly one
     /// Unicode scalar value between single quotes. The escape set is the
     /// string set plus `\'` (`\n \t \r \\ \' \" \0 \xNN \u{1–6 hex}`);
     /// escapes stay uncooked in the span, but a `\x`/`\u` escape naming
     /// a value that is NOT a scalar (the surrogate gap
     /// `0xD800..=0xDFFF`, or above `0x10FFFF`) is refused here — a
-    /// `char` that cannot be UTF-8-encoded must never be constructible
-    /// (D24). Malformed shapes — empty, unterminated at end of line or
+    /// `char` that cannot be UTF-8-encoded must never be constructible.
+    /// Malformed shapes — empty, unterminated at end of line or
     /// file, more than one scalar — are E0110 with an `Error` token.
     fn char_literal(&mut self) {
         let lo = self.pos;
@@ -795,9 +795,9 @@ impl Lexer<'_> {
                         Applicability::MachineApplicable,
                     ))
                 } else if self.src[lo..self.pos].iter().all(|&b| b == b'~') {
-                    // s252 (wolf-lang#800, yew G11): `~` is C's bitwise
+                    // wolf-lang#824 (wolf-lang#800, yew G11): `~` is C's bitwise
                     // not, and wolf has one — the prefix `!` on an integer
-                    // (`[type.int.not]`, ruling #51: `!` over a `~`
+                    // (`[type.int.not]`: `!` over a `~`
                     // operator). By design no `~`; the refusal names the
                     // spelling and offers it.
                     let n = self.pos - lo;
@@ -1110,7 +1110,7 @@ impl Lexer<'_> {
     /// SE-0168 dedent: the exact whitespace before the closing `"""` is
     /// the margin every content line must start with. Returns the margin
     /// width in bytes (the `StrEnd` payload). Emits E0103 (the closing
-    /// delimiter shares its line with text — D74 folds it into the
+    /// delimiter shares its line with text — it folds into the
     /// opener's rule: delimiters stand alone), E0104, E0105.
     fn close_multiline(&mut self, f: &StrFrame, close_at: usize) -> u32 {
         let close_line_start = self.src[..close_at]
@@ -1234,7 +1234,7 @@ impl Lexer<'_> {
             match self.src.get(self.pos) {
                 None | Some(b'\n') => {
                     self.flush_frag(start);
-                    // D74: `"hello {world"` — the `world"` opened a
+                    // `"hello {world"` — the `world"` opened a
                     // generalized literal INSIDE the interpolation a
                     // bare `{` began. The story is the plain string's
                     // (E0102, the interpolation never closed), not the
@@ -1359,11 +1359,11 @@ impl Lexer<'_> {
         }
     }
 
-    // ----------------------------------------- the bare `{` (D74) --
+    // ----------------------------------------- the bare `{` --
 
     /// The plain string whose interpolation is open at this point, if
     /// the innermost `Str` frame is Plain and an `Interp` frame sits
-    /// above it — the bare-`{` shape (D74, wolf-lang#230). A multiline
+    /// above it — the bare-`{` shape (wolf-lang#230). A multiline
     /// string's interpolation may cross lines; a plain string's ends
     /// with its line.
     fn plain_interp_open(&self) -> Option<StrFrame> {
@@ -1448,7 +1448,7 @@ impl Lexer<'_> {
     fn finish(&mut self) {
         let end = self.src.len();
         // The bare `{` at end of file is the same E0102 it is at end of
-        // line (D74), reported once for the string before the generic
+        // line, reported once for the string before the generic
         // drain below sees the frames.
         if let Some(f) = self.plain_interp_open() {
             self.unterminated_interp(f);
