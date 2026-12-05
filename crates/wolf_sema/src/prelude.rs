@@ -1,6 +1,6 @@
 //! The std/prelude stub tables.
 //!
-//! Until the real standard library lands (s05 surface, `9107242` packaging),
+//! Until the real standard library lands (the std surface, `9107242` packaging),
 //! resolution needs *names only*: the prelude makes a small ambient set
 //! resolvable without imports, and a tiny `std` module tree backs
 //! `use std.…`. No types, no signatures — those arrive with the actual
@@ -29,9 +29,9 @@ pub enum Kind {
     /// output helpers.
     Function,
     /// A comptime intrinsic or primitive (`[conf.resolve.ambient]`'s
-    /// exception): `assert` and the D33 allowlist.
+    /// exception): `assert` and the comptime allowlist.
     Intrinsic,
-    /// An s02 corpus stand-in ([`PRELUDE_PROVISIONAL`]), not language.
+    /// A corpus stand-in ([`PRELUDE_PROVISIONAL`]), not language.
     Provisional,
 }
 
@@ -113,7 +113,7 @@ const fn prim(name: &'static str, anchor: Option<&'static str>) -> Ambient {
 
 /// Ambient prelude names: resolvable in every file with no import.
 ///
-/// The trailing group are provisional stand-ins that the s02 corpus
+/// The trailing group are provisional stand-ins that the early corpus
 /// programs call as if they were std (`worker()`, `acquire()`, …); they
 /// retire the moment the real std surface replaces them — keeping
 /// the corpus resolving cleanly is what the stub is *for* this sprint.
@@ -125,7 +125,7 @@ pub const PRELUDE: &[Ambient] = &[
     fun("eprint", None),
     fun("eprint_raw", None),
     host("read_line"),
-    // collections & sync (report 07, D13–D16 surface)
+    // collections & sync (report 07, the concurrency surface)
     ty("List", Some("type.list.lit")),
     ty("Map", Some("type.map")),
     ty("Pool", Some("mem.shared.handle")),
@@ -159,8 +159,8 @@ pub const PRELUDE: &[Ambient] = &[
     // and stays a name only so that a use is declined with that reason.
     fun("min", Some("type.min")),
     fun("zip", Some("type.min.zip")),
-    // comptime reflection intrinsics (D29, s16 — the explicit
-    // allowlist; `reflect` is the s02 corpus spelling of `typeinfo`)
+    // comptime reflection intrinsics (the explicit
+    // allowlist; `reflect` is the early corpus spelling of `typeinfo`)
     intrinsic("reflect", None),
     intrinsic("typeinfo", None),
     intrinsic("typebuild", None),
@@ -172,15 +172,15 @@ pub const PRELUDE: &[Ambient] = &[
     // assertions ([conf.trap.map]: the one user-raised trap; at
     // comptime a failure is E0710)
     intrinsic("assert", Some("conf.trap.assert")),
-    // ambient host surfaces (s16 sandbox probes; callable at runtime,
-    // categorically refused at comptime — D33). Retire with s05's
+    // ambient host surfaces (sandbox probes; callable at runtime,
+    // categorically refused at comptime). Retire with the
     // real std surface like the stand-ins below.
     host("read_text"),
     host("net_fetch"),
     host("env_var"),
     host("clock_ms"),
     host("random_seed"),
-    // the fs builtin tier (`5be3dd2`, D30 payload-less rows at v0; I13: all
+    // the fs builtin tier (`5be3dd2`, payload-less error rows at v0; I13: all
     // tagged `fs` in the sandbox table). std.fs (stdc02) DELEGATES to
     // these — the builtin spelling is not the std API.
     host("fs_read_text"),
@@ -193,7 +193,7 @@ pub const PRELUDE: &[Ambient] = &[
     host("fs_remove"),
     host("fs_exists"),
     // the `17ba766` additions (wolf-lang#51/#52): the same `fs` capability,
-    // the same D30 rows. `fs_open_mode` gives the family the open
+    // the same error rows. `fs_open_mode` gives the family the open
     // MODE it never had (so `append_text` appends instead of
     // read-concat-writing); the `_bytes`/`_chunk` pairs make
     // `copy_file`/`move_file` byte operations; `fs_read_dir` is the
@@ -297,7 +297,7 @@ pub const PRELUDE: &[Ambient] = &[
     // wolf-lang#627 (#417): the fused chunk copy, `[os.fs.copy]`.
     host("fs_copy_chunk"),
     // the net builtin tier (`dae8ea0`, blocking TCP v0 on the checked lane;
-    // D30 rows {refused, timeout, closed, io}; I13: all tagged `net`
+    // error rows {refused, timeout, closed, io}; I13: all tagged `net`
     // in the sandbox table). std.net (stdc02+) DELEGATES to these —
     // the builtin spelling is not the std API; the `bcbae98` reactor owns
     // the real async story.
@@ -389,7 +389,7 @@ pub const PRELUDE: &[Ambient] = &[
     // wolf-lang#240 (#235, `[os.proc.inherit]`): the spawn that hands
     // descriptors to its child — `exec`-tagged with the trio.
     host("os_spawn_with"),
-    // s215 (pelt's H2): a spawn with a descriptor map (`exec`), and
+    // pelt's H2: a spawn with a descriptor map (`exec`), and
     // the three calls a shell's plumbing needs beside it — a pipe, the
     // working directory's write half, and whether a handle is a
     // terminal (`io`: they act on this process and start nothing).
@@ -568,10 +568,10 @@ pub const PRELUDE: &[Ambient] = &[
     // wolf-lang#804 (wolf-lang#798, `[os.clock.ns]`): the same monotonic clock in
     // nanoseconds; Clock-tagged and comptime-refused with the tier.
     host("os_clock_ns"),
-    // the json builtin tier (`73ea338`, nursery-first per D31: std.x.json
+    // the json builtin tier (`73ea338`, nursery-first: std.x.json
     // wraps these as its query kernels). PURE — no capability tag, no
     // sandbox category; the comptime engine still refuses them (no
-    // json evaluator in the D33 allowlist at v0).
+    // json evaluator in the comptime allowlist at v0).
     host("json_valid"),
     host("json_get"),
     host("json_type"),
@@ -595,10 +595,10 @@ pub const PRELUDE: &[Ambient] = &[
     // live-region total. PURE (no capability, no sandbox category) —
     // they read the memory model's own state, not an ambient OS
     // surface; the comptime engine refuses them with the rest (no
-    // region machine in the D33 sandbox).
+    // region machine in the comptime sandbox).
     host("region_bytes"),
     host("live_region_bytes"),
-    // provisional corpus stand-ins (retire with s05's real std surface)
+    // provisional corpus stand-ins (retire with the real std surface)
     stand_in("acquire"),
     stand_in("release"),
     stand_in("build_config"),

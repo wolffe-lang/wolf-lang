@@ -240,7 +240,7 @@ fn e0408_missing_struct_field() {
 
 // ---------------------------------------------------------- E0409 -----
 
-/// D62 (s128): `first + "lf"` on two strs is LEGAL now —
+/// `first + "lf"` on two strs is LEGAL now —
 /// interpolation-append. The `int` mixes keep E0409, each with the
 /// interpolation-hole note and its cost-model neighbor.
 #[test]

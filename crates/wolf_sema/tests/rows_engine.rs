@@ -1,4 +1,4 @@
-//! The s15 error-row engine: width-only subtyping at boundaries, `?`
+//! The error-row engine: width-only subtyping at boundaries, `?`
 //! propagation and re-tagging, `else` defaulting/handling, inferred-row
 //! sealing (the Zig-trap fix, demonstrably), HOF row-tail polymorphism,
 //! and the `errdefer`/trace-point records the typed HIR carries for
@@ -226,7 +226,7 @@ fn cleanups_and_trace_points_ride_the_typed_hir() {
     let BodyResult::Checked(tb) = &body.result else {
         panic!("checked")
     };
-    // Declaration order, errdefer flagged — s27 lowers the strict
+    // Declaration order, errdefer flagged — lowering builds the strict
     // LIFO interleave from exactly this.
     assert_eq!(tb.cleanups.len(), 2);
     assert!(tb.cleanups[0].1, "first cleanup is the errdefer");

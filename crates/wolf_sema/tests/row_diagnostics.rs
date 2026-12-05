@@ -1,4 +1,4 @@
-//! Rendered snapshots for the E06xx error-row family (D30/D22) —
+//! Rendered snapshots for the E06xx error-row family —
 //! every code ships with at least one reviewed fixture (`cargo xtask
 //! diag-catalog` enforces the pairing). The catalog case this family
 //! exists to beat: Koka-style row mismatches that dump both full rows —
@@ -167,7 +167,7 @@ fn e0606_payload_mismatch_on_shared_tag() {
 
 // ---------------------------------------------------------- E0609 -----
 
-/// D51: a nested row flattens, so one tag in two layers with two
+/// A nested row flattens, so one tag in two layers with two
 /// payload shapes cannot collapse — the report names both shapes and
 /// the fix-it names the wrapper-type answer.
 #[test]

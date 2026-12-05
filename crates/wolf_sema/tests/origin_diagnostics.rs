@@ -1,4 +1,4 @@
-//! The `c1ca543` origin-marker scan (D61 `[gram.attr.index]`): reviewed
+//! The `c1ca543` origin-marker scan (`[gram.attr.index]`): reviewed
 //! snapshots for E0813 and W0317 (the diag-catalog fixture rule), and
 //! the region semantics of `#[index(…)]` — innermost lexical scope
 //! wins, absence means origin 0.

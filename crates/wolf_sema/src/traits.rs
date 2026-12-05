@@ -3,7 +3,7 @@
 //! Nominal traits with **isolated member namespaces** (Carbon-style:
 //! two traits may collide on method names; calls are qualified,
 //! `Trait.method(args)` — no global method soup, receiver syntax is
-//! s17). Trait generic parameters are *inputs* (they select the
+//! separate). Trait generic parameters are *inputs* (they select the
 //! impl); associated types and consts are *outputs* (determined by
 //! the impl, never driving input inference — RFC 0195).
 //!
@@ -11,7 +11,7 @@
 //! in the trait's module or the self type's module, nowhere else
 //! (E0504); uncovered impl-header parameters are rejected outright
 //! (E0505); overlap between impls is a hard error found by trial
-//! unification on the s13 snapshot/rollback machinery (E0506), with
+//! unification on the checker's snapshot/rollback machinery (E0506), with
 //! blanket impls checked uniformly — and **no specialization of any
 //! kind** (locked): there is no overlap-ordering machinery here
 //! and none may be added.
@@ -56,7 +56,7 @@ pub struct TraitMethod {
     pub sig: FnSig,
     pub has_self: bool,
     /// The trait provides a default body (impls may omit the method;
-    /// default bodies themselves are s17's checking work).
+    /// default bodies themselves are checked separately).
     pub has_default: bool,
     pub name_span: Span,
 }
@@ -188,7 +188,7 @@ pub struct ImplDef {
 }
 
 /// Rigid-name → bounds environment of the body being checked (the
-/// archetype facts: everything a generic body may use, D28).
+/// archetype facts: everything a generic body may use).
 pub type Bounds = BTreeMap<String, Vec<BoundRef>>;
 
 // ------------------------------------------------------------- build ----
@@ -711,7 +711,7 @@ pub(crate) fn mentions_rigid(table: &TypeTable, ty: TyId, name: &str) -> bool {
 }
 
 /// E0506 — overlap is a hard error, found by trial unification of
-/// impl headers (s13 snapshot/rollback). Blanket impls participate
+/// impl headers (snapshot/rollback). Blanket impls participate
 /// uniformly; bounds never disambiguate (no specialization, locked).
 fn check_overlap(lower: &mut Lower<'_>, impls: &[ImplDef]) {
     let mut vars = VarStore::new();
@@ -1295,7 +1295,7 @@ pub fn satisfies(
 }
 
 /// Does impl `idx` cover `ty` (self type unifies, own bounds hold)?
-/// The s17 method-resolution trial; caller owns snapshot/rollback.
+/// The method-resolution trial; caller owns snapshot/rollback.
 pub(crate) fn impl_self_matches(
     sigs: &SigTables,
     table: &mut TypeTable,

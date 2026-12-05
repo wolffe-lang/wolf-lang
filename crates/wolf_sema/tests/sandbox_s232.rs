@@ -1,4 +1,4 @@
-//! wolf-lang#715 (ruling #54's reading): the comptime sandbox categories of
+//! wolf-lang#715: the comptime sandbox categories of
 //! the shell's signal and process calls, which are also the capabilities
 //! `0d1180b` charges a package for reaching them. A signal to another
 //! process is process control — `exec`, with `os_kill`. This process's

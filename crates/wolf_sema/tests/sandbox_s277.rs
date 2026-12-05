@@ -1,6 +1,6 @@
 //! wolf-lang#1034 (wolf-lang#707, #1029, #1030, #1031, #1033): the comptime
 //! sandbox categories of the descriptor walk's calls, which are also the
-//! capabilities `0d1180b` charges a package for reaching them (R-s277-10, the
+//! capabilities `0d1180b` charges a package for reaching them (the
 //! recommendation implemented): every one `fs`, with the family.
 
 use wolf_sema::ctfe::SandboxCategory;

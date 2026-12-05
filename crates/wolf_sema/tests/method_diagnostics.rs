@@ -1,4 +1,4 @@
-//! Rendered snapshots for the s17 method-resolution and cast family:
+//! Rendered snapshots for the method-resolution and cast family:
 //! ambiguity (E0803), the X1 receiver-mode law (E0804), the closed
 //! cast set (E0805), out-of-scope traits (E0807), unknown methods
 //! (E0403), and the `1.e5` float-exponent classic (E0004). Reviewed
@@ -187,7 +187,7 @@ fn e0004_float_exponent_member() {
 
 #[test]
 fn e0810_dyn_cast_of_a_temporary() {
-    // `de9b737` (D47's storage rule): the pair's data half points AT the
+    // `de9b737` (the storage rule): the pair's data half points AT the
     // operand, so a temporary — here a struct literal — has no home
     // and the cast refuses, naming the fix (bind it first).
     snap_one(

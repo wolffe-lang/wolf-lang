@@ -1,10 +1,10 @@
-//! Semantic analysis (s12–s17).
+//! Semantic analysis.
 //!
 //! Contract: name resolution and module interfaces (`wolfi` files, the D7
-//! incremental spine), the bidirectional type checker (D27: signatures on
-//! items, inference inside bodies), nominal traits with checked generics
-//!, `!T` error rows, and the sandboxed CTFE engine (D29 — no
-//! ambient IO; the D33 supply-chain guarantee starts here). Produces the
+//! incremental spine), the bidirectional type checker (signatures on
+//! items, inference inside bodies), nominal traits with checked generics,
+//! `!T` error rows, and the sandboxed CTFE engine (no
+//! ambient IO; the supply-chain guarantee starts here). Produces the
 //! typed HIR that both `wolf_mem` and `wolf_wir` consume.
 //!
 //! # Implemented today
@@ -14,8 +14,8 @@
 //!   file-scoped import bindings, acyclic-import enforcement with
 //!   full-cycle diagnostics (E0303), and the package-alias input slot
 //!   for `9107242`.
-//! - **Name resolution** ([`resolve`]): two-pass, never type-dependent
-//!. Pass B resolves signatures and bodies per-module in
+//! - **Name resolution** ([`resolve`]): two-pass, never type-dependent.
+//!   Pass B resolves signatures and bodies per-module in
 //!   parallel (rayon over the topological order;
 //!   `WOLF_SEMA_SINGLE_THREAD=1` for the sequential fallback), with
 //!   `pub`/`pub(pkg)` visibility (E0304), unused-import hard errors
@@ -35,7 +35,7 @@
 //! - **Signature elaboration** ([`sig`]): every item's signature
 //!   elaborates against resolved names into the interned type table
 //!   ([`types`], hash-consed flat arena, index-equality fast path) —
-//!   the s12 interface content as types, the typing firewall.
+//!   the interface content as types, the typing firewall.
 //!   Missing item annotations are E0407 with insertion fix-its.
 //! - **Bidirectional checker** ([`check`]): check/synthesize on the
 //!   Pfenning recipe, DK-style algorithmic checking on a union-find of
@@ -43,7 +43,7 @@
 //!   unification; monomorphic locals; literals polymorphic over
 //!   `{integer}`/`{float}` with the `i32`/`f64` defaulting *rule*;
 //!   constraint provenance and structural type diffs (E04xx);
-//!   constructs beyond s13's set return `NotYetCheckable`, never a
+//!   constructs beyond the checkable set return `NotYetCheckable`, never a
 //!   guess.
 //! - **Package driver** ([`typecheck`]): per-body independent checking
 //!   (rayon-parallel by default), the conform-run `typecheck` rung
@@ -53,7 +53,7 @@
 //!
 //! - **Traits & impls** ([`traits`]): nominal traits with isolated
 //!   member namespaces (qualified calls `Trait.method(args)`;
-//!   receiver syntax is s17), associated types/consts with the
+//!   receiver syntax is covered below), associated types/consts with the
 //!   input/output distinction (RFC 0195), impl conformance (E0507),
 //!   and global coherence — the simple orphan rule (E0504),
 //!   uncovered-parameter rejection (E0505), and overlap as a hard
@@ -81,7 +81,7 @@
 //! # Implemented today
 //!
 //! - **Error rows** ([`types`]/[`unify`]): `!T` carries a structural,
-//!   payload-carrying tag set (D30 — Koka's `exn` row made concrete in
+//!   payload-carrying tag set (Koka's `exn` row made concrete in
 //!   Zig's syntax, with the payloads Zig lacks). Rows are *sets*
 //!   (duplicate labels E0601), unify by tag name with pointwise
 //!   payloads, and admit one polymorphic tail — a row entry naming a
@@ -102,10 +102,10 @@
 //!   Exported inferred rows are E0605 with a state-the-row fix-it.
 //! - **`errdefer`** ([`check`]): fallible-function-only (E0607),
 //!   recorded with `defer` in declaration order in the typed HIR for
-//!   s27's strict-LIFO lowering; every `?`/`else`/raise site is an
-//!   error-trace hook point for s32 (debug-only, [abi.err.trace]).
+//!   the strict-LIFO lowering; every `?`/`else`/raise site is an
+//!   error-trace hook point (debug-only, [abi.err.trace]).
 //!
-//! # Implemented today (s17 — sema completion, the c03 closer)
+//! # Implemented today (sema completion, the c03 closer)
 //!
 //! - **Patterns & exhaustiveness** ([`check`] + the crate-private
 //!   `exhaust` engine): the full
@@ -126,7 +126,7 @@
 //!   chains. The X1 receiver-mode law binds: `mut self` /
 //!   `take self` methods are called `(mut p).norm()` /
 //!   `(take p).consume()` (E0804, machine-applicable edits);
-//!   `read self` stays bare. `dyn` receivers dispatch through the s14
+//!   `read self` stays bare. `dyn` receivers dispatch through the
 //!   dyn-safe set, resolution identical by name. Enum variants
 //!   construct (`Color.Rgb(1, 2, 3)`), inherent associated functions
 //!   call on the type, and trait *default* bodies check once against
@@ -137,13 +137,13 @@
 //!   else is E0805. No implicit widening, no autoderef, no
 //!   user-defined conversions — deliberately.
 //!
-//! # The typed-HIR contract (what c04/s18 consumes)
+//! # The typed-HIR contract (what c04 consumes)
 //!
 //! [`typecheck_package`] returns [`Typecheck`]; for every body that
 //! reached [`BodyResult::Checked`], the [`TypedBody`] is the c04
-//! input language — s18 starts from this list, not from spelunking:
+//! input language — c04 starts from this list, not from spelunking:
 //!
-//! - **Names**: resolved by s12 ([`Resolution`]); no name in a
+//! - **Names**: resolved by name resolution ([`Resolution`]); no name in a
 //!   checked body is unresolved.
 //! - **Types**: `TypedBody::exprs` / `::locals` carry every recorded
 //!   expression and binding with its *final, defaulted* type in the
@@ -154,10 +154,10 @@
 //!   ([`sig::ParamSig::mode`]): c04 reads the declared mode of every
 //!   parameter and receiver from there; the call-site spelling was
 //!   enforced here (E0804), the exclusivity/move *semantics* are
-//!   s18–s21's to check.
+//!   c04's to check.
 //! - **Matches**: `TypedBody::matches` annotates each `match` span
-//!   with its exhaustiveness fact; s27 lowers decision trees from it.
-//! - **Calls** (s18 addendum): `TypedBody::calls` records every
+//!   with its exhaustiveness fact; lowering builds decision trees from it.
+//! - **Calls** (an addendum): `TypedBody::calls` records every
 //!   resolved call site's declared mode surface ([`check::CallSig`]) —
 //!   parameter modes, declaration spans, receiver view sets
 //!   ([`sig::ParamSig::view`]), and whether the call is enum-variant
@@ -170,9 +170,9 @@
 //!   (only `Numeric` lowers to a conversion). Tier adjustments are
 //!   c04's to add — new variant, new record, checker unopened.
 //! - **Control facts**: `TypedBody::cleanups` (defer/errdefer in
-//!   declaration order, strict-LIFO for s27), `::trace_points` (every
-//!   `?`/`else`/raise site, the s32 error-trace hooks),
-//!   `::comptime_calls` (the s16 ctfe roots), `::warnings` (E0802 et
+//!   declaration order, strict-LIFO for lowering), `::trace_points` (every
+//!   `?`/`else`/raise site, the error-trace hooks),
+//!   `::comptime_calls` (the ctfe roots), `::warnings` (E0802 et
 //!   al. from otherwise-clean bodies).
 //! - **Suppression**: parser error regions
 //!   (`Parse::error_regions`) were already applied — diagnostics in
@@ -183,20 +183,20 @@
 //!   `Typecheck::not_yet` — a body is either fully typed or honestly
 //!   refused, never half-guessed.
 //!
-//! # The s22 addendum to the typed-HIR contract (the unsafe tier)
+//! # The unsafe-tier addendum to the typed-HIR contract
 //!
 //! - **Raw casts**: [`check::CastKind::Raw`] marks every pointer
 //!   bridge (`*T ↔ *U`, int↔ptr with expose semantics, region→ptr);
 //!   `wolf_mem` gates them to `unsafe` blocks (E1301) and records the
 //!   expose facts — typing is permissive by design (the raw tier's
-//!   rules are *simpler* than the safe tier's, D11).
+//!   rules are *simpler* than the safe tier's).
 //! - **C calls**: [`CallSig::c_call`] marks calls through the
 //!   `import c` namespace (the modelled intrinsic set: `malloc`,
 //!   `calloc`, `free`, `memset`, `memcpy` — mirroring the reference
 //!   oracle); other imported names refuse until c10.
 //! - **Trust**: [`sig::FnSig::trusted`] carries the `#[trusted]`
 //!   obligation; the per-module roster rides the `wolfi` interface
-//!   (both hash partitions) and [`audit`] renders the D11 ring
+//!   (both hash partitions) and [`audit`] renders the unsafe-tier ring
 //!   inventory + enforces the manifest rule (E1303).
 //!
 //! The std/prelude stub tables ([`prelude`]) carry *names only* until

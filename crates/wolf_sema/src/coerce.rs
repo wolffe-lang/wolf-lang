@@ -15,8 +15,8 @@
 //!    half. A representation-level injection, no user code.
 //! 3. **Error-row width subtyping** ([`Coercion::RowWiden`]) — at call
 //!    and return boundaries only, a value of `T ! {A}` flows where
-//!    `T ! {A, B}` is expected; the tag re-numbers by injection
-//!. Never subsumption inside the unifier.
+//!    `T ! {A, B}` is expected; the tag re-numbers by injection.
+//!    Never subsumption inside the unifier.
 //! 4. **Never-to-any** ([`Coercion::NeverToAny`]) — a diverging
 //!    expression (`return`, `break`, `continue`, a `loop` without
 //!    `break`) has type `!` and checks at any type. No value exists
@@ -39,7 +39,7 @@
 //!   Swift's exponential search, Rust's method-probe subtleties).
 //! - **No user-defined implicit conversions.** Conversion is an
 //!   ordinary function or trait method invoked by name — `From`-style
-//!   implicit ceremonies are exactly the `?`-inference trap D30
+//!   implicit ceremonies are exactly the `?`-inference trap the error model
 //!   rejects (RFC 1859's lesson).
 //! - **No `distinct` transparency.** An adapter type never silently
 //!   becomes its base: `as` casts both ways are *explicit* and free
@@ -47,7 +47,7 @@
 //! - **No bool/int bridging, no truthiness** — comparisons are
 //!   spelled (`x != 0`).
 //!
-//! # Extension contract (c04, s18–s21)
+//! # Extension contract (c04)
 //!
 //! Tier-related adjustments (region/`shared`/`handle` interactions,
 //! borrow adjustments at call boundaries) are c04's to define: add a

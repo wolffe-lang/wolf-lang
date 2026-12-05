@@ -1,10 +1,10 @@
 //! Item signature elaboration (Target 1).
 //!
-//! Every item declares its full signature (D27 — no inference across
+//! Every item declares its full signature (no inference across
 //! item boundaries, ever; SE-0244's "a mistake"). This pass elaborates
 //! each module item's signature against resolved names into the
 //! interned [`TypeTable`], producing the [`SigTables`] that body
-//! checking consumes: the elaborated signature set is exactly the s12
+//! checking consumes: the elaborated signature set is exactly the
 //! interface content, so the module interface stays the typing
 //! firewall — checking module M's bodies needs only M's bodies plus
 //! dependency *signatures*, never dependency bodies.
@@ -13,7 +13,7 @@
 //! with insertion fix-its: the compiler may know the type, but makes
 //! you write it.
 //!
-//! Type forms beyond s13's checkable universe (generic instantiations,
+//! Type forms beyond the checkable universe (generic instantiations,
 //! trait names in type position) elaborate as *opaque* tokens
 //! ([`TyKind::Unsupported`]): values of such types pass around by
 //! equality, and every operation on them is NotYetCheckable — the
@@ -45,8 +45,8 @@ pub struct ParamSig {
     /// exclusivity/move *checking* behind the modes is c04's
     /// (`wolf_mem`).
     pub mode: Option<wolf_ast::ParamMode>,
-    /// The `self.{a, b}` view set on a `mut self` receiver (s18,
-    /// [mem.tier0.excl.3]): the exact field set the method may touch,
+    /// The `self.{a, b}` view set on a `mut self` receiver
+    /// ([mem.tier0.excl.3]): the exact field set the method may touch,
     /// in declaration order. `None` on ordinary parameters and on
     /// unannotated receivers (the full view). Part of the signature
     /// surface — `wolf interface` renders it and the interface hash
@@ -72,7 +72,7 @@ pub struct BoundRef {
     pub span: Span,
 }
 
-/// One generic parameter with its resolved bounds (s14: the archetype
+/// One generic parameter with its resolved bounds (the archetype
 /// a body checks against — the only known facts about the parameter).
 #[derive(Debug, Clone)]
 pub struct GenericSig {
@@ -88,7 +88,7 @@ pub struct GenericSig {
 pub struct FnSig {
     pub params: Vec<ParamSig>,
     /// The declared return type; `()` when no `->` is written. `!T`
-    /// elaborates as an opaque-row error union (rows are s15).
+    /// elaborates as an opaque-row error union (rows are sealed later).
     pub ret: TyId,
     pub name_span: Span,
     /// The `-> …` node's span (the "because" locus of return-type
@@ -98,14 +98,14 @@ pub struct FnSig {
     /// insert new tags just before its closing `}`).
     pub row_span: Option<Span>,
     /// Generic parameters, in order, with resolved bounds. Non-empty
-    /// ⇒ calls instantiate (s14: fresh existentials per parameter,
+    /// ⇒ calls instantiate (fresh existentials per parameter,
     /// argument-driven, bounds checked at the call site only).
     pub generics: Vec<GenericSig>,
     /// `comptime fn` (s16): calls with comptime-known arguments
     /// evaluate during checking; the body itself checks like any
     /// other body.
     pub comptime: bool,
-    /// s22 — `#[trusted]` (D11 ring 2): this function's unsafe blocks
+    /// `#[trusted]` (unsafe-tier ring 2): this function's unsafe blocks
     /// assert invariants the checker cannot see. `Some(obligation)`
     /// carries the declared contract text (`#[trusted("…")]`; empty
     /// for the bare attribute). Trusted functions roster per-module in
@@ -262,7 +262,7 @@ pub struct GlobalSig {
     pub let_kw: Option<Span>,
 }
 
-/// One enum variant's elaborated signature (s17: variant construction
+/// One enum variant's elaborated signature (variant construction
 /// `Color.Red` / `Color.Rgb(…)` and the exhaustiveness ctor universe).
 #[derive(Debug, Clone)]
 pub struct VariantSig {
@@ -290,7 +290,7 @@ pub enum ItemSig {
     Alias {
         generic: bool,
     },
-    /// `type X = distinct T` — an **adapter type** (D28's sanctioned
+    /// `type X = distinct T` — an **adapter type** (the sanctioned
     /// orphan escape): a nominal type of its own, with its OWN empty
     /// impl set (nothing inherited), whose recorded `base` is the
     /// layout-identity fact for c05 — `as` casts between the adapter
@@ -331,7 +331,7 @@ pub struct SigTables {
     /// but never serialized or hashed (private items are not
     /// interface surface).
     pub sealed: Vec<(usize, String, String)>,
-    /// The origin-marker regions (`c1ca543`, D61 `[gram.attr.index]`):
+    /// The origin-marker regions (`c1ca543`, `[gram.attr.index]`):
     /// which subscript sites count from 1. Scanned once here so both
     /// executing lanes (WIR lowering, checked executor) and the body
     /// checker read one map; its E0813 diagnostics ride
@@ -382,7 +382,7 @@ pub fn build_sigs(pkg: &Package) -> SigTables {
     // Every loop the walk above met, and any a signature's row met first.
     let loops = std::mem::take(&mut lower.err_alias_loop_diags);
     lower.diags.extend(loops);
-    // The s14 layer: trait declarations, impls, coherence, dyn use
+    // The trait layer: trait declarations, impls, coherence, dyn use
     // checks — all elaborating into the same base table.
     let (traits, impls) = crate::traits::build(&mut lower);
     let mut diagnostics = lower.diags;
@@ -404,7 +404,7 @@ pub fn build_sigs(pkg: &Package) -> SigTables {
         sealed: Vec::new(),
         origins: origin_scan.map,
     };
-    // The s15 layer: seal every inferred row to its concrete tag set
+    // The row layer: seal every inferred row to its concrete tag set
     // (cycle-aware fixpoint over each module's call graph) and reject
     // inferred rows on exported items (E0605).
     crate::rows::seal(pkg, &mut sigs);
@@ -430,7 +430,7 @@ pub fn build_sigs(pkg: &Package) -> SigTables {
 /// generics (nothing instantiates the entry), and a return the process
 /// can be handed an exit status from — `()`, `int`, or an error union
 /// over either (`!int`, `!()`, `int ! {…}`: the ok value exits, an
-/// error value is D30's `error: <tag>` + exit 1). Everything else used
+/// error value is `error: <tag>` + exit 1). Everything else used
 /// to run on the checked rung with the value silently dropped and
 /// refuse at the native rung's C-entry shim — a lane divergence AND a
 /// codegen-phase answer to a declaration-shape question. Exit-code
@@ -791,7 +791,7 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// E0407: an item without its full signature (D27 — "the compiler
+    /// E0407: an item without its full signature ("the compiler
     /// knows but makes you write it").
     fn missing_annotation(&mut self, item: &crate::graph::Item, node: &GreenNode, kind: ItemKind) {
         // Fix-it: insert `: <type>` right after the declared name.
@@ -869,7 +869,7 @@ impl<'a> Lower<'a> {
                     // Inside a trait/impl (where `Self` is in scope),
                     // a receiver elaborates as a leading `Self`-typed
                     // parameter — qualified calls pass it explicitly
-                    // (receiver *syntax* is s17). Free items never
+                    // (receiver *syntax* is the checker's). Free items never
                     // take `self`.
                     if generics.iter().any(|g| g == "Self") {
                         let ty = self.table.intern(TyKind::Rigid("Self".to_string()));
@@ -918,7 +918,7 @@ impl<'a> Lower<'a> {
                     .map(|t| self.lower_type(module, file, &generics, t))
                     .unwrap_or_else(|| self.table.error());
                 match r.error_row() {
-                    // Explicit `T ! {row}` — the stated row (D30/s15).
+                    // Explicit `T ! {row}` — the stated row.
                     // Additional `! {row}` tails FLATTEN into the same
                     // union (#34): one row, tags merged; the
                     // extend-the-row fix-it site is the LAST row's
@@ -934,7 +934,7 @@ impl<'a> Lower<'a> {
                     }
                     None => {
                         // Bare `-> !T` on a module fn item is an
-                        // *inferred* row: mark it for sealing (s15,
+                        // *inferred* row: mark it for sealing (it is
                         // the Zig-trap fix). Everywhere else the bare
                         // form is the empty row.
                         let ty = match (owner, self.table.kind(base).clone()) {
@@ -1110,7 +1110,7 @@ impl<'a> Lower<'a> {
             .collect()
     }
 
-    /// Elaborate an explicit `! {…}` row (D30/s15). Tags are a *set*:
+    /// Elaborate an explicit `! {…}` row. Tags are a *set*:
     /// duplicate labels are E0601. A payload-less entry naming a
     /// generic parameter in scope is the row's polymorphic tail (the
     /// HOF `rethrows` answer); a second tail is E0601. A row ending in
@@ -1462,7 +1462,7 @@ impl<'a> Lower<'a> {
         self.diags.push(d);
     }
 
-    /// D51 (#34) — a nested error row FLATTENS: `T ! {a} ! {b}` means
+    /// #34: a nested error row FLATTENS: `T ! {a} ! {b}` means
     /// `T ! {a ∪ b}`, one union with the tags merged. When `base` is
     /// already an error union, `row` unions into its row; otherwise
     /// the plain `base ! row` forms. A tag spelled in both layers with
@@ -2000,7 +2000,7 @@ impl<'a> Lower<'a> {
             }
             if segs.len() == 2 {
                 // `T.Item` — an associated-type projection through the
-                // parameter's bounds (provability checked by s14's
+                // parameter's bounds (provability checked by the trait engine's
                 // archetype validation).
                 let base = self.table.intern(TyKind::Rigid(first));
                 return self.table.intern(TyKind::Proj(base, segs[1].0.clone()));
@@ -2042,7 +2042,7 @@ impl<'a> Lower<'a> {
             }
             TypeHead::Unknown => {
                 if generics.contains(&first) || Prim::from_name(&first).is_some() {
-                    // qualified/applied builtin form — not a s13 type
+                    // qualified/applied builtin form — not a checkable type
                     self.opaque(file, node)
                 } else if segs.len() == 1
                     && matches!(
@@ -2131,7 +2131,7 @@ impl<'a> Lower<'a> {
                         // wolf-lang#430 (wolf-lang#316, ruled by B21): the two
                         // concurrency handle types in signature
                         // position. `Scope` takes no argument — a
-                        // scope handle is one thing, and D16's
+                        // scope handle is one thing, and the rule
                         // "scope handles are ordinary values, so a
                         // function that spawns into its caller's
                         // scope takes the handle as a parameter"
@@ -2448,7 +2448,7 @@ fn generic_names(lower: &Lower<'_>, file: usize, node: &GreenNode) -> Vec<String
 }
 
 /// The `#[trusted]` / `#[trusted("obligation")]` attribute on an item
-/// node (D11 ring 2). Returns the declared obligation text —
+/// node (unsafe-tier ring 2). Returns the declared obligation text —
 /// empty for the bare form — or `None` when the item is not trusted.
 /// Shared by signature elaboration, the `wolfi` roster, and the audit
 /// surface, so the three never disagree.
@@ -2629,7 +2629,7 @@ mod tests {
 
     #[test]
     fn generic_instantiations_elaborate() {
-        // `2c6980a` (the reversal of the s21-era pin): an applied DECLARED
+        // `2c6980a` (the reversal of an early pin): an applied DECLARED
         // generic nominal elaborates to `Nominal { args }` — two args,
         // both typed. An UNDECLARED head still goes opaque (resolution
         // owns that report), and a const-generic application (`Buf[2 +
@@ -2687,7 +2687,7 @@ mod tests {
 
     #[test]
     fn prelude_containers_lower_as_builtins() {
-        // s21: the two Tier-2 prelude containers are structural types
+        // The two Tier-2 prelude containers are structural types
         // now — `List[int]` and `Pool[Node]` fields elaborate, and the
         // element type is reachable (the E1006 walk needs the edges).
         let p = pkg(&[(
