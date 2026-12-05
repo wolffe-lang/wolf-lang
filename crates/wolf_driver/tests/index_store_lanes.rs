@@ -14,11 +14,11 @@
 //! on both wolfgang lanes at v0.2.14, `[mem.region.edge.elem]`). Every
 //! case asserts the lanes agree AND agree on the ruled answer.
 //!
-//! lupin is the third machine and the ruling's mirror is is55's, not
+//! lupin is the third machine and the ruling's mirror is wolf-interp#139's, not
 //! this lane's. lupin 0.1.38 (the PAIRING stamp when this landed)
 //! predates it, so for that exact version each case asserts the answer
 //! 0.1.38 was MEASURED to give (s182's `expected.toml` `[trunk]` tables,
-//! re-measured by s180 on kasumi); any other version must give the
+//! re-measured by wolf-lang#456); any other version must give the
 //! RULED answer. A pin bump that carries lupin forward without the
 //! mirror goes red here by name, which is the point.
 
@@ -31,8 +31,8 @@ fn wolf() -> &'static str {
     env!("CARGO_BIN_EXE_wolf")
 }
 
-/// The lupin releases that predate the #438 mirror (is55). lupin 0.1.39
-/// shipped before is55's mirror (wolf-interp#139), so it answers as
+/// The lupin releases that predate the #438 mirror (wolf-interp#139). lupin 0.1.39
+/// shipped before that mirror (wolf-interp#139), so it answers as
 /// 0.1.38 does; the first release carrying the mirror leaves this set
 /// and must give the RULED answer below.
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.38", "0.1.39"];
@@ -193,7 +193,7 @@ fn check(machine: &str, entry: &Path, obs: &Obs, want: Want<'_>) {
 
 /// Every wolfgang lane answers `wolfgang`; lupin answers `pre` at a
 /// PRE_MIRROR_LUPIN version and `ruled` at any other (`None`: the ruling leaves
-/// lupin's answer to is55 beyond "it parses").
+/// lupin's answer to wolf-interp#139 beyond "it parses").
 fn every_lane(name: &str, wolfgang: Want<'_>, pre: Want<'_>, ruled: Option<Want<'_>>) {
     let entry = corpus(name);
     let checked = lane(&entry, "--checked").expect("the checked lane always runs");

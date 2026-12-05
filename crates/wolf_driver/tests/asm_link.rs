@@ -23,8 +23,8 @@
 //!
 //! At trunk a2e16bf8 every row was red: `asm` was `error[E1502]: unknown
 //! manifest key` (exit 2) on every build, and the checked machine said
-//! `a call into C through a hand-declared extern "c" fn` (kasumi
-//! `~/lanes/kw05/evidence/`). A failed build FAILS here, whatever its
+//! `a call into C through a hand-declared extern "c" fn` (wolf-lang#557's
+//! evidence). A failed build FAILS here, whatever its
 //! exit status: `wolf build` exits 2 on a compile error as well as on a
 //! tool error, and a gate that reads 2 as a skip passes vacuously
 //! (wolf-lang#550). There is no skip in this file. Rows that assemble

@@ -13,7 +13,7 @@
 //! image's first text address, and its result folds the module state and
 //! both link-time symbols together.
 //!
-//! Measured at trunk 9bf6a5d5 (kasumi, `~/lanes/kw09/evidence/
+//! Measured at trunk 9bf6a5d5 (wolf-lang#576's evidence, `
 //! probes-trunk.log`): no object existed — `#[section]` was E0817 on
 //! both tiers, `extern "c" let` was E0201 at parse, and a module
 //! `let`/`var`/`const` stopped the build at `item-initializer lowering

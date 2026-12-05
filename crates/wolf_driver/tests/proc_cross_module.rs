@@ -1,7 +1,7 @@
 //! s134 (#219) — a proc may be spawned from any module, on the release
 //! tier, under EVERY partition.
 //!
-//! lobo ws13 measured the shape: `spawn proc` in a non-entry module
+//! lobo measured the shape: `spawn proc` in a non-entry module
 //! built and ran natively and refused on `wolf build --release` with
 //! `func.addr of @work.run.task0.entry outside this object's subset`
 //! — #136's proc twin, one partition over. The s117 `refs=` edge keeps

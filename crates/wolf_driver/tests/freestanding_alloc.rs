@@ -28,7 +28,7 @@
 //!
 //! At trunk a3465f87 every row was red: each kernel was refused, exit 4,
 //! "`List` allocates, and target x86_64-unknown-none has no allocator"
-//! (kasumi `~/lanes/kw12/evidence/`). A toolchain without the
+//! (wolf-lang#592's evidence). A toolchain without the
 //! x86_64-unknown-none target cannot build the archive: rows 1–4 then
 //! SKIP LOUDLY, and fail under WOLF_RT_NONE_REQUIRE=1, which every CI job
 //! sets.

@@ -226,7 +226,7 @@ fn every_lane_pinned(
 /// (wolffe-lang/wolf-interp#146): a whole-parameter move is not
 /// seen by the caller. 0.1.41 carries #141 but not #146 (r23, the
 /// pairing bump): it still prints the original `1`. Emptied at the 0.1.42
-/// pairing (r24): 0.1.42 carries is58's #146 mirror and traps.
+/// pairing (r24): 0.1.42 carries wolf-interp#150's #146 mirror and traps.
 const PRE_MIRROR_LUPIN: &[&str] = &[];
 
 /// lupin releases whose index read ignores a moved element's mark
@@ -235,9 +235,9 @@ const PRE_MIRROR_LUPIN: &[&str] = &[];
 const PRE_ELEM_TRAP_LUPIN: &[&str] = &[];
 
 /// lupin releases whose `Map` read copies a non-`Copy` value out rather
-/// than moving it (wolffe-lang/wolf-interp#144); 0.1.41 is is56's head
+/// than moving it (wolffe-lang/wolf-interp#144); 0.1.41 is wolf-interp#142's head
 /// as eg01b measured it. Emptied at the 0.1.42 pairing (r24): 0.1.42
-/// carries is58's #144 mirror and traps.
+/// carries wolf-interp#150's #144 mirror and traps.
 const PRE_MAP_MOVE_LUPIN: &[&str] = &[];
 
 const fn refused() -> Want<'static> {

@@ -165,7 +165,7 @@ fn build(src: &Path, out: &Path, emit: Option<&str>) -> Option<Vec<u8>> {
 /// reproducible build is the same program built to the same place
 /// twice, and on macOS the output file's name is part of the binary
 /// (the linker's ad-hoc code signature carries it as the identifier),
-/// so `-1.bin` against `-2.bin` differed there while linux and kasumi
+/// so `-1.bin` against `-2.bin` differed there while linux and another host
 /// agreed (run 36957396958, job 110683323829: byte 1768 of 669,192).
 fn assert_three_identical(src: &Path, tag: &str, emit: Option<&str>) {
     let ext = emit.map(|_| "ll").unwrap_or("bin");

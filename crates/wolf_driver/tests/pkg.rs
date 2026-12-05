@@ -378,7 +378,7 @@ fn git_dep_pins_and_tamper_fails_e1506() {
                 "-c",
                 "user.email=fixture@example.org",
                 // A fixture commit is never signed: a host whose git
-                // signs by default (hasu's) would otherwise wait on a
+                // signs by default would otherwise wait on a
                 // pinentry and fail the test on the host, not the code.
                 "-c",
                 "commit.gpgsign=false",

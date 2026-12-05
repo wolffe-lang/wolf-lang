@@ -39,10 +39,10 @@
 //! **Cores.** A core is written only where the container's working
 //! directory is, the test's own scratch directory, and removed there. A
 //! host whose `kernel.core_pattern` pipes cores to a program (systemd's
-//! `systemd-coredump` on kasumi and hasu) would write the cores-on row's
+//! `systemd-coredump` on two Linux hosts) would write the cores-on row's
 //! core OUTSIDE it, so that row SKIPs there, by name; such a host pipes a
 //! core even under `ulimit -c 0` (core(5): RLIMIT_CORE is not read for a
-//! pipe; measured on kasumi, s246, `(core dumped)` with `ulimit -c 0`,
+//! pipe; measured in wolf-lang#789, `(core dumped)` with `ulimit -c 0`,
 //! and the handler stored nothing), so the cores-off row expects one
 //! there. CI's linux job sets a file pattern, `core.%p`, on its throwaway
 //! runner and **`WOLF_CORE_REQUIRE=1` makes the cores-on row's skip a
@@ -393,7 +393,7 @@ fn strsignal_zero() -> String {
 
 /// #787: `os_signal_text(0)` is the C library's `strsignal(0)` — glibc's
 /// `Unknown signal 0`, what GNU 9.11's `kill -t 0` and `kill -L` print for
-/// row 0 (`EXIT`), measured on kasumi (s246) — and `unsupported` on
+/// row 0 (`EXIT`), measured in wolf-lang#789 — and `unsupported` on
 /// windows. Red at 0.2.32: `text_zero=invalid` on every machine.
 #[test]
 fn signal_zero_has_words_on_every_host() {
@@ -470,7 +470,7 @@ fn run_with_one_closed(exe: &Path, out: &Path, pin: Option<&test_cpus::Pin>) -> 
 /// `os_signal_wait_fd(0, INTERRUPT)` on one task (descriptor 0 at its
 /// end, so each wait answers 0 at once) beside `fs_fstat(1)` on main,
 /// both tiers, all cpus and under `taskset` on four CPUs of the allocation. Red at 0.2.32:
-/// `fs_fstat(1)` answered ok 760,739 times of 13,607,478 (kasumi), the
+/// `fs_fstat(1)` answered ok 760,739 times of 13,607,478, the
 /// wake pipe each wait made sitting on the closed 1 until the runtime
 /// moved it. Red again at 0.2.38 on hosts that give the program 8 or more
 /// CPUs (#1051, `ok` 7 to 27 in one window per run): glibc's CPU-count

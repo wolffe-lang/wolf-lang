@@ -1,4 +1,4 @@
-//! s183 (wolf-lang#452, ruled by the maintainer 2026-09-26: **index
+//! wolf-lang#465 (wolf-lang#452, decided 2026-09-26: **index
 //! first, then value**) — in `xs[idx()] = val()` and `m[key()] =
 //! val()` the place's operands are evaluated before the right-hand
 //! side, left to right as `[mem.model.order]` reads, and the element is
@@ -210,7 +210,7 @@ fn the_index_runs_first_under_a_field_a_mut_parameter_and_a_growing_value() {
 /// Two and three index levels: every operand once, outermost first,
 /// then the value. lupin 0.1.40 and 0.1.41 evaluated each operand but
 /// the last twice in a store (wolf-interp#145, filed by s183) and were
-/// pinned here with that answer; 0.1.42 carries is58's fix, so the rows
+/// pinned here with that answer; 0.1.42 carries wolf-interp#150's fix, so the rows
 /// dropped at its pairing (r24) and every lane gives the one answer.
 #[test]
 fn every_index_operand_runs_once_outermost_first_before_the_value() {

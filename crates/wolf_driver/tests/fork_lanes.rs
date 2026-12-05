@@ -578,7 +578,7 @@ fn the_hub_is_the_childs_own() {
 }
 
 /// s275 (wolf-lang#1006, pelt#98): the hub's drain thread outlives every
-/// fork. pelt lane sh34's witness on the intrinsics (`drain.lu`): CHILD
+/// fork. pelt#103's witness on the intrinsics (`drain.lu`): CHILD
 /// listened, eight forks back to back whose children end at once, the
 /// thread count read before each reap, 1,000 rounds a row. An earlier
 /// child's SIGCHLD lands on the drain thread while a later fork holds it
@@ -588,7 +588,7 @@ fn the_hub_is_the_childs_own() {
 /// linux the count falls (exit 1); a stall in the reap's `os_signal_wait`
 /// is ended by the row's cap (`timeout` in the container, exit 124; perl's
 /// `alarm` on CI's macOS runner, exit 142, `fs_gaps_lanes`'s watchdog) and
-/// is the only sign elsewhere. sh34 measured 9 of 10 runs red on four CPUs
+/// is the only sign elsewhere. pelt#103 measured 9 of 10 runs red on four CPUs
 /// at 0.2.36; s275's note has the rates at trunk and at the fix.
 #[cfg(unix)]
 #[test]
@@ -906,7 +906,7 @@ fn a_bounded_storm_and_the_hosts_refusal() {
 
 /// The pelt shape, fork, run, wait, 200 times a shape: every status 0. The
 /// milliseconds are REPORTed, never held (a timing is the PR's evidence,
-/// measured on kasumi; a runner's is noise); dash's command substitution
+/// measured outside CI; a runner's is noise); dash's command substitution
 /// loops beside them where the place has dash.
 #[cfg(unix)]
 #[test]
@@ -942,7 +942,7 @@ fn the_pelt_shape_loop() {
     ));
 }
 
-/// A toy subshell, the shape pelt's sh20 ports: traps back to default in
+/// A toy subshell, the shape pelt#50 ports: traps back to default in
 /// the child, a program run there, the status as a shell reports it.
 #[cfg(unix)]
 #[test]
@@ -964,7 +964,7 @@ fn a_toy_subshell() {
 /// lean on the answer — it forks only with every thread of its own at rest
 /// in the kernel, none in the allocator — so the line is REPORTed, never
 /// held; it says what a protocol without the hold would have stood on
-/// (kasumi, glibc 2.39 in ubuntu:24.04: 500 of 500 children ran their own
+/// (glibc 2.39 in ubuntu:24.04: 500 of 500 children ran their own
 /// malloc). Built by the runner's `cc` — static on linux, so the binary
 /// carries the runner's C library into the container — and no `cc` skips
 /// loudly.

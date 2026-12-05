@@ -12,8 +12,8 @@
 //! - `[type.fn.never]` (#572, ruling #50 = A): `typecheck/fn_never_*.lu` —
 //!   a call to a `-> never` fn is bottom.
 //!
-//! Measured at trunk 294d626d = the v0.2.24 archive (kasumi,
-//! `~/lanes/s213/evidence/probes-trunk-archive.log`,
+//! Measured at trunk 294d626d = the v0.2.24 archive (evidence of `bc173bf`,
+//! `probes-trunk-archive.log`,
 //! `probes2-trunk-archive.log`): every qualified read was `unsupported`
 //! on the three compiling machines ("a member access without a recorded
 //! type", "module items in checked execution"); every field store was

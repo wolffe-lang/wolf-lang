@@ -2,7 +2,7 @@
 //! set is closed on every wolfgang lane, `#[cfg(target = …)]` is
 //! evaluated, and `"c"` is the only ABI string.
 //!
-//! Measured at trunk 12a56b22 (kasumi, `~/lanes/kw01/evidence/
+//! Measured at trunk 12a56b22 (wolf-lang#543's evidence, `
 //! red-trunk-12a56b22-rows.log`): every refused row RAN on `--checked`,
 //! `--native` and `--release` (`exit(0)`; `attr_thread_local` was
 //! refused later, at `mem`, for the module `var`), the two arch-gated
@@ -13,11 +13,11 @@
 //! pre-mirror (the lupin half is wolf-interp#174); a newer lupin
 //! must answer what the compiler answers. 0.1.45 (the 0.2.22 pairing,
 //! r27) still reads none, measured, and is pinned with 0.1.44's answers
-//! but one: is68's wide scalar pass (#138) types the freestanding-gated
+//! but one: wolf-interp#172's wide scalar pass (#138) types the freestanding-gated
 //! code `cfg_target_freestanding.lu` keeps, so 0.1.45 answers
 //! `fail(E0401)` there where 0.1.44 declined it `unsupported` — the same
 //! unread `cfg`, reached one pass sooner. 0.1.46 (the 0.2.23 pairing,
-//! r28) carries is70's mirror (#174): every refused row and both `cfg`
+//! r28) carries wolf-interp#189's mirror (#174): every refused row and both `cfg`
 //! rows answer the compiler's column, so their pins are dropped; the
 //! control `attr_implemented_set.lu` stays `unsupported` (lupin declines
 //! its `comptime fn`) and is carried to 0.1.46, to 0.1.47 (the 0.2.24
@@ -246,7 +246,7 @@ fn an_unimplemented_repr_is_refused() {
     refused("grammar/attr_repr_unimplemented.lu", &["E0817"]);
 }
 
-/// lc00's line: three refusals, one per item.
+/// The bogus `repr` line: three refusals, one per item.
 #[test]
 fn every_item_of_a_bogus_repr_line_is_refused() {
     refused("grammar/attr_repr_bogus.lu", &["E0817", "E0817", "E0817"]);

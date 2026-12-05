@@ -408,7 +408,7 @@ fn the_file_system_record_on_every_host() {
 
 /// #921: the rows of `os_chroot` a user meets — linux looks the path up
 /// first (`not_found`, 2), macOS asks for the privilege first (`denied`,
-/// 1, measured on nomad), windows has no root to change; the issue's
+/// 1, measured on the Mac), windows has no root to change; the issue's
 /// witness `os_chroot(".")` is `denied` (1) on both unixes. Red at
 /// `7332772f`: E0301. Since s278 the row holds a missing path to each
 /// host's side itself (`os_name`), so both unixes read its header and
@@ -497,7 +497,7 @@ fn the_mode_word_carries_onlcr_rows() {
         declared_stdout(&entry)
     };
     // lupin 0.1.58 and 0.1.59 answer the rows with their own shape, in which bit 24 is
-    // not a mode bit (measured on nomad): the mirror is wolf-interp#315.
+    // not a mode bit (measured): the mirror is wolf-interp#315.
     every_lane_answers_on_the_host(
         &entry,
         &dir,
@@ -615,7 +615,7 @@ fn record_machines(dir: &Path) -> Vec<(String, Reader)> {
 }
 
 /// The paths the record is measured on: the test's own directory (the
-/// checkout's file system: ext4 on hasu and CI, APFS on macOS), the root,
+/// checkout's file system: ext4 on a Linux host and CI, APFS on macOS), the root,
 /// and the host's other kinds where it mounts them.
 fn measured_paths(dir: &Path) -> Vec<String> {
     let mut ps = vec![dir.display().to_string(), "/".to_string()];
@@ -777,7 +777,7 @@ fn host_oracle() -> Option<Oracle> {
 /// macOS `/bin/df -k`: Filesystem 1024-blocks Used Available Capacity
 /// iused ifree %iused Mounted-on. Used is NOT read: on APFS it is the
 /// volume's own allocation, not total less free — its volumes share the
-/// container's free space (measured on nomad: `/` reads 12 GB used in a
+/// container's free space (measured on the Mac: `/` reads 12 GB used in a
 /// container of 926 GiB with 23 GiB free), so statfs cannot answer it and
 /// the record does not carry it. Name max is `getconf NAME_MAX`'s, the
 /// flags `mount`'s.
@@ -866,7 +866,7 @@ fn host_oracle() -> Option<Oracle> {
 
 /// How many triples a path is given to find the disk still: on a disk
 /// other work writes, a triple whose three reads agree comes within a few
-/// (hasu block A, CI's runner); a word the machine gets wrong never agrees.
+/// (a shared host, CI's runner); a word the machine gets wrong never agrees.
 const STATFS_TRIPLES: usize = 40;
 
 /// One machine's record against the oracle, in triples: the oracle's
@@ -880,7 +880,7 @@ const STATFS_TRIPLES: usize = 40;
 /// between them (a write and its removal fit inside the window), a read
 /// between two others is no proof either (a disk written and freed is not
 /// monotonic), and a word kept still on one file system moves on another
-/// (macOS's devfs grows by a block while a test makes terminals: nomad
+/// (macOS's devfs grows by a block while a test makes terminals: the Mac's
 /// mac-job8, `/dev: 1024-blocks wolf=215 df-before=214 df-after=215`). A
 /// path that agrees is settled; the others go round again, up to
 /// `STATFS_TRIPLES`, with a pause that grows. `disturb` runs between the
@@ -1027,7 +1027,7 @@ fn churn_bytes() -> Vec<u8> {
 /// tries.
 const CHURNED: usize = 5;
 
-/// s272 (hasu block A at `0c10fdea`: `fs_statfs_matches_gnu_stat_f` red
+/// wolf-lang#1009 and #1023 (a shared host at `0c10fdea`: `fs_statfs_matches_gnu_stat_f` red
 /// on a disk every lane's gauntlet writes, `/tmp: free wolf=151353679
 /// gnu-before=151352615 gnu-after=151352630`): the comparison holds while
 /// something else writes the measured file system. In each of the first
@@ -1039,7 +1039,7 @@ const CHURNED: usize = 5;
 /// takes a still oracle for a still disk calls it wrong. The test's own
 /// directory must settle only after the churn ends: the churn was seen.
 /// A file system that does not count an unsynced write at once (btrfs
-/// counts it at its commit; measured on kasumi) cannot be churned this
+/// counts it at its commit; measured on a Linux host) cannot be churned this
 /// way, and says so.
 #[test]
 fn fs_statfs_holds_while_a_writer_churns() {

@@ -20,7 +20,7 @@
 //!
 //! Red at trunk `b407c73b`: the method spelling is `unsupported` on the
 //! checked machine (the free spelling and the other three machines
-//! already agreed; `~/lanes/s237/hmfix` on kasumi, wolf 0.2.29's
+//! already agreed; wolf-lang#748's evidence, wolf 0.2.29's
 //! archive).
 
 mod lane_exit;

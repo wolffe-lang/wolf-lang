@@ -136,7 +136,7 @@ fn main() -> !int {
     both_lanes_say(&entry, "false\ntrue\n");
 }
 
-/// The shape sc50 hit through `std.list.sort_by`, and the reason a
+/// The shape wolf-std#43 hit through `std.list.sort_by`, and the reason a
 /// caller cannot defend against the bug: the LIBRARY picks the
 /// parameter's name. The old name-only net searched every module and
 /// took the smallest body index, so the library called the CALLER's

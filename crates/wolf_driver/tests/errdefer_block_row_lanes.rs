@@ -2,8 +2,8 @@
 //! has left on the error path, so its `errdefer` runs, as a function's
 //! does at its tail (`[mem.model.order]`). Native and release ran the
 //! block's `defer` and skipped its `errdefer`; the checked machine and
-//! lupin 0.1.43 ran both. Measured at trunk cdde128a (kasumi,
-//! `~/lanes/s196/evidence/red-trunk-cdde128a-rows.log`).
+//! lupin 0.1.43 ran both. Measured at trunk cdde128a (wolf-lang#509's evidence,
+//! `red-trunk-cdde128a-rows.log`).
 //!
 //! Why a driver test beside the corpus rows (s171's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE

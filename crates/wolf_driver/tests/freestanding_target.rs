@@ -25,8 +25,8 @@
 //!    site and exits with the site's line.
 //!
 //! At trunk a2cb316a every row was red: `--target` was `unknown flag`
-//! (exit 2) on both tiers, so no object existed (kasumi,
-//! `~/lanes/kw04/evidence/`). A failed build FAILS here, whatever its
+//! (exit 2) on both tiers, so no object existed (wolf-lang#554's
+//! evidence). A failed build FAILS here, whatever its
 //! exit status — `wolf build` exits 2 on a compile error too, and a gate
 //! that reads 2 as a host skip passes vacuously (wolf-lang#550). There
 //! is no skip in this file: steps 3–5 need an x86-64 linux host's
@@ -248,7 +248,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
     // (case, a helper item or "", the body of `fn work() -> int` that
     // `export fn kmain` returns, the name the refusal carries, the
     // reason class). Each program builds on the hosted target (a
-    // `main` added) and imports the runtime there (kasumi, kw04
+    // `main` added) and imports the runtime there (wolf-lang#554's
     // evidence/snippets-trunk.log); here it must be refused instead.
     let same = "fn same(a: str, b: str) -> bool {\n    a == b\n}\n\n";
     let rows: &[(&str, &str, &str, &str, &str)] = &[

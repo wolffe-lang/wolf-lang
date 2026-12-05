@@ -753,7 +753,7 @@ mod container {
 
     /// The most context switches an idle program may make, every thread
     /// summed, in the three seconds counted: none is expected (the
-    /// measurement on kasumi was 0 on every machine); 0.2.30's native
+    /// measurement was 0 on every machine); 0.2.30's native
     /// wait made about 585.
     const IDLE_MOST: u64 = 5;
 

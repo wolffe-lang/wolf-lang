@@ -25,7 +25,7 @@
 //! Why a driver test beside the corpus rows (s171's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only.
 //!
-//! Measured at 0.2.25 (kasumi, lupin 0.1.49): 13 of the first 17 rows
+//! Measured at 0.2.25 (lupin 0.1.49): 13 of the first 17 rows
 //! parted from lupin on the checked machine and 12 on native and
 //! release, and lupin answered all 17 as this file expects. The sweep
 //! then found lupin's own defect: 0.1.48 and 0.1.49 multiply in `i128`

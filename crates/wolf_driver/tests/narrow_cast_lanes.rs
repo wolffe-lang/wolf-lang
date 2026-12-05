@@ -11,7 +11,7 @@
 //! by `conform-run` on the checked, native and release machines and by
 //! lupin.
 //!
-//! Measured at trunk `a2cb316a` before kw03 (kasumi, lupin 0.1.44):
+//! Measured at trunk `a2cb316a` before wolf-lang#552 (lupin 0.1.44):
 //! native and release refused 144 cast rows ("narrowing numeric casts
 //! (range-check semantics)") and answered 23 sign-changing rows with the
 //! bits reinterpreted (`-1 as u64` printed `-1`); the checked machine

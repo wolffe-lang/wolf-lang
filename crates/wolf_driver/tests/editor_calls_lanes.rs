@@ -265,7 +265,7 @@ fn judge_lupin(obs: &Obs, name: &str, want: &str, calls: &[&str]) {
             obs.stdout.trim_end()
         ));
     } else if name == "realpath.lu" && realpath_served_tree_boundary(&obs.version, &obs.commit) {
-        // is79 serves canonicalization only inside its tree. This fixture
+        // wolf-interp#276 serves canonicalization only inside its tree. This fixture
         // deliberately asks for /tmp too; do not call that an absent name.
         assert_eq!(
             (obs.verdict.as_str(), obs.stdout.as_str()),
@@ -385,7 +385,7 @@ fn every_lane(entry: &Path, dir: &Path, call: &[&str], check: &dyn Fn(&str, &str
 // ------------------------------------------------------------ #798 --
 
 /// #798 (`[os.clock.ns]`): twenty rounds of about 100 us of work, each
-/// timed in nanoseconds, none 0 — yw00's witness read 19 of 20 rounds as
+/// timed in nanoseconds, none 0 — yew#1's witness read 19 of 20 rounds as
 /// 0 ms at 0.2.32 (and 19, 20, 20 at 0.2.33, s248's §2). And the clock is
 /// the ms clock's. Red at s248's prediction commit: E0301, the name does
 /// not exist.

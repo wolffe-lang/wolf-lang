@@ -38,7 +38,7 @@
 //! **Cores.** A core is written only where the container's working
 //! directory is, the test's own scratch directory, and removed there. A
 //! host whose `kernel.core_pattern` pipes cores to a program
-//! (`systemd-coredump` on kasumi) pipes a core even under `ulimit -c 0`
+//! (`systemd-coredump`) pipes a core even under `ulimit -c 0`
 //! (core(5): "The RLIMIT_CORE limit is not enforced for core dumps that
 //! are piped to a program"), so the cores-off rows expect the core bit
 //! there for every end but the one after `os_core_off`, and the cores-on
@@ -376,7 +376,7 @@ fn host_words() -> (String, String) {
 }
 
 /// #819: `os_name()` and `os_arch()` answer the kernel's words on every
-/// machine — `linux`/`x86_64` on kasumi and CI's linux runner, `macos`/
+/// machine — `linux`/`x86_64` on a Linux x86-64 host and CI's linux runner, `macos`/
 /// `aarch64` on CI's macOS runner, `windows` there — the same words the
 /// test reads from its own `uname`. Red at 0.2.34: E0301 (yew's
 /// `witness/host-os`).
@@ -1096,7 +1096,7 @@ fn a_core_limit_and_an_end_with_no_core() {
 /// `wait` child ends it at the default and not where the child holds 33
 /// caught (glibc's handler, after a task) or ignored (glibc's
 /// `posix_spawn` starts a child with 32 and 33 ignored where the kernel
-/// refuses `clone3`: CI's docker runner; at the default under kasumi's
+/// refuses `clone3`: CI's docker runner; at the default under one host's
 /// podman — s253's M3), each row held to the masks the child wrote at the
 /// send. linux only, in a container (macOS has no real-time signals). Red
 /// at 0.2.34: the four exits were 160 and 161.

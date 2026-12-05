@@ -203,7 +203,7 @@ fn a_bound_empty_row_value_renders_its_ok_half() {
 /// `fail(E0801)`, where `[gram]`'s inferred private row is empty and
 /// every other machine — lupin 0.1.43 included — prints `43 42 42`.
 /// The pin was dropped at the 0.1.45 pairing (r27): 0.1.45 carries
-/// is69's inferred row and prints `43 42 42`.
+/// wolf-interp#177's inferred row and prints `43 42 42`.
 #[test]
 fn a_bound_empty_row_value_matches_elses_and_widens() {
     every_lane_says(

@@ -6,7 +6,7 @@
 //! nothing read the link itself; the whole stat surface was `[kind,
 //! size, modified_ms]`; and `fs_read_dir` sorted, failed on one
 //! non-UTF-8 name and gave no type — so `ls -l`, `-F`, `-t`, `-S`, `-R`,
-//! `-i` and `-U` could not be written (bu18). The witnesses are the
+//! `-i` and `-U` could not be written (boreutils#23). The witnesses are the
 //! fixtures under `fixtures/fs_stat/`, run on the checked machine and
 //! lupin under `conform-run` and as native and release binaries:
 //!

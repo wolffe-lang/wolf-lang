@@ -11,7 +11,7 @@
 //!
 //! The contract's inputs line gives s168's `lane-coverage` "after"
 //! column as `634/364/405/404/419/350`. Measured here at trunk
-//! `2f8deb7f` on kasumi (linux x86-64), `cargo xtask lane-coverage`:
+//! `2f8deb7f` on a Linux x86-64 host, `cargo xtask lane-coverage`:
 //!
 //! ```text
 //! 637 non-member corpus entries
@@ -358,7 +358,7 @@ fn main() -> !int {
 ///
 /// The shipping `lower.rs` was reverted to mint-once (the `Slot`
 /// recipe replaced by a `PlaceLoc::Addr` minted at the place step)
-/// and this file re-run on kasumi, linux x86-64:
+/// and this file re-run on a Linux x86-64 host:
 ///
 /// ```text
 /// $ cargo test -p wolf_driver --test pool_native --no-fail-fast

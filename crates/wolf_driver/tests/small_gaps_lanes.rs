@@ -4,7 +4,7 @@
 //! `cargo xtask corpus` runs a `phase: run` row natively and a refusal
 //! row on the default lane; this gate runs each of s252's rows on the
 //! checked machine, native and release, and asserts one answer. lupin
-//! (the PAIRING sibling) now mirrors these rows from 0.1.56 (is79).
+//! (the PAIRING sibling) now mirrors these rows from 0.1.56 (wolf-interp#276).
 //! 0.1.54 and 0.1.55 keep their exact pre-mirror verdicts and countdown
 //! bytes. An unlisted release must match the three wolfgang lanes;
 //! a future regression is loud rather than inheriting an old waiver.
@@ -114,11 +114,11 @@ fn corpus(rel: &str) -> PathBuf {
     p
 }
 
-/// is79 shipped these mirrors in 0.1.56; the two earlier releases keep
+/// wolf-interp#276 shipped these mirrors in 0.1.56; the two earlier releases keep
 /// their measured answers. Every unlisted release is held to the mirror.
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.54", "0.1.55"];
 
-/// The pre-is79 answer, or the answer shared by all releases.
+/// The pre-wolf-interp#276 answer, or the answer shared by all releases.
 enum Lupin {
     Same,
     Verdict(&'static str),
