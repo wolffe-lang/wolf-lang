@@ -1,7 +1,7 @@
 //! Declaration-structure dump: one line per item (kind + name + span,
 //! bodies shown as `Block`, initializers by their expression kind),
 //! members of `trait`/`impl` indented. The corpus snapshot format
-//! (s08, fences opened in s09).
+//! (fences opened in a later change).
 
 use crate::ast::{
     ConstDecl, EnumDecl, FnDecl, ImplDecl, ImportCDecl, LetDecl, StructDecl, TraitDecl, TypeDecl,

@@ -1,4 +1,4 @@
-//! The keyword run is closed by NAME, not only by count (s175, the
+//! The keyword run is closed by NAME, not only by count (wolf-lang#440, the
 //! ruling on wolf-lang#370's residual).
 //!
 //! `SyntaxKind::is_keyword` is a half-open discriminant range
