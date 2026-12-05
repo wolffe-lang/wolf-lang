@@ -192,7 +192,7 @@
 //!   rules are *simpler* than the safe tier's, D11).
 //! - **C calls**: [`CallSig::c_call`] marks calls through the
 //!   `import c` namespace (the modelled intrinsic set: `malloc`,
-//!   `calloc`, `free`, `memset`, `memcpy` — mirroring the is04
+//!   `calloc`, `free`, `memset`, `memcpy` — mirroring the reference
 //!   oracle); other imported names refuse until c10.
 //! - **Trust**: [`sig::FnSig::trusted`] carries the `#[trusted]`
 //!   obligation; the per-module roster rides the `wolfi` interface
