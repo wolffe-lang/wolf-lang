@@ -1253,7 +1253,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // each, union 176 → 177. checked holds 156 and all-three holds 139:
 // like the other `kernels/` perf witnesses, it is outside the checked
 // executor's run set, so the lanes' non-nesting is unchanged.
-// `7b5897b` ratchet over 290 entries: net crosses (c26, #118). The two wolf-lang#37
+// `7b5897b` ratchet over 290 entries: net crosses (c26, #118). The two `dae8ea0`
 // witnesses (`net/echo_roundtrip`, `net/refused_row`) plus the new
 // `net/read_deadline` timeout witness execute on native and release
 // for the first time, and `net/spawn_accept` (the blocking-honesty
@@ -3402,7 +3402,7 @@ fn spec_extract(check: bool) -> ExitCode {
 // ----------------------------------------------------------- doc-catalog --
 
 /// The documentation generator's own catalog gate — `diag-catalog`'s
-/// sibling (wolf-lang#79). `docs/api/` is the generated documentation of the wolf-lang#79
+/// sibling (`de9ad24`). `docs/api/` is the generated documentation of the `de9ad24`
 /// doc fixture, and it is a REVIEWED artifact: the format of a published
 /// page, in the repository, diffable in a pull request. CI regenerates
 /// it into memory and compares byte-for-byte, so a change to the
@@ -4342,7 +4342,7 @@ fn print_gate() -> ExitCode {
     // what the phases DO say carries no schedule vocabulary. The
     // conservatism ledger's refusal names and the diagnostics beside
     // them are read by people who have never heard of a sprint, and
-    // for years they closed with `(c06)` / `(wolf-lang#37 std sync)` /
+    // for years they closed with `(c06)` / `(dae8ea0 std sync)` /
     // `deferred from …`. The registry has its own gate for
     // `--explain` prose; this one covers every other string a phase
     // hands a reader. Spec clause anchors (`[mem.ub.defined]`) and
@@ -6594,7 +6594,7 @@ fn deps_check() -> ExitCode {
             "wolf_lsp",
             Some(&["wolf_span", "wolf_diag", "wolf_query"][..]),
         ),
-        // The documentation generator (wolf-lang#79): a CLIENT of the query
+        // The documentation generator (`de9ad24`): a CLIENT of the query
         // contract, exactly like the LSP shim. It renders and never
         // analyzes — it reaches sema only for the item-signature
         // pretty-printer and the visibility enum, so a doc page cannot

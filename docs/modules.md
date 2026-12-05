@@ -51,8 +51,8 @@ wrote down:
 |---|---|
 | `//! member: false` in the leading `//!` block | the general opt-out: scratch programs, exercises, one-off tools |
 | both `//! check:` and `//! phase:` directives | conformance-corpus entry files (`[conf.directive.member]`) |
-| a `#!` first line, or `pkg { … }` frontmatter | scripts (wolf-lang#79) — a script is a single-file package |
-| a file name ending `_test.lu` | test files (wolf-lang#37) — `wolf test` runs each as its own program |
+| a `#!` first line, or `pkg { … }` frontmatter | scripts (`de9ad24`) — a script is a single-file package |
+| a file name ending `_test.lu` | test files (`dae8ea0`) — `wolf test` runs each as its own program |
 
 An explicit `member:` key always wins: `member: true` joins a file to
 the module even when its header looks entry-shaped, and is otherwise

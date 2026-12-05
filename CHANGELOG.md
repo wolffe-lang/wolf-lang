@@ -8550,7 +8550,7 @@ and that is not an inconsistency: compiling is what a doctest asserts
 and only a precondition for a test file.
 
 **`wolf test` honours `--error-limit`** (#75). `build` and `run` have
-capped their reports since wolf-lang#75; this surface printed every diagnostic a
+capped their reports since `3b3c521`; this surface printed every diagnostic a
 wrecked module could produce, which is the terminal-scrolling the cap
 exists to prevent.
 
@@ -9867,7 +9867,7 @@ THE PAPERCUTS III — the language's ten, each a witness plus a fix.
   lupin refuses it at the old rule and takes the clause as its mirror.
 - **wording** (#39, #157): no sprint or campaign id in any
   user-facing string. Every conservatism refusal the ledger prints
-  lost its `(c06)` / `(wolf-lang#37 std sync)` / `(c25 closeout)` /
+  lost its `(c06)` / `(dae8ea0 std sync)` / `(c25 closeout)` /
   `deferred from …` tail and kept the words that say what is
   refused — 70 distinct strings, 92 sites. `wolf add` and `wolf pkg`
   stopped calling a manifest "a `9107242` manifest", the publish log
@@ -10789,7 +10789,7 @@ struct literal still refuses by name. Witnesses:
 another closure), `typecheck/fn_value_captured_var_write.lu`
 (`fail(E1002)`; lupin traps `exclusivity` at the same write).
 
-**A payload beyond one word (#268's largest family).** wolf-lang#37's channel
+**A payload beyond one word (#268's largest family).** `dae8ea0`'s channel
 carried one machine word and E1102 refused every aggregate, which held
 chapter 12 §12.1's `channel[Doc]` on one machine through two releases.
 **`[conc.chan.payload]`**: a payload is any value the type system can
@@ -12686,7 +12686,7 @@ console closing are `terminate`, Ctrl+Break is `quit`, the
 `[os.signal.platform]` table, with `os_signal_raise` an in-process
 loopback, because no self-targeted console event exists that would not
 also reach every other process on the console. The reactor behind the
-wolf-lang#127 interface is `WSAPoll`: `net` deadlines fire the `timeout` row,
+`bcbae98` interface is `WSAPoll`: `net` deadlines fire the `timeout` row,
 accept/read/write park with the pool compensating, kill teardown reaches
 them. Measured on the runner: 24 tasks parked on 200 ms read deadlines
 resolved 24/24 `timeout` in 207 ms wall, so the deadlines fire at the
@@ -13261,7 +13261,7 @@ Merkle half, `wolf publish`, `wolf vendor`, `replace`/`exclude`, and
 spec §8. The C importer (c10, `71817eb`) landed as a versioned interface
 artifact produced by an out-of-process libclang worker: the compiler
 binary links no C frontend, and the importer names what it refuses.
-`wolf doc` and script mode arrived with wolf-lang#79, whose rider created the
+`wolf doc` and script mode arrived with `de9ad24`, whose rider created the
 PAIRING file this release stamps.
 
 ### The claims become native

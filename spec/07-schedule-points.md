@@ -30,7 +30,7 @@ interleaving. The closed v1 set:
 - `pick` — the generic "which runnable task next" decision; every other
   point reduces to at most one `pick` plus its own identity.
 - `timer.fire` — activated by `f0da6e6`'s timeout arms per `[sched.stable]`
-  (reserved-kind activation); wolf-lang#127's timer wheel inherits the name.
+  (reserved-kind activation); `bcbae98`'s timer wheel inherits the name.
 - `chan.close` — `close` wakes every blocked waiter, an
   interleaving-visible decision. (Appended 2026-08-11 by `f0da6e6` per
   `[sched.stable]`'s append rule — the sprint inventory's `close`
@@ -56,13 +56,13 @@ interleaving. The closed v1 set:
   `b918bad`" reservation, activated; cross-version comparison stays by
   verdict.)
 - `io.arrive` — a pending io completion is delivered to its parked
-  waiter (wolf-lang#127's reactor; subject: the submission token). WHICH
+  waiter (`bcbae98`'s reactor; subject: the submission token). WHICH
   pending completion is delivered next, and when, is the
   interleaving decision; `9c337ba`'s `--chaos` delay/reorder injection
   lands on this seam, and the simulated reactor implements it.
   `timer.fire` gains the reactor's timer wheel as a second producer
   — same activated kind, inherited per this section's rule; a fired
-  io deadline is a `timer.fire` event. (Appended 2026-08-11 by wolf-lang#127
+  io deadline is a `timer.fire` event. (Appended 2026-08-11 by `bcbae98`
   per `[sched.stable]`'s append rule — the net module's reserved
   "completion-arrival appends its own kind" note, activated;
   sched-ev/0 has no counterpart, and cross-version comparison is by
@@ -171,7 +171,7 @@ belongs to; 19-digit counterexample seeds are unquotable):
 - **`--chaos`** — the name is kept (X12/D23); the injection engine is
   NOT in the `9c337ba` slice. It lands on the taxonomy's named seams
   (`io.arrive` delay/reorder in the simulated reactor, `proc.kill`
-  injection, short reads/errors at the wolf-lang#127 submit/deliver edge),
+  injection, short reads/errors at the `bcbae98` submit/deliver edge),
   seeded and replayable by the same mechanism. Owner: the c07
   campaign closeout carries it as a named handoff.
 

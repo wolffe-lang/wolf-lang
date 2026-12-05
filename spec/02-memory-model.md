@@ -2230,7 +2230,7 @@ the inputs that would have decided it either way.)
   no meaning that is not a dangling `{ptr, len}`. A byte view has no
   write path in any position (`[mem.str.get]`'s UTF-8 guarantee
   survives construction: nothing may forge a `str` by writing one's
-  bytes). *History:* wolf-lang#927–`04daf40` refused case (3) as E1015; `5d0d3ac` retired
+  bytes). *History:* `17cadba`–`04daf40` refused case (3) as E1015; `5d0d3ac` retired
   the refusal in favour of the copy-and-warn (#107, #108).
 
 (Appended 2026-08-27 — wolf-std F-0018 / issue #17, the third

@@ -26,7 +26,7 @@ reporting. Consumed by both implementation tracks; wolf-interp reads only
   `task`, `proc`, `sync`, `generics`, `arith`, `ffi`, `unsafe`,
   `comptime`, `perf`, `mod`, `std`, `ty`, `test`. A tag outside all
   registered and reserved namespaces is a CI failure. (`test` appended
-  2026-08-11 by wolf-lang#37 for the built-in test framework's litmus tier —
+  2026-08-11 by `dae8ea0` for the built-in test framework's litmus tier —
   the package and toolchain rulings own the future spec document; the append is additive per
   this clause's own contract, nothing renumbered. `pkg` appended
   2026-08-27 by `64a38f3` for #120: 08-package.md's sixteen anchors were
