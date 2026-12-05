@@ -1,4 +1,4 @@
-//! Script mode (wolf-lang#79) — "a single file with frontmatter deps is a
+//! Script mode (`de9ad24`) — "a single file with frontmatter deps is a
 //! first-class package: fetch, build, cache, execute."
 //!
 //! The headline operational claim is *strictly better than Python*:
@@ -387,7 +387,7 @@ pub fn missing_imports(path: &Path, text: &str, project: Option<&Project>) -> Ve
         .collect()
 }
 
-/// The missing-import prompt (wolf-lang#79 §3): in SCRIPT mode a missing
+/// The missing-import prompt (`de9ad24` §3): in SCRIPT mode a missing
 /// dependency is a question, in project mode it stays an error with a
 /// fix-it (`9107242`). `--yes` answers it; a non-TTY errors instead of
 /// hanging, because a pipeline that blocks on a prompt is a pipeline
@@ -487,7 +487,7 @@ fn is_tty() -> bool {
 // ------------------------------------------------------------- cache gc --
 
 /// `wolf cache gc [--dry-run] [--days N]` and `wolf cache path` — the
-/// ONLY deletion in the cache (wolf-lang#79 §4: nothing is ever mutated in
+/// ONLY deletion in the cache (`de9ad24` §4: nothing is ever mutated in
 /// place, so garbage collection is the whole lifecycle story).
 pub fn cache(args: &[String]) {
     let sub = args.first().map(String::as_str);

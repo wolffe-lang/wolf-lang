@@ -1,4 +1,4 @@
-//! Doctests (wolf-lang#79 §1): "code fences in doc comments are doctests by
+//! Doctests (`de9ad24` §1): "code fences in doc comments are doctests by
 //! default: compiled and run under `wolf test` — the docs cannot rot,
 //! same covenant as the book track."
 //!

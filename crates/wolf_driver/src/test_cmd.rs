@@ -1,4 +1,4 @@
-//! `wolf test` — the built-in test framework, v0 (wolf-lang#37 and #45; the single
+//! `wolf test` — the built-in test framework, v0 (`dae8ea0`; the single
 //! binary, one test story for every wolf codebase).
 //!
 //! # Discovery (the shape, v0 slice)
@@ -13,7 +13,7 @@
 //! with no `test_*` functions but a `main` runs black-box as one test
 //! named `main`. In-language `test "name" { … }` blocks are the
 //! contract's other half; they need grammar and land with the
-//! colocated-test slice — recorded as an wolf-lang#37 and #45 delta, not silently
+//! colocated-test slice — recorded as a `dae8ea0` delta, not silently
 //! dropped.
 //!
 //! # Verdicts and exit discipline
@@ -55,10 +55,10 @@
 //!   confirmed reproduction or says what the seed does not pin. The
 //!   flag never claims a reproduction it has not observed.
 //! - `--chaos` is parked with its owner named (the c07 closeout; the
-//!   injection engine lands on the wolf-lang#127 submit/deliver seams) and
+//!   injection engine lands on the `bcbae98` submit/deliver seams) and
 //!   refuses loudly until then.
 //!
-//! Honesty note (`8f49989` updates the wolf-lang#37 and #45 posture): under `--schedules`
+//! Honesty note (`8f49989` updates the `dae8ea0` posture): under `--schedules`
 //! and decimal `--replay`, MAIN-SHAPED tests compile natively and run
 //! per seed with `WOLF_SCHED_SEED` set — the seed genuinely reaches
 //! the runtime scheduler's PRNG (X12 end to end). In that default mode,
@@ -253,7 +253,7 @@ pub fn test_cmd(args: &[String]) {
     let mut fail_fast = false;
     let mut list = false;
     let mut json = false;
-    // wolf-lang#79: doctests run by default; `--no-doc` skips them, `--doc` runs
+    // `de9ad24`: doctests run by default; `--no-doc` skips them, `--doc` runs
     // only them.
     let mut no_doc = false;
     let mut only_doc = false;
@@ -267,7 +267,7 @@ pub fn test_cmd(args: &[String]) {
     let mut compiled_tier = None;
     let mut lints = LintLevels::new();
     // #75, wolf-lang#427: `wolf test` honours `--error-limit`. `build` and `run`
-    // have capped their reports since wolf-lang#75 and this surface did not, so
+    // have capped their reports since `3b3c521` and this surface did not, so
     // one wrecked test module could scroll the cap off the terminal
     // that `--error-limit` exists to protect.
     let mut error_limit = crate::DEFAULT_ERROR_LIMIT;
@@ -355,7 +355,7 @@ pub fn test_cmd(args: &[String]) {
         } else if a == "--chaos" {
             // Decided name, parked engine (spec/07 [sched.flags]): the
             // injection seams are named (io.arrive delay/reorder in the
-            // simulated reactor, proc.kill injection, wolf-lang#127 short
+            // simulated reactor, proc.kill injection, `bcbae98` short
             // reads/errors); the c07 closeout owns the handoff.
             eprintln!(
                 "wolf test: `--chaos` is named and reserved (X12/D23, spec/07 \
@@ -983,7 +983,7 @@ pub fn test_cmd(args: &[String]) {
         }
     }
 
-    // ---- doctests (wolf-lang#79): fences in doc comments are tests, by default --
+    // ---- doctests (`de9ad24`): fences in doc comments are tests, by default --
     //
     // A separate pass over EVERY `.lu` file the paths name (docs live in
     // source, not in `*_test.lu`), so a package's documentation is
@@ -1079,7 +1079,7 @@ pub fn test_cmd(args: &[String]) {
     std::process::exit(if ok { 0 } else { 1 });
 }
 
-/// The doctest pass (wolf-lang#79). Every `.lu` file under the given paths is
+/// The doctest pass (`de9ad24`). Every `.lu` file under the given paths is
 /// asked for its doc fences; each fence is one test, reported through
 /// the same `wolf-test/0` records as any other test — a doctest that
 /// fails fails the run, which is the whole covenant.
