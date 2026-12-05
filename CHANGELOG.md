@@ -2193,7 +2193,7 @@ R5–R8 as recommended, R4 C (the checked machine answers `unsupported`).
   thread claimed in their kernel wait without a wake), so the child never
   inherits a lock a vanished thread held. `io` is the host's refusal
   (`EAGAIN`, `ENOMEM`), its number in `os_error()`; a refusal of the
-  child's own hub pipes ends the child with exit 71 (the hub rule).
+  child's own hub pipes ends the child with exit 71 (the start rule).
 - **Machines** (as ruled). native and release on
   linux and macOS; `unsupported` on windows and any host without the task
   layer; **the checked machine answers `unsupported`** on every host, so a
@@ -2474,7 +2474,7 @@ core through new sibling calls; the released statuses unchanged).
 - **#781: a descriptor wait makes no descriptor while the program runs**
   (`[os.signal.wait.fd]`, `[os.signal.hub]`). The descriptor waits
   share one wake pipe, made before `main` after the hub in a program that
-  names `os_signal_wait_fd` (the hub rule;
+  names `os_signal_wait_fd` (the start rule;
   `__wolf_rt_signal_wait_fd_start`), where each wait made its own and the
   host could put an end of it on a closed 0, 1 or 2 until the runtime
   moved it: beside such waits, with 1 closed, another task's
@@ -2515,7 +2515,7 @@ Now (wolf-lang#779, `[os.signal.hub]`, `[os.net.reactor]`):
 - **The hub and the set are made where they are reached, on both
   tiers.** The entry shim decides from the functions reachable from
   `main` and the exports (the release tier's walk), so an import alone
-  makes nothing: no pipe, no set, no extra thread. The hub rule stands
+  makes nothing: no pipe, no set, no extra thread. The start rule stands
   where a call is reached (made before `main`; a refusal is exit 71).
 
 THE THIRTY-SECOND, a point release. Two compiler lanes land, neither
@@ -2572,7 +2572,7 @@ standard input (#766, open). Filed by wolf-lang#779, open: the checked machine's
 write gate never blocks on windows (#780); a thread can take a low
 descriptor in the window between `pipe` and the move off 0–2 (#781).
 
-**Rulings:** none new; the hub rule stands as wolf-lang#779 applies it.
+**Rulings:** none new; the start rule stands as wolf-lang#779 applies it.
 
 **What each downstream does to bump.** 0.2.31's list, now at 0.2.32
 (0.2.31's section below has each line in full):
@@ -2676,7 +2676,7 @@ Two faults, both fixed (`[os.signal.hub]`, `[os.net.reactor]`):
   tier's dead-function walk), not every function the build holds. A
   dev-tier program that imports `std.signal` or `std.net` and reaches no
   call that makes the hub or can park now carries no pipe, no set and no
-  extra thread, as on the release tier. The hub rule stands: where such a
+  extra thread, as on the release tier. The start rule stands: where such a
   call is reached the hub (or the set) is made before `main`, and a
   refusal is exit 71.
 
@@ -2715,7 +2715,7 @@ bump.**
   count now traps `overflow` (or, for `>>` past the width, answers 0 or
   -1). `wrapping[T]` keeps the old bits.
 - **A program the runtime cannot set up does not start: exit 71** (wolf-lang#760,
-  wolf-lang#772; the hub rule). A program that names a call which can park
+  wolf-lang#772; the start rule). A program that names a call which can park
   in the reactor (`net_accept`, the net reads and writes) makes its
   readiness set before `main`, and one that names `os_signal_listen`,
   `os_signal_wait` or `os_signal_wait_fd` makes its signal hub there.
@@ -3008,14 +3008,14 @@ throwaway container with no init on linux (podman's init blocks the stop
 signals and its children inherit the block) and on CI's runner on macOS;
 an idle wait's context switches counted from outside.
 
-### The signal hub made before `main`; two test races closed (wolf-lang#772, #763, #765; the hub rule)
+### The signal hub made before `main`; two test races closed (wolf-lang#772, #763, #765; the start rule)
 
 A program at its descriptor limit no longer ends at its first
 `os_signal_listen` or `os_signal_wait`. Until now the first of those
 made the signal hub (two pipes and a drain thread) and asserted that the
 host gave it: at the limit the process ended with SIGABRT (134), `the
 signal hub could not be made`, after its own lines had run. Now, by
-the hub rule (`[os.signal.hub]`):
+the start rule (`[os.signal.hub]`):
 
 - A program that names `os_signal_listen`, `os_signal_wait` or
   `os_signal_wait_fd` makes the hub **before `main`** (the entry shim,
@@ -3142,7 +3142,7 @@ lines had run; a client could end lobo 0.1.2 and 0.1.3 that way
   8th of 30 slow downloads at trunk and serves on now, 12 of 12
   downloads whole. Made at the first park instead, with a refusal `io`
   there (the other design measured), the same lobo stays up but cuts 2
-  of 12 downloads it had begun: the hub rule (six recommendations,
+  of 12 downloads it had begun: the start rule (six recommendations,
   `[os.net.reactor.note]`) takes the start.
 - **Downstream**: lobo's workaround (one parked read at start, lobo#86) is
   no longer needed from this release; it costs nothing to keep.
@@ -7283,7 +7283,7 @@ is widened and none stays pinned.
   `xs.count()`), string interpolation (`fail(mut fl, "{fl.store}")`),
   or a nested call whose result lends nothing from the place
   (`bump(mut xs[0], total(xs))`, `ring_drop(mut r, ring_len(r))`). A
-  direct read (the two-phase argument rule) was E1002 through 0.2.19, and it runs now. A
+  direct read (the read-mode rule) was E1002 through 0.2.19, and it runs now. A
   read one call down ran already, while lupin traps it; the compiler's
   answer is the ruled one, and wolf-interp#161 moves lupin. A later argument may
   not WRITE or MOVE the claimed place, and that is E1002 now:
@@ -7366,7 +7366,7 @@ literal elements (E1002 or E1013 through 0.2.18), a member read
 - **`mut` claims are element-granular (EGC's EG2, wolf-lang#473).**
   `[mem.model.place.elem]`'s items 1(a)/(b) and the path rule now hold
   for every rule that asks whether two paths conflict under a claim —
-  call exclusivity (`[mem.tier0.excl]`, E1002, with the two-phase rule's read and
+  call exclusivity (`[mem.tier0.excl]`, E1002, with the read-mode rule's read and
   wolf-lang#428's nested call inside a `mut` argument), borrows
   (`[mem.tier0.borrow]`) and iteration (`[mem.iter.excl]`, E1013) — not
   only moves. `swap(mut xs[0], mut xs[1])`, `add2(mut g[0][1], mut
@@ -8096,7 +8096,7 @@ handle is `trap(stale-handle)` on **every** lane, release included:
 that is now a WIR trap kind rather than a checked-build artifact.
 
 **`pool[h].next = k` is one store** (#31, the book's exercise 8-7,
-pending since the book's chapter 8 pass). A pool slot is a place, so the field write goes
+long pending). A pool slot is a place, so the field write goes
 through `resolve_place` — wolf-lang#428's walk — and not through a
 read-modify-write of the whole node. `pool[h] = v` is a place too:
 sema typed that as "assignment through this place" conservatism until
@@ -8203,12 +8203,12 @@ interpolation-slice refusal (#436).
 ### The concurrency handles have names, and a proc talks back
 
 **`Scope` and `Proc[T]` are prelude type names** (#316, BACKLOG B21's
-ruling). `[conc.task.scope]` has said since the start that "a function that
+ruling). `[conc.task.scope]` has said since the structured-concurrency ruling that "a function that
 spawns into its caller's scope takes the handle as a parameter", and
 there was no way to write that parameter: `Scope`/`Proc` were E0301
 (nothing named that is in scope) and `scope`/`proc` were E0206 (a
 keyword in type position), while the generic escape — `fn f[S](s: S)`
-— is E0501 by the golden rule and always will be. Both handles now elaborate in
+— is E0501 by the checked-generics rule and always will be. Both handles now elaborate in
 signature position the way `channel[T]` does, so `fn fan_out(s:
 Scope)` and `fn watch(p: Proc[int])` are programs. The lowercase
 keywords are *not* admitted in type position the way `region` is; that
@@ -8242,7 +8242,7 @@ produced no verdict at all on windows, and read as `1` on linux
 x86-64 and macOS aarch64 — the linux row was measured on a
 debug-profile build, and **the section below corrects it: the shipping
 build deadlocks on linux too** — a clause that has been
-normative from the start and unreachable from the start, because the parameter
+normative since the structured-concurrency ruling and unreachable ever since, because the parameter
 had no spelling until now. wolf-lang#430 did not break it; wolf-lang#430 made it
 writable, and the first thing written with it found the hole. The
 program is carried in #431 rather than in the corpus: there is no
@@ -8377,7 +8377,7 @@ rather than storage, so there is no element address to hand out.
 
 **And the exclusivity rule that makes it sound was one leg short**
 (E1002). A `mut` argument is exclusive for the whole call, and the
-arguments spelled AFTER it are evaluated inside that claim. The two-phase rule already
+arguments spelled AFTER it are evaluated inside that claim. The read-mode rule already
 caught a bare read there (`f(mut a, a.x)`); a nested CALL claiming the
 same place was not checked at all. With element lends landed that is
 not a nicety: `take2(mut xs[0], grow(mut xs))` had the native lane mint
@@ -11446,7 +11446,7 @@ wolf-interp#78.
 
 A reader built a string one character at a time — `t += cs[i]` in a
 reverse-words loop — and both machines refused it with E0409, the
-concatenation note pointing at an interpolation hole. The ruling
+interpolation-append note pointing at an interpolation hole. The ruling
 (wolf-lang#278) is that **a `char` is text, not a number**: a
 Unicode scalar appended to a `str` is closed under UTF-8 and has
 exactly one rendering, so `s + c` and `c + s` are interpolation-
@@ -11882,7 +11882,7 @@ one), `tools/lobo-parity` (five interleaved pairs, `ab -t 5 -c 32`
 over four generators, both shapes, both cells) and the same
 `sample(1)` for ten seconds at one millisecond on the N=1 serving
 process under `ab -k -t 20 -c 32`, one session, same box, six minutes
-apart. An Apple M5 Pro laptop, 18 cpus, macOS 26.4.1, 2026-09-09
+apart. An Apple M5 Pro, 18 cpus, macOS 26.4.1, 2026-09-09
 01:15Z–01:21Z:
 
 | | before (wolf 0.2.6, pin 398e5f5) | after (this branch) |
@@ -13180,7 +13180,7 @@ shape, not on the value it names: leading zeros count, and
 Two region diagnostics stopped lying (#192). `W1001` claimed a
 region "never allocates — delete the region" on blocks whose callees
 allocate through it; the fact it read was the in-frame site list, and
-Regions by default charge a callee's allocations to its caller's ambient, so the
+The allocator rule charges a callee's allocations to its caller's ambient, so the
 advice was measured at +82 MB on the reporting program. It now
 requires no call in the region's extent either. And `E1010` refused a
 region block whose tail was a unit-typed raising call: an error union
@@ -13229,7 +13229,7 @@ a5, b3, d2 and fmt lanes) drove the thirteen-kernel T1 suite from
 0.476x to over 1.0, and on 2026-08-24, after three consecutive
 nightly holds under `cargo xtask bench ritual` (geomean 1.099, 1.066,
 1.080 vs naive `clang -O3`, two documented exceptions renounced by X3
-and the string-view rule), M2 was declared (#89). The ritual treats a refuted gate as a
+and the strings ruling), M2 was declared (#89). The ritual treats a refuted gate as a
 result rather than a failure; its ledger is in the repo.
 
 ### The platform matrix
@@ -13253,7 +13253,7 @@ x86-64; linux/aarch64 waits on a runner (#166).
 
 ### The toolchain
 
-`wolf_pkg` (c11) is the no-build-scripts covenant as running code: declarative
+`wolf_pkg` (c11) is the package-manager covenant as running code: declarative
 manifests with no expressions anywhere, MVS resolution, blake3
 content identity, capability audit where a dependency acquiring
 `exec` fails CI before the ledger moves, the transparency log's
@@ -13366,7 +13366,7 @@ reachable from `wolf build`.
 A trap's second stderr line says where (`at file:line:col`) while the
 first line stays the byte-identical parsed ABI; per-site cold blocks
 cost ~0.2% of .text; `[conf.trap.report]` and `[conf.trap.render]`
-rule the shape, and the per-machine rule says that the kind, not the exit status, is
+rule the shape, and the exit-status ruling says that the kind, not the exit status, is
 the contract. The release cache learned that site coordinates are
 part of a cluster's key.
 
