@@ -1,7 +1,7 @@
-//! The shared "did you mean" machinery (s10 target 4).
+//! The shared "did you mean" machinery.
 //!
 //! One edit-distance suggester for every phase: keyword typos now
-//! (`fnn` → `fn`), identifiers/fields/methods when sema arrives (s13).
+//! (`fnn` → `fn`), identifiers/fields/methods when sema arrives.
 //! Damerau-Levenshtein (transpositions count as one edit — `fnn`/`fn`,
 //! `lte`/`let`), with a length-scaled acceptance threshold so short
 //! words don't match everything and long words tolerate more noise:
@@ -79,7 +79,7 @@ pub fn best_match<'c>(input: &str, candidates: &[&'c str]) -> Option<&'c str> {
     best.map(|(_, c)| c)
 }
 
-/// Apply byte-exact suggestion edits to one file's source (s67: the
+/// Apply byte-exact suggestion edits to one file's source (`5fb500e`: the
 /// `wolf fix` engine; every edit's span must belong to this file).
 /// Edits are applied together: sorted by position, rejected wholesale
 /// (`None`) when any two overlap or any span exceeds the source — a
