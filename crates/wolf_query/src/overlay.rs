@@ -10,7 +10,7 @@ use wolf_sema::{DiskLoader, ModuleLoader, RawFile};
 use wolf_span::SourceMap;
 
 /// The trees a package resolves against beyond its own directory
-/// (s235, wolf-lang#724): the std root that backs `use std.…` and the
+/// (wolf-lang#726, wolf-lang#724): the std root that backs `use std.…` and the
 /// home modules of std's data-type methods, and the dependency roots a
 /// `wolf.pkg` names. The same two inputs `wolf build` hands
 /// `wolf_sema::DiskLoader` (`with_std_root`, `with_dep_roots`).
@@ -18,7 +18,7 @@ use wolf_span::SourceMap;
 pub struct PackageRoots {
     /// `use std.X` reads `<std_root>/X/`; `None` keeps the prelude stub.
     pub std_root: Option<PathBuf>,
-    /// Import alias → dependency package root (s51).
+    /// Import alias → dependency package root (`9107242`).
     pub dep_roots: BTreeMap<String, PathBuf>,
 }
 
@@ -94,7 +94,7 @@ pub(crate) fn normalize(path: &Path) -> PathBuf {
 /// `wolf_sema::DiskLoader`'s single-entry semantics, reading through an
 /// [`OverlayStore`]: root = the entry file's directory, subdirectories
 /// are child modules loaded on import, and membership follows
-/// `wolf_sema::standalone_mark` (D59) — plain files join, standalone
+/// `wolf_sema::standalone_mark` — plain files join, standalone
 /// entries stay out — mirroring the driver's participation rule
 /// byte-for-byte (the one-truth invariant, contract clause 5).
 /// Overlay-only files participate too — an unsaved new file is real to

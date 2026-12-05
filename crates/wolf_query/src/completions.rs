@@ -1,4 +1,4 @@
-//! The completion query (s122): keywords, in-scope names, and member
+//! The completion query (`e7abf03`): keywords, in-scope names, and member
 //! completion after `.` — computed compiler-side so the LSP shim stays
 //! a pure serialization boundary (clause 4: byte offsets in, compiler
 //! values out; no LSP types below this line).
@@ -11,7 +11,7 @@
 //! demands a clean ladder:
 //!
 //! - **Name context** answers from the resilient parse of the entry
-//!   file (D22: a tree exists for broken code too), plus the
+//!   file (a tree exists for broken code too), plus the
 //!   revision's memoized package analysis when the ladder got far
 //!   enough — imports and sibling-file module items from resolve,
 //!   inferred local types from typecheck.
@@ -31,7 +31,7 @@
 //!
 //! # Member sources and their residue
 //!
-//! Served: the builtin `str` method surface (s37/s120, mirrored in
+//! Served: the builtin `str` method surface (`01ab40c`, mirrored in
 //! [`STR_MEMBERS`] — a reviewed snapshot in `wolf_lsp` pins the list
 //! against drift from `wolf_sema::check`'s table); struct fields and
 //! impl methods of nominal types (from the elaborated signature
@@ -366,7 +366,7 @@ fn bindings_in_scope(node: &GreenNode, src: &[u8], cursor: usize, bag: &mut Bag)
 
 fn push_binding(n: &GreenNode, src: &[u8], bag: &mut Bag) {
     // Every binder of the declaration (a comma group has several —
-    // D63), each with its own ascription.
+    // a binding group), each with its own ascription.
     for b in wolf_ast::binding_binders(n) {
         let ty = b.ty.map(|t| node_text(t, src));
         let Some(pat) = b.pattern else {
@@ -384,7 +384,7 @@ fn push_binding(n: &GreenNode, src: &[u8], bag: &mut Bag) {
 }
 
 /// Import bindings + the module's merged item table (all files, one
-/// namespace — D32), with elaborated signature details and doc text.
+/// namespace), with elaborated signature details and doc text.
 fn resolution_scope(pkg: &Package, file_idx: usize, bag: &mut Bag) {
     let Some(module_idx) = pkg.modules.iter().position(|m| m.files.contains(&file_idx)) else {
         return;
@@ -432,7 +432,7 @@ fn item_completion(pkg: &Package, module: usize, item: &Item) -> Completion {
         ItemKind::Type => CompletionKind::TypeAlias,
         ItemKind::Trait => CompletionKind::Trait,
         // An error-set alias completes as a type alias: a name that
-        // stands for something else and expands at every use (s158).
+        // stands for something else and expands at every use (wolf-lang#357).
         ItemKind::Error => CompletionKind::TypeAlias,
         ItemKind::Const => CompletionKind::Const,
         ItemKind::Let | ItemKind::Var => CompletionKind::Variable,
@@ -681,7 +681,7 @@ fn declared_annotation(
             let is_binding = matches!(c.kind, SyntaxKind::LetDecl | SyntaxKind::VarDecl);
             if is_binding && c.span.hi as usize <= dot {
                 // The binder that names `name` (a comma group has
-                // several — D63) carries the ascription that counts.
+                // several) carries the ascription that counts.
                 let owner_ty = wolf_ast::binding_binders(c).into_iter().find_map(|b| {
                     let named = b
                         .pattern
@@ -721,7 +721,7 @@ fn declared_annotation(
 
 /// Value members of a type: struct fields + impl methods for
 /// nominals, the builtin surface for `str`, and — when a std is loaded
-/// — a std data type's home-module methods (s235). Everything else
+/// — a std data type's home-module methods (wolf-lang#726). Everything else
 /// answers empty (the residue list in the module docs) —
 /// typed-but-unmodeled must not guess.
 fn members_of_type(
@@ -971,7 +971,7 @@ fn syntactic_variants(decl: &GreenNode, src: &[u8]) -> Vec<Completion> {
 
 // ------------------------------------------------------ str builtins --
 
-/// The builtin `str` method surface (s37 + s120's `chars`), mirrored
+/// The builtin `str` method surface (`01ab40c`, plus `chars`), mirrored
 /// from `wolf_sema::check`'s `str_method_call` table. A reviewed
 /// snapshot in `wolf_lsp` pins this list; growing the surface there
 /// means growing it here in the same change.
