@@ -1,5 +1,5 @@
 //! The tree verifier: the invariants that make the resilient-parsing bet
-//! (D22) falsifiable. Runs in every test and in the fuzz target; the
+//! falsifiable. Runs in every test and in the fuzz target; the
 //! parser calls it behind `debug_assertions`.
 
 use crate::green::{Child, GreenNode, GreenToken};

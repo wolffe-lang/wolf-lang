@@ -21,7 +21,7 @@ pub enum SyntaxKind {
     Underscore,
     Int,
     Float,
-    /// `'a'` — a `char` literal (s121, `[gram.lex.char]`).
+    /// `'a'` — a `char` literal (`a900b8c`, `[gram.lex.char]`).
     Char,
 
     // The 50 reserved keywords `[gram.inv.kw]`, one kind each.
@@ -36,14 +36,14 @@ pub enum SyntaxKind {
     /// reclassifies the kind in receiver position (text is unchanged —
     /// the tree stays lossless).
     SelfKw,
-    /// Contextual `then` (`[gram.expr.if]`, s151 wolf-lang#307): lexes
+    /// Contextual `then` (`[gram.expr.if]`, wolf-lang#307): lexes
     /// as `Ident`; the parser reclassifies it only in the one position
     /// after a complete `if` condition (text unchanged — lossless).
     /// After a `.` it is a member name, as a binding it is an
     /// identifier, and `if then { … }` reads the identifier as the
     /// condition.
     ThenKw,
-    /// Contextual `error` (`[gram.item.error]`, s158 wolf-lang#36):
+    /// Contextual `error` (`[gram.item.error]`, wolf-lang#36):
     /// lexes as `Ident`; the parser reclassifies it only in item
     /// position with an `IDENT` and an `=` after it (text unchanged —
     /// lossless). `let error = 1`, `error(reason)` and a field named
@@ -86,7 +86,7 @@ pub enum SyntaxKind {
     FnDecl, UseDecl, ImportCDecl, TypeDecl, StructDecl, EnumDecl,
     TraitDecl, ImplDecl, LetDecl, VarDecl, ConstDecl,
     /// `error IoErrors = {none, parse, io}` — an error-set alias
-    /// (`[gram.item.error]`, s158). The row is an ordinary `ErrorRow`
+    /// (`[gram.item.error]`, wolf-lang#357). The row is an ordinary `ErrorRow`
     /// child; the alias is a spelling for its tags, never a type
     /// (`[type.err.alias]`).
     ErrorDecl,
@@ -107,7 +107,7 @@ pub enum SyntaxKind {
     // Types `[gram.type]`.
     PathType, TypeArgList,
     /// A `[…]` argument that is expression-shaped (const generics):
-    /// parked as a raw token group, opened by sema (D29).
+    /// parked as a raw token group, opened by sema.
     TypeArgPending,
     ErrorUnionType, PrefixType, PtrType, DynType, TupleType, FnType,
     /// The keyword `type` used as a type.
@@ -117,9 +117,9 @@ pub enum SyntaxKind {
 
     // Patterns `[gram.pat]`.
     WildcardPat, LiteralPat, IdentPat, PathPat, TuplePat, OrPat, BindingPat,
-    /// `path '{' field_pat … '}'` (`[gram.pat.struct]`, s129 #179).
+    /// `path '{' field_pat … '}'` (`[gram.pat.struct]`, #179).
     StructPat,
-    /// `literal ('..' | '..=') literal` (`[gram.pat.range]`, s147 #287):
+    /// `literal ('..' | '..=') literal` (`[gram.pat.range]`, #287):
     /// two `LiteralPat` children around the operator token.
     RangePat,
     /// One `IDENT (':' pattern)?` of a struct pattern. The shorthand
@@ -133,12 +133,12 @@ pub enum SyntaxKind {
     RestPat,
 
     /// One `pattern (':' type)? '=' expr` member of a comma-grouped
-    /// `let`/`var` (D63). Present only when the declaration carries
+    /// `let`/`var`. Present only when the declaration carries
     /// two or more binders; a single-binder declaration keeps its
     /// flat shape.
     Binder,
 
-    // Statements `[gram.expr.block]` (s09).
+    // Statements `[gram.expr.block]`.
     /// `expr TERM` (or a trailing block expression — no `Term` child).
     ExprStmt,
     /// `place assign_op expr TERM` — statement-only `[gram.expr.assign]`.
@@ -148,7 +148,7 @@ pub enum SyntaxKind {
     /// `assume noalias expr (',' expr)+ TERM` `[gram.expr.unsafe]`.
     AssumeStmt,
 
-    // Expressions `[gram.expr]` (s09).
+    // Expressions `[gram.expr]`.
     /// A single identifier in expression position (dots build
     /// `MemberExpr` chains — member position is keyword-transparent).
     PathExpr,
@@ -166,7 +166,7 @@ pub enum SyntaxKind {
     /// `( expr, … )` tuple construction (incl. `(a,)`).
     TupleExpr,
     /// `[a, b, c]` — a list literal in PRIMARY position
-    /// (`[gram.expr.list]`, s158 wolf-lang#154). A `[` that follows a
+    /// (`[gram.expr.list]`, wolf-lang#154). A `[` that follows a
     /// complete expression is `BracketApply` instead; position is the
     /// whole difference (`[gram.amb.brackets]`).
     ListLit,
@@ -180,14 +180,14 @@ pub enum SyntaxKind {
     CastExpr,
     /// `a..b`, `a..=b`, `..b`, `a..` (tier 14).
     RangeExpr,
-    /// `^n` — end-relative range endpoint (D25).
+    /// `^n` — end-relative range endpoint.
     FromEndExpr,
-    /// Postfix `?` (max binding power, D30).
+    /// Postfix `?` (max binding power).
     TryExpr,
     /// `callee(args)`.
     CallExpr,
     /// `expr[args]` — ONE postfix form covering indexing and generic
-    /// application; sema resolves which (D29, `[gram.amb.brackets]`).
+    /// application; sema resolves which (`[gram.amb.brackets]`).
     BracketApply,
     /// The delimited argument list of a call or bracket apply.
     ArgList,
@@ -207,7 +207,7 @@ pub enum SyntaxKind {
     /// `fn(a, b) expr` / `fn(a, b) { … }` `[gram.expr.closure]`.
     ClosureExpr,
     ReturnExpr, BreakExpr, ContinueExpr,
-    /// `expr else …` — the defaulting operator (tier 15, D30).
+    /// `expr else …` — the defaulting operator (tier 15).
     ElseExpr,
     // Regions `[gram.expr.region]` — sugar vs value forms are distinct.
     /// `region name? (':' strategy)? { … }` block sugar (X4).
@@ -217,7 +217,7 @@ pub enum SyntaxKind {
     /// `rc` / `pool(T)`.
     RegionStrategy,
     /// `cap ':' expr` — the creation-time byte budget
-    /// (`[mem.region.cap.1]`, D68/#187): parenthesized after the
+    /// (`[mem.region.cap.1]`, #187): parenthesized after the
     /// sugar form's name (`region r(cap: N) { … }`), last in the
     /// value form's parens (`region(cap: N)` / `region(rc, cap: N)`).
     RegionCap,
@@ -264,7 +264,7 @@ impl SyntaxKind {
     /// is exactly what wolf-lang#356 was: the semantic-token walk
     /// carried its own `AsKw..=WhileKw` range with `SelfKw`
     /// special-cased past the end, and the two contextual kinds added
-    /// after it — `ThenKw` (s151) and `ErrorKw` (s158) — fell through
+    /// after it — `ThenKw` (wolf-lang#317) and `ErrorKw` (wolf-lang#357) — fell through
     /// both that test and the `Ident` test below it, so the walk
     /// emitted *nothing* for either. A hole in a stream is what a
     /// count misses; the build-time boundary assertions after this
@@ -295,7 +295,7 @@ impl SyntaxKind {
 }
 
 /// The keyword block is a contiguous run, and its ends are pinned —
-/// at BUILD time (wolf-lang#370, the follow-up to #356). s159 pinned
+/// at BUILD time (wolf-lang#370, the follow-up to #356). wolf-lang#368 pinned
 /// these in a `#[test]`; a reordering of `SyntaxKind` is now a compile
 /// error of the lowest crate in the stack, before any test runs. A new
 /// contextual keyword belongs *inside* `AsKw..LParen`, where
