@@ -277,7 +277,7 @@ pub enum Stmt {
     /// A write through a raw pointer: additionally P2 (Frozen) and T2.
     RawWrite { ptr: String, span: Span },
     /// `assume noalias p, q` — the asserted-UB fact ([mem.unsafe.raw.2]):
-    /// licenses O5; violation is P5, checked dynamically by s23/is04.
+    /// licenses O5; violation is P5, checked dynamically by the miri-lite and the oracle.
     Assume { ops: String, span: Span },
     /// A provenance-affecting bridge ([mem.prov.expose]): `dir` is one
     /// of `ptr->ptr`, `ptr->int` (exposes the tag), `int->ptr`

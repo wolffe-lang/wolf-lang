@@ -16,7 +16,7 @@
 //!   (`[mem.tier0.borrow]`) and iteration (`[mem.iter.excl]`) ask these.
 //!   Two different literals are distinct and the path rule holds (1(a),
 //!   (b)); an index step never meets a member step (1(c): `xs.len` is
-//!   the header, not an element — eg02b, on the maintainer's ruling A
+//!   the header, not an element — wolf-lang#475, under answer A
 //!   for wolf-lang#472); every other index pair is one place (item 2).
 //!   Step for step this is the moves pass's *may* relation.
 //! - The moves pass (`[mem.tier0.move]`) asks [`PlaceTable::overlap_elem`]

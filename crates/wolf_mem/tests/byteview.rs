@@ -319,7 +319,7 @@ fn the_len_field_is_the_only_field_a_view_has() {
 /// so is `Opaque` (materializes). That number lived only in the s89
 /// merge message; s92 changes what an `Escapes` verdict DOES and must
 /// prove the verdicts themselves did not move, so it is a fixture now.
-/// The bodies are `std/bytes/bytes.lu` at the sc12 pin (02c1e88), doc
+/// The bodies are `std/bytes/bytes.lu` at the pin (02c1e88), doc
 /// comments stripped, embedded so this test does not depend on a
 /// sibling checkout — if std's bodies change, THIS file stays what s89
 /// measured, and a new measurement is a new fixture with its own date.

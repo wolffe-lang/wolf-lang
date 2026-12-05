@@ -1024,7 +1024,7 @@ fn w1301_unsafe_block_without_safety_comment() {
 fn clean_unsafe_tier_surface() {
     // The whole s22 surface in one conforming shape: ring, C calls,
     // casts, assume, raw accesses, provenance op, both door operands
-    // — statically silent; every dynamic risk is s23/is04's (P1–P6).
+    // — statically silent; every dynamic risk is the miri-lite's and the oracle's (P1–P6).
     snap(
         "clean_unsafe_surface",
         "import c \"stdlib.h\"\n\
@@ -2219,7 +2219,7 @@ fn e1001_r3_does_not_carry_across_loop_iterations() {
 
 #[test]
 fn clean_r3_a_str_key_local_revives() {
-    // eg01b: R3 is stated over any `Copy` local (the maintainer's
+    // wolf-lang#463: R3 is stated over any `Copy` local (decided
     // ruling), so the store through the same unwritten `str` key
     // revives the value read out of it — eg01 refused this (E1001).
     snap(
@@ -2708,7 +2708,7 @@ fn e1002_a_mut_receiver_written_moved_or_claimed_in_its_own_arguments() {
 #[test]
 fn clean_reads_and_disjoint_writes_beside_a_mut_receiver() {
     // What s192's receiver seeding must leave alone: header and whole
-    // reads, a block writing only its own local, bu12's sibling-field
+    // reads, a block writing only its own local, a sibling-field
     // read (`tr.lu:528`), a sibling-field write, a different literal
     // element written, a write after the call, a view set's other field
     // written, and a closure made and called inside the argument (its
