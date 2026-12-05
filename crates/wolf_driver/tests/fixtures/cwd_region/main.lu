@@ -1,5 +1,5 @@
 //! member: false
-//! s254 (wolf-lang#834) — pelt sh22's `cwdregion` witness, its shape kept:
+//! wolf-lang#848 (wolf-lang#834) — pelt#44's `cwdregion` witness, its shape kept:
 //! `main MODE X…` runs 100,000 turns per byte of its second argument, and
 //! the harness reads the peak resident set at N and at 2N turns.
 //!   cwd     `os_cwd()` asked inside `region r { }`, its length kept

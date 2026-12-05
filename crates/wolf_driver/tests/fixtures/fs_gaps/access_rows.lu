@@ -1,5 +1,5 @@
 //! member: false
-//! s254 (wolf-lang#820, `[os.fs.access]`; yew yw02 G32) — `access(2)`: may
+//! wolf-lang#848 (wolf-lang#820, `[os.fs.access]`; yew#7 G32) — `access(2)`: may
 //! this process (its REAL ids) do what the mode asks of a name? The program
 //! builds its own tree in its working directory: `acc/` (0700) holding
 //! `acc/f` (0644), `acc/ro/` (0500), `acc/dangle -> nope`. Rows: the file
