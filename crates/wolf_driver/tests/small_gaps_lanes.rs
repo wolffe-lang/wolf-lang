@@ -158,10 +158,10 @@ fn run_row(rel: &str, want: &str, warns: &[&str], lupin: Lupin, why: &str) {
             Lupin::Verdict(_) | Lupin::Run(_) => {
                 assert_eq!(
                     l.verdict, "exit(0)",
-                    "{rel}: lupin {} mirrors is79",
+                    "{rel}: lupin {} mirrors wolf-interp#276",
                     l.version
                 );
-                assert_eq!(l.stdout, want, "{rel}: lupin {} mirrors is79", l.version);
+                assert_eq!(l.stdout, want, "{rel}: lupin {} mirrors wolf-interp#276", l.version);
             }
         }
     }
