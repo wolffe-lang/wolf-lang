@@ -9,7 +9,7 @@
 //! the checked machine's kernel (`wolf_mem::json`) is a different copy
 //! from the one native and release link (`wolf_rt::json`).
 //!
-//! Measured at trunk `ac0ac498` and `a0169704` (hasu): all four machines
+//! Measured at trunk `ac0ac498` and `a0169704`: all four machines
 //! answered every row FIRST-wins and counted every repeat, agreeing with
 //! each other and parting from the ruling — so a gate that compared the
 //! machines with each other would have been green. This one compares

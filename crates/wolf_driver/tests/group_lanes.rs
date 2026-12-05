@@ -22,7 +22,7 @@
 //!   s240's measured tables — nothing is sent.
 //! - LIVE: the group send (`job.lu`) and the move into a group with
 //!   `kill 0` (`pgid.lu`) — on linux each machine in a throwaway
-//!   `--network none --init` container of its own (podman on kasumi,
+//!   `--network none --init` container of its own (podman locally,
 //!   docker on CI), with a pid namespace of its own, every mount
 //!   read-only; on macOS on CI's throwaway runner, where each program
 //!   signals only the groups it started and its own group once it leads

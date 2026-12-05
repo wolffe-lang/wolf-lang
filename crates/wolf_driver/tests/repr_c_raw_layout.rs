@@ -124,7 +124,7 @@ fn reader_src(bytes: &[u8]) -> String {
 /// The native and release lanes link `libwolf_rt.a` from beside the
 /// `wolf` binary; `cargo test -p wolf_driver` does not build it, and
 /// without it both lanes are an environment SKIP — which made this
-/// gate green at trunk, vacuously, the first time it ran (kasumi,
+/// gate green at trunk, vacuously, the first time it ran (see
 /// `red-gate-trunk-12a56b22-cc.log`). Build it first, as
 /// `release_struct_layout.rs` does.
 fn ensure_rt_staticlib() {
@@ -663,7 +663,7 @@ fn kw08_reader(sh: &Shape, bytes: &[u8]) -> String {
 }
 
 /// The C compilers this host holds the layouts to: gcc and clang (both
-/// required on linux, where CI and kasumi carry both), plus `$CC`.
+/// required on linux, where CI carries both), plus `$CC`.
 fn c_compilers() -> Vec<String> {
     let mut ccs: Vec<String> = Vec::new();
     if let Ok(cc) = std::env::var("CC") {
@@ -883,7 +883,7 @@ fn a_packed_struct_by_value_at_the_membrane_is_refused_by_name() {
 /// 37177942003 (windows-latest): clang for the MSVC ABI laid
 /// `struct __attribute__((packed)) PA { uint8_t a; struct A16 b; uint8_t
 /// c; }` out at size 48 with `b` at 16, where gcc and clang on SysV
-/// (kasumi, `c-layouts-aligned-in-packed.log`) put `b` at 1, size 18.
+/// (`c-layouts-aligned-in-packed.log`) put `b` at 1, size 18.
 #[test]
 fn an_aligned_struct_inside_a_packed_one_is_refused_on_every_machine() {
     ensure_rt_staticlib();

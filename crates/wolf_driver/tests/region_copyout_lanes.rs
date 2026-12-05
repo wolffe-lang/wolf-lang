@@ -313,8 +313,8 @@ fn the_region_is_freed_a_raw_read_after_is_p4() {
 // the executable and its libraries, which a process maps in ahead of
 // use. How many it maps differs from one run of a binary to the next by
 // up to ~190 kB at the same turn, while its anonymous memory differs by
-// 8 kB (s274, hasu). The scalar row's whole bound is 78 kB, so it went
-// red in about one run in five on byte-identical binaries, on hasu and
+// 8 kB (wolf-lang#1007). The scalar row's whole bound is 78 kB, so it went
+// red in about one run in five on byte-identical binaries, on a local host and
 // on trunk CI. So the witness now reads itself in ONE process, at
 // `FIRST` and at `LAST` turns, and reads what a leak grows: its
 // anonymous memory, resident plus swapped, from `/proc/self/smaps_rollup`,

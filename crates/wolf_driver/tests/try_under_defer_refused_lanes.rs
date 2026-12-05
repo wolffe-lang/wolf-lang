@@ -4,7 +4,7 @@
 //! function is already leaving, so a second error has nowhere to go.
 //!
 //! Before the ruling the machines parted three ways, measured at trunk
-//! cdde128a (kasumi, `~/lanes/s196/evidence/red-trunk-cdde128a-rows.log`):
+//! cdde128a (wolf-lang#509's `red-trunk-cdde128a-rows.log`):
 //! native and release OVERFLOWED THE COMPILER'S STACK (`wolf build` and
 //! `conform-run` both aborted, rc=134, no record — the `?`'s error edge
 //! re-lowered the defer that contains it, without end); the checked
@@ -19,7 +19,7 @@
 //! never a skip — the s59/#471 pattern reads an abort as neither exit 2
 //! nor success) and answers E0611 exactly once; lupin 0.1.43 was
 //! pinned by version to its measured bytes (s180's design) until the
-//! 0.1.44 pairing (r26): 0.1.44 carries the mirror (it rode with is67)
+//! 0.1.44 pairing (r26): 0.1.44 carries the mirror (it rode with wolf-interp#168)
 //! and refuses with the same code, as any later lupin must.
 
 mod lane_exit;

@@ -78,7 +78,7 @@ fn discovers_test_files_and_fns_in_order() {
 }
 
 /// s248 (wolf-lang#799; yew G10): each test file's OWN `test_*` are its
-/// tests, whatever else its directory holds. yw00's witness (`pkg/`, two
+/// tests, whatever else its directory holds. yew#1's witness (`pkg/`, two
 /// test files of one shape beside `lib.lu`) and a directory whose plain
 /// file names a helper `test_*` (`shared/`). Red at 0.2.33 (and at s248's
 /// prediction commit): `z_test.lu::main` ran instead of `test_in_z`, and

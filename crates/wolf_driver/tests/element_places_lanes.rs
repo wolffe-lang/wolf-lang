@@ -51,9 +51,9 @@ const PRE_MIRROR_LUPIN: &[&str] = &[];
 
 /// lupin releases whose `Map` read copies a non-`Copy` value out rather
 /// than moving it, so a later read of that key sees the original
-/// (wolffe-lang/wolf-interp#144). 0.1.41 is is56's head (`02433a0`),
+/// (wolffe-lang/wolf-interp#144). 0.1.41 is wolf-interp#142's head (`02433a0`),
 /// measured by eg01b: it fixes #141 and still copies. Emptied at the
-/// 0.1.42 pairing (r24): 0.1.42 carries is58's #144 mirror and takes the
+/// 0.1.42 pairing (r24): 0.1.42 carries wolf-interp#150's #144 mirror and takes the
 /// ruled arm.
 const PRE_MAP_MOVE_LUPIN: &[&str] = &[];
 
@@ -61,10 +61,10 @@ const PRE_MAP_MOVE_LUPIN: &[&str] = &[];
 /// element claim as a read of the whole container, and so trap
 /// `bump(mut xs[0], xs.len)` where item 1(c) says the two are distinct
 /// (wolffe-lang/wolf-lang#472, ruled A on 2026-09-29; lupin's mirror is
-/// is59). Measured by eg02b on the published 0.1.40 and 0.1.41 archives.
+/// wolf-interp#153). Measured by wolf-lang#475 on the published 0.1.40 and 0.1.41 archives.
 /// Any later version must run these rows: a pin bump that carries lupin
-/// forward without is59 goes red here by name. Emptied at the 0.1.42
-/// pairing (r24): 0.1.42 carries is59 and runs these rows.
+/// forward without wolf-interp#153 goes red here by name. Emptied at the 0.1.42
+/// pairing (r24): 0.1.42 carries wolf-interp#153 and runs these rows.
 const PRE_MEMBER_LUPIN: &[&str] = &[];
 
 /// lupin releases that read a header METHOD (`xs.count()`,
@@ -72,18 +72,18 @@ const PRE_MEMBER_LUPIN: &[&str] = &[];
 /// container, and so trap `bump(mut xs[0], xs.count())` where item 1(c)
 /// says the header is not the element (wolf-lang#474, ruled 2026-09-30:
 /// `len`, `count` and `is_empty` are header reads on every machine;
-/// lupin's mirror is is60). Measured by s185 on the published 0.1.40 and
+/// lupin's mirror is wolf-interp#154). Measured by wolf-lang#478 on the published 0.1.40 and
 /// 0.1.41 archives. Any later version must run the row. Emptied at the
-/// 0.1.42 pairing (r24): 0.1.42 carries is60 and runs it.
+/// 0.1.42 pairing (r24): 0.1.42 carries wolf-interp#154 and runs it.
 const PRE_HEADER_METHOD_LUPIN: &[&str] = &[];
 
 /// lupin releases whose method receiver on a container or struct
 /// holding a moved part runs instead of trapping — `push`, `get`, `pop`,
 /// a slice, an impl method's `self` (wolffe-lang/wolf-interp#149, ruled
 /// 2026-09-30: every method but the header reads reads the whole
-/// container; lupin's mirror is is60). Measured by s185 on the published
+/// container; lupin's mirror is wolf-interp#154). Measured by wolf-lang#478 on the published
 /// 0.1.40 and 0.1.41 archives. Any later version must trap. Emptied at
-/// the 0.1.42 pairing (r24): 0.1.42 carries is60 and traps.
+/// the 0.1.42 pairing (r24): 0.1.42 carries wolf-interp#154 and traps.
 const PRE_WHOLE_RECEIVER_LUPIN: &[&str] = &[];
 
 #[derive(Debug)]
@@ -585,7 +585,7 @@ fn a_store_through_a_reassigned_local_revives_nothing() {
 
 // ------------------------------------- eg01b: R3 over any `Copy` local --
 //
-// The maintainer's ruling (2026-09-26): R1 and R3 are stated over any
+// Since 2026-09-26, R1 and R3 are stated over any
 // `Copy`-typed local, not only an integer one. eg01 had narrowed
 // revival to integer locals, so each positive row below was E1001 at
 // `7841f7dc` (and compiled on 0.2.17 through wolf-lang#460's any-store
@@ -849,7 +849,7 @@ fn two_claims_in_one_caller_region_survive_the_release_inliner() {
 
 // ------------------------------- s185: the header methods (#474, #149) --
 //
-// The maintainer's ruling of 2026-09-30: `len`, `count` and `is_empty`
+// Since 2026-09-30, `len`, `count` and `is_empty`
 // read only a container's header, so they are allowed beside a claimed
 // or moved element on every machine; every other method reads the whole
 // container. Through 0.2.18 every wolfgang lane refused a header method

@@ -4,9 +4,9 @@
 //! wolf-book exercise ex33-7 serves two spawned callers from one loop on
 //! `net_wait`. lupin and both compiled tiers answer `answered 4 questions
 //! on 2 connections` at once; the checked machine never finished
-//! (bs65: killed at 120 s and 200 s on kasumi, hasu and nomad-1).
+//! (wolf-book#77: killed at 120 s and 200 s on three hosts).
 //!
-//! The cause, measured at 0.2.31 on kasumi (`strace -f`): the machine's
+//! The cause, measured at 0.2.31 (`strace -f`): the machine's
 //! one running thread sat in `poll([{fd=3, events=POLLIN}], 1, 2000)` on
 //! the listener, timed out every 2.002 s, and no `connect(2)` was ever
 //! made — the spawned callers were ready but never ran, because the

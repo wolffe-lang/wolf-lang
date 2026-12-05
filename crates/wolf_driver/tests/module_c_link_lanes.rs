@@ -21,7 +21,7 @@
 //! `llabs` — which lowering now refuses by name instead of the ICE it
 //! was (`@c.llabs is used with two different signatures`).
 //!
-//! Measured at trunk `ac0ac498` and `a0169704` (hasu): the first four
+//! Measured at trunk `ac0ac498` and `a0169704`: the first four
 //! failed the native link (the fourth also release); checked and lupin
 //! answered all four. The clash was an ICE on native and release.
 

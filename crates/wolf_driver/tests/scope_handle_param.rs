@@ -12,7 +12,7 @@
 //! on all three hosts"). It is `corpus/conc/scope_handle_param.lu` at
 //! `2f8deb7f^`.
 //!
-//! Posture: kasumi, linux x86-64 (CachyOS), `cargo xtask dist` — the
+//! Posture: a Linux x86-64 host (CachyOS), `cargo xtask dist` — the
 //! shipping build with the D57 stamp, not a plain `cargo build`.
 //! t03's reproduction carried exactly that caveat and this lane's
 //! first act is to discharge it.
@@ -43,7 +43,7 @@
 //! # And why the gate is structural rather than behavioural
 //!
 //! **The hang is not reproducible under `cargo test`.** s174 measured
-//! the same fixture on one host (kasumi, linux x86-64) with three
+//! the same fixture on one Linux x86-64 host with three
 //! builds of the same commit:
 //!
 //! | build of `wolf` | `conform-run --native` |

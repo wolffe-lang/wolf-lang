@@ -81,7 +81,7 @@ fn sibling_lupin() -> Option<PathBuf> {
 const PRE_MIRROR_LUPIN: &[(&str, &str)] = &[("0.1.54", "0e536e8"), ("0.1.55", "e642f26")];
 
 /// Of those, the versions that resolve `os_signal_listen` and refuse it by
-/// name (is77, wolf-interp#259): on a fixture that listens before its first
+/// name (wolf-interp#264, wolf-interp#259): on a fixture that listens before its first
 /// s248 name they stop at the listen, refused by name, not "does not
 /// resolve" (0.1.55 on `wait_fds_race.lu`, measured, r39).
 const LISTEN_REFUSED_BY_NAME: &[&str] = &["0.1.55"];
@@ -710,12 +710,12 @@ fn no_meaning_raised_beside_the_wait_is_lost() {
         120,
         "race rounds=2000 meanings=2000\n",
         // lupin 0.1.54 does not resolve the listen (s163's measurement);
-        // 0.1.55 resolves it and refuses it by name (is77).
+        // 0.1.55 resolves it and refuses it by name (wolf-interp#264).
         &["os_signal_listen", "os_signal_wait_fds"],
     );
 }
 
-/// #802 (`[os.term.mode]`; yw01's W1 Enter witness): with `RAW_CR` a typed
+/// #802 (`[os.term.mode]`; yew#6's W1 Enter witness): with `RAW_CR` a typed
 /// CR reads CR (13), without it LF (10); with `STRIP8` a typed 0xC3 reads
 /// 0x43 (67); the two bits read back set (32 + 128). Red at s248's
 /// prediction commit and at 0.2.33: bit 5 and bit 7 are `invalid` there
@@ -742,7 +742,7 @@ fn raw_mode_reads_enter_as_cr_and_strips_on_request() {
     );
 }
 
-/// #802 (`[os.term.mode]`; yw01's W1 output witness): with `RAW_OUTPUT` a
+/// #802 (`[os.term.mode]`; yew#6's W1 output witness): with `RAW_OUTPUT` a
 /// written LF reaches the wire alone, without it as CR LF; the bit reads
 /// back set (64). Red at 0.2.33: bit 6 is `invalid` there.
 #[test]

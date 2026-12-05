@@ -8,8 +8,8 @@
 //! name's search, missing (`ENOENT`) or finding only a file without an
 //! execute bit (`EACCES`), on the spawns and on `os_exec` alike.
 //!
-//! pelt's sh26 asked for it (pelt#68, witness
-//! `notes/sh26-evidence/probe/wolf-spawn-errno/`): at wolf 0.2.35 every
+//! pelt asked for it (pelt#68, witness
+//! `wolf-spawn-errno/`): at wolf 0.2.35 every
 //! one of these answered its row with `os_error()` 0, so a shell could
 //! not say `Text file busy` the way dash does. s260 (#682) made the
 //! native runtime and the spawn family on the checked machine keep the
@@ -19,10 +19,10 @@
 //! an execute bit, where native said 2 and 13; and `os_exec`'s own `PATH`
 //! search left 0 on every machine where the spawns' `execvp` said 2 and
 //! 13 (R-s266-3: the search answers what `execvp(3)` reports). Measured
-//! by s266 on kasumi (linux 7.2.8, in the lane's container) and nomad
+//! by wolf-lang#949 and #954 on a Linux host (7.2.8, in a container) and the Mac
 //! (macOS 26.4, APFS): the numbers are the same on both hosts, and macOS
 //! runs a file held open for writing, so its `busy` row spawns and its
-//! `os_exec` replaces the program (`notes/s266-evidence/spawn-errno/`).
+//! `os_exec` replaces the program (the evidence of wolf-lang#949 and #954).
 //!
 //! lupin is not run here: its spawns leave `os_error()` 0 at 0.1.56
 //! (`spawn_noexec_lanes.rs` pins that by version); the mirror is

@@ -8,7 +8,7 @@
 //! Once every worker held a parked task, a task that would have woken
 //! them sat in a queue nothing took, and the program stopped.
 //!
-//! Measured at trunk 6143943d on kasumi (16 cpus), the issue's witness
+//! Measured at trunk 6143943d on a 16-cpu host, the issue's witness
 //! (`fixtures/parked_tasks/waitwolf`, `loop 0 N` holds 2N+1 tasks):
 //! `taskset -c 0` passes N = 7 and stalls at 8, `-c 0-3` passes 15 and
 //! stalls at 16, all cores pass 63 and stall at 64 — `2N + 1 > cap`

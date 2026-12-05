@@ -5,7 +5,7 @@
 //! answer: what the methods read and write on an allocation, where they
 //! need the ring, which pointees they take, and the UB rows they reach.
 //!
-//! Measured at trunk 8e36bc1a (kasumi, `~/lanes/kw07/evidence/
+//! Measured at trunk 8e36bc1a (wolf-lang#564's evidence, `
 //! rows-trunk.log`): every row was `unsupported` on the three wolfgang
 //! machines ("this raw-pointer operation (the surface is is_null/addr/
 //! with_addr/expose/with_exposed)") and on lupin 0.1.45 ("`*T` has no
@@ -18,7 +18,7 @@
 //! open) and answers the same, measured; its pins are carried. So are
 //! 0.1.47 (the 0.2.24 pairing, r29) and 0.1.48 (the 0.2.25 pairing, r30;
 //! #185 still open), measured row by row. 0.1.49 (the 0.2.26 pairing,
-//! r31) carries is74's mirror: the pins are dropped. Its `ub` record
+//! r31) carries wolf-interp#201's mirror: the pins are dropped. Its `ub` record
 //! carries no diagnostic (`[proto.record.verdict]`), so on the UB rows
 //! lupin is held to the verdict, row and clause (wolf-lang#606).
 
@@ -213,7 +213,7 @@ struct Pin<'a> {
 
 /// lupin 0.1.45 through 0.1.48 had no volatile method: every row was
 /// `unsupported`, by name, measured at each pairing. 0.1.49 (the 0.2.26
-/// pairing, r31) carries is74's mirror (#185): every pin is dropped.
+/// pairing, r31) carries wolf-interp#201's mirror (#185): every pin is dropped.
 const PRE_MIRROR: &[Pin<'static>] = &[];
 
 fn assert_obs(who: &str, row: &str, obs: &Obs, want: Want<'_>) {

@@ -84,7 +84,7 @@ fn declined_call(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The pairing on the unix fixtures, measured on nomad: their first call is
+/// The pairing on the unix fixtures, as measured: their first call is
 /// an open with bits 32 and 16, a mode outside 0.1.58's set, so `main`
 /// returns `invalid` before any new name is reached.
 #[cfg(unix)]
@@ -460,7 +460,7 @@ fn answer_of(out: &Output, record: bool, what: &str) -> String {
 
 /// #707: the calls through a held handle reach the directory it names
 /// after its path is renamed — the open, both stats, both removals, the
-/// listing (twice); bu21's census witness `fs_remove_at(3, "name")` is a
+/// listing (twice); boreutils#26's census witness `fs_remove_at(3, "name")` is a
 /// forged handle's `io`. windows: the bit `invalid`, every call
 /// `unsupported`. Red at `0d6b3a64`: E0301.
 #[test]
@@ -693,8 +693,8 @@ fn a_tree_past_path_max_is_made_and_removed_by_handle() {
     assert!(bad.is_empty(), "depth rows:\n{}", bad.join("\n"));
 }
 
-/// Each host's answer to every row of `refusals.lu` (measured on nomad,
-/// Darwin 26.4.1, and on hasu, linux 7.2.4: `notes/s277-evidence/probe/`).
+/// Each host's answer to every row of `refusals.lu` (measured on the Mac,
+/// Darwin 26.4.1, and on linux 7.2.4: wolf-lang#1034's probe).
 #[cfg(unix)]
 fn refusal_rows() -> Vec<(&'static str, String)> {
     let mac = cfg!(target_os = "macos");

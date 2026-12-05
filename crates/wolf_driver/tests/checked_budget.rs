@@ -1,5 +1,5 @@
 //! s153 (wolf-lang#308) — the checked tier's resident set is bounded by
-//! its budgets (`[exec.checked.budget]`), witnessed on sc43's
+//! its budgets (`[exec.checked.budget]`), witnessed on wolf-std#22's
 //! twelve-line reduction at a size that used to cost gibibytes.
 //!
 //! The shape: `rest.bytes()[0]` over a shrinking `rest`. A consumed
@@ -57,7 +57,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// sc43's reduction, verbatim in shape: a literal of `n` bytes walked
+/// wolf-std#22's reduction, verbatim in shape: a literal of `n` bytes walked
 /// one octet at a time through the view.
 fn reduction(n: usize) -> String {
     format!(

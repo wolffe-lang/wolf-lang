@@ -17,7 +17,7 @@
 //!   `trap(deadlock)` by name; `par`'s results come back in order;
 //! - the same seed is the same run, and the seed reaches the scheduler.
 //!
-//! Measured at trunk 76436101 (hasu, `~/lanes/s226/logs/table-trunk.tsv`
+//! Measured at trunk 76436101 (wolf-lang#657's `table-trunk.tsv`
 //! 8d451da1…): thirty corpus rows answered the C1 refusal on the
 //! checked machine, five more "closures in checked execution", two
 //! "this List method" (`par`) and two "freeze of a non-region value".

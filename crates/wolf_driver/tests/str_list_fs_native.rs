@@ -1035,7 +1035,7 @@ fn a_str_method_outside_the_set_comes_from_std_str() {
         stderr.contains("error[E0301]: `to_float` is not a builtin method of `str`"),
         "stderr names the method: {stderr}"
     );
-    // And `wolf build`'s own voice — the line the maintainer reads.
+    // And `wolf build`'s own voice — the line a person reads.
     let out = Command::new(wolf())
         // This row promises no configured std; the test runner may have one.
         .env_remove("WOLF_STD")

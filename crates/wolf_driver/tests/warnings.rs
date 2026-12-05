@@ -412,7 +412,7 @@ fn dead_mut_parameter_still_warns_without_a_mode_error() {
 // at the RESOLVE rung — before the mem rung whose E1001 retires it
 // (#464) or the typecheck rung whose E0804 does (#325). The build said
 // "never written" and "drop the `mut`", the retired wrong diagnosis,
-// exactly where a project denies warnings (bu10 found it in boreutils).
+// exactly where a project denies warnings (boreutils#15 found it in boreutils).
 // A promoted W1002 now waits for the mem rung; one nothing retired
 // still rejects the program, at `resolve`.
 

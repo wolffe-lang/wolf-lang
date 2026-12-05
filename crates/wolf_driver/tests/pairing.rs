@@ -162,7 +162,7 @@ fn sibling_verdict(first_line: &str, version: &str, pin: &str) -> Result<String,
 /// box and the skip is honest. On the runner it is not: the job fetched
 /// the pinned lupin release archive on purpose, so an absent sibling
 /// there is the fetch having failed, and a gate that answers a broken
-/// fetch with a green skip teaches people to ignore it (ws21 wrote the
+/// fetch with a green skip teaches people to ignore it (it is the
 /// same rule for `doors-fresh`: a fetch failure is a red named as a
 /// fetch failure, never a silent skip). `WOLF_PAIRING_REQUIRE_SIBLING`
 /// is how that job says "there is supposed to be one here".

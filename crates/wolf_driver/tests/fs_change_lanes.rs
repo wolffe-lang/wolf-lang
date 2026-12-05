@@ -6,7 +6,7 @@
 //! Before this lane no machine resolved a name for any of them (E0301 on
 //! the checked machine, native and release; "does not resolve" on
 //! lupin), so `chmod`, `touch`, `ln`, `mkdir -m` and `cp -p` could not
-//! be written (bu21's census). Each witness runs on the checked machine
+//! be written (boreutils#26's census). Each witness runs on the checked machine
 //! and lupin under `conform-run` and as native and release binaries, and
 //! every machine's standard output is printed, so a `--nocapture` log is
 //! the four-machine table:
@@ -598,7 +598,7 @@ fn denied_rows_inside_a_locked_directory() {
 /// The mask set by the program (decimal again: 23 is 0o027, 63 0o077,
 /// 191 0o277, 320 0o500): every creation after it loses its bits, a
 /// child inherits it, and a parent made 0o500 is repaired with
-/// `fs_set_mode` so a directory can be made inside it (bu21's
+/// `fs_set_mode` so a directory can be made inside it (boreutils#26's
 /// `mkdir -p` witness, wolf-lang#704). Each machine is a process of its
 /// own, so the mask never reaches this one — asserted: the test's own
 /// creation afterwards has the mode this process's mask always gave.

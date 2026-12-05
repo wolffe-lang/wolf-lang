@@ -6,7 +6,7 @@
 //! == 1`, `a >> 39 == 33554304`, a byte's `>> 4 == 15`). Native runs no
 //! mid-end and was right; so were the checked machine and lupin.
 //!
-//! Rows, each seen red at 294d626d on kasumi (`~/lanes/s214/evidence/`):
+//! Rows, each seen red at 294d626d (wolf-lang#607's evidence):
 //!
 //! 1. `corpus/kernels/lshr_top_bits.lu` — `wrapping[u64]` and
 //!    `wrapping[u8]`, four machines: release printed `... 0` for `31`;

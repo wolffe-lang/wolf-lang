@@ -611,7 +611,7 @@ fn this_process_ids_are_the_hosts() {
 /// of a child that signalled this process, every one polled at once.
 /// Red at trunk 6143943d: `raise_then_poll_missed=2000` on native and
 /// release, and the reap shape missed 2 or 3 of 2,000 under
-/// `taskset -c 0-3` (kasumi). lupin never listens.
+/// `taskset -c 0-3`. lupin never listens.
 #[cfg(unix)]
 #[test]
 fn a_poll_never_trails_a_delivery() {

@@ -8,7 +8,7 @@
 //! { none => -1, v => v }` answered -1 on a hit), which is why its
 //! answers were pinned here by version as pre-mirror, never widened.
 //! The pins were dropped at the 0.1.44 pairing (r26): 0.1.44 carries
-//! is67's mirror and takes the ruled arm on every case.
+//! wolf-interp#168's mirror and takes the ruled arm on every case.
 //!
 //! Why a driver test beside the corpus rows (s171's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE
