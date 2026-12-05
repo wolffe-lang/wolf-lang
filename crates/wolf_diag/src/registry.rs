@@ -2175,7 +2175,7 @@ reached through a call is detected at run time as trap(deadlock).
 // pointer casts, `assume`, the re-entry doors, C calls — demand the
 // `unsafe` ring. These codes gate the surface statically; the UB the
 // operations can cause is dynamic by design ([mem.ub] rows P1–P6/L/T/C,
-// checked by s23's miri-lite and the is04 oracle), so a program these
+// checked by the miri-lite and wolf-interp's oracle), so a program these
 // codes accept may still be `ub(mem.ub)` at run time — that split is
 // the tier's contract, not a gap.
 // ------------------------------------------------------------------------
@@ -3100,7 +3100,7 @@ mod tests {
     /// vocabulary and stay.
     #[test]
     fn explanations_carry_no_internal_identifiers() {
-        // `s68`, `is04`, `c05` shapes: a lowercase marker letter (or
+        // Shapes like `c05`: a lowercase marker letter (or
         // `is`) followed by exactly two digits, standing alone.
         fn sprint_id(text: &str) -> Option<String> {
             let b = text.as_bytes();
