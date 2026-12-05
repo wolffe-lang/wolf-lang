@@ -102,7 +102,7 @@
 //!
 //! Determinism: this is a pure text emitter — iteration orders are
 //! layout/BTree orders throughout, so byte-identical WIR yields
-//! byte-identical IR (an `c650e73` acceptance criterion, tested).
+//! byte-identical IR (a `c650e73` acceptance criterion, tested).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
