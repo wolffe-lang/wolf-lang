@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ci/nightly-red.sh — a red nightly opens an issue (tl28, ruling #92; brought
-# to wolf-lang by tl30, the macOS cap, with the release tier it reports on).
+# ci/nightly-red.sh — a red nightly opens an issue (boreutils#42; brought
+# to wolf-lang by wolf-lang#843, the macOS cap, with the release tier it reports on).
 #
 #   REPO=owner/name WORKFLOW=<the workflow's name> RUN_URL=<the run> \
 #     GH_TOKEN=... ci/nightly-red.sh

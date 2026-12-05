@@ -30,7 +30,7 @@ env:
 
 jobs:
   ritual:
-    name: the s44 nightly, codified
+    name: the M2 nightly, codified
     runs-on: [self-hosted, bench]
     steps:
       - uses: actions/checkout@v5

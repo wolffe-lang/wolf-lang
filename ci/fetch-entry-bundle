@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch the digest-pinned musl link bundle for the static-entry rows (s267, wolf-lang#962).
+"""Fetch the digest-pinned musl link bundle for the static-entry rows (wolf-lang#963, wolf-lang#962).
 
     ci/fetch-entry-bundle [CACHE_DIR]
 
@@ -10,7 +10,7 @@ held to its published size and digest (ligature `tests/pax-link.sums`). The
 musl sysroot lands in `target/static-entry-bundle/sysroot`. The bundle's own
 `libwolf_rt.a` (0.2.36's) is verified and never linked: the rows link a musl
 runtime built from this checkout. With GITHUB_ENV set, the sysroot's path is
-written there as WOLF_STATIC_ENTRY_SYSROOT. ld02b's ci/fetch-test-link-bundle
+written there as WOLF_STATIC_ENTRY_SYSROOT. wolf-lang#961's ci/fetch-test-link-bundle
 (wolf-lang#961) fetches the same archive into the same cache.
 """
 import hashlib
