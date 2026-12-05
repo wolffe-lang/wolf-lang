@@ -58,14 +58,14 @@ impl Client {
         Client::start_with_options(caps, Value::Null)
     }
 
-    /// As [`Client::start_with`], with `initializationOptions` (s134:
+    /// As [`Client::start_with`], with `initializationOptions` (wolf-lang#221:
     /// the inlay-hint class configuration rides there).
     pub fn start_with_options(caps: Value, options: Value) -> (Client, Value) {
         Client::start_inner(caps, options, None)
     }
 
     /// As [`Client::start`], with a host whose packages resolve `std`
-    /// and their dependencies against `roots` (s235) — the shape the
+    /// and their dependencies against `roots` (wolf-lang#726) — the shape the
     /// driver's `wolf lsp` serves.
     pub fn start_with_roots(encodings: &[&str], roots: wolf_lsp::RootsResolver) -> (Client, Value) {
         let caps = json!({ "general": { "positionEncodings": encodings } });

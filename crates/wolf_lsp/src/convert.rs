@@ -184,7 +184,7 @@ pub fn code_actions_for(
 /// the (span, replacement) edits ascending.
 pub type FileEdit = (Url, std::sync::Arc<Vec<u8>>, Vec<(Span, String)>);
 
-/// A rename's edit set → `WorkspaceEdit` (s133), in the shape the
+/// A rename's edit set → `WorkspaceEdit` (wolf-lang#210), in the shape the
 /// client declared: `documentChanges` (a `TextDocumentEdit` per file,
 /// `version: null` — the server tracks no versions) when
 /// `document_changes`, the `changes` map otherwise. Files arrive in
@@ -314,7 +314,7 @@ pub fn document_symbols(
         .collect()
 }
 
-// ------------------------------------------------------------ s134 --
+// ------------------------------------------------------------ wolf-lang#221 --
 // Signature help, semantic tokens, inlay hints: the annotating rungs.
 
 /// The semantic-token legend this server declares — `SemKind`'s closed
