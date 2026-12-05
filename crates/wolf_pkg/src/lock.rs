@@ -1,4 +1,4 @@
-//! `wolf.sum` — the integrity ledger (s51 Target 3), plus the tree
+//! `wolf.sum` — the integrity ledger (`9107242` Target 3), plus the tree
 //! hashing that content-addresses a package.
 //!
 //! The ledger is **not a resolution input**: MVS output is a pure
@@ -158,7 +158,7 @@ fn collect(
                 continue;
             }
             // A consumer's vendor mirror is consumer state, never
-            // package identity (s51: `wolf vendor` writes it, `wolf
+            // package identity (`9107242`: `wolf vendor` writes it, `wolf
             // publish` must not hash it).
             if name == "vendor" {
                 continue;
