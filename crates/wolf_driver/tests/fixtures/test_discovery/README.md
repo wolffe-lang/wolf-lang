@@ -1,6 +1,6 @@
-s248 (wolf-lang#799; yew `docs/MAP.md` §5 G10) — `wolf test`'s discovery.
+wolf-lang#804 (wolf-lang#799; yew `docs/MAP.md` §5 G10) — `wolf test`'s discovery.
 
-- `pkg/`: yw00's witness, verbatim (yew `notes/yw00-evidence/witness/test-discovery/pkg/`
+- `pkg/`: yew#1's witness, verbatim (its `test-discovery/pkg/`
   at `e9ea99b`). Two test files of one shape; at 0.2.32 and 0.2.33 `wolf test pkg`
   ran `a_test.lu::test_in_a` and `z_test.lu::main`, because discovery read the first
   file of the package built for each test file (`lib.lu` sorts before `z_test.lu`).
