@@ -697,7 +697,7 @@ fn posture_mutate_while_iterating_walks_the_snapshot() {
 /// with the native rung's semantics (wolf-lang#130 / F-0091): the
 /// FIPS 180-4 Sigma0{256} rotation of SHA-256's initial `a`, the
 /// `ch` mix over the initial `e f g`, and a full-width logical
-/// shift — every value cross-checked against the sc16 vector
+/// shift — every value cross-checked against the vector
 /// corpus's two executing lanes.
 #[test]
 fn wrapping_shift_bitwise_mirror_native() {
@@ -1121,7 +1121,7 @@ const NARROW: &str = "fn narrow(n: int) -> int ! {none} {\n    \
 
 /// wolf-lang#201: the refusal was a property of the EXECUTION — the
 /// same program ran when the argument did not raise and was
-/// `unsupported` when it did (wolf-std sc35's f18/f19). Both paths
+/// `unsupported` when it did (wolf-std's f18/f19). Both paths
 /// run now, and the TAKEN one reaches the callee's handler.
 #[test]
 fn a_raw_row_in_argument_position_binds_on_the_path_that_raises() {
@@ -1135,7 +1135,7 @@ fn a_raw_row_in_argument_position_binds_on_the_path_that_raises() {
     }
 }
 
-/// The callee need not read the parameter at all (sc35's f21).
+/// The callee need not read the parameter at all (wolf-std's f21).
 #[test]
 fn a_raw_row_argument_binds_when_the_callee_ignores_it() {
     let (v, out) = run_out(&format!(

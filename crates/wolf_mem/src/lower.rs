@@ -4604,7 +4604,7 @@ impl<'t> Lowerer<'t> {
     /// `char` literal on a `Map` keyed by that type) is a `Lit`, by
     /// value; a plain local of any `Copy` type — an integer index, a
     /// `str`/`char`/`bool` key, a `Pool` handle — is a `Sym` (R3's
-    /// spelling, eg01b: the maintainer's ruling widened R1/R3 from
+    /// spelling, wolf-lang#463: R1/R3 were widened on 2026-09-26 from
     /// integer locals to `Copy` ones); everything else — an
     /// expression, an escaped or interpolated string, a signed literal,
     /// a local whose type is not `Copy` — is `Opaque`, one place with
@@ -4863,7 +4863,7 @@ impl<'t> Lowerer<'t> {
 
     /// `assume noalias p, q` ([mem.unsafe.raw.2]): operands must be
     /// raw pointers (E1304) inside the ring (E1301); the fact licenses
-    /// O5 and its violation is P5 — checked dynamically by s23/is04,
+    /// O5 and its violation is P5 — checked dynamically by the miri-lite and the oracle,
     /// never approximated here.
     fn lower_assume(&mut self, stmt: &'t GreenNode) -> R<()> {
         self.require_unsafe("`assume noalias`", stmt.span);
@@ -4975,7 +4975,7 @@ impl<'t> Lowerer<'t> {
 
     /// A raw-pointer element access `p[i]` ([mem.unsafe.raw.1]):
     /// C-shaped, no bounds, no validity — statically only the ring is
-    /// required; the access is recorded for s23/is04 attribution
+    /// required; the access is recorded for the miri-lite's and the oracle's attribution
     /// (P1/P3/P4/L1/L2, writes additionally P2/T2).
     fn raw_index(&mut self, e: &'t GreenNode, write: bool) -> R<()> {
         let verb = if write {
@@ -6356,7 +6356,7 @@ impl<'t> Lowerer<'t> {
                     // `trap(use-after-move)` at the read
                     // (`[mem.tier0.move.2]`).
                     //
-                    // The leaf the maintainer moved in wolf-book ch07
+                    // The leaf moved in wolf-book ch07
                     // §7.2 is a `str`, and `str` is `Copy`
                     // (`is_copy`, above), so `use_value` lowered the
                     // whole expression as a read: no `Stmt::Move` was

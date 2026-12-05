@@ -4,7 +4,7 @@
 //! facts: it executes the SAME dynamic semantics the corpus pins, at
 //! the depth needed to decide `[mem.ub]` rows P1–P6/L1–L3/T1 on
 //! unsafe-tier programs. It is deliberately NOT a second full
-//! interpreter — the independent oracle is wolf-interp's is04 machine;
+//! interpreter — the independent oracle is wolf-interp's machine;
 //! this machine exists so the *compiler* can check the model it
 //! enforces statically (D11's "shipped Miri-equivalent checker", the
 //! validation budget of 01 Q6), and so `wolf run --checked` (s31) has
@@ -23,11 +23,11 @@
 //!   tag Frozen, `[mem.prov.region]`), and freed (every owned tag
 //!   tree Disabled; later access is P4). A region's backing base
 //!   (`r as *u8`) is a zero-initialized arena block.
-//! - **Row order is the is04 choice**, adopted deliberately so the
+//! - **Row order is the oracle's choice**, adopted deliberately so the
 //!   two machines agree where both detect (their approximation
 //!   contract §7.1): P3 → P4 → P1/P2 → L2 → L1. One access true of
 //!   several rows reports the first.
-//! - **The modelled C set is is04's** (s22): `c.malloc`, `c.calloc`,
+//! - **The modelled C set is the oracle's**: `c.malloc`, `c.calloc`,
 //!   `c.free`, `c.memset`, `c.memcpy`. `malloc` bytes are
 //!   uninitialized (L1 reachable); `free` Disables the whole tag tree
 //!   (later tagged access P1, wildcard access L2); a double free or a
@@ -173,7 +173,7 @@ impl UbRow {
         }
     }
 
-    /// The spec clause the row's rule lives at (the is04 assignment,
+    /// The spec clause the row's rule lives at (the oracle's assignment,
     /// adopted so `x-ub-clause` compares).
     pub fn clause(self) -> &'static str {
         match self {
@@ -2346,7 +2346,7 @@ impl<'t> Machine<'t> {
     }
 
     /// One typed access through a pointer: the row-ordered check
-    /// (P3 → P4 → P1/P2 → L2 → L1, the published is04 order) plus the
+    /// (P3 → P4 → P1/P2 → L2 → L1, the oracle's published order) plus the
     /// `[mem.prov.state]` transitions. `opdesc` names the operation
     /// for the finding's message.
     fn mem_access(&mut self, p: PtrVal, len: u64, write: bool, span: Span, opdesc: &str) -> E<()> {
@@ -2456,7 +2456,7 @@ impl<'t> Machine<'t> {
                 if protected > 0 && state != TagState::Disabled {
                     // §6: protected tags escalate the foreign-write
                     // transition to immediate UB; §7 carries it as P1
-                    // ("use of an invalidated borrow" — the is04
+                    // ("use of an invalidated borrow" — the oracle's
                     // reading, adopted).
                     return self.ub(
                         UbRow::P1,
@@ -5048,7 +5048,7 @@ impl<'t> Machine<'t> {
                         // `else`/`let` swallows via the #122 raw-row-binds
                         // rule. Without this, a diverging `else` handler's
                         // `return tag` binds the tag to the `let` and
-                        // execution falls through past it (the sc20
+                        // execution falls through past it (the
                         // `reject_tampered_row` finding: the bound row
                         // then fails to iterate at the mem tier).
                         Flow::Err(v, _) => return Ok(Flow::Err(v, true)),
@@ -7185,7 +7185,7 @@ impl<'t> Machine<'t> {
     /// §7.4 candidate grammar — `[[fill]align][+][0][width]
     /// [.precision][type]` — through `wolf_sema::fmtspec`, the single
     /// reference implementation (semantics member-by-member the
-    /// wolf-std sc05 functions; the native shims mirror it and the
+    /// wolf-std functions; the native shims mirror it and the
     /// driver's parity test pins the two). Malformed and mismatched
     /// specs never reach here: sema diagnoses them (E0412/E0413) and
     /// the ladder stops. What still refuses, honestly: a computed
@@ -13292,7 +13292,7 @@ impl<'t> Machine<'t> {
     /// recoverable twin is `s.get(a..b) -> str ! {none}` (a method,
     /// below).
     /// Resolve a subscript-position range against `len` — the shared
-    /// endpoint surface of `str` (sc24) and `List` (s128, #171)
+    /// endpoint surface of `str` and `List` (s128, #171)
     /// slices: open sides default to the edges, `^n` counts from the
     /// end, the D61 origin shift applies to spelled plain endpoints,
     /// and `lo <= hi <= len` traps `bounds` otherwise. The in-domain
@@ -14182,7 +14182,7 @@ impl<'t> Machine<'t> {
                 ptrs.push((p, op.span));
             }
         }
-        // P5 is checked where the assertion is written (the is04
+        // P5 is checked where the assertion is written (the oracle's
         // reading): the reachable ranges [addr, allocation end) must
         // not overlap.
         for i in 0..ptrs.len() {
@@ -14322,7 +14322,7 @@ impl<'t> Machine<'t> {
             };
             return self.refuse(construct, e.span);
         }
-        // C intrinsics (the is04 modelled set).
+        // C intrinsics (the oracle's modelled set).
         if cs.map(|c| c.c_call).unwrap_or(false) {
             let name = cs.expect("c_call has sig").callee.clone();
             return self.eval_c_call(&name, e);
@@ -17512,7 +17512,7 @@ fn checked_send_now(sock: &mut NetSock, bytes: &[u8]) -> std::io::Result<usize> 
         let flags = libc::MSG_DONTWAIT;
         // The machine's sockets are blocking, and macOS's send on a
         // Unix-domain stream parks whatever MSG_DONTWAIT says (measured:
-        // `notes/s290-one-wait-evidence/probe/dontwait.c`), so the
+        // the `dontwait.c` probe of wolf-lang#1089 and #1102), so the
         // descriptor itself is non-blocking for the one send.
         // SAFETY: the machine's own live socket; only its status flag
         // changes, and it is put back.
