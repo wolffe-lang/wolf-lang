@@ -331,7 +331,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     // The `7b5897b` net family (wolf_rt::net, #118's first crossing): fd
     // handles and codes as i64, addresses/payloads as str pairs, the
     // read result through a caller out slot — the fs discipline over
-    // the NetTable that was waiting. `net_deadline` arms the wolf-lang#127
+    // the NetTable that was waiting. `net_deadline` arms the `bcbae98`
     // reactor budget (#45's builtin half).
     ("__wolf_rt_net_listen", 2, true),
     ("__wolf_rt_net_port", 1, true),

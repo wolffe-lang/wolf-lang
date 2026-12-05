@@ -206,7 +206,7 @@ impl ClifBackend {
         // warnings in PIE links, and with frame pointers preserved the
         // debugger's stack walks are already sound via the %rbp chain
         // (verified: gdb backtraces through wolf frames into libc).
-        // PC-relative .eh_frame via gimli CFI is an `0a68e8c` follow-up;
+        // PC-relative .eh_frame via gimli CFI is a `0a68e8c` follow-up;
         // wolf itself has no unwinding semantics.
         builder.unwind_info(false);
         builder.per_function_section(per_function_sections);
