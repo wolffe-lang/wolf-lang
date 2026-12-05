@@ -1,6 +1,6 @@
 //! The extracted grammar (EBNF + keyword inventory, which lives in an
 //! ```ebnf block) is snapshot-tested: every grammar change is a reviewed
-//! diff (s03 acceptance).
+//! diff (an acceptance criterion).
 
 #[test]
 fn extracted_grammar_snapshot() {

@@ -1,4 +1,4 @@
-//! Exemplar insta snapshot (s01): the pattern diagnostics will follow —
+//! Exemplar insta snapshot: the pattern diagnostics will follow —
 //! reviewed golden output, changed only deliberately via `cargo insta`.
 
 #[test]

@@ -1,10 +1,10 @@
-//! `cargo xtask prelude-diff <tagA> <tagB> [--markdown]` (s212; ruling
+//! `cargo xtask prelude-diff <tagA> <tagB> [--markdown]` (wolf-lang#591; ruling
 //! #39 = B, wolf-lang#586): the prelude names a release adds and
 //! removes, for the CHANGELOG's "Read this before you bump the pin".
 //!
 //! A name the prelude gains is a name a downstream module may already
 //! declare, and that declaration now draws W0304, which
-//! `--deny-warnings` makes fatal (bu16: boreutils' `bore.offset_of` at
+//! `--deny-warnings` makes fatal (boreutils#21: boreutils' `bore.offset_of` at
 //! 0.2.23, 0 of 27 utilities built). The release lane needs that list
 //! from the tags, not from memory.
 //!

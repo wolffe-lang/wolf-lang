@@ -1,4 +1,4 @@
-//! The T1 micro-suite's pure layer (s44, the M2 gate).
+//! The T1 micro-suite's pure layer (`8e6216b`, the M2 gate).
 //!
 //! Everything in this module is a function of its inputs — no processes,
 //! no clocks, no filesystem — so the gate's arithmetic is unit-testable
@@ -8,7 +8,7 @@
 //!
 //! # What gates and what does not (D5, sharpened here)
 //!
-//! s31 learned this the hard way: the first `bench diff --gate` trip was
+//! `0a68e8c` learned this the hard way: the first `bench diff --gate` trip was
 //! `max_rss +37.8%` on an xtask-only commit, next to wall times
 //! "improving" 60%. The rule that came out of it — only DETERMINISTIC
 //! metrics gate merges — still holds, and this sprint does not repeal it.
@@ -56,7 +56,7 @@ pub struct Kernel {
     /// tolerance instead of exactly.
     pub sink_float: bool,
     /// Calls the naive-C baseline MUST still make after `clang -O3`, for
-    /// the kernel to be measuring its thesis at all (s79). Empty for most
+    /// the kernel to be measuring its thesis at all (`5b73bd8`). Empty for most
     /// kernels; `["malloc","free"]` for the two whose thesis is
     /// allocation discipline. Checked by `cargo xtask bench-gates`.
     pub baseline_calls: Vec<String>,
@@ -178,7 +178,7 @@ impl Verdict {
 /// `speedup` is `other / wolf` on ns-per-work — greater than one means
 /// wolf is faster. `floor` is the kernel's layout-noise floor; `None`
 /// (the axis was not exercised) falls back to the 2% practical floor the
-/// s01 significance model already uses, and says so by being explicit
+/// original significance model already uses, and says so by being explicit
 /// here rather than silently trusting a raw ratio.
 pub fn score(wolf: f64, other: f64, floor: Option<f64>) -> Verdict {
     let band = floor.unwrap_or(0.02).max(0.02);
@@ -219,8 +219,8 @@ pub fn geomean(xs: &[f64]) -> Option<f64> {
 }
 
 /// The IR-volume ratio (#70 metric 1): instructions handed to LLVM with
-/// the s42 mid-end on, over the same count with the mid-end off (the
-/// naive s41 lowering). The contract's budget is `<= 0.50` geomean.
+/// the `c055bf8` mid-end on, over the same count with the mid-end off (the
+/// naive `c650e73` lowering). The contract's budget is `<= 0.50` geomean.
 pub fn ir_ratio(with_midend: usize, naive: usize) -> Option<f64> {
     (naive > 0).then(|| with_midend as f64 / naive as f64)
 }
@@ -267,7 +267,7 @@ pub struct IrVolumeVerdict {
 /// noise on the large ones and nothing on the small.
 ///
 /// Why this shape replaced the corpus geomean ceiling: nine consecutive
-/// re-records of that ceiling (s86 through s142) were population
+/// re-records of that ceiling (`5cb458c` through wolf-lang#269) were population
 /// changes, none a regression, each a red CI run, and the number could
 /// not tell the two apart. A ratio PER PATH can: a new path has no
 /// record and is reported; an existing path that grows is named.
@@ -303,7 +303,7 @@ pub fn ir_volume_ratchet(
 ///
 /// Deliberately a text count over the `--emit=llvm-ir` surface: that text
 /// IS what the backend hands `clang -x ir`, so counting it needs no LLVM
-/// bindings (D33) and the artefact stays reviewable. Counted: every line
+/// bindings and the artefact stays reviewable. Counted: every line
 /// inside a `define` body that is not a label, a brace, a comment or
 /// blank. Not counted: globals, `declare`s, metadata definitions,
 /// `attributes`, and the module header.
@@ -356,8 +356,8 @@ pub fn count_vectorized_loops(remarks: &str) -> usize {
 /// time (#84). Every wolf number in the report is read THROUGH this: a
 /// delta smaller than the quantum is one bucket, not a result.
 ///
-/// s44 sized the suite so this was ≤ 0.7% and s75/s77 then made the wolf
-/// lane up to 100x faster without anybody re-checking, so by s78 two
+/// `8e6216b` sized the suite so this was ≤ 0.7% and `c7b7f02` and the byte views then made the wolf
+/// lane up to 100x faster without anybody re-checking, so by `7935cbd` two
 /// kernels were being read at ONE TICK — 100% quantisation — and a family
 /// geomean was being quoted off it. Publishing the number per lane is how
 /// that stops being invisible.
@@ -378,7 +378,7 @@ pub fn delta_is_readable(delta: f64, quantum: f64) -> bool {
 /// Which of the calls a kernel's baseline is REQUIRED to make are missing
 /// from the compiled binary's undefined-symbol list.
 ///
-/// The s79 instrument for a fault the rig had no way to see: `b3_churn`'s
+/// The `5b73bd8` instrument for a fault the rig had no way to see: `b3_churn`'s
 /// `ref.c` mallocs a buffer that provably does not escape, so clang
 /// deleted the allocation and the "malloc/free per request" baseline
 /// executed no allocation at all for five sprints. Nothing noticed,
@@ -802,7 +802,7 @@ mod tests {
         // 250 ms under a 1 ms clock: 0.4% per bucket.
         let q = clock_quantum_frac(250.0e6).expect("quantum");
         assert!((q - 0.004).abs() < 1e-12, "got {q}");
-        // The s78 state of family A: a 1 ms reading is ONE bucket.
+        // The `7935cbd` state of family A: a 1 ms reading is ONE bucket.
         assert_eq!(clock_quantum_frac(1.0e6), Some(1.0));
         assert_eq!(clock_quantum_frac(0.0), None);
         assert_eq!(clock_quantum_frac(f64::NAN), None);
@@ -810,9 +810,9 @@ mod tests {
 
     #[test]
     fn a_delta_inside_one_bucket_is_not_a_reading() {
-        // The sentinel's s75/s78 reading: +0.0% against a 17-50% bucket.
+        // The sentinel's `c7b7f02`/`7935cbd` reading: +0.0% against a 17-50% bucket.
         assert!(!delta_is_readable(0.0, 0.17));
-        // s79's family A: a few percent against a 0.5% bucket.
+        // `5b73bd8`'s family A: a few percent against a 0.5% bucket.
         assert!(delta_is_readable(0.0385, 0.0077));
         // Sign does not matter — a negative bonus is still a reading.
         assert!(delta_is_readable(-0.0872, 0.005));

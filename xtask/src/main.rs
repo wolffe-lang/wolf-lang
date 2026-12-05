@@ -1,5 +1,5 @@
 //! Repo automation (`cargo xtask <command>`). CI-shaped: pure, exit-code
-//! driven — the s02 CI workflows are thin wrappers over these commands.
+//! driven — the CI workflows are thin wrappers over these commands.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -51,8 +51,8 @@ fn main() -> ExitCode {
             );
             std::fs::create_dir_all(&dest).expect("create install dir");
             // The importer worker installs beside `wolf`, which is
-            // exactly where `wolf` looks for it (s46).
-            // Names are the host's (s60a): `wolf.exe` + `wolf_rt.lib`
+            // exactly where `wolf` looks for it (`71817eb`).
+            // Names are the host's (wolf-lang#207): `wolf.exe` + `wolf_rt.lib`
             // + `wolf-cimport-worker.exe` on windows.
             let exe = std::env::consts::EXE_SUFFIX;
             let files = [
@@ -150,7 +150,7 @@ fn main() -> ExitCode {
 /// The gauntlet's steps, in the fixed order every host runs them.
 const CI_STEPS: &[(&str, &[&str])] = &[
     ("fmt", &["fmt", "--all", "--check"]),
-    // s250 (wolf-lang#809): `wolf fmt` is a fixed point over the corpus
+    // wolf-lang#825 (wolf-lang#809): `wolf fmt` is a fixed point over the corpus
     // and the std it ships. Second, before the tests: a formatter that
     // is not idempotent is named by its own gate, not by whichever
     // property test reaches the file first.
@@ -166,7 +166,7 @@ const CI_STEPS: &[(&str, &[&str])] = &[
             "warnings",
         ],
     ),
-    // kw12: the freestanding runtime archive, before the tests that link
+    // wolf-lang#592: the freestanding runtime archive, before the tests that link
     // it (`freestanding_alloc`). A toolchain without the
     // x86_64-unknown-none target skips LOUDLY, unless
     // WOLF_RT_NONE_REQUIRE=1 (every CI job sets it).
@@ -185,7 +185,7 @@ const CI_STEPS: &[(&str, &[&str])] = &[
     ("abi-check", &["xtask", "abi-check"]),
     ("debug-check", &["xtask", "debug-check"]),
     ("midend-rate", &["xtask", "midend-rate"]),
-    // s44: the DETERMINISTIC bench gates only (IR volume ratchet +
+    // `8e6216b`: the DETERMINISTIC bench gates only (IR volume ratchet +
     // vectorization witnesses). Wall-derived M2 numbers are nightly
     // and report-only — D5, and this sprint is where that line got
     // drawn on purpose rather than by accident.
@@ -204,14 +204,14 @@ const CI_STEPS: &[(&str, &[&str])] = &[
     // and a later license edit made staging panic outright).
     ("dist-smoke", &["xtask", "dist"]),
     ("differ-self", &["xtask", "differ", "--self"]),
-    // s82: what the differential actually covers, gated. The
+    // `f58da21`: what the differential actually covers, gated. The
     // release-parity floor keeps two tiers compared on a file set
     // that may not shrink; this keeps the file set itself from
     // shrinking under all three lanes at once.
     ("lane-coverage", &["xtask", "lane-coverage"]),
 ];
 
-/// The gauntlet's shards (s195): the macOS native gauntlet runs one
+/// The gauntlet's shards (wolf-lang#505): the macOS native gauntlet runs one
 /// shard per job, the linux job runs every step in one process. The
 /// key is a function of the STEP NAME alone, so a failure names the
 /// same shard twice and the matrix cannot drift from the list above;
@@ -261,7 +261,7 @@ const CI_SHARDS: &[(&str, &[&str])] = &[
 /// step; with one, that shard's steps and nothing else. An unknown
 /// shard is an error, never "everything" — a shard that silently ran
 /// the whole gauntlet would be a fast-looking pass of the thing being
-/// sharded (the is57 lesson). `--plan` prints the shard key and exits.
+/// sharded (the wolf-interp#148 lesson). `--plan` prints the shard key and exits.
 fn ci(args: &[String]) -> ExitCode {
     let mut shard: Option<&str> = None;
     let mut plan = false;
@@ -394,7 +394,7 @@ mod ci_shards {
 
 // ------------------------------------------------------------- abi-check --
 
-/// `xtask abi-check` — the s29 differential ABI gate (s49's embryo):
+/// `xtask abi-check` — the `6bfff9a` differential ABI gate (its embryo):
 /// the fixed signature table compiled by the wolf backend AND the host
 /// C compiler, round-tripped and bit-asserted. A named PR-CI step so
 /// an ABI regression fails loudly under its own name, not somewhere
@@ -422,7 +422,7 @@ fn abi_check() -> ExitCode {
 
 // ------------------------------------------------------------ midend-rate --
 
-/// `xtask midend-rate` — the s42 X3 claw-back acceptance as a NAMED
+/// `xtask midend-rate` — the `c055bf8` X3 claw-back acceptance as a NAMED
 /// PR-CI step, and the per-commit REPORT of the number itself.
 ///
 /// The contract gates ≥80% of the overflow checks inside hot loops on
@@ -474,7 +474,7 @@ fn midend_rate() -> ExitCode {
 
 // -------------------------------------------------------------- debug-check --
 
-/// `xtask debug-check` — the s30/s31 debuggability gate as a NAMED
+/// `xtask debug-check` — the `8a5747d`/`0a68e8c` debuggability gate as a NAMED
 /// PR-CI step (same rationale as `abi-check`): wolf's own DWARF in the
 /// binary, the gdb transcript over the stepping fixture AND
 /// `corpus/hello.lu`, and the issue-#26 mangling end-to-end. The tests
@@ -505,7 +505,7 @@ fn debug_check() -> ExitCode {
 // ---------------------------------------------------------------- corpus --
 
 /// Validate every corpus file's directive header. Phase *execution* is
-/// stubbed until the compiler grows phases (s31); headers must parse and
+/// stubbed until the compiler grows phases (`0a68e8c`); headers must parse and
 /// use canonical phases today so the corpus stays a truthful ledger.
 ///
 /// `--file=PATH` (repeatable) keeps only the named corpus files
@@ -586,7 +586,7 @@ fn corpus_cmd(args: &[String]) -> ExitCode {
             }
         );
     }
-    // Phase execution + ledger enforcement (s01 rule, live since s07):
+    // Phase execution + ledger enforcement (a founding rule):
     // the declared phase must equal the deepest phase that succeeds today.
     // Runs through the differential protocol so xtask stays independent of
     // compiler crates. A stub driver (verdict `unsupported`) skips checks.
@@ -595,7 +595,7 @@ fn corpus_cmd(args: &[String]) -> ExitCode {
     // ran none passed once, so the count is printed and a zero fails.
     let mut ran = 0usize;
     // The two halves of the rejection ledger, counted from what the
-    // compiler DID rather than from what the headers claim (s91).
+    // compiler DID rather than from what the headers claim (`04daf40`).
     let mut rules = 0u32;
     let mut forward_pins = 0u32;
     // wolf-lang#1187: a driver that does not build, or cannot be found where
@@ -617,7 +617,7 @@ fn corpus_cmd(args: &[String]) -> ExitCode {
     eprintln!("corpus: running {}", wolf.display());
     {
         for (f, d) in &parsed {
-            // `phase: run` files execute NATIVELY (s31: compile, link,
+            // `phase: run` files execute NATIVELY (`0a68e8c`: compile, link,
             // run — the M1 gate). WOLF_NATIVE=1 keeps the argv shape
             // protocol-stable.
             let native = d.phase.as_deref() == Some("run");
@@ -649,7 +649,7 @@ fn corpus_cmd(args: &[String]) -> ExitCode {
             // evidence: everything through phase_reached completed clean.
             executed = true;
             ran += 1;
-            // The forward-pin ledger (s91). A `check: fail(CODE)` file
+            // The forward-pin ledger (`04daf40`). A `check: fail(CODE)` file
             // is a claim that the compiler ENFORCES a rule. When the
             // compiler declines the file instead, the claim is an
             // intention, and it must say so — otherwise it is counted
@@ -714,7 +714,7 @@ fn corpus_cmd(args: &[String]) -> ExitCode {
                 );
                 bad += 1;
             }
-            // The warning ledger (s67): the record's `warnings` array
+            // The warning ledger (`5fb500e`): the record's `warnings` array
             // must carry exactly the codes the `warns:` directive
             // declares — the repo's own `--deny-warnings` posture (an
             // undeclared warning fails CI; a declared one that stops
@@ -740,7 +740,7 @@ fn corpus_cmd(args: &[String]) -> ExitCode {
                 );
                 bad += 1;
             }
-            // Expected-code matching (s10): a `check: fail(CODE)` file whose
+            // Expected-code matching: a `check: fail(CODE)` file whose
             // failure is observable today must fail with exactly that code.
             if let Some(corpus::Check::Fail(expected)) = &d.check
                 && let Some(actual) = verdict
@@ -754,13 +754,13 @@ fn corpus_cmd(args: &[String]) -> ExitCode {
                 );
                 bad += 1;
             }
-            // `check: run(...)` assertion (s31 — the M1 gate): a file
+            // `check: run(...)` assertion (`0a68e8c` — the M1 gate): a file
             // that reaches the run rung must exit/trap exactly as the
             // directive says, and its stdout must match with the
             // trailing newline ignored (`print` appends one;
             // [conf.directive.check]).
             // `exit=nonzero` is credited only to a program that was
-            // BUILT (s163, wolf-lang#371): `wolf run` exits 1 on a
+            // BUILT (wolf-lang#399, wolf-lang#371): `wolf run` exits 1 on a
             // compile failure, which is exactly the class the weak claim
             // would otherwise score, so a `fail(..)` verdict under it is
             // red here by name, not only through the phase ledger below.
@@ -823,7 +823,7 @@ fn corpus_cmd(args: &[String]) -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    // Both numbers, never one corrected number (s91). A forward pin is
+    // Both numbers, never one corrected number (`04daf40`). A forward pin is
     // not a subtraction to be quietly applied to the rule count: it is
     // its own quantity, and a reader who is told only "N rules" cannot
     // tell whether the corpus grew a rule or grew an intention.
@@ -842,7 +842,7 @@ fn corpus_cmd(args: &[String]) -> ExitCode {
 
 /// Every corpus file that is a `phase: run` ENTRY (not a `member:`
 /// module) — the set that compiles end to end through both native tiers.
-/// s44's IR-volume lane sweeps it because #70 states its budget "geomean
+/// `8e6216b`'s IR-volume lane sweeps it because #70 states its budget "geomean
 /// across the corpus", and the 13-kernel suite is a deliberately hot
 /// sample of it.
 fn corpus_run_entries() -> Vec<PathBuf> {
@@ -982,7 +982,7 @@ const RUN_LANES: &[(&str, &str)] = &[
 /// The lanes the coverage figure is the union OF.
 const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 
-/// Coverage floors (`[proto.cmp.coverage]`, s82 — wolf-lang#90).
+/// Coverage floors (`[proto.cmp.coverage]`, `f58da21` — wolf-lang#90).
 ///
 /// Written in the shape of the release-parity floor
 /// (`crates/wolf_driver/tests/release_native.rs`) and for the same
@@ -993,27 +993,27 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 /// is a deliberate, reviewed statement that the differential now sees
 /// less than it did, and it needs the reason written next to it.
 ///
-/// s82 baseline, measured at that sprint's HEAD over 261 non-member
+/// `f58da21` baseline, measured at that sprint's HEAD over 261 non-member
 /// entries: checked 130, native 125, release 115, union 145, all-three
 /// 110. The union is above the best single lane — that gap IS the
 /// non-nesting wolf-lang#90 reported, and it is why no single-lane
 /// count may stand in for the coverage of the differential.
 ///
-/// Ratcheted once at the close of the s88/s89/s90 wave, over 271
+/// Ratcheted once at the close of the `ba5dcf8`/wolf-lang#927/`17ba766` wave, over 271
 /// entries, from integrated trunk rather than from any one lane: a
 /// floor raised inside a branch breaks the next branch to merge for a
 /// reason that is not its fault. The lanes are still not nested (union
 /// 153, all three 118), which is the property the gate exists to keep
 /// visible.
-/// Ratcheted again by s86, over 272 entries: the release lane goes
+/// Ratcheted again by `5cb458c`, over 272 entries: the release lane goes
 /// 123 → 134 in one step, because its last conc refusal (`func.addr`,
 /// the compiled task entry) was the only thing keeping eleven
-/// spawn-bearing programs off that lane. native +1 is s86's own new
+/// spawn-bearing programs off that lane. native +1 is `5cb458c`'s own new
 /// corpus entry. `all-three` does NOT move: the CHECKED lane still
 /// refuses structured concurrency by name (C1, deferred), so the two
 /// native lanes and the checked lane remain un-nested — which is
 /// exactly the fact this gate exists to keep visible.
-/// Ratcheted by s92, over 273 entries: every number moves by exactly
+/// Ratcheted by `5d0d3ac`, over 273 entries: every number moves by exactly
 /// one, and `all-three` moves for the first time since it was set. One
 /// file did it — `memory/byte_view_escape.lu` was `fail(E1015)`, a
 /// refusal every lane agreed on, and is now a run every lane agrees on
@@ -1022,7 +1022,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 /// raises the intersection, so +1 on `all-three` is not a floor
 /// getting looser; it is a rule the compiler stopped enforcing because
 /// the program had a meaning all along.
-/// Ratcheted by s93, over 275 entries: every number moves by exactly
+/// Ratcheted by `525c250`, over 275 entries: every number moves by exactly
 /// two, and all two are NEW files — `generics/first_of_list.lu` (the
 /// #105 program) and `generics/two_instances.lu`, the first corpus
 /// entries that call a generic free function with concrete arguments
@@ -1031,39 +1031,39 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 /// file moved lanes: the five that refused for monomorphization lost
 /// that reason and kept their real next one (four are c06 — dispatch
 /// tables, a fn value as an argument — and `comptime/norm_linear.lu`
-/// is s94's unelaborated generic nominal), so native/release did not
-/// gain a single old file. The s93 contract expected `rows/hof_tail`
+/// is `2c6980a`'s unelaborated generic nominal), so native/release did not
+/// gain a single old file. The `525c250` contract expected `rows/hof_tail`
 /// to be the +1; it is not, and the ledger says why.
-/// Ratcheted by s87, over 275 entries: native and release +1, union
+/// Ratcheted by `626231a`, over 275 entries: native and release +1, union
 /// +1, checked and `all-three` unchanged. One pre-existing file moved
-/// — `conc/proc_spawn_loop.lu`, refused since s86 as "a proc spawned
-/// in a loop (its env outlives every extent here — s87)", now runs on
+/// — `conc/proc_spawn_loop.lu`, refused since `5cb458c` as "a proc spawned
+/// in a loop (its env outlives every extent here — `626231a`)", now runs on
 /// both native tiers because the runtime copies a proc's argument
 /// record before the spawn returns (`[abi.native.procenv]`). The
 /// checked lane still refuses structured concurrency by name (C1,
 /// deferred), so `all-three` does not move: the last "concurrency"
 /// refusal on the native lanes is gone, and the lanes stay un-nested
 /// for the reason this gate exists to show.
-/// Ratcheted by s95 over 279 entries: native/release +8 — eight files
+/// Ratcheted by `635ef63` over 279 entries: native/release +8 — eight files
 /// whose only native blocker was static trait dispatch (the c06
 /// deferral) now run; checked +0 — the checked rung still refuses
 /// impl-bearing modules by name (#12), which is why `all-three` moves
 /// only +2 (derive-shaped movers with no impl in the entry surface).
-/// The s95 contract guessed all-three would not move; two files
+/// The `635ef63` contract guessed all-three would not move; two files
 /// measured otherwise, and the union (+6) is the honest sum: the two
 /// lanes that gained overlap the checked lane on two entries only.
-/// (History: s94 145/142/142 — the four `corpus/generics/` witnesses,
+/// (History: `2c6980a` 145/142/142 — the four `corpus/generics/` witnesses,
 /// +4 every lane.)
-/// Ratcheted by s97 over 279 entries: native and release +2, union
+/// Ratcheted by `18931bc` over 279 entries: native and release +2, union
 /// +2 — `rows/hof_tail.lu` and `rows/inferred_private.lu`, refused
 /// since always because WIR had no opcode to call through a fn value
 /// (#112), run on both native tiers through `call.ind`. checked +0:
 /// the checked rung still refuses the module-item read that produces
 /// the value (#12), so `all-three` holds at 127 — the first ratchet
 /// whose all-three prediction MEASURED true, stated for the record.
-/// Ratcheted by s96 over 279 entries: native and release +1 —
+/// Ratcheted by `4727bfb` over 279 entries: native and release +1 —
 /// `traits/dyn_ok.lu` runs, its dispatch lowered to the existing ops
-/// (pair split, slot load, s97's `call.ind`; zero new opcodes).
+/// (pair split, slot load, `18931bc`'s `call.ind`; zero new opcodes).
 /// checked +0 and union +0: the checked lane was ALREADY executing
 /// the file (its refusal only ever lived in WIR), which is exactly
 /// why `all-three` moves +1 — the native tiers joining a file the
@@ -1072,13 +1072,13 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 /// surface decision), so this is the dispatch chain compiling and
 /// linking, with its execution pinned by the backends' hand-built
 /// vtable fixture.
-/// Adjusted by s98 over 280 entries — the one DELIBERATE lowering in
+/// Adjusted by `de9b737` over 280 entries — the one DELIBERATE lowering in
 /// this table's history, with the reason the gate demands: checked
 /// 145 → 144 and all-three 128 → 127, because `traits/dyn_ok.lu` now
-/// CONSTRUCTS and CALLS through its pairs (D47, `[mem.dyn.unsize]`),
+/// CONSTRUCTS and CALLS through its pairs (`[mem.dyn.unsize]`),
 /// and the checked rung refuses "trait dispatch in checked execution"
 /// by name — a pre-existing posture (#12's family) that never bit
-/// while the s96 dispatch chain was dead code behind the missing
+/// while the `4727bfb` dispatch chain was dead code behind the missing
 /// construction rule. The file did not regress; it gained the content
 /// the checked executor never supported, and pretending otherwise
 /// would need the pin softened. native holds 153; release holds 153
@@ -1089,20 +1089,20 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 /// lupin divergence recorded as wolf-interp#31) and sits outside
 /// every run count.
 /// Ratcheted by #12 over 280 entries: the checked executor learned
-/// the dispatch family, and the s98 retreat's restoration
+/// the dispatch family, and the `de9b737` retreat's restoration
 /// (144 → 145 predicted) MEASURED at 144 → **153** — nine files, not
 /// one, because the retreat's file was only the youngest member of
-/// the family the executor refused. Trait dispatch reads the s17
+/// the family the executor refused. Trait dispatch reads the
 /// record (impl override, then trait default with `Self` carried
 /// per-frame); qualified calls key the record's own method name (the
 /// dotted callee was the miss); fn VALUES land (`Value::Fn`, the
-/// s95/s97 twin — hof_tail and inferred_private execute); `dyn`
-/// dispatch reads the concrete type the D47 cast stamped on the
+/// `635ef63`/`18931bc` twin — hof_tail and inferred_private execute); `dyn`
+/// dispatch reads the concrete type the cast stamped on the
 /// value; generic bodies bind their rigids at the call site from the
 /// caller's typed args (the machine's monomorphization). all-three
 /// 127 → **136** — every mover already ran on both native tiers.
 /// union holds 170: the checked lane joined files others held, the
-/// mirror of s96's move. One divergence found and FIXED en route:
+/// mirror of `4727bfb`'s move. One divergence found and FIXED en route:
 /// the trait-impl index was overwriting the inherent one, so
 /// `d.speak()` answered the trait — ty.method.order's witness
 /// (`method_inherent.lu`) now prints `woof` then `spoken 7`,
@@ -1117,12 +1117,12 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 /// five (+5); the checked executor reaches three of them (+3);
 /// all-three follows the checked lane (+3). Counts measured by this
 /// gate, not predicted.
-// s104 ratchet over 288 entries: `kernels/guarded_stencil.lu` (the
+// `62da7cf` ratchet over 288 entries: `kernels/guarded_stencil.lu` (the
 // overlap-guard witness) executes on native and release — 159 → 160
 // each, union 176 → 177. checked holds 156 and all-three holds 139:
 // like the other `kernels/` perf witnesses, it is outside the checked
 // executor's run set, so the lanes' non-nesting is unchanged.
-// s106 ratchet over 290 entries: net crosses (c26, #118). The two s39
+// `7b5897b` ratchet over 290 entries: net crosses (c26, #118). The two wolf-lang#37
 // witnesses (`net/echo_roundtrip`, `net/refused_row`) plus the new
 // `net/read_deadline` timeout witness execute on native and release
 // for the first time, and `net/spawn_accept` (the blocking-honesty
@@ -1130,7 +1130,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // witness (156 → 157; spawn_accept stays outside its run set: C1
 // defers structured concurrency there). union 177 → 179, all-three
 // 139 → 142 (the three non-conc net files now run everywhere).
-// s105 ratchet over 292 entries — the region VALUE tier (c25): four
+// `fc7fdec` ratchet over 292 entries — the region VALUE tier (c25): four
 // new witnesses. `memory/region_value_pass.lu` and
 // `memory/region_value_return.lu` execute on all three lanes (native
 // and release learned the handle-as-value lowering; the checked
@@ -1140,11 +1140,11 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // / a container element) and execute on the checked lane only — with
 // the two movers, checked +4 and union +4. Counts measured by this
 // gate, not predicted.
-// s105 ratchet #2 over 299 entries — the closure value tier (c25):
+// `fc7fdec` ratchet #2 over 299 entries — the closure value tier (c25):
 // native and release +3 each (165), union +3 (184). One PRE-EXISTING
-// file moved — `memory/prov_holy_grail.lu`, refused since s73 as
+// file moved — `memory/prov_holy_grail.lu`, refused since `8f49989` as
 // "closure lowering outside `spawn`", runs on both native tiers now
-// that a capture-free closure lambda-lifts to an s95 fn value — plus
+// that a capture-free closure lambda-lifts to a `635ef63` fn value — plus
 // the two new run witnesses (`closure_value_paths`,
 // `closure_kill_list`). checked holds 160 and all-three holds 141:
 // the checked executor still refuses closures by name ("closures in
@@ -1152,21 +1152,21 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // ahead — the non-nesting this gate exists to keep visible. The four
 // new refusal witnesses (escape/write/mut/region-capture) execute on
 // no lane and sit outside every run count.
-// merge ratchet (s106 + s105, over 301 entries): the two lanes ratcheted
+// merge ratchet (`7b5897b` + `fc7fdec`, over 301 entries): the two lanes ratcheted
 // off the same base over DISJOINT movers (net/* vs memory/*), so the
 // merged floors are the sum of both deltas — measured by this gate on
 // the merged tree, not predicted.
-// s107 ratchet over 301 entries: json and process cross (c26's last
+// `3f4a007` ratchet over 301 entries: json and process cross (c26's last
 // arms, #118). `json/query.lu`, `json/rows.lu`, `os/spawn_rows.lu`
 // execute on native and release for the first time — 169 → 172 each,
 // all-three 144 → 147 (the checked lane always ran all three; the
-// native tiers joined files it held, the s96 mirror shape). checked
+// native tiers joined files it held, the `4727bfb` mirror shape). checked
 // holds 161 and union holds 186 — no file entered or left the union,
 // which is exactly what a crossing of checked-held files looks like.
 // The last two `checked lane only` arms are gone from the lowering;
 // the checked-native builtin split is CLOSED. Counts measured by this
 // gate, not predicted.
-// s108 ratchet over 302 entries: the raw-literal decode fix (#76).
+// `7187c6d` ratchet over 302 entries: the raw-literal decode fix (#76).
 // `strings/raw_fences.lu` — the `#`-fenced forms the off-by-one never
 // met — executes on all three lanes: +1 everywhere (162/173/173,
 // union 187, all-three 148). `lints/raw_interp_braces.lu` advanced
@@ -1174,24 +1174,24 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // lane already EXECUTED it (with the opening quote in the value); the
 // stale pin only stopped the harness from judging its output. Counts
 // measured by this gate, not predicted.
-// s108 ratchet #2 over 304 entries: the entry-signature rule (#106).
+// `7187c6d` ratchet #2 over 304 entries: the entry-signature rule (#106).
 // `typecheck/main_unit_row.lu` — the run witness holding E0414's
 // legal boundary (`fn main() -> !()`) — executes on all three lanes:
 // +1 everywhere (163/174/174, union 188, all-three 149). Its fail
 // twin `typecheck/main_returns_str.lu` executes on no lane (a static
 // rejection, the residue class the divergence used to hide from) and
 // moves no count. Counts measured by this gate, not predicted.
-// s108 ratchet #3 over 306 entries: call-divergence in fallback
+// `7187c6d` ratchet #3 over 306 entries: call-divergence in fallback
 // position (#35, narrowed). `rows/handler_diverge_call.lu` — the
 // generic handler whose tail is the literal `assert(false)`, hit path
 // — executes on all three lanes (+1 each, +1 all-three). Its trap
 // twin `rows/handler_diverge_trap.lu` executes on native and release
 // (the miss path traps `assert` there) while the checked executor
-// refuses the raising call in argument position by name — the s105
+// refuses the raising call in argument position by name — the `fc7fdec`
 // non-nesting shape: native/release +2 to 176, checked +1 to 164,
 // union +2 to 190, all-three +1 to 150. Counts measured by this gate,
 // not predicted.
-// s108 ratchet #4 over 310 entries: the callable tier's two gaps
+// `7187c6d` ratchet #4 over 310 entries: the callable tier's two gaps
 // (#116). One PRE-EXISTING file moved — `typecheck/fn_value_import`,
 // whose qualified cross-module fn value the checked executor refused
 // while both compiled tiers ran it, now runs on all three lanes:
@@ -1199,28 +1199,28 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // `typecheck/nested_fn_value.lu` — a nested named fn as a fn value —
 // executes on native and release (+1 each to 177, union +1 to 191);
 // the checked executor still refuses the closure family by name, the
-// s105 split. Its capture twin `nested_fn_capture.lu` executes on no
+// `fc7fdec` split. Its capture twin `nested_fn_capture.lu` executes on no
 // lane. Counts measured by this gate, not predicted.
-// s108 ratchet #5 over 311 entries: #29's probe-close witness.
+// `7187c6d` ratchet #5 over 311 entries: #29's probe-close witness.
 // `resolve/leaf_twins` — two same-leaf modules (`fmt.float`,
 // `math.float`) coexisting, cross-importing, and disambiguated with
 // `use … as` — executes on all three lanes: +1 everywhere
 // (166/178/178, union 192, all-three 152). The issue's collapse no
 // longer reproduces anywhere; this file keeps it that way. Counts
 // measured by this gate, not predicted.
-// s109 ratchet over 317 entries: the rulings land (D51/D52). Six new
-// run-phase witnesses. D51's three — `rows/nested_row_return` and
+// `87405ac` ratchet over 317 entries: the rulings land. Six new
+// run-phase witnesses. The first ruling's three — `rows/nested_row_return` and
 // `nested_row_param` advancing resolve→run plus the new
 // `nested_row_merge_payload` — execute on all three lanes (+3 each,
-// +3 all-three). D52's three: `tag_let_position` and
+// +3 all-three). The second's three: `tag_let_position` and
 // `tag_shadow_local` execute on all three (+2 each, +2 all-three;
 // the checked lane's WRONG let value is #122, but coverage counts
 // execution reach); `tag_arg_position` executes on native and release
 // only (the checked executor refuses the raising call in argument
-// position by name — the s105 non-nesting shape): native/release +1.
+// position by name — the `fc7fdec` non-nesting shape): native/release +1.
 // Totals 171/184/184, union 198, all-three 157. Counts measured by
 // this gate, not predicted.
-// s110 ratchet over 319 entries: the header-promotion witnesses.
+// `d27b5c9` ratchet over 319 entries: the header-promotion witnesses.
 // `kernels/hot_header` (the b3 push-loop shape, promotion gated in
 // midend_corpus.rs) and `kernels/hot_header_alias` (the aliasing
 // complement, refusal gated) execute on native and release (+2 each
@@ -1229,7 +1229,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // guarded_stencil verdict, same tier, same shape), so checked and
 // all-three hold at 171/157. Counts measured by this gate, not
 // predicted.
-// s111 ratchet over 323 entries: the crypto probe pays back (c27,
+// `21b129e` ratchet over 323 entries: the crypto probe pays back (c27,
 // wave five). Four new run-phase witnesses, each executing on ALL
 // three lanes, so every number moves by exactly four:
 // `kernels/sha256_block` (#130 — the checked tier's new wrapping
@@ -1244,7 +1244,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // VERDICT (exit 1 -> exit 0), not its execution reach. Totals
 // 175/190/190, union 204, all-three 161. Counts measured by this
 // gate, not predicted.
-// s112 ratchet over 333 entries: the constant-time tier lands (c28).
+// `da8582d` ratchet over 333 entries: the constant-time tier lands (c28).
 // Three new run-phase witnesses, each a #[consttime] fn executing on
 // ALL three lanes (the verifier gates the shared ladder pre-fork and
 // costs nothing off-attribute), so every number moves by exactly
@@ -1257,7 +1257,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // off-by-default proof at the coverage level. Totals 178/193/193,
 // union 207, all-three 164. Counts measured by this gate, not
 // predicted.
-// s113 ratchet over 346 entries: D54's numeric-literal system (the
+// `77466a3` ratchet over 346 entries: the numeric-literal system (the
 // anchor) lands with the c2f witness and its litmus battery, and #138's
 // int↔float casts close. Nine new run-phase witnesses execute on the
 // lanes: six adopt/propagate/divide litmus files plus the c2f witness
@@ -1272,7 +1272,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // Totals 187/203/203, union 217, all-three 173. Counts measured by this
 // gate, not predicted.
 //
-// s114 ratchet over 348 entries: signal RECEPTION lands (c30, #126). Two
+// `d99d81a` ratchet over 348 entries: signal RECEPTION lands (c30, #126). Two
 // new run-phase witnesses. `signal_loopback.lu` — the deterministic
 // sequential loopback (listen→raise→wait) — runs on ALL three lanes:
 // the checked machine models signals as a pure in-machine queue, the
@@ -1285,12 +1285,12 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // lanes. Totals 188/205/205, union 219, all-three 174. Counts measured
 // by this gate, not predicted.
 //
-// s115 ratchet over 353 entries: c27's fifth small-debts pass. Five new
+// `64a38f3` ratchet over 353 entries: c27's fifth small-debts pass. Five new
 // run-phase witnesses, each three-lane, so every lane and both
 // intersections move +5. `net/byte_roundtrip.lu` — the #137 binary
 // round-trip (0xFF + embedded NUL + a split codepoint) over loopback,
 // byte-equal on all three lanes. `faults/wrap_top_bit_as_int.lu` and
-// `faults/wrap_high_as_i32.lu` — the D56/#135 out-of-range wrapping→int
+// `faults/wrap_high_as_i32.lu` — the #135 out-of-range wrapping→int
 // TRAP at both widths, `typecheck/wrap_as_int_in_range.lu` — its
 // in-range converting twin. `rows/iter_diverging_else_bound.lu` — the
 // #139 witness: a List bound through a diverging `else` iterates, and
@@ -1298,7 +1298,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // pre-existing file moved lanes (full corpus 0-bad). Totals
 // 193/210/210, union 224, all-three 179. Counts measured by this gate.
 //
-// s116 ratchet over 356 entries: c27's sixth small-debts pass. Three
+// `90c90df` ratchet over 356 entries: c27's sixth small-debts pass. Three
 // new run-phase witnesses, each three-lane, so every count moves +3.
 // `generics/list_imported_elem/` — the #140 program:
 // `List[geo.Point]()` with an IMPORTED element type, constructed,
@@ -1308,19 +1308,19 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // the generic-data refusal). `generics/list_struct_elem.lu` — its
 // LOCAL twin, the regression pin: it ran before the fix and the
 // per-file sweep shows it verdict-stable. `net/line_reader_bytes.lu`
-// — #46's buffered fill riding s115's byte path: a read boundary
+// — #46's buffered fill riding `64a38f3`'s byte path: a read boundary
 // inside `é`, buffered as bytes, decoded at the protocol layer (zero
-// compiler change; s115 made it free). The full per-file three-lane
+// compiler change; `64a38f3` made it free). The full per-file three-lane
 // sweep shows exactly ONE pre-existing file moving: the #140 witness
 // itself, refused@resolve → run on all three. Totals 196/213/213,
 // union 227, all-three 182. Counts measured by this gate, not
 // predicted.
 //
-// s117 ratchet over 358 entries: the shim travels with its spawner
+// `dde12aa` ratchet over 358 entries: the shim travels with its spawner
 // (#136, c31's first clustering-correctness sprint). Two new
 // run-phase witnesses, both native+release only (the checked machine
 // refuses spawn AND closures by name — C1-deferred / borrow-only
-// closures, the s114 precedent): `conc/spawn_cluster_split.lu` — the
+// closures, the `d99d81a` precedent): `conc/spawn_cluster_split.lu` — the
 // wolf-wws parked-forwarder shape reduced, a spawner whose program
 // partitions into two clusters; at base the release tier refused
 // `func.addr of @main.task0.entry outside this object's subset`
@@ -1328,14 +1328,14 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // `func.addr` reference is reachability the call graph cannot see)
 // fuses the shim into its spawner's cluster cap-exempt.
 // `memory/closure_cluster_split.lu` — the same class one constructor
-// over (s105): `@main.cls0` split from `main` refused identically at
+// over (`fc7fdec`): `@main.cls0` split from `main` refused identically at
 // base, covered by the same edge by construction, never by a spawn
 // special case. Native/release each +2, union +2; checked and
 // all-three unchanged — the deltas are exactly the two new files, no
 // pre-existing file moved lanes. Totals 196/215/215, union 229,
 // all-three 182. Counts measured by this gate, not predicted.
 //
-// s118 ratchet over 362 entries: the OS random source lands (c30's
+// `54857aa` ratchet over 362 entries: the OS random source lands (c30's
 // second rung, #143). Three new run-phase witnesses, each THREE-lane —
 // every lane makes the real platform call (the checked machine is a
 // host process; `[os.random.checked]`), so every count moves +3:
@@ -1352,7 +1352,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // file moved lanes — the deltas are exactly the three new files.
 // Totals 199/218/218, union 232, all-three 185. Counts measured by
 // this gate, not predicted.
-// s119 ratchet over 362 entries: the loop and the layout (c32's first
+// `53f6191` ratchet over 362 entries: the loop and the layout (c32's first
 // codegen-debts pass, #142/#144 — both found by real TLS code). Four
 // new run-phase witnesses, each three-lane, so every count moves +4.
 // `memory/carried_quotient_pair.lu` / `carried_quotient_nested.lu` —
@@ -1368,13 +1368,13 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // full per-file three-lane sweep diff is exactly the four new files —
 // no pre-existing file moved lanes. Totals 200/219/219, union 233,
 // all-three 186. Counts measured by this gate, not predicted.
-// merge ratchet (s118 + s119, over 366 entries): the two lanes
-// ratcheted off the same base over DISJOINT movers — s118's three
-// os/random witnesses and s119's four codegen witnesses, all
+// merge ratchet (`54857aa` + `53f6191`, over 366 entries): the two lanes
+// ratcheted off the same base over DISJOINT movers — `54857aa`'s three
+// os/random witnesses and `53f6191`'s four codegen witnesses, all
 // three-lane — so the merged floors are the sum of both deltas
 // (+3 and +4 on every count). Measured by this gate on the merged
 // tree, not predicted.
-// s120 ratchet over 368 entries: the boundary primitive completes
+// A ratchet over 368 entries: the boundary primitive completes
 // (c33-strings' first sprint, #17). Two new run-phase witnesses, each
 // three-lane, so every count moves +2. `strings/chars_walk.lu` —
 // `chars()` yields the Unicode scalars and the width walk
@@ -1387,8 +1387,8 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // too and agrees. No pre-existing file moved lanes. Totals
 // 205/224/224, union 238, all-three 191. Counts measured by this
 // gate, not predicted.
-// s121 ratchet over 374 entries: the scalar gets a type (c33-strings'
-// second sprint, D58). Six new run-phase witnesses, each three-lane,
+// `a900b8c` ratchet over 374 entries: the scalar gets a type (c33-strings'
+// second sprint). Six new run-phase witnesses, each three-lane,
 // so every count moves +6; the migrated `strings/chars_walk.lu`
 // (`chars()` now yields `List[char]`) stays three-lane, so it moves
 // nothing. `strings/char_battery.lu` — literals at all four UTF-8
@@ -1399,11 +1399,11 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // pinned; a spec takes the str surface). `faults/char_cast_
 // surrogate_trap.lu` / `_range_trap.lu` / `_negative_trap.lu` — the
 // three `int as char` refusals by name, trap(overflow) on every lane
-// (the surrogate gap is the D24-critical one). No pre-existing file
+// (the surrogate gap is the critical one for strings). No pre-existing file
 // moved lanes — the deltas are exactly the six new files. Totals
 // 211/230/230, union 244, all-three 197. Counts measured by this
 // gate, not predicted.
-// s123 ratchet over 377 entries: the compiler does not panic (#151).
+// `30824b7` ratchet over 377 entries: the compiler does not panic (#151).
 // Three new run-phase witnesses, every one a shape that CRASHED the
 // compiler before this sprint. `strings/match_str_const_scrutinee.lu`
 // — `match` over str literals with an interned-literal scrutinee, the
@@ -1416,7 +1416,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // re-mentioned after the match (the [dominance] GVN-leak neighbour);
 // three-lane. Totals 213/233/233, union 247, all-three 199. Counts
 // measured by this gate, not predicted.
-// s123 second ratchet over 383 entries: E0415 and the #152 pinning.
+// `30824b7` second ratchet over 383 entries: E0415 and the #152 pinning.
 // Five more run-phase witnesses. `typecheck/numlit_extremes.lu` — the
 // legal signed extremes, i64::MIN through the direct `-<literal>`
 // spelling every tier now decodes in one step; three-lane.
@@ -1429,7 +1429,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // (trap(overflow) counts as an executing verdict). Totals
 // 217/238/238, union 252, all-three 203. Counts measured by this
 // gate, not predicted.
-// s124 ratchet over 380 entries: the module explains itself (D59).
+// `de9593b` ratchet over 380 entries: the module explains itself.
 // Four new run-phase witnesses, each three-lane, so every count moves
 // +4. `resolve/bare_sibling/pair.lu` — a directiveless sibling is a
 // member and its fn is in scope (#149 probe 1). `resolve/plain_subdir/
@@ -1440,11 +1440,11 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // two fail-phase witnesses (`dup_bare`, `broken_sibling`) join the
 // rejection ledger instead. Totals 215/234/234, union 248, all-three
 // 201. Counts measured by this gate, not predicted.
-// merge (s123 + s124, 2026-08-28): disjoint witness sets (eight
+// merge (`30824b7` + `de9593b`, 2026-08-28): disjoint witness sets (eight
 // crash/literal witnesses; four module-formation witnesses), so the
 // deltas compound. Counts measured by this gate on the merged tree,
 // not predicted.
-// s168 measurement, linux/x86-64 (kasumi), over 634 entries — the c06
+// wolf-lang#428 measurement, linux/x86-64 (the 16-cpu Linux host), over 634 entries — the c06
 // residue's place model and three product-pattern refusals. BEFORE, on
 // this branch's base: checked 362, native 400, release 399, union 417,
 // all-three 345. AFTER: checked 364, native 405, release 404, union
@@ -1468,7 +1468,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // The linux floors below are NOT raised by this lane, and that is a
 // deliberate refusal with a reason. They sit at 221/242/242/256/207
 // against a measurement of 364/405/404/419/350 — **143 entries of
-// slack on the union**, which is the s149 defect (a gate a lane could
+// slack on the union**, which is the wolf-lang#306 defect (a gate a lane could
 // lose coverage under and stay green) on the linux line rather than
 // the macOS one. Raising it here would set a floor four entries above
 // what any SIBLING wave-45 branch can measure, since those branches do
@@ -1477,7 +1477,7 @@ const COMPARED_LANES: &[&str] = &["checked", "native", "release"];
 // raises describes. The re-measure belongs to whoever closes the wave,
 // on the merged tree, in one commit. Recorded here so the hole is a
 // written number rather than an absence.
-// Floors are PER-PLATFORM and MEASURED, never inherited (s59): the
+// Floors are PER-PLATFORM and MEASURED, never inherited (`7a77edd`): the
 // linux numbers are linux measurements and stay untouched; each newly
 // ported host ratchets from its own first measurement.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -1489,33 +1489,33 @@ const ALL_THREE_FLOOR: usize = 207;
 // windows/x86-64 — its OWN line, never the macOS or linux numbers:
 // measured on the windows-latest runner (the probe workflow prints the
 // count; the floor is set to what it printed and ratchets from there).
-// s60a opened the clif gate at 259/255/0/274/0 with 21 rows refused by
+// wolf-lang#207 opened the clif gate at 259/255/0/274/0 with 21 rows refused by
 // construct name (the task layer, procs, channels/select, sync/when,
 // os.signal, net deadlines — `wolf_rt` compiled for windows without
-// its task layer, reactor, and signal delivery). s60b crossed all
+// its task layer, reactor, and signal delivery). wolf-lang#218 crossed all
 // three, retired the by-name table, and re-measured at 306d0fc
 // (probe run 33614917814) over 449 entries: checked 261 (parity with
 // macOS/linux — the lane never touched the host); native 278 (parity
 // with macOS: every row the task layer, the reactor, and the signal
 // surface reach there reaches here); release 0 (DARK by design — the
-// LLVM tier refuses windows by name until s60c, and `lane_coverage_cmd`
+// LLVM tier refuses windows by name until its windows release tier, and `lane_coverage_cmd`
 // expects the darkness: a dark lane with a nonzero floor is the loud
 // host-cannot-measure SKIP instead); union 295; all-three 0 (no
 // release lane to intersect). Counts measured by this gate on that
 // runner, not predicted.
-// s135 ratchet, windows' own line, read off PR #229's windows job
+// wolf-lang#229 ratchet, windows' own line, read off PR #229's windows job
 // (run 33699979461, head 608ae1d) over 457 entries: checked 266,
-// native 284, release 0 (DARK by design, s60c's), union 301,
+// native 284, release 0 (DARK by design), union 301,
 // all-three 0 — the two live lanes at exact macOS parity again
-// (266/284 there too). The four s135 run-phase witnesses reach both
+// (266/284 there too). The four wolf-lang#229 run-phase witnesses reach both
 // lanes on this host (the byte pipe is the same WIR on every backend;
 // the #224 witness pins the row, not the kernel's delivery — Windows
 // discards the reply buffered before an RST close, which is why the
 // row reads to the `closed` row rather than counting bytes). Counts
 // measured by this gate on that runner, not predicted.
-// s136 ratchet, windows' own line, read off PR #236's windows job
+// wolf-lang#236 ratchet, windows' own line, read off PR #236's windows job
 // (run 33724011699, head c08cec6) over 469 entries: checked 272,
-// native 290, release 0 (DARK by design, s60c's), union 307,
+// native 290, release 0 (DARK by design), union 307,
 // all-three 0. Six new run-phase witnesses reach both live lanes on
 // this host — the four byte-producer rows (`memory/byte_producers_ledger`,
 // `memory/consumed_walk_charges_nothing`, `strings/bytes_roundtrip`,
@@ -1532,18 +1532,18 @@ const LANE_FLOORS: &[(&str, usize)] = &[("checked", 272), ("native", 290), ("rel
 const UNION_FLOOR: usize = 307;
 #[cfg(target_os = "windows")]
 const ALL_THREE_FLOOR: usize = 0;
-// s59, measured on macOS/aarch64 the day the gate lifted: checked and
+// `7a77edd`, measured on macOS/aarch64 the day the gate lifted: checked and
 // native at FULL linux parity (221/242, union 256 — the port left no
-// coverage behind), release honestly 0 (the s41 tier refused this
+// coverage behind), release honestly 0 (the `c650e73` tier refused this
 // host by name until its own c13 sprint).
-// s127, measured the day the RELEASE gate lifted: release 242 and
+// `63454f6`, measured the day the RELEASE gate lifted: release 242 and
 // all-three 207 — full linux parity; the release tier executes every
 // corpus entry here that it executes there. Counts measured by this
 // gate on this host, not predicted and not inherited.
-// s126 ratchet over 397 entries, RE-MEASURED on macOS/aarch64 on the
-// tree that carries s127's release tier (the branch's own measurement
+// `c1ca543` ratchet over 397 entries, RE-MEASURED on macOS/aarch64 on the
+// tree that carries `63454f6`'s release tier (the branch's own measurement
 // predated it; a rebase re-measures, never inherits): the index
-// chooses its origin (D61). Six new run-phase witnesses.
+// chooses its origin. Six new run-phase witnesses.
 // `grammar/index_origin_file.lu` — the file-wide marker, every
 // `[gram.expr.index.origin]` table row, stdout pinned; three-lane.
 // `grammar/index_origin_scopes.lu` — the statement form, nested
@@ -1560,8 +1560,8 @@ const ALL_THREE_FLOOR: usize = 0;
 // the rejection ledger (115 → 117). No pre-existing file moved
 // lanes. Totals 226/248/248, union 262, all-three 212. Counts
 // measured by this gate, not predicted.
-// s128 ratchet over 401 entries: comma-grouped binders (D63). One new
-// run-phase witness — `grammar/let_group.lu`, the D63 group with a
+// s128 ratchet over 401 entries: comma-grouped binders. One new
+// run-phase witness — `grammar/let_group.lu`, the comma group with a
 // later binder reading an earlier one — runs on every lane, so every
 // count moves +1 (a POPULATION change; no pre-existing file moved
 // lanes). The two refusal teach-notes (`let_group_one_init`,
@@ -1578,7 +1578,7 @@ const ALL_THREE_FLOOR: usize = 0;
 // (`destructure_partial_move`, E1001) joins the rejection ledger.
 // Totals 230/252/252, union 266, all-three 216. Counts measured by
 // this gate, not predicted.
-// s128 item 3 ratchet over 408 entries: D62 lands (#172) — `+`/`+=`
+// A ratchet over 408 entries: #172 lands — `+`/`+=`
 // on two strs is interpolation-append. One new run witness
 // (`strings/concat_plus.lu`: the legal chain, `+=` in every spelling
 // the program needs) runs three-lane, so every count moves +1; the
@@ -1593,7 +1593,7 @@ const ALL_THREE_FLOOR: usize = 0;
 // traps are runs) — so every count moves +4. Totals 235/257/257,
 // union 271, all-three 221. Counts measured by this gate, not
 // predicted.
-// s129 ratchet over 416 entries: the #184 witnesses — sc28's probe
+// wolf-lang#186 ratchet over 416 entries: the #184 witnesses — a probe
 // trio (`strings/byte_view_slice_lent.lu`,
 // `memory/list_slice_owned_call.lu`, `memory/list_slice_inline_owned.lu`)
 // and the `faults/` reversed twin through the lend — are four NEW
@@ -1602,21 +1602,21 @@ const ALL_THREE_FLOOR: usize = 0;
 // change, no pre-existing file moved lanes. Totals 239/261/261,
 // union 275, all-three 225. Counts measured by this gate, not
 // predicted.
-// s129 item 2 ratchet over 422 entries: struct patterns land (#179,
+// wolf-lang#186 item 2 ratchet over 422 entries: struct patterns land (#179,
 // `[gram.pat.struct]`). Two new run-phase witnesses, each three-lane
 // — `memory/struct_pattern_binder.lu` (the whole binder surface) and
 // `memory/struct_destructure_partial_live.lu` (field-granular
-// partial moves) — so every count moves +2; the four other s129
+// partial moves) — so every count moves +2; the four other wolf-lang#186
 // witnesses are static pins (E1001/E0403/E0814) and the match-arm
 // deferral (`refused@mem` on every lane, deliberately). Totals
 // 241/263/263, union 277, all-three 227. Counts measured by this
 // gate, not predicted.
-// s130 ratchet over 430 entries: the product match domain lands in
+// wolf-lang#194 ratchet over 430 entries: the product match domain lands in
 // arms (#179, c06 retired for tuples AND structs in one commit).
 // native/release +5 each — four new three-lane run witnesses
 // (`grammar/tuple_pattern_match_arm`, `match_arm_product_nested`,
 // `match_arm_at_binding`, `typecheck/match_arm_product_unreachable`)
-// plus the s129 deferral pin `grammar/struct_pattern_match_arm`
+// plus the wolf-lang#186 deferral pin `grammar/struct_pattern_match_arm`
 // FLIPPING from refused@mem to run on every lane (the "must advance
 // loudly" payoff). checked +10: the same five, two checked-only new
 // entries (`match_arm_deep_tree`, `match_arm_str_in_product` — the
@@ -1624,14 +1624,14 @@ const ALL_THREE_FLOOR: usize = 0;
 // value-wise matcher walks), and THREE pre-existing files the
 // executor newly runs — `rows/qmark_defer` and
 // `typecheck/match_guard_const` (the arm guard evaluated its wrapper
-// node instead of its condition, the s27 lesson relearned) and
+// node instead of its condition, an early lesson relearned) and
 // `typecheck/match_exhaustive` (payload patterns now match
 // value-wise; a qualified ctor's dotted tag compares spelling-blind,
 // the way native compares tag IDS). union 277 → 284 (+7); all-three
 // 227 → 235 (+5 new, +3 the movers native already ran — the checked
-// lane joining files others held, s96's mirror). Counts measured by
+// lane joining files others held, `4727bfb`'s mirror). Counts measured by
 // this gate, not predicted.
-// r04 ratchet over 431 entries: D66's defer witness. ONE new
+// A ratchet over 431 entries: the scope-exit `defer` witness. ONE new
 // run-phase file — `grammar/defer_loop_turn` — and it executes on all
 // three lanes, so every count moves by exactly one
 // (252/269/269, union 285, all-three 236). No pre-existing file moved
@@ -1640,7 +1640,7 @@ const ALL_THREE_FLOOR: usize = 0;
 // by this gate, not predicted.
 // r04, #189's pin over 432 entries: `grammar/char_uni_seven_digits` is
 // a static rejection (E0101, the seven-digit `\u{…}`) and by design
-// moves no count — the floors below are D66's, re-measured on this
+// moves no count — the floors below are that change's, re-measured on this
 // tree and unchanged. #190 landed NO witness: `Point { x .. }` is an
 // accept-set divergence (wolfgang runs it, lupin 0.1.20 refuses E0201),
 // so nothing here may pin either side until it is ruled.
@@ -1654,7 +1654,7 @@ const ALL_THREE_FLOOR: usize = 0;
 // pre-existing file moved lanes: both fixes make the compiler accept
 // and stay quiet where it was wrong, and neither touches a refusal any
 // lane was carrying. Counts measured by this gate, not predicted.
-// s131 ratchet over 436 entries: #187's query half. Two new run-phase
+// wolf-lang#202 ratchet over 436 entries: #187's query half. Two new run-phase
 // witnesses — `memory/region_bytes_query` and
 // `memory/region_bytes_value` (the region accounting builtins:
 // relations pinned, units per-tier by design) — and each executes on
@@ -1662,8 +1662,8 @@ const ALL_THREE_FLOOR: usize = 0;
 // (256/273/273, union 289, all-three 240). No pre-existing file moved
 // lanes: the builtins are new surface; nothing they touch changes an
 // existing verdict. Counts measured by this gate, not predicted.
-// s131 ratchet #2 over 441 entries: the #196 or-pattern pins plus
-// D67's three static rejections. `grammar/match_arm_or_inside_product`
+// wolf-lang#202 ratchet #2 over 441 entries: the #196 or-pattern pins plus
+// The three static rejections. `grammar/match_arm_or_inside_product`
 // executes on the CHECKED lane only (native refuses by name — the
 // join-params c06 residue), so checked and the union move by exactly
 // one (257, union 290); `grammar/match_arm_or_over_product` runs on NO
@@ -1672,7 +1672,7 @@ const ALL_THREE_FLOOR: usize = 0;
 // carries the divergence in the ledger instead of nowhere). The three
 // E0201 separator witnesses are static rejections and by design move
 // no count. Counts measured by this gate, not predicted.
-// s132 ratchet over 444 entries: #187's cap half (D68). Three new
+// wolf-lang#204 ratchet over 444 entries: #187's cap half. Three new
 // run-phase witnesses — `faults/region_cap_breach` and
 // `memory/region_cap_boundary` execute on all three lanes (the budget
 // derives from a measured `region_bytes` reading, so each tier
@@ -1684,7 +1684,7 @@ const ALL_THREE_FLOOR: usize = 0;
 // (276/276/293). No pre-existing file moved lanes: the cap is new
 // surface, and containment changes no root-domain verdict. Counts
 // measured by this gate, not predicted.
-// s135 ratchet over 457 entries: the byte arrives (D72) and two paths
+// wolf-lang#229 ratchet over 457 entries: the byte arrives and two paths
 // straighten. Measured on this tree BEFORE the sprint's rows at
 // 262/280/280, union 297, all-three 245 (trunk 5241ab7 sat above its
 // last pinned line; the pin is re-measured here, never inherited).
@@ -1701,8 +1701,8 @@ const ALL_THREE_FLOOR: usize = 0;
 // lane refused by construct before, so nothing it touches changes an
 // existing verdict, and the #224 fix only widens what `net_deadline`
 // accepts. Counts measured by this gate, not predicted.
-// s136 ratchet over 469 entries: the producers speak bytes (#231),
-// the phantom 16x (#232), unix-domain sockets (#227) and D74's
+// wolf-lang#236 ratchet over 469 entries: the producers speak bytes (#231),
+// the phantom 16x (#232), unix-domain sockets (#227) and the layout codes'
 // string-layout codes (#230). Measured on this tree at the sprint's
 // head: six new run-phase witnesses execute on all three lanes —
 // `memory/byte_producers_ledger` (F-0104's after-table as relations),
@@ -1711,13 +1711,13 @@ const ALL_THREE_FLOOR: usize = 0;
 // List[byte]), `net/unix_echo` (served on this host; refused by name
 // on windows, same stdout by construction) and `grammar/bom_at_start`
 // (a BOM-prefixed file runs) — so every count moves by exactly six
-// (272/290/290, union 307, all-three 255). The five D74 refusal
+// (272/290/290, union 307, all-three 255). The five layout-code refusal
 // witnesses and `typecheck/byte_elem_arith_fail` are static
 // rejections and by design move no count. The 11 pre-existing
 // byte-view files moved TYPES, not lanes: each still executes where
 // it did (the blast radius inside this corpus, spelled `as int` /
 // `List[byte]`). Counts measured by this gate, not predicted.
-// s137 ratchet over 471 entries: the listener a prefork server needs
+// wolf-lang#240 ratchet over 471 entries: the listener a prefork server needs
 // (#234/#235). Two new run-phase witnesses. `net/reuse_port` executes
 // on all three lanes — the checked machine serves `net_listen_with`
 // through a hand mirror of the runtime's bind — so every count moves
@@ -1731,7 +1731,7 @@ const ALL_THREE_FLOOR: usize = 0;
 // builtins are new surface, and the two fixes this sprint carries (a
 // test pipe's CLOEXEC, `zext` from `bool`) change no lane's verdict on
 // any existing file. Counts measured by this gate, not predicted.
-// s137 ratchet #2 over 472 entries: the reactor's readiness surface
+// wolf-lang#240 ratchet #2 over 472 entries: the reactor's readiness surface
 // (#127). ONE new run-phase witness — `net/wait_readiness` — and it
 // executes on all three lanes, because `[os.net.wait]` is the one
 // clause this sprint carries that names no host: every tier-1 kernel
@@ -1740,13 +1740,13 @@ const ALL_THREE_FLOOR: usize = 0;
 // moves by exactly one (274/293/293, union 310, all-three 257). No
 // pre-existing file moved lanes. Counts measured by this gate, not
 // predicted.
-// s137 ratchet #3 over 473 entries: `os_cpus` (#233). ONE new
+// wolf-lang#240 ratchet #3 over 473 entries: `os_cpus` (#233). ONE new
 // run-phase witness — `os/cpus` — on all three lanes (`[os.cpus]`
 // names no host either; every tier reads the same source), so every
 // count moves by exactly one (275/294/294, union 311, all-three 258).
 // No pre-existing file moved lanes. Counts measured by this gate, not
 // predicted.
-// s138 ratchet over 474 entries: the accept race (#242,
+// wolf-lang#244 ratchet over 474 entries: the accept race (#242,
 // `[os.net.accept]`). ONE new run-phase witness — `net/accept_race`
 // — and it executes on the two native lanes only, like
 // `net/inherit_listener` before it: the race needs two processes on
@@ -1757,7 +1757,7 @@ const ALL_THREE_FLOOR: usize = 0;
 // the fix changes what a lost race DOES, not any verdict — every
 // listener the corpus binds is single-owner and never loses one.
 // Counts measured by this gate, not predicted.
-// s141 ratchet over 477 entries: the syscall goes first (#257,
+// wolf-lang#262 ratchet over 477 entries: the syscall goes first (#257,
 // `[os.net.io]`) and the gathered write with `TCP_NODELAY` (#254,
 // `[os.net.writev]`, `[os.net.nodelay]`). THREE new run-phase
 // witnesses — `net/syscall_first`, `net/writev_gather`, `net/nodelay`
@@ -1768,10 +1768,10 @@ const ALL_THREE_FLOOR: usize = 0;
 // 261). No pre-existing file moved lanes: the posture change moves a
 // cost, not a verdict — every row the corpus reads off a socket is the
 // row it read before. Counts measured by this gate, not predicted.
-// s142 ratchet over 483 entries: the first chapter compiles (#263,
+// wolf-lang#269 ratchet over 483 entries: the first chapter compiles (#263,
 // `str.to_int`) and the stat on a handle (#261, `[os.fs.fstat]`).
 // THREE new run-phase witnesses — `strings/to_int` (the parse battery,
-// byte-identical to lupin — 0.1.27 when s142 measured it, and
+// byte-identical to lupin — 0.1.27 when wolf-lang#269 measured it, and
 // 0.1.28 once r12 moved the magnitude rows in),
 // `rows/to_int_not_an_int` (the row
 // out of `main`) and `fs/fstat` (the handle stat's relations) — and
@@ -1781,14 +1781,14 @@ const ALL_THREE_FLOOR: usize = 0;
 // `grammar/else_default.lu` already used `to_int` at resolve and stay
 // where their other constructs hold them. Counts measured by this
 // gate, not predicted.
-// s149 ratchet, macOS/aarch64, RE-MEASURED over 502 entries — and the
+// wolf-lang#306 ratchet, macOS/aarch64, RE-MEASURED over 502 entries — and the
 // re-measurement is the point of this entry. The floors had not moved
-// since s142 (281/301/301, union 318, all-three 264) while six
+// since wolf-lang#269 (281/301/301, union 318, all-three 264) while six
 // sprints of witnesses landed on top of them, so the gate had eight
 // entries of slack: a lane could have LOST coverage and stayed green.
 // The measurement on this branch is checked 291, native 318, release
 // 318, union 335, all-three 274, and the floors are set to it. Two of
-// those entries are s149's own — `fs/open_nonblock` (`[os.fs.open]`'s
+// those entries are wolf-lang#306's own — `fs/open_nonblock` (`[os.fs.open]`'s
 // mode 5) and `net/accept_posture` (what a program observes of the
 // accept posture and the nodelay deferral: nothing) — and both
 // execute on all three lanes, because neither clause names a host and
@@ -1823,11 +1823,11 @@ enum LaneStop {
     Environment(String),
     /// Any other failure — a crash or a malformed record is a
     /// regression, never a skip. The exit-code asymmetry is the
-    /// point (s59): exit 2 alone means "could not run"; everything
+    /// point (`7a77edd`): exit 2 alone means "could not run"; everything
     /// else means "ran and broke", and a ported host must never be
     /// silently green through the wrong branch.
     Broken(String),
-    /// s170: the entry never returned. A regression like `Broken`, but
+    /// wolf-lang#430: the entry never returned. A regression like `Broken`, but
     /// the sweep CONTINUES past it and reports every hung entry at the
     /// end — one name is a symptom, the list is the diagnosis, and a
     /// port bring-up cannot afford one CI cycle per hanging program.
@@ -1836,7 +1836,7 @@ enum LaneStop {
 
 /// Run `conform-run` on one file in one lane.
 /// How long one `conform-run` observation may take before the entry is
-/// declared hung (s170). Entries run in well under a second; the
+/// declared hung (wolf-lang#430). Entries run in well under a second; the
 /// margin is for a cold runner compiling natively, not for a program
 /// that blocks. The point is that the number exists at all: without
 /// one, a single hanging entry takes the job's whole budget and the
@@ -1906,7 +1906,7 @@ fn lane_observe(wolf: &Path, file: &Path, flag: &str) -> Result<LaneObs, LaneSto
     let out = run_with_deadline(cmd, LANE_OBSERVE_TIMEOUT)
         .map_err(|e| LaneStop::Broken(format!("spawn wolf: {e}")))?
         .ok_or_else(|| {
-            // s170: a corpus entry that never returns used to consume
+            // wolf-lang#430: a corpus entry that never returns used to consume
             // the whole job's timeout and be CANCELLED — no verdict, no
             // file name, nothing in the log but a gap. One hanging
             // program is a regression like any other and must read as
@@ -1952,7 +1952,7 @@ fn lane_observe(wolf: &Path, file: &Path, flag: &str) -> Result<LaneObs, LaneSto
 /// somebody has to remember to update: that is the whole reason the
 /// number cannot rot into folklore between differentials.
 ///
-/// `forward` is the one class a header participates in (s91): a file
+/// `forward` is the one class a header participates in (`04daf40`): a file
 /// whose `check:` pins a rejection the compiler cannot make yet is
 /// refused, not rejected, and its own header says which construct is
 /// missing. The declaration cannot rot either — `xtask corpus` fails if
@@ -2013,7 +2013,7 @@ fn lane_coverage_cmd(args: &[String]) -> ExitCode {
     let json = args.iter().any(|a| a == "--json");
     // `--rows`: every observation as one line — file, lane, verdict,
     // and the lane's own refusal words — the per-row table a port
-    // bring-up reads off a CI log (s60a's windows probe).
+    // bring-up reads off a CI log (wolf-lang#207's windows probe).
     let rows = args.iter().any(|a| a == "--rows");
     if !run_ok(
         "cargo",
@@ -2026,9 +2026,9 @@ fn lane_coverage_cmd(args: &[String]) -> ExitCode {
     let mut files = Vec::new();
     collect_wolf_files(Path::new("corpus"), &mut files);
     files.sort();
-    // Members compile through their module's entry file (s12), so they
+    // Members compile through their module's entry file, so they
     // are not entries and must not sit in the denominator. The same
-    // pass collects the forward pins (s91) — entries whose `check:`
+    // pass collects the forward pins (`04daf40`) — entries whose `check:`
     // records an intention rather than a rule the compiler enforces.
     let mut forward: BTreeSet<String> = BTreeSet::new();
     files.retain(|f| {
@@ -2049,14 +2049,14 @@ fn lane_coverage_cmd(args: &[String]) -> ExitCode {
     // Lanes this host cannot drive at all (exit 2 on their first
     // observation). A lane whose floor on this host is 0 is EXPECTED
     // dark (the platform's own floor line says the tier is not here
-    // yet — windows' release lane until s60c): it is recorded dark and
+    // yet — windows' release lane until it is lit): it is recorded dark and
     // the other lanes keep measuring, so the port's coverage is a
     // number, not a skip. A dark lane with a nonzero floor is a host
     // that cannot measure what it is supposed to (no `cc`, no clang):
     // the loud SKIP, never a silent green — and never a floor failure
     // blamed on a lane that could not run.
     let mut dark: BTreeSet<&str> = BTreeSet::new();
-    // s169's invariant ([proto.record.pass]). The default lane's clean
+    // wolf-lang#427's invariant ([proto.record.pass]). The default lane's clean
     // stop is `pass`; `wir`/`unsupported` is the spelling that said
     // "a construct in this program is outside my scope" about every
     // clean program in the corpus, and nothing may bring it back. It
@@ -2064,7 +2064,7 @@ fn lane_coverage_cmd(args: &[String]) -> ExitCode {
     // only place the claim is worth anything: a unit test asserts one
     // program, this asserts every one we have.
     let mut clean_called_unsupported: Vec<String> = Vec::new();
-    // s170: every entry that never returned, collected rather than
+    // wolf-lang#430: every entry that never returned, collected rather than
     // fatal-on-first (see [`LaneStop::Hung`]).
     let mut hung: Vec<String> = Vec::new();
     for f in &files {
@@ -2111,7 +2111,7 @@ fn lane_coverage_cmd(args: &[String]) -> ExitCode {
                 }
                 Err(LaneStop::Broken(e)) => {
                     // A lane that RAN and broke is a regression, not a
-                    // skip (the s59 exit-code asymmetry).
+                    // skip (the `7a77edd` exit-code asymmetry).
                     eprintln!("lane-coverage: {e}");
                     return ExitCode::FAILURE;
                 }
@@ -2334,7 +2334,7 @@ fn bench_cmd(args: &[String]) -> ExitCode {
     let records = match track.as_deref() {
         Some("runtime") => bench_runtime(runs, &commit),
         Some("compile") => bench_compile(runs.min(3), &commit),
-        // s44: the T1 micro suite (the M2 gate) and issue #70's two
+        // `8e6216b`: the T1 micro suite (the M2 gate) and issue #70's two
         // IR-volume metrics. Separate tracks, because they answer
         // separate questions and the nightly lane schedules them apart.
         Some("t1") => bench_t1::run(runs.max(3), kernels.as_deref(), &commit),
@@ -2452,14 +2452,14 @@ fn bench_runtime(runs: u32, commit: &str) -> Option<Vec<serde_json::Value>> {
     Some(records)
 }
 
-/// Compile-track metrics over the REAL pipeline (s31, D5): `wolf
+/// Compile-track metrics over the REAL pipeline (`0a68e8c`, D5): `wolf
 /// build` on a generated N-module project — clean-build wall time and
 /// the **incremental single-function-edit rebuild latency** through
 /// `.lu-cache` (the M3 headline metric's first honest numbers; they
 /// are module-grain and deliberately ugly — c12's before/after story
 /// baselines here). The sema/CTFE/WIR example micro-metrics ride
 /// along unchanged.
-/// The WIDE bench project (s43): 8 modules × 8 functions whose bodies
+/// The WIDE bench project: 8 modules × 8 functions whose bodies
 /// are deliberately past the inliner's largest budget, so the
 /// whole-program phase produces MANY clusters and the parallel codegen
 /// lane has something real to measure. The narrow `nmod` chain stays
@@ -2511,7 +2511,7 @@ fn bench_wide_project(proj: &Path) {
 }
 
 /// Scrape the whole-program counters off one `--release
-/// --codegen-report` build (s43): cross-module inlines, cross-cluster
+/// --codegen-report` build: cross-module inlines, cross-cluster
 /// inlines, imports, clusters, and the D8 dedup ratio. Deterministic
 /// counts, not timings — they say what the optimizer DID, so a silent
 /// loss of cross-module optimization shows up as a number, not as a
@@ -2664,7 +2664,7 @@ fn bench_compile(runs: u32, commit: &str) -> Option<Vec<serde_json::Value>> {
                 config,
             ));
         }
-        // (b') the Tier-R compile lane (s41, REPORT-ONLY until s44
+        // (b') the Tier-R compile lane (`c650e73`, REPORT-ONLY until `8e6216b`
         // sets gates): clean release builds through the LLVM tier.
         // Skips loudly where the release toolchain (clang) is absent.
         if wolf_build(&["--release"]) {
@@ -2685,12 +2685,12 @@ fn bench_compile(runs: u32, commit: &str) -> Option<Vec<serde_json::Value>> {
                     config,
                 ));
             }
-            // (b'') the s43 whole-program lane. Two halves:
+            // (b'') the whole-program lane. Two halves:
             //
             // - PARALLEL SCALING: the same clean release build at one
             //   worker and at eight. Clusters lower independently, so
             //   the ratio is the codegen phase's scaling (contract
-            //   target 4). Report-only until s44's variance work; the
+            //   target 4). Report-only until `8e6216b`'s variance work; the
             //   BUILDS themselves stay byte-identical either way,
             //   which the driver's `release_builds_are_reproducible`
             //   test gates.
@@ -2832,7 +2832,7 @@ fn bench_compile(runs: u32, commit: &str) -> Option<Vec<serde_json::Value>> {
     } else {
         eprintln!("bench: native pipeline unavailable on this host — wolf compile metrics skipped");
     }
-    // (c-w) the s67 cost gate: one `conform-run` sweep of the corpus per
+    // (c-w) the `5fb500e` cost gate: one `conform-run` sweep of the corpus per
     // run — the clean-code diagnostic path, where the warning machinery
     // (allow scan + level application) rides every file. `bench diff
     // --gate` holds this within noise of its baseline per D5: warning
@@ -2869,7 +2869,7 @@ fn bench_compile(runs: u32, commit: &str) -> Option<Vec<serde_json::Value>> {
             ));
         }
     }
-    // (c') checker throughput (s13, D5): bodies-checked-per-second over
+    // (c') checker throughput (D5): bodies-checked-per-second over
     // the corpus, from wolf_sema's bench example. Skips gracefully until
     // the example exists.
     let bb = Command::new("cargo")
@@ -2931,7 +2931,7 @@ fn bench_compile(runs: u32, commit: &str) -> Option<Vec<serde_json::Value>> {
         }
         _ => eprintln!("bench: wolf_sema ctfe_bench unavailable — memo rate skipped"),
     }
-    // (c''') WIR construction metrics (s25, D5): instructions built
+    // (c''') WIR construction metrics (D5): instructions built
     // per second plus the peephole hit-rate counters (fold/identity/
     // gvn/forward) — the Click §5 claim, measured. Skips gracefully
     // until the example exists.
@@ -2954,14 +2954,14 @@ fn bench_compile(runs: u32, commit: &str) -> Option<Vec<serde_json::Value>> {
                     ("wir_identity_hits", "hits"),
                     ("wir_gvn_hits", "hits"),
                     ("wir_forward_hits", "hits"),
-                    // The D8 health metric (s93 + s94): instantiation
+                    // The D8 health metric (`525c250` + `2c6980a`): instantiation
                     // requests, bodies lowered, and distinct content-
                     // hash classes post-mid-end — seen/unique is the
                     // dedup ratio. See bench/gates.json.
                     ("wir_instantiations_seen", "instantiations"),
                     ("wir_instantiations_lowered", "bodies"),
                     ("wir_instantiations_unique", "bodies"),
-                    // s98: vtable demands vs distinct tables emitted —
+                    // `de9b737`: vtable demands vs distinct tables emitted —
                     // the same discipline applied to dyn dispatch data.
                     ("wir_vtables_demanded", "vtables"),
                     ("wir_vtables_unique", "vtables"),
@@ -3016,7 +3016,7 @@ fn bench_diff(args: &[String]) -> ExitCode {
         match stats::compare(bvals, cvals) {
             Some(stats::Verdict::Unchanged) => eprintln!("  {key}: unchanged"),
             Some(stats::Verdict::Significant { delta_pct }) => {
-                // Metric polarity (s31 fix): wall times, RSS, ns/op
+                // Metric polarity (`0a68e8c` fix): wall times, RSS, ns/op
                 // and instruction counts are lower-is-better;
                 // throughput (`*_per_sec`) and hit-rate metrics are
                 // bigger-is-better — an improvement there must never
@@ -3035,7 +3035,7 @@ fn bench_diff(args: &[String]) -> ExitCode {
                 // was max_rss +37.8% on an xtask-only commit, beside
                 // wall times "improving" 60% (reports/10 §measurement:
                 // no variance floor, no credible gate). They stay
-                // REPORTED but do not gate until s44's methodology
+                // REPORTED but do not gate until `8e6216b`'s methodology
                 // lands; deterministic counters and rates keep gating.
                 // Deterministic = same input, same number, any machine
                 // (hit counts, memo rates). Everything wall-derived —
@@ -3271,7 +3271,7 @@ fn spec_extract(check: bool) -> ExitCode {
 // ----------------------------------------------------------- doc-catalog --
 
 /// The documentation generator's own catalog gate — `diag-catalog`'s
-/// sibling (s53). `docs/api/` is the generated documentation of the s53
+/// sibling (wolf-lang#79). `docs/api/` is the generated documentation of the wolf-lang#79
 /// doc fixture, and it is a REVIEWED artifact: the format of a published
 /// page, in the repository, diffable in a pull request. CI regenerates
 /// it into memory and compares byte-for-byte, so a change to the
@@ -3334,7 +3334,7 @@ fn doc_catalog(check: bool) -> ExitCode {
 
 /// Generate docs/diagnostics.md from wolf_diag's registry and verify the
 /// fixture rule: every registered code appears in ≥1 committed snapshot
-/// (the s01 hook, armed for real in s10). `--check` verifies sync.
+/// (an early hook, armed for real later). `--check` verifies sync.
 fn diag_catalog(check: bool) -> ExitCode {
     if !diag_voice() {
         return ExitCode::FAILURE;
@@ -3422,7 +3422,7 @@ fn diag_catalog(check: bool) -> ExitCode {
             .collect();
         // A RETIRED code is one the compiler no longer emits, so it
         // CANNOT carry a fixture and the rule above cannot apply to it
-        // (s167, wolf-lang#387). Until this exemption a retired number
+        // (wolf-lang#410, wolf-lang#387). Until this exemption a retired number
         // stayed green only while some snapshot happened to quote it in
         // prose: E1015 rode on a corpus file's doc comment, and the
         // lexer snapshot TRUNCATES long comments, so rewording an
@@ -3450,7 +3450,7 @@ fn diag_catalog(check: bool) -> ExitCode {
             }
         ));
     }
-    // The corpus half of the gate (s91). Everything above runs one way
+    // The corpus half of the gate (`04daf40`). Everything above runs one way
     // — registry to page — which is why a corpus file could pin a code
     // that existed nowhere and leave the gate green. A pinned code is a
     // dependency on the compiler's behaviour, so it must be a code the
@@ -3583,7 +3583,7 @@ const PROSE_SITES: &[&str] = &[
 /// the generated headers of files the tools write and the user commits.
 const EMITTER_FILES: &[&str] = &["crates/wolf_pkg/src/lock.rs"];
 
-/// `s68`, `c05`, `is04`: a lowercase marker (`s`, `c`, or `is`) followed
+/// `sNN`, `cNN`, `isNN`: a lowercase marker (`s`, `c`, or `is`) followed
 /// by exactly two digits, standing alone. Spec anchors
 /// (`[mem.ub.defined]`) and D-numbered decisions are public vocabulary
 /// and stay; so does anything with three digits or a letter attached.
@@ -3843,7 +3843,7 @@ fn collect_snap_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 // ---------------------------------------------------------------- fmt-lu --
 
-/// Canonical-style gate (s11): every `.lu` file in the tree passes
+/// Canonical-style gate: every `.lu` file in the tree passes
 /// `wolf fmt --check`. Runs through the driver so xtask stays independent
 /// of compiler crates. `[gram.fmt.canon]`'s one exception: a witness
 /// whose header declares `//! fmt: relaid` pins a source layout the
@@ -3937,7 +3937,7 @@ fn fmt_lu() -> ExitCode {
 // ---------------------------------------------------------- fmt-fixpoint --
 
 /// `xtask fmt-fixpoint [<file.lu>…]` — the corpus format gate's
-/// fixed-point half (s250, wolf-lang#809; yew G22): `wolf fmt` twice
+/// fixed-point half (wolf-lang#825, wolf-lang#809; yew G22): `wolf fmt` twice
 /// over every corpus file and every `.lu` file of the std this wolf
 /// ships (the wolf-std commit STD-PIN names, fetched as `dist` fetches
 /// it) and every fixture of the formatter's own regression corpus
@@ -4110,7 +4110,7 @@ fn fmt_fixpoint(args: &[String]) -> ExitCode {
 
 // --------------------------------------------------------- audit-surface --
 
-/// The D11 unsafety-inventory gate (s22, I13 precursor). Runs `wolf
+/// The unsafety-inventory gate (I13 precursor). Runs `wolf
 /// audit-surface` through the driver (xtask stays independent of
 /// compiler crates): the corpus's trusted litmus and the green fixture
 /// must audit clean; the undeclared-trusted fixture must FAIL — the
@@ -4171,7 +4171,7 @@ fn audit_surface() -> ExitCode {
 
 // ------------------------------------------------------------ print-gate --
 
-/// Compiler-phase crates never print (s10): all reporting flows through
+/// Compiler-phase crates never print: all reporting flows through
 /// wolf_diag's structured values and the driver's reporters. wolf_diag
 /// itself is exempt (renderers live there but return strings; the gate
 /// keeps phases honest, not the engine).
@@ -4207,12 +4207,12 @@ fn print_gate() -> ExitCode {
             }
         }
     }
-    // s157 (wolf-lang#39): the second half of the same discipline —
+    // wolf-lang#358 (wolf-lang#39): the second half of the same discipline —
     // what the phases DO say carries no schedule vocabulary. The
     // conservatism ledger's refusal names and the diagnostics beside
     // them are read by people who have never heard of a sprint, and
-    // for years they closed with `(c06)` / `(s39 std sync)` /
-    // `deferred from s26`. The registry has its own gate for
+    // for years they closed with `(c06)` / `(wolf-lang#37 std sync)` /
+    // `deferred from …`. The registry has its own gate for
     // `--explain` prose; this one covers every other string a phase
     // hands a reader. Spec clause anchors (`[mem.ub.defined]`) and
     // D-numbered decisions are public vocabulary and stay.
@@ -4233,7 +4233,7 @@ fn print_gate() -> ExitCode {
                 for lit in string_literals(line) {
                     // Prose, not a name: a reader-facing message is a
                     // sentence. `"c00"` is a cluster's object name and
-                    // `"s54"` a panic key; neither is what this gate
+                    // a sprint id a panic key; neither is what this gate
                     // is about.
                     if !lit.contains(' ') {
                         continue;
@@ -4292,7 +4292,7 @@ fn string_literals(line: &str) -> Vec<String> {
 }
 
 /// A schedule identifier standing alone in reader-facing prose:
-/// `s39`, `c06`, `is04`, `X7`. The marker is a lowercase `s`/`c`, the
+/// `sNN`, `cNN`, `isNN`, `XN`. The marker is a lowercase `s`/`c`, the
 /// pair `is`, or an uppercase `X`, followed by digits and closed by a
 /// non-word byte. Paths and identifiers are excluded by the boundary
 /// test; the caller only offers literals that read as sentences, so a
@@ -4453,9 +4453,9 @@ fn conformance_cmd(args: &[String]) -> ExitCode {
 /// Reference differential harness ([proto.harness.differ]).
 ///
 /// Flags: `--self` diffs wolfgang against itself (the CI protocol
-/// self-check). `--checked` drives impl A (wolfgang) through the s23
+/// self-check). `--checked` drives impl A (wolfgang) through the
 /// miri-lite so the `run` rung is reached — the checker-vs-oracle
-/// differential of s23 Target 4; without it wolfgang reports
+/// differential of the checker's design; without it wolfgang reports
 /// `unsupported` past `mem` and only the static rungs compare.
 /// `--corpus=<dir>` walks an alternate corpus root (e.g. the pinned
 /// interpreter's vendored tree, so both sides see files their pins
@@ -4464,7 +4464,7 @@ fn conformance_cmd(args: &[String]) -> ExitCode {
 /// static memory-tier rejection code maps to. When wolfgang rejects a
 /// file with `fail(CODE)` and the oracle traps with the paired kind,
 /// the two implementations *agree* — the static tier caught at compile
-/// time exactly the fault the dynamic tier would raise (the s23
+/// time exactly the fault the dynamic tier would raise (the
 /// static-vs-dynamic soundness relationship, consistent). A `None`
 /// entry means the code has no dynamic counterpart in the closed
 /// trap vocabulary (E1006 is a compile error by construction —
@@ -4473,12 +4473,12 @@ fn conformance_cmd(args: &[String]) -> ExitCode {
 fn static_code_to_trap(code: &str) -> Option<&'static str> {
     match code {
         "E1001" => Some("use-after-move"),
-        // E1013 (s72, D40 [mem.iter.excl]): one rule, two enforcement
+        // E1013 (`26fa98e`, [mem.iter.excl]): one rule, two enforcement
         // modes — wolfgang rejects the mutated-while-iterated shape
         // statically, lupin traps it. The lupin mirror lands in
         // v0.1.8; until that pin, an oracle running the shape clean
         // is the expected conservatism note, not a divergence. E1014
-        // E1014 (D39 callee-side read-mode) mirrors as exclusivity,
+        // E1014 (callee-side read-mode) mirrors as exclusivity,
         // pinned by the v0.1.8 write barrier.
         "E1002" | "E1013" | "E1014" => Some("exclusivity"),
         "E1004" | "E1005" | "E1010" | "E1011" | "E1012" => Some("region-fault"),
@@ -4636,7 +4636,7 @@ fn differ_pass(
     // Impl A (wolfgang) reaches the run rung under `--checked`; the flag
     // is carried via the environment so wolf-interp — which ignores
     // WOLF_CHECKED — is untouched, keeping the two implementations
-    // independent (no shared code, s06).
+    // independent (no shared code).
     let conform_run = |cmd: &str, file: &Path, is_a: bool| -> Result<serde_json::Value, String> {
         let parts: Vec<&str> = cmd.split_whitespace().collect();
         let mut command = Command::new(parts[0]);
@@ -4677,9 +4677,9 @@ fn differ_pass(
             .ok()
             .and_then(|src| corpus::parse_directives(&src).ok());
         if directives.as_ref().is_some_and(|d| d.is_member()) {
-            continue; // compiled through its module's entry file (s12)
+            continue; // compiled through its module's entry file
         }
-        // A forward pin (s91) enters the conservatism ledger honestly —
+        // A forward pin (`04daf40`) enters the conservatism ledger honestly —
         // A declines a construct it has not implemented — but it is not
         // the same fact as a rule one side enforces and the other does
         // not, so the ledger publishes it as its own number.
@@ -4726,7 +4726,7 @@ fn differ_pass(
         }
         let va = ra["verdict"].as_str().unwrap_or("");
         let vb = rb["verdict"].as_str().unwrap_or("");
-        // s23 triage of the fail-vs-run pair: wolfgang (A) rejected
+        // Triage of the fail-vs-run pair: wolfgang (A) rejected
         // statically, the oracle (B) ran to a dynamic outcome.
         if triage && let Some(code) = va.strip_prefix("fail(").and_then(|s| s.strip_suffix(')')) {
             // Agreement: the static code maps to the oracle's trap.
@@ -4804,7 +4804,7 @@ fn differ_pass(
 }
 
 fn differ_cmd(args: &[String]) -> ExitCode {
-    // s23 triage: cross-implementation runs classify a wolfgang
+    // Triage: cross-implementation runs classify a wolfgang
     // `fail(CODE)` against the oracle's dynamic outcome by the
     // static-vs-dynamic contract, instead of calling every such pair
     // a raw verdict divergence (which is what `--self` needs but a
@@ -4838,7 +4838,7 @@ fn differ_cmd(args: &[String]) -> ExitCode {
     let args = &rest[..];
     let triage = args.iter().any(|a| a == "--triage");
     let checked = args.iter().any(|a| a == "--checked");
-    // `--native` (s28): impl A compiles each file to MACHINE CODE and
+    // `--native`: impl A compiles each file to MACHINE CODE and
     // reports the executed binary's verdict — the first
     // compiled-vs-interpreted differential. Carried by environment for
     // the same reason as `--checked`.
@@ -4978,11 +4978,11 @@ fn differ_cmd(args: &[String]) -> ExitCode {
 
 // ------------------------------------------------------------------ dist --
 
-/// Release-artifact mechanics (s02 stub): build the host-target `wolf`
+/// Release-artifact mechanics (first a stub): build the host-target `wolf`
 /// binary and stage a versioned archive under target/dist/. The release
 /// workflow runs this per-OS on the tier-1 matrix; c13 fills in substance
 /// (real cross-compilation, signing).
-/// The D57 build stamp, computed by the BUILDER (D33 bans build scripts,
+/// The build stamp, computed by the BUILDER (build scripts are banned,
 /// so the probe lupin keeps in build.rs lives here): `WOLF_COMMIT` is
 /// HEAD's short sha, and `WOLF_RELEASE=v{version}` rides along only when
 /// that exact release tag points at HEAD. `wolf --version` and the
@@ -5211,11 +5211,11 @@ fn prune_dist(dir: &Path, host: &str) {
 
 // ------------------------------------------------------------- dist std --
 
-/// Where `cargo xtask dist` reads the standard library's pin (ruling #29,
+/// Where `cargo xtask dist` reads the standard library's pin (
 /// wolf-lang#415).
 const STD_PIN_FILE: &str = "crates/wolf_driver/STD-PIN";
 /// Where [`std_checkout`] keeps its fetched wolf-std checkouts, one per
-/// pin. Outside `target/` (tl22): see [`std_checkout`].
+/// pin. Outside `target/` (wolf-lang#769): see [`std_checkout`].
 const STD_CHECKOUT_ROOT: &str = ".dist-std";
 
 /// The repository the pinned commit is fetched from.
@@ -5279,7 +5279,7 @@ fn git_head_of(dir: &Path) -> Option<String> {
 /// still the pin; any other directory there is a previous pin's and is
 /// pruned by name.
 ///
-/// Not under `target/` (tl22): `Swatinem/rust-cache`'s post step walks
+/// Not under `target/` (wolf-lang#769): `Swatinem/rust-cache`'s post step walks
 /// all of `target/` as cargo's, deletes every file outside a profile
 /// directory, takes the checkout's `tests/` for a profile's and opens
 /// `tests/target` and `tests/trybuild` unawaited, so on every cache miss
@@ -5387,7 +5387,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<usize, String> {
     Ok(files)
 }
 
-/// Stage the pinned standard library as `<stage>/std/` (ruling #29): the
+/// Stage the pinned standard library as `<stage>/std/`: the
 /// checkout's `std/` tree, its two license files, and `STD-REV`. The
 /// driver's default std root is exactly this directory beside the binary.
 fn stage_std(stage: &Path) -> Result<String, String> {
@@ -5414,7 +5414,7 @@ fn stage_std(stage: &Path) -> Result<String, String> {
     Ok(pin)
 }
 
-/// The std smoke (s204): witness programs run by the UNPACKED `wolf` with
+/// The std smoke (wolf-lang#647): witness programs run by the UNPACKED `wolf` with
 /// `WOLF_STD` removed and no `--std-root` and no `wolf.pkg` — the default
 /// root beside the binary is the only std they can reach. The checked tier
 /// answers on every host; the native tier must print the same or refuse by
@@ -5515,10 +5515,10 @@ fn smoke_witness(
     }
 }
 
-/// The freestanding target the `no_std` runtime is built for (kw12).
+/// The freestanding target the `no_std` runtime is built for (wolf-lang#592).
 const NONE_TARGET: &str = "x86_64-unknown-none";
 
-/// `cargo xtask rt-none` (kw12, `[abi.target.none.alloc]`): build the
+/// `cargo xtask rt-none` (wolf-lang#592, `[abi.target.none.alloc]`): build the
 /// freestanding runtime archive, `libwolf_rt_none.a` — crate
 /// `wolf_rt_none` as a staticlib for x86_64-unknown-none, release — at
 /// `target/x86_64-unknown-none/release/`, where the driver finds it from
@@ -5607,9 +5607,9 @@ fn dist() -> ExitCode {
     // `libwolf_rt.a` beside it. Shipping the binary alone is the exact
     // failure `cargo xtask install` exists to prevent, and v0.1.0's
     // first tarballs shipped that way (#62). The third is the C
-    // importer worker (s46): the compiler locates it *next to itself*,
+    // importer worker (`71817eb`): the compiler locates it *next to itself*,
     // so an archive without it is one where `import c` cannot work.
-    // The dist build carries the D57 stamp: this is the build that
+    // The dist build carries the version stamp: this is the build that
     // ships, so it is the one whose `--version` must tell the truth —
     // bare at the release tag (release.yml checks the tag out, so the
     // probe sees it), `+dev.<sha>` anywhere else.
@@ -5646,9 +5646,9 @@ fn dist() -> ExitCode {
         .unwrap_or_else(|e| panic!("stage wolf binary {}: {e}", wolf_release.display()));
     // The staticlib's name is the target's: rustc emits `wolf_rt.lib`
     // on MSVC and `libwolf_rt.a` everywhere else. The windows archive
-    // stages it under the MSVC name today for the day s60 teaches the
+    // stages it under the MSVC name today for the day wolf-lang#207 teaches the
     // driver to link there — v0.2.0's windows dist failed hunting the
-    // unix spelling (the first tag since s59 added this guard).
+    // unix spelling (the first tag since `7a77edd` added this guard).
     let rt_name = if host.contains("windows") {
         "wolf_rt.lib"
     } else {
@@ -5664,7 +5664,7 @@ fn dist() -> ExitCode {
     }
     std::fs::copy(&rt, stage.join(rt_name)).expect("stage runtime lib");
     // The C importer worker rides along: `wolf` finds it beside itself,
-    // and never links it (s46, D33).
+    // and never links it (`71817eb`).
     let worker_exe = if host.contains("windows") {
         "wolf-cimport-worker.exe"
     } else {
@@ -5679,7 +5679,7 @@ fn dist() -> ExitCode {
         return ExitCode::FAILURE;
     }
     std::fs::copy(&worker, stage.join(worker_exe)).expect("stage importer worker");
-    // kw12: the freestanding runtime (`[abi.target.none.alloc]`) — the
+    // wolf-lang#592: the freestanding runtime (`[abi.target.none.alloc]`) — the
     // same ELF archive on every host, beside `wolf`, where the driver
     // looks for it when a freestanding object allocates. Staged when the
     // toolchain can build it; every CI and release job sets
@@ -5703,7 +5703,7 @@ fn dist() -> ExitCode {
         let dest = stage.join(Path::new(f).file_name().expect("named file"));
         std::fs::copy(f, dest).expect("stage metadata file");
     }
-    // The standard library (ruling #29, wolf-lang#415): wolf-std's `std/`
+    // The standard library (wolf-lang#415): wolf-std's `std/`
     // at the commit crates/wolf_driver/STD-PIN names, beside the binary,
     // where the driver's default std root looks.
     let std_pin = match stage_std(&stage) {
@@ -5748,7 +5748,7 @@ fn dist() -> ExitCode {
         return ExitCode::FAILURE;
     }
     eprintln!("dist: {archive}");
-    // The learner path, mechanized (s60a): unpack the archive somewhere
+    // The learner path, mechanized (wolf-lang#207): unpack the archive somewhere
     // ELSE, build `corpus/hello.lu` with the unpacked `wolf` (which
     // must find the runtime lib and the importer worker beside itself
     // — nothing from target/ may leak in), run the result, read the
@@ -5775,7 +5775,7 @@ fn dist() -> ExitCode {
         eprintln!("dist: smoke — the archive's std: {e}");
         return ExitCode::FAILURE;
     }
-    // kw12: the unpacked `wolf` finds the freestanding runtime beside
+    // wolf-lang#592: the unpacked `wolf` finds the freestanding runtime beside
     // itself — an allocating kernel builds, and its object gets the
     // archive beside it — with nothing from target/ in reach.
     if staged_none {
@@ -5897,7 +5897,7 @@ fn dist() -> ExitCode {
     }
 }
 
-/// `cargo xtask dist-rt [--target x86_64-unknown-linux-musl]` (s266,
+/// `cargo xtask dist-rt [--target x86_64-unknown-linux-musl]` (wolf-lang#949,
 /// wolf-lang#935): the musl runtime archive the release publishes beside
 /// the host archives — `libwolf_rt.a` for the target, built with PAX's
 /// `tools/mkwolf` recipe ([`rel::musl_rustflags`]; the module doc of
@@ -6067,7 +6067,7 @@ fn dist_rt(args: &[String]) -> ExitCode {
 }
 
 /// A file's SHA-256, by the host's own tool (`sha256sum`, or macOS's
-/// `shasum -a 256`): xtask carries no hashing crate (D15's thin graph).
+/// `shasum -a 256`): xtask carries no hashing crate (the thin dependency graph).
 fn sha256_file(path: &Path) -> Result<String, String> {
     let tries: [(&str, &[&str]); 2] = [("sha256sum", &[]), ("shasum", &["-a", "256"])];
     for (tool, pre) in tries {
@@ -6091,8 +6091,8 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     Err("neither sha256sum nor shasum is on PATH".to_string())
 }
 
-/// `cargo xtask release-readback --notes FILE --assets DIR` (s266,
-/// wolf-lang#935; r40 item 3's read-back, in the workflow): every file in
+/// `cargo xtask release-readback --notes FILE --assets DIR` (wolf-lang#949,
+/// wolf-lang#935; wolf-lang#897 item 3's read-back, in the workflow): every file in
 /// DIR hashed twice, the musl archive unpacked and its `libwolf_rt.a`
 /// hashed twice, and [`rel::readback`]'s verdict over the release body
 /// in FILE. release.yml runs it on the draft's assets before `publish`
@@ -6237,7 +6237,7 @@ fn touch(path: &Path) {
     std::fs::write(path, now).expect("touch: write");
 }
 
-/// The canonical-style version (s11 stability tiers), read textually from
+/// The canonical-style version (the stability tiers), read textually from
 /// wolf_fmt so xtask stays independent of compiler crates. Stamped into
 /// JSONL report metadata so style churn never silently invalidates data.
 fn style_version() -> String {
@@ -6255,7 +6255,7 @@ fn style_version() -> String {
 /// lets git pick the length from the clone's object count, so the same
 /// revision stamped `+dev.e0ce018` on a long-lived checkout and
 /// `+dev.e0ce0189` from a fresh clone, and wolf-book's byte-compared
-/// `--version` transcripts went red in CI alone. The stamp is D57's pin
+/// `--version` transcripts went red in CI alone. The stamp is the version rule's pin
 /// clause; a pin whose text depends on who cloned is not a pin. Seven
 /// is what every published stamp has printed and what lupin's own
 /// build.rs pins (`--short=7`); git still lengthens past it only to
@@ -6323,9 +6323,9 @@ fn max_rss_kb(cmd: &str, args: &[&str]) -> Option<f64> {
 
 // ------------------------------------------------------------ deps-check --
 
-/// Enforce the locked crate dependency direction (s00): each workspace
+/// Enforce the locked crate dependency direction: each workspace
 /// crate may depend only on the workspace crates in its allowlist.
-/// `cargo xtask prelude-diff <tagA> <tagB> [--markdown]` (s212, #586):
+/// `cargo xtask prelude-diff <tagA> <tagB> [--markdown]` (wolf-lang#591, #586):
 /// the prelude names `tagB` adds and removes against `tagA`, read from
 /// each revision's `spec/prelude.json` (or its `prelude.rs` tables when
 /// it predates that file). `--markdown` prints the paragraph the
@@ -6402,10 +6402,10 @@ fn deps_check() -> ExitCode {
                 ][..],
             ),
         ),
-        // The backend interface (s28): the PERMANENT seam of the
+        // The backend interface: the PERMANENT seam of the
         // codegen story — `wir ← backend ← codegen_clif ← driver`.
         // It must NEVER depend on Cranelift; the red-test for a
-        // deliberate wolf_backend → cranelift edge lives in the s28
+        // deliberate wolf_backend → cranelift edge lives in the
         // acceptance (external crates are caught by the crate's own
         // dependency review, workspace direction by this list).
         (
@@ -6414,7 +6414,7 @@ fn deps_check() -> ExitCode {
         ),
         // wolf_rt appears here for the shared trap-kind/symbol tables
         // (single authority for codegen and the runtime); wolf_rt
-        // itself stays dependency-thin (D15) and never sees the
+        // itself stays dependency-thin and never sees the
         // compiler.
         (
             "wolf_codegen_clif",
@@ -6442,7 +6442,7 @@ fn deps_check() -> ExitCode {
                 ][..],
             ),
         ),
-        // The editor stack (s52): wolf_query is the compiler-side query
+        // The editor stack: wolf_query is the compiler-side query
         // contract over the analysis pipeline; wolf_lsp is the
         // transport-only shim and sees no compiler internals beyond it.
         (
@@ -6463,7 +6463,7 @@ fn deps_check() -> ExitCode {
             "wolf_lsp",
             Some(&["wolf_span", "wolf_diag", "wolf_query"][..]),
         ),
-        // The documentation generator (s53): a CLIENT of the query
+        // The documentation generator (wolf-lang#79): a CLIENT of the query
         // contract, exactly like the LSP shim. It renders and never
         // analyzes — it reaches sema only for the item-signature
         // pretty-printer and the visibility enum, so a doc page cannot
@@ -6472,17 +6472,17 @@ fn deps_check() -> ExitCode {
             "wolf_doc",
             Some(&["wolf_span", "wolf_diag", "wolf_sema", "wolf_query"][..]),
         ),
-        // The C header importer INTERFACE (s46, c10): the artifact,
+        // The C header importer INTERFACE (`71817eb`, c10): the artifact,
         // its serialization, the worker process contract and the
         // cache. It must NEVER link a C frontend — the worker is a
-        // separate executable the compiler locates at run time (D17's
+        // separate executable the compiler locates at run time (the
         // swappable-importer requirement, and the only way libclang can
         // exist in this story without a build script inside the
-        // compiler, D33). Its whole third-party surface is blake3.
+        // compiler). Its whole third-party surface is blake3.
         ("wolf_cimport", Some(&["wolf_span", "wolf_diag"][..])),
-        // The package manager (s51): formats + resolution only — it
+        // The package manager (`9107242`): formats + resolution only — it
         // lexes manifests with the compiler's own lexer (one grammar,
-        // D33) and never sees sema; the driver wires resolution into
+        // no build scripts) and never sees sema; the driver wires resolution into
         // module loading, not this crate. It reaches wolf_cimport for
         // the `c: { }` recipe type: the manifest declares C
         // dependencies, and the importer owns what a declaration means.
@@ -6490,9 +6490,9 @@ fn deps_check() -> ExitCode {
             "wolf_pkg",
             Some(&["wolf_span", "wolf_diag", "wolf_lex", "wolf_cimport"][..]),
         ),
-        // wolf_rt links into user programs: dependency-thin by law (D15).
+        // wolf_rt links into user programs: dependency-thin by law.
         ("wolf_rt", Some(&["wolf_span"][..])),
-        // kw12: the freestanding runtime links into kernels — no
+        // wolf-lang#592: the freestanding runtime links into kernels — no
         // workspace dependency at all (it shares wolf_rt's list/map
         // SOURCE by `#[path]`, never the crate).
         ("wolf_rt_none", Some(&[][..])),
@@ -6526,7 +6526,7 @@ fn deps_check() -> ExitCode {
                 eprintln!("deps-check: ILLEGAL EDGE {name} -> {dep_name}");
                 violations += 1;
             }
-            // The s28 backend seam: the interface crate must NEVER see
+            // The backend seam: the interface crate must NEVER see
             // Cranelift (any dependency kind — dev/build included).
             // c12 replaces the Cranelift crate wholesale; an edge here
             // would make the permanent artifact depend on the
@@ -6732,7 +6732,7 @@ mod dist_prune_tests {
 mod version_stamp_tests {
     use super::{STAMP_SHA_WIDTH, git_short_sha, release_stamp};
 
-    /// D57's grant and refusals: only this workspace's own `v{version}`
+    /// The version rule's grant and refusals: only this workspace's own `v{version}`
     /// tag at HEAD earns the release stamp.
     #[test]
     fn the_release_stamp_needs_the_exact_tag() {
@@ -6778,7 +6778,7 @@ mod std_pin_tests {
 
     const SHA: &str = "87ba16208da8ea642dd463fa89ff3a1ec80ceba1";
 
-    /// The checked-in pin parses, and to a full sha (ruling #29): the
+    /// The checked-in pin parses, and to a full sha: the
     /// file dist reads is the file this test reads.
     #[test]
     fn the_checked_in_pin_parses() {
@@ -6791,7 +6791,7 @@ mod std_pin_tests {
         assert_eq!(pin.len(), 40);
     }
 
-    /// tl22: the fetched std lives outside `target/`, whose cache cleaner
+    /// wolf-lang#769: the fetched std lives outside `target/`, whose cache cleaner
     /// (`Swatinem/rust-cache`) walks every directory there as cargo's,
     /// and the checkout is never committed.
     #[test]
@@ -6932,7 +6932,7 @@ mod control_tests {
     /// r15's finding: a `fail`-pinned file is a completeness note whatever
     /// the interpreter answers, so an interpreter that stops RUNNING the
     /// program and starts refusing it by the pinned code (lupin 0.1.30 ->
-    /// 0.1.31 on is43's `tail_declared_str.lu`) moves no count. The
+    /// 0.1.31 on wolf-interp#82's `tail_declared_str.lu`) moves no count. The
     /// verdict move is reported below the ledger, by name, `was -> now`.
     #[test]
     fn a_b_verdict_move_inside_an_unchanged_class_is_reported() {
