@@ -1,7 +1,7 @@
 //! The compiler-side query API for editor tooling.
 //!
 //! **THIS CRATE IS THE DAEMON'S CONTRACT.** `wolf_lsp` (the protocol shim),
-//! `wolf doc` (wolf-lang#79), and every future editor feature are clients of the
+//! `wolf doc` (`de9ad24`), and every future editor feature are clients of the
 //! API below; when the resident daemon lands it implements *this*
 //! interface and nothing above it changes. Any later change to the
 //! public surface requires a paired PR against the daemon's plan (sprint
@@ -73,7 +73,7 @@ pub use queries::{
 /// any breaking change to the public surface; the daemon implements the same
 /// numbered contract.
 ///
-/// v2 (wolf-lang#79): the [`docs`] model joins the surface — additive, but the
+/// v2 (`de9ad24`): the [`docs`] model joins the surface — additive, but the
 /// version names a surface rather than a compatibility promise, so it
 /// moves. `wolf doc` and hover now read doc comments through one
 /// module, which is the clause-5 "one truth" rule applied to prose.

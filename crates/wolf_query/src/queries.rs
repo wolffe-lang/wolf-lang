@@ -433,7 +433,7 @@ impl Snapshot {
     }
 
     /// The documentation surface of the package around `entry` — the
-    /// same model `wolf doc` renders and hover reads (wolf-lang#79). `Ok(None)`
+    /// same model `wolf doc` renders and hover reads (`de9ad24`). `Ok(None)`
     /// when the entry never reached resolution.
     pub fn docs(
         &self,
@@ -601,7 +601,7 @@ fn item_header_at(root: &GreenNode, src: &[u8], offset: u32) -> Option<HoverResu
     if !(name_tok.span.lo <= offset && offset < name_tok.span.hi) {
         return None;
     }
-    // ONE doc-comment model (wolf-lang#79): hover reads what `wolf doc` reads.
+    // ONE doc-comment model (`de9ad24`): hover reads what `wolf doc` reads.
     let doc = crate::docs::first_token(item)
         .and_then(|t| crate::docs::outer_doc(t, src))
         .map(|d| d.text);

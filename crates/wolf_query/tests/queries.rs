@@ -265,7 +265,7 @@ fn format_is_idempotent() {
 }
 
 /// The contract version is the handshake surface. It moved to 2
-/// when the doc-comment model joined the surface (wolf-lang#79), and to 3 when
+/// when the doc-comment model joined the surface (`de9ad24`), and to 3 when
 /// the completion query joined it (`e7abf03`) — the daemon that implements
 /// this contract implements the incomplete-buffer completion
 /// semantics too — and to 4 when the navigation trio joined it
