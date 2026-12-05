@@ -4,7 +4,7 @@
 //! trap-discipline exit (134) plus the named report on stderr — the
 //! same two facts on every host the task layer runs on (the unix
 //! signal handler; on windows the vectored exception handler that
-//! answers `STATUS_STACK_OVERFLOW`, s60b). `harness = false` so the
+//! answers `STATUS_STACK_OVERFLOW`, wolf-lang#218). `harness = false` so the
 //! child mode is a plain main.
 
 const CHILD_ENV: &str = "WOLF_RT_TEST_OVERFLOW_CHILD";
@@ -60,7 +60,7 @@ pub fn main() {
 pub fn main() {
     // The guard reporter is the task layer's: the subprocess
     // assertion runs where the layer runs — SIGSEGV on linux, SIGBUS
-    // on macOS, the vectored handler on windows (s60b). Elsewhere the
+    // on macOS, the vectored handler on windows (wolf-lang#218). Elsewhere the
     // gate is closed and there is nothing to assert.
     println!("stack_overflow: SKIP (no task layer on this host)");
 }

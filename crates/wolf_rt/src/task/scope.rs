@@ -10,12 +10,12 @@
 //! Failure semantics (`[conc.task.fail]`, `[conc.task.fail.owner]`):
 //! a child completing with an error value — or, in the Rust test
 //! surface, a panic, which becomes an exit *reason*, never an unwind
-//! across the scheduler (D30) — cancels its siblings and the blocked
+//! across the scheduler — cancels its siblings and the blocked
 //! owner, and re-raises at the scope exit after the join. Multiple
 //! failures surface the first in schedule order; the rest attach as
 //! context. Cancellation is cooperative: observed only at
 //! runtime-owned blocking points (`[conc.cancel.points]` — here:
-//! join and [`ScopeInner::wait_cancelled`]; s33 adds channel ops),
+//! join and [`ScopeInner::wait_cancelled`]; `f0da6e6` adds channel ops),
 //! and a cancelled task's own defers run (`[conc.cancel.defer]` —
 //! compiled code's lowering does that by ordinary returns; D14's
 //! cancelled-task-defers-run rule is why cancellation surfaces as a
@@ -35,7 +35,7 @@ use super::pool;
 
 /// How a task or scope run ended. This shape is pinned by snapshot
 /// (the sibling-cancel acceptance test); extending it is a reviewed
-/// change — s34's proc exit reasons (`[conc.proc.exit]`) build on it
+/// change — `b918bad`'s proc exit reasons (`[conc.proc.exit]`) build on it
 /// (`Killed` is that reviewed extension: the kill-teardown outcome of
 /// `[conc.proc.kill]`, distinct from `Cancelled` because the two run
 /// different defer laws — D14's signature distinction).
@@ -43,7 +43,7 @@ use super::pool;
 pub enum ExitReason {
     /// Completed with its value.
     Normal,
-    /// Completed with an error value; the tag travels (D30).
+    /// Completed with an error value; the tag travels.
     Error {
         /// The error row tag, as codegen passes it (i64 register).
         tag: i64,
@@ -137,16 +137,16 @@ pub struct ScopeInner {
     /// quiescent once, when its exit hook runs.
     proc_scope: bool,
     cancelled: AtomicBool,
-    /// Kill teardown (s34, `[conc.proc.kill]`): a killed scope is also
+    /// Kill teardown (`b918bad`, `[conc.proc.kill]`): a killed scope is also
     /// cancelled, but blocking points additionally refuse to return to
     /// user code (proc.rs's `kill_teardown_check`). The flag lives on
     /// the scope — not the proc — so the channel/when blocking paths
-    /// need no proc-layer linkage (D15).
+    /// need no proc-layer linkage.
     killed: AtomicBool,
     state: Mutex<ScopeState>,
     cv: Condvar,
     /// Task capture records the runtime copied at the spawn seam
-    /// (s179, wolf-lang#431): a spawn through a handle the spawning
+    /// (wolf-lang#451, wolf-lang#431): a spawn through a handle the spawning
     /// frame did not open cannot keep its record in that frame, so
     /// [`super::conc_abi::__wolf_rt_scope_env_copy`] parks a copy here.
     /// Freed when the last `Arc` drops — every child holds one until
@@ -157,14 +157,14 @@ pub struct ScopeInner {
 static NEXT_SCOPE: AtomicU64 = AtomicU64::new(1);
 static NEXT_TASK: AtomicU64 = AtomicU64::new(1);
 
-/// s247 (ruling #90, `[os.proc.fork]`): the tasks live in the whole
+/// wolf-lang#803 (`[os.proc.fork]`): the tasks live in the whole
 /// process — spawned and not yet done, queued, running or parked — the
 /// count the fork's `busy` rule reads. Every task is a child of a scope
 /// (D16: the only spawn is scoped), so the scope's own bookkeeping keeps
 /// it: up at [`ScopeInner::add_child`], down at [`ScopeInner::child_done`].
 static LIVE_TASKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// s247: tasks live anywhere in the process now.
+/// wolf-lang#803: tasks live anywhere in the process now.
 #[cfg(unix)]
 pub(crate) fn live_tasks() -> usize {
     LIVE_TASKS.load(SeqCst)
@@ -228,7 +228,7 @@ impl ScopeInner {
     }
 
     /// Keep `bytes` alive as long as this scope, and answer where they
-    /// live (s179). The words are 8-aligned, which every flat capture
+    /// live (wolf-lang#451). The words are 8-aligned, which every flat capture
     /// layout is (`pack_task_env` rounds each field to 8).
     pub(crate) fn keep_env(&self, bytes: &[u8]) -> *mut u8 {
         let mut words = vec![0u64; bytes.len().div_ceil(8).max(1)].into_boxed_slice();
@@ -277,7 +277,7 @@ impl ScopeInner {
             self.cv.notify_all();
         }
         // And every parked wait in the process, which re-checks its own
-        // scope chain (s231: parked waits no longer poll on a timer).
+        // scope chain (wolf-lang#716: parked waits no longer poll on a timer).
         super::parked::wake_all();
     }
 
@@ -352,7 +352,7 @@ impl ScopeInner {
     /// A child finished with `reason`. Failures cancel the scope
     /// (`[conc.task.fail]`); the last child out wakes the join.
     pub fn child_done(&self, id: u64, reason: ExitReason) {
-        // s247 (`[os.proc.fork]`): the process-wide count drops FIRST, so a
+        // wolf-lang#803 (`[os.proc.fork]`): the process-wide count drops FIRST, so a
         // join that sees this scope's last child done also sees no task
         // live — a fork right after the join is never `busy` for a task that
         // has ended. (Dropping it after the lock let `main` leave the join
@@ -428,13 +428,13 @@ impl ScopeInner {
     }
 
     /// A runtime-owned blocking point that completes only when the
-    /// scope is cancelled — predates s33's channels as the "blocked
+    /// scope is cancelled — predates `f0da6e6`'s channels as the "blocked
     /// forever" stand-in (the sibling-cancel acceptance still uses
     /// it). Fires a cancel-check event on every wakeup.
     pub fn wait_cancelled(&self) {
         pool::blocking(|| {
             // Enclosing-scope cancellation notifies a *parent's* cv, not
-            // ours: the parked registry nudges us instead (s231); the
+            // ours: the parked registry nudges us instead (wolf-lang#716); the
             // det domain keeps its poll.
             let poll = super::hooks::det_in_domain();
             let _parked = (!poll).then(|| super::parked::park_on(self));
@@ -460,7 +460,7 @@ impl ScopeInner {
                 st.sleepers -= 1;
             }
         });
-        // Kill teardown (s34): a killed scope's task terminates here
+        // Kill teardown (`b918bad`): a killed scope's task terminates here
         // rather than resuming user code (`[conc.proc.kill]` step 1).
         pool::kill_teardown_check(self);
     }

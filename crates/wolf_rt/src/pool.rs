@@ -323,7 +323,7 @@ pub unsafe extern "C" fn __wolf_rt_pool_remove(hdr: i64, handle: i64) -> i64 {
     1
 }
 
-/// `alive` — the non-trapping liveness probe (s37, wolf-lang#11).
+/// `alive` — the non-trapping liveness probe (`01ab40c`, wolf-lang#11).
 ///
 /// # Safety
 ///

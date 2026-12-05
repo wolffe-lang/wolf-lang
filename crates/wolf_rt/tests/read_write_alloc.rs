@@ -1,4 +1,4 @@
-//! s222 (wolf-lang#635): what one read, one gathered write and one
+//! wolf-lang#649 (wolf-lang#635): what one read, one gathered write and one
 //! interpolation ask of the HOST allocator once warm — counted, not
 //! profiled.
 //!

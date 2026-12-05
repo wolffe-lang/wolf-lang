@@ -1,5 +1,5 @@
-//! Procs and supervision (s34) — Armstrong's model without the copy
-//! tax (D13; report 03 §"Wolf's answer").
+//! Procs and supervision (`b918bad`) — Armstrong's model without the copy
+//! tax (report 03 §"Wolf's answer").
 //!
 //! # The model
 //!
@@ -23,8 +23,8 @@
 //! # Exit reasons and the two teardown laws
 //!
 //! `[conc.proc.exit]`'s closed set — `normal(value) | error(value) |
-//! killed | cancelled` — is [`ProcExit`]. Reasons are VALUES (D30),
-//! delivered to monitors over ordinary s33 channels, so
+//! killed | cancelled` — is [`ProcExit`]. Reasons are VALUES,
+//! delivered to monitors over ordinary `f0da6e6` channels, so
 //! `[conc.mm.hb.proc]`'s edge rides the channel's own send↔recv
 //! synchronization. A trapped/panicked proc task becomes
 //! `error(value)` with the reserved [`TRAP_ERROR_TAG`] — a proc's
@@ -64,7 +64,7 @@
 //! frozen ahead of codegen consumption) attaches to the receiver.
 //! Bulk-free on exit walks the ledger, not the objects (D10 Tier-1
 //! wholesale free). Frozen `imm` data never enters the ledger —
-//! freezing is s42's shared tier; the v0 ledger tracks region arenas
+//! freezing is `c055bf8`'s shared tier; the v0 ledger tracks region arenas
 //! only.
 //!
 //! # link / monitor / supervision (Targets 4–5)
@@ -86,11 +86,11 @@
 //! restart-capable [`supervise`] loop ships here (restart, N-in-window
 //! give-up, escalate by returning [`Supervised::GaveUp`] to the
 //! caller — one level up, ultimately the root supervisor); richer
-//! strategy trees are s39 stdlib. Flat beats deep (AXD301).
+//! strategy trees are `dae8ea0` stdlib. Flat beats deep (AXD301).
 //!
 //! # Handlers: atomic and non-blocking (Target 3)
 //!
-//! Mailboxes are ordinary s33 channels and a proc's receive loop is
+//! Mailboxes are ordinary `f0da6e6` channels and a proc's receive loop is
 //! `select` — no selective receive, ever (03 Q3). A handler runs to
 //! completion without interleaving on proc state and may not block:
 //! statically the checker's job (c05), dynamically a debug-assert at
@@ -101,7 +101,7 @@
 //! # Codegen/sema seams (honest refusals)
 //!
 //! The `__wolf_rt_proc_*` C surface below is frozen ahead of
-//! consumption (the s28/s32/s33 pattern). Nothing emits calls to it
+//! consumption (the s28/s32/`f0da6e6` pattern). Nothing emits calls to it
 //! yet: typecheck still refuses every concurrency construct with the
 //! "concurrency typing (c05)" NotYet (spawn-with-closure gates
 //! frontend-side), so the conc corpus tier sits at `phase: resolve`
@@ -137,12 +137,12 @@ pub const ROOT_DEATH_EXIT: i32 = 121;
 
 /// The reserved `error(value)` tag of a trapped/panicked proc task —
 /// a trap becomes an exit reason at the proc boundary, and this is
-/// the value it carries until row payloads land (s39; D30 notes the
+/// the value it carries until row payloads land (`dae8ea0`; D30 notes the
 /// debug-build return trace joins it there).
 pub const TRAP_ERROR_TAG: i64 = -1;
 
 /// A proc's exit reason — `[conc.proc.exit]`'s closed set, as a
-/// value (D30). The variant order is the wire `kind` code (0..=4).
+/// value. The variant order is the wire `kind` code (0..=4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcExit {
     /// Completed with its value.
@@ -153,7 +153,7 @@ pub enum ProcExit {
     /// An error value crossed the proc boundary; panicked Rust-side
     /// tasks carry [`TRAP_ERROR_TAG`].
     Error {
-        /// The error row tag (D30).
+        /// The error row tag.
         tag: i64,
     },
     /// Kill teardown (`[conc.proc.kill]`) — defers did not run.
@@ -162,7 +162,7 @@ pub enum ProcExit {
     /// complete a value (`[conc.proc.cancel]`) — defers ran.
     Cancelled,
     /// A trap fired on a task inside the proc and was contained at
-    /// the boundary (D68, s132): the proc died by the killed-proc
+    /// the boundary (wolf-lang#204): the proc died by the killed-proc
     /// sequence (`[conc.proc.kill]` — no further user code, regions
     /// bulk-freed BEFORE delivery) and the trap's kind code rides as
     /// the reason's payload — reasons are values, never unwinding
@@ -201,9 +201,9 @@ impl ProcExit {
 
     /// Pack the reason into one channel word: kind in the low byte,
     /// payload (value, tag, or trap kind) in the upper 56 bits — the
-    /// v0 wire shape monitors receive over their s33 channel (payloads
+    /// v0 wire shape monitors receive over their `f0da6e6` channel (payloads
     /// outside ±2^55 truncate; row-value payloads replace this
-    /// packing when s39 lands them). The word shape is pinned by
+    /// packing when `dae8ea0` lands them). The word shape is pinned by
     /// snapshot below.
     pub fn encode(self) -> u64 {
         let (kind, payload) = match self {
@@ -244,7 +244,7 @@ pub enum ProcOutcome {
     Value(i64),
     /// Completed with an error value — reason `error(tag)`.
     Fail {
-        /// The error row tag (D30).
+        /// The error row tag.
         tag: i64,
     },
     /// The body acknowledged cancellation and stopped without a value
@@ -287,7 +287,7 @@ enum Block {
     },
 }
 
-/// The exit reason word of every proc ever spawned, by index (s228,
+/// The exit reason word of every proc ever spawned, by index (wolf-lang#668,
 /// wolf-lang#662).
 ///
 /// A `Proc[T]` is a copyable id with no lifetime, and
@@ -449,7 +449,7 @@ fn registry() -> &'static Mutex<Registry> {
     REGISTRY.get_or_init(|| {
         // First proc: install the region-ledger seam (native.rs calls
         // through it from now on) — the D15 lazy-init moment — and the
-        // trap-containment seam beside it (D68, s132): from the first
+        // trap-containment seam beside it (wolf-lang#204): from the first
         // proc on, a trap on a task inside a proc dies at the proc
         // boundary instead of taking the process.
         native::install_region_ledger_hooks(&LEDGER_HOOKS);
@@ -503,7 +503,7 @@ struct ProcSt {
     /// Kill requested (`[conc.proc.kill]` step 1 begun) — decides the
     /// reason ahead of anything the tree reports.
     kill_requested: bool,
-    /// A trap was contained at this proc's boundary (D68, s132): the
+    /// A trap was contained at this proc's boundary (wolf-lang#204): the
     /// trap kind code. The FIRST decided teardown wins: a fault only
     /// records into a proc that is still running and not already
     /// being killed, and once recorded it decides the reason ahead of
@@ -528,7 +528,7 @@ struct ProcSt {
     sleepers: u32,
 }
 
-/// One supervised failure domain (D13). Runtime-internal: the public
+/// One supervised failure domain. Runtime-internal: the public
 /// surface is the id-keyed functions below — no memory handle crosses
 /// the proc API.
 struct Proc {
@@ -617,13 +617,13 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
     // yet: publication (phase + tombstone) is what lets a racing
     // `monitor()` deliver immediately, and on the kill-ordered path
     // the reason must not be observable before the ledger frees
-    // (`[conc.proc.kill]` (3)-(4); `[mem.region.cap.3]` — s132 found
+    // (`[conc.proc.kill]` (3)-(4); `[mem.region.cap.3]` — wolf-lang#204 found
     // the early `Phase::Exited` write let an early monitor read
     // `fault(...)` with the breaching charge still live).
     let reason = {
         let st = proc.st.lock().unwrap();
         if let Some(kind) = st.fault {
-            // A contained trap (D68): the fault decided the teardown
+            // A contained trap: the fault decided the teardown
             // before any kill that raced in behind it — the reason
             // carries the trap kind to the join as a value.
             ProcExit::Fault { kind }
@@ -744,7 +744,7 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
     // procs yet); the wait-out-or-fence obligation lands with c10.
     if matches!(reason, ProcExit::Killed | ProcExit::Fault { .. }) {
         // Kill order (`[conc.proc.kill]`): (3) bulk-free, (4) deliver.
-        // A contained trap dies by the same sequence (D68, s132) — and
+        // A contained trap dies by the same sequence (wolf-lang#204) — and
         // free-BEFORE-deliver is the bound half of the cap contract
         // (`[mem.region.cap.3]`): by the time `fault(alloc-contract)`
         // reaches the join, the breaching proc's charge is already
@@ -870,7 +870,7 @@ fn deliver(reason: ProcExit, monitors: Vec<Arc<Chan>>, links: &[u64]) {
         // misbehaving receiver: the else-arm drops the delivery
         // rather than wedging the exit sequence.
         let _ = select(&[Arm::Send(&m, word)], None, true);
-        // s228 (#662): the proc's reference goes here, not at the end
+        // wolf-lang#668 (#662): the proc's reference goes here, not at the end
         // of the exit sequence — a compiled monitor's channel is dropped by
         // whoever lets go of it last, and the program may already
         // have received.
@@ -914,7 +914,7 @@ fn kill_mark(p: &Arc<Proc>) {
     p.scope.kill();
 }
 
-/// D68's containment (s132, the [`native::install_trap_containment`]
+/// D68's containment (wolf-lang#204, the [`native::install_trap_containment`]
 /// seam): a trap fired on the calling thread. If the calling task
 /// runs inside a proc, the proc is the failure domain
 /// (`[conc.proc.1]`): record `fault(kind)` — the first decided
@@ -974,7 +974,7 @@ fn root_died(reason: ProcExit) {
     for p in &live {
         wait_exited(p);
     }
-    // s248 (`[os.term.restore]`): the root's death is an exit the runtime
+    // wolf-lang#804 (`[os.term.restore]`): the root's death is an exit the runtime
     // owns.
     crate::term::restore_now();
     std::process::exit(ROOT_DEATH_EXIT);
@@ -1109,7 +1109,7 @@ pub fn monitor(proc: u64) -> Result<Arc<Chan>, ProcErr> {
 }
 
 /// Join `proc`: block the calling task until it exits and answer the
-/// reason (s170, wolf-lang#110 — BACKLOG B21 ruled the talk-back
+/// reason (wolf-lang#430, wolf-lang#110 — BACKLOG B21 ruled the talk-back
 /// shape to be a typed result the supervisor collects at the join).
 ///
 /// It is [`monitor`] plus a receive, deliberately: the monitor
@@ -1307,7 +1307,7 @@ pub unsafe extern "C" fn __wolf_rt_region_adopt(
 
 /// One proc's ledger: (region count, total bytes) — the per-proc
 /// resource accounting Erlang never had (thesis ~L7235–7244);
-/// s54's debugger and the s36 recorder read it here. An exited or
+/// s54's debugger and the `9c337ba` recorder read it here. An exited or
 /// stale proc reads (0, 0): its ledger was bulk-freed.
 pub fn proc_ledger(proc: u64) -> (u64, u64) {
     let Some(reg) = REGISTRY.get() else {
@@ -1396,7 +1396,7 @@ pub enum Supervised {
     Done(ProcExit),
     /// N-times-in-window exhausted: the give-up ESCALATES by
     /// returning to the caller — one level up, ultimately the root
-    /// supervisor (richer strategy trees are s39 stdlib; flat beats
+    /// supervisor (richer strategy trees are `dae8ea0` stdlib; flat beats
     /// deep).
     GaveUp {
         /// The child's final abnormal reason.
@@ -1442,7 +1442,7 @@ pub fn supervise(
 
 // ---- the C entry surface -------------------------------------------------
 //
-// Frozen ahead of consumption (the s28/s32/s33 pattern): codegen's
+// Frozen ahead of consumption (the s28/s32/`f0da6e6` pattern): codegen's
 // proc lowering will emit calls to these symbols once c05 typing and
 // the conc lowering land; the surface is fixed here first. Stale ids
 // fault cleanly as trap(stale-handle) (X5). A no-proc binary carries
@@ -1452,7 +1452,7 @@ use core::ffi::c_void;
 
 /// Spawn `entry(env)` as a proc under the root supervisor; returns
 /// the proc id. `entry` returns 0 for normal completion (value 0 in
-/// v0 — typed completion values ride the s39 row work) or an error
+/// v0 — typed completion values ride the `dae8ea0` row work) or an error
 /// tag (`[abi.err]`). Kill teardown for compiled bodies is deferred
 /// to the codegen sprint that lowers the no-defer branch — C frames
 /// are never unwound (`[conc.cancel.c]`), so blocking points inside
@@ -1484,7 +1484,7 @@ pub unsafe extern "C" fn __wolf_rt_proc_spawn(
         // their whole extent (`[conc.cancel.c]`).
         let tag = pool::suppress_kill_unwind(|| {
             // SAFETY: caller contract — lowered proc body + moved env;
-            // entered so that a kill can leave it at its park (s260).
+            // entered so that a kill can leave it at its park (wolf-lang#896).
             unsafe { super::leave::run_compiled(entry, moved_env.0) }
         });
         if tag == 0 {
@@ -1504,12 +1504,12 @@ pub extern "C" fn __wolf_rt_proc_self() -> u64 {
 
 /// Monitor `proc`: returns a fresh channel handle delivering the
 /// encoded exit reason word. Stale ids trap (stale-handle). The handle
-/// is a monitor's (s228, `chan.rs`): every channel shim takes it, and
+/// is a monitor's (wolf-lang#668, `chan.rs`): every channel shim takes it, and
 /// nothing has to free it.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_proc_monitor(proc: u64) -> *mut c_void {
     match monitor(proc) {
-        // s228 (#662): a table handle, not a leaked pointer — the
+        // wolf-lang#668 (#662): a table handle, not a leaked pointer — the
         // channel goes when its delivery has been received.
         Ok(ch) => super::chan::monitor_handle(ch),
         Err(ProcErr::Stale) => native::__wolf_rt_trap(native::trap_code::STALE_HANDLE),
@@ -1526,7 +1526,7 @@ pub extern "C" fn __wolf_rt_proc_join(proc: u64) -> u64 {
         Ok(r) => r.encode(),
         Err(ProcErr::Stale) => native::__wolf_rt_trap(native::trap_code::STALE_HANDLE),
     };
-    // s260 (#683): the join is a park; a killed joiner leaves here rather
+    // wolf-lang#896 (#683): the join is a park; a killed joiner leaves here rather
     // than answer `cancelled` to its `else`.
     // SAFETY: called by compiled code directly; nothing left to drop.
     unsafe { super::leave_if_killed() };
@@ -1555,7 +1555,7 @@ pub extern "C" fn __wolf_rt_proc_kill(proc: u64) {
     if kill(proc).is_err() {
         native::__wolf_rt_trap(native::trap_code::STALE_HANDLE);
     }
-    // s260 (#683): the kill waits for its target's end; a killer that was
+    // wolf-lang#896 (#683): the kill waits for its target's end; a killer that was
     // itself killed meanwhile leaves here.
     // SAFETY: called by compiled code directly; nothing left to drop.
     unsafe { super::leave_if_killed() };
@@ -1634,7 +1634,7 @@ mod tests {
         }
         // The packed words themselves are contract (low byte = kind).
         // fault(alloc-contract)'s word is the one the WIR reason
-        // predicates compare against ([conc.proc.exit] mapping, D68):
+        // predicates compare against ([conc.proc.exit] mapping):
         // trap kind 9 in the payload, reason class 4 in the low byte.
         assert_eq!(ProcExit::Normal { value: 7 }.encode(), (7 << 8));
         assert_eq!(ProcExit::Killed.encode(), 2);
@@ -1992,7 +1992,7 @@ mod tests {
         );
     }
 
-    /// D68's whole containment path, rt-level (s132, #187): a proc
+    /// D68's whole containment path, rt-level (wolf-lang#204, #187): a proc
     /// breaches its region cap — `__wolf_rt_region_alloc` fires
     /// `trap(alloc-contract)` at the site, the containment seam
     /// contains it at the proc boundary, and the monitor reads
@@ -2394,7 +2394,7 @@ mod tests {
         assert_eq!(__wolf_rt_proc_self(), ROOT_DOMAIN);
     }
 
-    /// s228 (wolf-lang#662): the exit words answer every index the way
+    /// wolf-lang#668 (wolf-lang#662): the exit words answer every index the way
     /// a plain vector would — through packing, a proc still running in
     /// a packed block, and reasons that do not repeat.
     #[test]
@@ -2479,7 +2479,7 @@ mod tests {
         assert_eq!(words.get(0), Some(normal0));
     }
 
-    /// s228 (wolf-lang#662): a monitor's handle is a table number, and
+    /// wolf-lang#668 (wolf-lang#662): a monitor's handle is a table number, and
     /// the table lets the channel go exactly when nothing can tell —
     /// kept while the proc owes it a delivery and while the delivery
     /// sits unread, dropped once it has been received, and an ordinary
@@ -2585,7 +2585,7 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), (Some(w), Some(w)));
     }
 
-    /// s170 (`[conc.proc.join]`, wolf-lang#110): the blocking join
+    /// wolf-lang#430 (`[conc.proc.join]`, wolf-lang#110): the blocking join
     /// answers the SAME reason a monitor would, and it answers it for
     /// every class — the ok half is `normal`'s value, everything else
     /// is an abnormal class the lowering turns into a row tag.

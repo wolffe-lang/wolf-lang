@@ -1,8 +1,8 @@
-//! s225 (wolf-lang#534): replacing the running program, and removing a
+//! wolf-lang#651 (wolf-lang#534): replacing the running program, and removing a
 //! variable from its environment — `[os.proc.exec]`, `[os.env.unset]`.
 //!
 //! A module of its own rather than more of `os.rs`: the spawn family
-//! there is another lane's ground (s219), and nothing here shares its
+//! there is another lane's ground (wolf-lang#636), and nothing here shares its
 //! child table. What it does share is reused, not copied: the map's
 //! shape rules ([`crate::os::map_of`]), the process family's codes
 //! ([`crate::os::proc_code`]) and the fs table's duplicates
@@ -45,7 +45,7 @@
 //! trampoline) reset to the default at the exec, as POSIX says of any
 //! caught signal; an IGNORED signal stays ignored, as POSIX also says —
 //! a native program leaves `SIGPIPE` as it inherited it, so this
-//! touches no disposition but one: s246, a fault meaning the program
+//! touches no disposition but one: wolf-lang#789, a fault meaning the program
 //! ignores (`os_signal_ignore_one(SEGMENT_FAULT)`), which the stack
 //! guard's handler holds, is set `SIG_IGN` just before `execve` (and the
 //! handler put back if it fails).
@@ -59,7 +59,7 @@ use crate::str::view;
 /// environment handed to the new program names no `PATH`.
 pub const DEFAULT_PATH: &str = "/usr/bin:/bin";
 
-/// `env_unset(name) -> () ! {invalid}` (s225, `[os.env.unset]`) —
+/// `env_unset(name) -> () ! {invalid}` (wolf-lang#651, `[os.env.unset]`) —
 /// removes `name` from the process's real environment. Removing a
 /// variable that is not there succeeds (POSIX `unsetenv`). Codes: 0 ok,
 /// 1 `invalid` — an empty name, or one holding `=` or NUL, `env_set`'s
@@ -185,7 +185,7 @@ fn code_of(tag: &str) -> i64 {
 }
 
 /// `os_exec(exe: str, argv: List[str], env: List[str], map: List[int])
-/// -> () ! {denied, invalid, io, not_found, unsupported}` (s225,
+/// -> () ! {denied, invalid, io, not_found, unsupported}` (wolf-lang#651,
 /// `[os.proc.exec]`). Returns only on failure, with the row's code (the
 /// process family's numbering, [`proc_code`]); on success the process
 /// is the new program and nothing returns. See the module doc for the
@@ -197,7 +197,7 @@ fn code_of(tag: &str) -> i64 {
 /// headers; `map` a live `List[int]` header.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_os_exec(ep: i64, el: i64, argv: i64, env: i64, map: i64) -> i64 {
-    // s260 (#682): a failed `execve`'s number is kept in `os_error()`
+    // wolf-lang#896 (#682): a failed `execve`'s number is kept in `os_error()`
     // (`ENOEXEC` for a file with no `#!` line); every refusal decided
     // before the exec leaves 0.
     crate::fs::os_error_clear();
@@ -251,7 +251,7 @@ pub fn exec_now(
             };
             placed.push((t as InheritFd, src));
         }
-        // s266 (#936, R-s266-3 A): the search's own refusals carry the
+        // wolf-lang#949 (#936): the search's own refusals carry the
         // number `execvp(3)` reports, as the spawns' search does —
         // `ENOENT` when no candidate exists, `EACCES` when one is a file
         // without an execute bit; a name holding `/` is the kernel's.
@@ -349,7 +349,7 @@ mod unix {
                     libc::close(t);
                 }
             }
-            // s246 (`[os.signal.disp.one]`): a fault meaning this program
+            // wolf-lang#789 (`[os.signal.disp.one]`): a fault meaning this program
             // ignores (its stack guard's handler, which does not survive the
             // exec, holds that choice) is `SIG_IGN` in the new program, as
             // any ignored signal is; a failed exec gives the handler back.
@@ -499,7 +499,7 @@ mod tests {
         drop(f);
     }
 
-    /// s260 (#682): a file with no `#!` line is `io` with `ENOEXEC` in
+    /// wolf-lang#896 (#682): a file with no `#!` line is `io` with `ENOEXEC` in
     /// `os_error()`, the process left as it was — and nothing ran it
     /// (the marker the file would write is absent); a refusal decided
     /// before the exec leaves the word 0.

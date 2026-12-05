@@ -1,4 +1,4 @@
-//! s149 (wolf-lang#289, #290): what one accepted connection and one
+//! wolf-lang#306 (wolf-lang#289, #290): what one accepted connection and one
 //! served file COST THE KERNEL on linux, counted the way lobo#9
 //! counted them — `strace` over a child that does exactly the two
 //! things a static-file server does per request, and assertions on

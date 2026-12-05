@@ -1,4 +1,4 @@
-//! s34 — `[conc.proc.root]`: the root supervisor's domain is the
+//! `b918bad` — `[conc.proc.root]`: the root supervisor's domain is the
 //! process. A proc linked to the root domain exits abnormally ⇒ the
 //! root domain dies ⇒ the killed-proc sequence runs for every live
 //! proc (their regions bulk-free, their defers do NOT run) and the

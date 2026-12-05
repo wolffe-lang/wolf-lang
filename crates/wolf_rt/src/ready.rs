@@ -1,4 +1,4 @@
-//! s290, the one wait (`[os.ready.wait]`, `[os.ready.set]`,
+//! wolf-lang#1102, the one wait (`[os.ready.wait]`, `[os.ready.set]`,
 //! `[os.ready.facts]`; wolf-std#146's M1): one wait over files (the fs
 //! table: pty masters, pipes, terminals, regular files), sockets (the net
 //! table: listeners and streams) and signal meanings, answering EVERY ready

@@ -1,5 +1,5 @@
 //! glibc's malloc arena limit and mmap threshold, settled before any thread
-//! runs the program (s286, wolf-lang#1051; wolf-lang#1175).
+//! runs the program (wolf-lang#1077, wolf-lang#1051; wolf-lang#1175).
 //!
 //! glibc gives each new thread a malloc arena. The first time a thread
 //! needs one past glibc's test bound (`M_ARENA_TEST`: 8 where `long` is 8

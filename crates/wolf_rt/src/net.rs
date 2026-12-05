@@ -1,23 +1,23 @@
-//! The s39 net entry points — blocking TCP v0, the runtime half of the
+//! The `dae8ea0` net entry points — blocking TCP v0, the runtime half of the
 //! `net_*` builtin tier.
 //!
 //! Every operation here carries the `net` capability (I13's tagging
 //! discipline, same ledger as the fs tier's `fs` tag; enforcement/audit
-//! UX is s40+s51). The comptime sandbox refuses the whole family
+//! UX is `73ea338`+`9107242`). The comptime sandbox refuses the whole family
 //! categorically (D33: `wolf add` must never mean arbitrary code talks
 //! to the network with the builder's credentials).
 //!
-//! # Posture (X6; s35 reactor-routed on the native linux, macOS, and windows runtimes)
+//! # Posture (X6; `bcbae98` reactor-routed on the native linux, macOS, and windows runtimes)
 //!
 //! v0 shipped this module *blocking-syscall-shaped*: plain `std::net`
-//! calls on the calling thread. s35 keeps every v0 signature and
+//! calls on the calling thread. `bcbae98` keeps every v0 signature and
 //! routes the parking calls — `accept`, `read`, `write` — through the
 //! io reactor on linux, macOS, and windows (the native runtime's
 //! platform floor, the same gate as the task layer — epoll, kqueue
-//! since s59, `WSAPoll` since s60b): readiness is awaited in the reactor
+//! since `7a77edd`, `WSAPoll` since wolf-lang#218): readiness is awaited in the reactor
 //! first (a runtime-owned park — blocking compensation applies, kill
 //! teardown reaches it, deadlines compose), then the syscall runs
-//! without blocking. Since s138 (#242, `[os.net.accept]`) that last
+//! without blocking. Since wolf-lang#244 (#242, `[os.net.accept]`) that last
 //! clause is TRUE for `accept` rather than assumed: a listener lives
 //! non-blocking under the runtime on the reactor hosts, so a wake that
 //! finds nothing to take — N hands on one inherited listener, one
@@ -25,7 +25,7 @@
 //! back to the reactor against the SAME budget instead of parking in
 //! the kernel's accept queue with the deadline already spent (the
 //! measured shape: a hand alive at 0.0% CPU that answers nothing
-//! until the next connection). Since s141 (#257, `[os.net.io]`) THE
+//! until the next connection). Since wolf-lang#262 (#257, `[os.net.io]`) THE
 //! SYSCALL GOES FIRST on every socket: streams live non-blocking under
 //! the runtime too, and `read`, `write`, `writev` and `accept` try the
 //! syscall before asking the reactor anything. A park (the
@@ -45,7 +45,7 @@
 //! (`wolf_mem::ubcheck`'s net tier) keeps its v0 blocking path
 //! everywhere — the checked machine single-steps under a budget and
 //! owes no scheduling; its io story joins the simulated reactor in
-//! s36 against the reactor's seam.
+//! `9c337ba` against the reactor's seam.
 //!
 //! `connect` remains the one blocking syscall: routing it through the
 //! reactor needs a raw nonblocking-socket floor (EINPROGRESS +
@@ -58,15 +58,15 @@
 //! [`NetTable::set_deadline`] arms a per-socket budget applied to
 //! each subsequent parking call; a fired deadline resolves as the
 //! `timeout` row (v0 declared the tag with no way to reach it — the
-//! reactor's timer wheel makes it real). Since s141 a write's budget
+//! reactor's timer wheel makes it real). Since wolf-lang#262 a write's budget
 //! covers the WHOLE drain, not admission alone: a body larger than the
 //! send buffer parks on `WouldBlock` between chunks, every park against
-//! the budget computed when the call began (before s141 the drain rode
+//! the budget computed when the call began (before wolf-lang#262 the drain rode
 //! a blocking syscall past any budget). Reactor hosts only (linux,
 //! macOS, windows), like the route itself: elsewhere the call is an
 //! honest `io` refusal, never a silently-inert deadline.
 //!
-//! # Error rows (D30)
+//! # Error rows
 //!
 //! Errors are payload rows, never traps or sentinels. The v0 tag
 //! vocabulary is `{refused, timeout, closed, io}` (rule 3 of the
@@ -74,7 +74,7 @@
 //! outside a builtin's declared row coarsens to `io`). [`err_tag`] is
 //! the single mapping table; the checked executor
 //! (`wolf_mem::ubcheck::net_err_tag`) mirrors it by hand — this crate
-//! may depend on nothing in the compiler (D15) — and the driver's
+//! may depend on nothing in the compiler — and the driver's
 //! `net_parity` test pins the two against each other, exactly the
 //! fmt-shim precedent.
 //!
@@ -103,7 +103,7 @@ pub fn err_tag(kind: std::io::ErrorKind) -> &'static str {
         K::ConnectionRefused => "refused",
         K::TimedOut | K::WouldBlock => "timeout",
         K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe | K::NotConnected => "closed",
-        // s136 (#227): the path rows of the unix-domain family — a
+        // wolf-lang#236 (#227): the path rows of the unix-domain family — a
         // missing directory or socket file, a permission the caller
         // lacks, a path already bound. Only the builtins that declare
         // them see them; everywhere else lowering (and the checked
@@ -116,7 +116,7 @@ pub fn err_tag(kind: std::io::ErrorKind) -> &'static str {
 }
 
 /// A host refusal as the net row it raises, its number left in
-/// `os_error()` (s239, wolf-lang#751, `[os.fs.error]`: the net family
+/// `os_error()` (wolf-lang#760, wolf-lang#751, `[os.fs.error]`: the net family
 /// sets the word as the fs family does, so a failed accept can name
 /// EMFILE or ENFILE). `WouldBlock` is never a refusal — it is the
 /// kernel's "not yet", which the runtime parks on and which the checked
@@ -144,7 +144,7 @@ fn host_io(e: &std::io::Error) -> NetErr {
 pub enum Sock {
     Listener(TcpListener),
     Stream(TcpStream),
-    /// s136 (#227, `[os.net.unix]`): an `AF_UNIX` listener and the
+    /// wolf-lang#236 (#227, `[os.net.unix]`): an `AF_UNIX` listener and the
     /// path it bound. The runtime created the socket file, so the
     /// runtime removes it: `close` unlinks the path (the cleanup
     /// posture the clause states). Unix hosts only — windows refuses
@@ -191,7 +191,7 @@ impl Sock {
     }
 
     /// One write: what the kernel took, which a non-blocking stream
-    /// may answer short (s141 — the drain loop is the caller's).
+    /// may answer short (wolf-lang#262 — the drain loop is the caller's).
     fn write(&self, bytes: &[u8]) -> std::io::Result<usize> {
         #[cfg(test)]
         witness::op();
@@ -209,7 +209,7 @@ impl Sock {
         }
     }
 
-    /// One gathered write (s141, #254): std's `write_vectored`, which
+    /// One gathered write (wolf-lang#262, #254): std's `write_vectored`, which
     /// is `writev(2)` on unix and `WSASend` on windows — no copy, one
     /// syscall for every part the kernel takes at once.
     fn write_vectored(&self, bufs: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
@@ -229,7 +229,7 @@ impl Sock {
         }
     }
 
-    /// s290 (`[os.net.write.some]`): one send that never parks, whatever
+    /// wolf-lang#1102 (`[os.net.write.some]`): one send that never parks, whatever
     /// the socket's mode: `send(2)` with `MSG_DONTWAIT` on unix (and
     /// `MSG_NOSIGNAL` where the host has it: macOS's sockets carry std's
     /// `SO_NOSIGPIPE`), the non-blocking stream's own write on windows.
@@ -303,8 +303,8 @@ impl Sock {
     }
 
     /// The socket's blocking mode: every socket the table holds lives
-    /// non-blocking on the reactor hosts — a listener since s138
-    /// (`[os.net.accept]`), a stream since s141 (`[os.net.io]`) — so
+    /// non-blocking on the reactor hosts — a listener since wolf-lang#244
+    /// (`[os.net.accept]`), a stream since wolf-lang#262 (`[os.net.io]`) — so
     /// the syscall can go first and the runtime parks only on the
     /// kernel's `WouldBlock`.
     fn set_nonblocking(&self, on: bool) -> std::io::Result<()> {
@@ -347,7 +347,7 @@ impl Sock {
     }
 }
 
-/// Where `TCP_NODELAY` stands on one stream (s149, wolf-lang#290,
+/// Where `TCP_NODELAY` stands on one stream (wolf-lang#306, wolf-lang#290,
 /// `[os.net.nodelay]`). The DEFAULT is unchanged — Nagle is off from
 /// the program's point of view on every TCP stream the runtime hands
 /// out — but the `setsockopt` is paid at the last moment it can
@@ -417,14 +417,14 @@ struct Entry {
     sock: Sock,
     /// Per-op deadline budget in milliseconds, 0 for none
     /// ([`NetTable::set_deadline`]; honored by the reactor route —
-    /// linux and macOS since s59).
+    /// linux and macOS since `7a77edd`).
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
         allow(dead_code)
     )]
     deadline_ms: std::sync::atomic::AtomicU64,
     /// `[os.net.nodelay]`'s default, and when it was paid to the
-    /// kernel (s149, #290): a [`Nodelay`] as its `u8`.
+    /// kernel (wolf-lang#306, #290): a [`Nodelay`] as its `u8`.
     nodelay: std::sync::atomic::AtomicU8,
     /// The lock rows' witness of this socket's close (test builds only).
     /// The last field, so it drops after the socket.
@@ -498,7 +498,7 @@ impl Entry {
         }
     }
 
-    /// What a park needs (s141): the raw OS handle (a stream when
+    /// What a park needs (wolf-lang#262): the raw OS handle (a stream when
     /// `want_stream`, else a listener; the wrong kind is `io`) and the
     /// armed deadline as an absolute instant, so every park a call makes
     /// goes against the budget computed when the call began.
@@ -522,7 +522,7 @@ impl Entry {
     }
 
     /// [`NetTable::read`]'s syscall half, into the caller's buffer
-    /// (s222: the shims lend the thread's reusable one —
+    /// (wolf-lang#649: the shims lend the thread's reusable one —
     /// `crate::scratch` — so no read allocates or zeroes a buffer of
     /// its own). `buf` is non-empty. `Ok(None)` is `WouldBlock`:
     /// nothing there yet, the caller parks.
@@ -548,7 +548,7 @@ impl Entry {
             return Err("io");
         }
         while *at < bytes.len() {
-            // s149 (#290): the option before the write it could
+            // wolf-lang#306 (#290): the option before the write it could
             // delay, never before the write it could not.
             self.arm_nodelay()?;
             match self.sock.write(&bytes[*at..]) {
@@ -576,7 +576,7 @@ impl Entry {
             return Err("io");
         }
         while !bufs.is_empty() {
-            // s149 (#290), as in `write_ready`: a gathered write is
+            // wolf-lang#306 (#290), as in `write_ready`: a gathered write is
             // one write, and a continuation of one is the segment
             // Nagle would sit on.
             self.arm_nodelay()?;
@@ -665,7 +665,7 @@ impl Entry {
         let Sock::Stream(s) = &self.sock else {
             return Err("io");
         };
-        // s149 (#290): a program that ASKS is answered at once — the
+        // wolf-lang#306 (#290): a program that ASKS is answered at once — the
         // deferral is the runtime's own default finding a cheaper
         // moment, never a program's call being put off. `false` also
         // ends the deferral: the runtime does not set an option the
@@ -703,7 +703,7 @@ impl Entry {
     }
 }
 
-/// A listener's posture before it enters a table (s138): non-blocking
+/// A listener's posture before it enters a table (wolf-lang#244): non-blocking
 /// on the reactor hosts, so the accept after a wake takes the
 /// connection or answers `WouldBlock`. A listener the runtime cannot put
 /// under its posture is `io`.
@@ -714,7 +714,7 @@ fn listener_posture(s: &Sock) -> Result<(), NetErr> {
     Ok(())
 }
 
-/// A stream's posture before it enters a table (s141): non-blocking on
+/// A stream's posture before it enters a table (wolf-lang#262): non-blocking on
 /// the reactor hosts unless the kernel already handed it over so
 /// (`already`, `accept4`). `TCP_NODELAY` is deferred to the first write
 /// Nagle could hold back ([`Entry::arm_nodelay`]).
@@ -785,8 +785,8 @@ fn bind_unix(path: &str) -> Result<Sock, NetErr> {
 /// it — each holds the entry only for that syscall, never across a park
 /// — and close the descriptor HERE, so it is closed when the close
 /// returns, as it was when the close ran inside the lock. A unix-domain
-/// listener's path is unlinked after its descriptor closes (s136); an
-/// EMPTY path is an adopted listener (s137, `[os.proc.inherit]`), whose
+/// listener's path is unlinked after its descriptor closes (wolf-lang#236); an
+/// EMPTY path is an adopted listener (wolf-lang#240, `[os.proc.inherit]`), whose
 /// file the parent bound and the parent removes.
 fn finish_close(mut e: std::sync::Arc<Entry>) {
     let mut round = 0u32;
@@ -830,13 +830,13 @@ fn wait_out(round: &mut u32) {
 /// Deliberately NOT the OS fd: wolf handles are this table's own
 /// numbers, so a forged handle can never alias a foreign OS fd. The
 /// first handle is 0 and each later one is one more; a number is never
-/// reused and a closed socket's storage always is (s228, wolf-lang#661
+/// reused and a closed socket's storage always is (wolf-lang#668, wolf-lang#661
 /// — [`crate::handles`] has the scheme and the use-after-close
 /// argument).
 #[derive(Debug)]
 pub struct NetTable {
     socks: Handles<std::sync::Arc<Entry>>,
-    /// s137 (#235, `[os.proc.inherit]`): the OS descriptors this table
+    /// wolf-lang#240 (#235, `[os.proc.inherit]`): the OS descriptors this table
     /// ADOPTED through [`NetTable::adopt_listener`]. An adopted fd is
     /// owned by exactly one slot; adopting the same number twice would
     /// give two slots one descriptor (a double close waiting to
@@ -846,13 +846,13 @@ pub struct NetTable {
     adopted: Vec<std::os::fd::RawFd>,
 }
 
-/// s137 (#234): the `listen(2)` queue hint a `backlog <= 0` asks for —
+/// wolf-lang#240 (#234): the `listen(2)` queue hint a `backlog <= 0` asks for —
 /// std's own number, so `net_listen_with(addr, false, 0)` is
 /// `net_listen(addr)` call for call.
 #[cfg(unix)]
 const DEFAULT_BACKLOG: i64 = 128;
 
-/// s137 (#234, `[os.net.listen.opts]`): bind + listen a TCP socket by
+/// wolf-lang#240 (#234, `[os.net.listen.opts]`): bind + listen a TCP socket by
 /// hand so the options land BEFORE the bind — `SO_REUSEPORT` after
 /// `bind` is too late, which is why `std::net::TcpListener::bind` (which
 /// sets `SO_REUSEADDR` only) cannot serve this call. The socket is
@@ -964,7 +964,7 @@ fn bind_with(addr: &str, reuse_port: bool, backlog: i64) -> std::io::Result<TcpL
     Ok(l)
 }
 
-/// s137 (#235, `[os.proc.inherit]`): what an OS descriptor handed to
+/// wolf-lang#240 (#235, `[os.proc.inherit]`): what an OS descriptor handed to
 /// this process IS — a listening stream socket of a family the table
 /// serves, or not ours to adopt. Three questions, each answered by the
 /// kernel rather than trusted from the caller: `SO_TYPE` (a stream
@@ -1031,7 +1031,7 @@ fn inherited_listener_family(raw: std::os::fd::RawFd) -> Option<libc::c_int> {
 }
 
 /// `accept4(2)` — one call for the connection AND the posture the
-/// runtime puts every stream under (s149, wolf-lang#290,
+/// runtime puts every stream under (wolf-lang#306, wolf-lang#290,
 /// `[os.net.accept]`). std's accept asks the kernel for
 /// `SOCK_CLOEXEC` only and the runtime then spent a second syscall
 /// making the new stream non-blocking; on a host that has `accept4`
@@ -1069,7 +1069,7 @@ fn accept4(listener: std::os::fd::RawFd) -> std::io::Result<std::os::fd::OwnedFd
     }
 }
 
-/// [`Sock::accept`]'s TCP half on a host WITH `accept4` (s149, #290):
+/// [`Sock::accept`]'s TCP half on a host WITH `accept4` (wolf-lang#306, #290):
 /// the connection and the runtime's posture in one call, so the
 /// `true` it reports spares [`NetTable::push_stream_under`] the flag
 /// write.
@@ -1103,7 +1103,7 @@ fn accept_unix(l: &UnixListener) -> std::io::Result<(Sock, bool)> {
 }
 
 /// `O_NONBLOCK` on a raw descriptor this table does not own yet (the
-/// adopt path, s138): `true` when the flag is set afterwards. A
+/// adopt path, wolf-lang#244): `true` when the flag is set afterwards. A
 /// `fcntl` refusal answers `false` and the descriptor is left as it
 /// was.
 #[cfg(unix)]
@@ -1123,7 +1123,7 @@ pub type NetErr = &'static str;
 
 /// The hosts whose parking calls await readiness in the reactor
 /// BEFORE the syscall (linux, macOS, windows — the module doc's
-/// posture). On these a listener lives non-blocking (s138,
+/// posture). On these a listener lives non-blocking (wolf-lang#244,
 /// `[os.net.accept]`); a tier-2 host with no reactor keeps the v0
 /// blocking syscall, and has no shared listener to lose a race on.
 const REACTOR_HOST: bool = cfg!(any(
@@ -1152,7 +1152,7 @@ type ParkSpec = (crate::poll::RawIo, Option<std::time::Instant>);
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 type ParkSpec = ();
 
-/// THE SYSCALL GOES FIRST (s141, #257, `[os.net.io]`): run `attempt`;
+/// THE SYSCALL GOES FIRST (wolf-lang#262, #257, `[os.net.io]`): run `attempt`;
 /// `Some` is the answer, `None` is the kernel saying not yet
 /// (`WouldBlock`, or an accept's aborted connection), after which the
 /// caller parks in the reactor for `interest` against `spec`'s budget
@@ -1213,9 +1213,9 @@ fn drain(
 /// shape the tree writes, and `IOV_MAX` is 1024.
 const GATHER_INLINE: usize = 16;
 
-/// A gather's `IoSlice` run (s222, wolf-lang#635): built on the stack
+/// A gather's `IoSlice` run (wolf-lang#649, wolf-lang#635): built on the stack
 /// for up to [`GATHER_INLINE`] non-empty parts, so a gathered write
-/// asks the host allocator for nothing — until s222 every
+/// asks the host allocator for nothing — until wolf-lang#649 every
 /// `net_writev_head` paid two malloc/free pairs (the part list and the
 /// collected run). Past the inline count it spills to one `Vec`, the
 /// old shape. Empty parts never enter it, so they never reach the
@@ -1283,7 +1283,7 @@ fn drain_vectored(
 thread_local! {
     /// How many times THIS thread parked in the reactor through
     /// [`wait_raw`] — the tests' proof that a ready socket is answered
-    /// by the syscall alone (s141). Thread-local so parallel tests
+    /// by the syscall alone (wolf-lang#262). Thread-local so parallel tests
     /// parking on their own sockets cannot be mistaken for ours.
     static PARKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -1291,7 +1291,7 @@ thread_local! {
 /// One readiness park in the reactor, resolved as the row the net
 /// tier answers: `timeout` when the budget fires first, `io` for a
 /// killed proc on a non-unwindable frame — a row no compiled program
-/// sees since s260 (#683): the shim's exit leaves the killed task
+/// sees since wolf-lang#896 (#683): the shim's exit leaves the killed task
 /// (`task::leave`) before the row returns. The net flavor of the wait
 /// is kill-only — see reactor.rs's cancellation section.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -1306,7 +1306,7 @@ fn wait_raw(
         crate::reactor::IoWait::Ready => Ok(()),
         crate::reactor::IoWait::TimedOut => Err("timeout"),
         crate::reactor::IoWait::Cancelled => Err("io"),
-        // s239 (wolf-lang#750): the readiness set could not be made — a
+        // wolf-lang#760 (wolf-lang#750): the readiness set could not be made — a
         // process at its descriptor limit — so nothing waited. `io`,
         // the call's own row, never an abort.
         crate::reactor::IoWait::Unavailable(code) => {
@@ -1339,7 +1339,7 @@ impl NetTable {
         self.socks.insert(std::sync::Arc::new(Entry::new(s)))
     }
 
-    /// A LISTENER enters the table (s138, #242, `[os.net.accept]`):
+    /// A LISTENER enters the table (wolf-lang#244, #242, `[os.net.accept]`):
     /// non-blocking on the reactor hosts, so that the accept which
     /// follows a readiness wake takes the connection or answers
     /// `WouldBlock` — never parks in the kernel with the deadline
@@ -1357,7 +1357,7 @@ impl NetTable {
         Ok(self.push(s))
     }
 
-    /// A STREAM enters the table (s141): accepted or dialed, TCP or
+    /// A STREAM enters the table (wolf-lang#262): accepted or dialed, TCP or
     /// unix-domain, every one takes the same posture here and nowhere
     /// else. Non-blocking on the reactor hosts (#257, `[os.net.io]`),
     /// so `read`/`write` try the syscall first and park only on
@@ -1371,7 +1371,7 @@ impl NetTable {
     /// blocking (the syscall itself parks there), Nagle off all the
     /// same.
     ///
-    /// s149 (#290) moved WHEN each half is paid, not what it means.
+    /// wolf-lang#306 (#290) moved WHEN each half is paid, not what it means.
     /// The non-blocking flag rides the accept itself where the host
     /// has `accept4`, so this function writes it only for a dialed
     /// stream or a host without the call; `TCP_NODELAY` is deferred
@@ -1384,7 +1384,7 @@ impl NetTable {
     }
 
     /// [`NetTable::push_stream`] for a stream the KERNEL already
-    /// handed over non-blocking (s149, #290: `accept4(SOCK_NONBLOCK)`
+    /// handed over non-blocking (wolf-lang#306, #290: `accept4(SOCK_NONBLOCK)`
     /// on the hosts that have it). `already` is what the acquisition
     /// call knows and nothing else can: on linux the posture arrives
     /// with the connection, on macOS and windows it costs the flag
@@ -1409,7 +1409,7 @@ impl NetTable {
     }
 
     /// What a park needs, snapshotted under the table lock BEFORE the
-    /// first syscall attempt (s141): the raw OS fd (a stream when
+    /// first syscall attempt (wolf-lang#262): the raw OS fd (a stream when
     /// `want_stream`, else a listener; the wrong kind or a closed handle is
     /// `io`) and the socket's armed deadline as an absolute instant —
     /// so every park a call makes goes against the budget computed when
@@ -1424,10 +1424,10 @@ impl NetTable {
 
     /// Park in the reactor until `fd` (a stream when `want_stream`,
     /// else a listener) is ready for `interest`, or its deadline
-    /// budget fires (`timeout`) — the s35 shape, without a syscall
+    /// budget fires (`timeout`) — the `bcbae98` shape, without a syscall
     /// first. Kept for the tests that construct a race between the
     /// wake and the take; no runtime path parks before trying since
-    /// s141. Those tests are unix-shaped (a `dup` of the listener), so
+    /// wolf-lang#262. Those tests are unix-shaped (a `dup` of the listener), so
     /// the helper is theirs alone.
     #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     fn wait_ready(&mut self, fd: i64, want_stream: bool, interest: Interest) -> Result<(), NetErr> {
@@ -1466,7 +1466,7 @@ impl NetTable {
         self.push_listener(s)
     }
 
-    /// `net_listen_with(addr, reuse_port, backlog)` (s137, #234,
+    /// `net_listen_with(addr, reuse_port, backlog)` (wolf-lang#240, #234,
     /// `[os.net.listen.opts]`): [`NetTable::listen`] with the two
     /// listener options a prefork server needs. `reuse_port` sets
     /// `SO_REUSEPORT` before the bind, so N processes (or N listeners
@@ -1480,7 +1480,7 @@ impl NetTable {
     /// hint (`<= 0`: the runtime's default; the host clamps to its
     /// `somaxconn`). Rows: an address another socket holds without
     /// the option is `exists` (the "in use" row #234 asked for, in
-    /// the vocabulary s136 already had), a privileged port `denied`,
+    /// the vocabulary wolf-lang#236 already had), a privileged port `denied`,
     /// the host `unsupported` by name, the rest `io`.
     pub fn listen_with(
         &mut self,
@@ -1492,7 +1492,7 @@ impl NetTable {
         self.push_listener(s)
     }
 
-    /// `net_adopt_listener(fd)` (s137, #235, `[os.proc.inherit]`): take
+    /// `net_adopt_listener(fd)` (wolf-lang#240, #235, `[os.proc.inherit]`): take
     /// an OS descriptor this process was HANDED — by a parent's
     /// `os_spawn_with(.., inherit)`, numbered from 3 in the child in
     /// the order given — as a listener in this table. The kernel is
@@ -1520,7 +1520,7 @@ impl NetTable {
             let Some(family) = inherited_listener_family(raw) else {
                 return Err("io");
             };
-            // s138 (`[os.net.accept]`): the listener lives non-blocking
+            // wolf-lang#244 (`[os.net.accept]`): the listener lives non-blocking
             // under this runtime, set on the RAW descriptor before
             // ownership is taken so a refusal leaves the handed number
             // open and untouched. `O_NONBLOCK` is a property of the
@@ -1563,7 +1563,7 @@ impl NetTable {
     }
 
     /// The OS descriptor behind a live handle — the spawn side's map
-    /// for `os_spawn_with`'s inherit set (s137, #235). Any live socket
+    /// for `os_spawn_with`'s inherit set (wolf-lang#240, #235). Any live socket
     /// qualifies (a listener is what a prefork master hands over; a
     /// stream is what an upgrade might); a forged or closed handle is
     /// `None`, which the caller answers as `io` BEFORE any child is
@@ -1607,7 +1607,7 @@ impl NetTable {
         Some(raw)
     }
 
-    /// `net_listen_unix(path)` (s136, #227): bind + listen an
+    /// `net_listen_unix(path)` (wolf-lang#236, #227): bind + listen an
     /// `AF_UNIX` stream socket at `path`. The path must not exist —
     /// a stale socket file is `exists`, the operator's to remove (a
     /// program that owns the path removes it first with `fs_remove`);
@@ -1616,14 +1616,14 @@ impl NetTable {
     /// it at [`NetTable::close`]. Windows: `unsupported`, by name —
     /// `AF_UNIX` exists there since Win10 1803, but `std::net` has no
     /// unix-domain surface on that host and this runtime carries no
-    /// winsock binding beyond `WSAPoll` (D15); the serving rung is
+    /// winsock binding beyond `WSAPoll`; the serving rung is
     /// named, not silently `io`.
     pub fn listen_unix(&mut self, path: &str) -> Result<i64, NetErr> {
         let s = bind_unix(path)?;
         self.push_listener(s)
     }
 
-    /// `net_connect_unix(path)` (s136, #227): dial the `AF_UNIX`
+    /// `net_connect_unix(path)` (wolf-lang#236, #227): dial the `AF_UNIX`
     /// listener at `path`. No socket file is `not_found`; a file
     /// nobody listens on (a stale one) is `refused`; a permission the
     /// caller lacks is `denied`. Windows: `unsupported`, by name.
@@ -1642,8 +1642,8 @@ impl NetTable {
     /// the reactor hosts; the deadline budget resolves `timeout`);
     /// returns the stream's fd.
     ///
-    /// s138 (#242, `[os.net.accept]`): the take and the park are a
-    /// LOOP against one budget, and since s141 (`[os.net.io]`) the
+    /// wolf-lang#244 (#242, `[os.net.accept]`): the take and the park are a
+    /// LOOP against one budget, and since wolf-lang#262 (`[os.net.io]`) the
     /// take comes FIRST — a connection already in the backlog is
     /// answered with no park at all. A readiness wake is not exclusivity —
     /// N processes on one inherited listener all wake for one
@@ -1657,7 +1657,7 @@ impl NetTable {
     /// peer that aborted between the wake and the take, which a single
     /// hand meets too. So it is not a row (a `net_accept(l)?` with no
     /// deadline armed would fail on a stranger's reset), not a
-    /// sentinel (D30), and never a trap; with a budget armed the call
+    /// sentinel, and never a trap; with a budget armed the call
     /// returns within it, without one it parks in the RUNTIME's wait
     /// rather than the kernel's.
     pub fn accept(&mut self, fd: i64) -> Result<i64, NetErr> {
@@ -1665,7 +1665,7 @@ impl NetTable {
         try_then_park(spec, Interest::Read, || self.accept_ready(fd))
     }
 
-    /// [`NetTable::accept`]'s syscall half — tried FIRST (s141), and
+    /// [`NetTable::accept`]'s syscall half — tried FIRST (wolf-lang#262), and
     /// again after every readiness wake ([`Entry::accept_ready`]); the
     /// connection it takes enters this table under the stream posture.
     /// `Ok(None)` is "nothing to take", and the caller parks against its
@@ -1699,7 +1699,7 @@ impl NetTable {
         self.push_stream(s)
     }
 
-    /// Some bytes (at most `max`), the syscall first (s141): a socket
+    /// Some bytes (at most `max`), the syscall first (wolf-lang#262): a socket
     /// that has bytes answers them with no park; one that has none
     /// parks until they arrive or the deadline budget fires
     /// (`timeout`). The peer's orderly close is the `closed` row, the
@@ -1720,7 +1720,7 @@ impl NetTable {
         self.entry(fd).ok_or("io")?.read_ready(buf)
     }
 
-    /// Write the whole buffer, the syscall first (s141): what the send
+    /// Write the whole buffer, the syscall first (wolf-lang#262): what the send
     /// buffer takes leaves at once, and a body larger than it parks on
     /// `WouldBlock` between chunks — every park against the budget
     /// computed when the call began, so `timeout` covers the whole
@@ -1735,7 +1735,7 @@ impl NetTable {
         self.entry(fd).ok_or("io")?.write_ready(bytes, at)
     }
 
-    /// `net_writev` (s141, #254, `[os.net.writev]`): every part, in
+    /// `net_writev` (wolf-lang#262, #254, `[os.net.writev]`): every part, in
     /// order, as one gathered write — `writev(2)` on unix, `WSASend` on
     /// windows, both std's own `write_vectored` — with
     /// [`NetTable::write`]'s posture and rows: the syscall first, a park
@@ -1760,7 +1760,7 @@ impl NetTable {
         self.entry(fd).ok_or("io")?.writev_ready(bufs)
     }
 
-    /// `net_write_some(fd, bytes)` (s290, `[os.net.write.some]`): ONE send
+    /// `net_write_some(fd, bytes)` (wolf-lang#1102, `[os.net.write.some]`): ONE send
     /// of `bytes`, all of them or a first part, never a park; the count the
     /// host took (at least 1 for a non-empty list; 0 for an empty one, the
     /// handle still checked and no send). `busy` when the socket takes
@@ -1776,7 +1776,7 @@ impl NetTable {
         self.entry(fd).ok_or("io")?.write_some(bytes)
     }
 
-    /// `net_peer_cred(fd)` (s290, `[os.net.peer.cred]`): `(pid, uid, gid)` of
+    /// `net_peer_cred(fd)` (wolf-lang#1102, `[os.net.peer.cred]`): `(pid, uid, gid)` of
     /// the process at the other end of a connected `AF_UNIX` stream, its
     /// effective ids as the host recorded them at the connection, its pid
     /// -1 where the host gives none. A TCP stream, a listener, a forged or
@@ -1795,7 +1795,7 @@ impl NetTable {
         }
     }
 
-    /// `net_nodelay(fd, on)` (s141, #254, `[os.net.nodelay]`): Nagle's
+    /// `net_nodelay(fd, on)` (wolf-lang#262, #254, `[os.net.nodelay]`): Nagle's
     /// algorithm off (`true`, the posture every stream enters the table
     /// with) or on (`false`) for a TCP stream. A listener, a
     /// unix-domain stream (the option is TCP's), a forged or closed
@@ -1806,7 +1806,7 @@ impl NetTable {
 
     /// Close a socket; drop closes. Double close (or a forged fd) is
     /// the `io` row. A unix-domain LISTENER's path is unlinked here
-    /// (s136, `[os.net.unix]`): the runtime bound it, the runtime
+    /// (wolf-lang#236, `[os.net.unix]`): the runtime bound it, the runtime
     /// removes it, so a clean shutdown leaves no stale socket file
     /// for the next bind to refuse as `exists`. A stream's close never
     /// touches the path. The two halves are [`NetTable::unlist`] and
@@ -1827,7 +1827,7 @@ impl NetTable {
 
     /// The first half of a close (wolf-lang#1230): the handle leaves the
     /// table — the shim tier does this under the lock — and the entry
-    /// comes back with whether its descriptor was ADOPTED (s137). An
+    /// comes back with whether its descriptor was ADOPTED (wolf-lang#240). An
     /// adopted number stays in the adopted set until its descriptor is
     /// closed ([`NetTable::unadopt`]), so a second adopt of a number that
     /// is still open is `io`, as before.
@@ -1840,7 +1840,7 @@ impl NetTable {
         Some((gone, adopted))
     }
 
-    /// s137: an adopted descriptor leaves the adopted set once it is
+    /// wolf-lang#240: an adopted descriptor leaves the adopted set once it is
     /// closed (the number may come back through a later adopt,
     /// legitimately).
     #[cfg(unix)]
@@ -1849,9 +1849,9 @@ impl NetTable {
     }
 }
 
-// ----------------------------- s106: the native shim tier (#118) --
+// ----------------------------- `7b5897b`: the native shim tier (#118) --
 //
-// The fs crossing pattern (s40/s90), applied to the table that was
+// The fs crossing pattern (`73ea338`/`17ba766`), applied to the table that was
 // waiting: every entry returns a small ERROR CODE ([`net_code`]);
 // lowering maps codes to the module's interned row tags (coarsening
 // undeclared tags to `io`, exactly the checked executor's `coarse`)
@@ -1882,7 +1882,7 @@ impl NetTable {
 // For streams the corpus discipline (one logical owner per socket) keeps
 // it moot; for a LISTENER it is not moot — N processes share one by
 // design (`[os.proc.inherit]`) — and a take that finds nothing goes
-// back to the reactor against the budget computed at entry (s138,
+// back to the reactor against the budget computed at entry (wolf-lang#244,
 // `[os.net.accept]`). The few calls that still work under the lock do so
 // for their order against a close: the adopt (the adopted set), the
 // readiness-set and spawn maps, and a close's readiness-set removal.
@@ -1903,18 +1903,18 @@ pub mod net_code {
     pub const IO: i64 = 5;
     /// `net_write_bytes`'s own verdict: a list that is not a
     /// `List[byte]` — the wrong element width, an FFI caller's shape
-    /// only since s136 typed the argument (the fs `fs_write_bytes`
+    /// only since wolf-lang#236 typed the argument (the fs `fs_write_bytes`
     /// `INVALID`, mirrored). Never [`err_tag`]'s — a bad list is
     /// refused before any syscall.
     pub const INVALID: i64 = 6;
-    /// s136 (#227): the unix-domain family on a host whose runtime
+    /// wolf-lang#236 (#227): the unix-domain family on a host whose runtime
     /// does not serve it (windows at this pin) — refused BY NAME.
     pub const UNSUPPORTED: i64 = 7;
-    /// s136: the unix-domain path rows (`[os.net.unix]`).
+    /// wolf-lang#236: the unix-domain path rows (`[os.net.unix]`).
     pub const NOT_FOUND: i64 = 8;
     pub const DENIED: i64 = 9;
     pub const EXISTS: i64 = 10;
-    /// s290 (`[os.net.write.some]`): the one send found no room
+    /// wolf-lang#1102 (`[os.net.write.some]`): the one send found no room
     /// (`[os.fs.nonblock]`'s mark, the same number as the fs family's).
     pub const BUSY: i64 = 11;
     /// `[os.net.connect.addrs]`: every supported address a host or
@@ -1928,7 +1928,7 @@ static NET: Mutex<NetTable> = Mutex::new(NetTable::new());
 
 /// The blocking dial (the module doc's recorded delta: no reactor
 /// route for connect yet), made with NO table lock held and with the
-/// pool told the worker is waiting (s231, wolf-lang#713). Until s231 the
+/// pool told the worker is waiting (wolf-lang#716, wolf-lang#713). Until wolf-lang#716 the
 /// shim dialled inside `tbl()`: a connect the kernel held — a listener
 /// whose backlog was full — held the process's socket table with it, so
 /// the very `net_accept` that would have drained the backlog waited on
@@ -2001,7 +2001,7 @@ fn dial_unix(path: &str) -> Result<Sock, NetErr> {
     }
 }
 
-/// s290 (`[os.net.peer.cred]`): the credentials the host recorded for the
+/// wolf-lang#1102 (`[os.net.peer.cred]`): the credentials the host recorded for the
 /// peer of the `AF_UNIX` stream `raw`: linux (and PAX) `SO_PEERCRED`;
 /// macOS `LOCAL_PEERCRED` (the uid and the first group) and
 /// `LOCAL_PEERPID`; freebsd `getpeereid`, pid -1.
@@ -2096,7 +2096,7 @@ fn peer_cred_of(raw: std::os::fd::RawFd) -> std::io::Result<(i64, i64, i64)> {
     }
 }
 
-/// s290 (`[os.ready.wait]`): a duplicate (close-on-exec) of the descriptor
+/// wolf-lang#1102 (`[os.ready.wait]`): a duplicate (close-on-exec) of the descriptor
 /// behind a live net handle, made under the table lock so a close by
 /// another task cannot let its number be reused while a wait holds it.
 /// `None`: a closed or forged handle, or a duplicate the host will not
@@ -2116,7 +2116,7 @@ pub(crate) fn dup_of(h: i64) -> Option<std::os::fd::OwnedFd> {
     Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
 }
 
-/// s290 (`[os.ready.set]`): `f` on the descriptor behind a live net handle,
+/// wolf-lang#1102 (`[os.ready.set]`): `f` on the descriptor behind a live net handle,
 /// under the table lock, so the descriptor stays the handle's while `f`
 /// registers it; `None` for a closed or forged handle.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -2334,7 +2334,7 @@ fn code_of_tag(tag: NetErr) -> i64 {
 /// A valid str pair.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_net_listen(ap: i64, al: i64) -> i64 {
-    // s239 (#751): every net call clears the task's host number on
+    // wolf-lang#760 (#751): every net call clears the task's host number on
     // entry; a host refusal leaves its own (`[os.fs.error]`).
     crate::fs::os_error_clear();
     let addr = unsafe { view(ap, al) };
@@ -2345,7 +2345,7 @@ pub unsafe extern "C" fn __wolf_rt_net_listen(ap: i64, al: i64) -> i64 {
 }
 
 /// `net_listen_unix(path) -> int ! {unsupported, exists, not_found,
-/// denied, io}` (s136, #227, `[os.net.unix]`) — the fd (>= 0), or
+/// denied, io}` (wolf-lang#236, #227, `[os.net.unix]`) — the fd (>= 0), or
 /// `-code`. See [`NetTable::listen_unix`] for the rows and the
 /// per-host posture.
 ///
@@ -2363,7 +2363,7 @@ pub unsafe extern "C" fn __wolf_rt_net_listen_unix(pp: i64, pl: i64) -> i64 {
 }
 
 /// `net_listen_with(addr, reuse_port, backlog) -> int ! {unsupported,
-/// exists, denied, io}` (s137, #234, `[os.net.listen.opts]`) — the fd
+/// exists, denied, io}` (wolf-lang#240, #234, `[os.net.listen.opts]`) — the fd
 /// (>= 0), or `-code`. `reuse` is the bool as an i64 (nonzero = set).
 /// See [`NetTable::listen_with`] for the rows and the per-host posture.
 ///
@@ -2385,7 +2385,7 @@ pub unsafe extern "C" fn __wolf_rt_net_listen_with(
     }
 }
 
-/// `net_adopt_listener(fd) -> int ! {unsupported, io}` (s137, #235,
+/// `net_adopt_listener(fd) -> int ! {unsupported, io}` (wolf-lang#240, #235,
 /// `[os.proc.inherit]`) — the table handle (>= 0) for an inherited OS
 /// descriptor, or `-code`. See [`NetTable::adopt_listener`].
 #[unsafe(no_mangle)]
@@ -2398,7 +2398,7 @@ pub extern "C" fn __wolf_rt_net_adopt_listener(fd: i64) -> i64 {
 }
 
 /// The OS descriptors behind a set of live handles, in order — the
-/// spawn shim's map for `os_spawn_with`'s inherit set (s137, #235).
+/// spawn shim's map for `os_spawn_with`'s inherit set (wolf-lang#240, #235).
 /// `None` when any handle is forged or closed: nothing is spawned on a
 /// bad set.
 #[cfg(unix)]
@@ -2407,7 +2407,7 @@ pub(crate) fn raw_fds_of(handles: &[i64]) -> Option<Vec<std::os::fd::RawFd>> {
     handles.iter().map(|&h| t.raw_fd_of(h)).collect()
 }
 
-/// `net_wait(fds, deadline_ms)` (s137, #127, `[os.net.wait]`): which
+/// `net_wait(fds, deadline_ms)` (wolf-lang#240, #127, `[os.net.wait]`): which
 /// of these handles can be read WITHOUT blocking. The answer is the
 /// subset, in the caller's order — a listener whose `net_accept` will
 /// not block, a stream whose `net_read` will answer bytes or `closed`.
@@ -2449,7 +2449,7 @@ pub(crate) fn wait_ready(handles: &[i64], deadline_ms: i64) -> Result<Vec<i64>, 
         i32::try_from(deadline_ms).unwrap_or(i32::MAX)
     };
     // The poll holds the worker for as long as the caller asked, so the
-    // pool compensates (s231; until then it did not).
+    // pool compensates (wolf-lang#716; until then it did not).
     let flags =
         crate::host_wait(|| crate::poll::readable(&raws, timeout)).map_err(|e| host_io(&e))?;
     Ok(handles
@@ -2460,7 +2460,7 @@ pub(crate) fn wait_ready(handles: &[i64], deadline_ms: i64) -> Result<Vec<i64>, 
 }
 
 /// `net_wait(fds: List[int], deadline_ms: int) -> List[int] ! {io}`
-/// (s137, #127, `[os.net.wait]`) — 0 with the ready subset minted
+/// (wolf-lang#240, #127, `[os.net.wait]`) — 0 with the ready subset minted
 /// through the out slot, or the `io` code. See [`wait_ready`].
 ///
 /// # Safety
@@ -2494,7 +2494,7 @@ unsafe fn __wolf_rt_net_wait_parks(hdr: i64, deadline: i64, out: i64) -> i64 {
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_wait_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_wait_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -2509,7 +2509,7 @@ pub unsafe extern "C" fn __wolf_rt_net_wait(hdr: i64, deadline: i64, out: i64) -
 }
 
 /// `net_connect_unix(path) -> int ! {unsupported, refused, not_found,
-/// denied, io}` (s136, #227) — the stream's fd, or `-code`. See
+/// denied, io}` (wolf-lang#236, #227) — the stream's fd, or `-code`. See
 /// [`NetTable::connect_unix`].
 ///
 /// # Safety
@@ -2524,7 +2524,7 @@ unsafe fn __wolf_rt_net_connect_unix_parks(pp: i64, pl: i64) -> i64 {
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_connect_unix_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_connect_unix_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -2553,11 +2553,11 @@ pub extern "C" fn __wolf_rt_net_port(fd: i64) -> i64 {
 /// `net_accept(fd) -> int ! {timeout, io}` — parks until a connection
 /// is this handle's (or the armed deadline fires); the stream's fd, or
 /// `-code`. The park-and-take loop of [`NetTable::accept`] with the
-/// table lock released across every park (s138, `[os.net.accept]`):
+/// table lock released across every park (wolf-lang#244, `[os.net.accept]`):
 /// the budget is computed ONCE at entry, so a wake that finds nothing
 /// — another hand on the same listener took the connection — waits
 /// again for what remains of it, never for a fresh budget and never
-/// in the kernel. Since s141 the take comes first: a connection
+/// in the kernel. Since wolf-lang#262 the take comes first: a connection
 /// already queued is answered with no park.
 fn __wolf_rt_net_accept_parks(fd: i64) -> i64 {
     crate::fs::os_error_clear();
@@ -2575,7 +2575,7 @@ fn __wolf_rt_net_accept_parks(fd: i64) -> i64 {
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_accept_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_accept_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_net_accept(fd: i64) -> i64 {
@@ -2601,7 +2601,7 @@ unsafe fn __wolf_rt_net_connect_parks(ap: i64, al: i64) -> i64 {
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_connect_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_connect_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -2638,7 +2638,7 @@ unsafe fn __wolf_rt_net_connect_within_parks(ap: i64, al: i64, within: i64) -> i
 }
 
 /// The exported shim: [`__wolf_rt_net_connect_within_parks`], then a killed
-/// compiled task leaves instead of returning into the program (s260, #683).
+/// compiled task leaves instead of returning into the program (wolf-lang#896, #683).
 ///
 /// # Safety
 ///
@@ -2989,7 +2989,7 @@ pub unsafe extern "C" fn __wolf_rt_net_write_bytes_until(fd: i64, hdr: i64, unti
 /// for a wrong-kind or forged fd, which wins whatever `max` says (the
 /// #40 ordering); `max <= 0` owes no syscall and no wait and hands
 /// `emit` the empty slice. `Err` is a code to return as is; otherwise
-/// `emit` sees the bytes read, in the thread's reusable buffer (s222,
+/// `emit` sees the bytes read, in the thread's reusable buffer (wolf-lang#649,
 /// #635: never a fresh zeroed one), and copies out what it keeps.
 fn read_shim<R>(fd: i64, max: i64, emit: impl FnOnce(&[u8]) -> R) -> Result<R, i64> {
     let (first, spec) = match lookup(fd, true) {
@@ -3026,7 +3026,7 @@ fn write_shim(fd: i64, bytes: &[u8]) -> i64 {
 }
 
 /// `net_read(fd, max) -> str ! {closed, timeout, utf8, io}` — the
-/// syscall first (s141): bytes that are there come back with no park;
+/// syscall first (wolf-lang#262): bytes that are there come back with no park;
 /// otherwise parks until they arrive (at most `max`, clamped to 1 MiB)
 /// or the budget fires. The peer's orderly close is `CLOSED`, a
 /// non-UTF-8 arrival is `UTF8`.
@@ -3038,8 +3038,8 @@ unsafe fn __wolf_rt_net_read_parks(fd: i64, max: i64, out: i64) -> i64 {
     crate::fs::os_error_clear();
     let emit = |bytes: &[u8]| match core::str::from_utf8(bytes) {
         Ok(s) => {
-            // s228 (wolf-lang#374): the CURRENT region, as every other
-            // materializing builtin since s160 — until here a read made
+            // wolf-lang#668 (wolf-lang#374): the CURRENT region, as every other
+            // materializing builtin since wolf-lang#373 — until here a read made
             // inside `region pass { }` stayed in the process root for
             // good, a request head per request in a server. The mem
             // tier names `net_read` a `[mem.region.escape]` site, so a
@@ -3053,7 +3053,7 @@ unsafe fn __wolf_rt_net_read_parks(fd: i64, max: i64, out: i64) -> i64 {
     read_shim(fd, max, emit).unwrap_or_else(|code| code)
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_read_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_read_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -3080,7 +3080,7 @@ unsafe fn __wolf_rt_net_write_parks(fd: i64, sp: i64, sl: i64) -> i64 {
     write_shim(fd, s.as_bytes())
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_write_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_write_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -3095,7 +3095,7 @@ pub unsafe extern "C" fn __wolf_rt_net_write(fd: i64, sp: i64, sl: i64) -> i64 {
 }
 
 /// `net_read_bytes(fd, max) -> List[byte] ! {closed, timeout, io}` —
-/// the byte twin of [`__wolf_rt_net_read`] (s115, #137): the same
+/// the byte twin of [`__wolf_rt_net_read`] (`64a38f3`, #137): the same
 /// syscall-first read, no `UTF8` verdict — bytes are bytes, so a
 /// binary body survives the crossing. The `fs_read_bytes` shape,
 /// family for family.
@@ -3112,7 +3112,7 @@ unsafe fn __wolf_rt_net_read_bytes_parks(fd: i64, max: i64, out: i64) -> i64 {
     read_shim(fd, max, emit).unwrap_or_else(|code| code)
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_read_bytes_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_read_bytes_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -3127,11 +3127,11 @@ pub unsafe extern "C" fn __wolf_rt_net_read_bytes(fd: i64, max: i64, out: i64) -
 }
 
 /// `net_write_bytes(fd, bytes) -> () ! {closed, invalid, io}` — the
-/// byte twin of [`__wolf_rt_net_write`] (s115, #137): `bytes` is a
-/// `List[byte]` (s136); a list of the wrong element width is `INVALID`
+/// byte twin of [`__wolf_rt_net_write`] (`64a38f3`, #137): `bytes` is a
+/// `List[byte]` (wolf-lang#236); a list of the wrong element width is `INVALID`
 /// and nothing is sent (the `fs_write_bytes` refusal, mirrored);
 /// otherwise the whole buffer drains with no UTF-8 gate. The list is
-/// borrowed, not copied (s141): the caller holds it for the call's
+/// borrowed, not copied (wolf-lang#262): the caller holds it for the call's
 /// duration, park included.
 ///
 /// # Safety
@@ -3145,7 +3145,7 @@ unsafe fn __wolf_rt_net_write_bytes_parks(fd: i64, hdr: i64) -> i64 {
     write_shim(fd, bytes)
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_write_bytes_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_write_bytes_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -3159,7 +3159,7 @@ pub unsafe extern "C" fn __wolf_rt_net_write_bytes(fd: i64, hdr: i64) -> i64 {
     r
 }
 
-/// `net_writev(fd, parts) -> () ! {closed, io}` (s141, #254,
+/// `net_writev(fd, parts) -> () ! {closed, io}` (wolf-lang#262, #254,
 /// `[os.net.writev]`): `parts` is a `List[List[byte]]` header — every
 /// part in order as one gathered write ([`NetTable::writev`]), with
 /// `net_write`'s posture and rows. A header of the wrong shape (an FFI
@@ -3198,7 +3198,7 @@ unsafe fn __wolf_rt_net_writev_parks(fd: i64, hdr: i64) -> i64 {
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_writev_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_writev_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -3212,7 +3212,7 @@ pub unsafe extern "C" fn __wolf_rt_net_writev(fd: i64, hdr: i64) -> i64 {
     r
 }
 
-/// `net_writev_head(fd, head, parts) -> () ! {closed, io}` (s160, #299,
+/// `net_writev_head(fd, head, parts) -> () ! {closed, io}` (wolf-lang#373, #299,
 /// `[os.net.writev.head]`): the gather with a `str` head. `head` is the
 /// two words a `str` already is, so its bytes enter the vector where
 /// they already sit — no list, no copy — and `parts` is
@@ -3258,7 +3258,7 @@ unsafe fn __wolf_rt_net_writev_head_parks(fd: i64, hp: i64, hl: i64, hdr: i64) -
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_net_writev_head_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_net_writev_head_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -3273,7 +3273,7 @@ pub unsafe extern "C" fn __wolf_rt_net_writev_head(fd: i64, hp: i64, hl: i64, hd
 }
 
 /// `net_write_some(fd: int, bytes: List[byte]) -> int ! {busy, closed,
-/// invalid, io}` (s290, `[os.net.write.some]`) — 0 and the count through
+/// invalid, io}` (wolf-lang#1102, `[os.net.write.some]`) — 0 and the count through
 /// `out`, or the code. A list of another element width is `invalid`
 /// before the handle is looked at, as `fs_write_some` refuses it.
 ///
@@ -3296,7 +3296,7 @@ pub unsafe extern "C" fn __wolf_rt_net_write_some(fd: i64, hdr: i64, out: i64) -
     }
 }
 
-/// `net_peer_cred(fd: int) -> (int, int, int) ! {io, unsupported}` (s290,
+/// `net_peer_cred(fd: int) -> (int, int, int) ! {io, unsupported}` (wolf-lang#1102,
 /// `[os.net.peer.cred]`) — 0 and `(pid, uid, gid)` through `out`, or the
 /// code.
 ///
@@ -3326,7 +3326,7 @@ pub unsafe extern "C" fn __wolf_rt_net_peer_cred(fd: i64, out: i64) -> i64 {
     }
 }
 
-/// `net_nodelay(fd, on) -> () ! {io}` (s141, #254, `[os.net.nodelay]`):
+/// `net_nodelay(fd, on) -> () ! {io}` (wolf-lang#262, #254, `[os.net.nodelay]`):
 /// Nagle off (`on != 0`, the default every stream is handed out with)
 /// or back on, for a TCP stream; anything else is `IO`.
 #[unsafe(no_mangle)]
@@ -3339,14 +3339,14 @@ pub extern "C" fn __wolf_rt_net_nodelay(fd: i64, on: i64) -> i64 {
     }
 }
 /// `net_close(fd) -> () ! {io}` — the handle leaves the table for good
-/// (s228: its number is never answered again, its storage is reused);
+/// (wolf-lang#668: its number is never answered again, its storage is reused);
 /// double close (or a forged fd) is `io`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_net_close(fd: i64) -> i64 {
     crate::fs::os_error_clear();
     let gone = {
         let mut t = tbl();
-        // s290 (`[os.ready.set]`): the handle leaves every readiness set
+        // wolf-lang#1089/#1102 (`[os.ready.set]`): the handle leaves every readiness set
         // while its descriptor is still open (the table's lock, then the
         // sets').
         if t.entry(fd).is_some() {
@@ -3373,7 +3373,7 @@ pub extern "C" fn __wolf_rt_net_close(fd: i64) -> i64 {
 
 /// `net_deadline(fd, ms) -> () ! {io}` — arm (`ms > 0`) or clear
 /// (`ms <= 0`) the socket's deadline budget ([`NetTable::set_deadline`];
-/// s106 arms what s35 built — wolf-lang#45's builtin half). Off-linux
+/// `7b5897b` arms what `bcbae98` built — wolf-lang#45's builtin half). Off-linux
 /// the honest `io` refusal, never a silently-inert deadline.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_net_deadline(fd: i64, ms: i64) -> i64 {
@@ -3475,7 +3475,7 @@ mod tests {
         assert_eq!(t.write(cli, b"x"), Err("io"));
     }
 
-    /// s35: the loopback echo under armed deadlines — the reactor
+    /// `bcbae98`: the loopback echo under armed deadlines — the reactor
     /// route end to end (readiness awaited for accept/read/write;
     /// generous budgets never fire, the roundtrip is byte-identical
     /// to the v0 path).
@@ -3501,7 +3501,7 @@ mod tests {
         t.close(srv).expect("close srv");
     }
 
-    /// s35: the `timeout` row is REACHABLE (v0 declared the tag with
+    /// `bcbae98`: the `timeout` row is REACHABLE (v0 declared the tag with
     /// no way to reach it; the reactor's timer wheel makes it real):
     /// an idle accept and an idle read fire their budgets, and the
     /// same sockets still work once readiness truly arrives.
@@ -3534,7 +3534,7 @@ mod tests {
         assert_eq!(t.set_deadline(9999, 40), Err("io"));
     }
 
-    /// s138 put every LISTENER non-blocking under the runtime; s141
+    /// wolf-lang#244 put every LISTENER non-blocking under the runtime; wolf-lang#262
     /// (#257, `[os.net.io]`) puts every STREAM there too — accepted or
     /// dialed, TCP or unix — so the syscall can go first and the park
     /// waits on the kernel's `WouldBlock`. Measured on the flag, not
@@ -3587,7 +3587,7 @@ mod tests {
             "adoption puts the descriptor under the posture"
         );
         // The accepted stream and the dialed stream are non-blocking
-        // (s141); the foreign client the runtime never held is not.
+        // (wolf-lang#262); the foreign client the runtime never held is not.
         let port = t.port(plain).expect("port");
         let cli = std::net::TcpStream::connect(format!("127.0.0.1:{port}")).expect("dial");
         t.set_deadline(plain, 5_000).expect("arm");
@@ -3620,7 +3620,7 @@ mod tests {
         let _ = std::fs::remove_file(&dir);
     }
 
-    /// s141 (#257, `[os.net.io]`): THE SYSCALL GOES FIRST. Counted on
+    /// wolf-lang#262 (#257, `[os.net.io]`): THE SYSCALL GOES FIRST. Counted on
     /// this thread's own parks ([`PARKS`]): an accept with a connection
     /// already queued, a write into an empty send buffer, and a read of
     /// bytes `poll(2)` just reported — the three calls lobo makes per
@@ -3683,7 +3683,7 @@ mod tests {
         t.close(l).expect("close");
     }
 
-    /// s141: a body larger than the send buffer drains through parks
+    /// wolf-lang#262: a body larger than the send buffer drains through parks
     /// — every chunk the kernel takes leaves, `WouldBlock` parks, the
     /// drain resumes from the byte it stopped at — and the budget now
     /// covers the WHOLE drain: a peer that never reads turns a bounded
@@ -3747,7 +3747,7 @@ mod tests {
         t.close(l).expect("close");
     }
 
-    /// s141 (#254, `[os.net.writev]`): the parts leave in order as one
+    /// wolf-lang#262 (#254, `[os.net.writev]`): the parts leave in order as one
     /// gather, empty parts included in the list and excluded from the
     /// wire; a gather larger than the send buffer resumes from the
     /// right byte of the right part after each park; all-empty parts
@@ -3816,9 +3816,9 @@ mod tests {
         t.close(l).expect("close");
     }
 
-    /// s149 (#290, `[os.net.accept]`): whichever call the host has,
+    /// wolf-lang#306 (#290, `[os.net.accept]`): whichever call the host has,
     /// the stream a program is handed arrives under the SAME posture
-    /// — non-blocking (the reactor's requirement since s141) and
+    /// — non-blocking (the reactor's requirement since wolf-lang#262) and
     /// close-on-exec (nobody's child inherits a connection by
     /// accident). On linux that posture rides `accept4` and costs no
     /// second syscall; on macOS it is std's accept plus the flag
@@ -3859,7 +3859,7 @@ mod tests {
         }
     }
 
-    /// s141 (#254, `[os.net.nodelay]`) as s149 (#290) re-timed it:
+    /// wolf-lang#262 (#254, `[os.net.nodelay]`) as wolf-lang#306 (#290) re-timed it:
     /// every TCP stream the table hands out is Nagle-off from the
     /// program's point of view, and the `setsockopt` that says so is
     /// paid at the first write Nagle could hold back — a write with
@@ -3945,11 +3945,11 @@ mod tests {
         }
     }
 
-    /// s138 (#242): the lost accept race, constructed. A second owner
+    /// wolf-lang#244 (#242): the lost accept race, constructed. A second owner
     /// of the SAME listener (a `dup` of its descriptor wrapped as a
     /// std listener — exactly what a spawned child's 3 is) takes the
     /// pending connection between this table's readiness wake and its
-    /// take. Before s138 the take was a blocking `accept(2)` and this
+    /// take. Before wolf-lang#244 the take was a blocking `accept(2)` and this
     /// test parked forever with the deadline already spent; now the
     /// take answers "nothing here" without blocking, and the public
     /// call waits again against the SAME budget and resolves it as
@@ -4019,12 +4019,12 @@ mod tests {
         watchdog.join().expect("watchdog");
     }
 
-    /// s138 (#242): the same race through the SHIM tier, timed rather
+    /// wolf-lang#244 (#242): the same race through the SHIM tier, timed rather
     /// than constructed — a thread parks in `__wolf_rt_net_accept`
     /// under a 400 ms budget while the other owner of the listener
     /// races it for one connection. Whichever wins, the shim call
     /// RETURNS within its budget: a stream when it won, `-TIMEOUT`
-    /// when it lost. Before s138 a lost race parked the thread in
+    /// when it lost. Before wolf-lang#244 a lost race parked the thread in
     /// `accept(2)` past every budget; the watchdog dial bounds that
     /// regression to a failed assertion.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -4076,7 +4076,7 @@ mod tests {
         watchdog.join().expect("watchdog");
     }
 
-    /// s141 (#254): the shim tier's gather and nodelay codes. The
+    /// wolf-lang#262 (#254): the shim tier's gather and nodelay codes. The
     /// `List[List[byte]]` header is built as lowering builds it — an
     /// 8-byte-element list of `List[byte]` header words; a header of
     /// any other shape is `IO` and nothing is sent.
@@ -4133,7 +4133,7 @@ mod tests {
         assert_eq!(t.read(srv, 4), Err("io"));
     }
 
-    // ---------------- s106: the shim tier over one process table --
+    // ---------------- `7b5897b`: the shim tier over one process table --
 
     fn pair_of(s: &str) -> (i64, i64) {
         (s.as_ptr() as i64, s.len() as i64)
@@ -4148,7 +4148,7 @@ mod tests {
         hdr as i64
     }
 
-    /// A `List[int]` — the wrong width for the byte write (s136).
+    /// A `List[int]` — the wrong width for the byte write (wolf-lang#236).
     fn int_list(bs: &[i64]) -> i64 {
         let hdr = crate::list::new_list(8);
         for &b in bs {
@@ -4310,7 +4310,7 @@ mod tests {
         }
     }
 
-    /// s136 (#227, `[os.net.unix]`): the unix-domain family through the
+    /// wolf-lang#236 (#227, `[os.net.unix]`): the unix-domain family through the
     /// extern surface on a unix host — an echo over a socket PATH, the
     /// accepted stream reading and writing like a TCP one, `net_port`
     /// answering `io` for a socket that has no port, and the cleanup
@@ -4384,10 +4384,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s136 (#227): on windows the family refuses BY NAME — the
+    /// wolf-lang#236 (#227): on windows the family refuses BY NAME — the
     /// `unsupported` code, never a bare `io` — because `std::net` has
     /// no unix-domain surface there and the runtime carries no winsock
-    /// binding for it (D15). The kernel's own answer is measured
+    /// binding for it. The kernel's own answer is measured
     /// beside it: `socket(AF_UNIX, SOCK_STREAM, 0)` through ws2_32,
     /// which the runner's Windows Server (Win10 1803+) is expected to
     /// serve — the measurement the serving rung will be sized from.
@@ -4424,7 +4424,7 @@ mod tests {
         unsafe { closesocket(s) };
     }
 
-    /// s106: the TIMEOUT code crosses the shim boundary — the armed
+    /// `7b5897b`: the TIMEOUT code crosses the shim boundary — the armed
     /// deadline fires with the table lock RELEASED (a parked read must
     /// not hold the table; see the shim tier's lock discipline), and
     /// clearing restores the indefinite wait.
@@ -4454,11 +4454,11 @@ mod tests {
         }
     }
 
-    // ---------------- s137: listener options and adoption (#234/#235) --
+    // ---------------- wolf-lang#240: listener options and adoption (#234/#235) --
 
-    /// s137 (#234, `[os.net.listen.opts]`): the option rows. Without
+    /// wolf-lang#240 (#234, `[os.net.listen.opts]`): the option rows. Without
     /// `reuse_port` a second bind of a held address is `exists` — the
-    /// "in use" row #234 asked for, spelled with the tag s136 already
+    /// "in use" row #234 asked for, spelled with the tag wolf-lang#236 already
     /// gave the vocabulary (lowering coarsens it to `io` for the plain
     /// `net_listen`, whose row is `{io}`); a group needs the option on
     /// EVERY member, so a reuse bind against a plain listener is
@@ -4519,14 +4519,14 @@ mod tests {
         }
     }
 
-    /// s137 (#234): what the kernel DOES with a `SO_REUSEPORT` group,
+    /// wolf-lang#240 (#234): what the kernel DOES with a `SO_REUSEPORT` group,
     /// MEASURED per host and pinned here so `[os.net.listen.opts]` and
     /// docs/platforms.md can never drift from the runner. Two hands on
     /// one port; each dial is accepted by whichever hand the kernel
     /// chose (the other's accept times out). linux distributes by
     /// 4-tuple hash — both hands accept. macOS hands EVERY SYN to the
     /// newest bound socket (0 to the older one — measured 0/64 by the
-    /// s137 probe, in one process and across two) and, once that
+    /// wolf-lang#240 probe, in one process and across two) and, once that
     /// socket closes, to the survivor: the port is shared, accepts are
     /// not distributed, and failover is gap-free. Both hosts: every
     /// dial is accepted by SOME hand, and the survivor takes every
@@ -4581,7 +4581,7 @@ mod tests {
         t.close(a).expect("close a");
     }
 
-    /// s137 (#235, `[os.proc.inherit]`): adoption takes a handed
+    /// wolf-lang#240 (#235, `[os.proc.inherit]`): adoption takes a handed
     /// descriptor — modelled here as a `dup` of a real listener's fd,
     /// which is exactly what a spawned child's 3 is — and the handle is
     /// the same listener (same port, accepts the dial, reads). One
@@ -4683,7 +4683,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s137: the two surfaces through the shim boundary — the fd or
+    /// wolf-lang#240: the two surfaces through the shim boundary — the fd or
     /// the negated code, the fs_open convention.
     #[cfg(unix)]
     #[test]
@@ -4725,7 +4725,7 @@ mod tests {
         assert_eq!(__wolf_rt_net_close(h), net_code::OK);
     }
 
-    /// s137 (#127, `[os.net.wait]`): readiness over a SET. Two
+    /// wolf-lang#240 (#127, `[os.net.wait]`): readiness over a SET. Two
     /// listeners are parked on and only one speaks — the answer names
     /// the one that did (the `woke_on_the_right_one` relation), and a
     /// second wait with the same set answers it again, because the
@@ -4830,7 +4830,7 @@ mod tests {
         assert_eq!(__wolf_rt_net_close(srv), net_code::OK);
     }
 
-    /// s137 (#127): the shim boundary — the ready subset arrives as a
+    /// wolf-lang#240 (#127): the shim boundary — the ready subset arrives as a
     /// minted `List[int]` through the out slot, the code is 0 or `io`,
     /// and a header of the wrong element width is `io`.
     #[cfg(any(unix, windows))]
@@ -4874,7 +4874,7 @@ mod tests {
         assert_eq!(__wolf_rt_net_close(srv), net_code::OK);
     }
 
-    /// s137 on windows: `reuse_port` and adoption refuse BY NAME (the
+    /// wolf-lang#240 on windows: `reuse_port` and adoption refuse BY NAME (the
     /// `unsupported` code, never a bare `io`), the option-less shape
     /// serves with `exists` for a held address, and the runner MEASURES
     /// what `SO_REUSEADDR` would have meant: two ws2_32 sockets both
@@ -5025,7 +5025,7 @@ mod tests {
         );
     }
 
-    /// s137 on windows: what a listener's `SOCKET` marked
+    /// wolf-lang#240 on windows: what a listener's `SOCKET` marked
     /// `HANDLE_FLAG_INHERIT` is worth across `std::process::Command`,
     /// MEASURED on the runner rather than assumed. This binary
     /// re-executes itself with the handle value named in the

@@ -1,4 +1,4 @@
-//! s236 (wolf-lang#633, #701, #742): who a process runs as, a file's
+//! wolf-lang#747 (wolf-lang#633, #701, #742): who a process runs as, a file's
 //! owner, and the drop. `[os.proc.ids]`, `[os.proc.ids.set]`,
 //! `[os.fs.owner]`.
 //!
@@ -19,7 +19,7 @@
 //! [`__wolf_rt_os_set_ids`] makes the three changes in the one order
 //! that works — the supplementary groups, then the group ids, then the
 //! user ids: once the user ids are another user's the process may no
-//! longer change a group (measured, s236: `setresuid` first leaves
+//! longer change a group (measured, wolf-lang#747: `setresuid` first leaves
 //! `setresgid` and `setgroups` both `EPERM`, and the process keeps the
 //! group id and the groups it started with). The call then READS the
 //! ids and the groups back and tries to take the old ids back, which
@@ -37,7 +37,7 @@
 //!   read-back after the drop that disagrees, an old id that can still
 //!   be taken — ends the process:
 //!   [`half_dropped`] writes one line on standard error and aborts. Not
-//!   a trap: a proc boundary contains a trap (D68), and the ids are the
+//!   a trap: a proc boundary contains a trap, and the ids are the
 //!   whole process's.
 
 #[cfg(unix)]

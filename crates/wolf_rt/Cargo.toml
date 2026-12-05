@@ -6,13 +6,13 @@ license = "GPL-3.0-or-later WITH GCC-exception-3.1"
 repository.workspace = true
 rust-version.workspace = true
 
-# `staticlib` (s28): compiled wolf programs link `libwolf_rt.a` — the
+# `staticlib`: compiled wolf programs link `libwolf_rt.a` — the
 # driver's v0 link step finds it next to the `wolf` binary. `rlib`
 # stays for the compiler-side users of the symbol/kind tables.
 [lib]
 crate-type = ["rlib", "staticlib"]
 
-# s36 (X12/D15): `sched-test` compiles the schedule-point hooks and
+# `9c337ba` (X12/D15): `sched-test` compiles the schedule-point hooks and
 # the deterministic test scheduler into the staticlib — the future
 # debug-tier runtime build. DEFAULT OFF: the release staticlib carries
 # no hook code (the D5 zero-cost gate measures this, never asserts it).
@@ -39,26 +39,26 @@ harness = false
 name = "stack_overflow"
 harness = false
 
-# s265 (wolf-lang#918): the main thread's guard read cheaply at entry is
+# wolf-lang#931 (wolf-lang#918): the main thread's guard read cheaply at entry is
 # the one pthread_getattr_np(3) reports — on the main thread, so no libtest.
 [[test]]
 name = "main_stack_bounds"
 harness = false
 
-# s149 (#289, #290): the linux syscall COUNT, read with the tracer
+# wolf-lang#306 (#289, #290): the linux syscall COUNT, read with the tracer
 # lobo#9 counted with. `harness = false` because the child is
 # this binary re-executed and the trace must hold its calls alone.
 [[test]]
 name = "syscall_shape"
 harness = false
 
-# The D15 io twin of no_spawn (s35): a no-io program carries no
+# The D15 io twin of no_spawn (`bcbae98`): a no-io program carries no
 # reactor thread; the assertion counts OS threads, so no libtest.
 [[test]]
 name = "no_io"
 harness = false
 
-# s239 (wolf-lang#750): the reactor at the descriptor limit — each case
+# wolf-lang#760 (wolf-lang#750): the reactor at the descriptor limit — each case
 # re-executes this binary and lowers its own child's limit, so no
 # libtest (the reactor is one per process, made once).
 [[test]]
@@ -73,7 +73,7 @@ harness = false
 name = "chan_bench"
 harness = false
 
-# s286 (wolf-lang#1051): glibc's arena limit as the runtime settles it,
+# wolf-lang#1077 (wolf-lang#1051): glibc's arena limit as the runtime settles it,
 # counted in children that each hold their own threads, so no libtest.
 [[test]]
 name = "arena_limit"

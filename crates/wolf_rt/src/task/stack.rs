@@ -31,10 +31,10 @@
 //! as in C (the whole reason D13 rejected green threads; contrast the
 //! Go register-calling/cgo-pointer machinery cited in mod.rs).
 //!
-//! Windows is stack_win.rs (s60b): the same surface over the kernel's
+//! Windows is stack_win.rs (wolf-lang#218): the same surface over the kernel's
 //! own `VirtualAlloc(MEM_RESERVE)` + `PAGE_GUARD` thread stacks and a
 //! vectored exception handler for the report — its module doc says
-//! why the span is the kernel's there and what (idle trim, the s36
+//! why the span is the kernel's there and what (idle trim, the `9c337ba`
 //! commit-failure injection) is the s60c delta.
 
 #![cfg(unix)]
@@ -104,7 +104,7 @@ impl TaskStack {
             return None;
         }
         let base = base.cast::<u8>();
-        // No transparent huge pages on a task stack (s231): on a host
+        // No transparent huge pages on a task stack (wolf-lang#716): on a host
         // whose THP mode is `always`, the first touch of a stack could
         // fault in a whole 2 MiB page, so a parked task's stack cost
         // 2 MiB or 8 KiB depending on what the kernel had free (a Linux host:
@@ -251,10 +251,10 @@ pub fn enter_thread() {
     install_overflow_handler();
 }
 
-/// s265 (wolf-lang#918): the main thread's registration, from the entry
+/// wolf-lang#931 (wolf-lang#918): the main thread's registration, from the entry
 /// shim (`__wolf_rt_stack_start`) before user `main`. The same guard,
 /// altstack and handler as [`enter_thread`], paid for more cheaply:
-/// - linux (R-s265-1 = B, ruled 2026-10-24):
+/// - linux (ruled 2026-10-24):
 ///   the guard's bounds are not asked for here at all. They are needed
 ///   only when a fault arrives, so the handler resolves them on the main
 ///   thread's first fault ([`resolve_main_guard`]); the entry records an
@@ -327,7 +327,7 @@ fn install_main_altstack() -> bool {
     }
 }
 
-/// s265: the main thread's guard before its first fault resolves it.
+/// wolf-lang#931: the main thread's guard before its first fault resolves it.
 /// No address lies in it (`lo <= addr < hi` never holds).
 #[cfg(target_os = "linux")]
 const LAZY_MAIN: (usize, usize) = (usize::MAX, usize::MAX);
@@ -339,7 +339,7 @@ static MAIN_STACK_HINT: AtomicUsize = AtomicUsize::new(0);
 #[cfg(target_os = "linux")]
 static MAIN_PAGE: AtomicUsize = AtomicUsize::new(4096);
 
-/// s265 (R-s265-1 B): in the handler, on the main thread's first fault,
+/// wolf-lang#931: in the handler, on the main thread's first fault,
 /// replace [`LAZY_MAIN`] with the guard [`main_stack_bounds`] reads —
 /// the bounds `pthread_getattr_np(3)` reports, read with `open`, `read`
 /// and `close` alone (all three async-signal-safe, signal-safety(7)) into
@@ -432,7 +432,7 @@ fn ensure_altstack() -> Option<*mut libc::c_void> {
     }
 }
 
-/// s265 (wolf-lang#918): the main thread's guard on linux without
+/// wolf-lang#931 (wolf-lang#918): the main thread's guard on linux without
 /// `pthread_getattr_np(3)`. proc(5) documents `/proc/self/maps` as one
 /// line per mapping in address order, each starting `start-end ` in hex;
 /// getrlimit(2) documents `RLIMIT_STACK` as the most the main stack may
@@ -440,7 +440,7 @@ fn ensure_altstack() -> Option<*mut libc::c_void> {
 /// it may grow down to `RLIMIT_STACK` below its top, never into the
 /// mapping beneath it; the guard is the page under that floor. These are
 /// the bounds glibc's `pthread_getattr_np` reports for the main thread,
-/// measured black-box on a Linux host (the s265 note, `stackprobe`) and held by
+/// measured black-box on a Linux host (the wolf-lang#931 note, `stackprobe`) and held by
 /// `tests/main_stack_bounds.rs` under five limits and environments; the
 /// cost it avoids is that call's stdio and scanf over the same file, its
 /// `fstat` and its CPU-set query. Nothing here allocates or locks, so the
@@ -473,7 +473,7 @@ fn main_stack_bounds(here: usize, pg: usize) -> Option<(usize, usize)> {
 #[cfg(target_os = "linux")]
 pub type GuardRange = (usize, usize);
 
-/// s265: the main thread's guard both ways, `(cheap, pthread)`, for the
+/// wolf-lang#931: the main thread's guard both ways, `(cheap, pthread)`, for the
 /// equivalence test (`tests/main_stack_bounds.rs`, run on the main thread).
 #[cfg(target_os = "linux")]
 pub fn main_guard_both() -> (Option<GuardRange>, Option<GuardRange>) {
@@ -541,8 +541,8 @@ fn mapping_holding(addr: usize) -> Option<(usize, usize, usize)> {
 
 // Read the instruction address from the kernel's saved context. No
 // unwinder, loader lock, allocation or symbol lookup in a handler.
-// File I/O: the rule changed at s265 (R-s265-1 = B, ruled 2026-10-24).
-// s256 kept every file out of the handler, so the main thread's stack
+// File I/O: the rule changed at wolf-lang#931 (ruled 2026-10-24).
+// wolf-lang#869 kept every file out of the handler, so the main thread's stack
 // bounds were asked for before `main` — about 37 us at every program's
 // start (wolf-lang#918) for bounds that are read only when a fault
 // arrives. The handler now resolves them on the main thread's first fault
@@ -605,7 +605,7 @@ pub fn set_fault_label(label: &str) {
     });
 }
 
-// s246 (wolf-lang#783, #784, `[os.signal.disp.one]`, `[os.signal.exit]`):
+// wolf-lang#789 (wolf-lang#783, #784, `[os.signal.disp.one]`, `[os.signal.exit]`):
 // what the PROGRAM chose for a SEGV or a BUS another process (or this
 // one) SENT — a `kill`, `tgkill` or `sigqueue`, never a fault. The
 // handler below owns both signals for the stack guard, so a sent one used
@@ -631,7 +631,7 @@ fn sent_flag(sig: libc::c_int) -> Option<&'static AtomicBool> {
 /// linux: by `si_code` alone — every sender's is at or below 0 (`SI_USER`
 /// 0, `SI_QUEUE`, `SI_TKILL` and the rest negative), a fault's above 0
 /// (`SEGV_MAPERR`, `SEGV_ACCERR`, `BUS_ADRERR`, … and the kernel's own
-/// `SI_KERNEL`). **macOS cannot say** (measured on CI's runner, s246 run
+/// `SI_KERNEL`). **macOS cannot say** (measured on CI's runner, wolf-lang#789 run
 /// 39218842446: a SEGV sent by `kill` and by `raise` arrives with
 /// `si_code` 2, `si_pid` 0 and `si_addr` 0 — the code a write to address
 /// 16 gets, with `si_addr` 0x10), so there a delivery at address 0 is
@@ -651,7 +651,7 @@ fn sent(sig: libc::c_int, code: libc::c_int, addr: usize) -> bool {
     }
 }
 
-/// s246 (macOS): sends of `SIGSEGV`/`SIGBUS` this process made to itself
+/// wolf-lang#789 (macOS): sends of `SIGSEGV`/`SIGBUS` this process made to itself
 /// and the handler has not met yet ([`sent`]).
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 static SELF_SENDS: [std::sync::atomic::AtomicUsize; 2] = [
@@ -673,7 +673,7 @@ fn take_self_send(sig: libc::c_int) -> bool {
     self_slot(sig).is_some_and(|n| n.fetch_update(SeqCst, SeqCst, |k| k.checked_sub(1)).is_ok())
 }
 
-/// s246: a send of `sig` that reaches this process is about to be made
+/// wolf-lang#789: a send of `sig` that reaches this process is about to be made
 /// (`ok` false: it was refused, take the note back). Only macOS reads it
 /// ([`sent`]); linux's siginfo says who sent a signal by itself.
 pub fn note_self_send(sig: libc::c_int, ok: bool) {
@@ -689,7 +689,7 @@ pub fn note_self_send(sig: libc::c_int, ok: bool) {
     let _ = (sig, ok);
 }
 
-/// s246: the program's choice for a SENT `SIGSEGV` or `SIGBUS` —
+/// wolf-lang#789: the program's choice for a SENT `SIGSEGV` or `SIGBUS` —
 /// `ignore` true for nothing at all, false for the host's default. The
 /// handler is installed first (it is the one place a sent fault is
 /// told from a real one), so a later pool start cannot undo the choice.
@@ -702,12 +702,12 @@ pub fn set_sent_fault(sig: libc::c_int, ignore: bool) -> bool {
     true
 }
 
-/// s246: whether the program ignores a sent `SIGSEGV` or `SIGBUS` now.
+/// wolf-lang#789: whether the program ignores a sent `SIGSEGV` or `SIGBUS` now.
 pub fn sent_fault_ignored(sig: libc::c_int) -> bool {
     sent_flag(sig).is_some_and(|f| f.load(SeqCst))
 }
 
-/// s272 (wolf-lang#975, `[os.signal.action.one]`; R-s272-9): whether `h`,
+/// wolf-lang#1009 (wolf-lang#975, `[os.signal.action.one]`): whether `h`,
 /// a disposition a `sigaction` GET read, is this runtime's own guard
 /// reporter — the handler the program never chose, behind which the
 /// program's choice for a SENT fault is [`sent_fault_ignored`].
@@ -716,7 +716,7 @@ pub fn guard_holds(h: libc::sighandler_t) -> bool {
         as usize
 }
 
-/// s246 (`[os.signal.disp]`'s rule across `exec`): the signals of the
+/// wolf-lang#789 (`[os.signal.disp]`'s rule across `exec`): the signals of the
 /// fault meanings this program ignores, which a child or an exec'd image
 /// must start with ignored — the handler that tells a sent one from a
 /// fault does not survive `exec`, so `SIG_IGN` stands in for it there.
@@ -735,7 +735,7 @@ pub fn ignored_sent_faults() -> [libc::c_int; 2] {
     ]
 }
 
-/// s246: after a FAILED exec put the handler back on the fault signals
+/// wolf-lang#789: after a FAILED exec put the handler back on the fault signals
 /// [`ignored_sent_faults`] set to `SIG_IGN` for it.
 pub fn reinstall_after_exec(sigs: [libc::c_int; 2]) {
     for sig in sigs {
@@ -755,7 +755,7 @@ extern "C" fn overflow_handler(
     let addr = unsafe { (*info).si_addr() } as usize;
     #[cfg(not(target_os = "linux"))]
     let addr = unsafe { (*info).si_addr } as usize;
-    // s246: a SENT signal is the program's, by the choice it made: none
+    // wolf-lang#789: a SENT signal is the program's, by the choice it made: none
     // of the guard's business. (`si_code` is valid in every siginfo.)
     // SAFETY: `info` is the kernel's siginfo for this delivery.
     if sent(sig, unsafe { (*info).si_code }, addr) {
@@ -805,7 +805,7 @@ extern "C" fn overflow_handler(
         put(b"'\n");
         // SAFETY: write to stderr with a valid buffer.
         unsafe { libc::write(2, msg.as_ptr().cast(), n) };
-        // s248 (`[os.term.restore]`): the registered terminal restore,
+        // wolf-lang#804 (`[os.term.restore]`): the registered terminal restore,
         // after the report — async-signal-safe, one try at its claim.
         crate::term::restore_in_handler();
         // [conf.trap.stack]: process death, never proc containment or unwind.
@@ -820,7 +820,7 @@ extern "C" fn overflow_handler(
         dfl.sa_sigaction = libc::SIG_DFL;
         libc::sigaction(sig, &dfl, std::ptr::null_mut());
     }
-    // s246 (macOS, where [`sent`] cannot tell): at address 0 the delivery
+    // wolf-lang#789 (macOS, where [`sent`] cannot tell): at address 0 the delivery
     // is a fault there or a signal another process sent, and under the
     // default both end the process by it — the signal again makes the
     // second do so too, as the re-fault does the first. Under an ignore
@@ -852,7 +852,7 @@ fn install_on(sig: libc::c_int) -> Option<libc::sighandler_t> {
 /// Install the guard-fault reporter (idempotent). System-thread entry,
 /// pool init and the first explicit sent-fault disposition all use this
 /// same process-wide installation; guard ranges remain thread-local.
-/// s246: on `SIGBUS` on every unix host (macOS only before): the sent
+/// wolf-lang#789: on `SIGBUS` on every unix host (macOS only before): the sent
 /// rule must hold for both fault meanings the runtime owns, and a real
 /// bus error outside a guard still dies the ordinary way (the handler
 /// sets the default and the fault comes again).
@@ -862,7 +862,7 @@ pub fn install_overflow_handler() {
     ONCE.call_once(|| {
         // Preserve an ignored SENT signal across exec/startup. A real
         // guard fault is still ours, even when the sent meaning is ignored.
-        // s265 (wolf-lang#918): the disposition replaced is read by the
+        // wolf-lang#931 (wolf-lang#918): the disposition replaced is read by the
         // installing call itself, one `sigaction` a signal, not two.
         for sig in [libc::SIGSEGV, libc::SIGBUS] {
             if install_on(sig) == Some(libc::SIG_IGN) {

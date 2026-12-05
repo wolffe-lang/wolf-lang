@@ -1,4 +1,4 @@
-//! s254 (wolf-lang#820, #818; yew#7 G30, G32): what an editor's save
+//! wolf-lang#848 (wolf-lang#820, #818; yew#7 G30, G32): what an editor's save
 //! path, its journal and its clipboard met as absences —
 //! `[os.fs.access]`, `[os.fs.lock]`, `[os.fs.fstat.record]`,
 //! `[os.fs.mkfifo]`, `[os.fs.nonblock]`. (The open that does not follow a
