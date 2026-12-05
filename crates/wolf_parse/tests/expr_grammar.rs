@@ -120,7 +120,7 @@ fn amp_mut_is_one_prefix_operator() {
 
 #[test]
 fn question_chains_at_max_binding_power() {
-    // `fs.read_text(p)?.parse()?` — D30's poster child.
+    // `fs.read_text(p)?.parse()?` — the error model's poster child.
     let src = "fn f() -> !int { fs.read_text(p)?.parse()?\n}\n";
     let root = clean(src);
     assert_eq!(count(&root, SyntaxKind::TryExpr), 2);
@@ -150,7 +150,7 @@ fn int_literal_members_and_tuple_access() {
 
 #[test]
 fn bracket_apply_covers_index_and_generic_application() {
-    // One node kind for both ([gram.amb.brackets], D29).
+    // One node kind for both ([gram.amb.brackets]).
     let src = "fn f() { let a = first[int](xs)\n    let b = m[\"k\"]\n}\n";
     let root = clean(src);
     let mut brackets = Vec::new();
@@ -196,7 +196,7 @@ fn call_and_index_args_take_x1_mode_markers() {
 fn line_initial_bracket_never_attaches() {
     // [gram.lex.newline]: the inserted terminator after `a` breaks the
     // climb, so the `[` never reaches the postfix arm and `a` stays
-    // clean. Since s158 the statement it starts is a list literal
+    // clean. Since wolf-lang#357 the statement it starts is a list literal
     // ([gram.expr.list]) rather than a parse error — the BINDING is
     // what this test pins, and it is unchanged: still no
     // `BracketApply`, still a clean `let`.
@@ -218,7 +218,7 @@ fn line_initial_bracket_never_attaches() {
 
 #[test]
 fn list_literals_are_primary_and_indexing_is_postfix() {
-    // [gram.expr.list] / [gram.amb.brackets] (s158, wolf-lang#154):
+    // [gram.expr.list] / [gram.amb.brackets] (wolf-lang#357, wolf-lang#154):
     // position settles the clash — a `[` opening an operand is a
     // literal, a `[` continuing one is the postfix form.
     let root = clean_body("let xs = [1, 2, 3]\n    xs[1]");
@@ -294,7 +294,7 @@ fn else_defaulting_forms() {
     );
 }
 
-/// The payload handler form (s71, #43): `else |Tag(p)|` parses to a
+/// The payload handler form (`3d5cee6`, #43): `else |Tag(p)|` parses to a
 /// `PathPat` handler with the payload sub-pattern intact.
 #[test]
 fn else_handler_payload_pattern() {
@@ -402,7 +402,7 @@ fn struct_literals_and_shorthand() {
     let fields: Vec<_> = lit.fields().collect();
     assert_eq!(fields.len(), 2);
     assert!(fields[0].value().is_some());
-    // s190 (#486): the shorthand `y` is `y: y` — its value is a
+    // wolf-lang#488 (#486): the shorthand `y` is `y: y` — its value is a
     // `PathExpr` naming `y`, and its field name is that path's ident.
     let v = fields[1].value().expect("the shorthand carries its value");
     assert_eq!(
@@ -786,7 +786,7 @@ fn every_expression_kind_is_classified() {
     }
 }
 
-// --------------------------------------------- [gram.expr.if] (s151) --
+// --------------------------------------------- [gram.expr.if] (wolf-lang#317) --
 
 /// The bare `if` (wolf-lang#307): `then` closes the condition, each
 /// branch is a brace-less `Block` holding one trailing `ExprStmt`, and

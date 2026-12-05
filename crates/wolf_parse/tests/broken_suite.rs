@@ -1,6 +1,6 @@
 //! The broken-input suite: deliberately mangled declarations, one
 //! snapshot each showing BOTH the full tree (error nodes + spans) and
-//! the diagnostics — the D22 bet made falsifiable.
+//! the diagnostics — the containment bet made falsifiable.
 //!
 //! Review criterion, pinned in every snapshot: each fixture's damage is
 //! contained (one error, one region — diagnostics count and error-node
