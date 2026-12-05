@@ -1,4 +1,4 @@
-//! `wolf c-import` — drive the C header importer (s46, c10).
+//! `wolf c-import` — drive the C header importer (`71817eb`, c10).
 //!
 //! Two jobs. It imports a header set and prints the artifact's dump
 //! (`--dump`), which is the form the conformance suite snapshots and

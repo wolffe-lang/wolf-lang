@@ -1,4 +1,4 @@
-//! Script mode (s53) — "a single file with frontmatter deps is a
+//! Script mode (wolf-lang#79) — "a single file with frontmatter deps is a
 //! first-class package: fetch, build, cache, execute."
 //!
 //! The headline operational claim is *strictly better than Python*:
@@ -148,7 +148,7 @@ pub fn prepare(
             &ResolveOpts {
                 lock,
                 // Fetch happens only at resolution time, never during
-                // build (D33). `--offline` forbids it outright; a warm
+                // build. `--offline` forbids it outright; a warm
                 // rerun never reaches this code at all.
                 fetch_unpinned: !posture.offline,
                 refresh: posture.update,
@@ -387,9 +387,9 @@ pub fn missing_imports(path: &Path, text: &str, project: Option<&Project>) -> Ve
         .collect()
 }
 
-/// The missing-import prompt (s53 §3): in SCRIPT mode a missing
+/// The missing-import prompt (wolf-lang#79 §3): in SCRIPT mode a missing
 /// dependency is a question, in project mode it stays an error with a
-/// fix-it (s51). `--yes` answers it; a non-TTY errors instead of
+/// fix-it (`9107242`). `--yes` answers it; a non-TTY errors instead of
 /// hanging, because a pipeline that blocks on a prompt is a pipeline
 /// that has already failed.
 ///
@@ -487,7 +487,7 @@ fn is_tty() -> bool {
 // ------------------------------------------------------------- cache gc --
 
 /// `wolf cache gc [--dry-run] [--days N]` and `wolf cache path` — the
-/// ONLY deletion in the cache (s53 §4: nothing is ever mutated in
+/// ONLY deletion in the cache (wolf-lang#79 §4: nothing is ever mutated in
 /// place, so garbage collection is the whole lifecycle story).
 pub fn cache(args: &[String]) {
     let sub = args.first().map(String::as_str);
