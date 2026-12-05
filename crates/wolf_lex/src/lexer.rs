@@ -333,7 +333,7 @@ impl Lexer<'_> {
                     // newline, and the newline may become a Term token.
                     self.push_trivia(TriviaKind::Whitespace, start, self.pos);
                 }
-                // `#!` at byte 0: the script interpreter line (wolf-lang#79).
+                // `#!` at byte 0: the script interpreter line (`de9ad24`).
                 // Trivia, so `wolf run script.lu` lexes an executable
                 // file unchanged and the formatter round-trips it. One
                 // offset only — a `#!` on line 2 stays E0107 — and only
