@@ -6510,6 +6510,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 _ => {}
             }
         }
+        if let Some(flow) = self.lower_mut_field_read(e)? {
+            return Ok(flow);
+        }
         let (index, ..) = self.member_index(base_sema, m, e.span)?;
         let Some(agg) = flow_val!(self.lower_expr(base)) else {
             return Err(refuse("member access on a valueless expression", e.span));
@@ -6526,6 +6529,33 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 .ins(Opcode::AggGet, &[agg], &[fty], Aux::Int(index as i64))
                 .one(),
         )))
+    }
+
+    /// wolf-lang#1291: `p.f` or `p.f.g` where `p` is a `mut` parameter
+    /// and every step is a field reads that field at its address, the
+    /// walk an assignment to it already takes (`resolve_place`). Lowering
+    /// the base as a value rebuilt the whole parameter: the projection
+    /// folded and the rebuilt aggregate was swept, but a load of every
+    /// other field stayed, and the native tier compiles them all. `None`
+    /// for any other shape (an index step, a by-value root), which keeps
+    /// the general path.
+    fn lower_mut_field_read(&mut self, e: &'t GreenNode) -> R<Option<Flow>> {
+        let Some((root, steps)) = Self::place_steps(e) else {
+            return Ok(None);
+        };
+        if root.kind != SyntaxKind::PathExpr
+            || !steps.iter().all(|s| matches!(s, PlaceStep::Field(_)))
+            || !matches!(
+                self.lookup(&self.text(root.span)),
+                Some(LocalBind::MutRef { .. })
+            )
+        {
+            return Ok(None);
+        }
+        let Some(p) = self.resolve_place(e)? else {
+            return Ok(Some(Flow::Diverged));
+        };
+        Ok(Some(Flow::Val(Some(self.place_load(&p, e.span)?))))
     }
 
     // ----------------------------------------------- regions (s26) ----
