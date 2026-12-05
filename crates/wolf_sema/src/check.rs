@@ -7201,7 +7201,7 @@ impl<'a> Checker<'a> {
             TyKind::List(elem) => {
                 // s128 (#171): `cs[a..b]` — and the open/`^n` endpoint
                 // forms — SLICE, with the same endpoint surface str
-                // slices got in sc24. The value is a fresh List of the
+                // slices already have. The value is a fresh List of the
                 // same element (lupin's copy semantics, measured).
                 let single = d
                     .args()
@@ -7333,7 +7333,7 @@ impl<'a> Checker<'a> {
 
     /// Every endpoint of a subscript-position range types as `int`;
     /// `^n` checks its inner expression; open ends check nothing —
-    /// the D25 slice surface, shared by `str` (sc24) and `List`
+    /// the D25 slice surface, shared by `str` and `List`
     /// (s128, #171).
     fn check_slice_endpoints(&mut self, rn: &GreenNode, what: &str) -> R<()> {
         let int_ = self.lo.table.prim(Prim::Int);
@@ -9667,7 +9667,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A call through the `c` namespace (s22). The typed set is
-    /// exactly the five allocator/memory intrinsics the is04 oracle
+    /// exactly the five allocator/memory intrinsics the reference oracle
     /// models (`c.malloc`, `c.calloc`, `c.free`, `c.memset`,
     /// `c.memcpy` — its approximation contract §8); every other
     /// imported name waits for the c10 header importer, honestly.
