@@ -676,7 +676,7 @@ fn plan_sig_sysv(types: &TypeInterner, sig: &SigData, conv: Conv) -> SigPlan {
 
 /// A WIR callee in the `c.` namespace → its unmangled C symbol. The
 /// lowerer emits two kinds: the modelled five of `import c` (s22, the
-/// is04 set — native truth since s29) and, since kw02
+/// oracle's set — native truth since `6bfff9a`) and, since wolf-lang#549
 /// (`[abi.c.import]`, wolf-lang#521), every bodyless `extern "c" fn`
 /// the program declares, under its declared prototype. The namespace
 /// IS the membrane: a name without `c.`, or one that is not a C
