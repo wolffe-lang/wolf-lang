@@ -1,4 +1,4 @@
-//! Fuzz the formatter (s11 Target 5): arbitrary bytes → parse → fmt →
+//! Fuzz the formatter: arbitrary bytes → parse → fmt →
 //! invariants, no panic.
 //!
 //! Two tiers of invariant — the split `fmt_fuzz --allow-open` already

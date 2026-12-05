@@ -1,4 +1,4 @@
-//! s09 recovery-fuzzing target (the acceptance teeth): corpus-seeded
+//! Recovery-fuzzing target (the acceptance teeth): corpus-seeded
 //! token-level mutations. The fuzzer's bytes choose a corpus file and a
 //! sequence of mutations (delete / duplicate / swap / replace N random
 //! tokens); the mutated source is parsed. Invariants: no panic, the

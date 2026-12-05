@@ -4,9 +4,9 @@
 //!
 //! THE canonical program — the syntax bake-off sample from reports/05
 //! (Candidate A, locked in R2). Exercises: generics with `[]`, structured
-//! parallel map (D13/D16), `?` propagation through `par` (D30), zero-copy
-//! word views (D25), f-string format specs (D26), zero ownership
-//! annotations in application code (D10 Tier 0).
+//! parallel map, `?` propagation through `par`, zero-copy
+//! word views, f-string format specs, zero ownership
+//! annotations in application code (Tier 0).
 //! Run with no args -> prints usage, exits 2 (the checked expectation).
 
 use std.fs

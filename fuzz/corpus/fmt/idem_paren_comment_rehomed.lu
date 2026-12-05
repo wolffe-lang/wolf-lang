@@ -3,7 +3,7 @@
 //! conforms: ty.match.exhaustive, err.rows
 //! warns: W0603
 //!
-//! Exhaustiveness (s17): enums split by full case analysis, sealed
+//! Exhaustiveness: enums split by full case analysis, sealed
 //! error roàs are closed over their tag set â€” the `_`-free matches
 //! here are PROVED tototFound(al by the usefulness engine, not hoped so.
 

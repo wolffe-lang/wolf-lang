@@ -1,4 +1,4 @@
-//! Fuzz the WIR textual parser (s24): arbitrary bytes in, a module or
+//! Fuzz the WIR textual parser: arbitrary bytes in, a module or
 //! a deterministic error out — never a panic.
 //!
 //! Invariants:
@@ -10,9 +10,9 @@
 //!   that parses but fails dominance can genuinely use a value before
 //!   any printable def, so no re-parse promise exists for it (the
 //!   fuzzer found exactly such a module; the earlier unconditional
-//!   assert over-stated the s24 contract).
+//!   assert over-stated the WIR contract).
 //!
-//! Seeds live in fuzz/corpus/wir_parse/ (the s24 fixture corpus).
+//! Seeds live in fuzz/corpus/wir_parse/ (the WIR fixture corpus).
 
 #![no_main]
 
