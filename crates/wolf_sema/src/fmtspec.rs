@@ -21,7 +21,7 @@
 //! the `wolf_rt` shims as an immediate. **No runtime spec parsing
 //! exists anywhere.**
 //!
-//! Semantics (member-by-member the wolf-std sc05 reference functions —
+//! Semantics (member-by-member the wolf-std reference functions —
 //! `std.fmt.pad_left`/`center`/`with_sign`/`to_hex`/…,
 //! `std.fmt.decimal.to_str`/`to_str_fixed`/`to_str_exp`):
 //! - `width` is a minimum in BYTES (D25's currency); a value at least

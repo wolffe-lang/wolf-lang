@@ -140,7 +140,7 @@ fn e0809_handler_uncovered() {
 }
 
 /// The covering form is clean: a single-tag row destructured at the
-/// handler binds the payload, not the tag (sc08's convention).
+/// handler binds the payload, not the tag.
 #[test]
 fn e0809_single_tag_covers() {
     snap_one(

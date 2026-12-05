@@ -557,7 +557,7 @@ fn e1607_well_formed_stays_clean() {
 
 // ---------------------------------------------------------- E0416 -----
 
-/// #293: the maintainer's chapter-3 table wrote `s[l-1..l] = "{t}"`
+/// #293: a chapter-3 table wrote `s[l-1..l] = "{t}"`
 /// and the compiler answered with conservatism's voice ("cannot
 /// compile this yet … not a bug in your program"). A `str` never
 /// changes (`[mem.str.imm]`) and a slice is a view, so this is a type
