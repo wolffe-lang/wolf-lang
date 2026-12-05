@@ -6547,7 +6547,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             || !steps.iter().all(|s| matches!(s, PlaceStep::Field(_)))
             || !matches!(
                 self.lookup(&self.text(root.span)),
-                Some(LocalBind::MutRef { .. })
+                Some(LocalBind::MutRef { .. }) if false
             )
         {
             return Ok(None);
