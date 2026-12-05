@@ -131,7 +131,7 @@ pub enum ReleaseTarget {
     /// small PIC; every function `noredzone`, frame pointers kept, and
     /// no MMX/SSE/AVX (`+soft-float`). The datalayout is the x86-64 ELF
     /// one, which is the linux string (re-derived from clang 23's own
-    /// emission for `x86_64-unknown-none-elf` on kasumi, kw04).
+    /// emission for `x86_64-unknown-none-elf`, wolf-lang#554).
     X86_64None,
 }
 
