@@ -1,9 +1,9 @@
-//! Check-CFG textual dumps over the Tier-0 memory corpus (the s01
+//! Check-CFG textual dumps over the Tier-0 memory corpus (the
 //! IR-dump snapshot family): the CFG shape is a reviewed artifact and
 //! must stay byte-stable — blocks, statements, edges, trap edges,
 //! defer lowering, and view-set narrowing are all visible here.
 //!
-//! Also pins the fact-export stubs (s26's input schema) for the same
+//! Also pins the fact-export stubs (the optimizer's input schema) for the same
 //! corpus files, and the determinism/robustness property: random
 //! effect CFGs check to identical verdicts on repeated runs, without
 //! panicking.
@@ -117,7 +117,7 @@ fn facts_move_use_after() {
 }
 
 // ---------------------------------------------------------------------
-// s21 — the Tier-2 surface: RC dup/drop insertion plan, drop timing
+// the Tier-2 surface: RC dup/drop insertion plan, drop timing
 // (scope exit, LIFO with defers), the static atomicity bit, and the
 // generational handle checks — all pinned against the Tier-2 corpus
 // litmuses themselves.
@@ -165,7 +165,7 @@ fn facts_regions_acceptance_file() {
 }
 
 // ---------------------------------------------------------------------
-// Fuzz-lite (the s18 acceptance's "checker never panics, verdicts
+// Fuzz-lite (the acceptance's "checker never panics, verdicts
 // deterministic" gate, at the CFG level): seeded random effect CFGs.
 // ---------------------------------------------------------------------
 
@@ -219,7 +219,7 @@ mod fuzz {
         }
         let n_blocks = 2 + r.next(6) as usize;
         let mut blocks: Vec<Block> = (0..n_blocks).map(|_| Block::default()).collect();
-        // Region variables + allocation sites (s19): the caller
+        // Region variables + allocation sites: the caller
         // ambient plus 0–2 scope/value regions, with sites spread
         // over them.
         let mut regions = vec![Region {
@@ -384,7 +384,7 @@ mod fuzz {
     }
 }
 
-// --------------------------------------------- region dumps (s19) ----
+// --------------------------------------------- region dumps ----
 
 /// The `--dump=regions` surface for one source: region table,
 /// per-allocation attribution, escape verdicts, promotion facts.
@@ -438,7 +438,7 @@ fn regions_facts_request_handler() {
 }
 
 /// Promotion decisions and the whole inference are deterministic:
-/// byte-identical dumps on repeated runs (the s19 fuzz gate's
+/// byte-identical dumps on repeated runs (the fuzz gate's
 /// source-level face).
 #[test]
 fn regions_dump_is_deterministic() {
@@ -458,7 +458,7 @@ fn regions_dump_is_deterministic() {
     }
 }
 
-// ------------------------------------------- the unsafe tier (s22) ----
+// ------------------------------------------- the unsafe tier ----
 
 #[test]
 fn dump_unsafe_noalias() {
@@ -481,7 +481,7 @@ fn dump_unsafe_door_borrow() {
 
 #[test]
 fn facts_unsafe_noalias() {
-    // The s22 attribution schema: the assume fact (O5 licence / P5
+    // The attribution schema: the assume fact (O5 licence / P5
     // obligation), raw accesses with their candidate UB rows, c-call
     // attribution points, the ring span.
     insta::assert_snapshot!(

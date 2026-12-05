@@ -1,6 +1,6 @@
-//! s39 — the net builtin tier under checked execution: blocking TCP
+//! wolf-lang#37 and #45 — the net builtin tier under checked execution: blocking TCP
 //! v0 (`net_listen`/`net_port`/`net_accept`/`net_connect`/`net_read`/
-//! `net_write`/`net_close`). Errors are D30 payload rows, never traps:
+//! `net_write`/`net_close`). Errors are payload rows, never traps:
 //! a dead port is `refused`, the peer's finish is `closed` (the socket
 //! `eof`), a text-decode failure is `utf8`, a forged or wrong-kind fd
 //! is `io` — each one handleable with `else`/`match`.
@@ -9,11 +9,11 @@
 //! (`127.0.0.1`) and port 0 — the OS assigns an ephemeral port and the
 //! program learns it through `net_port`. Nothing here ever names a
 //! fixed port or a foreign host. The checked machine performs REAL
-//! host operations; only the comptime sandbox refuses them (D33).
+//! host operations; only the comptime sandbox refuses them.
 //!
 //! These are the run-expectation twins for `corpus/net/*.lu` (the
 //! corpus pins `mem`: native lowering refuses the tier honestly at
-//! s39).
+//! wolf-lang#37 and #45).
 
 use wolf_mem::ubcheck::{self, Budget, Verdict};
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
@@ -25,7 +25,7 @@ use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_packag
 /// just closed is still dead a microsecond later. It is not — macOS
 /// recycles a freed ephemeral port quickly, so a sibling test's bind
 /// can land on it and the "dead port" answers a connection (measured:
-/// 3 failures in 40 16-thread runs once s137 added two more
+/// 3 failures in 40 16-thread runs once wolf-lang#240 added two more
 /// ephemeral-binding programs to the file).
 ///
 /// So the execution of a checked program is SERIAL here. Every entry
@@ -110,11 +110,11 @@ fn echo_roundtrip_over_loopback() {
     );
 }
 
-/// s115 (#137): the corpus/net/byte_roundtrip.lu twin — the byte
+/// `64a38f3` (#137): the corpus/net/byte_roundtrip.lu twin — the byte
 /// path carries bytes the str path mangles (a 0xFF, an embedded NUL,
 /// a lone continuation byte), round-tripping BYTE-EQUAL with no UTF-8
-/// gate. `net_write_bytes`/`net_read_bytes` over `List[byte]` (s136;
-/// `List[int]` from s115 to s135).
+/// gate. `net_write_bytes`/`net_read_bytes` over `List[byte]` (wolf-lang#236;
+/// `List[int]` from `64a38f3` to wolf-lang#229).
 #[test]
 fn byte_roundtrip_carries_binary() {
     assert_stdout(
@@ -146,8 +146,8 @@ fn byte_roundtrip_carries_binary() {
     );
 }
 
-/// s115 (#137) declared `invalid` for a `List[int]` element outside
-/// `0..=255`; since s136 (#231) `net_write_bytes` takes `List[byte]`,
+/// `64a38f3` (#137) declared `invalid` for a `List[int]` element outside
+/// `0..=255`; since wolf-lang#236 (#231) `net_write_bytes` takes `List[byte]`,
 /// so the out-of-range element is unconstructible and a `List[int]`
 /// at the call is the E0401 mismatch — the row stays declared (the
 /// vocabulary is stable; an FFI caller's wrong-width list still earns
@@ -306,11 +306,11 @@ fn invalid_utf8_from_a_foreign_peer_is_the_utf8_row() {
     assert_eq!(out.stdout, "read: the-utf8-row\n");
 }
 
-// ------------------------------- s106: the deadline (`net_deadline`) --
+// ------------------------------- `7b5897b`: the deadline (`net_deadline`) --
 
 /// The corpus timeout-witness twin (`corpus/net/read_deadline.lu`): a
 /// read against a deliberately-silent peer fires its armed budget as
-/// the `timeout` row — declared since s39, reachable since s106 —
+/// the `timeout` row — declared since wolf-lang#37 and #45, reachable since `7b5897b` —
 /// and `?` makes it the documented process outcome (tag on stdout,
 /// exit 1).
 #[test]
@@ -445,7 +445,7 @@ fn read_zero_max_is_empty() {
     );
 }
 
-/// s136 (#227, `[os.net.unix]`): the unix-domain family on the checked
+/// wolf-lang#236 (#227, `[os.net.unix]`): the unix-domain family on the checked
 /// machine — an echo over a socket PATH, `net_port` on it the `io`
 /// row, the rows by name (`exists` for a second bind, `not_found` for
 /// a dial with no file, `refused` for a file nobody listens on), and
@@ -506,7 +506,7 @@ fn unix_echo_rows_and_cleanup() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// s136 (#227): a host the machine does not serve refuses BY NAME —
+/// wolf-lang#236 (#227): a host the machine does not serve refuses BY NAME —
 /// the `unsupported` row, handleable, never a bare `io` and never a
 /// trap.
 #[cfg(not(unix))]
@@ -530,11 +530,11 @@ fn unix_family_refuses_by_name() {
     );
 }
 
-// ---------------- s137: the listener a prefork server shares --------
+// ---------------- wolf-lang#240: the listener a prefork server shares --------
 
 /// The ladder without the "must execute" assertion — the twin of
 /// [`run`] for the two calls the checked machine REFUSES BY NAME
-/// (s137, `[os.proc.inherit]`). Answers the refused construct.
+/// (wolf-lang#240, `[os.proc.inherit]`). Answers the refused construct.
 fn run_or_refusal(src: &str) -> Result<ubcheck::RunOutcome, String> {
     let _serial = serial();
     let mut ml = MemoryLoader::new("net");
@@ -551,7 +551,7 @@ fn run_or_refusal(src: &str) -> Result<ubcheck::RunOutcome, String> {
         .map_err(|nyc| nyc.construct.to_string())
 }
 
-/// s137 (#234, `[os.net.listen.opts]`): the listener options on the
+/// wolf-lang#240 (#234, `[os.net.listen.opts]`): the listener options on the
 /// checked machine — the option-less shape is `net_listen` call for
 /// call, a held address is `exists` BY NAME (the "in use" row #234
 /// asked for), a `reuse_port` group holds one port with both hands and
@@ -595,9 +595,9 @@ fn listen_with_options_and_rows() {
     );
 }
 
-/// s137 (#235, `[os.proc.inherit]`): the checked machine runs no
+/// wolf-lang#240 (#235, `[os.proc.inherit]`): the checked machine runs no
 /// descriptor handoff and says so BY NAME, with the CONSTRUCT named —
-/// never a bare `unsupported`, never a trap (the s134 records rule; a
+/// never a bare `unsupported`, never a trap (the wolf-lang#221 records rule; a
 /// conform-run record carries the same string in
 /// `x-unsupported-construct`). An EMPTY inherit set is `os_spawn` with
 /// the program named apart from its arguments, and is served.
@@ -646,7 +646,7 @@ fn adoption_and_an_inherit_set_refuse_with_the_construct_named() {
     );
 }
 
-/// s137 (#127, `[os.net.wait]`): readiness over a SET on the checked
+/// wolf-lang#240 (#127, `[os.net.wait]`): readiness over a SET on the checked
 /// machine — the twin of `corpus/net/wait_readiness.lu`. Quiet is the
 /// EMPTY answer (not a row), the wait names the socket that spoke and
 /// only it, asking again answers the same (level-triggered), the
@@ -691,9 +691,9 @@ fn wait_names_the_socket_that_spoke() {
     );
 }
 
-// ---------------------------------------------- s141 (#254): the gather --
+// ---------------------------------------------- wolf-lang#262 (#254): the gather --
 
-/// s141 (#254, `[os.net.writev]`): the corpus/net/writev_gather.lu twin
+/// wolf-lang#262 (#254, `[os.net.writev]`): the corpus/net/writev_gather.lu twin
 /// on the checked machine — a head, an empty part and a body leave as
 /// one gathered write and arrive in order; all-empty parts send
 /// nothing; a listener and a forged handle are the `io` row.
@@ -743,7 +743,7 @@ fn writev_gathers_parts_in_order() {
     );
 }
 
-/// s141 (#254, `[os.net.nodelay]`): the corpus/net/nodelay.lu twin —
+/// wolf-lang#262 (#254, `[os.net.nodelay]`): the corpus/net/nodelay.lu twin —
 /// the toggle is accepted both ways on an accepted and a dialed
 /// stream; a listener and a forged handle are `io`. The default (Nagle
 /// OFF on entry) is the machine's `under_posture`, set through the

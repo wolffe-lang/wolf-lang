@@ -1,4 +1,4 @@
-//! s89 — the byte-view LEND verdicts (wolf-lang#86), asserted directly
+//! wolf-lang#927 — the byte-view LEND verdicts (wolf-lang#86), asserted directly
 //! rather than through their two consumers.
 //!
 //! Soundness rests on exactly one of the three answers:
@@ -7,9 +7,9 @@
 //! thing that must never grow by accident. `Opaque` is the pre-s89
 //! behaviour (materialize) and is always safe. A PROVABLE escape
 //! materialized too and was W1004 until wolf-lang#387 retired both the
-//! verdict and the warning (s92 — E1015 refused it through s91); it only
+//! verdict and the warning (`5d0d3ac` — E1015 refused it through `04daf40`); it only
 //! ever improves a diagnostic. These tests pin the boundary from
-//! both sides: the seven read positions of s77's lowering comment on
+//! both sides: the seven read positions of the lowering comment on
 //! one side, and the shapes that must NOT be lendable on the other.
 
 use wolf_mem::byteview::{Lend, Lender};
@@ -312,18 +312,18 @@ fn the_len_field_is_the_only_field_a_view_has() {
 
 // ---------------------------------------- the nine std.bytes functions ----
 
-/// s89 measured "eight of nine `std.bytes` functions stop copying" —
-/// every function that takes a `List[byte]` (s136 — `List[int]` before
+/// wolf-lang#927 measured "eight of nine `std.bytes` functions stop copying" —
+/// every function that takes a `List[byte]` (wolf-lang#236 — `List[int]` before
 /// the producers spoke bytes) is `Lendable` except
 /// `to_str`, which hands its bytes to the `str_from_utf8` builtin and
-/// so is `Opaque` (materializes). That number lived only in the s89
-/// merge message; s92 changes what an `Escapes` verdict DOES and must
+/// so is `Opaque` (materializes). That number lived only in the wolf-lang#927
+/// merge message; `5d0d3ac` changes what an `Escapes` verdict DOES and must
 /// prove the verdicts themselves did not move, so it is a fixture now.
 /// The bodies are `std/bytes/bytes.lu` at the pin (02c1e88), doc
 /// comments stripped, embedded so this test does not depend on a
-/// sibling checkout — if std's bodies change, THIS file stays what s89
+/// sibling checkout — if std's bodies change, THIS file stays what wolf-lang#927
 /// measured, and a new measurement is a new fixture with its own date.
-/// (s136 retyped the fixture's byte tier `List[byte]` and widened its
+/// (wolf-lang#236 retyped the fixture's byte tier `List[byte]` and widened its
 /// element reads with `as int` — the producers speak bytes, #231 —
 /// which moves no verdict: a cast wraps the read, the read is the use.)
 #[test]
@@ -356,7 +356,7 @@ fn eight_of_nine_std_bytes_functions_lend() {
     );
     // `find`, `starts_with`, `ends_with` take a SECOND `List[byte]`;
     // those lend too — the count above is per function, this is per
-    // parameter, and s89 claimed the former.
+    // parameter, and wolf-lang#927 claimed the former.
     for name in ["find", "starts_with", "ends_with"] {
         assert_eq!(
             lend(src, name, 1),
@@ -378,7 +378,7 @@ fn eight_of_nine_std_bytes_functions_lend() {
 /// before it, `copy` lowered as the operand itself, so the "copy"
 /// handed back a list aliasing the string's own immutable bytes, and
 /// doing this would have been unsound rather than merely pessimistic.
-/// Through s165 this body was `Opaque`: the bare `bs` under the `copy`
+/// Through wolf-lang#401 this body was `Opaque`: the bare `bs` under the `copy`
 /// read as an unmodelled use, so the caller materialized at the call.
 #[test]
 fn a_copy_of_the_parameter_is_lendable() {
