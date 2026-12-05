@@ -924,8 +924,8 @@ is about it.)
 
 ## §8b Generic parameters `[type.generic]`
 
-(Appended 2026-09-15, wolf-lang#399 — wolf-lang#319, wolf-interp#84, wollf's
-sealed heldout wh-001. `[gram.item.fn]` gives `generic_param` its
+(Appended 2026-09-15, wolf-lang#399 — wolf-lang#319, wolf-interp#84, a
+sealed held-out program. `[gram.item.fn]` gives `generic_param` its
 production and stops there: nothing said how many types one `T` may
 stand for in one call, and both machines answered E0401 for a `Rect`
 and a `Square` passed as two `T`s on a rule written nowhere.)
