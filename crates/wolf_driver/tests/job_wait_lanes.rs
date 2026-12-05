@@ -1,4 +1,4 @@
-//! s242 (wolf-lang#680; ruling #79 R9's third lane) — the job wait: the
+//! wolf-lang#771 (wolf-lang#680; answer R9's third lane) — the job wait: the
 //! poll of the children (`os_wait_poll`, `[os.proc.poll]`), which never
 //! blocks and reports a stop as `256 + N`, and the wait a signal cuts
 //! short — the poll with `os_signal_wait` on `CHILD` and the trapped set,
@@ -27,9 +27,9 @@
 //!   macOS on CI's throwaway runner, where each program signals only the
 //!   jobs it started and itself. The linux container runs **without
 //!   `--init`**: podman's init (catatonit) starts its child with
-//!   `SIGTSTP`, `SIGTTIN` and `SIGTTOU` blocked (SigBlk `0x380000`, s241),
+//!   `SIGTSTP`, `SIGTTIN` and `SIGTTOU` blocked (SigBlk `0x380000`, wolf-lang#768),
 //!   a spawn keeps the mask, and a job that blocks them is not stopped by
-//!   them (measured, s242: a `SUSPEND` stayed pending). Without the init
+//!   them (measured, wolf-lang#771: a `SUSPEND` stayed pending). Without the init
 //!   the program is the namespace's process 1 and every mask is empty,
 //!   which each witness prints. The process rows also run under
 //!   `taskset` on four CPUs of the allocation, asked from inside (wolf-lang#570).
@@ -48,7 +48,7 @@
 //! lupin answers the poll with no child, `(-1, 0)`, and refuses it by
 //! name once a child is live (`live.lu`, on the host: nothing is
 //! signalled); it resolves no `os_signal_listen` at all, so the live
-//! witnesses that listen for `CHILD` stop there on lupin (ruling #84 R9: the standard library's
+//! witnesses that listen for `CHILD` stop there on lupin (answer R9: the standard library's
 //! `try_wait` cannot see a stop, and lupin admits no `unsafe`). lupin
 //! 0.1.53 (the 0.2.30 pairing) predated the mirror; 0.1.54 (the 0.2.31
 //! pairing) carries it, measured.
@@ -65,7 +65,7 @@ fn wolf() -> &'static str {
 
 /// The lupin releases that predate the mirror, with the commit each
 /// archive reports. Empty since the 0.2.31 pairing: 0.1.54 (r36)
-/// carries wolf-interp's s242, measured; 0.1.53 (`7896edd`) did not
+/// carries wolf-interp's wolf-lang#771, measured; 0.1.53 (`7896edd`) did not
 /// resolve `os_wait_poll`.
 const PRE_MIRROR_LUPIN: &[(&str, Option<&str>)] = &[];
 
@@ -426,7 +426,7 @@ nothing left: (-1, 0)\n",
 }
 
 /// Whether the host says `CHILD` when a stopped child is continued:
-/// linux does (measured in the container, s242: `CLD_CONTINUED`); macOS
+/// linux does (measured in the container, wolf-lang#771: `CLD_CONTINUED`); macOS
 /// does not (CI's runner, run 38955877584: four continues, no `CHILD`,
 /// where each stop and the end said it). A continue is never reported by
 /// the poll on either host.

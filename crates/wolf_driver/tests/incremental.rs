@@ -1,4 +1,4 @@
-//! s31 acceptance — the `.lu-cache` interface-hash rebuild skeleton
+//! `0a68e8c` acceptance — the `.lu-cache` interface-hash rebuild skeleton
 //! (D7, coarse and batch) plus `wolf run` and the determinism oracle.
 //!
 //! Over a 3-module fixture (root → alpha → beta):
@@ -12,12 +12,12 @@
 //!    the leaf and its direct dependent; the root (which does not
 //!    import the leaf) is untouched.
 //! 4. **Determinism**: a cached rebuild and a `--no-cache` rebuild are
-//!    bit-identical (the fuzz-an-edit oracle of s57 starts life here).
+//!    bit-identical (the fuzz-an-edit oracle of the daemon starts life here).
 //! 5. **`wolf run`**: build + exec with the exit code propagated; the
 //!    binary lands in `.lu-cache/bin/`.
 //!
 //! Environment problems (no `cc`, no rt lib) SKIP loudly (exit 2 from
-//! `wolf build` is the environment signal, per the s30 test contract);
+//! `wolf build` is the environment signal, per the `8a5747d` test contract);
 //! refusals and compile errors FAIL. Off-target the file compiles away.
 
 mod lane_exit;
@@ -109,7 +109,7 @@ fn cache_granularity_and_determinism() {
     };
     assert_eq!(cold.len(), 3, "three module objects: {cold:?}");
     assert!(cold.iter().all(|(_, k)| k == "compiled"), "{cold:?}");
-    // Interface files persisted (s12 emission).
+    // Interface files persisted (interface emission).
     for m in ["root", "alpha", "beta"] {
         assert!(
             dir.join(".lu-cache/ifaces")
@@ -157,7 +157,7 @@ fn cache_granularity_and_determinism() {
     // Mach-O's linker signature folds the output's basename in as the
     // code-signing identifier, so `prog-fresh` could never be
     // bit-identical to `prog` on macOS however deterministic the
-    // build (s59); a same-named output compares the real property.
+    // build (`7a77edd`); a same-named output compares the real property.
     let fresh_dir = dir.join("fresh");
     std::fs::create_dir_all(&fresh_dir).expect("mkdir fresh");
     let out = Command::new(wolf())
@@ -267,7 +267,7 @@ fn hello_prints_natively() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), "hello, wolf\n");
 }
 /// Concurrent links of BYTE-IDENTICAL object sets must not interfere
-/// (the s59 regression this pins: a content-hash staging dir made two
+/// (the `7a77edd` regression this pins: a content-hash staging dir made two
 /// identical links share a directory, and the first finisher's
 /// post-link cleanup deleted `00-root.o` out from under the second's
 /// `cc` — surfacing as a bogus environment exit 2). The staging dir
@@ -300,7 +300,7 @@ fn concurrent_identical_links_stage_in_distinct_dirs() {
             .arg("-o")
             .arg(dir.join(format!("race-{tag}")))
             .arg("--no-cache")
-            // unix reads TMPDIR; windows reads TMP/TEMP (s60a) — the
+            // unix reads TMPDIR; windows reads TMP/TEMP (wolf-lang#207) — the
             // staging dir must land under the test-owned directory on
             // both.
             .env("TMPDIR", &tmp)

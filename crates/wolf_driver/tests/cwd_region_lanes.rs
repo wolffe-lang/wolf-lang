@@ -9,7 +9,7 @@
 //! reading has the harness's high-water floor (#1008): equal readings do
 //! not prove that a smaller leak is absent. This row guards #834's
 //! root-retained cwd answers at 200k/400k turns, not arbitrary sub-floor
-//! growth. The off-line s276 plant restores that allocation's placement.
+//! growth. The off-line wolf-lang#1017 plant restores that allocation's placement.
 //! Two controls beside it: a `str` of the same length built by interpolation
 //! in the same region (the region gives it back), and the loop alone.
 //!

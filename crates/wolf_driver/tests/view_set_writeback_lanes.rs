@@ -1,11 +1,11 @@
-//! s193 (wolf-lang#494, found by s192). A view-set receiver
+//! wolf-lang#502 (wolf-lang#494, found by wolf-lang#495). A view-set receiver
 //! (`mut self.{x}`, `[mem.tier0.excl.3]`) holds only its view set's
 //! fields; the caller keeps the rest. Its call's arguments run before
 //! the claim (`[mem.tier0.excl.4]`), so a write they make to a field
 //! OUTSIDE the view set stands, and the callee's writes to its view
 //! fields stand beside it.
 //!
-//! Before s193 native and release spilled a by-value receiver whole
+//! Before wolf-lang#502 native and release spilled a by-value receiver whole
 //! before the arguments ran and wrote the whole slot back after the
 //! call, so the argument's write was overwritten by the stale copy:
 //! `(mut p).set_x({ p.z = 9; p.z })` printed `10 3` where checked
@@ -18,7 +18,7 @@
 //!
 //! Every row asserts the checked machine's bytes on all three
 //! wolfgang lanes: equality alone would pass with every lane wrong
-//! together (s171's lesson, wave 45). `cargo xtask corpus` runs a row
+//! together (wolf-lang#422's lesson, wave 45). `cargo xtask corpus` runs a row
 //! on the native lane only, which is why this gate exists beside the
 //! rows.
 //!
@@ -61,7 +61,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run a native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

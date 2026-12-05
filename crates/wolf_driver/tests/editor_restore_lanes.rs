@@ -1,4 +1,4 @@
-//! s248 (wolf-lang#794; ruling #93 R1 C; yew `docs/MAP.md` §5 G1) — the
+//! wolf-lang#804 (wolf-lang#794; answer R1 C; yew `docs/MAP.md` §5 G1) — the
 //! runtime restores the terminal on every exit it owns,
 //! `[os.term.restore]`. yew#1's witness (`
 //! trap-leaves-raw.lu`: raw mode, then a bounds trap, and the shell's
@@ -17,7 +17,7 @@
 //! signal, which happen only to processes the test started and never on a
 //! host's process table; on macOS on CI's throwaway runner only
 //! (`GITHUB_ACTIONS`), on a pseudo-terminal this test opens. The engine is
-//! s242's (`WOLF_JOBWAIT_ENGINE`, else docker then podman;
+//! wolf-lang#771's (`WOLF_JOBWAIT_ENGINE`, else docker then podman;
 //! `WOLF_JOBWAIT_IMAGE`, default ubuntu:24.04), and
 //! `WOLF_JOBWAIT_REQUIRE_CONTAINER=1` (CI's linux job) makes a missing
 //! engine a failure, never a skip.
@@ -31,7 +31,7 @@
 //! and release binaries — plain, and on linux again under
 //! `taskset` on four CPUs of the allocation (wolf-lang#570).
 //!
-//! Red at s248's prediction commit: E0301 (the name does not exist); at
+//! Red at wolf-lang#804's prediction commit: E0301 (the name does not exist); at
 //! 0.2.33, yew#1's witness and every row without the call leave the
 //! terminal `-icanon -echo` (wolf-lang#804's §2).
 

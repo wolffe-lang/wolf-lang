@@ -29,7 +29,7 @@ fn wolf() -> &'static str {
 
 const ISSUE: &str = "wolf-lang#1177";
 
-/// One lane's stdout, or `None` where the host cannot run it (the s59
+/// One lane's stdout, or `None` where the host cannot run it (the `7a77edd`
 /// skip pattern; the checked lane always runs).
 fn lane(entry: &Path, flag: &str) -> Option<String> {
     let out = Command::new(wolf())

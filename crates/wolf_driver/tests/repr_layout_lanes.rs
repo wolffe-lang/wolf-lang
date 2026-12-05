@@ -1,6 +1,6 @@
-//! kw08 (K4, STATUS #31): `[abi.layout.packed]`, `[abi.layout.align]`
+//! wolf-lang#573 (K4, STATUS #31): `[abi.layout.packed]`, `[abi.layout.align]`
 //! and `[abi.layout.query]` on four machines — the checked machine,
-//! native, release and lupin — over kw08's corpus rows. The C side of
+//! native, release and lupin — over wolf-lang#573's corpus rows. The C side of
 //! every layout (gcc and clang, both directions, both compiling tiers)
 //! is `repr_c_raw_layout.rs`'s; these rows are the language's answer on
 //! each machine: the queries' numbers, the refusals by name, and the
@@ -86,7 +86,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();

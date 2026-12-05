@@ -1,4 +1,4 @@
-//! s127 — the struct-layout witness, release tier vs the checked lane.
+//! `63454f6` — the struct-layout witness, release tier vs the checked lane.
 //!
 //! The datalayout string is the classic silent-miscompile site: a
 //! wrong one changes field offsets and padding UNDER the emitted IR
@@ -9,7 +9,7 @@
 //! an HFA shape — by holding the release tier's observed behavior to
 //! the CHECKED lane's (the semantics reference), not just to hello.
 //!
-//! Skips follow the s59 posture: environment exit-2 and the tier's
+//! Skips follow the `7a77edd` posture: environment exit-2 and the tier's
 //! named host refusal are loud skips, never verdicts.
 
 mod lane_exit;

@@ -1,9 +1,9 @@
-//! s216 (wolf-lang#612, `[mem.region.copyout]`) — `copy region { … }`:
+//! `647b4d1` (wolf-lang#612, `[mem.region.copyout]`) — `copy region { … }`:
 //! a block whose value is copied into the region it was entered from
 //! before its own region is freed, so a long-running loop keeps each
 //! turn's result and frees the turn's scratch.
 //!
-//! Before s216 every way to hand a region block's result to longer-lived
+//! Before `647b4d1` every way to hand a region block's result to longer-lived
 //! state was E1010 — or, through #618, an unsound pass. These tests hold
 //! the form to four things on checked, native and release, and lupin:
 //! the copy is deep and right (strings, lists, maps, tuples, structs,
@@ -14,7 +14,7 @@
 //! a fn value); and the loop runs in bounded memory — #612's measured
 //! shape, read at 20,000 and 40,000 turns of one process (#631).
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only.
 
 mod lane_exit;
@@ -53,7 +53,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -135,7 +135,7 @@ fn corpus(rel: &str) -> PathBuf {
 
 const ISSUE: &str = "wolf-lang#612";
 
-/// lupin releases that predate the mirror (wolf-interp PR for s216):
+/// lupin releases that predate the mirror (wolf-interp PR for `647b4d1`):
 /// they read `copy region { … }` as `copy` of a plain block, whose
 /// value they trap `region-fault` at the `}` — or, for a value with no
 /// site, run. 0.1.47 and 0.1.48 were listed; emptied at the 0.1.49
@@ -236,7 +236,7 @@ fn refused_everywhere(entry: &Path, lupin_pre_runs: bool) {
 /// (`copy` of a block) and, through #618, ran the block's value from
 /// freed bytes — printing the right answer by luck, so this row alone
 /// is not red there; with #618 fixed and no copy-out it is
-/// `fail(E1010)` (s216's e84d369e), and the struct and map rows below,
+/// `fail(E1010)` (`647b4d1`'s e84d369e), and the struct and map rows below,
 /// whose values are non-`Copy`, are `fail(E1010)` at trunk itself.
 #[test]
 fn the_loop_keeps_each_turn_s_result() {
@@ -307,7 +307,7 @@ fn the_region_is_freed_a_raw_read_after_is_p4() {
 
 // ------------------------------------------------- bounded memory --
 
-// The instrument (s274, wolf-lang#631). Until s274 these rows ran the
+// The instrument (wolf-lang#1007, wolf-lang#631). Until wolf-lang#1007 these rows ran the
 // witness twice, 20,000 turns in one process and 40,000 in another, and
 // compared the two processes' VmHWM. VmHWM counts file-backed pages too:
 // the executable and its libraries, which a process maps in ahead of
@@ -553,8 +553,8 @@ fn the_loop_frees_its_scratch_keeping_only_its_result() {
 
 /// Keeping only a scalar, the loop is flat: under 4 bytes a turn, 78 kB
 /// over the 20,000 turns between the readings. Read in one process
-/// (wolf-lang#631, s274), a flat loop answers within a page of zero (0 on
-/// every rig s274 measured), #612's leak (this step with its `copy
+/// (wolf-lang#631, wolf-lang#1007), a flat loop answers within a page of zero (0 on
+/// every rig wolf-lang#1007 measured), #612's leak (this step with its `copy
 /// region` undone) about 1,300, and the kept-`str` row above about 33.
 #[test]
 fn a_loop_keeping_a_scalar_is_flat() {

@@ -1,4 +1,4 @@
-//! s253 (wolf-lang#811, #812, #815, #819) — the process calls boreutils
+//! wolf-lang#847 (wolf-lang#811, #812, #815, #819) — the process calls boreutils
 //! and yew met: no call made a process's end core-free or set its core
 //! limit; a wolf program held a handler on 33 it never installed; an
 //! inherited descriptor >= 3 could not be used as a file handle; and a
@@ -46,7 +46,7 @@
 //! name. CI's linux job sets a file pattern and `WOLF_CORE_REQUIRE=1`
 //! makes that skip a failure.
 //!
-//! **The engine.** `WOLF_JOBWAIT_ENGINE` names it (s242's), otherwise the
+//! **The engine.** `WOLF_JOBWAIT_ENGINE` names it (wolf-lang#771's), otherwise the
 //! first of `docker` and `podman` that answers; `WOLF_JOBWAIT_IMAGE` the
 //! image (default `docker.io/library/ubuntu:24.04`). Where no engine runs
 //! it the container witnesses SKIP, loudly and by name — and
@@ -78,10 +78,10 @@ fn report(line: &str) {
 }
 
 /// The pairing at this lane, which predates the mirror of every answer
-/// s253 adds (each pinned below by what it was measured to say).
-// r40: the published 0.1.56 archive still predates these six names.
-// r41: the published .57 retains these measured pre-mirror answers.
-// r41 resume: published .58 re-measured the same named gaps.
+/// wolf-lang#847 adds (each pinned below by what it was measured to say).
+// wolf-lang#897: the published 0.1.56 archive still predates these six names.
+// wolf-lang#973 and #985: the published .57 retains these measured pre-mirror answers.
+// wolf-lang#973 and #985 resume: published .58 re-measured the same named gaps.
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.55", "0.1.56", "0.1.57", "0.1.58"];
 
 #[derive(Debug)]
@@ -238,7 +238,7 @@ enum Lupin<'a> {
     Unresolved(&'a [&'a str]),
     /// Every lupin refuses by name, at one of these calls: the program
     /// meets a call lupin refuses by design (no `sigaction`, no
-    /// `SIGRTMIN` in std: ruling #79 R8) before any new name.
+    /// `SIGRTMIN` in std: answer R8) before any new name.
     Refuses(&'a [&'a str]),
 }
 
@@ -732,7 +732,7 @@ impl Live {
         }
     }
 
-    /// Write each `(name, value)` as `s253.<name>` in `sub` of the test's
+    /// Write each `(name, value)` as `wolf-lang#847.<name>` in `sub` of the test's
     /// directory ("" for itself), where the fixtures read their settings.
     fn conf(&self, sub: &str, conf: &[(&str, &str)]) {
         let d = self.dir.join(sub);
@@ -1089,7 +1089,7 @@ fn a_core_limit_and_an_end_with_no_core() {
 /// library's numbers do. `reserved_view.lu` (native, release) catches none
 /// of 32..34 when it starts and 33 after its first task — glibc's own,
 /// installed with the process's second thread (nptl(7); black-box C on
-/// glibc 2.39 and 2.44 the same, musl none: s253's M1). Then
+/// glibc 2.39 and 2.44 the same, musl none: wolf-lang#847's M1). Then
 /// `reserved_parent.lu`, on every machine, starts `reserved_child.lu`'s
 /// binary: `os_exit_signal(-32)` and `(-33)`, with and without a task,
 /// are refused by name (`invalid`: the child exits 3); a 33 sent to a
@@ -1097,7 +1097,7 @@ fn a_core_limit_and_an_end_with_no_core() {
 /// caught (glibc's handler, after a task) or ignored (glibc's
 /// `posix_spawn` starts a child with 32 and 33 ignored where the kernel
 /// refuses `clone3`: CI's docker runner; at the default under one host's
-/// podman — s253's M3), each row held to the masks the child wrote at the
+/// podman — wolf-lang#847's M3), each row held to the masks the child wrote at the
 /// send. linux only, in a container (macOS has no real-time signals). Red
 /// at 0.2.34: the four exits were 160 and 161.
 #[cfg(target_os = "linux")]
@@ -1217,7 +1217,7 @@ fn the_c_librarys_handler_and_numbers() {
                 obs.version, obs.verdict, obs.reason, obs.stdout
             );
             // lupin answers the spawns and waits and refuses a well-formed
-            // send by name (ruling #79 R8), after the four exits' lines.
+            // send by name (answer R8), after the four exits' lines.
             assert_eq!(
                 obs.verdict, "unsupported",
                 "lupin {} as the parent refuses the send by name: {obs:?}",

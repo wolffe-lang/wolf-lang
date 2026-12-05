@@ -11,7 +11,7 @@
 //! now, which every loader entry goes through.
 //!
 //! It mattered because on windows the native tier was refusing the
-//! host by name until s60a, which made `wolf conform-run <file>
+//! host by name until wolf-lang#207, which made `wolf conform-run <file>
 //! --checked` the only way to execute a wolf program with the
 //! published toolchain — one missing `./` between a learner and their
 //! first program.
@@ -28,7 +28,7 @@ fn wolf() -> &'static str {
 }
 
 /// The linking half needs `libwolf_rt.a` NEXT TO the `wolf` binary —
-/// the two-artifact install (s28). `cargo test` does not build the
+/// the two-artifact install. `cargo test` does not build the
 /// staticlib, and the linux gauntlet lane found that out: this suite
 /// was green on a developer box that had built it and red in CI that
 /// had not. Same shape as `trap_site.rs`'s.
@@ -107,7 +107,7 @@ fn conform_run_takes_a_bare_name() {
     );
 }
 
-/// The entry is still the ENTRY (D59) when it is spelled bare: a file
+/// The entry is still the ENTRY when it is spelled bare: a file
 /// carrying a standalone-entry header opts every OTHER file out of the
 /// module, and the named entry always joins its own. Anchoring the
 /// root without anchoring the entry would have broken exactly this —
@@ -139,7 +139,7 @@ fn a_bare_headered_entry_is_still_the_entry() {
 }
 
 /// A bare entry still forms its directory module: the sibling's
-/// function is in scope with no `use` (the s124 rule), so the
+/// function is in scope with no `use` (the `de9593b` rule), so the
 /// anchoring did not turn the package into a single file.
 #[test]
 fn a_bare_entry_still_forms_its_module() {
@@ -188,10 +188,10 @@ fn every_verb_agrees_about_a_bare_name() {
 
 /// `wolf run hello.lu` — the learner's line, end to end, on a host
 /// that can link. The native rung is the one a windows learner takes
-/// after s60a, so it is worth executing rather than just lowering.
+/// after wolf-lang#207, so it is worth executing rather than just lowering.
 /// Where the environment cannot link, this SKIPS loudly by the
 /// refusal's own words rather than reading an absent toolchain as a
-/// bare-name regression (s59's rule).
+/// bare-name regression (`7a77edd`'s rule).
 #[test]
 fn run_takes_a_bare_name() {
     ensure_rt_staticlib();

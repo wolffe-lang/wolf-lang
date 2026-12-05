@@ -1,4 +1,4 @@
-//! kw02 (wolf-lang#513, #521, #514; STATUS #31 K9(b) = B, #32 R1): a
+//! wolf-lang#549 (wolf-lang#513, #521, #514; STATUS #31 K9(b) = B, #32 R1): a
 //! wolf function is called from C, and calls C, by the C ABI on both
 //! compiling tiers, with `*T` crossing in both directions
 //! (`[abi.c.export]`, `[abi.c.import]`, `[abi.c.types]`).
@@ -32,7 +32,7 @@
 //! `cwit-trunk.log`).
 //!
 //! The link is unix-shaped (`cc`, the platform's pthread/dl/m set), so
-//! windows is a loud skip: its C plan is the s60a BRING-UP (aggregates
+//! windows is a loud skip: its C plan is the wolf-lang#207 BRING-UP (aggregates
 //! by value refused by shape) and its link is a COFF linker's.
 
 mod lane_exit;

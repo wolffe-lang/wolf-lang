@@ -1,4 +1,4 @@
-//! s256 (#866, #867). Faults run only in a container or on a disposable
+//! wolf-lang#869 (#866, #867). Faults run only in a container or on a disposable
 //! macOS CI runner. A compiler refusal is never a successful overflow.
 mod lane_exit;
 mod test_cpus;

@@ -1,4 +1,4 @@
-//! s173 — the pool's runtime shape, the handle, and the unsafe tier.
+//! wolf-lang#442 — the pool's runtime shape, the handle, and the unsafe tier.
 //!
 //! # The prediction, written before the first change
 //!
@@ -9,7 +9,7 @@
 //!
 //! ## The baseline, re-derived rather than copied
 //!
-//! The contract's inputs line gives s168's `lane-coverage` "after"
+//! The contract's inputs line gives wolf-lang#428's `lane-coverage` "after"
 //! column as `634/364/405/404/419/350`. Measured here at trunk
 //! `2f8deb7f` on a Linux x86-64 host, `cargo xtask lane-coverage`:
 //!
@@ -22,7 +22,7 @@
 //! ```
 //!
 //! So `637/364/408/407/422/350`. Three of the six numbers moved after
-//! s168's report: s170 landed the conc surface between them. The
+//! wolf-lang#428's report: wolf-lang#430 landed the conc surface between them. The
 //! drift is the orchestrator's, not a defect, and it is recorded
 //! rather than absorbed.
 //!
@@ -50,12 +50,12 @@
 //! | ×6 | `Pool/shared constructor lowering (runtime shapes, c06)` — the Pool half only |
 //! | ×3 | `indexing outside str/List (Pool/Map runtime shapes, c06/std)` — the Pool and raw-pointer halves |
 //! | ×3 | `index writes outside List (raw-pointer writes c10; Pool/Map c06/std)` |
-//! | ×3 | `raw-pointer casts (unsafe-tier WIR ops, deferred from s26 — see closeout)` |
-//! | ×2 | `assume noalias (unsafe-tier WIR ops, deferred from s26 — see closeout)` |
+//! | ×3 | `raw-pointer casts (unsafe-tier WIR ops, deferred — see closeout)` |
+//! | ×2 | `assume noalias (unsafe-tier WIR ops, deferred — see closeout)` |
 //!
-//! #268's table is quoted at wolf 0.2.7. s157 has since struck the
+//! #268's table is quoted at wolf 0.2.7. wolf-lang#358 has since struck the
 //! sprint ids out of every one of those strings, which is why a grep
-//! of `wolf_wir/src` for `c06|s26|s54` finds none of them today. The
+//! of `wolf_wir/src` for those ids finds none of them today. The
 //! strings survive; the ids do not, and `cargo xtask print-gate`
 //! keeps it that way.
 
@@ -74,7 +74,7 @@ struct Obs {
 }
 
 /// Run one entry on one lane. `None` means the host cannot drive the
-/// native lane (the s59 skip pattern) — a loud skip, never a silent
+/// native lane (the `7a77edd` skip pattern) — a loud skip, never a silent
 /// pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
@@ -117,7 +117,7 @@ fn case(name: &str, src: &str) -> PathBuf {
 /// Every lane runs it, every lane exits 0, and every lane prints
 /// `want`. Equality alone is not the assertion — `want` is written
 /// out here so two lanes cannot be wrong together and still pass,
-/// which is the s171 lesson.
+/// which is the wolf-lang#422 lesson.
 fn every_lane_says(entry: &Path, want: &str) {
     let checked = lane(entry, "--checked").expect("the checked lane always runs");
     assert_eq!(checked.verdict, "exit(0)", "checked verdict");
@@ -346,7 +346,7 @@ fn main() -> !int {
 /// false**, and this test is what falsified it: the sibling shape on
 /// a `List` — `xs[0].n = grow(mut xs)` — is accepted by every lane
 /// today and answers correctly only because `elem_addr` re-mints the
-/// element address at the access. The exclusivity rule s168 landed
+/// element address at the access. The exclusivity rule wolf-lang#428 landed
 /// covers a nested call under a `mut` ARGUMENT, not the right-hand
 /// side of an assignment.
 ///

@@ -1,4 +1,4 @@
-//! s209 (ruling #36 = A, wolf-lang#574): O12, the optimization row L4
+//! wolf-lang#587 (A, wolf-lang#574): O12, the optimization row L4
 //! licenses (`[mem.unsafe.raw.4]`), held in the release tier's IR. Every
 //! ordinary raw access is emitted at its pointee's natural alignment —
 //! `align 2` / `4` / `8` on an `i16` / `i32` / `i64` load or store — and
@@ -7,7 +7,7 @@
 //! ruling keeps the compiled tiers exactly as they were: the checked
 //! machine and lupin report the row, the compiling tiers assume the
 //! alignment. A tier that started emitting `align 1` for every raw
-//! access (ruling #36's option B) would turn this gate red.
+//! access (option B) would turn this gate red.
 //!
 //! The functions are `tests/fixtures/raw_align/align.lu`'s; the mid-end
 //! may inline them into `main`, so the gate counts the accesses of the
@@ -17,7 +17,7 @@
 //!
 //! A failed build fails the gate. The one exception is a host the
 //! release tier does not target (windows today: the tier is linux
-//! x86-64 and macOS aarch64, s41 + s127): there the build must be
+//! x86-64 and macOS aarch64, `c650e73` + `63454f6`): there the build must be
 //! refused BY NAME, which the gate asserts before it skips loudly; any
 //! other failure, and any refusal on linux or macOS, is red.
 
@@ -28,7 +28,7 @@ fn wolf() -> &'static str {
     env!("CARGO_BIN_EXE_wolf")
 }
 
-/// `src` alone in a scratch directory (D32: a directory is one module),
+/// `src` alone in a scratch directory (a directory is one module),
 /// built `--release --emit=llvm-ir`; the IR's text. `None` only on a
 /// host outside the release tier's matrix, after its refusal is read.
 fn release_ir(case: &str, src: &Path) -> Option<String> {

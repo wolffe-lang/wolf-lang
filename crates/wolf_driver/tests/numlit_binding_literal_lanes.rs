@@ -1,16 +1,16 @@
-//! s202 (wolf-lang#458) — a literal written as an unannotated binding's
+//! wolf-lang#539 (wolf-lang#458) — a literal written as an unannotated binding's
 //! value takes its type from its own context, never from a later use.
 //! It has none (`[type.numlit.propagate]`: adoption does not cross a
 //! binding), so it is an `i32` (`[type.numlit.default]`) and must fit.
 //! A later use still decides the binding's VALUE type
 //! (`[type.numlit.value]`: `let n = 0` then `take_int(n)` is an `int`).
-//! Until s202 every wolfgang lane let a later `int` use type the literal
+//! Until wolf-lang#539 every wolfgang lane let a later `int` use type the literal
 //! too and ran `922337203685477580` as 64-bit; lupin 0.1.43 trapped
 //! (`trap(overflow)`, "outside `i32`, the binding's type"). E0415 at
 //! compile time and lupin's overflow trap are one answer, as the
 //! clause's note records for an unused binding.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` reads one lane; this gate asks checked, native,
 //! release and lupin.
 
@@ -41,7 +41,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

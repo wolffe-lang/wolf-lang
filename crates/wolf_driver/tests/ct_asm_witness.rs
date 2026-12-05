@@ -1,4 +1,4 @@
-//! s112 — the release-tier honesty gate ([ct.taint.gap]): the WIR
+//! `da8582d` — the release-tier honesty gate ([ct.taint.gap]): the WIR
 //! verifier is the SEMANTIC authority, but LLVM's instruction
 //! selection could re-introduce a conditional branch from a
 //! branch-free form behind our back. These two witnesses close the
@@ -18,7 +18,7 @@
 //! are `#[consttime]`, so the release tier emits them `noinline`
 //! ([ct.attr.barrier]) and their symbols survive to the disassembly.
 //!
-//! The witness is per-target where the machine is (s127): the symbol
+//! The witness is per-target where the machine is (`63454f6`): the symbol
 //! carries Mach-O's `_` prefix on macOS, the disassembly format is
 //! GNU objdump's on linux and llvm-objdump's on macOS, and the
 //! conditional-transfer opcode set is the Jcc family on x86-64 and
@@ -26,7 +26,7 @@
 //!
 //! A host that cannot drive the release tier (its named refusal),
 //! cannot link release binaries, or has no objdump SKIPs loudly at
-//! runtime (the s59 pattern — environment or named refusal, never a
+//! runtime (the `7a77edd` pattern — environment or named refusal, never a
 //! verdict).
 
 mod lane_exit;
@@ -67,7 +67,7 @@ fn build_release(case: &str, kernel: &str) -> Option<PathBuf> {
         .expect("wolf runs");
     if String::from_utf8_lossy(&out.stderr).contains("release tier targets linux/x86-64") {
         // The tier's named host refusal (linux/x86-64 + macOS/aarch64
-        // since s127; the message names both) — a loud skip (s59).
+        // since `63454f6`; the message names both) — a loud skip (`7a77edd`).
         eprintln!("SKIP: the release tier refuses this host");
         return None;
     }
@@ -100,7 +100,7 @@ fn witness_body(exe: &Path, stem: &str) -> Option<Vec<String>> {
         }
     };
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    // Mach-O symbols carry the `_` prefix at object grain (s59), so
+    // Mach-O symbols carry the `_` prefix at object grain (`7a77edd`), so
     // the disassembly label does too.
     let prefix = if cfg!(target_os = "macos") {
         "<__W"

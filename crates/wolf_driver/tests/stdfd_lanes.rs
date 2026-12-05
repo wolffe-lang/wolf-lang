@@ -1,11 +1,11 @@
-//! s245 (wolf-lang#778) — a standard descriptor the program was started
+//! wolf-lang#779 (wolf-lang#778) — a standard descriptor the program was started
 //! without stays closed as the program sees it, on both compiled tiers.
 //! `[os.signal.hub]`, `[os.net.reactor]`, `[os.fs.std]`.
 //!
 //! 0.2.31 made the signal hub (two pipes) before `main` in a program that
-//! names a call which makes it (s243, ruling #80), and the readiness set
+//! names a call which makes it (wolf-lang#772), and the readiness set
 //! (epoll and an eventfd, a kqueue on macOS) in one that names a call
-//! that can park (s239). Two faults met there. The host hands out the
+//! that can park (wolf-lang#760). Two faults met there. The host hands out the
 //! lowest free descriptor, so a program started `prog >&-` found the
 //! hub's pipe on 1: `fs_fstat(1)` answered ok and its output went into
 //! the runtime's pipe. And the dev tier, which runs no mid-end, decided
@@ -112,7 +112,7 @@ fn build(entry: &Path, dir: &Path, tier: Tier) -> Option<PathBuf> {
     );
     if lane_exit::environment_refusal(&out, "wolf build") {
         // The one tier a host may not have: windows' release lane, dark by
-        // design (s60c). Anywhere else a refusal FAILS the gate, so a green
+        // design. Anywhere else a refusal FAILS the gate, so a green
         // run on linux and macOS is both tiers run, and on windows the dev
         // tier (wolf-lang#571: a skip line is hidden when the test passes).
         assert!(
@@ -374,7 +374,7 @@ fn importing_signal_or_net_alone_makes_nothing_on_any_tier() {
 }
 
 /// A program that reaches the listen, the raise and the wait: every tier
-/// makes the hub before `main` (ruling #80), off the closed descriptor,
+/// makes the hub before `main`, off the closed descriptor,
 /// and the hub works where it is (the raise is heard by the wait). On
 /// linux it holds more descriptors than the baseline: the hub's.
 #[test]
@@ -404,7 +404,7 @@ fn a_reached_signal_hub_stays_off_a_closed_standard_descriptor() {
 }
 
 /// The readiness set's twin: a program that reaches `net_accept` makes
-/// the set before `main` (s239), off the closed descriptor.
+/// the set before `main` (wolf-lang#760), off the closed descriptor.
 #[test]
 fn a_reached_readiness_set_stays_off_a_closed_standard_descriptor() {
     every_run("park", &["reaches_park"], |_, r, base, k| {

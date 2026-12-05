@@ -1,10 +1,10 @@
-//! s224 (wolf-lang#620) — a module named `c` links on every tier.
+//! wolf-lang#648 (wolf-lang#620) — a module named `c` links on every tier.
 //!
-//! WIR names are module-path qualified (s30, #26), so a function `go` in
+//! WIR names are module-path qualified (`8a5747d`, #26), so a function `go` in
 //! a module whose path is `c` — a child directory `c/`, or a dependency
 //! under the alias `c` — is `c.go` below the checker. That is also the C
 //! membrane's spelling of an imported function (`[abi.c.import]`), and
-//! until s224 both backends read any `c.<C identifier>` callee outside
+//! until wolf-lang#648 both backends read any `c.<C identifier>` callee outside
 //! the current object as one: the native tier linked `c.go` as the C
 //! symbol `go` and failed with `undefined reference to 'go'` (exit 2),
 //! and release did the same once its cluster partition put the callee
@@ -38,7 +38,7 @@ fn record(bytes: &[u8]) -> Option<serde_json::Value> {
     serde_json::from_slice(bytes).ok()
 }
 
-/// One wolfgang machine's record, or `None` for the s59 environment
+/// One wolfgang machine's record, or `None` for the `7a77edd` environment
 /// skip. A link error or an ICE fails (`lane_exit`); an exit with no
 /// record is never a skip (#550).
 fn wolfgang(dir: &Path, flag: &str) -> Option<serde_json::Value> {
@@ -335,7 +335,7 @@ fn the_split_fixture_puts_c_go_in_its_own_cluster() {
 }
 
 /// The one program that needs both readings of `c.llabs` is refused by
-/// name on native and release (an ICE before s224); the checked machine
+/// name on native and release (an ICE before wolf-lang#648); the checked machine
 /// and lupin have no C membrane and say so.
 #[test]
 fn a_c_import_beside_a_module_c_function_of_its_name_is_refused_by_name() {

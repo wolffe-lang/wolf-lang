@@ -1,4 +1,4 @@
-//! `wolf prelude` from outside the process (s212; ruling #39 = B,
+//! `wolf prelude` from outside the process (wolf-lang#591; answer B on
 //! wolf-lang#586, wolf-lsp#32).
 //!
 //! The list is generated from the checker's own tables, and these tests

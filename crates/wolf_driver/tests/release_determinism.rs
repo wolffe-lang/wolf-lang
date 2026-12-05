@@ -1,4 +1,4 @@
-//! Reproducible release builds (#503, s195): the release tier's LLVM IR
+//! Reproducible release builds (#503, wolf-lang#505): the release tier's LLVM IR
 //! is a function of the source and the compiler, never of the process
 //! that ran it. Three builds of one fixed corpus set, each in its own
 //! process, must agree byte for byte — and so must the linked binaries.
@@ -103,8 +103,8 @@ fn ensure_rt_staticlib() {
 }
 
 /// Stage the witness for one caller, in a directory of its own:
-/// `four_lists.<k>/four_lists.lu`, `k` counted across the process (s243,
-/// #765, as s238 did for #733). libtest runs this file's tests on
+/// `four_lists.<k>/four_lists.lu`, `k` counted across the process (wolf-lang#772,
+/// #765, as wolf-lang#761 did for #733). libtest runs this file's tests on
 /// parallel threads of one process, and two of them stage the witness:
 /// when both wrote `four_lists.lu` in one directory, one test's
 /// truncating write could land while the other's build was reading it.

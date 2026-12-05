@@ -1,8 +1,8 @@
-//! s226 (C1) — structured concurrency on the checked machine, held to
+//! wolf-lang#657 (C1) — structured concurrency on the checked machine, held to
 //! lupin: `[exec.checked.task]`, `[exec.checked.sched]`,
 //! `[exec.checked.race]`.
 //!
-//! Until s226 `wolf conform-run --checked` refused `scope`, `spawn`,
+//! Until wolf-lang#657 `wolf conform-run --checked` refused `scope`, `spawn`,
 //! `select`, `when`, closures and `par` by name ("structured
 //! concurrency in checked execution (C1 deferred)"), so the concurrency
 //! tier was checked by two machines: the compiled tiers and lupin. It
@@ -49,12 +49,12 @@ fn wolf() -> &'static str {
 }
 
 /// The lupin releases whose two partings are measured and pinned.
-// r40/r41: published .56 and .57 retain these separately measured answers.
-// r41 resume: published .58 re-measured the same two answers.
+// wolf-lang#897/wolf-lang#973 and #985: published .56 and .57 retain these separately measured answers.
+// wolf-lang#973 and #985 resume: published .58 re-measured the same two answers.
 // Published .59 still reports the same rendezvous race and self-exclusivity trap.
-// r43: so does the 0.1.60 candidate at 17bd522 (wolf-interp#227, #230 still open).
-// r44: and the 0.1.61 candidate at a10cbe5.
-// r45: and the 0.1.62 candidate at 72eff3c.
+// wolf-lang#1067 and #1070: so does the 0.1.60 candidate at 17bd522 (wolf-interp#227, #230 still open).
+// wolf-lang#1097: and the 0.1.61 candidate at a10cbe5.
+// wolf-lang#1106: and the 0.1.62 candidate at 72eff3c.
 // And the published 0.1.63 at 2becebc.
 const PINNED_LUPIN: &[&str] = &[
     "0.1.49", "0.1.50", "0.1.51", "0.1.52", "0.1.53", "0.1.54", "0.1.55", "0.1.56", "0.1.57",
@@ -144,7 +144,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// A compiled lane; `None` is the s59 environment skip, named on
+/// A compiled lane; `None` is the `7a77edd` environment skip, named on
 /// stderr.
 fn compiled(entry: &Path, release: bool) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -422,7 +422,7 @@ fn a_self_acquisition_through_a_call_is_a_deadlock() {
     }
 }
 
-/// Ruling #30 (`[exec.checked.task]`): each `par` worker builds its
+/// `[exec.checked.task]`: each `par` worker builds its
 /// rows — a `str` and a `List` apiece — in its own region, and after
 /// the join every result is in the `par`'s region, in input order.
 #[test]

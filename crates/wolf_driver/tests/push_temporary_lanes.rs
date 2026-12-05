@@ -18,7 +18,7 @@
 //! (`corpus/memory/push_fresh_only.lu`): no write through a pushed element
 //! may reach the value it came from, on any machine.
 //!
-//! Why a driver test beside the corpus row (s171's lesson): `cargo xtask
+//! Why a driver test beside the corpus row (wolf-lang#422's lesson): `cargo xtask
 //! corpus` runs every entry on the native lane only.
 
 mod lane_exit;
@@ -57,7 +57,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

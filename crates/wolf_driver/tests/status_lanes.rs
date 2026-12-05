@@ -1,4 +1,4 @@
-//! s269: output compatibility, timing records and real terminal behaviour.
+//! wolf-lang#991: output compatibility, timing records and real terminal behaviour.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 fn wolf() -> &'static str {

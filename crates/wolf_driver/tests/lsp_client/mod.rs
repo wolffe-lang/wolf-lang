@@ -1,5 +1,5 @@
 //! A minimal framed LSP client over a real `wolf lsp` child's stdio —
-//! shared by the cross-binary LSP gates (`lsp_one_truth.rs`, the s235
+//! shared by the cross-binary LSP gates (`lsp_one_truth.rs`, the wolf-lang#726
 //! std rows in `std_root.rs`). Included by path (`mod lsp_client;`);
 //! not a test target of its own.
 

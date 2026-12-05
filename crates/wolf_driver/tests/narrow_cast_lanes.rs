@@ -1,4 +1,4 @@
-//! kw03 (wolf-lang#533, ruling K12) — `[type.numlit.cast.narrow]` on
+//! wolf-lang#552 (wolf-lang#533, ruling K12) — `[type.numlit.cast.narrow]` on
 //! four machines: an integer cast keeps the value, and traps `overflow`
 //! when the target cannot hold it; truncation is `v as wrapping[T] as T`.
 //!
@@ -18,11 +18,11 @@
 //! trapped 31 truncation rows (it range-checked a signed wrapping value's
 //! stored mask, not its value); lupin answered all 322.
 //!
-//! Until s220 there was one named carve-out, wolf-lang#551: the checked
+//! Until wolf-lang#638 there was one named carve-out, wolf-lang#551: the checked
 //! machine's `u64` held `0..=i64::MAX`, so the 20 rows whose source or
 //! kept value lies above `i64::MAX` were `unsupported` there, and a kept
 //! value that large was compared (`r == LIT`) instead of printed because
-//! native and release printed it signed. s220 retired both: every row is
+//! native and release printed it signed. wolf-lang#638 retired both: every row is
 //! printed and answered on all four machines.
 
 mod lane_exit;
@@ -177,7 +177,7 @@ fn parse(bytes: &[u8]) -> Option<Obs> {
 
 enum Lane {
     Ran(Obs),
-    /// The host cannot run this tier (the s59 skip), named on stderr.
+    /// The host cannot run this tier (the `7a77edd` skip), named on stderr.
     Skip(String),
 }
 

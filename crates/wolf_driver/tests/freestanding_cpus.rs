@@ -277,7 +277,7 @@ mod linux_x86_64 {
             .unwrap_or_else(|e| panic!("`{name}` is part of this gate's host (no skip): {e}"))
     }
 
-    /// Link the boot stub (kw04's `start.S`), the kernel's objects and the
+    /// Link the boot stub (wolf-lang#554's `start.S`), the kernel's objects and the
     /// archive beside them; run the result with the deadline. The ending is
     /// `exit N`, `signal N` (the kernel died: a fault, say) or `deadline`
     /// (the gate killed it).

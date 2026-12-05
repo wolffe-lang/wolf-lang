@@ -1,7 +1,7 @@
-//! s228 (wolf-lang#661, #662, #374) — the runtime residue, on
+//! wolf-lang#668 and #673 (wolf-lang#661, #662, #374) — the runtime residue, on
 //! every machine that runs it.
 //!
-//! s228 changed where three things live in the native runtime: a
+//! wolf-lang#668 and #673 changed where three things live in the native runtime: a
 //! closed handle's table storage is reused, a monitor's channel is
 //! dropped once its delivery is received, and `net_read`'s bytes land
 //! in the region they were read in. What a program can observe of the
@@ -65,7 +65,7 @@ fn parse_obs(bytes: &[u8], stderr: &[u8], what: &str) -> Obs {
     }
 }
 
-/// One wolfgang machine. `None`: the host cannot run the lane (the s59
+/// One wolfgang machine. `None`: the host cannot run the lane (the `7a77edd`
 /// skip pattern, printed), never a silent pass.
 fn lane(entry: &Path, flags: &[&str]) -> Option<Obs> {
     let what = format!("wolf {}", flags.join(" "));

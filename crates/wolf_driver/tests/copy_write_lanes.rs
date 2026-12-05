@@ -1,7 +1,7 @@
-//! s260 (wolf-lang#642, `[os.fs.copy]`, R-s260-1) — a copy whose write
+//! wolf-lang#896 (wolf-lang#642, `[os.fs.copy]`) — a copy whose write
 //! fails keeps what it read, on every machine.
 //!
-//! Until s260 the read/write rung read up to `max` bytes, the write
+//! Until wolf-lang#896 the read/write rung read up to `max` bytes, the write
 //! failed, and the call answered `io` with the source already past the
 //! bytes: t06 replayed the issue at 0.2.34 (`9da7bdc`) and at trunk
 //! `06cff722`, `copy=-2 os_error=28 (No space left on device)
@@ -70,7 +70,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane. `None` is the s59 environment skip, named on
+/// One wolfgang lane. `None` is the `7a77edd` environment skip, named on
 /// stderr — never an ICE (lane_exit), never the checked machine.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();

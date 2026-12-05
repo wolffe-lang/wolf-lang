@@ -1,4 +1,4 @@
-//! s266 (wolf-lang#936, `[os.fs.error]`) — every spawn call and a failed
+//! wolf-lang#949 and #954 (wolf-lang#936, `[os.fs.error]`) — every spawn call and a failed
 //! `os_exec` carry the host's number in `os_error()` beside the row, on
 //! native, release and the checked machine, for each reason a program
 //! cannot run: a missing name (`ENOENT`), arguments past the host's
@@ -11,14 +11,14 @@
 //! pelt asked for it (pelt#68, witness
 //! `wolf-spawn-errno/`): at wolf 0.2.35 every
 //! one of these answered its row with `os_error()` 0, so a shell could
-//! not say `Text file busy` the way dash does. s260 (#682) made the
+//! not say `Text file busy` the way dash does. wolf-lang#896 (#682) made the
 //! native runtime and the spawn family on the checked machine keep the
 //! number; the checked machine's `os_exec` still decided a name holding
 //! `/` by its own look before the exec (so its print buffers stay in the
 //! record) and left 0 for a missing file, a directory and a file without
 //! an execute bit, where native said 2 and 13; and `os_exec`'s own `PATH`
 //! search left 0 on every machine where the spawns' `execvp` said 2 and
-//! 13 (R-s266-3: the search answers what `execvp(3)` reports). Measured
+//! 13 (the search answers what `execvp(3)` reports). Measured
 //! by wolf-lang#949 and #954 on a Linux host (7.2.8, in a container) and the Mac
 //! (macOS 26.4, APFS): the numbers are the same on both hosts, and macOS
 //! runs a file held open for writing, so its `busy` row spawns and its
