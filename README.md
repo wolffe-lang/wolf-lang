@@ -1,11 +1,5 @@
 # wolf
 
-On trunk, the filesystem adds a fixed-buffer directory stream, descriptor
-nanosecond timestamp updates, exact-rights regular-file opens and native
-no-replace rename. Existing file APIs are unchanged. These new calls explicitly
-refuse on Windows and FreeBSD; see the filesystem clauses in `spec/11-os.md`.
-
-
 <img src="https://raw.githubusercontent.com/wolffe-lang/wolf-lang/trunk/assets/wolf-logo.svg" alt="the wolf mark" width="120" align="right"/>
 
 Wolf is a compiled systems language. Memory lives in regions that the
@@ -52,12 +46,12 @@ installs the same two ways (`lupin`, `lupin-bin`).
 
 ## What runs today
 
-The current release is v0.2.44, under the codename wolfgang. See the
-[0.2.44 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.44.md)
-for a literal spawn path keeping its ENOTDIR, small `mut` helpers
-inlining in release builds, `--strip=debug|all`, a proc's teardown making
-no wake when no one waits, and the known cost and the known issue it
-still carries.
+The current release is v0.2.45, under the codename wolfgang. See the
+[0.2.45 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.45.md)
+for a directory read through one fixed buffer, three exact file
+operations, a bounded inventory of a held directory, `wolf lsp` finding an
+imported module's package with its importer closed, and the known cost and
+the known issue it still carries.
 
 There are two compilation tiers. `wolf build` and `wolf run` compile
 `.lu` source to native machine code through the compiler's own backend,
@@ -157,12 +151,20 @@ lookups in flight), numeric addresses can be dialled against one end
 See `[os.net.resolve]`, `[os.net.connect.addrs]` and `[os.net.io.until]` in
 [the OS chapter](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/11-os.md).
 
-The unreleased inventory surface adds a budgeted cursor over an already held
-parent directory and byte-component metadata, identity-checked reads and
-bounded link reads. It reuses the bounded directory stream backend rather
-than collecting a directory before checking its limits. Linux and macOS
-serve the cursor; FreeBSD explicitly declines cursor open but retains the
-Unix byte-component calls. See `[os.fs.cursor]` and `[os.fs.component]` in
+From 0.2.45, a directory can be read through one fixed 4096-byte buffer
+(`fs_dir_stream_open`, `fs_dir_stream_next`, `fs_dir_stream_close`), a held
+file's times set to the nanosecond (`fs_set_times_fd`), a regular file
+opened with exactly the access asked for (`fs_open_regular`) and a file
+renamed without ever replacing another (`fs_rename_noreplace`). A backup
+inventory can walk an already held directory within a budget
+(`fs_dir_cursor_open`, `fs_dir_cursor_next`, `fs_dir_cursor_close`) and
+address one raw-byte component of it, with its identity checked
+(`fs_lstat_component`, `fs_open_component`, `fs_read_link_component`).
+Existing file calls are unchanged. Windows declines all twelve; FreeBSD
+declines the stream, the three exact calls and opening a cursor, and serves
+the component calls. See `[os.fs.dir.stream]`, `[os.fs.times.fd]`,
+`[os.fs.open.regular]`, `[os.fs.rename.noreplace]`, `[os.fs.cursor]` and
+`[os.fs.component]` in
 [the OS chapter](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/11-os.md).
 
 ### Debugging native programs
@@ -193,7 +195,7 @@ mistaken for the release. `cargo xtask dist` stamps the commit; a plain
 `cargo build` cannot verify one and prints `+dev.unknown`.
 
 [`CHANGELOG.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/CHANGELOG.md)
-tells the history of v0.2.44 by campaign, and
+tells the history of v0.2.45 by campaign, and
 [`docs/release/NOTES-v0.1.0.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/release/NOTES-v0.1.0.md)
 describes the first release feature by feature.
 
