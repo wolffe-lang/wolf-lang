@@ -1,4 +1,4 @@
-//! Shared function analyses for the mid-end (s42): reachable-RPO CFG,
+//! Shared function analyses for the mid-end (`c055bf8`): reachable-RPO CFG,
 //! dominators, natural loops, constant lookup, and use rewriting.
 //!
 //! Deferred invariant maintenance (the egg discipline, reports/04

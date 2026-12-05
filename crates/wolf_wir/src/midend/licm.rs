@@ -1,4 +1,4 @@
-//! LICM (s42 target 5): loop-invariant loads and pure trap-free ops
+//! LICM (`c055bf8` target 5): loop-invariant loads and pure trap-free ops
 //! hoist to the preheader.
 //!
 //! A load hoists when its address AND its token are defined outside
@@ -9,7 +9,7 @@
 //! (`sync.freeze` results, never invalidated) are the special case
 //! that needs no case: they satisfy the same test forever.
 //!
-//! # The one region where that argument fails (s80, wolf-lang#83)
+//! # The one region where that argument fails (`430f5a4`, wolf-lang#83)
 //!
 //! "Anything that wrote this region would have consumed the token"
 //! assumes the token names every writer. A `region.foreign` root does
@@ -22,20 +22,20 @@
 //! The rule: a load on a FOREIGN token does not hoist out of a loop
 //! that contains a call.
 //!
-//! # The same argument, one door over (s83, wolf-lang#92)
+//! # The same argument, one door over (`0b6c37e`, wolf-lang#92)
 //!
 //! "The runtime owns it" is not the only way memory becomes reachable
 //! without its token. A LOCAL region whose pointer ESCAPED is reachable
 //! the same way — tokenless runtime seams take raw pointers, and a call
 //! in the loop body can write through one while the loop's token sits
-//! outside, untouched. `memopt`'s `dse` has guarded escape since s42;
+//! outside, untouched. `memopt`'s `dse` has guarded escape since `c055bf8`;
 //! nothing here did.
 //!
 //! So the rule generalizes: a load does not hoist out of a loop
 //! containing a call unless its region's token is EXHAUSTIVE
 //! ([`super::memopt::exhaustive_regions`] — rooted here or lent, no
 //! pointer escaped, no handle handed out). Foreign roots are never
-//! exhaustive, so the s80 rule is the special case rather than the
+//! exhaustive, so the `430f5a4` rule is the special case rather than the
 //! whole story. Regions that ARE exhaustive are untouched, which is the
 //! token discipline's dividend and why the conservatism stays narrow.
 //!
@@ -51,7 +51,7 @@
 //! parameter shape is deliberately absent — LLVM's indvars stays
 //! rented (non-target); the wrap rewrites are what unlock it.
 //!
-//! # The license the theorems always offered (s102, #98's a5 half)
+//! # The license the theorems always offered (`a3f537f`, #98's a5 half)
 //!
 //! Both conservatisms above answer "could ANYTHING in this loop write
 //! the storage this load reads?" with role- and call-granularity. But
@@ -91,7 +91,7 @@ pub(crate) fn run(
         let cfg = analysis::cfg(f);
         let doms = analysis::dominators(&cfg);
         let loops = analysis::loops(f, &cfg, &doms);
-        // s162 (#146's second half): the subjects of a guard-justified
+        // wolf-lang#388 (#146's second half): the subjects of a guard-justified
         // noalias fact are the versioner's identity `ptr.off` copies,
         // defined in the fast preheader so the claim is confined to
         // the path the guard proved. They are pure and their operands
@@ -146,7 +146,7 @@ pub(crate) fn run(
                 }
             };
             // What in this loop can write foreign storage WITHOUT
-            // versioning a foreign token the loop carries (s80):
+            // versioning a foreign token the loop carries (`430f5a4`):
             // - any call (the callee mints its own root over the same
             //   runtime memory and never names the caller's token);
             // - a store through some OTHER same-role foreign root,
@@ -156,7 +156,7 @@ pub(crate) fn run(
             // are untouched: there the token really is exhaustive.
             let blocked: HashSet<ForeignRole> =
                 super::memopt::blocked_roles(f, view, &foreign, l.blocks.iter());
-            // The #92 half (s83): the same argument, for a LOCAL region
+            // The #92 half (`0b6c37e`): the same argument, for a LOCAL region
             // whose pointer escaped. A tokenless seam takes a raw
             // pointer and can write through it, so a call in the body
             // is a write the loop's outside-defined token never sees —
@@ -242,7 +242,7 @@ pub(crate) fn run(
 }
 
 /// Is this foreign-token load licensed to hoist past everything in
-/// `blocks` (s102)? True iff the load's address chain roots at an
+/// `blocks` (`a3f537f`)? True iff the load's address chain roots at an
 /// entry parameter and EVERY foreign write in the blocks — a direct
 /// store or a call with a known write set — lands through a different
 /// entry parameter carrying the `excl.mut` theorem. See the module

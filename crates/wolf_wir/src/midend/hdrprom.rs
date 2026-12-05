@@ -1,11 +1,11 @@
-//! Loop-carried header promotion (s110 — the c24/s103 midend residue,
+//! Loop-carried header promotion (`d27b5c9` — the c24/`51f50b5` midend residue,
 //! named in the ledger's push account: ~15% of b3's `_Wmain` is list
 //! header traffic).
 //!
 //! The shape: a hot loop re-loads a container header's fields
 //! (data/len/cap) every iteration and stores `len` back every
 //! iteration, because the header lives in Foreign(Header) storage
-//! whose token is never exhaustive (s80) — `memopt`'s availability
+//! whose token is never exhaustive (`430f5a4`) — `memopt`'s availability
 //! dies at the backedge and `licm` refuses the hoist. The C twin
 //! keeps all three in registers. This pass promotes provably-safe
 //! header cells to loop-carried SSA values: field loads hoist to the
@@ -23,21 +23,21 @@
 //!
 //! - **Element stores** are discharged by the region split itself:
 //!   the List protocol threads header and buffer memory on separate
-//!   region chains with distinct [`ForeignRole`]s (the s104 pair
+//!   region chains with distinct [`ForeignRole`]s (the `62da7cf` pair
 //!   scopes, mechanized as WIR roles). A store on a Buffer-role (or
 //!   any other-region) chain provably cannot touch Header-role cells.
 //!   An access on ANOTHER same-role chain has no such theorem — two
-//!   Header-role roots name the same storage class (s80's rule) — and
+//!   Header-role roots name the same storage class (`430f5a4`'s rule) — and
 //!   bails.
 //! - **Header-chain ops** must be loads/stores of a single invariant
 //!   base pointer at constant, non-overlapping 8-byte offsets — the
 //!   header-field shape. Anything else on the chain (a variant
 //!   address, an alloc, a freeze) bails.
 //! - **Calls** are discharged three ways, in strength order: a callee
-//!   whose s102 write set ([`super::memopt::write_sets`]) is
+//!   whose `a3f537f` write set ([`super::memopt::write_sets`]) is
 //!   `Params([])` writes no foreign storage and rides over; a call
 //!   that cannot reach an EXHAUSTIVE local region without its token
-//!   ([`super::memopt::exhaustive_regions`], the s83 theorem) rides
+//!   ([`super::memopt::exhaustive_regions`], the `0b6c37e` theorem) rides
 //!   over; a call that versions the `c` chain (takes and mints a `c`
 //!   token — the growth-capable `__wolf_rt_list32_push` shape) becomes
 //!   a BOUNDARY: dirty cells flush before it, every cell reloads
@@ -323,7 +323,7 @@ fn try_loop(
             continue; // legal but not worth carrying params for
         }
         // ---- same-role interference: another chain over the same
-        // storage class has no disjointness theorem (s80) ----
+        // storage class has no disjointness theorem (`430f5a4`) ----
         if let Some(&role) = foreign.get(&c) {
             for (&r2, a2) in &acc {
                 if r2 != c
@@ -361,7 +361,7 @@ fn try_loop(
                 };
                 CallKind::Boundary { tok_arg, tok_res }
             } else if local_exhaustive {
-                // s83: no token, no effect — the exhaustive theorem.
+                // `0b6c37e`: no token, no effect — the exhaustive theorem.
                 CallKind::Ride
             } else if f.insts[ci].op == Opcode::Call
                 && let Aux::Callee(ef) = f.insts[ci].aux
@@ -370,7 +370,7 @@ fn try_loop(
                     Some(super::memopt::WriteSet::Params(ps)) if ps.is_empty()
                 )
             {
-                // s102: the callee provably writes no foreign storage.
+                // `a3f537f`: the callee provably writes no foreign storage.
                 CallKind::Ride
             } else {
                 stats.header_bail_call += 1;

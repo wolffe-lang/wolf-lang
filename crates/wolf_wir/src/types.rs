@@ -1,4 +1,4 @@
-//! WIR types v0 (s24): machine scalars, `ptr` (provenance rides in
+//! WIR types v0: machine scalars, `ptr` (provenance rides in
 //! facts, s26), the `mem`/`io` effect-token types, and small aggregates
 //! by value list. In-crate interner; sema types map onto these in s25.
 
@@ -45,7 +45,7 @@ pub enum TypeData {
     Io,
     /// A small aggregate passed by value list (field types in order).
     Agg(Vec<TypeId>),
-    /// An error union `!T` (s27, D30): a two-value pair — an `i64` tag
+    /// An error union `!T`: a two-value pair — an `i64` tag
     /// (0 = ok; nonzero = a module-interned error tag) plus the ok
     /// payload, with optional error-payload slots. Never a heap box;
     /// c06's ABI expands it to the register-pair contract
@@ -57,7 +57,7 @@ pub enum TypeData {
         /// tags (payload-free rows have none).
         slots: Vec<TypeId>,
     },
-    /// A union slot (s257, `[abi.native.enum]`): one enum or row
+    /// A union slot (wolf-lang#870, `[abi.native.enum]`): one enum or row
     /// payload position whose types DISAGREE across the variants or
     /// tags. The members are the distinct types that share the slot,
     /// sorted by id so one set interns to one type. Storage is the
@@ -137,12 +137,12 @@ impl TypeInterner {
         self.intern(TypeData::Mem(region))
     }
 
-    /// Intern an error-union type (s27).
+    /// Intern an error-union type.
     pub fn eu(&mut self, ok: Option<TypeId>, slots: Vec<TypeId>) -> TypeId {
         self.intern(TypeData::Eu { ok, slots })
     }
 
-    /// Intern the union slot over `members` (s257): the distinct
+    /// Intern the union slot over `members` (wolf-lang#870): the distinct
     /// member types sorted by id. One member is no union — the type
     /// itself comes back, so a slot every variant agrees on keeps its
     /// plain layout. A member that is itself a union is flattened.

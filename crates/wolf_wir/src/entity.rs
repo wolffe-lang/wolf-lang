@@ -1,6 +1,6 @@
 //! Hand-rolled entity arenas — u32 newtype indices, flat side tables,
 //! packed operand lists. Modeled on `cranelift-entity` (refs/repos/
-//! cranelift) but owned: no cranelift dependency in `wolf_wir` (s24).
+//! cranelift) but owned: no cranelift dependency in `wolf_wir`.
 //!
 //! Everything is index-based: no pointer graphs, no `Rc`, no interior
 //! mutability. All maps support **LIFO delete** (mark, then truncate
@@ -232,7 +232,7 @@ impl<T: EntityRef> ListPool<T> {
             .collect()
     }
 
-    /// Overwrite element `i` of a list in place (s42 pass infrastructure:
+    /// Overwrite element `i` of a list in place (`c055bf8` pass infrastructure:
     /// operand rewriting). Lists are interned per instruction/edge and
     /// never shared (only the empty list aliases, and it has no elements
     /// to write), so in-place element writes cannot alias another list.

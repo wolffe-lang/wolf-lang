@@ -80,7 +80,7 @@ fn main() {
         }
         inputs.push((res, tc));
     }
-    // Warm-up + counter capture. The unique-instance count (s94, the
+    // Warm-up + counter capture. The unique-instance count (`2c6980a`, the
     // D8 ratio's denominator) hashes post-mid-end, per D8.
     let mut totals = wolf_wir::Stats::default();
     let mut unique_total = 0usize;

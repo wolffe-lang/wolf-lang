@@ -1,4 +1,4 @@
-//! Inlining (s42 target 2): bottom-up over the module call graph, all
+//! Inlining (`c055bf8` target 2): bottom-up over the module call graph, all
 //! thresholds in the ONE tunable table, callee-simplify-before-inline
 //! by pipeline construction (amendment 4's CGSCC order — a function is
 //! fully optimized in its own visit before any caller looks at it).
@@ -17,7 +17,7 @@
 //!
 //! The verifier re-checks every imported fact after the splice.
 //!
-//! Error-union calls inline like any call — values, no unwinding (D30).
+//! Error-union calls inline like any call — values, no unwinding.
 //!
 //! Callees with effect-token parameters (every `mut` parameter carries
 //! one) inline under the usual budget when their body is a single block,
@@ -35,7 +35,7 @@
 //! only same-module callees (thin-LTO's per-module optimization), the
 //! cross-cluster phase sees its cluster's members plus the bodies the
 //! summary-driven import decision brought in. [`Scope::all`] is the
-//! s42 behaviour verbatim (every module function), which is what the
+//! `c055bf8` behaviour verbatim (every module function), which is what the
 //! plain [`super::optimize_module`] pipeline still passes.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -56,14 +56,14 @@ use super::{OptStats, Thresholds, run_managed};
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Scope<'a> {
     /// Callee names the run may consider; `None` = every module
-    /// function (the s42 whole-module behaviour).
+    /// function (the `c055bf8` whole-module behaviour).
     pub allow: Option<&'a BTreeSet<String>>,
     /// Names imported from ANOTHER cluster: accepting one is a
     /// cross-cluster inline (the s43 evidence counter).
     pub imported: Option<&'a BTreeSet<String>>,
     /// Home modules, for the cross-module counter.
     pub homes: Option<&'a Homes>,
-    /// PGO (s45): callee name → normalized `hot=` rank, for the bodies
+    /// PGO (`9f7bdfe`): callee name → normalized `hot=` rank, for the bodies
     /// a profile matched. **Absence is unknown, not cold**: a name
     /// missing from this map (or a `None` map, the default) takes the
     /// unprofiled budget exactly, which is what makes a stale or
@@ -79,7 +79,7 @@ pub(crate) struct Scope<'a> {
 }
 
 impl Scope<'_> {
-    /// Every module function is a candidate — s42's posture.
+    /// Every module function is a candidate — `c055bf8`'s posture.
     pub(crate) fn all() -> Scope<'static> {
         Scope::default()
     }
@@ -152,7 +152,7 @@ fn callee_ids(m: &Module, fid: FuncId, by_name: &HashMap<&str, FuncId>) -> Vec<F
 }
 
 /// Does `f` call itself directly? (The inliner's own no-self-inlining
-/// rule, asked of a callee: s150's forwarder guard.)
+/// rule, asked of a callee: wolf-lang#315's forwarder guard.)
 fn calls_itself(f: &Function) -> bool {
     f.layout.iter().any(|&b| {
         f.blocks[b].insts.iter().any(|&inst| {
@@ -162,7 +162,7 @@ fn calls_itself(f: &Function) -> bool {
     })
 }
 
-/// wolf-lang#470 (found by eg02): do two of the callee's token formals
+/// wolf-lang#470 (found by wolf-lang#473): do two of the callee's token formals
 /// bind to ONE caller region at this site? `add2(mut r.a, mut r.b)` off
 /// a `mut` parameter does — both fields live in the parameter's slot —
 /// and so does every element claim EG2 admits (`add2(mut xs[0], mut
@@ -231,7 +231,7 @@ pub(crate) fn run(
     if caller.consttime.is_some() {
         return Ok(false);
     }
-    // s150 (#300): a fn-value forwarder (`{target}.fv`, the shim a
+    // wolf-lang#315 (#300): a fn-value forwarder (`{target}.fv`, the shim a
     // static callable record's slot holds — `[abi.native.closure]`)
     // exists to make one call. A small target dissolving into it is a
     // win (the call's marshaling goes); a RECURSIVE target is not —
@@ -272,7 +272,7 @@ pub(crate) fn run(
                 continue;
             }
             if forwarder && calls_itself(callee) {
-                continue; // s150: a forwarder never unrolls a recursion
+                continue; // wolf-lang#315: a forwarder never unrolls a recursion
             }
             if formals_share_a_region(m, callee, caller, inst) {
                 continue; // wolf-lang#470: two callee chains, one caller chain
@@ -295,7 +295,7 @@ pub(crate) fn run(
     if accepted.is_empty() {
         return Ok(false);
     }
-    // Whole-program accounting (s43): a call the module phase could
+    // Whole-program accounting: a call the module phase could
     // not even see is the win the summaries bought.
     let mut cross_module = 0usize;
     let mut cross_cluster = 0usize;
@@ -423,7 +423,7 @@ fn position_of(f: &Function, b: Block, inst: Inst) -> usize {
 ///
 /// `hot` is the callee's normalized hotness rank when a profile
 /// matched its body, `None` when it did not. The unprofiled path
-/// (`None`) is the s42 decision verbatim, character for character —
+/// (`None`) is the `c055bf8` decision verbatim, character for character —
 /// that equality is what the never-required posture means in code.
 #[allow(clippy::too_many_arguments)]
 fn decide(
@@ -479,7 +479,7 @@ fn decide(
     if module_sites == 1 {
         budget = budget.max(th.inline_single_use);
     }
-    // PGO (s45), both directions neutral by default — see the note on
+    // PGO (`9f7bdfe`), both directions neutral by default — see the note on
     // [`Thresholds`]. `hot == None` is UNKNOWN and takes neither arm,
     // which is what keeps a partial profile from pessimizing the half
     // it does not cover.
@@ -501,7 +501,7 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
     let call_args = f.vpool.get(f.insts[plan.call].args);
     let call_results = f.vpool.get(f.insts[plan.call].results);
     let call_span = f.srcspan(plan.call);
-    f.span_cursor = call_span; // inlined code inherits the call span (s30)
+    f.span_cursor = call_span; // inlined code inherits the call span (`8a5747d`)
 
     // Continuation: the tail of the caller block after the call.
     let tail: Vec<Inst> = f.blocks[b].insts[pos + 1..].to_vec();
@@ -691,10 +691,10 @@ fn splice(f: &mut Function, view: &super::ModView, plan: &Plan) {
             (FactKind::Region(..), _) => true,
             (FactKind::Deref(..) | FactKind::Frozen(..), Just::DefOp | Just::Op(_)) => true,
             (FactKind::Deref(..) | FactKind::Frozen(..), Just::Theorem(_)) => false,
-            // s99 mints Range only; a summary-justified deref/frozen
+            // `ceca1d1` mints Range only; a summary-justified deref/frozen
             // has no minting site and no custody story — refuse.
             (FactKind::Deref(..) | FactKind::Frozen(..), Just::Summary(_)) => false,
-            // s104 mints Noalias only; same rule.
+            // `62da7cf` mints Noalias only; same rule.
             (FactKind::Deref(..) | FactKind::Frozen(..), Just::Guard(_)) => false,
         };
         if !keep {

@@ -11,7 +11,7 @@
 //!   entry block's params. No φ instruction exists (D1).
 //! - **A closed op set** ([`ops`]): checked arithmetic traps in both
 //!   tiers (X3); loads/stores/calls thread `mem`/`io` effect tokens as
-//!   OPERANDS; there is no unwind-shaped terminator (D30) — `region.*`,
+//!   OPERANDS; there is no unwind-shaped terminator — `region.*`,
 //!   `rc.*`, `sync.*`, `eu.*` mnemonics are reserved for s26/s27.
 //! - **Facts as first-class semantics** ([`facts`]): noalias edges,
 //!   dereferenceability, value ranges, region identity, and frozen
@@ -101,7 +101,7 @@ pub mod verify;
 
 pub use build::{Const, FuncBuilder, InsOut, Stats, Var};
 
-/// kw07 (`[mem.unsafe.volatile]`): the volatile intrinsics. A volatile
+/// wolf-lang#564 (`[mem.unsafe.volatile]`): the volatile intrinsics. A volatile
 /// access is a token-threaded `call` to one of these names, never a
 /// `load`/`store` opcode, so every mid-end pass treats it as the opaque
 /// effect it is; the backends expand it in place to one aligned access
@@ -139,8 +139,8 @@ pub fn volatile_intrinsic(name: &str) -> Option<(bool, u32)> {
     Some((store, width))
 }
 
-/// kw11 (`[conc.mm.atomic.raw]`, `[conc.mm.fence]`): the atomic and
-/// fence intrinsics, in kw07's shape. An atomic operation is a
+/// wolf-lang#593 (`[conc.mm.atomic.raw]`, `[conc.mm.fence]`): the atomic and
+/// fence intrinsics, in wolf-lang#564's shape. An atomic operation is a
 /// token-threaded `call` to `wolf.atomic.<op>.i<bits>.<order>` (a CAS
 /// carries its failure order too: `….<success>.<failure>`), a fence a
 /// call to `wolf.fence.<order>`; every mid-end pass treats the call as

@@ -44,7 +44,7 @@ fn collect_entries(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// s166: a corpus entry whose directory holds a `std/` tree resolves
+/// wolf-lang#409: a corpus entry whose directory holds a `std/` tree resolves
 /// against it as the std root (`[type.method.root]`) — the fixture the
 /// method-surface witnesses under `corpus/methods/` ship with, the same
 /// rule `cargo xtask corpus` applies with `--std-root`.
@@ -311,7 +311,7 @@ fn golden_conc_select_two_timeouts() {
     golden("conc/select_two_timeouts.lu");
 }
 
-/// s86's shape: a spawn under a loop. The golden is where the capture
+/// `5cb458c`'s shape: a spawn under a loop. The golden is where the capture
 /// record's HOME is visible — a `region.alloc` inside the loop body
 /// off a `region.new` the scope minted, with the matching
 /// `region.free` after `__wolf_rt_scope_join_free` on every exit edge.
@@ -322,7 +322,7 @@ fn golden_conc_spawn_fanout_loop() {
     golden("conc/spawn_fanout_loop.lu");
 }
 
-/// s96's shape: dyn dispatch, both spellings. The golden is where the
+/// `4727bfb`'s shape: dyn dispatch, both spellings. The golden is where the
 /// erased chain is visible — `agg.get.0`/`agg.get.1` splitting the
 /// pair, the slot load off the vtable pointer, and `call.ind` with
 /// the erased signature (ptr receiver first). A direct `call` here

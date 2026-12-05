@@ -15,7 +15,7 @@ rust-version.workspace = true
 wolf_span.workspace = true
 wolf_ast.workspace = true
 wolf_sema.workspace = true
-# s89: the byte-view LEND analysis (`wolf_mem::byteview`) is the memory
+# `17cadba`: the byte-view LEND analysis (`wolf_mem::byteview`) is the memory
 # checker's, and lowering is its second consumer — the same verdict
 # decides the W1004 diagnostic and whether a call site may pass a view
 # instead of a copy. One authority, two readers; the alternative was
