@@ -1,4 +1,4 @@
-//! The miri-lite UB checker (s23) — the operational model, executable.
+//! The miri-lite UB checker — the operational model, executable.
 //!
 //! An interpretive checker over sema's typed HIR plus this crate's own
 //! facts: it executes the SAME dynamic semantics the corpus pins, at
@@ -6,8 +6,8 @@
 //! unsafe-tier programs. It is deliberately NOT a second full
 //! interpreter — the independent oracle is wolf-interp's machine;
 //! this machine exists so the *compiler* can check the model it
-//! enforces statically (D11's "shipped Miri-equivalent checker", the
-//! validation budget of 01 Q6), and so `wolf run --checked` (s31) has
+//! enforces statically (the unsafe tier's "shipped Miri-equivalent checker", the
+//! validation budget of 01 Q6), and so `wolf run --checked` (`0a68e8c`) has
 //! an engine today.
 //!
 //! # The shadow machine
@@ -33,14 +33,14 @@
 //!   (later tagged access P1, wildcard access L2); a double free or a
 //!   free of an interior/foreign pointer is L2 (`free` dereferences
 //!   the block it releases).
-//! - **Attribution (s22 → s23):** every verdict names its `[mem.ub]`
+//! - **Attribution (unsafe tier → miri-lite):** every verdict names its `[mem.ub]`
 //!   row, the licensed optimization the D2 pairing says the UB would
-//!   break, and the responsible operation's span — the span of an s22
+//!   break, and the responsible operation's span — the span of an unsafe-tier
 //!   attribution fact (raw access, expose, door, assume, c-call)
 //!   recorded by the lowerer. [`attribute`] cross-checks a finding
 //!   against [`crate::FnFacts`].
 //!
-//! # The checker-side quarantine equivalent (D21)
+//! # The checker-side quarantine equivalent
 //!
 //! Freed memory is never reused and never forgotten: a freed
 //! allocation stays in the shadow store, poisoned, so use-after-free
@@ -50,7 +50,7 @@
 //!
 //! # Honest scope
 //!
-//! One task runs at a time (s226, `tasks.rs`: spec/03's tasks under a
+//! One task runs at a time (wolf-lang#657, `tasks.rs`: spec/03's tasks under a
 //! deterministic scheduler; a data race is the trap kind `race`,
 //! `[conc.mm.race.3]`, found by happens-before). T2 (torn writes) is
 //! unreachable — no two tasks ever run at once. Constructs beyond
@@ -147,10 +147,10 @@ pub enum UbRow {
     P6,
     L1,
     L2,
-    /// kw07: a volatile access through a misaligned address
+    /// wolf-lang#564: a volatile access through a misaligned address
     /// (`[mem.unsafe.volatile.3]`).
     L3,
-    /// s209 (ruling #36 = A): an ordinary raw access through an
+    /// wolf-lang#587 (A): an ordinary raw access through an
     /// address not aligned to its pointee (`[mem.unsafe.raw.4]`).
     L4,
     T1,
@@ -266,7 +266,7 @@ pub struct TrapInfo {
     /// today exactly `assert(cond, msg)`'s second argument, evaluated
     /// on the failing path and only there (`[conf.trap.assert]`).
     ///
-    /// s169 ([proto.record.trap], wolf-lang#150). The machine already
+    /// wolf-lang#427 ([proto.record.trap], wolf-lang#150). The machine already
     /// evaluated this string — it has to, the clause says the message
     /// is evaluated on the failing path — and then dropped it on the
     /// floor, so every runner reading a record saw `trap(assert)` and
@@ -289,7 +289,7 @@ pub enum Verdict {
 pub struct RunOutcome {
     pub verdict: Verdict,
     pub stdout: String,
-    /// The `eprint` channel (s38). The differential record never
+    /// The `eprint` channel (`5be3dd2`). The differential record never
     /// hashes stderr — it is the rich human channel — but tests
     /// assert it and the driver forwards it.
     pub stderr: String,
@@ -313,7 +313,7 @@ impl Default for Budget {
     }
 }
 
-/// Where a checked run's program output goes AS IT IS WRITTEN (s250,
+/// Where a checked run's program output goes AS IT IS WRITTEN (wolf-lang#825,
 /// wolf-lang#810's `--nocapture`). The machine always captures — the
 /// verdict, the record and a failing test's report read the capture —
 /// and an echo also hands every write to the `wolf` process's own
@@ -322,7 +322,7 @@ impl Default for Budget {
 /// watched rather than waited on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Echo {
-    /// Capture only: the default, and every machine's posture before s250.
+    /// Capture only: the default, and every machine's posture before wolf-lang#825.
     #[default]
     Off,
     /// The program's standard output to the process's, its standard
@@ -333,14 +333,14 @@ pub enum Echo {
     Stderr,
 }
 
-/// What a checked run is FOR, beyond its budget and its entry (s250).
+/// What a checked run is FOR, beyond its budget and its entry (wolf-lang#825).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RunOpts<'a> {
     /// Complete byte argv, including argv[0]; empty when not supplied.
     pub argv: &'a [Vec<u8>],
     /// See [`Echo`].
     pub echo: Echo,
-    /// The run is a `wolf test` test (s250, wolf-lang#810): `os_exe()`
+    /// The run is a `wolf test` test (wolf-lang#825, wolf-lang#810): `os_exe()`
     /// refuses by name ([`OS_EXE_UNDER_TEST`]) instead of answering the
     /// `wolf` binary, the executable this machine runs inside, so a test
     /// that re-spawns the program under test never starts the compiler
@@ -452,15 +452,15 @@ struct DynRegion {
     backing: Option<usize>,
     span: Span,
     /// Bytes ever charged by allocations attributed to this region
-    /// (s131, #187): this machine's own ledger for the accounting
+    /// (wolf-lang#202, #187): this machine's own ledger for the accounting
     /// queries — cumulative over the region's lifetime, zero at
     /// creation, in the shadow-memory model's units (each modeled
     /// allocation's size, not the native tier's rounded container
     /// charges; `[mem.region.account.1]` pins the relations, not the
     /// units).
     charged: u64,
-    /// The creation-time byte budget (s132, `[mem.region.cap.1]`,
-    /// D68/#187): a charge that takes `charged` past this traps
+    /// The creation-time byte budget (wolf-lang#204, `[mem.region.cap.1]`,
+    /// #187): a charge that takes `charged` past this traps
     /// `alloc-contract` at the charging site — in THIS machine's
     /// units, like the ledger itself (the cap compares against the
     /// ledger, whatever the tier's ledger charges). `None` =
@@ -491,12 +491,12 @@ enum Value {
     Unit,
     Int(i64),
     Bool(bool),
-    /// A `char` (s121, D58): a Unicode scalar value — the host `char`
+    /// A `char` (`a900b8c`): a Unicode scalar value — the host `char`
     /// carries exactly the ruled domain (`0..=0x10FFFF` minus the
     /// surrogate gap), so an out-of-domain `Value::Char` is
     /// unconstructible by the same rule the compiled lanes trap on.
     Char(char),
-    /// A `byte` (s135, D72): one octet. The host `u8` IS the ruled
+    /// A `byte` (wolf-lang#229): one octet. The host `u8` IS the ruled
     /// domain, so an out-of-range byte is unconstructible; the cast
     /// in truncates (`n as u8`, the low eight bits) and the cast out
     /// widens, and every operator widens first ([type.byte.op]) — a
@@ -504,7 +504,7 @@ enum Value {
     /// list slot it charges is ONE byte (`slot_bytes`), the property
     /// wolf-lang#203 asked for on this tier.
     Byte(u8),
-    /// The executable float (s38): `f64` values under IEEE semantics —
+    /// The executable float (`5be3dd2`): `f64` values under IEEE semantics —
     /// arithmetic never traps (X3 is integer law; inf/nan are values).
     /// `f32` stays an honest refusal until a use case rules its
     /// rounding story.
@@ -513,7 +513,7 @@ enum Value {
     Range {
         start: i64,
         end: i64,
-        /// `range[char]` rather than `range[int]` (s158,
+        /// `range[char]` rather than `range[int]` (wolf-lang#357,
         /// `[type.range.name]`): the endpoints are scalar values, and
         /// this says to read them back as `char` — `r.start` on
         /// `'a'..'d'` is `a`, not `97`.
@@ -525,7 +525,7 @@ enum Value {
     /// A top-level fn as a VALUE (s95/s97's fn values, the checked
     /// twin): the body index. Copies — a fn value is a pointer.
     Fn(usize),
-    /// A trait object (D47/s98's checked twin): the concrete type's
+    /// A trait object (`de9b737`'s checked twin): the concrete type's
     /// name rides the value so `dyn_call` dispatch can resolve the
     /// impl at run time — the executor's answer to the native pair's
     /// vtable half. Value-semantic: the mem tier's static loan (the
@@ -540,7 +540,7 @@ enum Value {
         payload: Vec<Value>,
     },
     List(usize),
-    /// A `Map[K, V]` (s152, `[type.map]`): an index into the
+    /// A `Map[K, V]` (wolf-lang#324, `[type.map]`): an index into the
     /// machine's map arena — entries in insertion order, keys one of
     /// the four `[type.map.key]` admits. Moves, like a `List`.
     Map(usize),
@@ -556,17 +556,17 @@ enum Value {
     Shared(usize),
     Weak(usize),
     Region(usize),
-    /// A closure (s226): an index into the machine's closure arena —
+    /// A closure (wolf-lang#657): an index into the machine's closure arena —
     /// the body and the captures copied at construction
     /// (`[gram.expr.closure]`; lupin's reading). A fn value copies.
     Closure(usize),
-    /// A `Mutex` (s226, `[conc.mm.hb.mutex]`): a scheduler-owned sync
+    /// A `Mutex` (wolf-lang#657, `[conc.mm.hb.mutex]`): a scheduler-owned sync
     /// object, by creation order (`[conc.when.order]`'s canonical order).
     Mutex(usize),
-    /// A scope handle (s226, `[conc.task.scope]`): `Scope`, an ordinary
+    /// A scope handle (wolf-lang#657, `[conc.task.scope]`): `Scope`, an ordinary
     /// value a function can be handed.
     TaskScope(usize),
-    /// A proc handle (s226, `[conc.proc.handle]`): `Proc[T]`.
+    /// A proc handle (wolf-lang#657, `[conc.proc.handle]`): `Proc[T]`.
     Proc(usize),
     Ptr(PtrVal),
     /// An error-channel value (`!T`'s row half): tag + payload.
@@ -604,7 +604,7 @@ impl Value {
     }
 }
 
-/// A `Map` key as the machine compares it (s152, `[type.map.key]`):
+/// A `Map` key as the machine compares it (wolf-lang#324, `[type.map.key]`):
 /// exactly the four admitted key types, so equality is the language's
 /// own and never a user impl's.
 #[derive(Debug, PartialEq)]
@@ -688,12 +688,12 @@ enum Stop {
     Ub(UbFinding),
     Refuse(NotYet),
     Budget(&'static str),
-    /// `os_exit(code)` (s40): the program asked to stop — an ordinary
+    /// `os_exit(code)` (`73ea338`): the program asked to stop — an ordinary
     /// exit verdict, not a trap. Defers do NOT run (the documented
     /// `os.exit` contract: immediate termination; native calls the
     /// runtime exit with the same rule).
     Exit(u8),
-    /// s226 (`[conc.proc.kill]`): this task's proc was killed, or the
+    /// wolf-lang#657 (`[conc.proc.kill]`): this task's proc was killed, or the
     /// run is ending — the task unwinds without running user code (no
     /// `defer` runs on a `Stop`). Never a verdict: a task's own end.
     Killed,
@@ -705,7 +705,7 @@ enum Flow {
     Return(Value),
     /// A row error unwinding. The flag is PROPAGATION (#122): `false`
     /// for a raw row value (a raise site, a fallible call's error
-    /// half) — the shape that BINDS at `let`/`var` (D52's
+    /// half) — the shape that BINDS at `let`/`var` (the
     /// declared-row-first reading; rows are values, and native and
     /// lupin both bind here) — `true` once a `?` has explicitly
     /// propagated it, which keeps unwinding through every binder.
@@ -821,7 +821,7 @@ struct Frame<'t> {
     read_moves: Vec<(ReadStorage, Vec<PStep>)>,
     locals: Vec<Value>,
     scopes: Vec<Scope<'t>>,
-    /// s255 (`[mem.region.outer-write]`): per local, the ambient
+    /// wolf-lang#859 (`[mem.region.outer-write]`): per local, the ambient
     /// stack's depth at its declaration — the region ambient there is
     /// `ambient[depth - 1]` (a parameter's: the frame's entry ambient,
     /// the caller's current region), and a store into the local from a
@@ -830,7 +830,7 @@ struct Frame<'t> {
 }
 
 /// Per-body evaluation context: the typed side tables, span-keyed.
-/// s290 (`[os.ready.set]`): one entry of a checked readiness set — a
+/// wolf-lang#1089 and #1102 (`[os.ready.set]`): one entry of a checked readiness set — a
 /// handle of either table, its interest (1 read, 2 write, 3 both) and the
 /// caller's key.
 #[derive(Debug, Clone, Copy)]
@@ -841,12 +841,12 @@ struct ReadyEntry {
     key: i64,
 }
 
-/// One open socket in the checked machine's table (s39 net tier).
+/// One open socket in the checked machine's table (wolf-lang#37 and #45 net tier).
 #[derive(Debug)]
 enum NetSock {
     Listener(std::net::TcpListener),
     Stream(std::net::TcpStream),
-    /// s136 (#227, `[os.net.unix]`): an `AF_UNIX` listener and its
+    /// wolf-lang#236 (#227, `[os.net.unix]`): an `AF_UNIX` listener and its
     /// path — unlinked at `net_close` (the runtime's posture, mirrored).
     #[cfg(unix)]
     UnixListener(std::os::unix::net::UnixListener, std::path::PathBuf),
@@ -884,7 +884,7 @@ impl NetSock {
         }
     }
 
-    /// s141 (#254, `[os.net.writev]`): every part in order as one
+    /// wolf-lang#262 (#254, `[os.net.writev]`): every part in order as one
     /// gathered write — std's `write_vectored` (`writev(2)` on
     /// unix, `WSASend` on windows) driven to completion, the mirror
     /// of the runtime's `NetTable::writev`. Empty parts never reach
@@ -913,7 +913,7 @@ impl NetSock {
         Ok(())
     }
 
-    /// s141 (#254, `[os.net.nodelay]`): the TCP stream's Nagle
+    /// wolf-lang#262 (#254, `[os.net.nodelay]`): the TCP stream's Nagle
     /// switch; any other socket is `io` (the option is TCP's).
     fn set_nodelay(&mut self, on: bool) -> std::io::Result<()> {
         match self {
@@ -922,7 +922,7 @@ impl NetSock {
         }
     }
 
-    /// s141 (#254): the posture a TCP stream enters the table with,
+    /// wolf-lang#262 (#254): the posture a TCP stream enters the table with,
     /// the runtime's `push_stream` mirrored — Nagle OFF. A unix
     /// stream has no such option and passes through.
     fn under_posture(self) -> std::io::Result<NetSock> {
@@ -957,8 +957,8 @@ impl NetSock {
     }
 
     /// One accepted connection of the listener's family; an armed
-    /// budget bounds the park (s106 — the `timeout` tag, reachable).
-    /// s226: is there something to accept or read within `timeout_ms`?
+    /// budget bounds the park (`7b5897b` — the `timeout` tag, reachable).
+    /// wolf-lang#657: is there something to accept or read within `timeout_ms`?
     fn poll_readable(&self, timeout_ms: i32) -> std::io::Result<bool> {
         #[cfg(unix)]
         let raw = {
@@ -990,7 +990,7 @@ impl NetSock {
         }
     }
 
-    /// s245 (wolf-lang#777): can a write go within `timeout_ms` — room in
+    /// wolf-lang#779 (wolf-lang#777): can a write go within `timeout_ms` — room in
     /// the send buffer, or an error or hang-up the write will report?
     /// `poll_readable`'s twin.
     fn poll_writable(&self, timeout_ms: i32) -> std::io::Result<bool> {
@@ -1023,7 +1023,7 @@ impl NetSock {
         }
     }
 
-    /// s245 (wolf-lang#777): one gathered write of what the socket takes
+    /// wolf-lang#779 (wolf-lang#777): one gathered write of what the socket takes
     /// NOW — the socket nonblocking for this one call, then blocking
     /// again, as the machine's streams always are. `WouldBlock` is a full
     /// send buffer.
@@ -1047,7 +1047,7 @@ impl NetSock {
         }
     }
 
-    /// s245: the write budget a stream carries (`net_deadline` arms both
+    /// wolf-lang#779: the write budget a stream carries (`net_deadline` arms both
     /// directions).
     fn write_budget(&self) -> Option<std::time::Duration> {
         match self {
@@ -1058,7 +1058,7 @@ impl NetSock {
         }
     }
 
-    /// s226: the read budget a stream carries (`net_deadline`).
+    /// wolf-lang#657: the read budget a stream carries (`net_deadline`).
     fn read_budget(&self) -> Option<std::time::Duration> {
         match self {
             NetSock::Stream(s) => s.read_timeout().ok().flatten(),
@@ -1084,9 +1084,9 @@ impl NetSock {
     }
 }
 
-/// The s39 net row-tag mapping: `io::ErrorKind` → net row tag. Mirrors
+/// The wolf-lang#37 and #45 net row-tag mapping: `io::ErrorKind` → net row tag. Mirrors
 /// `wolf_rt::net::err_tag` by hand — wolf_mem and wolf_rt may not see
-/// each other (the locked graph; D15) — and the driver's `net_parity`
+/// each other (the locked graph) — and the driver's `net_parity`
 /// test pins the two, exactly the fmt-shim precedent. Public for that
 /// test alone.
 pub fn net_err_tag(kind: std::io::ErrorKind) -> &'static str {
@@ -1095,7 +1095,7 @@ pub fn net_err_tag(kind: std::io::ErrorKind) -> &'static str {
         K::ConnectionRefused => "refused",
         K::TimedOut | K::WouldBlock => "timeout",
         K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe | K::NotConnected => "closed",
-        // s136 (#227): the unix-domain path rows — declared only by
+        // wolf-lang#236 (#227): the unix-domain path rows — declared only by
         // `net_listen_unix`/`net_connect_unix`; `coarse` folds them to
         // `io` everywhere else.
         K::NotFound => "not_found",
@@ -1105,9 +1105,9 @@ pub fn net_err_tag(kind: std::io::ErrorKind) -> &'static str {
     }
 }
 
-/// OS entropy for the checked lane's `os_random` (s118, #143): the
+/// OS entropy for the checked lane's `os_random` (`54857aa`, #143): the
 /// HAND MIRROR of `wolf_rt::random::fill` — wolf_mem and wolf_rt may
-/// not see each other (the locked graph; D15), so the platform matrix
+/// not see each other (the locked graph), so the platform matrix
 /// of spec `[os.random.platform]` is implemented here directly, the
 /// [`net_err_tag`] precedent. `true` iff EVERY byte came from the
 /// platform CSPRNG; on `false` the caller traps (`[os.random.trap]`)
@@ -1191,11 +1191,11 @@ fn os_entropy_fill(_buf: &mut [u8]) -> bool {
 }
 
 /// Accept under a deadline budget on the checked lane's v0 blocking
-/// path (s106, `net_deadline`): std's listener has no timed accept,
+/// path (`7b5897b`, `net_deadline`): std's listener has no timed accept,
 /// so the emulation polls nonblocking until the budget elapses — the
 /// checked twin of the native reactor's timer wheel. A fired budget
 /// is `TimedOut`, which [`net_err_tag`] resolves as the `timeout` row.
-/// `accept_deadline`'s unix-domain twin (s136): the same 1 ms poll
+/// `accept_deadline`'s unix-domain twin (wolf-lang#236): the same 1 ms poll
 /// against the budget, over an `AF_UNIX` listener.
 #[cfg(unix)]
 fn accept_deadline_unix(
@@ -1227,7 +1227,7 @@ fn accept_deadline_unix(
 
 /// wolf-lang#1146 (`[os.net.connect.within]`): the checked machine's dial
 /// with a budget, the HAND MIRROR of `wolf_rt::net::dial_within` (wolf_mem
-/// and wolf_rt may not see each other; D15): the name resolved first and
+/// and wolf_rt may not see each other): the name resolved first and
 /// outside the budget, then every address in turn, each given what is left
 /// of it. Spent, it is `TimedOut` (the `timeout` row); otherwise the last
 /// address's own error.
@@ -1258,9 +1258,9 @@ fn checked_dial_within(
     }
 }
 
-/// s137 (#234, `[os.net.listen.opts]`): the checked machine's bind
+/// wolf-lang#240 (#234, `[os.net.listen.opts]`): the checked machine's bind
 /// with listener options — the HAND MIRROR of `wolf_rt::net::bind_with`
-/// (wolf_mem and wolf_rt may not see each other; D15), call for call:
+/// (wolf_mem and wolf_rt may not see each other), call for call:
 /// a close-on-exec stream socket, `SO_REUSEADDR` as std sets it,
 /// `SO_REUSEPORT` before the bind when asked, the caller's backlog
 /// hint (`<= 0`: std's 128). The driver's `net_parity` test pins the
@@ -1357,9 +1357,9 @@ fn checked_bind_with(
     Ok(l)
 }
 
-/// s137 (#127, `[os.net.wait]`): the checked machine's readiness poll
+/// wolf-lang#240 (#127, `[os.net.wait]`): the checked machine's readiness poll
 /// — the HAND MIRROR of the runtime's `reactor::poll_readable`
-/// (wolf_mem and wolf_rt may not see each other; D15). One flag per
+/// (wolf_mem and wolf_rt may not see each other). One flag per
 /// input descriptor, in the input's order: true when the next read
 /// will not block (data, a pending connection, an ended peer, an
 /// error). `EINTR` retries.
@@ -1396,7 +1396,7 @@ fn checked_poll_readable(
 
 /// The windows twin of [`checked_poll_readable`] — `WSAPoll` over the
 /// caller's set, declared directly (the runtime's own windows rung is
-/// built on the same call; D15 keeps the two implementations apart,
+/// built on the same call; the crate graph keeps the two implementations apart,
 /// not the syscall). Without it `net_wait` would be the one net call
 /// with a per-host row, and `[os.net.wait]` would owe a refusal
 /// sentence for a host whose kernel answers the question perfectly
@@ -1441,7 +1441,7 @@ fn checked_poll_readable(
     Ok(pfds.iter().map(|p| p.revents & ready != 0).collect())
 }
 
-/// s245 (wolf-lang#777): [`checked_poll_readable`]'s write twin for one
+/// wolf-lang#779 (wolf-lang#777): [`checked_poll_readable`]'s write twin for one
 /// socket: true when a write will not block (room to send, an error, a
 /// hang-up). `EINTR` retries.
 #[cfg(unix)]
@@ -1537,14 +1537,14 @@ struct Ctx<'t> {
     tb: &'t TypedBody,
     node: &'t GreenNode,
     calls: HashMap<Span, &'t CallSig>,
-    /// Folded comptime call sites by span (s71): the site evaluates
+    /// Folded comptime call sites by span (`3d5cee6`): the site evaluates
     /// to this constant; the machine never steps into the callee.
     folds: HashMap<Span, &'t Fold>,
     casts: HashMap<Span, (TyId, TyId, CastKind)>,
     expr_tys: HashMap<Span, TyId>,
     dispatch: HashMap<Span, &'t Dispatch>,
     src_file: usize,
-    /// s207 (wolf-lang#541, `[type.unit.discard]`): the `!T` tails
+    /// wolf-lang#547 (wolf-lang#541, `[type.unit.discard]`): the `!T` tails
     /// sema accepted in a unit context — the block's value there is
     /// `()`, and the row is lost.
     unit_discards: HashSet<Span>,
@@ -1570,7 +1570,7 @@ struct Machine<'t> {
     /// type apart (#12).
     trait_methods: HashMap<(String, String, String), usize>,
     /// Trait DEFAULT bodies, keyed (trait module, trait, method):
-    /// executed when no impl overrides (s95's `Self ↦ subject`, the
+    /// executed when no impl overrides (`635ef63`'s `Self ↦ subject`, the
     /// checked twin — the subject rides `self_tys`).
     trait_defaults: HashMap<(usize, String, String), usize>,
     /// Per-frame concrete `Self`, pushed beside `frames`: inside a
@@ -1592,12 +1592,12 @@ struct Machine<'t> {
     allocs: Vec<Allocation>,
     regions: Vec<DynRegion>,
     lists: Vec<Vec<Value>>,
-    /// Each list's BIRTH region (s131, #187): the ambient region at
+    /// Each list's BIRTH region (wolf-lang#202, #187): the ambient region at
     /// the site that minted it — the native rule ("growth stays in
     /// the birth region"), so the ledger charges pushes to the region
     /// that owns the storage, not the region open at the push site.
     list_region: Vec<usize>,
-    /// Each list's charged slots (s273, wolf-lang#943): the most
+    /// Each list's charged slots (wolf-lang#1002, wolf-lang#943): the most
     /// elements it has ever held, which is the storage this machine
     /// keeps for it (`reset`, `clear` and `pop` keep the `Vec`'s
     /// capacity). A push charges only past it — the slot below it was
@@ -1605,39 +1605,39 @@ struct Machine<'t> {
     /// `[type.list.reset]`'s "the next pushes reuse it" is then what the
     /// ledger says on this machine too.
     list_charged: Vec<usize>,
-    /// The map arena (s152): each map's entries in insertion order,
+    /// The map arena (wolf-lang#324): each map's entries in insertion order,
     /// and each map's birth region, as for lists.
     maps: Vec<Vec<(MapKey, Value)>>,
     map_region: Vec<usize>,
-    /// Each map's charged entries (s273): its high-water entry count,
+    /// Each map's charged entries (wolf-lang#1002): its high-water entry count,
     /// the `list_charged` rule for an insert after `clear` or `remove`.
     map_charged: Vec<usize>,
     pools: Vec<Vec<PoolSlot>>,
-    /// s226: the scheduler — tasks, scopes, channels (the arena #342
+    /// wolf-lang#657: the scheduler — tasks, scopes, channels (the arena #342
     /// began), mutexes, procs, timers and the race detector's memory.
     /// Plain data: whichever thread holds the machine holds it.
     sched: tasks::Sched<'t>,
-    /// s226: where the machine rests while it changes threads, and how
+    /// wolf-lang#657: where the machine rests while it changes threads, and how
     /// a task's thread is asked for. `None` on a host with no thread to
     /// give (the fallback of [`run_checked_fn`]): one task only.
     hub: Option<std::sync::Arc<tasks::Hub<'t>>>,
     spawner: Option<std::sync::mpsc::Sender<tasks::SpawnReq<'t>>>,
-    /// s226: the closure arena — one entry per closure constructed.
+    /// wolf-lang#657: the closure arena — one entry per closure constructed.
     closures: Vec<tasks::ClosureInst<'t>>,
-    /// s226 (`[conc.when.nonest]`, `[conc.deadlock.self]`): the mutexes
+    /// wolf-lang#657 (`[conc.when.nonest]`, `[conc.deadlock.self]`): the mutexes
     /// the running task holds.
     when_held: Vec<usize>,
-    /// s226: inside an atomic operation — its two raw halves take the
+    /// wolf-lang#657: inside an atomic operation — its two raw halves take the
     /// race detector's atomic path (`[conc.mm.atomic.raw.5]`).
     in_atomic: bool,
-    /// s226: where a race on the raw store being run is reported.
+    /// wolf-lang#657: where a race on the raw store being run is reported.
     race_span: Option<Span>,
     cells: Vec<RcCell>,
     frames: Vec<Frame<'t>>,
     /// The dynamic ambient-region stack; `[0]` is the run's root
     /// region (never freed while the run lives).
     ambient: Vec<usize>,
-    /// s255 (`[mem.region.outer-write]`): the region the next `copy e`
+    /// wolf-lang#859 (`[mem.region.outer-write]`): the region the next `copy e`
     /// evaluated is charged to — set by a store into an outer value
     /// around its right-hand side (a `Map` store's key too), taken by
     /// the prefix's `copy` arm, cleared after. That copy is `copy_out`'s
@@ -1645,33 +1645,33 @@ struct Machine<'t> {
     /// every `str` reached and every container re-minted charge the
     /// outer value's ledger.
     copy_target: Option<usize>,
-    /// What the program wrote to standard output, as BYTES (s200,
+    /// What the program wrote to standard output, as BYTES (wolf-lang#627,
     /// wolf-lang#405: `fs_write_chunk(1, …)` writes octets that need not
     /// be UTF-8). Decoded once, lossily, at the end of the run — the
     /// decode the driver applies to a native child's stdout for the
     /// record (`main.rs`), so the two tiers agree by construction.
     stdout: Vec<u8>,
-    /// What the program wrote through `eprint`/`eprint_raw` (s38), and
-    /// since s200 through `fs_write*` on descriptor 2, as bytes.
+    /// What the program wrote through `eprint`/`eprint_raw` (`5be3dd2`), and
+    /// since wolf-lang#627 through `fs_write*` on descriptor 2, as bytes.
     stderr: Vec<u8>,
-    /// s250 (wolf-lang#810): the capture above, also echoed as written
+    /// wolf-lang#825 (wolf-lang#810): the capture above, also echoed as written
     /// ([`Echo`]); every write to either capture goes through
     /// [`Machine::emit`].
     echo: Echo,
-    /// s250 (wolf-lang#810): this run is a `wolf test` test
+    /// wolf-lang#825 (wolf-lang#810): this run is a `wolf test` test
     /// ([`RunOpts::under_test`]).
     under_test: bool,
-    /// s200 (#407, `[os.fs.error]`): the host's number for the most recent
+    /// wolf-lang#627 (#407, `[os.fs.error]`): the host's number for the most recent
     /// fallible fs-family call, 0 when it succeeded or failed before the
     /// host. This machine is one task, so the word is the task's.
     last_os_error: i64,
-    /// The program's standard input (s38): a caller-supplied buffer,
+    /// The program's standard input (`5be3dd2`): a caller-supplied buffer,
     /// consumed by `read_line`. Conform-run supplies none — the
     /// checked lane's default stdin is empty, so `read_line` raises
     /// `eof` deterministically.
     stdin: String,
     stdin_pos: usize,
-    /// Open file handles (s38 fs tier): index = the `int` fd wolf code
+    /// Open file handles (`5be3dd2` fs tier): index = the `int` fd wolf code
     /// holds; `None` after close.
     files: Vec<Option<std::fs::File>>,
     stream_cursors: HashMap<i64, crate::fs_stream_host::Directory>,
@@ -1681,22 +1681,22 @@ struct Machine<'t> {
     /// only goes up), so a closed one misses and answers `io`.
     cursors: Vec<(i64, checked_cursor::Cursor)>,
     next_cursor: i64,
-    /// Open sockets (s39 net tier): a separate handle namespace from
+    /// Open sockets (wolf-lang#37 and #45 net tier): a separate handle namespace from
     /// `files`, same discipline — index = the `int` fd, `None` after
     /// close, forged/foreign fds are the `io` row.
     socks: Vec<Option<NetSock>>,
-    /// Armed LISTENER deadline budgets (s106 `net_deadline`), keyed by
+    /// Armed LISTENER deadline budgets (`7b5897b` `net_deadline`), keyed by
     /// the wolf fd: streams hold their budget on the socket itself
     /// (`set_read_timeout`/`set_write_timeout`), but std's listener
     /// has no timed accept, so the budget lives here and
     /// `accept_deadline` polls it out.
     sock_deadlines: HashMap<i64, std::time::Duration>,
-    /// s290 (`[os.ready.set]`): the program's readiness sets, each a list
+    /// wolf-lang#1089 and #1102 (`[os.ready.set]`): the program's readiness sets, each a list
     /// of entries the machine holds itself (no kernel set: every wait
     /// polls them, O(N)); `ready_next` the next set's number.
     ready_sets: Vec<(i64, Vec<ReadyEntry>)>,
     ready_next: i64,
-    /// Spawned OS children (s40 os tier): a third handle namespace,
+    /// Spawned OS children (`73ea338` os tier): a third handle namespace,
     /// same discipline — index = the `int` handle, `None` after a
     /// successful `os_wait` (the reap tombstones; double wait is
     /// `io`). `os_kill` does NOT tombstone: kill-then-wait is the
@@ -1705,18 +1705,18 @@ struct Machine<'t> {
     /// Complete byte argv, supplied by RunOpts; default empty, never
     /// the compiler process's arguments. Text readers decode on demand.
     args: Vec<Vec<u8>>,
-    /// Machine-local environment overlay (s40 `env_set`): checked
+    /// Machine-local environment overlay (`73ea338` `env_set`): checked
     /// writes land HERE, never in the host process's environment —
     /// the checked machine is a threaded test host and `setenv` is
     /// unsound under threads. Reads consult the overlay first, then
     /// the real environment. Documented lane asymmetry: native
     /// `env_set` writes the compiled program's own environment.
-    /// s225 (`[os.env.unset]`): `None` is a variable `env_unset`
+    /// wolf-lang#651 (`[os.env.unset]`): `None` is a variable `env_unset`
     /// removed — a tombstone over the real environment — and a spawned
     /// child is handed the real environment with the overlay applied,
     /// sets and removals both, as a native child is handed its parent's.
     env_overlay: HashMap<String, Option<String>>,
-    /// s215 (`[os.fs.chdir]`): the machine-local working directory,
+    /// `[os.fs.chdir]`: the machine-local working directory,
     /// `env_overlay`'s twin and for its reason — the checked machine
     /// runs inside threaded test hosts, where a real `chdir` would move
     /// every other thread's relative paths. `None` until the program's
@@ -1725,7 +1725,7 @@ struct Machine<'t> {
     /// spawned child starts in it. Always the canonical path (what the
     /// host's `getcwd` would answer after the same change).
     cwd: Option<std::path::PathBuf>,
-    /// Signal RECEPTION (s114, #126): the checked machine models
+    /// Signal RECEPTION (`d99d81a`, #126): the checked machine models
     /// signals as a PURE IN-MACHINE queue (like `children`/
     /// `env_overlay`) — it never touches real OS signals, which would
     /// be unsound in a threaded test host (the `env_set` asymmetry).
@@ -1738,25 +1738,25 @@ struct Machine<'t> {
     /// sequential loopback (listen→raise→wait) is fully modeled.
     signal_listening: i64,
     signal_queue: std::collections::VecDeque<i64>,
-    /// s248 (wolf-lang#794, `[os.term.restore]`): the registered terminal
+    /// wolf-lang#804 (wolf-lang#794, `[os.term.restore]`): the registered terminal
     /// restore — a duplicate of the terminal's descriptor, the mode, the
     /// bytes — run on the host's terminal when the machine's run ends,
     /// whatever its verdict ([`Machine::restore_terminal`]).
     term_restore: Option<(std::fs::File, i64, Vec<u8>)>,
-    /// s232 (#681): the meanings whose disposition this program has
+    /// wolf-lang#715 (#681): the meanings whose disposition this program has
     /// set (listen, ignore, default). `os_signal_ignored` reads the host
     /// for each, except `BROKEN_PIPE` before the program touches it —
     /// the `wolf` binary's own runtime ignored that one, so the program
     /// is answered what `wolf` inherited (`checked_sig::INHERITED_PIPE`).
     signal_touched: i64,
-    /// The monotonic anchor (s40 `time_now_ms`): an arbitrary
+    /// The monotonic anchor (`73ea338` `time_now_ms`): an arbitrary
     /// process-local epoch, per X12's "monotonic, never wall".
     t0: std::time::Instant,
     steps: u64,
     mem_used: u64,
     budget: Budget,
     in_defer: bool,
-    /// kw09 (`[mem.static]`): module state as ordinary memory — one
+    /// wolf-lang#576 (`[mem.static]`): module state as ordinary memory — one
     /// slot per module `const`/`let`/`var` with a static value, started
     /// at its compile-time value. A [`Place`] whose frame is
     /// [`STATIC_FRAME`] names slot `local` here.
@@ -1765,7 +1765,7 @@ struct Machine<'t> {
     static_slots: HashMap<(usize, String), usize>,
 }
 
-/// The frame index a module-state [`Place`] carries (kw09): no call
+/// The frame index a module-state [`Place`] carries (wolf-lang#576): no call
 /// frame owns module state, so its places name [`Machine::statics`].
 const STATIC_FRAME: usize = usize::MAX;
 
@@ -1773,7 +1773,7 @@ const STATIC_FRAME: usize = usize::MAX;
 impl<'t> Machine<'t> {
     /// Append `bytes` to the program's standard output (`err == false`)
     /// or standard error, and echo them as written when the run asked
-    /// for it (s250, [`Echo`]). The one door to both captures.
+    /// for it (wolf-lang#825, [`Echo`]). The one door to both captures.
     fn emit(&mut self, err: bool, bytes: &[u8]) {
         use std::io::Write as _;
         if err {
@@ -1813,7 +1813,7 @@ impl<'t> Machine<'t> {
     }
 
     /// [`Machine::trap`] carrying the program's own message for the
-    /// fault (s169, `[proto.record.trap]`).
+    /// fault (wolf-lang#427, `[proto.record.trap]`).
     fn trap_with<T>(
         &self,
         kind: &'static str,
@@ -1830,13 +1830,13 @@ impl<'t> Machine<'t> {
         }))
     }
 
-    /// The origin governing a subscript spelled at `site` (D61,
+    /// The origin governing a subscript spelled at `site` (
     /// `[gram.attr.index]`) — 0 everywhere in an unmarked package.
     fn origin_at(&self, site: Span) -> u8 {
         self.tc.sigs.origins.origin_at(site)
     }
 
-    /// The 1-origin index shift (D61 `[gram.expr.index.origin]`),
+    /// The 1-origin index shift (`[gram.expr.index.origin]`),
     /// mirroring the WIR lowering's `isub.chk`: `int.min` traps
     /// `overflow`; every other index shifts down by one and the
     /// ordinary bounds check answers for it.
@@ -1859,7 +1859,7 @@ impl<'t> Machine<'t> {
     fn concrete_name_of(&self, kind: &TyKind) -> Option<String> {
         match kind {
             TyKind::Nominal { name, .. } => Some(name.clone()),
-            // #119 (D49): a primitive is a dispatch target too —
+            // #119: a primitive is a dispatch target too —
             // `impl Ord for int` keys the trait index by the prim's
             // spelling, the same grammar the lowering mangles with.
             TyKind::Prim(p) => Some(p.name().to_string()),
@@ -1944,7 +1944,7 @@ impl<'t> Machine<'t> {
     /// The concrete type a trait dispatch lands on (#12). Static when
     /// the checker typed the receiver as a nominal; the `self_tys`
     /// stack when it typed it `Self` (a trait default body's own
-    /// receiver); the VALUE when the record says `dyn_call` (D47 —
+    /// receiver); the VALUE when the record says `dyn_call` (
     /// erasure makes the type a run-time fact, which is the one place
     /// this machine reads a type from a value).
     fn trait_concrete(
@@ -1973,7 +1973,7 @@ impl<'t> Machine<'t> {
     }
 
     /// The body a trait method call executes: the impl's override
-    /// first, the trait's default second — s14's resolution order,
+    /// first, the trait's default second — the trait resolution order,
     /// read from the indexes `Machine::new` built.
     fn resolve_trait_body(
         &self,
@@ -2044,7 +2044,7 @@ impl<'t> Machine<'t> {
 
 impl<'t> Machine<'t> {
     /// Mint a list in the CURRENT ambient region and charge its
-    /// initial elements to that region's ledger (s131, #187): the
+    /// initial elements to that region's ledger (wolf-lang#202, #187): the
     /// checked machine's container twin of the native birth-region
     /// rule. The model's unit is 16 bytes per element slot — the
     /// `charge_mem` unit this machine already uses — so the pinned
@@ -2061,7 +2061,7 @@ impl<'t> Machine<'t> {
         Ok(id)
     }
 
-    /// `Map[K, V]()` (s152): an empty map born in the ambient region;
+    /// `Map[K, V]()` (wolf-lang#324): an empty map born in the ambient region;
     /// each insert charges the birth region one key slot and one
     /// value slot, the `push` rule applied to a keyed store.
     fn mint_map(&mut self, span: Span) -> E<usize> {
@@ -2089,7 +2089,7 @@ impl<'t> Machine<'t> {
     /// `m[k] = v` (`[mem.map.absent]`): replace the bound value, or
     /// append a fresh entry — insertion order is the iteration order
     /// `pairs()` reports. The entry's two slots charge only past the
-    /// map's high-water count (s273, wolf-lang#943's rule for lists):
+    /// map's high-water count (wolf-lang#1002, wolf-lang#943's rule for lists):
     /// after a `clear` or a `remove` the storage is the map's already,
     /// as the native entry buffer keeps its capacity.
     fn map_insert(&mut self, id: usize, key: MapKey, v: Value, span: Span) -> E<()> {
@@ -2109,7 +2109,7 @@ impl<'t> Machine<'t> {
         Ok(())
     }
 
-    /// s77's byte VIEW on this tier (s136, wolf-lang#232; s153,
+    /// The byte VIEW on this tier (wolf-lang#236, wolf-lang#232; wolf-lang#322,
     /// wolf-lang#308): `<str>.bytes()` in a position that consumes it
     /// on the spot — iterated, indexed, asked for
     /// `len`/`count`/`is_empty`/`get`/`first`/`last` — is the
@@ -2117,8 +2117,8 @@ impl<'t> Machine<'t> {
     /// (`[mem.str.view]`). The machine hands the consumer the
     /// receiver's OCTETS and mints nothing: no list, no ledger charge,
     /// nothing retained past the expression — what native and lupin
-    /// do, and what the ledger has said since s136. Between s136 and
-    /// s153 the ledger said zero while the machine still materialized
+    /// do, and what the ledger has said since wolf-lang#236. Between wolf-lang#236 and
+    /// wolf-lang#322 the ledger said zero while the machine still materialized
     /// a `Vec<Value>` per call and pushed it onto `lists` for the rest
     /// of the run — uncharged AND retained, so a walk re-reading
     /// `rest.bytes()[0]` over a shrinking `rest` held n + (n-1) + …
@@ -2153,7 +2153,7 @@ impl<'t> Machine<'t> {
         Ok(Found::At(s.into_bytes()))
     }
 
-    /// The `pairs()` walk as a view (s273, wolf-lang#972): a `for pat in
+    /// The `pairs()` walk as a view (wolf-lang#1002, wolf-lang#972): a `for pat in
     /// m.pairs() { body }` whose body never names `m`
     /// ([`crate::pairswalk`], the predicate `wolf_wir` lowers by too),
     /// `m` a local or parameter of this frame (a module-level `var` is
@@ -2225,10 +2225,10 @@ impl<'t> Machine<'t> {
     }
 
     /// A fresh `str` built by `+`/`+=` or by an interpolation with a
-    /// hole (s153, wolf-lang#308/#310): an allocation in the ambient
+    /// hole (wolf-lang#322, wolf-lang#308/#310): an allocation in the ambient
     /// region (`[mem.region.escape]`, `[type.str.concat.cost]`),
     /// charged one byte per byte to the shadow budget and to that
-    /// region's ledger — what the native strbuf path pays. Until s153
+    /// region's ledger — what the native strbuf path pays. Until wolf-lang#322
     /// neither ledger moved for a built `str`, so the byte budget was
     /// blind to `s = s + s` the way it was blind to the retained view.
     /// A literal, a slice and every `[mem.str.view]` product allocate
@@ -2251,7 +2251,7 @@ impl<'t> Machine<'t> {
         self.charge_region_bytes(rid, bytes, span)
     }
 
-    /// A region's `cap:` budget, evaluated at creation (s132,
+    /// A region's `cap:` budget, evaluated at creation (wolf-lang#204,
     /// `[mem.region.cap.1]`): an `int` byte count. Negative is the
     /// allocation-contract violation at the CREATING site
     /// (`[mem.region.cap.2]` — the compiled tiers' `region_set_cap`
@@ -2282,7 +2282,7 @@ impl<'t> Machine<'t> {
     /// Add to a region's cumulative ledger (never subtracted: the
     /// charge is monotone within the region's lifetime, the native
     /// arena's own rule) — and compare it against the cap
-    /// (`[mem.region.cap.1]`, s132): a charge that takes the ledger
+    /// (`[mem.region.cap.1]`, wolf-lang#204): a charge that takes the ledger
     /// PAST the budget is `trap(alloc-contract)` at the charging
     /// site; landing exactly at the cap is not a breach.
     fn charge_region_bytes(&mut self, rid: usize, bytes: u64, span: Span) -> E<()> {
@@ -2307,10 +2307,10 @@ impl<'t> Machine<'t> {
         span: Span,
     ) -> E<usize> {
         self.charge_mem(size)?;
-        // The region's own ledger (s131, #187): attribution follows
+        // The region's own ledger (wolf-lang#202, #187): attribution follows
         // the allocation's region, the way the native arena charges
         // the region that was ambient at the allocation site — and
-        // the cap compare rides the charge (s132, [mem.region.cap.1]).
+        // the cap compare rides the charge (wolf-lang#204, [mem.region.cap.1]).
         self.charge_region_bytes(region, size, span)?;
         let id = self.allocs.len();
         self.allocs.push(Allocation {
@@ -2362,7 +2362,7 @@ impl<'t> Machine<'t> {
                 span,
             );
         };
-        // s226 (`[conc.mm.race.3]`): the race detector first, as lupin
+        // wolf-lang#657 (`[conc.mm.race.3]`): the race detector first, as lupin
         // orders it — raw memory is exactly `[conc.mm.race.1]`'s
         // surface, and two tasks holding copies of one pointer are the
         // shape that races.
@@ -2488,14 +2488,14 @@ impl<'t> Machine<'t> {
         Ok(())
     }
 
-    /// kw07 (`[mem.unsafe.volatile]`): `p.read_volatile()` (`value`
+    /// wolf-lang#564 (`[mem.unsafe.volatile]`): `p.read_volatile()` (`value`
     /// `None`) or `p.write_volatile(v)`. On an allocation it is an
     /// ordinary access of the pointee's width at offset 0 — the same
     /// row-ordered check `p[0]` gets (`[mem.unsafe.volatile.3]`) —
     /// after one more: the address must be a multiple of the width
     /// (row L3; allocations are placed at `ALLOC_STRIDE` multiples, so
     /// the address alone decides it). Signed pointees read back
-    /// sign-extended (kw06's [`Self::raw_read_at`]), `byte` as a byte.
+    /// sign-extended (wolf-lang#565's [`Self::raw_read_at`]), `byte` as a byte.
     fn volatile_access(
         &mut self,
         p: PtrVal,
@@ -2522,7 +2522,7 @@ impl<'t> Machine<'t> {
                 tag_span,
             );
         }
-        // The access itself is kw06's raw read/write at `p` — the same
+        // The access itself is wolf-lang#565's raw read/write at `p` — the same
         // rows, the same sign extension (#561) — with `byte` carried as
         // a byte both ways.
         let signed = matches!(pointee, Prim::I8 | Prim::I16 | Prim::I32 | Prim::I64);
@@ -2542,12 +2542,12 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// kw11 (`[conc.mm.atomic.raw.5]`): an atomic operation on an
+    /// wolf-lang#593 (`[conc.mm.atomic.raw.5]`): an atomic operation on an
     /// allocation, run as `seq_cst` whatever its order — this machine
     /// interleaves whole operations, so every outcome it produces is
     /// one the hardware may produce, and the weaker-order outcomes it
     /// cannot produce are named in the clause as outside its reach. The
-    /// access is kw06's raw read/write at `p` (rows P1–P4, L1, L2, T1;
+    /// access is wolf-lang#565's raw read/write at `p` (rows P1–P4, L1, L2, T1;
     /// a misaligned address is row L4, `[conc.mm.atomic.raw.4]`); a
     /// read-modify-write reads, computes and writes in one step, its
     /// arithmetic wrapping at the width (`[conc.mm.atomic.raw]`), and
@@ -2561,7 +2561,7 @@ impl<'t> Machine<'t> {
         args: &[Value],
         span: Span,
     ) -> E<Flow> {
-        // s226: the operation's raw halves take the race detector's
+        // wolf-lang#657: the operation's raw halves take the race detector's
         // atomic path — a sync on the location, a race only against a
         // plain access (`[conc.mm.atomic.raw.5]`).
         self.in_atomic = true;
@@ -2694,7 +2694,7 @@ impl<'t> Machine<'t> {
 
     /// Free a region: every allocation it owns has its whole tag tree
     /// Disabled (`[mem.prov.region]`); nothing is reused — the
-    /// checker-side quarantine (D21).
+    /// checker-side quarantine.
     fn free_region(&mut self, rid: usize) {
         self.regions[rid].live = false;
         for a in &mut self.allocs {
@@ -2751,7 +2751,7 @@ impl<'t> Machine<'t> {
 
 // ------------------------------------------------------- entry points --
 
-/// The assembly roster (kw05, `[abi.asm.machines]`): the routines the
+/// The assembly roster (wolf-lang#557, `[abi.asm.machines]`): the routines the
 /// program's `wolf.pkg` lists under `asm`, so a call into one is refused
 /// naming assembly rather than C. Process-wide, set once by the driver
 /// before a run; the refusal is the same verdict either way — only the
@@ -2779,7 +2779,7 @@ pub fn run_checked(pkg: &Package, tc: &Typecheck, budget: Budget) -> Result<RunO
     run_checked_with_input(pkg, tc, budget, "")
 }
 
-/// [`run_checked`] with a standard-input buffer for `read_line` (s38).
+/// [`run_checked`] with a standard-input buffer for `read_line` (`5be3dd2`).
 /// Conform-run has no stdin channel, so the default is empty (every
 /// `read_line` raises `eof`); tests feed programs here.
 pub fn run_checked_with_input(
@@ -2791,15 +2791,15 @@ pub fn run_checked_with_input(
     run_checked_fn(pkg, tc, budget, stdin, "main")
 }
 
-/// The `wolf test` discovery seam (s39): the entry file's top-level
+/// The `wolf test` discovery seam (wolf-lang#37 and #45): the entry file's top-level
 /// `test_*` functions in declaration order, each with its parameter
 /// count (the runner executes zero-parameter tests and reports
 /// parameter-carrying ones as unsupported — never silently skipped).
 ///
-/// s248 (wolf-lang#799; yew G10): `entry` names the test file. The
+/// wolf-lang#804 (wolf-lang#799; yew G10): `entry` names the test file. The
 /// package built for it is its directory's non-test files and the test
 /// file, in name order, so the test file is not `pkg.files[0]` when a
-/// plain file sorts before it — until s248 discovery read that first
+/// plain file sorts before it — until wolf-lang#804 discovery read that first
 /// file, ran `z_test.lu`'s `main` instead of its tests, and took a plain
 /// file's helper named `test_*` for a test. A test file's tests are its
 /// own `test_*` ([`entry_file`]).
@@ -2826,7 +2826,7 @@ pub fn discover_tests(pkg: &Package, entry: &std::path::Path) -> Vec<(String, us
     out
 }
 
-/// s248 (wolf-lang#799): the index in `pkg.files` of the file `entry`
+/// wolf-lang#804 (wolf-lang#799): the index in `pkg.files` of the file `entry`
 /// names — the root module's file of that name (a module's file names
 /// are unique, and the package around an entry has the entry in its
 /// root module).
@@ -2863,7 +2863,7 @@ pub fn has_main(pkg: &Package) -> bool {
 }
 
 /// Execute one named zero-parameter entry function under the UB
-/// machine — the `wolf test` execution seam (s39). `entry == "main"`
+/// machine — the `wolf test` execution seam (wolf-lang#37 and #45). `entry == "main"`
 /// is exactly [`run_checked_with_input`]; any other name must be a
 /// checked, zero-parameter, top-level fn (entry file preferred) or the
 /// run refuses honestly.
@@ -2878,7 +2878,7 @@ pub fn run_checked_fn(
 }
 
 /// [`run_checked_fn`] with the run's [`RunOpts`] — `wolf test`'s seam
-/// (s250, wolf-lang#810): the echo `--nocapture` asks for, and the
+/// (wolf-lang#825, wolf-lang#810): the echo `--nocapture` asks for, and the
 /// `os_exe()` refusal every test run carries.
 pub fn run_checked_fn_with(
     pkg: &Package,
@@ -2891,7 +2891,7 @@ pub fn run_checked_fn_with(
     run_checked_with_opts(pkg, tc, budget, stdin, entry, 0, opts)
 }
 
-/// [`run_checked_fn`] under a schedule seed (s226, `[exec.checked.sched]`,
+/// [`run_checked_fn`] under a schedule seed (wolf-lang#657, `[exec.checked.sched]`,
 /// `[sched.seed]`): 0 takes the first candidate at every decision, any
 /// other seed selects one schedule, and equal seeds are equal runs.
 pub fn run_checked_seeded(
@@ -2922,7 +2922,7 @@ pub fn run_checked_with_opts(
     // wolf-std json rows reach `CALL_DEPTH_BUDGET` with ~1.2 MiB of
     // host frames.
     //
-    // s226: this thread then serves the run's other threads. A task is
+    // wolf-lang#657: this thread then serves the run's other threads. A task is
     // an evaluator stack and needs a thread to sleep on; only the
     // thread inside `std::thread::scope` can make one that borrows the
     // package, so the machine asks for each over a channel and the
@@ -2932,7 +2932,7 @@ pub fn run_checked_with_opts(
     let payload_caller = crate::payload_observer::worker_context();
     #[cfg(feature = "payload-observe")]
     let payload_worker = payload_caller.clone();
-    // s232 (#691, `[os.signal.checked]`): the twenty catchable signals
+    // wolf-lang#715 (#691, `[os.signal.checked]`): the twenty catchable signals
     // are blocked on THIS thread while the machine runs, so a signal
     // sent to the process is handed to the machine's own thread — the
     // one that arms them and polls — and not to this one, idle in the
@@ -3029,14 +3029,14 @@ fn run_checked_fn_here<'t>(
     )>,
 ) -> Result<RunOutcome, NotYet> {
     let root_span = pkg.files[0].parse.root.span;
-    // kw09 (`[abi.link.section]`, `[abi.link.extern]`): this machine
+    // wolf-lang#576 (`[abi.link.section]`, `[abi.link.extern]`): this machine
     // has no image and no link, so a program that places a section or
     // names a link-time symbol is refused by name — never run as if the
     // attribute or the symbol were absent.
     if let Some(nyc) = link_refusal(pkg) {
         return Err(nyc);
     }
-    // kw09 (`[mem.static.3]`): module state of a type that is not
+    // wolf-lang#576 (`[mem.static.3]`): module state of a type that is not
     // static data yet has no value here, read or not — refused by
     // name, as both compiling tiers refuse it.
     for module in &tc.sigs.modules {
@@ -3090,10 +3090,10 @@ fn run_checked_fn_here<'t>(
         });
     }
     let ran = m.call_body(main, Vec::new());
-    // s226 (`[conc.task.root]`): whatever is still alive under the root
+    // wolf-lang#657 (`[conc.task.root]`): whatever is still alive under the root
     // supervisor is reaped before the run answers.
     m.teardown();
-    // s248 (`[os.term.restore]`): the machine's end is an exit it owns —
+    // wolf-lang#804 (`[os.term.restore]`): the machine's end is an exit it owns —
     // every verdict, an `unsupported` one too.
     m.restore_terminal();
     match ran {
@@ -3109,8 +3109,8 @@ fn run_checked_fn_here<'t>(
             let code = match v {
                 Value::Int(n) => n.rem_euclid(256) as u8,
                 Value::Unit => 0,
-                // `main` returned an error value: the documented D30
-                // process behavior (s29, matching the interpreter and
+                // `main` returned an error value: the documented
+                // process behavior (`6bfff9a`, matching the interpreter and
                 // the native `__wolf_rt_main_err` path) — the tag on
                 // stdout, exit 1.
                 Value::ErrTag { ref tag, .. } => {
@@ -3140,7 +3140,7 @@ fn run_checked_fn_here<'t>(
             construct: what,
             span: root_span,
         }),
-        // `os_exit` (s40): everything printed so far stands; the code
+        // `os_exit` (`73ea338`): everything printed so far stands; the code
         // is the verdict.
         Err(Stop::Exit(code)) => Ok(RunOutcome {
             verdict: Verdict::Exit(code),
@@ -3150,7 +3150,7 @@ fn run_checked_fn_here<'t>(
     }
 }
 
-/// kw09: the first `#[section]` or `extern "c" let` in the package,
+/// wolf-lang#576: the first `#[section]` or `extern "c" let` in the package,
 /// as the refusal the checked machine answers (see
 /// [`run_checked_fn_here`]).
 fn link_refusal(pkg: &Package) -> Option<NotYet> {
@@ -3183,7 +3183,7 @@ fn link_refusal(pkg: &Package) -> Option<NotYet> {
         .find_map(|f| walk(&f.parse.root, &f.raw.src))
 }
 
-/// Cross-check a finding against the s22 attribution facts: the
+/// Cross-check a finding against the attribution facts: the
 /// recorded raw-tier operation whose span contains the finding's, if
 /// any — the fact the verdict is attributed to.
 pub fn attribute<'f>(finding: &UbFinding, facts: &'f [crate::FnFacts]) -> Option<(&'f str, Span)> {
@@ -3219,7 +3219,7 @@ pub fn attribute<'f>(finding: &UbFinding, facts: &'f [crate::FnFacts]) -> Option
 }
 
 impl<'t> Machine<'t> {
-    /// A machine with nothing in it (s226): what [`Machine::new`]
+    /// A machine with nothing in it (wolf-lang#657): what [`Machine::new`]
     /// fills, and what a task's thread holds in the real machine's
     /// place while another task runs.
     fn blank(pkg: &'t Package, tc: &'t Typecheck) -> Machine<'t> {
@@ -3292,7 +3292,7 @@ impl<'t> Machine<'t> {
 
     fn new(pkg: &'t Package, tc: &'t Typecheck) -> Machine<'t> {
         let mut m = Machine::blank(pkg, tc);
-        // kw09 (`[mem.static.3]`): module state starts at the value
+        // wolf-lang#576 (`[mem.static.3]`): module state starts at the value
         // the comptime engine computed; a `byte` item is a byte.
         for ((module, name), fold) in &tc.statics {
             let Some(ItemSig::Global(g)) = tc.sigs.get(*module, name) else {
@@ -3394,7 +3394,7 @@ impl<'t> Machine<'t> {
                     Some(o) if o.kind == SyntaxKind::TraitDecl => {
                         // A default body: the trait's own method with
                         // a block, executed for any impl that does not
-                        // override (s95's `Self ↦ subject`, checked).
+                        // override (`635ef63`'s `Self ↦ subject`, checked).
                         if let Some(tok) = wolf_ast::TraitDecl::cast(o).and_then(|t| t.name()) {
                             let src = &pkg.files[b.file].raw.src;
                             let tr = String::from_utf8_lossy(
@@ -3429,7 +3429,7 @@ impl<'t> Machine<'t> {
 
     /// Find a top-level entry fn by name, preferring the entry file's
     /// (file 0), else any. `"main"` is the classic caller; `wolf test`
-    /// asks for `test_*` names (s39).
+    /// asks for `test_*` names (wolf-lang#37 and #45).
     fn find_entry(&self, entry: &str) -> Option<usize> {
         // Deterministic across runs (F-0048): the entry file's match
         // wins; otherwise the smallest body index does — never
@@ -3473,7 +3473,7 @@ impl<'t> Machine<'t> {
             }],
             decl_depth: Vec::new(),
         };
-        // s255: a parameter is declared at the frame's entry — the
+        // wolf-lang#859: a parameter is declared at the frame's entry — the
         // caller's current region is the ambient there.
         let entry_depth = self.ambient.len();
         // Parameter names from the declaration, values from the call.
@@ -3514,9 +3514,9 @@ impl<'t> Machine<'t> {
         let out = match result {
             Ok(Flow::Val(v)) => self.exit_scopes_to(0, false).map(|()| v),
             Ok(Flow::Return(v)) => self.exit_scopes_to(0, false).map(|()| v),
-            // A raise leaving the body (s15/s37): errdefers run, the
+            // A raise leaving the body (`01ab40c`): errdefers run, the
             // tag value crosses to the caller — the call site rewraps
-            // it as `Flow::Err` (or `main` reports it, D30's process
+            // it as `Flow::Err` (or `main` reports it, the documented process
             // behavior).
             Ok(Flow::Err(v, _)) => self.exit_scopes_to(0, true).map(|()| v),
             Ok(Flow::Break) | Ok(Flow::Continue) => Ok(Value::Unit),
@@ -3541,9 +3541,9 @@ impl<'t> Machine<'t> {
         });
     }
 
-    // ------------------------------------ the outer write (s255) ----
+    // ------------------------------------ the outer write (wolf-lang#859) ----
 
-    /// s255: is this expression `copy e` (and not `copy region { }`)?
+    /// wolf-lang#859: is this expression `copy e` (and not `copy region { }`)?
     fn is_copy_prefix(&self, v: &'t GreenNode) -> bool {
         v.kind == SyntaxKind::PrefixExpr
             && PrefixExpr::cast(v).is_some_and(|p| {
@@ -3553,7 +3553,7 @@ impl<'t> Machine<'t> {
             })
     }
 
-    /// s255 (`[mem.region.outer-write]`): is a store into `place` a
+    /// wolf-lang#859 (`[mem.region.outer-write]`): is a store into `place` a
     /// write into an OUTER value — a `mut` parameter's place (a
     /// `Value::Ref` root: the caller's, whatever block is open), or a
     /// local declared when the ambient stack was shorter than it is
@@ -3569,7 +3569,7 @@ impl<'t> Machine<'t> {
                 .is_some_and(|&d| self.ambient.len() > d)
     }
 
-    /// s255: the region a `copy` stored into `place` is charged to —
+    /// wolf-lang#859: the region a `copy` stored into `place` is charged to —
     /// a container's birth region when the stored value replaces or
     /// grows a `List`/`Map` (`container`: the container's current
     /// value), else the region ambient where the root binding was
@@ -3716,7 +3716,7 @@ impl<'t> Machine<'t> {
                     return Ok(Found::Not);
                 };
                 let field = self.text(member.span);
-                // s213 (wolf-lang#579, `[mem.static]`): `m.K` — another
+                // `bc173bf` (wolf-lang#579, `[mem.static]`): `m.K` — another
                 // module's item read (or, a `var`, written) through its
                 // module's name is that item's state.
                 if let Some(module) = self.bound_module(base)
@@ -3780,7 +3780,7 @@ impl<'t> Machine<'t> {
                     }
                 }
                 let mut place = base;
-                // s152: a `Map` receiver keys the place, whatever the
+                // wolf-lang#324: a `Map` receiver keys the place, whatever the
                 // key's value shape (an `int` key is not a list index).
                 if matches!(self.expr_ty(recv.span), Some(TyKind::Map(..))) {
                     let Some(key) = idx_val.as_ref().and_then(MapKey::of) else {
@@ -3791,7 +3791,7 @@ impl<'t> Machine<'t> {
                 }
                 match idx_val {
                     Some(Value::Int(i)) => {
-                        // The origin shift (D61) — the place spelling
+                        // The origin shift — the place spelling
                         // shifts exactly as the read form.
                         let i = if self.origin_at(e.span) == 1 {
                             self.shift_origin(i, e.span)?
@@ -3816,7 +3816,7 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// kw09 (`[mem.static]`): a bare name no local binds, read as the
+    /// wolf-lang#576 (`[mem.static]`): a bare name no local binds, read as the
     /// current module's state. `Found::Not` when the name is no module
     /// item (a fn value, a tag — the callers' other readings); a module
     /// item with no static value is refused by name, as is a link-time
@@ -3829,7 +3829,7 @@ impl<'t> Machine<'t> {
         self.static_place_in(module, name, span)
     }
 
-    /// s213 (wolf-lang#579): the module an unshadowed bare name `m`
+    /// `bc173bf` (wolf-lang#579): the module an unshadowed bare name `m`
     /// binds in the current file (`use m`), if any.
     fn bound_module(&self, base: &'t GreenNode) -> Option<usize> {
         if base.kind != SyntaxKind::PathExpr {
@@ -3852,7 +3852,7 @@ impl<'t> Machine<'t> {
     }
 
     /// [`Machine::static_place`] for `module`'s state — the frame's own
-    /// module, or (s213, wolf-lang#579) the one a qualified `m.K` names.
+    /// module, or (`bc173bf`, wolf-lang#579) the one a qualified `m.K` names.
     fn static_place_in(&mut self, module: usize, name: &str, span: Span) -> E<Found<Place>> {
         let Some(ItemSig::Global(g)) = self.tc.sigs.get(module, name) else {
             return Ok(Found::Not);
@@ -3929,7 +3929,7 @@ impl<'t> Machine<'t> {
                 let n = self.lists[id].len() as i64;
                 self.walk_read(Value::Int(n), rest, span)
             }
-            // s158 (`[type.range.accessor]`): a range's two endpoints.
+            // wolf-lang#357 (`[type.range.accessor]`): a range's two endpoints.
             // `end` is exclusive here because it is exclusive
             // everywhere — this machine has normalized `a..=b` at
             // construction since its first range arm, which is the
@@ -3966,7 +3966,7 @@ impl<'t> Machine<'t> {
                     None => self.refuse("reading through an absent Map entry's field", span),
                 }
             }
-            // s37: `s.len` through a place — bytes, O(1) (D24/D25).
+            // `01ab40c`: `s.len` through a place — bytes, O(1).
             (PStep::Field(f), Value::Str(s)) if f == "len" => {
                 let n = s.len() as i64;
                 self.walk_read(Value::Int(n), rest, span)
@@ -3987,7 +3987,7 @@ impl<'t> Machine<'t> {
                 },
                 Value::Pool(id),
             ) => {
-                // s226: a pool slot is memory two tasks can both reach.
+                // wolf-lang#657: a pool slot is memory two tasks can both reach.
                 self.race_check(tasks::RaceKey::Pool(id, *index), 0, 1, false, *isp)?;
                 let pool = &self.pools[id];
                 let stale = *index >= pool.len()
@@ -4012,7 +4012,7 @@ impl<'t> Machine<'t> {
             if !place.path.is_empty() {
                 return self.refuse("a write into part of module state", span);
             }
-            // s226: module state is one word every task reaches.
+            // wolf-lang#657: module state is one word every task reaches.
             self.race_check(tasks::RaceKey::Static(place.local), 0, 1, true, span)?;
             self.statics[place.local] = v;
             return Ok(());
@@ -4062,7 +4062,7 @@ impl<'t> Machine<'t> {
                 self.lists[id][index as usize] = elem;
                 r
             }
-            // s152 (`[mem.map.absent]`): the whole-entry write inserts
+            // wolf-lang#324 (`[mem.map.absent]`): the whole-entry write inserts
             // or replaces; a deeper path patches a bound entry.
             (PStep::MapKey { key, span: ksp }, Value::Map(id)) => {
                 let id = *id;
@@ -4230,7 +4230,7 @@ impl<'t> Machine<'t> {
                 SyntaxKind::ExprStmt => {
                     let d = ExprStmt::cast(stmt).expect("kind");
                     if let Some(e) = d.expr() {
-                        // s207 (wolf-lang#541): a non-trailing `!T`
+                        // wolf-lang#547 (wolf-lang#541): a non-trailing `!T`
                         // statement is W0601's other half — consumed
                         // by no one, so its raw row is discarded and
                         // the block goes on.
@@ -4252,7 +4252,7 @@ impl<'t> Machine<'t> {
                 }
                 SyntaxKind::LetDecl | SyntaxKind::VarDecl => {
                     // A comma group binds in sequence, left to right
-                    // (D63).
+                    // (the binding-group rule).
                     for b in wolf_ast::binding_binders(stmt) {
                         match self.bind_decl(b.pattern, b.init)? {
                             Flow::Val(_) => {}
@@ -4337,7 +4337,7 @@ impl<'t> Machine<'t> {
             self.bind_tuple_from_place(pat, &base)?;
             return Ok(Flow::Val(Value::Unit));
         }
-        // s129 (#179): a struct pattern over a PLACE — the tuple
+        // wolf-lang#186 (#179): a struct pattern over a PLACE — the tuple
         // discipline over NAMED fields: each named field is taken
         // from `base.name` (copy or partial move); omission and `..`
         // leave the source field-wise live.
@@ -4352,7 +4352,7 @@ impl<'t> Machine<'t> {
             Some(e) => match self.eval(e)? {
                 Flow::Val(v) => v,
                 // #122: a RAW row value at `let`/`var` BINDS — the
-                // spec's reading (D52 declared-row-first; rows are
+                // spec's reading (declared-row-first; rows are
                 // values), which native and lupin already implement.
                 // Only a `?`-propagated error keeps unwinding.
                 Flow::Err(v, false) => v,
@@ -4366,7 +4366,7 @@ impl<'t> Machine<'t> {
         Ok(Flow::Val(Value::Unit))
     }
 
-    /// `else |Tag(p)|` (s71, #43): destructure the caught error at
+    /// `else |Tag(p)|` (`3d5cee6`, #43): destructure the caught error at
     /// the handler. Sema proved coverage (E0809), so a tag mismatch
     /// here is unreachable for checked programs; it stays a defensive
     /// refusal rather than a silent bind.
@@ -4430,7 +4430,7 @@ impl<'t> Machine<'t> {
         Ok(())
     }
 
-    /// Field-wise destructure of a struct PLACE (s129, #179): each
+    /// Field-wise destructure of a struct PLACE (wolf-lang#186, #179): each
     /// field the pattern names is taken from `base.name` — a copy for
     /// Copy values, a partial move otherwise; omitted fields and `..`
     /// touch nothing; nested tuple/struct patterns recurse.
@@ -4485,7 +4485,7 @@ impl<'t> Machine<'t> {
             }
             return Ok(());
         }
-        // s129 (#179): a struct pattern binds by FIELD NAME over the
+        // wolf-lang#186 (#179): a struct pattern binds by FIELD NAME over the
         // named Struct value — shorthand and explicit alike; omitted
         // fields and `..` are simply not read.
         if pat.kind == SyntaxKind::StructPat {
@@ -4560,7 +4560,7 @@ impl<'t> Machine<'t> {
             };
             let op = d.op().map(|t| t.kind).filter(|_| compound);
             let ty_span = d.value().map(|x| x.span).unwrap_or(place_expr.span);
-            // s226: a race on this store is reported at the assignment
+            // wolf-lang#657: a race on this store is reported at the assignment
             // itself, place through value — the span lupin gives it.
             self.race_span = Some(Span {
                 hi: d.value().map_or(stmt.span.hi, |x| x.span.hi),
@@ -4570,7 +4570,7 @@ impl<'t> Machine<'t> {
             self.race_span = None;
             return out;
         }
-        // s213 (wolf-lang#577): `p[i].f = v`, `(*p).f = v` and nested
+        // `bc173bf` (wolf-lang#577): `p[i].f = v`, `(*p).f = v` and nested
         // paths — the element's operands (pointer, then index) run
         // before the right-hand side (`[mem.model.place.rhs]`); row L4
         // is asked on the struct's alignment at the element, then the
@@ -4590,7 +4590,7 @@ impl<'t> Machine<'t> {
             let signed = Self::raw_field_signed(prim);
             return self.raw_write_unchecked(at, size, signed, v, op, ty_span, stmt.span);
         }
-        // kw06: `*p = v` / `*p op= v` — the raw tier's write at offset
+        // wolf-lang#565: `*p = v` / `*p op= v` — the raw tier's write at offset
         // zero. The pointer runs before the right-hand side, as the
         // index form's operands do (`[mem.model.place.rhs]`).
         if place_expr.kind == SyntaxKind::PrefixExpr
@@ -4623,8 +4623,8 @@ impl<'t> Machine<'t> {
         // run, so a right-hand side that grows or rehashes the
         // container still stores into the container as it is after
         // the call.
-        // s255 (`[mem.region.outer-write]`): `m[copy k] = v` into an
-        // outer map — the map keeps its key (s227), so the key's copy is
+        // wolf-lang#859 (`[mem.region.outer-write]`): `m[copy k] = v` into an
+        // outer map — the map keeps its key (wolf-lang#666), so the key's copy is
         // charged to the map's own region. The container is read
         // before the key runs; the place itself resolves below as
         // before.
@@ -4650,7 +4650,7 @@ impl<'t> Machine<'t> {
             return self.refuse("assignment through this place shape", place_expr.span);
         };
         let elem_store = !compound && place_expr.kind == SyntaxKind::BracketApply;
-        // s255: `p.f = copy e`, `p = copy e`, `xs[i] = copy e` into an
+        // wolf-lang#859: `p.f = copy e`, `p = copy e`, `xs[i] = copy e` into an
         // outer value — the copy charges the outer value's region: a
         // container's own when the value replaces or grows one, else
         // the root binding's ambient.
@@ -4761,13 +4761,13 @@ impl<'t> Machine<'t> {
     fn eval(&mut self, e: &'t GreenNode) -> E<Flow> {
         #[cfg(feature = "payload-observe")]
         let _payload_window = crate::payload_observer::enter_expression(e.span);
-        // s207 (wolf-lang#541, `[type.unit.discard]`): "A `!T` tail in
+        // wolf-lang#547 (wolf-lang#541, `[type.unit.discard]`): "A `!T` tail in
         // a unit context is a discard, warned (W0601), never a
         // mismatch. The value's row is lost — and, when T is not `()`,
         // the value with it." Sema records each such tail; here its
         // value and its raw row both become `()`. A `?` that fired
         // inside it (`Flow::Err(_, true)`) still leaves: that row was
-        // consumed, not discarded. Until s207 this machine handed the
+        // consumed, not discarded. Until wolf-lang#547 this machine handed the
         // row on — a unit fn's raising tail left `main` with
         // `error: bad` where native, release and lupin printed the
         // next line.
@@ -4795,7 +4795,7 @@ impl<'t> Machine<'t> {
                 None => Ok(Flow::Val(Value::Unit)),
             },
             SyntaxKind::PathExpr | SyntaxKind::MemberExpr => {
-                // s226 — `1.s`, `20.ms` (`[conc.select.timeout]`): a
+                // wolf-lang#657 — `1.s`, `20.ms` (`[conc.select.timeout]`): a
                 // duration member on an integer literal scales into
                 // nanoseconds, the `int` currency `timeout` takes.
                 if let Some(m) = MemberExpr::cast(e)
@@ -4827,7 +4827,7 @@ impl<'t> Machine<'t> {
                     let v = self.take_value(&place, e.span)?;
                     return Ok(Flow::Val(v));
                 }
-                // A raise site (s15/s37): the checker injected a row
+                // A raise site (`01ab40c`): the checker injected a row
                 // tag here — the recorded type is the `!T` union and
                 // the bare name is one of its declared tags. The
                 // declared row wins over the value namespace
@@ -4852,7 +4852,7 @@ impl<'t> Machine<'t> {
                 {
                     return self.raw_index_read(e);
                 }
-                // s152 — `m[k]` reads as `V ! {none}` ([mem.map.absent]):
+                // wolf-lang#324 — `m[k]` reads as `V ! {none}` ([mem.map.absent]):
                 // the receiver is read in place (never moved), the key
                 // evaluated once, and a miss is the row — not a trap,
                 // not `()`.
@@ -4880,7 +4880,7 @@ impl<'t> Machine<'t> {
                     };
                     return Ok(self.map_lookup(id, &key));
                 }
-                // s37 — `s[a..b]` byte-offset checked slicing (D25).
+                // `01ab40c` — `s[a..b]` byte-offset checked slicing.
                 if let Some(recv) = b.callee()
                     && matches!(self.expr_ty(recv.span), Some(TyKind::Prim(Prim::Str)))
                 {
@@ -4902,18 +4902,18 @@ impl<'t> Machine<'t> {
                     let v = self.read_place(&place, e.span)?;
                     return Ok(Flow::Val(v));
                 }
-                // s89 (#85): the receiver is not a place — `s.bytes()[i]`,
+                // wolf-lang#927 (#85): the receiver is not a place — `s.bytes()[i]`,
                 // `mk()[i]`. `place_of` roots an index in a frame local
                 // and a temporary has none, but the ELEMENT read never
                 // needed one: `walk_read` takes a plain value, so the
                 // same `PStep::ListIdx` walk (and the same bounds trap)
                 // runs over the evaluated receiver. This is the
-                // indexing half of s77's byte view, which the checked
+                // indexing half of the byte view, which the checked
                 // tier could not reach before.
                 if let Some(recv) = b.callee()
                     && matches!(self.expr_ty(recv.span), Some(TyKind::List(_)))
                 {
-                    // `s.bytes()[i]` reads the view (#232; s153,
+                    // `s.bytes()[i]` reads the view (#232; wolf-lang#322,
                     // #308): the receiver's octets — uncharged, and
                     // unretained: the byte is read off the `str`'s
                     // own storage and no list is minted.
@@ -4967,7 +4967,7 @@ impl<'t> Machine<'t> {
                 }
                 Ok(Flow::Val(Value::Struct { fields }))
             }
-            // `[a, b, c]` (s158, `[type.list.lit.value]`): elements
+            // `[a, b, c]` (wolf-lang#357, `[type.list.lit.value]`): elements
             // left to right, once each, then a fresh list minted into
             // the ambient region and charged for — the same value
             // `List[T]()` plus a `push` per element produces, and the
@@ -4993,7 +4993,7 @@ impl<'t> Machine<'t> {
                 match inner {
                     // `?` is the one PROPAGATING consumer (#122): a
                     // row error reaching it — as a flow or as a bound
-                    // row VALUE — unwinds toward the caller (D30),
+                    // row VALUE — unwinds toward the caller,
                     // through any `let` on the way.
                     Flow::Err(err, _) => Ok(Flow::Err(err, true)),
                     Flow::Val(v @ Value::ErrTag { .. }) => Ok(Flow::Err(v, true)),
@@ -5113,7 +5113,7 @@ impl<'t> Machine<'t> {
                 let Some(operand) = d.expr() else {
                     return Ok(Flow::Val(Value::Unit));
                 };
-                // s226 — `freeze region { … }` (`[mem.region.freeze.1]`):
+                // wolf-lang#657 — `freeze region { … }` (`[mem.region.freeze.1]`):
                 // the block's region is frozen where the plain block
                 // frees it, and the block's value is the `imm` data
                 // every task may read (`[conc.mm.hb.freeze]`).
@@ -5130,7 +5130,7 @@ impl<'t> Machine<'t> {
                 }
             }
             SyntaxKind::BorrowExpr => self.eval_door(e),
-            // s226 (C1): closures, scopes, `select`, `when` and procs
+            // wolf-lang#657 (C1): closures, scopes, `select`, `when` and procs
             // run — `tasks.rs`.
             SyntaxKind::ClosureExpr => self.eval_closure(e),
             SyntaxKind::ScopeExpr => self.eval_scope(e),
@@ -5160,7 +5160,7 @@ impl<'t> Machine<'t> {
     fn eval_region_block_as(&mut self, e: &'t GreenNode, freeze: bool) -> E<Flow> {
         let d = RegionBlock::cast(e).expect("kind");
         // The cap evaluates at creation, before the region opens
-        // (s132, [mem.region.cap.1]).
+        // (wolf-lang#204, [mem.region.cap.1]).
         let cap = match self.eval_region_cap(d.cap())? {
             Ok(c) => c,
             Err(flow) => return Ok(flow),
@@ -5203,7 +5203,7 @@ impl<'t> Machine<'t> {
         out
     }
 
-    /// `copy region name? { … }` (s216, `[mem.region.copyout]`): the
+    /// `copy region name? { … }` (`647b4d1`, `[mem.region.copyout]`): the
     /// block runs as `region { … }` does; on the fall-through edge its
     /// value is deep-copied with the ENCLOSING region ambient — every
     /// list and map re-minted there, every `str` charged there — while
@@ -5249,7 +5249,7 @@ impl<'t> Machine<'t> {
         out
     }
 
-    /// The copy `copy region { … }` makes (s216): `deep_copy`'s rule,
+    /// The copy `copy region { … }` makes (`647b4d1`): `deep_copy`'s rule,
     /// plus the parts a plain `copy` shares — a `str`'s bytes are
     /// charged to the ambient region as a fresh materialization, and
     /// enum, row and tuple payloads are copied too — so nothing in the
@@ -5363,7 +5363,7 @@ impl<'t> Machine<'t> {
         // arm position — everything else is a binding. Resolved once,
         // statically, from the recorded scrutinee type.
         //
-        // `[type.row.match]` (s197, #497, ruling #21): over a fallible
+        // `[type.row.match]` (wolf-lang#510, #497): over a fallible
         // scrutinee the two halves are dispatched apart. A raw row
         // (`Flow::Err(_, false)`: the call's own failure) and a bound
         // row value (`Value::ErrTag`, #122's `let`-bound shape) go to
@@ -5421,8 +5421,8 @@ impl<'t> Machine<'t> {
                 self.declare(&name, v);
             }
             if let Some(guard) = arm.guard() {
-                // The guard node WRAPS its condition (the s27 lesson,
-                // relearned here at s130): evaluate the condition
+                // The guard node WRAPS its condition (the lesson,
+                // relearned here at wolf-lang#194): evaluate the condition
                 // expression, not the wrapper.
                 let Some(cond) = guard.nodes().find(|n| wolf_ast::is_expr_kind(n.kind)) else {
                     self.close_scope(false)?;
@@ -5461,7 +5461,7 @@ impl<'t> Machine<'t> {
         self.case_names_of(id)
     }
 
-    /// `[type.row.match]` (s197): for a scrutinee recorded as
+    /// `[type.row.match]` (wolf-lang#510): for a scrutinee recorded as
     /// `T ! {row}`, the row's tag names (the row arms' test domain)
     /// and `T`'s own case names, if it has any (the value arms'
     /// domain). `None` for every other scrutinee.
@@ -5511,7 +5511,7 @@ impl<'t> Machine<'t> {
 
     /// Match a pattern against a value: `None` = no match;
     /// `Some(binds)` = matched, with the (name, value) pairs the arm
-    /// binds. The product match domain (s130) executes here — tuple
+    /// binds. The product match domain (wolf-lang#194) executes here — tuple
     /// and struct patterns element-/field-wise over the positional
     /// and named `Value::Struct` shapes, `Tag(products…)` through
     /// enum/row payloads, literals at any product depth, and
@@ -5537,7 +5537,7 @@ impl<'t> Machine<'t> {
                 let matched = match scrut {
                     Value::Int(n) => pattern_int_bits(&text) == Some(*n),
                     Value::Bool(b) => text == if *b { "true" } else { "false" },
-                    // A char arm (s121): THE shared decoder, so all
+                    // A char arm (`a900b8c`): THE shared decoder, so all
                     // lanes agree on every escape spelling.
                     Value::Char(c) => wolf_sema::check::cook_char_literal(&text) == Some(*c),
                     // Cook the pattern exactly as string expressions
@@ -5548,7 +5548,7 @@ impl<'t> Machine<'t> {
                 };
                 Ok(if matched { Some(Vec::new()) } else { None })
             }
-            // `[gram.pat.range]` (s147, #287): `lo..hi` / `lo..=hi` over
+            // `[gram.pat.range]` (wolf-lang#294 and #295, #287): `lo..hi` / `lo..=hi` over
             // an integer or `char` scrutinee — membership by scalar,
             // THE shared char decoder, the exclusive high end excluded.
             // The checker validated the endpoints and refused the
@@ -5650,7 +5650,7 @@ impl<'t> Machine<'t> {
                 }
                 Ok(None)
             }
-            // s130: tuple patterns in arm position — element-wise over
+            // wolf-lang#194: tuple patterns in arm position — element-wise over
             // the positional Struct value the TupleExpr evaluator
             // builds, refutable sub-patterns and all.
             SyntaxKind::TuplePat => {
@@ -5677,7 +5677,7 @@ impl<'t> Machine<'t> {
                 }
                 Ok(Some(binds))
             }
-            // s130: struct patterns in arm position — by FIELD NAME
+            // wolf-lang#194: struct patterns in arm position — by FIELD NAME
             // over the named Struct value; omitted fields and `..`
             // are simply not read.
             SyntaxKind::StructPat => {
@@ -5707,7 +5707,7 @@ impl<'t> Machine<'t> {
                 }
                 Ok(Some(binds))
             }
-            // s130: `Tag(sub…)` — the tag test plus payload
+            // wolf-lang#194: `Tag(sub…)` — the tag test plus payload
             // sub-patterns, the nesting the c06 family held out
             // (products, literals and `@`-bindings in payload slots).
             SyntaxKind::PathPat => {
@@ -5835,7 +5835,7 @@ impl<'t> Machine<'t> {
             Some(x) => val!(self.eval(x)),
             None => Value::Int(0),
         };
-        // s158 (`[type.range.name]`): the closed family is
+        // wolf-lang#357 (`[type.range.name]`): the closed family is
         // `int` and `char`. A char range carries its endpoints
         // as scalar values and remembers to read them back as
         // chars.
@@ -5847,10 +5847,10 @@ impl<'t> Machine<'t> {
         if normalize && d.is_inclusive() {
             // `a..=b` normalizes to the exclusive `b + 1` HERE,
             // where the range is built (`[type.range.accessor]`,
-            // s158) — under the checked arithmetic
+            // wolf-lang#357) — under the checked arithmetic
             // `[mem.iter.range]` already rules, so `0..=int.MAX`
             // traps `overflow` at its construction. It was a
-            // Rust `+= 1` until s158 made the value reachable
+            // Rust `+= 1` until wolf-lang#357 made the value reachable
             // without a `for` header to defend it.
             match en.checked_add(1) {
                 Some(v) => en = v,
@@ -5876,7 +5876,7 @@ impl<'t> Machine<'t> {
                 header_inclusive = RangeExpr::cast(it).expect("kind").is_inclusive();
                 val!(self.eval_range(it, false))
             }
-            // s72, D40 ([mem.iter.excl]): iterating a place is a
+            // `26fa98e` ([mem.iter.excl]): iterating a place is a
             // READ, never a move — the container stays live behind
             // the walk and after it, exactly as the static tier now
             // guarantees. The machine keeps its loop-entry snapshot
@@ -5885,7 +5885,7 @@ impl<'t> Machine<'t> {
             // static E1013 rejects the mutating shapes before this
             // lane ever runs them.
             // `for b in s.bytes()` is the canonical consumed position
-            // (#232): the view, uncharged — and since s153 (#308)
+            // (#232): the view, uncharged — and since wolf-lang#322 (#308)
             // unretained: the octets ARE the loop's items, and no
             // list is minted for them.
             Some(it) => match found!(self.eval_bytes_view(it)) {
@@ -5893,7 +5893,7 @@ impl<'t> Machine<'t> {
                     view_items = Some(octets.into_iter().map(Value::Byte).collect());
                     Value::Unit
                 }
-                // s273 (wolf-lang#972): `for pat in m.pairs()` whose
+                // wolf-lang#1002 (wolf-lang#972): `for pat in m.pairs()` whose
                 // body never names `m` walks the map's entries — the
                 // loop's items, minted into no list and charged nothing
                 // (`wolf_mem::pairswalk`, the predicate native and
@@ -5987,7 +5987,7 @@ impl<'t> Machine<'t> {
             let item = match chan {
                 Some(id) => match self.chan_recv(id, e.span)? {
                     Flow::Val(v) => v,
-                    // s226: cancellation at the loop's blocking point
+                    // wolf-lang#657: cancellation at the loop's blocking point
                     // leaves by ordinary return (`[conc.cancel.defer]`);
                     // drained-close ends the loop.
                     Flow::Err(Value::ErrTag { tag, payload }, _) if tag == "cancelled" => {
@@ -6063,7 +6063,7 @@ impl<'t> Machine<'t> {
             other => other,
         };
         match scrut {
-            // `[type.row.else]` (#492, ruling #18): the handler runs for
+            // `[type.row.else]` (#492): the handler runs for
             // the scrutinee's OWN row only — a raw row (a fallible
             // call's failure, an absent key, a block whose value is a
             // row). A `?` that fired inside the scrutinee, or a row
@@ -6074,7 +6074,7 @@ impl<'t> Machine<'t> {
                 self.push_scope();
                 if let Some(pat) = d.handler_pattern() {
                     if pat.kind == SyntaxKind::PathPat {
-                        // `else |Tag(p)|` (s71, #43): sema proved the
+                        // `else |Tag(p)|` (`3d5cee6`, #43): sema proved the
                         // pattern covers the row, so the tag test
                         // cannot miss; the sub-patterns bind the
                         // payload slots, exactly as a match arm's
@@ -6101,16 +6101,16 @@ impl<'t> Machine<'t> {
             return Ok(Flow::Val(Value::Unit));
         };
         match d.op().map(|t| t.kind) {
-            // kw06: `*p` reads through a raw pointer.
+            // wolf-lang#565: `*p` reads through a raw pointer.
             Some(SyntaxKind::Star) => self.raw_deref_read(e),
-            // s216 (`[mem.region.copyout]`, wolf-lang#612): `copy
+            // `647b4d1` (`[mem.region.copyout]`, wolf-lang#612): `copy
             // region { … }` — the value is copied into the enclosing
             // region before the block's region is freed.
             Some(SyntaxKind::CopyKw) if operand.kind == SyntaxKind::RegionBlock => {
                 self.eval_copied_block(operand)
             }
             Some(SyntaxKind::CopyKw) => {
-                // s255 (`[mem.region.outer-write]`): aimed by the store
+                // wolf-lang#859 (`[mem.region.outer-write]`): aimed by the store
                 // this copy is the right-hand side of — a write into an
                 // outer value — the copy is `copy_out`'s materializing
                 // one, charged to the outer value's region. Taken before
@@ -6152,7 +6152,7 @@ impl<'t> Machine<'t> {
                 Ok(Flow::Val(Value::Shared(cell)))
             }
             Some(SyntaxKind::Minus) => {
-                // s155 (`[type.trait.op]`): `-x` on a user type or a
+                // wolf-lang#328 (`[type.trait.op]`): `-x` on a user type or a
                 // type parameter runs `Neg.neg`.
                 if let Some(Dispatch::Trait {
                     module,
@@ -6198,7 +6198,7 @@ impl<'t> Machine<'t> {
                     }
                 }
                 let v = val!(self.eval(operand));
-                // s220: `-x` at a wrapping type wraps at its width, and at
+                // wolf-lang#638: `-x` at a wrapping type wraps at its width, and at
                 // a plain unsigned type is `0 - x` there (any `x` but 0
                 // traps `overflow`) — lupin's answers; both were the
                 // signed negation before (`-(5 as u8)` was -5).
@@ -6223,7 +6223,7 @@ impl<'t> Machine<'t> {
                         Some(m) => Ok(Flow::Val(Value::Int(m))),
                         None => self.trap("overflow", "mem.ub.defined", e.span),
                     },
-                    // `-b` widens first (D72): int's negation of the octet.
+                    // `-b` widens first: int's negation of the octet.
                     Value::Byte(b) => Ok(Flow::Val(Value::Int(-i64::from(b)))),
                     // IEEE negation flips the sign bit; `-0.0` exists.
                     Value::F64(x) => Ok(Flow::Val(Value::F64(-x))),
@@ -6234,7 +6234,7 @@ impl<'t> Machine<'t> {
                 let v = val!(self.eval(operand));
                 match v {
                     Value::Bool(b) => Ok(Flow::Val(Value::Bool(!b))),
-                    // s213 (wolf-lang#575, `[type.int.not]`): a byte
+                    // `bc173bf` (wolf-lang#575, `[type.int.not]`): a byte
                     // widens to `int` first (`[type.byte.op]`).
                     Value::Byte(b) => Ok(Flow::Val(Value::Int(!i64::from(b)))),
                     Value::Int(n) => self.int_complement(n, operand.span),
@@ -6349,7 +6349,7 @@ impl<'t> Machine<'t> {
             };
             return Ok(Flow::Val(r));
         }
-        // s155 (`[type.trait.op]`): an operator carrying a dispatch
+        // wolf-lang#328 (`[type.trait.op]`): an operator carrying a dispatch
         // record runs the impl — the operands are its `read`
         // arguments, the answer is read back the way the operator
         // means it.
@@ -6432,7 +6432,7 @@ impl<'t> Machine<'t> {
                 Ok(Flow::Val(Value::Bool(eq == want)))
             }
             SyntaxKind::Lt | SyntaxKind::Gt | SyntaxKind::LtEq | SyntaxKind::GtEq => match (l, r) {
-                // s220 (wolf-lang#538, #551): a 64-bit unsigned operand
+                // wolf-lang#638 (wolf-lang#538, #551): a 64-bit unsigned operand
                 // is held as its bit pattern, so it orders as `u64` —
                 // the compiled tiers' `icmp u*`.
                 (Value::Int(a), Value::Int(b))
@@ -6456,7 +6456,7 @@ impl<'t> Machine<'t> {
                     };
                     Ok(Flow::Val(Value::Bool(out)))
                 }
-                // IEEE partial order (s38): any comparison against
+                // IEEE partial order (`5be3dd2`): any comparison against
                 // nan is false.
                 (Value::F64(a), Value::F64(b)) => {
                     let out = match op {
@@ -6467,7 +6467,7 @@ impl<'t> Machine<'t> {
                     };
                     Ok(Flow::Val(Value::Bool(out)))
                 }
-                // `[mem.str.order]` (s37): byte-lexicographic over the
+                // `[mem.str.order]` (`01ab40c`): byte-lexicographic over the
                 // UTF-8 bytes, unsigned compare, shorter-first on a
                 // shared prefix — exactly Rust's `str` ordering.
                 (Value::Str(a), Value::Str(b)) => {
@@ -6479,7 +6479,7 @@ impl<'t> Machine<'t> {
                     };
                     Ok(Flow::Val(Value::Bool(out)))
                 }
-                // `char` orders by scalar value (D58) — Rust's `char`
+                // `char` orders by scalar value — Rust's `char`
                 // order IS scalar order, so the host compare is the
                 // reference the compiled lanes' i32 icmp answers to.
                 (Value::Char(a), Value::Char(b)) => {
@@ -6491,7 +6491,7 @@ impl<'t> Machine<'t> {
                     };
                     Ok(Flow::Val(Value::Bool(out)))
                 }
-                // `byte` orders by octet value (D72) — the unsigned
+                // `byte` orders by octet value — the unsigned
                 // compare the compiled lanes' `icmp u*` answers to.
                 (Value::Byte(a), Value::Byte(b)) => {
                     let out = match op {
@@ -6569,7 +6569,7 @@ impl<'t> Machine<'t> {
         span: Span,
         ty_span: Span,
     ) -> E<Value> {
-        // A byte operand widens to int before any operator (D72,
+        // A byte operand widens to int before any operator (
         // [type.byte.op]); the term is int-typed, so the checked int
         // rails below are exactly the compiled lanes' zext + op.
         let widen = |v: Value| match v {
@@ -6578,13 +6578,13 @@ impl<'t> Machine<'t> {
         };
         let (l, r) = (widen(l), widen(r));
         match (l, r) {
-            // D62 (s128): `+` on two strs is `"{s}{u}"` — UTF-8
+            // s128: `+` on two strs is `"{s}{u}"` — UTF-8
             // concatenation, a fresh str per application. #278
             // (`[type.str.concat]`): a char on either side is the
             // same append, the scalar's UTF-8 bytes — `{c}`'s
             // rendering. Sema admits no other mix, so any other pair
             // here falls through to the modelled-surface refusal.
-            // s153 (#308/#310): the fresh str is an allocation in the
+            // wolf-lang#322 (#308/#310): the fresh str is an allocation in the
             // ambient region — charged (`mint_str`).
             (Value::Str(mut a), Value::Str(b)) if op == SyntaxKind::Plus => {
                 self.charge_str((a.len() + b.len()) as u64, span)?;
@@ -6614,7 +6614,7 @@ impl<'t> Machine<'t> {
                         SyntaxKind::Plus => a.wrapping_add(b),
                         SyntaxKind::Minus => a.wrapping_sub(b),
                         SyntaxKind::Star => a.wrapping_mul(b),
-                        // s220 (wolf-lang#538, `[type.wrap.div]`): the
+                        // wolf-lang#638 (wolf-lang#538, `[type.wrap.div]`): the
                         // VALUES divide. A `wrapping[u64]` above
                         // `i64::MAX` is held as its bit pattern, so it
                         // divides as `u64`; every narrower value is
@@ -6647,7 +6647,7 @@ impl<'t> Machine<'t> {
                         // WIR `shl`/`lshr`/`ashr` contract); `>>` is
                         // logical for unsigned wrapping types and
                         // arithmetic for signed ones (`sema_unsigned`,
-                        // the s26 decision).
+                        // the decision).
                         SyntaxKind::Amp => a & b,
                         SyntaxKind::Pipe => a | b,
                         SyntaxKind::Caret => a ^ b,
@@ -6670,7 +6670,7 @@ impl<'t> Machine<'t> {
                     };
                     return Ok(Value::Int(wrap_held(out, mask, bits, unsigned)));
                 }
-                // s213 (wolf-lang#575): `&`, `|` and `^` on CHECKED
+                // `bc173bf` (wolf-lang#575): `&`, `|` and `^` on CHECKED
                 // (non-wrapping) integers are total and closed over
                 // every range this machine holds — a signed width's
                 // two's-complement bits stay sign-extended, an unsigned
@@ -6686,7 +6686,7 @@ impl<'t> Machine<'t> {
                     }
                     _ => {}
                 }
-                // s220 (wolf-lang#551): a `u64`/`uint` is held as its bit
+                // wolf-lang#638 (wolf-lang#551): a `u64`/`uint` is held as its bit
                 // pattern (the compiled tiers' register), so its checked
                 // arithmetic is `u64`'s: in range up to `2^64 - 1`,
                 // `overflow` past it or below 0, exactly X3's rails.
@@ -6742,9 +6742,9 @@ impl<'t> Machine<'t> {
                 }
                 Ok(Value::Int(out))
             }
-            // Floats are IEEE (s38): arithmetic never traps — inf and
+            // Floats are IEEE (`5be3dd2`): arithmetic never traps — inf and
             // nan are VALUES; X3's trap law is integer law. `%` is C
-            // `fmod` (`[type.float.rem]`, s156) — which is exactly
+            // `fmod` (`[type.float.rem]`, wolf-lang#350) — which is exactly
             // what Rust's `f64 % f64` computes, what LLVM's `frem`
             // lowers to, and what CTFE has folded all along.
             (Value::F64(a), Value::F64(b)) => {
@@ -6767,7 +6767,7 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s237 (wolf-lang#736, `[type.int.shift]`): a shift on a plain
+    /// wolf-lang#748 (wolf-lang#736, `[type.int.shift]`): a shift on a plain
     /// (non-wrapping) integer is X3 arithmetic on the VALUE. `a << n`
     /// is `a * 2^n` and traps `overflow` when that leaves the type;
     /// `a >> n` is the floor of `a / 2^n` (arithmetic on a signed
@@ -6853,14 +6853,14 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s213 (wolf-lang#575, `[type.int.not]`): `!n`, the bitwise
+    /// `bc173bf` (wolf-lang#575, `[type.int.not]`): `!n`, the bitwise
     /// complement at the operand's type — total, never a trap. A
     /// signed width's complement is `-n - 1` (its range is symmetric
     /// about that map); an unsigned width's is `max - n`; a
     /// `wrapping[T]` is the complement at its width, held as the
     /// machine holds that width (`wrap_held`). A `u64`/`uint` is held
-    /// as its bit pattern (s220, wolf-lang#551), so its complement is
-    /// the pattern's; until s220 it lay past this machine's range and
+    /// as its bit pattern (wolf-lang#638, wolf-lang#551), so its complement is
+    /// the pattern's; until wolf-lang#638 it lay past this machine's range and
     /// was refused by name.
     fn int_complement(&mut self, n: i64, operand: Span) -> E<Flow> {
         if let Some((mask, bits, unsigned)) = self.wrapping_width(operand) {
@@ -6876,7 +6876,7 @@ impl<'t> Machine<'t> {
                 })
         };
         match prim {
-            // s220 (wolf-lang#551): the complement of the held bit
+            // wolf-lang#638 (wolf-lang#551): the complement of the held bit
             // pattern is the complement of the `u64` value.
             Some(Prim::U64 | Prim::Uint) => Ok(Flow::Val(Value::Int(!n))),
             Some(p @ (Prim::U8 | Prim::U16 | Prim::U32)) => {
@@ -6920,7 +6920,7 @@ impl<'t> Machine<'t> {
         None
     }
 
-    /// s220 (wolf-lang#551, #538): is the integer at `span` a 64-bit
+    /// wolf-lang#638 (wolf-lang#551, #538): is the integer at `span` a 64-bit
     /// unsigned one — `u64` or `uint`, through `wrapping` and
     /// `distinct`? Such a value is held as its BIT PATTERN in the
     /// machine's `i64` cell (the compiled tiers' register convention),
@@ -6934,7 +6934,7 @@ impl<'t> Machine<'t> {
             .is_some_and(|id| wide_unsigned(&ctx.tb.table, *id))
     }
 
-    /// s220: is the integer at `span` unsigned (`uint`, `u8`…`u64`,
+    /// wolf-lang#638: is the integer at `span` unsigned (`uint`, `u8`…`u64`,
     /// through `distinct`; a `wrapping` type answers through
     /// [`Self::wrapping_width`] instead)?
     fn unsigned_at(&self, span: Span) -> bool {
@@ -6954,7 +6954,7 @@ impl<'t> Machine<'t> {
         )
     }
 
-    /// s220: the target range of an integer cast to the prim at `span`,
+    /// wolf-lang#638: the target range of an integer cast to the prim at `span`,
     /// as `i128` so the whole of `u64` fits; `None` off the integer prims.
     fn int_target_range(&self, span: Span) -> Option<(i128, i128)> {
         let ctx = self.ctx();
@@ -6977,7 +6977,7 @@ impl<'t> Machine<'t> {
         if text == "false" {
             return Ok(Value::Bool(false));
         }
-        // `'a'` (s121, D58): THE shared decoder — the same cook WIR
+        // `'a'` (`a900b8c`): THE shared decoder — the same cook WIR
         // lowering uses, so the lanes cannot drift on an escape.
         if text.starts_with('\'') {
             return match wolf_sema::check::cook_char_literal(&text) {
@@ -6985,7 +6985,7 @@ impl<'t> Machine<'t> {
                 None => self.refuse("this char literal shape in checked execution", e.span),
             };
         }
-        // Type-driven float literals (s38): a literal the checker
+        // Type-driven float literals (`5be3dd2`): a literal the checker
         // typed `f64` is a float even when its spelling is integral
         // (`let x: f64 = 3`). `f32` refuses until its rounding story
         // is ruled.
@@ -7006,7 +7006,7 @@ impl<'t> Machine<'t> {
             _ => {}
         }
         // Unsigned WRAPPING literals are bit patterns on the wrap
-        // width (#130, mirroring the native rung's s26 rule): the
+        // width (#130, mirroring the native rung's rule): the
         // full u64 range is admissible at `wrapping[u64]`
         // (`0xc19bf174cf692694` is a value, not an overflow), and a
         // literal beyond a narrower wrap width refuses exactly as
@@ -7022,14 +7022,14 @@ impl<'t> Machine<'t> {
             return Ok(Value::Int((v as i64) & mask));
         }
         // A signed narrow WRAPPING literal is held as its value at the
-        // width (`wrap_held`, s220): the identity on every literal sema
+        // width (`wrap_held`, wolf-lang#638): the identity on every literal sema
         // admits.
         if let Some((mask, bits, false)) = self.wrapping_width(e.span)
             && let Some(n) = parse_int_literal(&text)
         {
             return Ok(Value::Int(wrap_held(n, mask, bits, false)));
         }
-        // s220 (wolf-lang#551): a `u64`/`uint` literal is admissible over
+        // wolf-lang#638 (wolf-lang#551): a `u64`/`uint` literal is admissible over
         // the type's whole range and is held as its bit pattern
         // (`wide_unsigned_at`); sema has already refused one past
         // `2^64 - 1`.
@@ -7047,10 +7047,10 @@ impl<'t> Machine<'t> {
     fn eval_string(&mut self, e: &'t GreenNode) -> E<Flow> {
         let d = StringExpr::cast(e).expect("kind");
         // Rebuild: literal segments from source, values spliced at
-        // interpolation holes ({x} f-strings, D26). Format specs
-        // (`{x:>8}`) apply per s38's amendment candidate (#28): the
+        // interpolation holes ({x} f-strings). Format specs
+        // (`{x:>8}`) apply per `5be3dd2`'s amendment candidate (#28): the
         // implemented subset is `[[fill]align][width]` — width in
-        // BYTES (D25), default alignment left for `str`/`bool` and
+        // BYTES, default alignment left for `str`/`bool` and
         // right for numbers; everything beyond it refuses honestly
         // (the wolf-lang#10 rule: a spec is never silently ignored).
         let raw = self.text(e.span);
@@ -7092,7 +7092,7 @@ impl<'t> Machine<'t> {
         let _payload_allocation = crate::payload_observer::AllocationScope::start();
         let bytes = raw.as_bytes();
         // `"""` multiline strings dedent by the closing delimiter's
-        // column (D26). Holes inside one shift every offset after
+        // column. Holes inside one shift every offset after
         // dedent, so that combination refuses honestly for now
         // (printing undedented text was a silent wrong answer).
         if bytes.starts_with(b"\"\"\"") {
@@ -7138,7 +7138,7 @@ impl<'t> Machine<'t> {
             }
             let c = bytes[i];
             if c == b'\\' && i + 1 < end {
-                // Code-point escapes: `\xNN` and `\u{…}` (s37 — the
+                // Code-point escapes: `\xNN` and `\u{…}` (`01ab40c` — the
                 // wolf-std whitespace-set pin exercises both).
                 if let Some((ch, consumed)) = decode_codepoint_escape(&bytes[i..end]) {
                     let mut buf = [0u8; 4];
@@ -7176,12 +7176,12 @@ impl<'t> Machine<'t> {
             // owns its Vec/String representation; the payload observer sees it.
             return Ok(Flow::Val(Value::Str(out)));
         }
-        // s153 (#308/#310): a hole makes this a BUILT str — the same
+        // wolf-lang#322 (#308/#310): a hole makes this a BUILT str — the same
         // fresh allocation `+` is ([type.str.concat]), charged.
         Ok(Flow::Val(self.mint_str(out, e.span)?))
     }
 
-    /// The checked tier's format-spec application (s38): the full
+    /// The checked tier's format-spec application (`5be3dd2`): the full
     /// §7.4 candidate grammar — `[[fill]align][+][0][width]
     /// [.precision][type]` — through `wolf_sema::fmtspec`, the single
     /// reference implementation (semantics member-by-member the
@@ -7219,7 +7219,7 @@ impl<'t> Machine<'t> {
         if parsed.is_default() {
             return Ok(rendered);
         }
-        // A char hole takes the str spec surface (D58): render the
+        // A char hole takes the str spec surface: render the
         // character, then fill/align/width apply to its UTF-8 bytes.
         let char_buf;
         let fv = match val {
@@ -7230,11 +7230,11 @@ impl<'t> Machine<'t> {
             }
             Value::Bool(b) => FmtValue::Bool(*b),
             // Every integer is held as its value except a 64-bit
-            // unsigned one, held as its bit pattern (s220,
+            // unsigned one, held as its bit pattern (wolf-lang#638,
             // wolf-lang#551): the hole's type says which, exactly the
             // native lane's PACK_UNSIGNED.
             Value::Int(n) => FmtValue::Int { v: *n, unsigned },
-            // `{b:x}` takes the integer spec surface (D72): the octet
+            // `{b:x}` takes the integer spec surface: the octet
             // widened, `ff` at most.
             Value::Byte(b) => FmtValue::Int {
                 v: i64::from(*b),
@@ -7258,8 +7258,8 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// The s38 io/fs builtin tier (checked lane): real host
-    /// operations with D30 row errors — `not_found`/`denied`/`io` per
+    /// The `5be3dd2` io/fs builtin tier (checked lane): real host
+    /// operations with row errors — `not_found`/`denied`/`io` per
     /// `io::ErrorKind`, `utf8` on text-decode failure, `eof` where an
     /// end is an outcome. An error outside a builtin's declared row
     /// coarsens to `io` (rule 3 of the wolf-std taxonomy: one tag per
@@ -7268,7 +7268,7 @@ impl<'t> Machine<'t> {
     /// on a closed or foreign fd is the `io` row, never a trap — a
     /// forged fd is a checkable condition, not a contract violation.
     /// The fs family's entry: [`Self::io_fs_builtin_call`] with the
-    /// task's host code kept (s200, wolf-lang#407, `[os.fs.error]`) — every
+    /// task's host code kept (wolf-lang#627, wolf-lang#407, `[os.fs.error]`) — every
     /// fallible call clears it on entry, and a host refusal leaves its
     /// number behind ([`fs_host_error`]); the total predicates
     /// (`fs_exists`, `fs_is_file`, `fs_is_dir`) leave it alone.
@@ -7323,7 +7323,7 @@ impl<'t> Machine<'t> {
                 "io"
             })
         };
-        // s90 widens the map with `exists` (AlreadyExists) and
+        // `17ba766` widens the map with `exists` (AlreadyExists) and
         // `cross_device` (EXDEV / ERROR_NOT_SAME_DEVICE). Both arrive
         // from `io::ErrorKind` like `not_found`/`denied`, so both take
         // the SAME coarsening: a builtin whose row does not declare
@@ -7341,7 +7341,7 @@ impl<'t> Machine<'t> {
             };
             if declared.contains(&t) { t } else { "io" }.to_string()
         }
-        // s277 (`[os.fs.at]`): at a held directory, `ENOTDIR` and `ELOOP`
+        // wolf-lang#1034 (`[os.fs.at]`): at a held directory, `ENOTDIR` and `ELOOP`
         // are `invalid` (the host's number kept); the rest `errtag`'s.
         fn at_errtag(e: &std::io::Error, declared: &[&str]) -> String {
             if checked_at::not_dir_or_loop(e) {
@@ -7374,7 +7374,7 @@ impl<'t> Machine<'t> {
                 _ => None,
             }
         };
-        // s215 (`[os.fs.chdir]`): a path argument, resolved against the
+        // `[os.fs.chdir]`: a path argument, resolved against the
         // machine-local working directory once the program has moved it.
         let base = self.cwd.clone();
         let path_arg = |i: usize| -> Option<String> { str_arg(i).map(|p| resolve_in(&base, p)) };
@@ -7383,7 +7383,7 @@ impl<'t> Machine<'t> {
                 if self.stdin_pos >= self.stdin.len() {
                     return Ok(tag("eof"));
                 }
-                // Bytes, not chars: since s200 (#405) a byte read of
+                // Bytes, not chars: since wolf-lang#627 (#405) a byte read of
                 // descriptor 0 shares this buffer and may stop inside a
                 // scalar, so a line here can begin mid-sequence — the
                 // `utf8` row, as the native `read_line` answers it.
@@ -7580,7 +7580,7 @@ impl<'t> Machine<'t> {
             }
             // s90/#52: one moded open under three spellings.
             // `fs_open`/`fs_create` ARE modes 0 and 1 — they were the
-            // two modes s38 happened to have — so widening the entry
+            // two modes `5be3dd2` happened to have — so widening the entry
             // left every existing call site exact. Mode 2 is a real
             // append handle, which is what stops `std.fs.append_text`
             // reading the file it appends to.
@@ -7608,7 +7608,7 @@ impl<'t> Machine<'t> {
                     _ => &["not_found", "denied", "exists", "invalid", "io"],
                 };
                 match opts.open(&path) {
-                    // s254 (`[os.fs.open.nofollow]`): a final link refused
+                    // wolf-lang#848 (`[os.fs.open.nofollow]`): a final link refused
                     // under the bit is `invalid`, the runtime's
                     // `open_code`.
                     Err(e) if fs_open_flag_refused(&e, mode) => {
@@ -7617,7 +7617,7 @@ impl<'t> Machine<'t> {
                     }
                     Err(e) => Ok(tag(&errtag(&e, declared))),
                     Ok(f) => {
-                        // s199 (#424, `[os.fs.std]`): 0, 1 and 2 are the
+                        // wolf-lang#512 (#424, `[os.fs.std]`): 0, 1 and 2 are the
                         // standard streams, so the first open is 3 —
                         // `wolf_rt::fs::FIRST_HANDLE`, the same table.
                         if self.files.len() < FS_FIRST_HANDLE {
@@ -7633,7 +7633,7 @@ impl<'t> Machine<'t> {
                 let (Some(fd), Some(max)) = (int_arg(0), int_arg(1)) else {
                     return self.refuse("this fs call shape", span);
                 };
-                // s200 (#405, `[os.fs.std]`): 0, 1 and 2 are the
+                // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 are the
                 // standard streams ([`Self::std_read`]).
                 if fs_is_std(fd) {
                     if max <= 0 {
@@ -7677,7 +7677,7 @@ impl<'t> Machine<'t> {
                 let (Some(fd), Some(s)) = (int_arg(0), str_arg(1)) else {
                     return self.refuse("this fs call shape", span);
                 };
-                // s200 (#405, `[os.fs.std]`): [`Self::std_write`].
+                // wolf-lang#627 (#405, `[os.fs.std]`): [`Self::std_write`].
                 if fs_is_std(fd) {
                     return match self.std_write(fd, s.as_bytes()) {
                         None => Ok(tag("io")),
@@ -7701,7 +7701,7 @@ impl<'t> Machine<'t> {
                 match usize::try_from(fd).ok().and_then(|i| self.files.get_mut(i)) {
                     Some(slot @ Some(_)) => {
                         *slot = None; // drop closes; double close is `io`
-                        // s290 (`[os.ready.set]`): it leaves every set.
+                        // wolf-lang#1089 and #1102 (`[os.ready.set]`): it leaves every set.
                         self.ready_forget(false, fd);
                         Ok(Flow::Val(Value::Unit))
                     }
@@ -7723,7 +7723,7 @@ impl<'t> Machine<'t> {
                 };
                 Ok(Flow::Val(Value::Bool(std::path::Path::new(&path).exists())))
             }
-            // --------------------------------- s90 (#51): bytes --
+            // --------------------------------- `17ba766` (#51): bytes --
             "fs_read_bytes" => {
                 let Some(path) = path_arg(0) else {
                     return self.refuse("this fs call shape", span);
@@ -7758,10 +7758,10 @@ impl<'t> Machine<'t> {
                 };
                 // The HANDLE before the size, `fs_read`'s order: a
                 // forged fd is `io` whatever `max` says. (The native
-                // shim checks in the same order — s90 aligned the two
+                // shim checks in the same order — `17ba766` aligned the two
                 // after finding `fs_read` disagreed with itself
                 // across the lanes at `max <= 0`.)
-                // s200 (#405, `[os.fs.std]`): 0, 1 and 2 are the
+                // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 are the
                 // standard streams ([`Self::std_read`]).
                 if fs_is_std(fd) {
                     if max <= 0 {
@@ -7810,7 +7810,7 @@ impl<'t> Machine<'t> {
                     Some(Err(())) => return Ok(tag("invalid")),
                     Some(Ok(b)) => b,
                 };
-                // s200 (#405, `[os.fs.std]`): [`Self::std_write`].
+                // wolf-lang#627 (#405, `[os.fs.std]`): [`Self::std_write`].
                 if fs_is_std(fd) {
                     return match self.std_write(fd, &bytes) {
                         None => Ok(tag("io")),
@@ -7827,7 +7827,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // ---------------------------- s90 (#51): directories --
+            // ---------------------------- `17ba766` (#51): directories --
             "fs_read_dir" => {
                 let Some(path) = path_arg(0) else {
                     return self.refuse("this fs call shape", span);
@@ -7889,7 +7889,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // -------------------------------- s90 (#51): rename --
+            // -------------------------------- `17ba766` (#51): rename --
             "fs_rename" => {
                 let (Some(from), Some(to)) = (path_arg(0), path_arg(1)) else {
                     return self.refuse("this fs call shape", span);
@@ -7902,7 +7902,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // ------------------------------ s90 (#51): metadata --
+            // ------------------------------ `17ba766` (#51): metadata --
             "fs_is_file" | "fs_is_dir" => {
                 let Some(path) = path_arg(0) else {
                     return self.refuse("this fs call shape", span);
@@ -7939,7 +7939,7 @@ impl<'t> Machine<'t> {
                     None => Ok(tag("io")),
                 }
             }
-            // s142 (#261, `[os.fs.fstat]`): `fs_fstat(fd) -> List[int]
+            // wolf-lang#269 (#261, `[os.fs.fstat]`): `fs_fstat(fd) -> List[int]
             // ! {not_found, denied, io}` — `[kind, size, modified_ms]`
             // from ONE `metadata()` on the handle (kind 0 file, 1
             // directory, 2 anything else). A closed or forged handle
@@ -7949,7 +7949,7 @@ impl<'t> Machine<'t> {
                 let Some(fd) = int_arg(0) else {
                     return self.refuse("this fs call shape", span);
                 };
-                // s199 (#424): 0, 1 and 2 are the standard streams.
+                // wolf-lang#512 (#424): 0, 1 and 2 are the standard streams.
                 let Some(f) = self.fs_handle(fd) else {
                     return Ok(tag("io"));
                 };
@@ -7977,12 +7977,12 @@ impl<'t> Machine<'t> {
                 let id = self.mint_list(items, span)?;
                 Ok(Flow::Val(Value::List(id)))
             }
-            // s218 (#625, #536, `[os.fs.stat]`): the 20-word record by
+            // wolf-lang#637 (#625, #536, `[os.fs.stat]`): the 20-word record by
             // path from ONE host call — `fs_stat` follows a final link,
             // `fs_lstat` answers the link itself. `wolf_rt::fs`'s
             // `__wolf_rt_fs_stat_record`, word for word
             // (`fs_stat_record`, below).
-            // s272 (#686, `[os.fs.statfs]`): the twelve words of the file system
+            // wolf-lang#1009 and #1023 (#686, `[os.fs.statfs]`): the twelve words of the file system
             // that holds a path, the path resolved against the machine's own
             // working directory — `wolf_rt::statfs::record`, word for word
             // (`checked_surface::statfs_record`).
@@ -8020,7 +8020,7 @@ impl<'t> Machine<'t> {
                 let id = self.mint_list(items, span)?;
                 Ok(Flow::Val(Value::List(id)))
             }
-            // s218 (#625, `[os.fs.readlink]`): the target's bytes as the
+            // wolf-lang#637 (#625, `[os.fs.readlink]`): the target's bytes as the
             // host stored them; a path that is not a link is `invalid`.
             "fs_read_link" => {
                 let Some(path) = path_arg(0) else {
@@ -8039,7 +8039,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s218 (#626, `[os.fs.readdir]`): the directory in the
+            // wolf-lang#637 (#626, `[os.fs.readdir]`): the directory in the
             // host's order — NOT sorted, unlike `fs_read_dir` — each
             // entry `[kind] ++ name bytes`, a non-UTF-8 name included.
             "fs_read_dir_entries" => {
@@ -8070,7 +8070,7 @@ impl<'t> Machine<'t> {
                 let id = self.mint_list(items, span)?;
                 Ok(Flow::Val(Value::List(id)))
             }
-            // s230 (wolf-lang#346, `[os.fs.mode]`): `chmod` by path,
+            // wolf-lang#712 (wolf-lang#346, `[os.fs.mode]`): `chmod` by path,
             // following a final link — `wolf_rt::fs_change`'s call, in
             // its order: shape, host, the host's one call.
             "fs_set_mode" => {
@@ -8095,7 +8095,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s230 (wolf-lang#346, `[os.fs.create.mode]`): the open with
+            // wolf-lang#712 (wolf-lang#346, `[os.fs.create.mode]`): the open with
             // a creation's permission bits. The open mode is judged
             // first, then the bits, then the host.
             "fs_open_perm" => {
@@ -8156,7 +8156,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s230 (wolf-lang#698, `[os.fs.symlink]`): the target is
+            // wolf-lang#712 (wolf-lang#698, `[os.fs.symlink]`): the target is
             // stored VERBATIM — it is not a path this machine resolves,
             // so the machine-local directory joins only `path`.
             "fs_symlink" => {
@@ -8179,7 +8179,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s230 (wolf-lang#699, `[os.fs.link]`): a second name;
+            // wolf-lang#712 (wolf-lang#699, `[os.fs.link]`): a second name;
             // `linkat` with no flag, so a final link is not followed.
             "fs_link" => {
                 let (Some(existing), Some(path)) = (path_arg(0), path_arg(1)) else {
@@ -8193,7 +8193,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // s230 (wolf-lang#700, `[os.fs.times]`): one `utimensat`.
+            // wolf-lang#712 (wolf-lang#700, `[os.fs.times]`): one `utimensat`.
             "fs_set_times" => {
                 let (Some(path), Some(a_s), Some(a_ns), Some(m_s), Some(m_ns)) =
                     (path_arg(0), int_arg(1), int_arg(2), int_arg(3), int_arg(4))
@@ -8211,7 +8211,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // s236 (wolf-lang#701, `[os.fs.owner]`): one `fchownat` —
+            // wolf-lang#747 (wolf-lang#701, `[os.fs.owner]`): one `fchownat` —
             // `wolf_rt::ids`'s call, in its order: the shape of the two
             // ids, then the host, then the call. The host's `EINVAL`
             // (an id with no mapping in this user namespace) is
@@ -8248,7 +8248,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s236 (`[os.fs.owner]`): the same change on a handle —
+            // wolf-lang#747 (`[os.fs.owner]`): the same change on a handle —
             // `fchown`; a closed or forged handle is `io`.
             "fs_set_owner_fd" => {
                 let (Some(fd), Some(uid), Some(gid)) = (int_arg(0), int_arg(1), int_arg(2)) else {
@@ -8281,10 +8281,10 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s248 (wolf-lang#796, `[os.fs.sync]`): the bytes of the file
+            // wolf-lang#804 (wolf-lang#796, `[os.fs.sync]`): the bytes of the file
             // behind a handle on the disk — the host's own sync, as the
             // runtime (`File::sync_all`) — every refusal `io`.
-            // s253 (wolf-lang#815, `[os.proc.adopt]`): a descriptor the
+            // wolf-lang#847 (wolf-lang#815, `[os.proc.adopt]`): a descriptor the
             // `wolf` process inherited — it is the process the program runs
             // as — made a handle of this machine's table, as the runtime
             // does: 0..2 and a number past i32 `invalid`; one not open, or
@@ -8345,7 +8345,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // s248 (`[os.fs.sync]`): a directory's entries on the disk, its
+            // wolf-lang#804 (`[os.fs.sync]`): a directory's entries on the disk, its
             // path against the machine's own working directory; a name
             // that is no directory `invalid`; windows `unsupported` by name.
             "fs_sync_dir" => {
@@ -8380,7 +8380,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s248 (wolf-lang#797, `[os.fs.realpath]`): the canonical path,
+            // wolf-lang#804 (wolf-lang#797, `[os.fs.realpath]`): the canonical path,
             // as realpath(3) resolves it, a relative path against the
             // machine's own working directory; a missing name (a dangling
             // link too) `not_found`, every other refusal and an answer that
@@ -8400,7 +8400,7 @@ impl<'t> Machine<'t> {
                     },
                 }
             }
-            // s254 (wolf-lang#820, `[os.fs.access]`): access(2) with the
+            // wolf-lang#848 (wolf-lang#820, `[os.fs.access]`): access(2) with the
             // real ids, the path against the machine's own working
             // directory; the runtime's rows, mode first; windows
             // `unsupported` by name.
@@ -8447,7 +8447,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s254 (#820, `[os.fs.lock]`): the advisory lock on the file
+            // wolf-lang#848 (#820, `[os.fs.lock]`): the advisory lock on the file
             // behind a handle, tried once — Rust's `File::try_lock` family,
             // as the runtime: `busy` with the host's `EWOULDBLOCK`, `ENOSYS`
             // and `EOPNOTSUPP` `unsupported`; the kind first.
@@ -8503,7 +8503,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s254 (#820, `[os.fs.fstat.record]`): `fs_stat`'s twenty words
+            // wolf-lang#848 (#820, `[os.fs.fstat.record]`): `fs_stat`'s twenty words
             // from the handle's one metadata read (`fs_stat_record`); a
             // handle that is no disk file is kind 2 on windows; every
             // refusal `io`.
@@ -8531,7 +8531,7 @@ impl<'t> Machine<'t> {
                 let id = self.mint_list(items, span)?;
                 Ok(Flow::Val(Value::List(id)))
             }
-            // s277 (#707, `[os.fs.at.open]`): `openat` relative to a held
+            // wolf-lang#1034 (#707, `[os.fs.at.open]`): `openat` relative to a held
             // directory — `wolf_rt::fs_at`'s call, in its order: the open
             // word, the permission, the name, the host. The open may park
             // (a fifo, no writer), as `fs_open_mode`'s may here.
@@ -8584,7 +8584,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s277 (#707, `[os.fs.at.stat]`, `[os.fs.at.lstat]`): the record
+            // wolf-lang#1034 (#707, `[os.fs.at.stat]`, `[os.fs.at.lstat]`): the record
             // of a name relative to a held directory — `statx` on linux,
             // `fstatat` elsewhere, the runtime's words.
             "fs_stat_at" | "fs_lstat_at" => {
@@ -8624,7 +8624,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s277 (#707, `[os.fs.at.remove]`, `[os.fs.at.remove.dir]`):
+            // wolf-lang#1034 (#707, `[os.fs.at.remove]`, `[os.fs.at.remove.dir]`):
             // `unlinkat`, plain and with `AT_REMOVEDIR`.
             "fs_remove_at" | "fs_remove_dir_at" => {
                 let (Some(dir), Some(nm)) = (int_arg(0), str_arg(1)) else {
@@ -8653,7 +8653,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s277 (#1029, `[os.fs.at.mkdir]`): `mkdirat`, the mode first.
+            // wolf-lang#1034 (#1029, `[os.fs.at.mkdir]`): `mkdirat`, the mode first.
             "fs_create_dir_at" => {
                 let (Some(dir), Some(nm), Some(mode)) = (int_arg(0), str_arg(1), int_arg(2)) else {
                     return self.refuse("this fs call shape", span);
@@ -8684,7 +8684,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s277 (#1030, `[os.fs.at.symlink]`): `symlinkat`, the target
+            // wolf-lang#1034 (#1030, `[os.fs.at.symlink]`): `symlinkat`, the target
             // verbatim (an empty one `invalid`), then the name.
             "fs_symlink_at" => {
                 let (Some(target), Some(dir), Some(nm)) = (str_arg(0), int_arg(1), str_arg(2))
@@ -8719,7 +8719,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s277 (#1031, #910, `[os.fs.at.link]`): `linkat` between two
+            // wolf-lang#1034 (#1031, #910, `[os.fs.at.link]`): `linkat` between two
             // held directories, `follow` the final link's choice.
             "fs_link_at" => {
                 let (Some(sd), Some(src), Some(dd), Some(dst)) =
@@ -8757,7 +8757,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s277 (#707, `[os.fs.at.readdir]`): the held directory's own
+            // wolf-lang#1034 (#707, `[os.fs.at.readdir]`): the held directory's own
             // entries through a duplicate of the handle, rewound first —
             // `fs_read_dir_entries`' shape.
             "fs_read_dir_entries_at" => {
@@ -9037,7 +9037,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s277 (#1033, `[os.fs.mode.fd]`): `fchmod` — the mode of the
+            // wolf-lang#1034 (#1033, `[os.fs.mode.fd]`): `fchmod` — the mode of the
             // file a handle holds (std's `set_permissions`), the bits first.
             "fs_set_mode_fd" => {
                 let (Some(fd), Some(mode)) = (int_arg(0), int_arg(1)) else {
@@ -9063,7 +9063,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s254 (#820, `[os.fs.mkfifo]`): mkfifo(3), the bits first;
+            // wolf-lang#848 (#820, `[os.fs.mkfifo]`): mkfifo(3), the bits first;
             // a file system or kernel that makes none `unsupported`;
             // windows `unsupported` by name.
             "fs_mkfifo" => {
@@ -9101,7 +9101,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s254 (#818, `[os.fs.nonblock]`): O_NONBLOCK on the open file
+            // wolf-lang#848 (#818, `[os.fs.nonblock]`): O_NONBLOCK on the open file
             // behind a table handle; 0..2 `invalid` by name; windows
             // `unsupported`.
             "fs_set_nonblock" => {
@@ -9141,7 +9141,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s254 (#818, `[os.fs.nonblock]`): ONE write, the count taken;
+            // wolf-lang#848 (#818, `[os.fs.nonblock]`): ONE write, the count taken;
             // `busy` a non-blocking handle that takes nothing. 1 and 2 are
             // the machine's record (`std_write`): a buffer takes it all.
             "fs_write_some" => {
@@ -9182,7 +9182,7 @@ impl<'t> Machine<'t> {
                     Err(e) => Ok(tag(&errtag(&e, &["io"]))),
                 }
             }
-            // s230 (wolf-lang#702, `[os.fs.truncate]`): the length of
+            // wolf-lang#712 (wolf-lang#702, `[os.fs.truncate]`): the length of
             // the file behind a handle; every host refusal is `io`.
             "fs_truncate" => {
                 let (Some(fd), Some(len)) = (int_arg(0), int_arg(1)) else {
@@ -9199,7 +9199,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // s199 (#426, `[os.fs.seek]`, `[os.fs.tell]`,
+            // wolf-lang#512 (#426, `[os.fs.seek]`, `[os.fs.tell]`,
             // `[os.fs.read_at]`): the handle's offset, `wolf_rt::fs`'s
             // three calls row for row. `unseekable` is `ESPIPE`
             // (`ErrorKind::NotSeekable`); a whence outside {0, 1, 2}
@@ -9313,7 +9313,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s200 (#417, `[os.fs.copy]`): one transfer through this
+            // wolf-lang#627 (#417, `[os.fs.copy]`): one transfer through this
             // machine's own buffer — the observable bytes and offsets of
             // the native rungs, without a kernel path (the host process
             // is the checked program; its capture of 1 and 2 is the
@@ -9358,7 +9358,7 @@ impl<'t> Machine<'t> {
                 if bytes.is_empty() {
                     return Ok(tag("eof"));
                 }
-                // s260 (#642, `[os.fs.copy]`, R-s260-1): the sink takes
+                // wolf-lang#896 (#642, `[os.fs.copy]`): the sink takes
                 // what it takes, and a failed write puts the source back
                 // by the shortfall — the native read/write rung's answer.
                 let taken = if matches!(dst, 1 | 2) {
@@ -9388,7 +9388,7 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s200 (#405, `[os.fs.std]`): one read of at most `want` bytes from
+    /// wolf-lang#627 (#405, `[os.fs.std]`): one read of at most `want` bytes from
     /// standard stream `fd`. Descriptor 0 is the input buffer a test
     /// hands the machine when it hands one (`read_line`'s, shared, so
     /// the two never disagree about where input stands), and the `wolf`
@@ -9420,11 +9420,11 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s200 (#405, `[os.fs.std]`): write all of `bytes` to standard
+    /// wolf-lang#627 (#405, `[os.fs.std]`): write all of `bytes` to standard
     /// stream `fd`. 1 and 2 are this machine's CAPTURE (the record's
     /// stdout and the `eprint` channel), in program order with `print`
     /// by construction; 0 is the `wolf` process's descriptor.
-    /// s260 (#642, `[os.fs.copy]`): put a copy's source back by the
+    /// wolf-lang#896 (#642, `[os.fs.copy]`): put a copy's source back by the
     /// `short` bytes it read and the sink did not take. Descriptor 0's
     /// handed input buffer moves its own position back; a real stream or
     /// a table file seeks (best effort: a source that cannot seek keeps
@@ -9469,7 +9469,7 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s200 (#411, `[mem.list.bytes]`): `bytes_find(xs, b, from) -> int
+    /// wolf-lang#627 (#411, `[mem.list.bytes]`): `bytes_find(xs, b, from) -> int
     /// ! {none}` and `bytes_count(xs, b) -> int` over this machine's
     /// list — the native shims' answers element for element: `none` for
     /// an absent byte or a `from` outside `0..len`.
@@ -9500,13 +9500,13 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s199 (#424, `[os.fs.std]`): the file `fd` names — for 0, 1 and
+    /// wolf-lang#512 (#424, `[os.fs.std]`): the file `fd` names — for 0, 1 and
     /// 2 the machine's own standard stream (the `wolf` process's, which
     /// is the checked program's), duplicated for this one call so the
     /// offset is shared and nothing the machine holds is ever closed;
     /// the table's slot otherwise. `None` is a closed or forged handle,
     /// or a standard stream the process does not have (`io`).
-    /// s248 (wolf-lang#794, `[os.term.restore]`): the registered restore, on
+    /// wolf-lang#804 (wolf-lang#794, `[os.term.restore]`): the registered restore, on
     /// the host's terminal, once — the mode set as `os_term_set_mode` sets
     /// it, then the bytes. Nothing registered, nothing done.
     fn restore_terminal(&mut self) {
@@ -9540,7 +9540,7 @@ impl<'t> Machine<'t> {
     /// rules out; `Some(Err(()))` is an element that is not a byte —
     /// the `invalid` row, and the same refusal `str_from_utf8` makes
     /// with a different name on it (writing is not decoding).
-    /// The octets of a `List[byte]` argument (s136, wolf-lang#231): a
+    /// The octets of a `List[byte]` argument (wolf-lang#236, wolf-lang#231): a
     /// `Value::Byte` element IS a byte, so typed code can never reach
     /// the `invalid` row here — it stays for an `int` element (the
     /// pre-s136 carrier, unreachable through sema now) outside
@@ -9563,7 +9563,7 @@ impl<'t> Machine<'t> {
         Some(Ok(out))
     }
 
-    /// Bytes as a fresh `List[byte]` value (s136): one `Value::Byte`
+    /// Bytes as a fresh `List[byte]` value (wolf-lang#236): one `Value::Byte`
     /// per octet, so the list charges its region one byte per byte
     /// (`slot_bytes`) — the 1x wolf-lang#203 asked this tier for.
     fn byte_list_value(&mut self, bytes: &[u8], span: Span) -> E<Value> {
@@ -9582,14 +9582,14 @@ impl<'t> Machine<'t> {
         Ok(Value::List(id))
     }
 
-    /// The s39 net builtin tier (checked lane): REAL blocking TCP over
-    /// the host's loopback-capable stack, D30 rows only — `refused`,
+    /// The wolf-lang#37 and #45 net builtin tier (checked lane): REAL blocking TCP over
+    /// the host's loopback-capable stack, error rows only — `refused`,
     /// `timeout`, `closed` (the peer's finish: the socket `eof`),
     /// `utf8` on text decode, everything else coarsened to `io`. A
     /// forged, foreign, or wrong-kind fd is `io`, never a trap. v0 is
     /// blocking-syscall-shaped: the interpreter thread blocks in the
     /// kernel, so no schedule point exists here (spec/07 untouched);
-    /// the s35 reactor owns the async story and appends its own
+    /// the wolf-lang#127 reactor owns the async story and appends its own
     /// completion-arrival kind when it lands.
     fn net_builtin(&mut self, name: &str, argv: Vec<Value>, span: Span) -> E<Flow> {
         fn tag(t: &str) -> Flow {
@@ -9598,7 +9598,7 @@ impl<'t> Machine<'t> {
                 payload: Vec::new(),
             })
         }
-        // s239 (#751, `[os.fs.error]`): a host refusal leaves its number
+        // wolf-lang#760 (#751, `[os.fs.error]`): a host refusal leaves its number
         // in the task's word, as the fs family's does — the runtime's
         // `net::host_err`, mirrored. `WouldBlock` is a budget the machine
         // armed running out (std's socket timeouts), never the host
@@ -9624,7 +9624,7 @@ impl<'t> Machine<'t> {
                 _ => None,
             }
         };
-        // s215: a unix-domain path resolves like an fs path.
+        // a unix-domain path resolves like an fs path.
         let base = self.cwd.clone();
         let path_arg = |i: usize| -> Option<String> { str_arg(i).map(|p| resolve_in(&base, p)) };
         match name {
@@ -9641,7 +9641,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s136 (#227, `[os.net.unix]`): the unix-domain family —
+            // wolf-lang#236 (#227, `[os.net.unix]`): the unix-domain family —
             // real `AF_UNIX` sockets on a unix host, the rows by name
             // (`exists` for a stale path at bind, `not_found` for no
             // path at dial, `denied`, `refused` for a path nobody
@@ -9692,7 +9692,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s137 (#234, `[os.net.listen.opts]`): the listener
+            // wolf-lang#240 (#234, `[os.net.listen.opts]`): the listener
             // options, served — a socket option is host state the
             // checked machine holds like any other; the hand mirror of
             // `wolf_rt::net::bind_with` sets `SO_REUSEPORT` before the
@@ -9725,22 +9725,22 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s137 (#235, `[os.proc.inherit]`): the checked machine
+            // wolf-lang#240 (#235, `[os.proc.inherit]`): the checked machine
             // runs no descriptor handoff — it is the `wolf` binary
             // interpreting a program, so a "child of this program"
             // would be a child of the compiler — and says so BY NAME
-            // (the s134 records rule: the record names the construct;
+            // (the wolf-lang#221 records rule: the record names the construct;
             // `os_spawn_with`'s non-empty set is the other half).
             "net_adopt_listener" => self.refuse("listener adoption in checked execution", span),
-            // s137 (#127, `[os.net.wait]`): readiness over a SET — the
+            // wolf-lang#240 (#127, `[os.net.wait]`): readiness over a SET — the
             // primitive a spawn-free serving loop blocks on instead of
             // time-slicing every socket. Served here like every other
-            // net call: real host operations, D30 rows, the comptime
+            // net call: real host operations, error rows, the comptime
             // sandbox the one refusal site. The empty answer is the
             // deadline expiring with nothing ready — an answer, not a
             // row; `io` is a forged handle or a wait nothing could
             // end. Every tier-1 host answers this question, so unlike
-            // the rest of s137 there is no per-host row: `poll(2)` on
+            // the rest of wolf-lang#240 there is no per-host row: `poll(2)` on
             // unix, `WSAPoll` on windows.
             "net_wait" => {
                 let (Some(Value::List(set_id)), Some(deadline)) = (argv.first(), int_arg(1)) else {
@@ -9760,11 +9760,11 @@ impl<'t> Machine<'t> {
                     let id = self.mint_list(Vec::new(), span)?;
                     return Ok(Flow::Val(Value::List(id)));
                 }
-                // s244 (wolf-lang#720): beside other tasks the wait is a
+                // wolf-lang#776 (wolf-lang#720): beside other tasks the wait is a
                 // park, as an accept's or a read's is (`net_park`,
                 // `[exec.checked.task]`): the set is polled a millisecond
                 // at a time and the other tasks run between polls. Until
-                // s244 it was one poll(2) for the whole deadline on the
+                // wolf-lang#776 it was one poll(2) for the whole deadline on the
                 // thread that holds the baton, so a task the wait was
                 // waiting FOR (a caller that would connect) never ran, the
                 // deadline answered the empty list, and a serving loop
@@ -9842,8 +9842,8 @@ impl<'t> Machine<'t> {
                     return Ok(tag("timeout"));
                 }
                 let accepted = match self.sock(fd) {
-                    // s106: an armed budget bounds the park — the
-                    // `timeout` tag, reachable. Either family (s136).
+                    // `7b5897b`: an armed budget bounds the park — the
+                    // `timeout` tag, reachable. Either family (wolf-lang#236).
                     Some(l) if !l.is_stream() => l.accept_with(budget),
                     _ => return Ok(tag("io")),
                 };
@@ -10122,7 +10122,7 @@ impl<'t> Machine<'t> {
                         self.charge_mem(n as u64)?;
                         match String::from_utf8(buf) {
                             Ok(s) => {
-                                // s228 (wolf-lang#374): the read is a
+                                // wolf-lang#668 and #673 (wolf-lang#374): the read is a
                                 // materialization in the ambient region
                                 // (`[mem.region.escape]`), charged to
                                 // its ledger as the native tiers charge
@@ -10145,7 +10145,7 @@ impl<'t> Machine<'t> {
                 if !self.sock(fd).is_some_and(|s| s.is_stream()) {
                     return Ok(tag("io"));
                 }
-                // s245 (#777): beside other tasks the write parks.
+                // wolf-lang#779 (#777): beside other tasks the write parks.
                 let wrote = if self.sched.concurrent {
                     match self.net_write_parked(fd, &[payload.as_bytes()], span)? {
                         Some(r) => r,
@@ -10205,7 +10205,7 @@ impl<'t> Machine<'t> {
                 if !self.sock(fd).is_some_and(|s| s.is_stream()) {
                     return Ok(tag("io"));
                 }
-                // s245 (#777): beside other tasks the write parks.
+                // wolf-lang#779 (#777): beside other tasks the write parks.
                 let wrote = if self.sched.concurrent {
                     match self.net_write_parked(fd, &[&bytes], span)? {
                         Some(r) => r,
@@ -10222,7 +10222,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // s141 (#254, `[os.net.writev]`): the gather — every
+            // wolf-lang#262 (#254, `[os.net.writev]`): the gather — every
             // element of the `List[List[byte]]` read as a byte list,
             // in order, then one vectored write. The rows are
             // `net_write`'s; a nested list of the wrong shape cannot
@@ -10245,7 +10245,7 @@ impl<'t> Machine<'t> {
                 if !self.sock(fd).is_some_and(|s| s.is_stream()) {
                     return Ok(tag("io"));
                 }
-                // s245 (#777): beside other tasks the write parks.
+                // wolf-lang#779 (#777): beside other tasks the write parks.
                 let wrote = if self.sched.concurrent {
                     let views: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
                     match self.net_write_parked(fd, &views, span)? {
@@ -10263,7 +10263,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // s160 (#299, `[os.net.writev.head]`): the gather with a
+            // wolf-lang#373 (#299, `[os.net.writev.head]`): the gather with a
             // `str` head — the head's bytes first, then every part, in
             // one vectored write. `net_writev`'s rows exactly.
             "net_writev_head" => {
@@ -10290,7 +10290,7 @@ impl<'t> Machine<'t> {
                 if !self.sock(fd).is_some_and(|s| s.is_stream()) {
                     return Ok(tag("io"));
                 }
-                // s245 (#777): beside other tasks the write parks.
+                // wolf-lang#779 (#777): beside other tasks the write parks.
                 let wrote = if self.sched.concurrent {
                     let views: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
                     match self.net_write_parked(fd, &views, span)? {
@@ -10308,7 +10308,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // s141 (#254, `[os.net.nodelay]`): Nagle off or on for a
+            // wolf-lang#262 (#254, `[os.net.nodelay]`): Nagle off or on for a
             // TCP stream; anything else is `io`, never a trap.
             "net_nodelay" => {
                 let (Some(fd), Some(Value::Bool(on))) = (int_arg(0), argv.get(1)) else {
@@ -10325,7 +10325,7 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // s290 (`[os.net.write.some]`): ONE send that never parks —
+            // wolf-lang#1089 and #1102 (`[os.net.write.some]`): ONE send that never parks —
             // `send(2)` with `MSG_DONTWAIT` (and `MSG_NOSIGNAL` where the host
             // has it) on the machine's own socket, whatever its mode; the
             // count, `busy` (the host's EAGAIN kept), `closed`, `invalid`,
@@ -10355,7 +10355,7 @@ impl<'t> Machine<'t> {
                     Err(e) => Ok(tag(&coarse(&e, &["closed", "io"]))),
                 }
             }
-            // s290 (`[os.net.peer.cred]`): the peer's (pid, uid, gid) of a
+            // wolf-lang#1089 and #1102 (`[os.net.peer.cred]`): the peer's (pid, uid, gid) of a
             // Unix-domain stream, the runtime's options asked of the
             // machine's own socket; any other kind `io`; windows
             // `unsupported`.
@@ -10398,10 +10398,10 @@ impl<'t> Machine<'t> {
                 match usize::try_from(fd).ok().and_then(|i| self.socks.get_mut(i)) {
                     Some(slot @ Some(_)) => {
                         // drop closes; double close is `io`. A unix
-                        // listener's path is unlinked (s136, the
+                        // listener's path is unlinked (wolf-lang#236, the
                         // runtime's cleanup posture, mirrored).
                         let gone = slot.take();
-                        // s290 (`[os.ready.set]`): it leaves every set.
+                        // wolf-lang#1089 and #1102 (`[os.ready.set]`): it leaves every set.
                         self.ready_forget(true, fd);
                         #[cfg(unix)]
                         if let Some(NetSock::UnixListener(l, path)) = gone {
@@ -10415,7 +10415,7 @@ impl<'t> Machine<'t> {
                     _ => Ok(tag("io")),
                 }
             }
-            // s106 (#45's builtin half): arm (`ms > 0`) or clear
+            // `7b5897b` (#45's builtin half): arm (`ms > 0`) or clear
             // (`ms <= 0`) the socket's deadline budget. Streams hold
             // it on the socket (std's own read/write timeouts — a
             // fired one is `WouldBlock`/`TimedOut`, the `timeout` row
@@ -10471,7 +10471,7 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s226: a host call that would park the machine's one running
+    /// wolf-lang#657: a host call that would park the machine's one running
     /// thread (an accept, a read) waits here first while other tasks
     /// exist — a one-millisecond readiness poll, then the other tasks
     /// run — so the peer that will resolve it gets the cpu
@@ -10625,8 +10625,8 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s245 (wolf-lang#777): a write beside other tasks parks as a read
-    /// does (`net_park`, `[exec.checked.task]`). Until s245 the four
+    /// wolf-lang#779 (wolf-lang#777): a write beside other tasks parks as a read
+    /// does (`net_park`, `[exec.checked.task]`). Until wolf-lang#779 the four
     /// writes were one blocking `write(2)`/`writev(2)` of everything on
     /// the thread that holds the baton, so past the socket's buffers it
     /// waited for a reader that was a task of the same machine and never
@@ -10696,7 +10696,7 @@ impl<'t> Machine<'t> {
         Ok(Some(Ok(())))
     }
 
-    /// s244: the host handles of a `net_wait` set, or `None` when one
+    /// wolf-lang#776: the host handles of a `net_wait` set, or `None` when one
     /// of them is forged or closed (the `io` row).
     #[cfg(unix)]
     fn wait_raws(&self, handles: &[i64]) -> Option<Vec<std::os::fd::RawFd>> {
@@ -10718,14 +10718,14 @@ impl<'t> Machine<'t> {
             .collect()
     }
 
-    /// s290 (`[os.ready.set]`): a closed handle leaves every set.
+    /// wolf-lang#1089 and #1102 (`[os.ready.set]`): a closed handle leaves every set.
     fn ready_forget(&mut self, net: bool, h: i64) {
         for (_, es) in &mut self.ready_sets {
             es.retain(|e| !(e.net == net && e.handle == h));
         }
     }
 
-    /// s290: whether `h` is a live handle of its table.
+    /// wolf-lang#1089 and #1102: whether `h` is a live handle of its table.
     fn ready_live(&self, net: bool, h: i64) -> bool {
         if net {
             usize::try_from(h)
@@ -10737,7 +10737,7 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s290 (`[os.ready.wait]`): a duplicate of the descriptor behind a
+    /// wolf-lang#1089 and #1102 (`[os.ready.wait]`): a duplicate of the descriptor behind a
     /// handle of either table, held for the wait so the machine's table
     /// stays free for the tasks the wait lets run; `None` a closed or
     /// forged handle.
@@ -10757,7 +10757,7 @@ impl<'t> Machine<'t> {
         Some(unsafe { std::fs::File::from_raw_fd(fd) })
     }
 
-    /// s290 (`[os.ready.wait]`, `[os.ready.set]`): the one wait over
+    /// wolf-lang#1089 and #1102 (`[os.ready.wait]`, `[os.ready.set]`): the one wait over
     /// `files` (each a duplicate, its interest and the label the answer
     /// names it by: an index or a key) — every ready one answered with its
     /// facts beside one meaning of `want` (0: none asked). The runtime's
@@ -10837,7 +10837,7 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// s290: the oldest meaning of `want` the machine holds, taken (0:
+    /// wolf-lang#1089 and #1102: the oldest meaning of `want` the machine holds, taken (0:
     /// none) — the queue, then the host's delivered set.
     fn ready_take(&mut self, want: i64) -> i64 {
         checked_sig::settle(self.signal_listening);
@@ -10847,7 +10847,7 @@ impl<'t> Machine<'t> {
         checked_sig::take(want & self.signal_listening).unwrap_or(0)
     }
 
-    /// s290: the wait's answer, `(List[int], int)`.
+    /// wolf-lang#1089 and #1102: the wait's answer, `(List[int], int)`.
     fn ready_answer(&mut self, pairs: Vec<i64>, meaning: i64, span: Span) -> E<Flow> {
         let id = self.mint_list(pairs.into_iter().map(Value::Int).collect(), span)?;
         Ok(Flow::Val(Value::Struct {
@@ -10858,7 +10858,7 @@ impl<'t> Machine<'t> {
         }))
     }
 
-    /// s244: the windows twin of the unix `wait_raws`.
+    /// wolf-lang#776: the windows twin of the unix `wait_raws`.
     #[cfg(windows)]
     fn wait_raws(&self, handles: &[i64]) -> Option<Vec<std::os::windows::io::RawSocket>> {
         use std::os::windows::io::AsRawSocket as _;
@@ -10884,8 +10884,8 @@ impl<'t> Machine<'t> {
             .and_then(Option::as_mut)
     }
 
-    /// The s40 os/env builtin tier (checked lane): real host argv/
-    /// env/cwd/processes, D30 rows only. `env_set` writes the
+    /// The `73ea338` os/env builtin tier (checked lane): real host argv/
+    /// env/cwd/processes, error rows only. `env_set` writes the
     /// machine-local overlay (never the threaded host process's
     /// environment — the struct field documents the asymmetry);
     /// `os_spawn` is argv-array only; child stdout/stderr INHERIT
@@ -10893,7 +10893,7 @@ impl<'t> Machine<'t> {
     /// stdin stays null-wired; every
     /// operation on a reaped or foreign child handle is `io`, never a
     /// trap.
-    /// s232: whether the program ignores `BROKEN_PIPE` now — the host's
+    /// wolf-lang#715: whether the program ignores `BROKEN_PIPE` now — the host's
     /// disposition once the program has set it, and before that the one
     /// `wolf` was started with (Rust's runtime ignored it in `wolf`
     /// itself; `[os.signal.checked]`).
@@ -10980,7 +10980,7 @@ impl<'t> Machine<'t> {
                         self.charge_mem(v.len() as u64)?;
                         return Ok(Flow::Val(Value::Str(v)));
                     }
-                    // s225: removed by `env_unset`.
+                    // wolf-lang#651: removed by `env_unset`.
                     Some(None) => return Ok(tag("missing")),
                     None => {}
                 }
@@ -11004,7 +11004,7 @@ impl<'t> Machine<'t> {
                 self.env_overlay.insert(key, Some(val));
                 Ok(Flow::Val(Value::Unit))
             }
-            // s225 (`[os.env.unset]`): a tombstone in the overlay — the
+            // wolf-lang#651 (`[os.env.unset]`): a tombstone in the overlay — the
             // host environment is the threaded host's and is not
             // written (the field's reason). Absent is not an error;
             // `env_set`'s names are `invalid`.
@@ -11048,7 +11048,7 @@ impl<'t> Machine<'t> {
                 let id = self.mint_list(items, span)?;
                 Ok(Flow::Val(Value::List(id)))
             }
-            // s137 (#233, `[os.cpus]`): the schedulable core count.
+            // wolf-lang#240 (#233, `[os.cpus]`): the schedulable core count.
             // The checked machine reads the SAME source the runtime
             // does (`available_parallelism`: a cgroup quota and an
             // affinity mask on linux, `sysctl hw.ncpu` on macOS,
@@ -11061,12 +11061,12 @@ impl<'t> Machine<'t> {
                 Err(_) => Ok(tag("io")),
                 Ok(n) => Ok(Flow::Val(Value::Int(n.get() as i64))),
             },
-            // s215: once the program has moved its working directory,
+            // once the program has moved its working directory,
             // the answer is the machine-local one (`[os.fs.chdir]`).
-            // s254 (wolf-lang#834): the name is a materialization in the
+            // wolf-lang#848 (wolf-lang#834): the name is a materialization in the
             // ambient region (`[mem.region.escape]`), charged to its
             // ledger as the native tiers charge it — `net_read`'s rule
-            // (s228), so a `cap:` breach on it traps here too.
+            // (wolf-lang#668 and #673), so a `cap:` breach on it traps here too.
             "os_cwd" if self.cwd.is_some() => {
                 let s = self
                     .cwd
@@ -11099,7 +11099,7 @@ impl<'t> Machine<'t> {
             // host, not the wolf program; that is the same asymmetry
             // `env_args` already carries and it is what makes the
             // answer spawnable on both lanes.
-            // s250 (wolf-lang#810, `[os.proc.exe]`): under `wolf test`
+            // wolf-lang#825 (wolf-lang#810, `[os.proc.exe]`): under `wolf test`
             // the answer above would be the `wolf` binary, and a test
             // re-spawning the program under test would start the
             // compiler with its arguments. Refused by name instead; the
@@ -11147,19 +11147,19 @@ impl<'t> Machine<'t> {
                     // named upstream ask).
                     .stdout(std::process::Stdio::inherit())
                     .stderr(std::process::Stdio::inherit())
-                    // s215: a child starts in the machine-local working
+                    // a child starts in the machine-local working
                     // directory once the program has moved it.
                     .current_dir(
                         self.cwd
                             .clone()
                             .unwrap_or_else(|| std::path::PathBuf::from(".")),
                     );
-                // s225: and with the program's environment.
+                // wolf-lang#651: and with the program's environment.
                 overlay_child_env(&mut cmd, &self.env_overlay);
-                // s232: and an ignored BROKEN_PIPE still ignored.
+                // wolf-lang#715: and an ignored BROKEN_PIPE still ignored.
                 let pipe_ignored = self.program_pipe_ignored();
                 checked_sig::keep_pipe_ignore(&mut cmd, pipe_ignored);
-                // s260 (#682): that hook makes the spawn `execvp`'s, whose
+                // wolf-lang#896 (#682): that hook makes the spawn `execvp`'s, whose
                 // `ENOEXEC` fallback is `/bin/sh` (and off glibc so is a
                 // hookless spawn's); the exec is made here.
                 #[cfg(unix)]
@@ -11178,12 +11178,12 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s137 (#235, `[os.proc.inherit]`): with an EMPTY inherit
+            // wolf-lang#240 (#235, `[os.proc.inherit]`): with an EMPTY inherit
             // set this is `os_spawn` with the program named apart from
             // its arguments; a non-empty set is refused BY NAME — the
             // checked machine is the `wolf` binary interpreting the
             // program, and a descriptor handed to "its child" would be
-            // handed to the compiler's child (the s134 records rule:
+            // handed to the compiler's child (the wolf-lang#221 records rule:
             // the record names the construct, never a bare
             // `unsupported`).
             "os_spawn_with" => {
@@ -11214,19 +11214,19 @@ impl<'t> Machine<'t> {
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::inherit())
                     .stderr(std::process::Stdio::inherit())
-                    // s215: a child starts in the machine-local working
+                    // a child starts in the machine-local working
                     // directory once the program has moved it.
                     .current_dir(
                         self.cwd
                             .clone()
                             .unwrap_or_else(|| std::path::PathBuf::from(".")),
                     );
-                // s225: and with the program's environment.
+                // wolf-lang#651: and with the program's environment.
                 overlay_child_env(&mut cmd, &self.env_overlay);
-                // s232: and an ignored BROKEN_PIPE still ignored.
+                // wolf-lang#715: and an ignored BROKEN_PIPE still ignored.
                 let pipe_ignored = self.program_pipe_ignored();
                 checked_sig::keep_pipe_ignore(&mut cmd, pipe_ignored);
-                // s260 (#682): that hook makes the spawn `execvp`'s, whose
+                // wolf-lang#896 (#682): that hook makes the spawn `execvp`'s, whose
                 // `ENOEXEC` fallback is `/bin/sh` (and off glibc so is a
                 // hookless spawn's); the exec is made here.
                 #[cfg(unix)]
@@ -11245,7 +11245,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s215 (`[os.proc.fds]`, pelt's H2): the spawn with a
+            // `[os.proc.fds]`, pelt's H2: the spawn with a
             // descriptor map, SERVED here — unlike `os_spawn_with`'s net
             // set. Every source is a handle of the machine's own fs table
             // (a pipe end, a file the program opened) or one of 0..2, so
@@ -11313,7 +11313,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s215 (`[os.proc.pipe]`): a real host pipe, both ends in the
+            // `[os.proc.pipe]`: a real host pipe, both ends in the
             // machine's fs table (close-on-exec, as std makes them), so
             // the fs calls serve them and a map can hand either end to a
             // child. The pair is a tuple: the positional Struct a tuple
@@ -11345,14 +11345,14 @@ impl<'t> Machine<'t> {
                     }))
                 }
             },
-            // s215 (`[os.fs.chdir]`): the machine-local working directory
+            // `[os.fs.chdir]`: the machine-local working directory
             // moves (see the `cwd` field for why it is not the host's).
             // The host's answers are asked of the host: the target is
             // resolved against the current one and canonicalized (the
             // path `getcwd` would then report), must be a directory
             // (`io` otherwise, as ENOTDIR is), and on unix must be
             // searchable (`access(X_OK)`, chdir's own permission).
-            // s230 (wolf-lang#704, `[os.fs.umask]`): the PROCESS's mask,
+            // wolf-lang#712 (wolf-lang#704, `[os.fs.umask]`): the PROCESS's mask,
             // really set — unlike the working directory and the
             // environment, which this machine keeps to itself. A
             // machine-local mask could only be honoured by a second
@@ -11404,7 +11404,7 @@ impl<'t> Machine<'t> {
                 self.cwd = Some(plain_path(canon));
                 Ok(Flow::Val(Value::Unit))
             }
-            // s215 (`[os.fs.isatty]`): asked of the host descriptor the
+            // `[os.fs.isatty]`: asked of the host descriptor the
             // handle names — for 0..2 the `wolf` process's own streams.
             "os_isatty" => {
                 let Some(fd) = int_arg(0) else {
@@ -11416,7 +11416,7 @@ impl<'t> Machine<'t> {
                     Some(f) => Ok(Flow::Val(Value::Bool(f.is_terminal()))),
                 }
             }
-            // s219 (`[os.proc.job]`): `os_spawn_fds` with the job trio
+            // wolf-lang#636 (`[os.proc.job]`): `os_spawn_fds` with the job trio
             // done in the child's hook — the group, the terminal's
             // foreground, the meanings set back to default — and the
             // parent's half of the double `setpgid`/`tcsetpgrp`. Read in
@@ -11499,7 +11499,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s290 (`[os.proc.session]`): `os_spawn_job`'s path with the
+            // wolf-lang#1089 and #1102 (`[os.proc.session]`): `os_spawn_job`'s path with the
             // child leading a new session first. Read in `wolf_rt`'s
             // order: shape, host, sources, program.
             "os_spawn_session" => {
@@ -11570,7 +11570,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s232 (#141, `[os.proc.self]`): the `wolf` process's id
+            // wolf-lang#715 (#141, `[os.proc.self]`): the `wolf` process's id
             // — the checked program runs as it, as `os_exec` replaces it
             // — and its parent's.
             "os_pid" => Ok(Flow::Val(Value::Int(i64::from(std::process::id())))),
@@ -11586,7 +11586,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s236 (#633, `[os.proc.ids]`): who the `wolf` process runs
+            // wolf-lang#747 (#633, `[os.proc.ids]`): who the `wolf` process runs
             // as — the checked program runs as it — in the host's own
             // words.
             "os_uid" | "os_euid" | "os_gid" | "os_egid" => match checked_ids::id(name) {
@@ -11602,7 +11602,7 @@ impl<'t> Machine<'t> {
                     Ok(Flow::Val(Value::List(id)))
                 }
             },
-            // s236 (#742, `[os.proc.ids.set]`): the PROCESS's ids,
+            // wolf-lang#747 (#742, `[os.proc.ids.set]`): the PROCESS's ids,
             // really set — as `os_umask` sets the real mask and
             // `os_exec` replaces the real process: there is no
             // machine-local identity a host would check. The shape,
@@ -11630,7 +11630,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s219: the child's OS pid, and its status — an exit code,
+            // wolf-lang#636: the child's OS pid, and its status — an exit code,
             // or -N for a death by signal N (reaps, as `os_wait`).
             "os_proc_pid" => {
                 let Some(h) = int_arg(0) else {
@@ -11641,15 +11641,15 @@ impl<'t> Machine<'t> {
                     _ => Ok(tag("io")),
                 }
             }
-            // s242 (wolf-lang#680, `[os.proc.poll]`): never blocks — the
+            // wolf-lang#771 (wolf-lang#680, `[os.proc.poll]`): never blocks — the
             // first child of the machine's table that ended or stopped
             // since it was last looked at, `(h, status)` (256 + N a stop
             // by host signal N), or `(-1, n)`, n the children still live.
             // One `waitpid` per live child, never `waitpid(-1)`: the
             // `wolf` process may host other runs' children.
-            // s246 (ruling #88 R3 D): `os_wait_poll_core` is the same poll
+            // wolf-lang#789 (answer R3 D): `os_wait_poll_core` is the same poll
             // with a core answered as `-(256 + N)`.
-            // s247 (ruling #90, `[os.proc.fork]`; ruling #95 R4 C): the machine
+            // wolf-lang#803 (`[os.proc.fork]`; answer R4 C): the machine
             // is the `wolf` process interpreting the program, so a fork would
             // fork the compiler with its machine, its buffered print stream
             // and, under `conform-run`, its observation record. It answers
@@ -11718,7 +11718,7 @@ impl<'t> Machine<'t> {
                         {
                             use std::os::unix::process::ExitStatusExt as _;
                             if let Some(sig) = status.signal() {
-                                // s246 (#785, ruling #88 R3 D): a core is
+                                // wolf-lang#789 (#785, answer R3 D): a core is
                                 // `-(256 + N)` only for the `_core` sibling.
                                 let n = i64::from(sig);
                                 let v = if core_asked && status.core_dumped() {
@@ -11733,13 +11733,13 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s219 (`[os.term]`): the host's own terminal, through the
+            // wolf-lang#636 (`[os.term]`): the host's own terminal, through the
             // descriptor the handle names (0..2 the `wolf` process's).
             "os_pgid" => match checked_term::pgid() {
                 Ok(p) => Ok(Flow::Val(Value::Int(p))),
                 Err(t) => Ok(tag(t)),
             },
-            // s290 (`[os.term.session]`): the `wolf` process's session id.
+            // wolf-lang#1089 and #1102 (`[os.term.session]`): the `wolf` process's session id.
             "os_sid" => match checked_term::sid() {
                 Ok(p) => Ok(Flow::Val(Value::Int(p))),
                 Err(t) => Ok(tag(t)),
@@ -11761,7 +11761,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s234 (#719, `[os.term.size]`, `[os.term.chars]`): the
+            // wolf-lang#725 (#719, `[os.term.size]`, `[os.term.chars]`): the
             // host's own terminal, as for the mode.
             "os_term_size" | "os_term_chars" => {
                 let Some(fd) = int_arg(0) else {
@@ -11792,7 +11792,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s248 (wolf-lang#794, `[os.term.restore]`): the registration —
+            // wolf-lang#804 (wolf-lang#794, `[os.term.restore]`): the registration —
             // the runtime's order of refusal (the mode's shape `invalid`,
             // windows `unsupported`, a closed, forged or non-terminal
             // handle `io`); a duplicate of the terminal's descriptor kept,
@@ -11842,7 +11842,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s292 (`[os.term.pty]`): the pair, opened in the `wolf` process
+            // wolf-lang#1091 (`[os.term.pty]`): the pair, opened in the `wolf` process
             // and held in the machine's own table, `os_pipe`'s way.
             "os_term_open_pty" => {
                 #[cfg(unix)]
@@ -11899,7 +11899,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s292 (`[os.term.size.set]`): the shape (each field 0..65535)
+            // wolf-lang#1091 (`[os.term.size.set]`): the shape (each field 0..65535)
             // before the host and the handle.
             "os_term_set_size" => {
                 let (Some(fd), Some(r), Some(c), Some(x), Some(y)) =
@@ -11930,7 +11930,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s292 (`[os.term.attr]`): the runtime's order of refusal — the
+            // wolf-lang#1091 (`[os.term.attr]`): the runtime's order of refusal — the
             // shape (`invalid`), the host (`unsupported`: windows, an op it
             // lacks, a speed outside the table), the handle (`io`), then the
             // host's answer and the read-back.
@@ -11982,7 +11982,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s225 (`[os.proc.exec]`, wolf-lang#534): replace the running
+            // wolf-lang#651 (`[os.proc.exec]`, wolf-lang#534): replace the running
             // program — and here the running program is the `wolf`
             // process interpreting it, so a successful exec REPLACES
             // `wolf`, as a native exec replaces the binary: the pid stays,
@@ -12138,9 +12138,9 @@ impl<'t> Machine<'t> {
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
-            // Signal RECEPTION (s114, #126) — the sequential loopback is
+            // Signal RECEPTION (`d99d81a`, #126) — the sequential loopback is
             // a PURE IN-MACHINE queue (raise enqueues, the machine does
-            // not model its own death). s219 (#622): a listen ALSO arms
+            // not model its own death). wolf-lang#636 (#622): a listen ALSO arms
             // the host for real — an async-signal-safe handler that sets
             // a bit in `CHECKED_PENDING`, nothing else — and unblocks the
             // signal on this, the machine's only thread, so a real Ctrl-C
@@ -12153,7 +12153,7 @@ impl<'t> Machine<'t> {
                 let Some(mask) = int_arg(0) else {
                     return self.refuse("this os call shape", span);
                 };
-                // s232 (#679): a bit that is not a listenable meaning is
+                // wolf-lang#715 (#679): a bit that is not a listenable meaning is
                 // `io` and arms nothing (it was masked off and ok before).
                 if !sig_set_ok(mask) {
                     return Ok(tag("io"));
@@ -12188,13 +12188,13 @@ impl<'t> Machine<'t> {
                 let Some(mask) = int_arg(0) else {
                     return self.refuse("this os call shape", span);
                 };
-                // s232: listen's shape rule (nothing could ever arrive
+                // wolf-lang#715: listen's shape rule (nothing could ever arrive
                 // for a bit outside it).
                 if !sig_set_ok(mask) {
                     return Ok(tag("io"));
                 }
                 let want = mask;
-                // s232 (#691): a pending signal is delivered first.
+                // wolf-lang#715 (#691): a pending signal is delivered first.
                 checked_sig::settle(self.signal_listening);
                 if let Some(pos) = self.signal_queue.iter().position(|&m| m & want != 0) {
                     let m = self.signal_queue.remove(pos).expect("just found it");
@@ -12206,7 +12206,7 @@ impl<'t> Machine<'t> {
                 if name == "os_signal_poll" {
                     return Ok(Flow::Val(Value::Int(0)));
                 }
-                // s226: beside other tasks the waiter lets them run
+                // wolf-lang#657: beside other tasks the waiter lets them run
                 // — one of them may raise — and looks again.
                 let wait = self.host_wait();
                 while self.yield_now(&wait, span)? {
@@ -12219,9 +12219,9 @@ impl<'t> Machine<'t> {
                     }
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 }
-                // s242 (wolf-lang#680): no other task is left, but the
+                // wolf-lang#771 (wolf-lang#680): no other task is left, but the
                 // HOST can still deliver — a listen armed it for real
-                // (s219) — so wait in the host's `poll(2)` on the wake
+                // (wolf-lang#636) — so wait in the host's `poll(2)` on the wake
                 // pipe the handler writes, with no timer: a job's stop
                 // or end (`CHILD`) or a trapped signal ends the wait,
                 // and an idle wait wakes for nothing.
@@ -12247,7 +12247,7 @@ impl<'t> Machine<'t> {
                     span,
                 )
             }
-            // s234 (#719, `[os.signal.wait.fd]`): park until a meaning in
+            // wolf-lang#725 (#719, `[os.signal.wait.fd]`): park until a meaning in
             // the set is delivered (answered, as `os_signal_wait`) or the
             // descriptor has something to read (0). The in-machine queue
             // first, then the host's pending set; then the host's own
@@ -12298,7 +12298,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s290 (`[os.ready.wait]`): the one wait over both tables — the
+            // wolf-lang#1089 and #1102 (`[os.ready.wait]`): the one wait over both tables — the
             // runtime's order of refusal (a non-empty set's shape `io`, a
             // deadline below -1 `invalid`, a host other than linux and macOS
             // `unsupported`, a wait nothing could end and a forged or closed
@@ -12355,7 +12355,7 @@ impl<'t> Machine<'t> {
                     Ok(tag("unsupported"))
                 }
             }
-            // s290 (`[os.ready.set]`): the set, held by the machine as a
+            // wolf-lang#1089 and #1102 (`[os.ready.set]`): the set, held by the machine as a
             // list of its own (no kernel set: each wait polls every entry).
             "os_ready_open" => {
                 if !cfg!(any(target_os = "linux", target_os = "macos")) {
@@ -12473,7 +12473,7 @@ impl<'t> Machine<'t> {
                     None => Ok(tag("io")),
                 }
             }
-            // s248 (wolf-lang#795, `[os.signal.wait.fds]`): the wait over
+            // wolf-lang#804 (wolf-lang#795, `[os.signal.wait.fds]`): the wait over
             // several descriptors, a set and a deadline — the runtime's
             // answers and order of refusal (the set's shape `io`, a deadline
             // below -1 `invalid`, windows `unsupported`, a closed or forged
@@ -12503,7 +12503,7 @@ impl<'t> Machine<'t> {
                     }
                 }
                 // Owned duplicates: the machine's table must stay free for
-                // the tasks the wait lets run. s254 (#818,
+                // the tasks the wait lets run. wolf-lang#848 (#818,
                 // `[os.signal.wait.write]`): bit 62 asks for write
                 // readiness of the handle in the other bits.
                 let mut files = Vec::with_capacity(handles.len());
@@ -12579,7 +12579,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s219 (`[os.signal.disp]`): the host's own disposition.
+            // wolf-lang#636 (`[os.signal.disp]`): the host's own disposition.
             "os_signal_ignore" | "os_signal_default" => {
                 let Some(mask) = int_arg(0) else {
                     return self.refuse("this os call shape", span);
@@ -12596,7 +12596,7 @@ impl<'t> Machine<'t> {
                     }
                 }
             }
-            // s246 (#783, `[os.signal.disp.one]`): one meaning in the sending
+            // wolf-lang#789 (#783, `[os.signal.disp.one]`): one meaning in the sending
             // shape, the runtime's order — the shape (`invalid`: 0, `KILL`,
             // `STOP`, anything the sends refuse), the host (windows
             // `unsupported`), then the host's own `sigaction`. A listenable
@@ -12616,7 +12616,7 @@ impl<'t> Machine<'t> {
                     Ok(sig) => sig,
                     Err(t) => return Ok(tag(t)),
                 };
-                // s253 (#812, `[os.signal.host.reserved]`): the C library's
+                // wolf-lang#847 (#812, `[os.signal.host.reserved]`): the C library's
                 // own numbers, refused by name before the host is asked.
                 if checked_sig::reserved(sig) {
                     return Ok(tag("invalid"));
@@ -12637,7 +12637,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s246 (#784, `[os.signal.exit]`): the shape (`invalid`), the
+            // wolf-lang#789 (#784, `[os.signal.exit]`): the shape (`invalid`), the
             // host (windows `unsupported`), then a refusal by name — the
             // machine runs inside the `wolf` process and does not end it by
             // a signal (the record has no verdict for an end by a signal).
@@ -12650,7 +12650,7 @@ impl<'t> Machine<'t> {
                 }
                 match checked_sig::host_signal(m, false) {
                     Err(t) => Ok(tag(t)),
-                    // s253 (#812): the C library's numbers are the shape's.
+                    // wolf-lang#847 (#812): the C library's numbers are the shape's.
                     Ok(sig) if checked_sig::reserved(sig) => Ok(tag("invalid")),
                     Ok(_) if cfg!(not(unix)) => Ok(tag("unsupported")),
                     Ok(_) => self.refuse(
@@ -12660,18 +12660,18 @@ impl<'t> Machine<'t> {
                     ),
                 }
             }
-            // s232 (#681, `[os.signal.ignored]`): the host's disposition,
+            // wolf-lang#715 (#681, `[os.signal.ignored]`): the host's disposition,
             // BROKEN_PIPE from the `wolf` process's inherited one until
             // the program sets it.
             "os_signal_ignored" => match checked_sig::ignored(self.signal_touched & 2048 == 0) {
                 Ok(v) => Ok(Flow::Val(Value::Int(v))),
                 Err(t) => Ok(tag(t)),
             },
-            // s232 (#141, `[os.signal.send]`): the host's own `kill`, in
+            // wolf-lang#715 (#141, `[os.signal.send]`): the host's own `kill`, in
             // the runtime's order — the shape (`invalid`), the host, then
             // the target.
             //
-            // s241 (#740, `[os.signal.host]`): the meaning may be `-N`, the
+            // wolf-lang#768 (#740, `[os.signal.host]`): the meaning may be `-N`, the
             // host's signal N (1 <= N <= `os_signal_last()`).
             "os_signal_send" => {
                 let (Some(pid), Some(m)) = (int_arg(0), int_arg(1)) else {
@@ -12689,7 +12689,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s241 (#739, `[os.signal.send.group]`, `[os.signal.send.all]`):
+            // wolf-lang#768 (#739, `[os.signal.send.group]`, `[os.signal.send.all]`):
             // the host's own `kill(-pgid)` and `kill(-1)`, in the runtime's
             // order. Group 1 and below are `invalid` before the host
             // (`kill`'s -1 is every process, not group 1). A `send_all` from
@@ -12720,7 +12720,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s241 (#762, `[os.term.group]`): the `wolf` process into a
+            // wolf-lang#768 (#762, `[os.term.group]`): the `wolf` process into a
             // group — it is the process the program runs as (`os_pid`).
             "os_set_pgid" => {
                 let Some(g) = int_arg(0) else {
@@ -12731,7 +12731,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s290 (`[os.term.session]`): the `wolf` process into a session
+            // wolf-lang#1089 and #1102 (`[os.term.session]`): the `wolf` process into a session
             // of its own — it is the process the program runs as — the
             // host's number beside a refusal (`[os.fs.error]`).
             "os_setsid" => match checked_term::setsid() {
@@ -12741,7 +12741,7 @@ impl<'t> Machine<'t> {
                     Ok(tag(t))
                 }
             },
-            // s241 (#740, `[os.signal.host]`): the host's table.
+            // wolf-lang#768 (#740, `[os.signal.host]`): the host's table.
             "os_signal_last" => match checked_sig::last() {
                 Some(n) => Ok(Flow::Val(Value::Int(n))),
                 None => Ok(tag("unsupported")),
@@ -12755,7 +12755,7 @@ impl<'t> Machine<'t> {
                 })),
                 None => Ok(tag("unsupported")),
             },
-            // s253 (wolf-lang#819, `[os.uname]`): the host's words — the
+            // wolf-lang#847 (wolf-lang#819, `[os.uname]`): the host's words — the
             // kernel's, through the `wolf` process's own `uname`, as the
             // runtime reads them.
             "os_name" | "os_arch" => {
@@ -12773,7 +12773,7 @@ impl<'t> Machine<'t> {
                 },
                 Err(row) => Ok(tag(row)),
             },
-            // s253 (wolf-lang#811, `[os.proc.core]`): the `wolf` process's own
+            // wolf-lang#847 (wolf-lang#811, `[os.proc.core]`): the `wolf` process's own
             // core limit — it is the process the program runs as — read and
             // set as the runtime does (the shape first), and its end made
             // core-free, as the dispositions are set on it.
@@ -12799,7 +12799,7 @@ impl<'t> Machine<'t> {
                 Ok(()) => Ok(Flow::Val(Value::Unit)),
                 Err(t) => Ok(tag(t)),
             },
-            // s272 (#921, `[os.proc.chroot]`; R-s272-11): the `wolf` process's
+            // wolf-lang#1009 and #1023 (#921, `[os.proc.chroot]`): the `wolf` process's
             // own root, the path resolved against the machine's working
             // directory. The runtime's working directory is the process's
             // own and is left where it is; the machine's is its own record,
@@ -12819,7 +12819,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s272 (#922, `[os.proc.priority]`): the `wolf` process's own nice
+            // wolf-lang#1009 and #1023 (#922, `[os.proc.priority]`): the `wolf` process's own nice
             // value (on linux the machine's thread's, as for every machine).
             "os_getpriority" => match checked_surface::priority() {
                 Some(p) => Ok(Flow::Val(Value::Int(p))),
@@ -12834,7 +12834,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s272 (#975, `[os.signal.action.one]`; R-s272-11): the runtime's
+            // wolf-lang#1009 and #1023 (#975, `[os.signal.action.one]`): the runtime's
             // order — the sending shape (`invalid`), the host (windows
             // `unsupported`), then the `wolf` process's own GET. The fault
             // meanings are refused by name (the process's own stack guard, as
@@ -12861,7 +12861,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s241 (#741, `[os.signal.text]`): the C library's words.
+            // wolf-lang#768 (#741, `[os.signal.text]`): the C library's words.
             "os_signal_text" => {
                 let Some(m) = int_arg(0) else {
                     return self.refuse("this os call shape", span);
@@ -12871,7 +12871,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // s232 (`[os.signal.number]`): the host's number.
+            // wolf-lang#715 (`[os.signal.number]`): the host's number.
             "os_signal_number" => {
                 let Some(m) = int_arg(0) else {
                     return self.refuse("this os call shape", span);
@@ -12884,7 +12884,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
-            // The OS random source (s118, #143). The checked machine
+            // The OS random source (`54857aa`, #143). The checked machine
             // is a host process, so REAL OS entropy is available on
             // every tier-1 host — no in-machine model (the signal
             // asymmetry does not arise) and no refusal: the crypto
@@ -12912,7 +12912,7 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// The region accounting queries (s131, #187), checked: the
+    /// The region accounting queries (wolf-lang#202, #187), checked: the
     /// machine's own ledger answers. `region_bytes` reads a region
     /// value's cumulative charge; `live_region_bytes` sums the charge
     /// of every LIVE region except the run's root — the native
@@ -12947,12 +12947,12 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// The s40 time builtin tier (checked lane): ms integers, X12
+    /// The `73ea338` time builtin tier (checked lane): ms integers, X12
     /// posture — `time_now_ms` counts from the machine's own anchor
     /// (monotonic, arbitrary epoch), `time_unix_ms` is the wall clock,
     /// `time_sleep_ms` really blocks (the checked machine is a host
     /// process; virtualization under `--schedules`/`--replay` rides
-    /// the s36 seam as it widens to clock reads — the tracked
+    /// the `9c337ba` seam as it widens to clock reads — the tracked
     /// campaign-closeout item).
     fn time_builtin(&mut self, name: &str, argv: Vec<Value>, span: Span) -> E<Flow> {
         match name {
@@ -12960,7 +12960,7 @@ impl<'t> Machine<'t> {
                 let ms = self.t0.elapsed().as_millis().min(i64::MAX as u128) as i64;
                 Ok(Flow::Val(Value::Int(ms)))
             }
-            // s248 (wolf-lang#798, `[os.clock.ns]`): the same clock from the
+            // wolf-lang#804 (wolf-lang#798, `[os.clock.ns]`): the same clock from the
             // same anchor, in nanoseconds — the runtime's shape.
             "os_clock_ns" => {
                 let ns = self.t0.elapsed().as_nanos().min(i64::MAX as u128) as i64;
@@ -12978,7 +12978,7 @@ impl<'t> Machine<'t> {
                     return self.refuse("this time call shape", span);
                 };
                 if *ms > 0 {
-                    // s226: beside other tasks the sleeper parks, so
+                    // wolf-lang#657: beside other tasks the sleeper parks, so
                     // its siblings run for the duration.
                     self.sleep_park(*ms as u64, span)?;
                 }
@@ -12988,10 +12988,10 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// The s40 json builtin tier (checked lane): PURE — the reference
+    /// The `73ea338` json builtin tier (checked lane): PURE — the reference
     /// implementation lives in [`crate::json`] (RFC 8259; the module
     /// doc pins rendering and error semantics), this dispatcher only
-    /// maps its three error kinds onto the declared D30 rows.
+    /// maps its three error kinds onto the declared error rows.
     fn json_builtin(&mut self, name: &str, argv: Vec<Value>, span: Span) -> E<Flow> {
         use crate::json as jr;
         fn tag(e: jr::JsonErr) -> Flow {
@@ -13052,12 +13052,12 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// `str_from_utf8(b: List[byte]) -> str ! {utf8}` (s81, wolf-lang#58;
-    /// `List[byte]` since s136, #231) — the checked lane's half of the
+    /// `str_from_utf8(b: List[byte]) -> str ! {utf8}` (`e794ea7`, wolf-lang#58;
+    /// `List[byte]` since wolf-lang#236, #231) — the checked lane's half of the
     /// border post, and the ONLY way a wolf program can build a `str`
     /// out of bytes on any lane.
     ///
-    /// It VALIDATES, which is the whole point: s77 refused an unchecked
+    /// It VALIDATES, which is the whole point: the byte-view lowering refused an unchecked
     /// bytes-to-str path because that is the forging hole, and the
     /// language's "every `str` is valid UTF-8" invariant has to survive
     /// construction, not just narrowing. The octets go through
@@ -13097,7 +13097,7 @@ impl<'t> Machine<'t> {
         }
         match String::from_utf8(bytes) {
             Ok(s) => {
-                // s171 (#391): the free producer is a site too — it
+                // wolf-lang#422 (#391): the free producer is a site too — it
                 // builds fresh bytes in the ambient region, so it
                 // charges that region's ledger, not the byte budget
                 // alone.
@@ -13139,7 +13139,7 @@ impl<'t> Machine<'t> {
     /// or an unmodelled reference.
     fn item_value(&mut self, e: &'t GreenNode) -> E<Flow> {
         // A QUALIFIED module-item fn in VALUE position (#116a):
-        // `let f = strx.is_pos` — the s95 bare-name read's
+        // `let f = strx.is_pos` — the `635ef63` bare-name read's
         // cross-module twin, which the compiled tiers already run.
         // Only when the checker typed the whole member expression as
         // a fn, and only when the base names an imported module (a
@@ -13176,7 +13176,7 @@ impl<'t> Machine<'t> {
             }
         }
         // A payload-free variant as a bare value (`Ordering.Less`,
-        // #23's member form; s155 needs it for every `Ord.cmp` body):
+        // #23's member form; wolf-lang#328 needs it for every `Ord.cmp` body):
         // the checker typed the expression as the enum, and the
         // member names one of its variants with no payload — the
         // value is that tag. The call form (`Color.Rgb(1, 2, 3)`)
@@ -13206,13 +13206,13 @@ impl<'t> Machine<'t> {
             let m = MemberExpr::cast(e).expect("kind");
             if let (Some(base), Some(member)) = (m.base(), m.member()) {
                 let field = self.text(member.span);
-                // s209: `p[i].f` through a raw pointer to a `#[repr(c)]`
+                // wolf-lang#587: `p[i].f` through a raw pointer to a `#[repr(c)]`
                 // struct reads the field's bytes at the clause's layout
-                // (s213: `(*p).f` and nested paths too).
+                // (`bc173bf`: `(*p).f` and nested paths too).
                 if self.raw_field_path(e).is_some() {
                     return Ok(self.raw_field_read(e)?.expect("a raw field path"));
                 }
-                // `s.bytes().len` reads the view (#232; s153, #308):
+                // `s.bytes().len` reads the view (#232; wolf-lang#322, #308):
                 // the receiver's byte count, nothing minted.
                 let bv = match found!(self.eval_bytes_view(base)) {
                     Some(octets) if field == "len" => {
@@ -13235,7 +13235,7 @@ impl<'t> Machine<'t> {
                     Value::Map(id) if field == "len" => {
                         Ok(Flow::Val(Value::Int(self.maps[id].len() as i64)))
                     }
-                    // s37: `s.len` — bytes, O(1) (D24/D25).
+                    // `01ab40c`: `s.len` — bytes, O(1).
                     Value::Str(s) if field == "len" => Ok(Flow::Val(Value::Int(s.len() as i64))),
                     Value::Shared(c) => {
                         let payload = self.cells[c].value.clone();
@@ -13285,7 +13285,7 @@ impl<'t> Machine<'t> {
 
     // ---------------------------------------------------- str tier --
 
-    /// `s[a..b]` — the D25 checked slice: byte offsets, `^n` from the
+    /// `s[a..b]` — the checked slice: byte offsets, `^n` from the
     /// end, open ends default to the string's edges. OOB and
     /// split-code-point offsets are *defined checks*: a deterministic
     /// `bounds` trap, never UB and never a garbled slice. The
@@ -13294,7 +13294,7 @@ impl<'t> Machine<'t> {
     /// Resolve a subscript-position range against `len` — the shared
     /// endpoint surface of `str` and `List` (s128, #171)
     /// slices: open sides default to the edges, `^n` counts from the
-    /// end, the D61 origin shift applies to spelled plain endpoints,
+    /// end, the origin shift applies to spelled plain endpoints,
     /// and `lo <= hi <= len` traps `bounds` otherwise. The in-domain
     /// answer rides back as `Value::Range { lo, hi }`.
     fn slice_bounds(&mut self, rn: &'t GreenNode, len: i64, at: Span) -> E<Flow> {
@@ -13308,7 +13308,7 @@ impl<'t> Machine<'t> {
         if lo < 0 || hi < lo || hi > len {
             return self.trap("bounds", "mem.ub.defined", at);
         }
-        // A SUBSCRIPT range is never a `range[char]` (s158): `^n` and
+        // A SUBSCRIPT range is never a `range[char]` (wolf-lang#357): `^n` and
         // the open sides resolve against a length, and only `int`
         // indexes a collection.
         Ok(Flow::Val(Value::Range {
@@ -13336,7 +13336,7 @@ impl<'t> Machine<'t> {
             .find(|t| matches!(t.kind, SyntaxKind::DotDot | SyntaxKind::DotDotEq))
             .map(|t| t.span.lo)
             .unwrap_or(rn.span.hi);
-        // The origin shift (D61 `[gram.expr.index.origin]`): under
+        // The origin shift (`[gram.expr.index.origin]`): under
         // origin 1 a spelled plain START endpoint shifts down by one
         // (checked), a spelled plain END endpoint is inclusive — the
         // 0-based exclusive bound numerically, so `..=` adds nothing —
@@ -13490,7 +13490,7 @@ impl<'t> Machine<'t> {
     /// (`*T` → `T`), read off the receiver. The element expression's
     /// recorded type is not enough: a write's place carries none, so a
     /// `*i64` store wrote one byte at offset `i` and the read of the
-    /// same element took eight at `8 * i` (kw01 — the checked machine
+    /// same element took eight at `8 * i` (wolf-lang#543 — the checked machine
     /// printed `0` for `w[1] = 9; w[1]`). Falls back to the element
     /// expression's type where the receiver records none.
     fn raw_elem_size(&self, e: &'t GreenNode) -> u64 {
@@ -13520,7 +13520,7 @@ impl<'t> Machine<'t> {
     }
 
     /// Does a read through `ptr` sign-extend? A signed integer pointee
-    /// narrower than the word does (wolf-lang#561: before kw06
+    /// narrower than the word does (wolf-lang#561: before wolf-lang#565
     /// every raw read zero-extended, so `*i32` holding -6 read back
     /// 4294967290 here while native, release and lupin read -6).
     fn raw_ptr_signed(&self, ptr: &GreenNode) -> bool {
@@ -13587,7 +13587,7 @@ impl<'t> Machine<'t> {
         self.raw_read_at(at, size, signed, e.span)
     }
 
-    /// s209 (`[mem.unsafe.raw.4]`, ruling #36 = A): an ordinary raw
+    /// wolf-lang#587 (`[mem.unsafe.raw.4]`, A): an ordinary raw
     /// access whose pointee is `align`-aligned must sit at a multiple
     /// of `align`, or it is row L4. Asked before the row-ordered check
     /// and only of a pointer with an allocation, as L3 is
@@ -13646,8 +13646,8 @@ impl<'t> Machine<'t> {
         Ok(Flow::Val(Value::Int(n)))
     }
 
-    /// s209: the clause layout (`[abi.layout.c]`, `.packed`, `.align`)
-    /// of the struct a raw element names — `p[i]`, or (s213) `*p` —
+    /// wolf-lang#587: the clause layout (`[abi.layout.c]`, `.packed`, `.align`)
+    /// of the struct a raw element names — `p[i]`, or (`bc173bf`) `*p` —
     /// when `p` is a `*S` whose `S` has one.
     fn raw_struct_pointee(&self, elem: &'t GreenNode) -> Option<wolf_sema::layout::CLayout> {
         let ptr = match elem.kind {
@@ -13705,7 +13705,7 @@ impl<'t> Machine<'t> {
         None
     }
 
-    /// s213 (wolf-lang#577): a field path rooted at a raw element —
+    /// `bc173bf` (wolf-lang#577): a field path rooted at a raw element —
     /// `p[i].f`, `(*p).f`, `p[i].a.b` — as (the element expression,
     /// the field names root-outward, the element struct's layout).
     #[allow(clippy::type_complexity)]
@@ -13755,7 +13755,7 @@ impl<'t> Machine<'t> {
         })
     }
 
-    /// s209 (`[mem.unsafe.raw.4]`, `[abi.layout.packed]`), s213: the
+    /// wolf-lang#587 (`[mem.unsafe.raw.4]`, `[abi.layout.packed]`), `bc173bf`: the
     /// access to a field path at the element `base`. It is the STRUCT
     /// that must be aligned (row L4): `align_of(S)`, which is 1 for a
     /// packed struct, so a packed `u64` at offset 2 is an ordinary
@@ -13829,8 +13829,8 @@ impl<'t> Machine<'t> {
         )
     }
 
-    /// s209: `p[i].f`, a scalar field read through a raw element of a
-    /// `#[repr(c)]` struct; s213: `(*p).f` and nested paths too.
+    /// wolf-lang#587: `p[i].f`, a scalar field read through a raw element of a
+    /// `#[repr(c)]` struct; `bc173bf`: `(*p).f` and nested paths too.
     fn raw_field_read(&mut self, e: &'t GreenNode) -> E<Option<Flow>> {
         let Some((elem, path, lay)) = self.raw_field_path(e) else {
             return Ok(None);
@@ -13842,7 +13842,7 @@ impl<'t> Machine<'t> {
             .map(Some)
     }
 
-    /// kw06: the pointer a prefix `*p` reads or writes through — `p`
+    /// wolf-lang#565: the pointer a prefix `*p` reads or writes through — `p`
     /// evaluated as a read, never a move (a pointer is a copy).
     fn raw_deref_ptr(&mut self, e: &'t GreenNode) -> E<PtrVal> {
         let Some(operand) = PrefixExpr::cast(e).and_then(|d| d.operand()) else {
@@ -13862,7 +13862,7 @@ impl<'t> Machine<'t> {
         Ok(p)
     }
 
-    /// kw06: `*p` — `p[0]` spelled as a dereference.
+    /// wolf-lang#565: `*p` — `p[0]` spelled as a dereference.
     fn raw_deref_read(&mut self, e: &'t GreenNode) -> E<Flow> {
         let p = self.raw_deref_ptr(e)?;
         let operand = PrefixExpr::cast(e)
@@ -13914,14 +13914,14 @@ impl<'t> Machine<'t> {
         ty_span: Span,
         span: Span,
     ) -> E<Flow> {
-        // s209: a scalar pointee's alignment is its size (row L4); a
+        // wolf-lang#587: a scalar pointee's alignment is its size (row L4); a
         // compound assignment is one access, asked once, as a write.
         self.raw_align_check(at, size, true, span)?;
         self.raw_write_unchecked(at, size, signed, v, op, ty_span, span)
     }
 
     /// [`Machine::raw_write_at`] once row L4 has been asked by the
-    /// caller — s213's field store asks it on the STRUCT's alignment at
+    /// caller — `bc173bf`'s field store asks it on the STRUCT's alignment at
     /// the element, not on the field's size at the field.
     #[allow(clippy::too_many_arguments)]
     fn raw_write_unchecked(
@@ -13978,7 +13978,7 @@ impl<'t> Machine<'t> {
                 match (src_t, tgt_t, v) {
                     // ptr -> ptr: free retyping, same tag.
                     (TyKind::Ptr(_), TyKind::Ptr(_), Value::Ptr(p)) => Ok(Flow::Val(Value::Ptr(p))),
-                    // ptr -> int: exposes the tag. kw06 (the compiled
+                    // ptr -> int: exposes the tag. wolf-lang#565 (the compiled
                     // tiers' rule, `[mem.prov.expose]`): a 64-bit target
                     // is the address's bits; a narrower one is the
                     // address as `uint` under `[type.numlit.cast.narrow]`.
@@ -14009,7 +14009,7 @@ impl<'t> Machine<'t> {
                     _ => self.refuse("this raw bridge shape", e.span),
                 }
             }
-            // s121 (D58): `char as int` — total; the scalar value.
+            // `a900b8c`: `char as int` — total; the scalar value.
             Some(CastKind::CharToInt) => {
                 let v = val!(self.eval(inner));
                 match v {
@@ -14017,7 +14017,7 @@ impl<'t> Machine<'t> {
                     _ => self.refuse("a char cast of a non-char value", e.span),
                 }
             }
-            // s121 (D58): `int as char` — D56's trapping family. A
+            // `a900b8c` `int as char` — the trapping cast family. A
             // value outside `0..=0x10FFFF` or inside the surrogate
             // gap `0xD800..=0xDFFF` is the overflow trap, by name:
             // `char::from_u32`'s domain IS the ruled domain, so the
@@ -14032,7 +14032,7 @@ impl<'t> Machine<'t> {
                     _ => self.refuse("an int-to-char cast of a non-int value", e.span),
                 }
             }
-            // s135 (D72): `byte as int` — total; the octet's value.
+            // wolf-lang#229: `byte as int` — total; the octet's value.
             Some(CastKind::ByteToInt) => {
                 let v = val!(self.eval(inner));
                 match v {
@@ -14040,7 +14040,7 @@ impl<'t> Machine<'t> {
                     _ => self.refuse("a byte cast of a non-byte value", e.span),
                 }
             }
-            // s135 (D72): `int as byte` — the low eight bits, never a
+            // wolf-lang#229: `int as byte` — the low eight bits, never a
             // trap ([type.byte.cast]): `256 as byte` is 0, `-1 as byte`
             // is 255. `as u8` on the host is exactly that truncation.
             Some(CastKind::IntToByte) => {
@@ -14051,7 +14051,7 @@ impl<'t> Machine<'t> {
                 }
             }
             Some(CastKind::Unsize) => {
-                // D47 (s98's checked twin): `place as dyn Trait`. The
+                // `de9b737`'s checked twin: `place as dyn Trait`. The
                 // cast READS the place (a lend, never a move — the
                 // static loan already guards every write under a live
                 // pair), and the value carries the concrete type's
@@ -14072,7 +14072,7 @@ impl<'t> Machine<'t> {
             }
             _ => {
                 let v = val!(self.eval(inner));
-                // A numeric cast CONVERTS (D54.4, `[type.numlit.cast]`).
+                // A numeric cast CONVERTS (`[type.numlit.cast]`).
                 // This arm used to be "value-preserving" in the Rust
                 // sense — it handed the operand's `Value` straight
                 // back — so `n as f64` stayed a `Value::Int` and
@@ -14086,10 +14086,10 @@ impl<'t> Machine<'t> {
                 // printed `3.7`, and `1e300 as int` and `nan as int`
                 // ran to exit 0 where `[type.numlit.cast.trunc]` traps.
                 // The target type decides, exactly as the literal path
-                // has decided since s38.
+                // has decided since `5be3dd2`.
                 match (self.expr_ty(e.span), &v) {
                     (Some(TyKind::Prim(Prim::F64)), Value::Int(n)) => {
-                        // s220: a `u64` cell is its bit pattern.
+                        // wolf-lang#638: a `u64` cell is its bit pattern.
                         let x = if self.wide_unsigned_at(inner.span) {
                             *n as u64 as f64
                         } else {
@@ -14116,7 +14116,7 @@ impl<'t> Machine<'t> {
                             if !t.is_finite() || t < lo || t >= hi {
                                 return self.trap("overflow", "mem.ub.defined", e.span);
                             }
-                            // s220: a `u64`/`uint` target holds up to
+                            // wolf-lang#638: a `u64`/`uint` target holds up to
                             // `2^64 - 1` (`int_cast_bounds`), kept as
                             // its bit pattern.
                             if matches!(p, Prim::U64 | Prim::Uint) {
@@ -14131,13 +14131,13 @@ impl<'t> Machine<'t> {
                 // out-of-range narrowing traps (X3 posture).
                 if let Value::Int(n) = v {
                     // The source's VALUE first, as `i128` so the whole
-                    // of `u64` fits (s220, wolf-lang#551): a 64-bit
+                    // of `u64` fits (wolf-lang#638, wolf-lang#551): a 64-bit
                     // unsigned source is held as its bit pattern, every
                     // other integer as its value — a signed narrow
                     // wrapping value sign-extended (wolf-lang#553). Until
-                    // kw03 a signed wrapping value's stored mask was
+                    // wolf-lang#552 a signed wrapping value's stored mask was
                     // range-checked as if it were the value, and until
-                    // s220 a `wrapping[u64]` above `i64::MAX` cast into
+                    // wolf-lang#638 a `wrapping[u64]` above `i64::MAX` cast into
                     // `u64`/`uint` was refused by name.
                     let src: i128 = if self.wide_unsigned_at(inner.span) {
                         i128::from(n as u64)
@@ -14154,7 +14154,7 @@ impl<'t> Machine<'t> {
                     }
                     // `[type.numlit.cast.narrow]` (K12, wolf-lang#533):
                     // an integer cast keeps the value or traps
-                    // (overflow) when the target cannot hold it. D56's
+                    // (overflow) when the target cannot hold it. The
                     // `wrapping[T] as int` is this rule's case.
                     if let Some((lo, hi)) = self.int_target_range(e.span)
                         && (src < lo || src > hi)
@@ -14282,7 +14282,7 @@ impl<'t> Machine<'t> {
 
     fn eval_call(&mut self, e: &'t GreenNode) -> E<Flow> {
         let d = CallExpr::cast(e).expect("kind");
-        // A folded comptime call site (s71) IS its value: the machine
+        // A folded comptime call site (`3d5cee6`) IS its value: the machine
         // never steps into the comptime callee, and never evaluates
         // the arguments (a type argument has no runtime value at all).
         if let Some(f) = self.ctx().folds.get(&e.span) {
@@ -14338,7 +14338,7 @@ impl<'t> Machine<'t> {
                 self.pools.push(Vec::new());
                 return Ok(Flow::Val(Value::Pool(id)));
             }
-            // s226 — `Mutex(v)` (`[conc.mm.hb.mutex]`): a sync object,
+            // wolf-lang#657 — `Mutex(v)` (`[conc.mm.hb.mutex]`): a sync object,
             // numbered in creation order (`[conc.when.order]`).
             Some(TyKind::Mutex(_))
                 if d.callee().is_some_and(|c| {
@@ -14418,7 +14418,7 @@ impl<'t> Machine<'t> {
         // Builtins without a signature (`print`, `print_raw`,
         // `assert`).
         //
-        // s157 (#44): a DECLARED item wins the bare name, so this
+        // wolf-lang#358 (#44): a DECLARED item wins the bare name, so this
         // table is read only where sema recorded no call surface —
         // exactly where the name really is ambient
         // (`[conf.resolve.ambient]`). The native tier reads it the
@@ -14431,11 +14431,11 @@ impl<'t> Machine<'t> {
         #[cfg(feature = "payload-observe")]
         crate::payload_observer::enter_builtin(&callee_name);
         match callee_name.as_str() {
-            // kw11 (`[conc.mm.fence]`): one task at a time, every
+            // wolf-lang#593 (`[conc.mm.fence]`): one task at a time, every
             // operation whole — every fence is already in force here;
             // the operand is a mark, never evaluated.
             "fence" => return Ok(Flow::Val(Value::Unit)),
-            // `[type.min]` (s289, wolf-lang#708): two operands of one
+            // `[type.min]` (wolf-lang#1086, #1087 and #1090, wolf-lang#708): two operands of one
             // integer type, each evaluated once, left to right; the smaller
             // is the answer, compared as `<=` compares them (a 64-bit
             // unsigned operand by its bit pattern, the compiled tiers'
@@ -14480,45 +14480,45 @@ impl<'t> Machine<'t> {
                 self.emit(callee_name.starts_with('e'), out.as_bytes());
                 return Ok(Flow::Val(Value::Unit));
             }
-            // The s38 io/fs builtin tier. Errors are D30 payload rows,
+            // The `5be3dd2` io/fs builtin tier. Errors are payload rows,
             // never traps: the machine performs the REAL host
             // operation (checked execution is a host process; the
             // comptime sandbox is the one place these are refused) and
             // maps `io::ErrorKind` onto each builtin's declared tags.
             "read_line" | "fs_read_text" | "fs_write_text" | "fs_open" | "fs_create"
             | "fs_read" | "fs_write" | "fs_close" | "fs_remove" | "fs_exists"
-            // The s90 additions (#51/#52): bytes, directories,
+            // The `17ba766` additions (#51/#52): bytes, directories,
             // metadata, rename, and the moded open.
             | "fs_open_mode" | "fs_read_bytes" | "fs_write_bytes" | "fs_read_chunk"
             | "fs_write_chunk" | "fs_read_dir" | "fs_create_dir" | "fs_create_dir_all"
             | "fs_remove_dir" | "fs_remove_dir_all" | "fs_rename" | "fs_is_file"
             | "fs_is_dir" | "fs_size" | "fs_modified_ms"
-            // s142 (#261): the stat on an open handle.
+            // wolf-lang#269 (#261): the stat on an open handle.
             | "fs_fstat"
-            // s218 (#625, #626): the full record by path, the link's
+            // wolf-lang#637 (#625, #626): the full record by path, the link's
             // target, the typed listing.
             | "fs_stat" | "fs_lstat" | "fs_read_link" | "fs_read_dir_entries"
-            // s272 (#686): the file system's record.
+            // wolf-lang#1009 and #1023 (#686): the file system's record.
             | "fs_statfs"
-            // s199 (#426): the handle's offset.
+            // wolf-lang#512 (#426): the handle's offset.
             | "fs_seek" | "fs_tell" | "fs_read_at"
-            // s200 (#417): the fused chunk copy.
+            // wolf-lang#627 (#417): the fused chunk copy.
             | "fs_copy_chunk"
-            // s230 (#346, #698, #699, #700, #702): a mode, a mode at
+            // wolf-lang#712 (#346, #698, #699, #700, #702): a mode, a mode at
             // creation, the links, the times, the length.
             | "fs_set_mode" | "fs_open_perm" | "fs_create_dir_mode" | "fs_symlink"
             | "fs_link" | "fs_set_times" | "fs_truncate"
-            // s236 (#701): a file's owner, by path and on a handle.
+            // wolf-lang#747 (#701): a file's owner, by path and on a handle.
             | "fs_set_owner" | "fs_set_owner_fd"
-            // s248 (#796, #797): the syncs and the canonical path.
+            // wolf-lang#804 (#796, #797): the syncs and the canonical path.
             | "fs_sync" | "fs_sync_dir" | "fs_realpath"
-            // s254 (#820, #818): access, the lock, the handle's record, the
+            // wolf-lang#848 (#820, #818): access, the lock, the handle's record, the
             // fifo, the descriptor's flag and the one write.
             | "fs_access" | "fs_lock" | "fs_unlock" | "fs_fstat_record" | "fs_mkfifo"
             | "fs_set_nonblock" | "fs_write_some"
-            // s253 (#815): an inherited descriptor made a handle.
+            // wolf-lang#847 (#815): an inherited descriptor made a handle.
             | "fs_adopt"
-            // s277 (#707, #1029, #1030, #1031, #1033): the calls relative to
+            // wolf-lang#1034 (#707, #1029, #1030, #1031, #1033): the calls relative to
             // a held directory and the mode set on a handle.
             | "fs_open_at" | "fs_stat_at" | "fs_lstat_at" | "fs_remove_at"
             | "fs_remove_dir_at" | "fs_create_dir_at" | "fs_symlink_at" | "fs_link_at"
@@ -14545,8 +14545,8 @@ impl<'t> Machine<'t> {
                 }
                 return self.io_fs_builtin(&callee_name, argv, e.span);
             }
-            // The s39 net builtin tier: same posture as fs — real host
-            // operations, D30 rows, comptime is the one refusal site.
+            // The wolf-lang#37 and #45 net builtin tier: same posture as fs — real host
+            // operations, error rows, comptime is the one refusal site.
             "net_listen" | "net_listen_unix" | "net_connect_unix" | "net_listen_with"
             | "net_adopt_listener" | "net_wait" | "net_port" | "net_accept" | "net_connect"
             // wolf-lang#1146: the dial with a budget.
@@ -14555,7 +14555,7 @@ impl<'t> Machine<'t> {
             // `[os.net.io.until]`.
             | "net_resolve" | "net_resolve_until" | "net_connect_addrs_within"
             | "net_connect_addrs_until" | "net_read_bytes_until" | "net_write_bytes_until"
-            // s290: the send that counts and the peer's credentials.
+            // wolf-lang#1089 and #1102: the send that counts and the peer's credentials.
             | "net_write_some" | "net_peer_cred"
             | "net_read" | "net_write" | "net_read_bytes" | "net_write_bytes" | "net_close"
             | "net_deadline" | "net_writev" | "net_writev_head" | "net_nodelay" => {
@@ -14570,7 +14570,7 @@ impl<'t> Machine<'t> {
                         argv.push(x);
                     }
                 }
-                // s239 (#751): the net family keeps the task's host
+                // wolf-lang#760 (#751): the net family keeps the task's host
                 // number as the fs family does — cleared on entry, a
                 // refusal's left behind.
                 FS_HOST_ERROR.with(|c| c.set(0));
@@ -14578,75 +14578,75 @@ impl<'t> Machine<'t> {
                 self.last_os_error = FS_HOST_ERROR.with(std::cell::Cell::get);
                 return r;
             }
-            // The s40 os/env, time, and json builtin tiers: fs/net
+            // The `73ea338` os/env, time, and json builtin tiers: fs/net
             // posture again — the checked machine performs the real
             // host operation (json is pure computation), errors are
-            // the declared D30 rows, and the comptime sandbox is the
+            // the declared error rows, and the comptime sandbox is the
             // one refusal site.
             "env_arg0" | "env_args_bytes" | "env_args" | "env_get" | "env_set" | "env_vars" | "os_cwd" | "os_exe" | "os_cpus"
             | "os_exit"
             | "os_spawn" | "os_spawn_with" | "os_wait" | "os_kill" | "os_signal_listen"
             | "os_spawn_fds" | "os_pipe" | "os_chdir" | "os_isatty"
-            // s219 (#622): dispositions, the poll, the job spawn, the
+            // wolf-lang#636 (#622): dispositions, the poll, the job spawn, the
             // child's pid and status, the group and the terminal.
             | "os_signal_ignore" | "os_signal_default" | "os_signal_poll" | "os_spawn_job"
-            // s290: the spawn in a new session, this process into one, its id.
+            // wolf-lang#1089 and #1102: the spawn in a new session, this process into one, its id.
             | "os_spawn_session" | "os_setsid" | "os_sid"
-            // s292: the pty pair, its name, the size set, a setting by
+            // wolf-lang#1091: the pty pair, its name, the size set, a setting by
             // RFC 4254 opcode.
             | "os_term_open_pty" | "os_term_pty_name" | "os_term_set_size" | "os_term_attr"
             | "os_term_set_attr"
             | "os_proc_pid" | "os_wait_status" | "os_pgid" | "os_term_foreground"
             | "os_term_set_foreground" | "os_term_mode" | "os_term_set_mode"
-            // s248 (#794): the terminal restored at the machine's end.
+            // wolf-lang#804 (#794): the terminal restored at the machine's end.
             | "os_term_restore_at_exit"
-            // s225 (#534): the removal and the exec.
+            // wolf-lang#651 (#534): the removal and the exec.
             | "env_unset" | "os_exec"
-            // s230 (#704): the file mode creation mask.
+            // wolf-lang#712 (#704): the file mode creation mask.
             | "os_umask"
-            // s232 (#679, #681, #141): the disposition read, the send,
+            // wolf-lang#715 (#679, #681, #141): the disposition read, the send,
             // a meaning's number, this process's id and its parent's.
             | "os_signal_ignored" | "os_signal_send" | "os_signal_number" | "os_pid" | "os_ppid"
-            // s234 (#719): the window's size, the special characters, the
+            // wolf-lang#725 (#719): the window's size, the special characters, the
             // wait on a descriptor and a signal set.
             | "os_term_size" | "os_term_chars" | "os_signal_wait_fd"
-            // s248 (#795): the wait over several descriptors.
+            // wolf-lang#804 (#795): the wait over several descriptors.
             | "os_signal_wait_fds"
-            // s290: the one wait over both tables, and the set.
+            // wolf-lang#1089 and #1102: the one wait over both tables, and the set.
             | "os_wait_ready" | "os_ready_open" | "os_ready_set" | "os_ready_wait"
             | "os_ready_close"
-            // s236 (#633, #742): who the process runs as, and the drop.
+            // wolf-lang#747 (#633, #742): who the process runs as, and the drop.
             | "os_uid" | "os_euid" | "os_gid" | "os_egid" | "os_groups" | "os_set_ids"
-            // s241 (#739, #740, #741, #762): the group and all sends, the
+            // wolf-lang#768 (#739, #740, #741, #762): the group and all sends, the
             // move into a group, the host's last number, its real-time
             // range and a signal's words.
             | "os_signal_send_group" | "os_signal_send_all" | "os_set_pgid" | "os_signal_last"
             | "os_signal_realtime" | "os_signal_text"
-            // s242 (#680): the poll of the children.
+            // wolf-lang#771 (#680): the poll of the children.
             | "os_wait_poll"
             // wolf-lang#1153: the subreaper attribute and the adopted poll.
             | "os_subreaper_set" | "os_subreaper" | "os_wait_adopted_poll"
-            // s246 (#785, ruling #88 R3 D): the statuses that carry a core.
+            // wolf-lang#789 (#785, answer R3 D): the statuses that carry a core.
             | "os_wait_status_core" | "os_wait_poll_core"
-            // s247 (ruling #90): the fork, refused by name.
+            // wolf-lang#803: the fork, refused by name.
             | "os_fork"
-            // s246 (#783, #784): one meaning's disposition, the end by a
+            // wolf-lang#789 (#783, #784): one meaning's disposition, the end by a
             // signal.
             | "os_signal_ignore_one" | "os_signal_default_one" | "os_exit_signal"
             | "os_signal_wait" | "os_signal_raise" | "os_random" | "time_now_ms" | "time_unix_ms"
-            // s248 (#798): the clock at nanoseconds.
+            // wolf-lang#804 (#798): the clock at nanoseconds.
             | "os_clock_ns"
-            // s253 (#811, #819): the core limit, its set, the end with no
+            // wolf-lang#847 (#811, #819): the core limit, its set, the end with no
             // core; the OS and the architecture.
             | "os_core_limit" | "os_set_core_limit" | "os_core_off" | "os_name" | "os_arch"
             // wolf-lang#858: the machine's name.
             | "os_hostname"
-            // s272 (#921, #922, #975): the root, the nice value and its set,
+            // wolf-lang#1009 and #1023 (#921, #922, #975): the root, the nice value and its set,
             // one meaning's action.
             | "os_chroot" | "os_getpriority" | "os_setpriority" | "os_signal_action_one"
             | "time_sleep_ms" | "json_valid" | "json_get" | "json_type" | "json_len"
             | "str_from_utf8"
-            // s200 (#411, #407): the byte scan, and the task's host code.
+            // wolf-lang#627 (#411, #407): the byte scan, and the task's host code.
             | "bytes_find" | "bytes_count" | "os_error" | "os_error_text" => {
                 let mut argv = Vec::new();
                 for a in d.args().into_iter().flat_map(|l| l.args()) {
@@ -14674,16 +14674,16 @@ impl<'t> Machine<'t> {
                     n if n.starts_with("time_") || n == "os_clock_ns" => {
                         self.time_builtin(n, argv, e.span)
                     }
-                    // s260 (#682): the spawn family and the exec keep the
+                    // wolf-lang#896 (#682): the spawn family and the exec keep the
                     // program step's host number, as the fs family does.
                     //
-                    // s272 (#921, #922, #975): so do the change of root, the
+                    // wolf-lang#1009 and #1023 (#921, #922, #975): so do the change of root, the
                     // nice value's set and the action query (`[os.fs.error]`).
                     n @ ("os_spawn" | "os_spawn_with" | "os_spawn_fds" | "os_spawn_job"
                     | "os_exec" | "os_chroot" | "os_setpriority" | "os_signal_action_one"
-                    // s290: the spawn in a new session and the move into one.
+                    // wolf-lang#1089 and #1102: the spawn in a new session and the move into one.
                     | "os_spawn_session" | "os_setsid"
-                    // s292: the pty open.
+                    // wolf-lang#1091: the pty open.
                     | "os_term_open_pty"
                     // wolf-lang#858: the node name's read.
                     | "os_hostname") => {
@@ -14695,7 +14695,7 @@ impl<'t> Machine<'t> {
                     n => self.os_builtin(n, argv, e.span),
                 };
             }
-            // The region accounting queries (s131, #187): reads of
+            // The region accounting queries (wolf-lang#202, #187): reads of
             // this machine's own region ledger — no host operation,
             // no row, the native tier's `wolf_rt` shims mirrored.
             "region_bytes" | "live_region_bytes" => {
@@ -14729,7 +14729,7 @@ impl<'t> Machine<'t> {
                         val!(self.eval_bin_capture(condition, Some(&mut compared)))
                     } else { val!(self.eval(v)) };
                     if !matches!(x, Value::Bool(true)) {
-                        // s169: the message was ALREADY evaluated here
+                        // wolf-lang#427: the message was ALREADY evaluated here
                         // and then discarded. Keeping it is the whole
                         // of `trap_message` ([proto.record.trap]) —
                         // the evaluation order is untouched, so a
@@ -14754,7 +14754,7 @@ impl<'t> Machine<'t> {
             }
             _ => {}
         }
-        // A payload-carrying raise (`return tag(x)`, s15/s37): no
+        // A payload-carrying raise (`return tag(x)`, `01ab40c`): no
         // CallSig — the checker injected the tag; the recorded type
         // is the `!T` union and the callee names a declared tag.
         if cs.is_none()
@@ -14777,9 +14777,9 @@ impl<'t> Machine<'t> {
             return self.refuse("calls outside the modelled surface", e.span);
         };
         // A QUALIFIED dispatch (`Trait.method(recv, …)` or a
-        // qualified inherent) carries an s17 record at the call span:
+        // qualified inherent) carries a sema record at the call span:
         // the first argument is the receiver, and the record — not
-        // the callee name — names the body (#12, the s18 rule).
+        // the callee name — names the body (#12, the rule).
         if let Some(rec) = self.ctx().dispatch.get(&e.span) {
             enum Q {
                 I(String),
@@ -14881,7 +14881,7 @@ impl<'t> Machine<'t> {
                     };
                     match callee_value {
                         Some(Value::Fn(b)) => Some(b),
-                        // s226: a closure value — its own frame, its
+                        // wolf-lang#657: a closure value — its own frame, its
                         // captures bound in it.
                         Some(Value::Closure(cid)) => {
                             let mut args = Vec::new();
@@ -15016,7 +15016,7 @@ impl<'t> Machine<'t> {
         self.pending_rigids = rigids;
         let out = self.call_body(body, vals)?;
         // A raised row tag crosses the call as the error flow — the
-        // caller's `?`/`else`/`match` observes it (D30).
+        // caller's `?`/`else`/`match` observes it.
         if let Value::ErrTag { .. } = out {
             return Ok(raise(out));
         }
@@ -15043,7 +15043,7 @@ impl<'t> Machine<'t> {
                 let Some(place) = found!(self.place_of(inner)) else {
                     return self.refuse("`mut` of a non-place in checked execution", v.span);
                 };
-                // kw02: a raw pointer lent by `mut` is the caller's
+                // wolf-lang#549: a raw pointer lent by `mut` is the caller's
                 // pointer VARIABLE (call-by-reference-result, what the
                 // compiled tiers lower); the mode says nothing about
                 // the pointee ([mem.unsafe.raw.1]). Before `[mem.unsafe.sig]`
@@ -15061,7 +15061,7 @@ impl<'t> Machine<'t> {
             }
             _ => {
                 if let Some(place) = found!(self.place_of(inner)) {
-                    // kw02: a raw pointer passed by value is a copy of
+                    // wolf-lang#549: a raw pointer passed by value is a copy of
                     // the pointer and nothing more — raw pointers carry
                     // no aliasing assumptions ([mem.unsafe.raw.1]) and
                     // the compiled tiers give a `*T` parameter no
@@ -15078,7 +15078,7 @@ impl<'t> Machine<'t> {
 
     /// An argument that is not a place (#201). A RAW row value binds
     /// to the parameter exactly as it binds at `let`/`var` and at
-    /// assignment (#122, D52's declared-row-first reading): the
+    /// assignment (#122, the declared-row-first reading): the
     /// callee receives the row and discriminates it, which is what
     /// native and lupin do. Every other flow — a `?`-propagated
     /// error, a `return` or `break` out of a handler — leaves the
@@ -15128,7 +15128,7 @@ impl<'t> Machine<'t> {
                 // The channel owns the copy in flight
                 // (`[conc.chan.payload]`), charged when it is made.
                 self.charge_mem(slot_bytes(&x))?;
-                // s226: a send that cannot complete parks its task
+                // wolf-lang#657: a send that cannot complete parks its task
                 // (`tasks.rs`); with every task parked it is the
                 // `trap(deadlock)` #342 answered for the one task.
                 self.chan_send(id, x, e.span)
@@ -15150,7 +15150,7 @@ impl<'t> Machine<'t> {
         args: Option<wolf_ast::ArgList<'t>>,
     ) -> E<Flow> {
         let method = sig.callee.as_str();
-        // s166, s237 (wolf-lang#745) — a home-module method
+        // wolf-lang#409, wolf-lang#748 (wolf-lang#745) — a home-module method
         // (`[type.method.resolve]` step 2) IS the free call with the
         // receiver first: the home module's function is found by the
         // record's own module and name, and the receiver takes the
@@ -15181,7 +15181,7 @@ impl<'t> Machine<'t> {
             let Value::Ptr(p) = pv else {
                 return self.refuse("pointer op on a non-pointer", e.span);
             };
-            // kw11: an atomic operation's order operands are marks
+            // wolf-lang#593: an atomic operation's order operands are marks
             // (`[conc.mm.atomic.order]`), never evaluated; this
             // machine runs every order as seq_cst
             // (`[conc.mm.atomic.raw.5]`), so it does not read them.
@@ -15256,11 +15256,11 @@ impl<'t> Machine<'t> {
                 _ => self.refuse("this pointer method", e.span),
             };
         }
-        // Channel methods (#342; blocking since s226).
+        // Channel methods (#342; blocking since wolf-lang#657).
         if matches!(recv_ty, Some(TyKind::Chan(_))) {
             return self.eval_chan_method(method, recv, e, args);
         }
-        // s226: the task and proc surface.
+        // wolf-lang#657: the task and proc surface.
         match recv_ty {
             Some(TyKind::TaskScope) if method == "spawn" => {
                 return self.eval_spawn_task(recv, e, args);
@@ -15283,11 +15283,11 @@ impl<'t> Machine<'t> {
             Some(TyKind::List(_)) => {
                 #[cfg(feature = "payload-observe")]
                 crate::payload_observer::enter_container_method("list-method", method);
-                // s89 (#85): the receiver may be a PLACE or a
+                // wolf-lang#927 (#85): the receiver may be a PLACE or a
                 // TEMPORARY. A place reads without moving (`read_place`
                 // — `xs.len` must not consume `xs`); a temporary is
                 // evaluated on the spot, which is what makes the four
-                // query positions of s77's byte view — `count`,
+                // query positions of the byte view — `count`,
                 // `is_empty`, `get`, `first`/`last` on `s.bytes()` —
                 // reachable here at all. The refusal that used to
                 // stand in this spot said "List method on a temporary",
@@ -15297,7 +15297,7 @@ impl<'t> Machine<'t> {
                 let recv_val = match &recv_place {
                     Some(place) => self.read_place(place, recv.span)?,
                     // `s.bytes().len` and the query family read the
-                    // view (#232): uncharged — and since s153 (#308)
+                    // view (#232): uncharged — and since wolf-lang#322 (#308)
                     // unretained: the four queries answer off the
                     // receiver's octets and no list is minted. The
                     // mutators refuse by the same sentence a
@@ -15359,7 +15359,7 @@ impl<'t> Machine<'t> {
                 // observable only through the expression that made it,
                 // so `push`/`pop`/`clear` on one would write storage no
                 // later read can reach. On the byte view specifically
-                // there is no write path at all (s77: a str's bytes are
+                // there is no write path at all (a str's bytes are
                 // immutable, a literal's live in rodata), which is why
                 // `wolf_wir` refuses the same three spellings.
                 if matches!(method, "push" | "pop" | "clear" | "reset" | "reserve")
@@ -15371,7 +15371,7 @@ impl<'t> Machine<'t> {
                     );
                 }
                 match method {
-                    // s226 — `xs.par(f)` (`[conc.task.par]`).
+                    // wolf-lang#657 — `xs.par(f)` (`[conc.task.par]`).
                     "par" => {
                         let Some(v) = args.into_iter().flat_map(|l| l.args()).find_map(Arg::value)
                         else {
@@ -15391,14 +15391,14 @@ impl<'t> Machine<'t> {
                                 // `str` and every other non-heap value
                                 // straight back, so `Copy` elements
                                 // stay free ([mem.tier0.move.3]).
-                                // `eval_arg` answers a Flow since s161,
+                                // `eval_arg` answers a Flow since wolf-lang#394,
                                 // so each arm unwraps through `val!`.
                                 let x = if a.mode() == Some(wolf_ast::ParamMode::Take) {
                                     val!(self.eval_arg(v, Some(wolf_ast::ParamMode::Take)))
                                 } else if self.is_copy_prefix(v)
                                     && recv_place.as_ref().is_some_and(|p| self.place_is_outer(p))
                                 {
-                                    // s255 (`[mem.region.outer-write]`):
+                                    // wolf-lang#859 (`[mem.region.outer-write]`):
                                     // `push(copy e)` into an outer list —
                                     // the copy is materialized once, in
                                     // the list's birth region, by the
@@ -15430,7 +15430,7 @@ impl<'t> Machine<'t> {
                                     let x = val!(self.eval_arg(v, None));
                                     self.deep_copy(x, v.span)?
                                 };
-                                // s273 (wolf-lang#943): a slot is charged
+                                // wolf-lang#1002 (wolf-lang#943): a slot is charged
                                 // once, the first time the list holds an
                                 // element there; a push into storage a
                                 // `reset`, `clear` or `pop` left the list
@@ -15442,7 +15442,7 @@ impl<'t> Machine<'t> {
                                     let slot = slot_bytes(&x);
                                     self.charge_mem(slot)?;
                                     // The ledger charges the BIRTH region
-                                    // (s131, #187): growth stays where the
+                                    // (wolf-lang#202, #187): growth stays where the
                                     // list lives, not where the push runs.
                                     let rid = self.list_region.get(id).copied().unwrap_or(0);
                                     self.charge_region_bytes(rid, slot, e.span)?;
@@ -15453,15 +15453,15 @@ impl<'t> Machine<'t> {
                         }
                         Ok(Flow::Val(Value::Unit))
                     }
-                    // s255 (wolf-lang#821, `[type.list.reset]`): the
+                    // wolf-lang#859 (wolf-lang#821, `[type.list.reset]`): the
                     // emptying that keeps the buffer — the length to 0,
                     // the capacity kept (`Vec::clear`), no charge; the
-                    // refill reuses the charged slots (s273, #943).
+                    // refill reuses the charged slots (wolf-lang#1002, #943).
                     "reset" => {
                         self.lists[id].clear();
                         Ok(Flow::Val(Value::Unit))
                     }
-                    // s255 (wolf-lang#844, `[type.list.reserve]`): the
+                    // wolf-lang#859 (wolf-lang#844, `[type.list.reserve]`): the
                     // capacity hint — the buffer grown in place, the
                     // length and elements untouched; this machine's
                     // ledger charges what is STORED (a push charges its
@@ -15491,7 +15491,7 @@ impl<'t> Machine<'t> {
                     }
                     "len" | "count" => Ok(Flow::Val(Value::Int(self.lists[id].len() as i64))),
                     "is_empty" => Ok(Flow::Val(Value::Bool(self.lists[id].is_empty()))),
-                    // The recoverable reads (s37): misses are `{none}`
+                    // The recoverable reads (`01ab40c`): misses are `{none}`
                     // rows — absence is a row, not a trap.
                     "pop" => match self.lists[id].pop() {
                         Some(v) => Ok(Flow::Val(v)),
@@ -15538,7 +15538,7 @@ impl<'t> Machine<'t> {
                     _ => self.refuse("this List method", e.span),
                 }
             }
-            // s152 — the `Map` surface ([type.map]): the count, the
+            // wolf-lang#324 — the `Map` surface ([type.map]): the count, the
             // emptiness probe, the drain, and `pairs()` as a fresh
             // `List[(K, V)]` in insertion order (the tuple is the
             // positional struct the TupleExpr evaluator builds).
@@ -15570,7 +15570,7 @@ impl<'t> Machine<'t> {
                         self.maps[id].clear();
                         Ok(Flow::Val(Value::Unit))
                     }
-                    // s165 (#344): the key erase — the erased value, or
+                    // wolf-lang#401 (#344): the key erase — the erased value, or
                     // the `none` row with the map unchanged; the
                     // survivors keep their insertion order.
                     "remove" => {
@@ -15679,7 +15679,7 @@ impl<'t> Machine<'t> {
                         self.pools[id][index].value = Value::Uninit;
                         Ok(Flow::Val(Value::Unit))
                     }
-                    // s37 — Pool observability (wolf-lang#11's gap):
+                    // `01ab40c` — Pool observability (wolf-lang#11's gap):
                     // live-slot count and the non-trapping probe.
                     "len" | "is_empty" => {
                         let live = self.pools[id].iter().filter(|s| s.live).count() as i64;
@@ -15689,7 +15689,7 @@ impl<'t> Machine<'t> {
                             Ok(Flow::Val(Value::Bool(live == 0)))
                         }
                     }
-                    // s173 (D50): `has` is `alive` under the name the
+                    // wolf-lang#442: `has` is `alive` under the name the
                     // other containers use for the same question.
                     "alive" | "has" => {
                         let h = args.into_iter().flat_map(|l| l.args()).find_map(Arg::value);
@@ -15704,7 +15704,7 @@ impl<'t> Machine<'t> {
                             && self.pools[id][index].live;
                         Ok(Flow::Val(Value::Bool(live)))
                     }
-                    // s173 (D50): every live slot removed, every
+                    // wolf-lang#442: every live slot removed, every
                     // generation bumped — so every handle the pool
                     // ever issued is stale afterwards, by exactly the
                     // rule `remove` uses one slot at a time (X5).
@@ -15767,10 +15767,10 @@ impl<'t> Machine<'t> {
                     _ => self.refuse("this weak method", e.span),
                 }
             }
-            // s37 — the builtin `str` surface (D24/D25): pure reads
+            // `01ab40c` — the builtin `str` surface: pure reads
             // over the two-word slice; byte offsets out; misses are
             // `{none}` rows, never traps. Views materialize `List`s
-            // at v0 (the zero-copy protocol is D28's).
+            // at v0 (the zero-copy protocol comes later).
             Some(TyKind::Prim(Prim::Str)) => {
                 #[cfg(feature = "payload-observe")]
                 crate::payload_observer::enter_string_method(method);
@@ -15787,8 +15787,8 @@ impl<'t> Machine<'t> {
                 // and `^n` included — before the domain question is
                 // asked ([mem.str.get], #164). The generic argument
                 // evaluation below cannot do that: it has no length
-                // to count `^n` from. Method position is origin-free
-                // (D61), so the origin is 0 whatever scope the call
+                // to count `^n` from. Method position is origin-free,
+                // so the origin is 0 whatever scope the call
                 // sits in, exactly as the native tier passes it.
                 let mut argv = Vec::new();
                 if method == "get" {
@@ -15845,20 +15845,20 @@ impl<'t> Machine<'t> {
                         }
                         Ok(Flow::Val(Value::Str(s[a..z].to_string())))
                     }
-                    // `bytes()` is `List[byte]` (s136, wolf-lang#231):
+                    // `bytes()` is `List[byte]` (wolf-lang#236, wolf-lang#231):
                     // one `Value::Byte` per octet, charged one byte per
                     // byte. This is the MATERIALIZING position — a
                     // binding, an argument, a return; the consumed
                     // positions (`for b in s.bytes()`, `s.bytes()[i]`,
                     // the `len` family) read the receiver's own bytes
-                    // and mint nothing (s77's view; #232 on this tier).
+                    // and mint nothing (the byte view; #232 on this tier).
                     "bytes" => {
                         let items: Vec<Value> = s.bytes().map(Value::Byte).collect();
                         self.charge_mem(items.len() as u64 + 16)?;
                         let id = self.mint_list(items, e.span)?;
                         Ok(Flow::Val(Value::List(id)))
                     }
-                    // s120 (#17, [mem.str.chars]): code-point
+                    // #17, [mem.str.chars]: code-point
                     // iteration — the Unicode scalar values in string
                     // order; a scalar's UTF-8 byte extent is a
                     // function of its value, so a scan advances by
@@ -15930,7 +15930,7 @@ impl<'t> Machine<'t> {
                     "trim" => Ok(Flow::Val(Value::Str(s.trim().to_string()))),
                     "trim_start" => Ok(Flow::Val(Value::Str(s.trim_start().to_string()))),
                     "trim_end" => Ok(Flow::Val(Value::Str(s.trim_end().to_string()))),
-                    // s171 (#391): `lower`/`upper` build FRESH bytes,
+                    // wolf-lang#422 (#391): `lower`/`upper` build FRESH bytes,
                     // so each is a site exactly as `+` is
                     // (`[mem.region.escape]`) and charges the ambient
                     // region's ledger (`[mem.region.account.1]`).
@@ -15940,8 +15940,8 @@ impl<'t> Machine<'t> {
                     // lupin trapped `alloc-contract`.
                     "lower" => Ok(Flow::Val(self.mint_str(s.to_lowercase(), e.span)?)),
                     "upper" => Ok(Flow::Val(self.mint_str(s.to_uppercase(), e.span)?)),
-                    // s142 (wolf-lang#263): `to_int() -> int !
-                    // {parse}`, ruled by `[mem.str.to_int]` (s143,
+                    // wolf-lang#269 (wolf-lang#263): `to_int() -> int !
+                    // {parse}`, ruled by `[mem.str.to_int]` (wolf-lang#272,
                     // #265; the mark was `NotAnInt` until then). Surrounding `[mem.str.ws]` is ignored
                     // (`trim`'s set, which is `char::is_whitespace`'s
                     // twenty-five); then an optionally signed run of
@@ -15981,7 +15981,7 @@ impl<'t> Machine<'t> {
                             // #57).
                             return self.trap("assert", "mem.str.repeat", e.span);
                         }
-                        // s171 (#391): the ambient region's ledger too,
+                        // wolf-lang#422 (#391): the ambient region's ledger too,
                         // not the byte budget alone — charged BEFORE the
                         // bytes exist, as `+` does, so a build the cap
                         // will not admit is refused before the host
@@ -15998,7 +15998,7 @@ impl<'t> Machine<'t> {
                             // matches nothing — replace is identity.
                             return Ok(Flow::Val(Value::Str(s.clone())));
                         }
-                        // s171 (#391): the ambient region's ledger too.
+                        // wolf-lang#422 (#391): the ambient region's ledger too.
                         self.charge_str(s.len() as u64 + 16, e.span)?;
                         Ok(Flow::Val(Value::Str(s.replace(&from, &to))))
                     }
@@ -16006,8 +16006,8 @@ impl<'t> Machine<'t> {
                 }
             }
             _ => {
-                // A user method — inherent or trait — through the s17
-                // dispatch record (the s18 rule: READ the record,
+                // A user method — inherent or trait — through the sema
+                // dispatch record (the rule: READ the record,
                 // never re-derive; #12).
                 enum Target {
                     Inherent(String),
@@ -16081,11 +16081,11 @@ impl<'t> Machine<'t> {
     fn eval_c_call(&mut self, name: &str, e: &'t GreenNode) -> E<Flow> {
         #[cfg(feature = "payload-observe")]
         crate::payload_observer::enter_execution("raw-C", false);
-        // kw02 (`[abi.c.import]`): a bodyless `extern "c" fn` is C the
+        // wolf-lang#549 (`[abi.c.import]`): a bodyless `extern "c" fn` is C the
         // program links; this machine has no C membrane, so the call is
         // refused by name — never modelled from its declared signature.
         if !name.starts_with("c.") {
-            // kw05 (`[abi.asm.machines]`): a routine the manifest's
+            // wolf-lang#557 (`[abi.asm.machines]`): a routine the manifest's
             // `asm` sources define is assembly, named as such.
             let routine = name.rsplit('.').next().unwrap_or(name);
             if on_asm_roster(routine) {
@@ -16181,7 +16181,7 @@ impl<'t> Machine<'t> {
                 for t in &mut a.tags {
                     t.state = TagState::Disabled;
                 }
-                // Quarantined, never reused (D21's checker half).
+                // Quarantined, never reused (the checker half).
                 Ok(Flow::Val(Value::Unit))
             }
             "c.memset" => {
@@ -16232,9 +16232,9 @@ fn values_equal(a: &Value, b: &Value) -> bool {
         (Value::F64(x), Value::F64(y)) => x == y,
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::Str(x), Value::Str(y)) => x == y,
-        // `char` equality is scalar-value equality (D58), total.
+        // `char` equality is scalar-value equality, total.
         (Value::Char(x), Value::Char(y)) => x == y,
-        // `byte` equality is octet equality (D72), total.
+        // `byte` equality is octet equality, total.
         (Value::Byte(x), Value::Byte(y)) => x == y,
         (Value::Unit, Value::Unit) => true,
         (
@@ -16276,7 +16276,7 @@ fn values_equal(a: &Value, b: &Value) -> bool {
 /// lowering compares tag IDS, so spelling never matters there; the
 /// checked twin compares by full name or last dotted segment — a value
 /// constructed as `Pairs.Pair` matches the arm `Pair` and vice versa
-/// (s130).
+/// (wolf-lang#194).
 fn tag_name_matches(value_tag: &str, pat_name: &str) -> bool {
     if value_tag == pat_name {
         return true;
@@ -16287,7 +16287,7 @@ fn tag_name_matches(value_tag: &str, pat_name: &str) -> bool {
 }
 
 /// Dedent a `"""` string's inner bytes by the closing delimiter's
-/// column (D26): content starts on the line after the opening
+/// column: content starts on the line after the opening
 /// delimiter; the whitespace run after the last newline — the closing
 /// quotes' own indentation — strips from every line and is dropped
 /// itself.
@@ -16440,7 +16440,7 @@ fn decode_codepoint_escape(bytes: &[u8]) -> Option<(char, usize)> {
 }
 
 impl<'t> Machine<'t> {
-    /// Render a hole or print value (s143, wolf-lang#268 —
+    /// Render a hole or print value (wolf-lang#272, wolf-lang#268 —
     /// `[type.interp.value]`): the reference interpreter's `Display`,
     /// byte for byte. Type-directed where the value alone cannot tell:
     /// a positional `Struct` is a tuple or a named struct by its type,
@@ -16468,7 +16468,7 @@ impl<'t> Machine<'t> {
         }
         let kind = ty.map(|t| table.kind(t));
         match v {
-            // s220 (wolf-lang#551, #538, `[type.interp.value]`): the value
+            // wolf-lang#638 (wolf-lang#551, #538, `[type.interp.value]`): the value
             // the type holds — a `u64`/`uint` cell is its bit pattern.
             Value::Int(n) if matches!(kind, Some(TyKind::Prim(Prim::U64 | Prim::Uint))) => {
                 (*n as u64).to_string()
@@ -16476,12 +16476,12 @@ impl<'t> Machine<'t> {
             Value::Int(n) => n.to_string(),
             Value::Bool(b) => b.to_string(),
             // The shortest round-trip decimal, `std.fmt.decimal.to_str`'s
-            // layout — the s38 reference rendering (spec §7.4 candidate).
+            // layout — the `5be3dd2` reference rendering (spec §7.4 candidate).
             Value::F64(x) => wolf_sema::fmtspec::f64_shortest(*x),
             Value::Str(s) => s.clone(),
-            // `{c}` prints the CHARACTER (D58), never the code point.
+            // `{c}` prints the CHARACTER, never the code point.
             Value::Char(c) => c.to_string(),
-            // `{b}` prints the NUMBER (D72), never a character.
+            // `{b}` prints the NUMBER, never a character.
             Value::Byte(b) => b.to_string(),
             Value::Unit => "()".to_string(),
             Value::Range { start, end, .. } => format!("{start}..{end}"),
@@ -16652,7 +16652,7 @@ fn parse_uint_literal(text: &str) -> Option<u64> {
 
 fn prim_bits(p: Prim) -> Option<u32> {
     Some(match p {
-        // `char` is 4 bytes (D58) but NOT an integer: no width for
+        // `char` is 4 bytes but NOT an integer: no width for
         // the shift/arith rails — the casts are its only bridges.
         Prim::Char => return None,
         Prim::I8 | Prim::U8 | Prim::Byte => 8,
@@ -16663,8 +16663,8 @@ fn prim_bits(p: Prim) -> Option<u32> {
     })
 }
 
-/// The ledger bytes one list slot charges on this machine (s131's
-/// 16-byte value slot), and the one exception s135 rules: a `byte`
+/// The ledger bytes one list slot charges on this machine (wolf-lang#202's
+/// 16-byte value slot), and the one exception wolf-lang#229 rules: a `byte`
 /// element charges ONE byte, so `List[byte]` charges 1x its payload
 /// here as it does natively ([type.byte], [mem.region.account.1] —
 /// wolf-lang#203's ask, measured by `memory/byte_list_ledger.lu`).
@@ -16677,7 +16677,7 @@ fn slot_bytes(v: &Value) -> u64 {
 
 fn prim_size(p: Prim) -> u64 {
     // `char` has no arithmetic width (`prim_bits` is the shift rail)
-    // but a fixed 4-byte layout (D58).
+    // but a fixed 4-byte layout.
     if p == Prim::Char {
         return 4;
     }
@@ -16694,7 +16694,7 @@ fn prim_size(p: Prim) -> u64 {
 /// float→int trap of `[type.numlit.cast.trunc]` needs their edges by
 /// name — `1e300 as int` has to find one. The upper edge is exclusive
 /// because `i64::MAX as f64` rounds UP to 2^63, and `t == 2^63` is the
-/// first value that does not fit; a `u64`/`uint` reaches 2^64 (s220,
+/// first value that does not fit; a `u64`/`uint` reaches 2^64 (wolf-lang#638,
 /// wolf-lang#551). `byte` and `char` are not float targets and keep
 /// their own cast arms.
 fn int_cast_bounds(p: Prim) -> Option<(f64, f64)> {
@@ -16706,7 +16706,7 @@ fn int_cast_bounds(p: Prim) -> Option<(f64, f64)> {
     }
 }
 
-/// s220 (wolf-lang#551, #538): a 64-bit unsigned integer type — `u64` or
+/// wolf-lang#638 (wolf-lang#551, #538): a 64-bit unsigned integer type — `u64` or
 /// `uint`, through `wrapping` and `distinct`. The checked machine holds
 /// such a value as its bit pattern in an `i64` cell.
 fn wide_unsigned(table: &TypeTable, mut id: TyId) -> bool {
@@ -16719,7 +16719,7 @@ fn wide_unsigned(table: &TypeTable, mut id: TyId) -> bool {
     matches!(table.kind(id), TyKind::Prim(Prim::U64 | Prim::Uint))
 }
 
-/// s220 (wolf-lang#553, #602): a wrapping result as this machine holds
+/// wolf-lang#638 (wolf-lang#553, #602): a wrapping result as this machine holds
 /// it — the low `bits` bits, read by the inner type's signedness. An
 /// unsigned narrow value is the mask (non-negative); a signed narrow one
 /// is sign-extended from its width, so `200 as wrapping[i8]` is held as
@@ -16742,7 +16742,7 @@ fn prim_range(p: Prim) -> Option<(i64, i64)> {
         Prim::U16 => (0, 0xffff),
         Prim::U32 => (0, 0xffff_ffff),
         // 64-bit prims ride their own checked arithmetic: `i64`'s, and
-        // `u64`'s over the bit pattern a `u64`/`uint` is held as (s220,
+        // `u64`'s over the bit pattern a `u64`/`uint` is held as (wolf-lang#638,
         // wolf-lang#551; `wide_unsigned`).
         Prim::I64 | Prim::Int | Prim::U64 | Prim::Uint => return None,
         // `char`'s domain is not an interval (the surrogate gap):
@@ -16762,11 +16762,11 @@ fn collect_binding_spans(pat: &GreenNode, out: &mut Vec<Span>) {
     }
 }
 
-/// s199 (#424, `[os.fs.std]`): the first number an open answers; 0, 1
+/// wolf-lang#512 (#424, `[os.fs.std]`): the first number an open answers; 0, 1
 /// and 2 are the standard streams. `wolf_rt::fs::FIRST_HANDLE`'s twin.
 const FS_FIRST_HANDLE: usize = 3;
 
-/// s215 (`[os.fs.chdir]`): `p` as the checked machine's host call must
+/// `[os.fs.chdir]`: `p` as the checked machine's host call must
 /// see it — joined to the machine-local working directory when the
 /// program has moved it and `p` is relative, verbatim otherwise
 /// (`[os.fs.path]`: no other rewriting; an empty path stays empty, so it
@@ -16781,7 +16781,7 @@ fn resolve_in(base: &Option<std::path::PathBuf>, p: String) -> String {
     }
 }
 
-/// s215 (`[os.proc.fds]`): `wolf_rt::os::map_of`'s twin — the flat
+/// `[os.proc.fds]`: `wolf_rt::os::map_of`'s twin — the flat
 /// `[target, source, …]` list as pairs, `None` for a list that is not a
 /// map (the `invalid` row): odd, a target outside `0..=255`, a repeated
 /// target, a source below -1, more than 64 pairs. A source of -1 is
@@ -16801,7 +16801,7 @@ fn fd_map_of(flat: &[i64]) -> Option<Vec<(i64, Option<i64>)>> {
     Some(out)
 }
 
-/// s215: `canonicalize`'s answer as the host's `getcwd` spells it. On
+/// `canonicalize`'s answer as the host's `getcwd` spells it. On
 /// windows the call answers a verbatim path (`\\?\C:\…`, `\\?\UNC\…`)
 /// that `GetCurrentDirectory` never reports, so `os_cwd` after a change
 /// back to the first directory compared unequal (run 37555223637, windows
@@ -16822,7 +16822,7 @@ fn plain_path(p: std::path::PathBuf) -> std::path::PathBuf {
     p
 }
 
-/// s215: may this process enter `dir`? chdir needs search permission;
+/// may this process enter `dir`? chdir needs search permission;
 /// unix asks `access(X_OK)`, elsewhere a directory is enterable.
 #[cfg(unix)]
 fn dir_searchable(dir: &std::path::Path) -> bool {
@@ -16839,12 +16839,12 @@ fn dir_searchable(_dir: &std::path::Path) -> bool {
     true
 }
 
-/// s225 (`[os.proc.exec]`): the search path a bare program name falls
+/// wolf-lang#651 (`[os.proc.exec]`): the search path a bare program name falls
 /// back to when the handed environment names no `PATH` —
 /// `wolf_rt::exec::DEFAULT_PATH`'s twin.
 const EXEC_DEFAULT_PATH: &str = "/usr/bin:/bin";
 
-/// s225 (`[os.proc.exec]`): the program `exe` names —
+/// wolf-lang#651 (`[os.proc.exec]`): the program `exe` names —
 /// `wolf_rt::exec::resolve_program`'s twin, with every relative
 /// candidate checked against the machine-local working directory (the
 /// exec runs from it). A bare name is searched along `path`, an empty
@@ -16857,7 +16857,7 @@ const EXEC_DEFAULT_PATH: &str = "/usr/bin:/bin";
 /// print buffers out before the exec, so a refusal it can see coming
 /// must come before that, or the bytes would leave the record.
 ///
-/// s266 (#936, `[os.fs.error]`): every refusal here keeps the number the
+/// wolf-lang#949 and #954 (#936, `[os.fs.error]`): every refusal here keeps the number the
 /// exec would have met in `os_error()` — the look's own error, `EACCES`
 /// for a directory or a file without an execute bit (the kernel's answer
 /// for both), and for a bare name what `execvp(3)` reports (`ENOENT`, or
@@ -16877,7 +16877,7 @@ fn exec_resolve(
 }
 
 /// The number a program-step refusal decided without the kernel carries:
-/// `EACCES` for `denied`, `ENOENT` otherwise (s266, #936).
+/// `EACCES` for `denied`, `ENOENT` otherwise (wolf-lang#949 and #954, #936).
 fn program_refusal_number(tag: &str) -> i64 {
     #[cfg(unix)]
     {
@@ -16952,9 +16952,9 @@ fn exec_bit(_md: &std::fs::Metadata) -> bool {
     false
 }
 
-/// s225 (`[os.proc.exec]`): `wolf_rt::exec`'s steps 5 and 6 for the
+/// wolf-lang#651 (`[os.proc.exec]`): `wolf_rt::exec`'s steps 5 and 6 for the
 /// checked machine — every target saved, the map placed, the machine's
-/// working directory entered and `SIGPIPE` defaulted (s232: or ignored,
+/// working directory entered and `SIGPIPE` defaulted (wolf-lang#715: or ignored,
 /// when the program ignores `BROKEN_PIPE`), `execve`; on
 /// failure every one of those undone and the row answered. `Ok` cannot
 /// be built.
@@ -17056,7 +17056,7 @@ fn exec_replace(
             undo(&saved, &staged);
             return Err("io");
         }
-        // s232: the program's own disposition — the default unless it
+        // wolf-lang#715: the program's own disposition — the default unless it
         // ignores BROKEN_PIPE (set it, or was started with it ignored).
         let old_pipe = libc::signal(
             libc::SIGPIPE,
@@ -17073,7 +17073,7 @@ fn exec_replace(
             let _ = std::env::set_current_dir(d);
         }
         undo(&saved, &staged);
-        // s260 (#682): the failed `execve`'s number, for `os_error()`.
+        // wolf-lang#896 (#682): the failed `execve`'s number, for `os_error()`.
         FS_HOST_ERROR.with(|c| c.set(i64::from(errno)));
         Err(match errno {
             libc::ENOENT | libc::ENOTDIR => "not_found",
@@ -17083,7 +17083,7 @@ fn exec_replace(
     }
 }
 
-/// s225: windows answered `unsupported` before anything reached here.
+/// wolf-lang#651: windows answered `unsupported` before anything reached here.
 #[cfg(not(unix))]
 fn exec_replace(
     _program: &str,
@@ -17096,7 +17096,7 @@ fn exec_replace(
     Err("unsupported")
 }
 
-/// s225 (`[os.env.unset]`): a child is handed the program's environment
+/// wolf-lang#651 (`[os.env.unset]`): a child is handed the program's environment
 /// — the host's, with the machine's overlay applied: a set variable set,
 /// a removed one removed — as a native child is handed its parent's.
 fn overlay_child_env(cmd: &mut std::process::Command, overlay: &HashMap<String, Option<String>>) {
@@ -17112,7 +17112,7 @@ fn overlay_child_env(cmd: &mut std::process::Command, overlay: &HashMap<String, 
     }
 }
 
-/// s260 (#682): a spawn the host refused, as its row, the host's number
+/// wolf-lang#896 (#682): a spawn the host refused, as its row, the host's number
 /// kept for `os_error()` — `wolf_rt::os::spawn_refusal`'s twin.
 fn spawn_refusal(e: &std::io::Error) -> &'static str {
     fs_host_error(e);
@@ -17123,9 +17123,9 @@ fn spawn_refusal(e: &std::io::Error) -> &'static str {
     }
 }
 
-/// s260 (wolf-lang#682, `[os.proc.exec]`): the HAND MIRROR of
-/// `wolf_rt::os::ExecPlan` — wolf_mem and wolf_rt may not see each other
-/// (D15). A spawn with a `pre_exec` hook is forked by the standard
+/// wolf-lang#896 (wolf-lang#682, `[os.proc.exec]`): the HAND MIRROR of
+/// `wolf_rt::os::ExecPlan` — wolf_mem and wolf_rt may not see each other.
+/// A spawn with a `pre_exec` hook is forked by the standard
 /// library and exec'd with the C library's `execvp`, which runs a file
 /// the kernel refuses with `ENOEXEC` under `/bin/sh`; so a hooked spawn's
 /// LAST step is the exec, made here with `execve` alone over the
@@ -17259,7 +17259,7 @@ fn exec_last(cmd: &mut std::process::Command, plan: ExecPlan) {
     }
 }
 
-/// s215 (`[os.proc.fds]`): spawn `exe` with `args` in `cwd` (the
+/// `[os.proc.fds]`: spawn `exe` with `args` in `cwd` (the
 /// process's own when `None`) and the child's descriptors placed as
 /// `map` says — `wolf_rt::os::ChildTable::spawn_fds`'s mechanics,
 /// mirrored: stdio inherited at the `Command` level so 0..2 are still
@@ -17291,7 +17291,7 @@ fn spawn_mapped(
     }
     if map.is_empty() && job.is_none() {
         cmd.stdin(std::process::Stdio::null());
-        // s260 (#682): a hook makes the standard library exec with
+        // wolf-lang#896 (#682): a hook makes the standard library exec with
         // `execvp`, whose `ENOEXEC` fallback is `/bin/sh`; off glibc a
         // hookless spawn's `posix_spawn` falls back too.
         if (pipe_ignored || EXEC_ALWAYS_OURS)
@@ -17301,7 +17301,7 @@ fn spawn_mapped(
         }
         return cmd.spawn();
     }
-    // s219 (`[os.proc.job]`): the group, the terminal and the defaults,
+    // wolf-lang#636 (`[os.proc.job]`): the group, the terminal and the defaults,
     // done first in the hook (the tty is still this process's).
     let group = job.map_or(-1, |j| j.group as libc::pid_t);
     let session = job.is_some_and(|j| j.session);
@@ -17327,7 +17327,7 @@ fn spawn_mapped(
     // contract in a process that holds other threads.
     unsafe {
         cmd.pre_exec(move || {
-            // s290 (`[os.proc.session]`): a new session first, in place of
+            // wolf-lang#1089 and #1102 (`[os.proc.session]`): a new session first, in place of
             // the group (a new session is a new group).
             if session && libc::setsid() < 0 {
                 return Err(std::io::Error::last_os_error());
@@ -17382,7 +17382,7 @@ fn spawn_mapped(
             Ok(())
         });
     }
-    // s260 (#682): last, the exec itself — never `execvp`'s shell.
+    // wolf-lang#896 (#682): last, the exec itself — never `execvp`'s shell.
     if let Some(plan) = ExecPlan::new(exe, args, env) {
         exec_last(&mut cmd, plan);
     }
@@ -17403,7 +17403,7 @@ fn spawn_mapped(
     Ok(child)
 }
 
-/// s219: windows places no map (the caller answered `unsupported` for a
+/// wolf-lang#636: windows places no map (the caller answered `unsupported` for a
 /// non-empty one), so only the plain spawn arrives here.
 #[cfg(not(unix))]
 fn spawn_mapped(
@@ -17427,9 +17427,9 @@ fn spawn_mapped(
     cmd.spawn()
 }
 
-/// s219: what `os_spawn_job` asks of the child beyond its map.
+/// wolf-lang#636: what `os_spawn_job` asks of the child beyond its map.
 struct CheckedJob {
-    /// s290 (`[os.proc.session]`): `os_spawn_session`'s — the child leads
+    /// wolf-lang#1089 and #1102 (`[os.proc.session]`): `os_spawn_session`'s — the child leads
     /// a new session first; `group` is -1 and `tty` none beside it.
     session: bool,
     group: i64,
@@ -17437,22 +17437,22 @@ struct CheckedJob {
     defaults: i64,
 }
 
-/// s219: every listenable signal meaning
-/// (`wolf_rt::signal::meaning::LISTENABLE`; s232: twenty, bits 0..19).
+/// wolf-lang#636: every listenable signal meaning
+/// (`wolf_rt::signal::meaning::LISTENABLE`; wolf-lang#715: twenty, bits 0..19).
 const SIG_ALL: i64 = (1 << 20) - 1;
 
-/// s232: every meaning a program may send or ask the number of
+/// wolf-lang#715: every meaning a program may send or ask the number of
 /// (`wolf_rt::signal::meaning::SENDABLE`: the twenty, `KILL`, `STOP` and
 /// the six fault signals, bits 0..27).
 const SIG_SENDABLE: i64 = (1 << 28) - 1;
 
-/// s290 (`[os.ready.wait]`): bit 61 of an element, a net handle; bit 62,
+/// wolf-lang#1089 and #1102 (`[os.ready.wait]`): bit 61 of an element, a net handle; bit 62,
 /// write interest (`wolf_rt::ready`'s, mirrored: the runtime is not a
-/// dependency of this crate, D15).
+/// dependency of this crate).
 const READY_NET: i64 = 1 << 61;
 const READY_WRITE: i64 = 1 << 62;
 
-/// s290: the `poll(2)` events an entry with `interest` asks — the
+/// wolf-lang#1089 and #1102: the `poll(2)` events an entry with `interest` asks — the
 /// runtime's `ready::poll_events`, mirrored.
 #[cfg(unix)]
 fn checked_ready_events(interest: i64) -> libc::c_short {
@@ -17470,7 +17470,7 @@ fn checked_ready_events(interest: i64) -> libc::c_short {
     ev
 }
 
-/// s290 (`[os.ready.facts]`): the facts `poll(2)`'s revents give an entry
+/// wolf-lang#1089 and #1102 (`[os.ready.facts]`): the facts `poll(2)`'s revents give an entry
 /// with `interest` — the runtime's `ready::facts_of`, mirrored: a hangup
 /// or an error always comes with an interest asked.
 #[cfg(unix)]
@@ -17495,7 +17495,7 @@ fn checked_ready_facts(re: libc::c_short, interest: i64) -> i64 {
     f
 }
 
-/// s290 (`[os.net.write.some]`): one send that never parks — the runtime's
+/// wolf-lang#1089 and #1102 (`[os.net.write.some]`): one send that never parks — the runtime's
 /// `Sock::send_now`, mirrored on the machine's socket.
 fn checked_send_now(sock: &mut NetSock, bytes: &[u8]) -> std::io::Result<usize> {
     #[cfg(unix)]
@@ -17550,7 +17550,7 @@ fn checked_send_now(sock: &mut NetSock, bytes: &[u8]) -> std::io::Result<usize> 
     }
 }
 
-/// s290 (`[os.net.peer.cred]`): the peer's credentials of the `AF_UNIX`
+/// wolf-lang#1089 and #1102 (`[os.net.peer.cred]`): the peer's credentials of the `AF_UNIX`
 /// stream `raw` — the runtime's `net::peer_cred_of`, mirrored.
 #[cfg(unix)]
 fn checked_peer_cred(raw: libc::c_int) -> std::io::Result<(i64, i64, i64)> {
@@ -17641,18 +17641,18 @@ fn checked_peer_cred(raw: libc::c_int) -> std::io::Result<(i64, i64, i64)> {
     }
 }
 
-/// s232 (`[os.signal.set]`'s one shape rule): a non-empty set of
+/// wolf-lang#715 (`[os.signal.set]`'s one shape rule): a non-empty set of
 /// listenable meanings.
 fn sig_set_ok(set: i64) -> bool {
     set != 0 && set & !SIG_ALL == 0
 }
 
-/// s232: one meaning of the whole table.
+/// wolf-lang#715: one meaning of the whole table.
 fn sig_one_sendable(m: i64) -> bool {
     m > 0 && m & (m - 1) == 0 && m & !SIG_SENDABLE == 0
 }
 
-/// s232 (#691, `[os.signal.checked]`): block the twenty catchable
+/// wolf-lang#715 (#691, `[os.signal.checked]`): block the twenty catchable
 /// signals on the calling thread — `wolf conform-run --checked` calls
 /// this before it makes any other thread, so every thread it makes
 /// inherits the block — and remember the mask it had. The machine's own
@@ -17663,7 +17663,7 @@ pub fn route_signals_to_the_machine() {
     checked_sig::route_to_machine();
 }
 
-/// s232 (#681): what the `wolf` process's SIGPIPE disposition was when
+/// wolf-lang#715 (#681): what the `wolf` process's SIGPIPE disposition was when
 /// it started, before Rust's runtime set it to ignored — recorded by the
 /// `wolf` binary's start-up constructor. The checked machine answers a
 /// program's `os_signal_ignored` for `BROKEN_PIPE` from it.
@@ -17674,21 +17674,21 @@ pub fn record_inherited_sigpipe(ignored: bool) {
     );
 }
 
-/// s219: every bit a terminal mode may carry (`wolf_rt::term::mode`):
+/// wolf-lang#636: every bit a terminal mode may carry (`wolf_rt::term::mode`):
 /// canonical=1 echo=2 signals=4, vmin in bits 8..15, vtime in 16..23.
-/// s234 (#719): flow=8 (`IXON`) and extended=16 (`IEXTEN`) join them.
-// s248 (#802): bits 5..7 — RAW_CR, RAW_OUTPUT, STRIP8 — are fields.
-// s272 (#976): bit 24 — RAW_LF, `ONLCR` cleared — is one too.
+/// wolf-lang#725 (#719): flow=8 (`IXON`) and extended=16 (`IEXTEN`) join them.
+// wolf-lang#804 (#802): bits 5..7 — RAW_CR, RAW_OUTPUT, STRIP8 — are fields.
+// wolf-lang#1009 and #1023 (#976): bit 24 — RAW_LF, `ONLCR` cleared — is one too.
 const TERM_MODE_VALID: i64 = 255 | 0xFF00 | 0xFF_0000 | 1 << 24;
 
-/// s219 (#622): the checked machine's REAL signal arming. A listened
+/// wolf-lang#636 (#622): the checked machine's REAL signal arming. A listened
 /// meaning's handler sets its bit in `PENDING` (an atomic `fetch_or`,
 /// async-signal-safe) and does nothing else; `take` hands the lowest
 /// pending bit of a set to `wait`/`poll`. Dispositions are the host's
 /// `sigaction`.
 /// wolf-lang#1153 (`[os.proc.subreaper]`): the HAND MIRROR of
 /// `wolf_rt::os`'s attribute calls (wolf_mem and wolf_rt may not see each
-/// other; D15), for the `wolf` process the checked machine runs in: a
+/// other), for the `wolf` process the checked machine runs in: a
 /// kernel without the attribute answers `EINVAL`, which is `unsupported`;
 /// `EPERM` on the set is `denied`. Off linux `unsupported`.
 #[cfg(target_os = "linux")]
@@ -17827,7 +17827,7 @@ fn checked_poll_adopted(
     Err("unsupported")
 }
 
-/// `os_wait_poll` on the checked machine's table (s242, wolf-lang#680,
+/// `os_wait_poll` on the checked machine's table (wolf-lang#771, wolf-lang#680,
 /// `[os.proc.poll]`) — `wolf_rt::os::ChildTable::poll`'s rule, entry for
 /// entry: in handle order, one `waitpid(pid, WNOHANG | WUNTRACED)` per
 /// live child; an end reaps and closes the handle, a stop is `256 + N`
@@ -17871,7 +17871,7 @@ fn checked_poll(
                 }
                 if libc::WIFSIGNALED(st) {
                     *slot = None;
-                    // s246 (#785, ruling #88 R3 D): `WCOREDUMP` rides the
+                    // wolf-lang#789 (#785, answer R3 D): `WCOREDUMP` rides the
                     // status of the `_core` sibling only.
                     let n = i64::from(libc::WTERMSIG(st));
                     let v = if core && libc::WCOREDUMP(st) {
@@ -17901,7 +17901,7 @@ fn checked_poll(
     Ok((-1, live))
 }
 
-/// s253 (wolf-lang#811, #819): the host's words and the `wolf` process's
+/// wolf-lang#847 (wolf-lang#811, #819): the host's words and the `wolf` process's
 /// core limit, as `wolf_rt::host` and `wolf_rt::coredump` read and set
 /// them (the runtime's shape, written apart: the locked graph keeps the
 /// runtime out of this crate's reach).
@@ -18071,9 +18071,9 @@ mod checked_host {
     }
 }
 
-/// s272 (wolf-lang#686, #921, #922): the checked machine's file-system
+/// wolf-lang#1009 and #1023 (wolf-lang#686, #921, #922): the checked machine's file-system
 /// record, change of root and nice value — HAND MIRRORS of
-/// `wolf_rt::statfs` and `wolf_rt::procattr` (D15 keeps the runtime out of
+/// `wolf_rt::statfs` and `wolf_rt::procattr` (the crate graph keeps the runtime out of
 /// this crate's reach), each the host's own call for the `wolf` process the
 /// program runs as.
 mod checked_surface {
@@ -18358,12 +18358,12 @@ mod checked_sig {
 
     static PENDING: AtomicI64 = AtomicI64::new(0);
 
-    /// s232: the `wolf` process's inherited SIGPIPE disposition — -1
+    /// wolf-lang#715: the `wolf` process's inherited SIGPIPE disposition — -1
     /// unknown (no constructor ran: a test binary), 0 not ignored, 1
     /// ignored.
     pub(super) static INHERITED_PIPE: AtomicI8 = AtomicI8::new(-1);
 
-    /// A meaning's signal — the whole table (s232: 28 bits; the eight
+    /// A meaning's signal — the whole table (wolf-lang#715: 28 bits; the eight
     /// past bit 19 are send-only).
     #[cfg(unix)]
     pub(super) fn sig_of(bit: i64) -> Option<libc::c_int> {
@@ -18407,7 +18407,7 @@ mod checked_sig {
                 PENDING.fetch_or(1 << i, Ordering::SeqCst);
             }
         }
-        // s234: wake a descriptor wait (`wait_readable`). `write` is
+        // wolf-lang#725: wake a descriptor wait (`wait_readable`). `write` is
         // async-signal-safe; errno is kept.
         let w = WAKE_W.load(Ordering::SeqCst);
         if w >= 0 {
@@ -18422,12 +18422,12 @@ mod checked_sig {
         }
     }
 
-    /// s234: the wake pipe's write end, -1 until the first descriptor
+    /// wolf-lang#725: the wake pipe's write end, -1 until the first descriptor
     /// wait makes it (the handler reads it with an atomic load).
     #[cfg(unix)]
     static WAKE_W: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
     #[cfg(unix)]
-    /// The wake pipe's read end, -1 until a pipe was made (s239: a
+    /// The wake pipe's read end, -1 until a pipe was made (wolf-lang#760: a
     /// refusal is not remembered — the next wait asks the host again,
     /// as the runtime's `os_signal_wait_fd` does).
     static WAKE_R: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
@@ -18458,7 +18458,7 @@ mod checked_sig {
         Timeout,
     }
 
-    /// s234 (`[os.signal.wait.fd]`): `poll(2)` on `f` and the wake pipe
+    /// wolf-lang#725 (`[os.signal.wait.fd]`): `poll(2)` on `f` and the wake pipe
     /// (made once, nonblocking and close-on-exec at both ends). The pipe
     /// exists and is emptied BEFORE the pending set is looked at, so a
     /// handler that runs after the look writes it and the poll wakes.
@@ -18480,12 +18480,12 @@ mod checked_sig {
         wait_readable_on(f.as_raw_fd(), r, timeout_ms)
     }
 
-    /// s248 (wolf-lang#795, `[os.signal.wait.fds]`): [`wait_readable`]
+    /// wolf-lang#804 (wolf-lang#795, `[os.signal.wait.fds]`): [`wait_readable`]
     /// over several files — `Some(i)` the lowest that has something to
     /// read, `None` a wake or the timeout (the caller looks at the queue
     /// and the deadline again). The pipe is emptied and the pending set
     /// looked at before the poll, as [`wait_readable`] does.
-    /// s254 (#818, `[os.signal.wait.write]`): `write[i]` asks whether
+    /// wolf-lang#848 (#818, `[os.signal.wait.write]`): `write[i]` asks whether
     /// `files[i]` takes a write (`POLLOUT`; select's write set) — the
     /// runtime's `wait_many`, mirrored.
     #[cfg(unix)]
@@ -18576,7 +18576,7 @@ mod checked_sig {
             }))
         }
     }
-    /// s290 (`[os.ready.wait]`): one look over `fds` (each with its
+    /// wolf-lang#1089 and #1102 (`[os.ready.wait]`): one look over `fds` (each with its
     /// events) and, when `set` is not 0, the wake pipe — `Some` every fd's
     /// revents when one had any, `None` a wake, a pending meaning of `set`,
     /// an interruption or the timeout. The runtime's `ready::poll_many`,
@@ -18692,7 +18692,7 @@ mod checked_sig {
         Err("unsupported")
     }
 
-    /// s242 (wolf-lang#680, `[os.signal.checked]`): a blocking
+    /// wolf-lang#771 (wolf-lang#680, `[os.signal.checked]`): a blocking
     /// `os_signal_wait` with no other task alive waits on the HOST for a
     /// set a listen armed there — `poll(2)` on the wake pipe alone, no
     /// timer, so an idle checked program makes no context switches. The
@@ -18728,7 +18728,7 @@ mod checked_sig {
         Err("unsupported")
     }
 
-    /// The wake pipe's read end, made once (s234), nonblocking and
+    /// The wake pipe's read end, made once (wolf-lang#725), nonblocking and
     /// close-on-exec at both ends before the write end is published.
     #[cfg(unix)]
     fn wake_pipe() -> Result<libc::c_int, &'static str> {
@@ -18745,7 +18745,7 @@ mod checked_sig {
                 unsafe {
                     if libc::pipe(fds.as_mut_ptr()) != 0 {
                         // A process at its descriptor limit: `io` now,
-                        // and the next wait asks again (s239).
+                        // and the next wait asks again (wolf-lang#760).
                         return Err("io");
                     }
                     for &fd in &fds {
@@ -18869,7 +18869,7 @@ mod checked_sig {
     }
 
     /// Arm the handler for every meaning in `set` and unblock its
-    /// signal on this thread (s188's rule, on the machine's one thread).
+    /// signal on this thread (wolf-lang#489's rule, on the machine's one thread).
     /// windows: the in-machine model only (the console handler is
     /// `wolf_rt`'s); a terminal or child meaning there is `io`.
     pub(super) fn arm(set: i64) -> Result<(), ()> {
@@ -18902,7 +18902,7 @@ mod checked_sig {
         Ok(())
     }
 
-    /// s232 (#691): let every pending signal of an armed meaning be
+    /// wolf-lang#715 (#691): let every pending signal of an armed meaning be
     /// delivered on this thread before a poll or wait looks — POSIX
     /// `pthread_sigmask` delivers at least one pending unblocked signal
     /// before it returns; repeated until a round sets no new bit.
@@ -18961,7 +18961,7 @@ mod checked_sig {
         }
     }
 
-    /// s246: what `os_signal_ignore_one` / `os_signal_default_one` set.
+    /// wolf-lang#789: what `os_signal_ignore_one` / `os_signal_default_one` set.
     pub(super) enum DispOne {
         /// A listenable meaning's signal: this bit's disposition is set.
         Meaning(i64),
@@ -18971,7 +18971,7 @@ mod checked_sig {
         Fault,
     }
 
-    /// s246 (#783): `SIG_IGN` or `SIG_DFL` for one host signal (shape
+    /// wolf-lang#789 (#783): `SIG_IGN` or `SIG_DFL` for one host signal (shape
     /// checked by the caller, `KILL` and `STOP` excluded) — through the
     /// set call's path when a listenable meaning has that number; the
     /// fault signals are left alone. windows `unsupported`.
@@ -19036,7 +19036,7 @@ mod checked_sig {
         }
     }
 
-    /// s232 (#681): the listenable meanings the host ignores now —
+    /// wolf-lang#715 (#681): the listenable meanings the host ignores now —
     /// except `BROKEN_PIPE` while `pipe_from_record`, which is answered
     /// from what the `wolf` process inherited (when it was recorded).
     /// windows `unsupported`.
@@ -19075,7 +19075,7 @@ mod checked_sig {
         }
     }
 
-    /// s232 (#691): this thread's signal mask, saved by
+    /// wolf-lang#715 (#691): this thread's signal mask, saved by
     /// [`block_on_caller`] (a unit on windows).
     #[derive(Clone, Copy)]
     pub(super) struct Mask {
@@ -19132,7 +19132,7 @@ mod checked_sig {
         let _ = m;
     }
 
-    /// s232 (`[os.signal.disp]`): whether the host ignores SIGPIPE now.
+    /// wolf-lang#715 (`[os.signal.disp]`): whether the host ignores SIGPIPE now.
     pub(super) fn host_pipe_ignored() -> bool {
         #[cfg(unix)]
         // SAFETY: a read-only sigaction query into a zeroed struct.
@@ -19145,7 +19145,7 @@ mod checked_sig {
         false
     }
 
-    /// s232 (`[os.signal.disp]`, #423): a child of a program that ignores
+    /// wolf-lang#715 (`[os.signal.disp]`, #423): a child of a program that ignores
     /// `BROKEN_PIPE` starts with it ignored — Rust's `Command` sets
     /// SIGPIPE back to the default in every child, so the child sets it
     /// ignored again, last, before it runs.
@@ -19165,7 +19165,7 @@ mod checked_sig {
         let _ = (cmd, ignored);
     }
 
-    /// s241 (#740, `[os.signal.host]`): the host's last signal number —
+    /// wolf-lang#768 (#740, `[os.signal.host]`): the host's last signal number —
     /// `wolf_rt::signal`'s twin: linux the C library's `SIGRTMAX`, macOS
     /// 31, any other host not measured (`None`, answered `unsupported`).
     pub(super) fn last() -> Option<i64> {
@@ -19183,11 +19183,11 @@ mod checked_sig {
         }
     }
 
-    /// s253 (#812, `[os.signal.host.reserved]`): `wolf_rt::signal`'s twin —
+    /// wolf-lang#847 (#812, `[os.signal.host.reserved]`): `wolf_rt::signal`'s twin —
     /// on linux the kernel's real-time signals from 32 up to the C
     /// library's first (`SIGRTMIN()`) are the C library's own; none
     /// elsewhere.
-    /// s272 (#975): whether `sig` is one of the two fault meanings' signals
+    /// wolf-lang#1009 and #1023 (#975): whether `sig` is one of the two fault meanings' signals
     /// (the `wolf` process's own stack guard's); none on windows.
     pub(super) fn is_fault(sig: i32) -> bool {
         #[cfg(unix)]
@@ -19201,7 +19201,7 @@ mod checked_sig {
         }
     }
 
-    /// s272 (#975, `[os.signal.action.one]`): `sig`'s action read and never
+    /// wolf-lang#1009 and #1023 (#975, `[os.signal.action.one]`): `sig`'s action read and never
     /// changed (`sigaction` with no new action) — 0 default, 1 ignored, 2
     /// another handler — `SIGPIPE` from the `wolf` process's inherited
     /// record while `pipe_from_record` (`ignored`'s rule); the host's
@@ -19247,7 +19247,7 @@ mod checked_sig {
         }
     }
 
-    /// s241: the C library's real-time range, (0, 0) on macOS.
+    /// wolf-lang#768: the C library's real-time range, (0, 0) on macOS.
     pub(super) fn realtime() -> Option<(i64, i64)> {
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
@@ -19263,7 +19263,7 @@ mod checked_sig {
         }
     }
 
-    /// s241 (`[os.signal.send]`, `[os.signal.host]`): the host signal a
+    /// wolf-lang#768 (`[os.signal.send]`, `[os.signal.host]`): the host signal a
     /// sending call's (or the text's) meaning names, as the runtime
     /// decides it — 0 (when `zero` allows), one bit of the table, or `-N`
     /// with `1 <= N <=` [`last`]; anything else `invalid`. Windows, which
@@ -19301,7 +19301,7 @@ mod checked_sig {
         }
     }
 
-    /// s232 (#141), s241: `kill(target, sig)` — a pid above 0, `-pgid`
+    /// wolf-lang#715 (#141), wolf-lang#768: `kill(target, sig)` — a pid above 0, `-pgid`
     /// for a group, -1 for every process (the caller has checked the
     /// shape and resolved the signal); the host's answer as a row.
     pub(super) fn kill(target: i64, sig: i32) -> Result<(), &'static str> {
@@ -19328,9 +19328,9 @@ mod checked_sig {
         }
     }
 
-    /// s241 (#741, `[os.signal.text]`): the C library's `strsignal`
+    /// wolf-lang#768 (#741, `[os.signal.text]`): the C library's `strsignal`
     /// words, read with the C locale set on this thread (`uselocale`),
-    /// serialized and copied out — the runtime's twin (s246, #787: 0 is
+    /// serialized and copied out — the runtime's twin (wolf-lang#789, #787: 0 is
     /// signal 0, `strsignal(0)`'s words).
     pub(super) fn text(m: i64) -> Result<String, &'static str> {
         let sig = host_signal(m, true)?;
@@ -19372,7 +19372,7 @@ mod checked_sig {
         }
     }
 
-    /// s232: the host's number for one meaning (shape checked by the
+    /// wolf-lang#715: the host's number for one meaning (shape checked by the
     /// caller); windows `unsupported`.
     pub(super) fn number(m: i64) -> Result<i64, &'static str> {
         #[cfg(unix)]
@@ -19387,8 +19387,8 @@ mod checked_sig {
     }
 }
 
-/// s277 (wolf-lang#707, #1029, #1030, #1031, #1033; `[os.fs.at]`): the
-/// descriptor walk's host calls — `wolf_rt::fs_at`'s twins (D15 keeps the
+/// wolf-lang#1034 (wolf-lang#707, #1029, #1030, #1031, #1033; `[os.fs.at]`): the
+/// descriptor walk's host calls — `wolf_rt::fs_at`'s twins (the crate graph keeps the
 /// runtime out of this crate's graph), so the checked machine makes the
 /// calls the compiled tiers make, word for word, on its own handles. A name
 /// is relative to the handle, never to the machine's working directory.
@@ -20020,9 +20020,9 @@ mod checked_cursor {
     }
 }
 
-/// s219 (`[os.term]`): the terminal calls on the host descriptor a
+/// wolf-lang#636 (`[os.term]`): the terminal calls on the host descriptor a
 /// handle names. windows: `unsupported`.
-/// s236 (wolf-lang#633, #701, #742): who the process runs as, a file's
+/// wolf-lang#747 (wolf-lang#633, #701, #742): who the process runs as, a file's
 /// owner and the drop — `wolf_rt::ids`'s twin, call for call and step
 /// for step (`[os.proc.ids]`, `[os.proc.ids.set]`, `[os.fs.owner]`).
 /// The drop's rule is the runtime's: an error only with the process
@@ -20386,7 +20386,7 @@ mod checked_term {
         Err("unsupported")
     }
 
-    /// s290 (`[os.term.session]`): the `wolf` process's session id,
+    /// wolf-lang#1089 and #1102 (`[os.term.session]`): the `wolf` process's session id,
     /// `getsid(0)` (it cannot fail for the caller itself).
     #[cfg(unix)]
     pub(super) fn sid() -> Result<i64, &'static str> {
@@ -20398,7 +20398,7 @@ mod checked_term {
         Err("unsupported")
     }
 
-    /// s290 (`[os.term.session]`): `setsid()` on the `wolf` process, the
+    /// wolf-lang#1089 and #1102 (`[os.term.session]`): `setsid()` on the `wolf` process, the
     /// runtime's rows: `EPERM` `denied`, anything else `io`, each with the
     /// host's number; windows `unsupported`.
     #[cfg(unix)]
@@ -20423,7 +20423,7 @@ mod checked_term {
         Err(("unsupported", 0))
     }
 
-    /// s241 (#762, `[os.term.group]`): `setpgid(0, pgid)` on the `wolf`
+    /// wolf-lang#768 (#762, `[os.term.group]`): `setpgid(0, pgid)` on the `wolf`
     /// process, the runtime's rows: below 0 or past a pid's width
     /// `invalid` before the host; `EPERM` `denied`, `EINVAL` `invalid`,
     /// anything else `io`; windows `unsupported` after the shape.
@@ -20507,14 +20507,14 @@ mod checked_term {
         if t.c_lflag & libc::ISIG != 0 {
             m |= 4;
         }
-        // s234 (#719): flow (IXON, an input flag) and extended (IEXTEN).
+        // wolf-lang#725 (#719): flow (IXON, an input flag) and extended (IEXTEN).
         if t.c_iflag & libc::IXON != 0 {
             m |= 8;
         }
         if t.c_lflag & libc::IEXTEN != 0 {
             m |= 16;
         }
-        // s248 (#802): RAW_CR (ICRNL clear), RAW_OUTPUT (OPOST clear),
+        // wolf-lang#804 (#802): RAW_CR (ICRNL clear), RAW_OUTPUT (OPOST clear),
         // STRIP8 (ISTRIP set) — the runtime's three, bit for bit.
         if t.c_iflag & libc::ICRNL == 0 {
             m |= 32;
@@ -20525,7 +20525,7 @@ mod checked_term {
         if t.c_iflag & libc::ISTRIP != 0 {
             m |= 128;
         }
-        // s272 (#976): RAW_LF (ONLCR clear), the runtime's bit 24.
+        // wolf-lang#1009 and #1023 (#976): RAW_LF (ONLCR clear), the runtime's bit 24.
         if t.c_oflag & libc::ONLCR == 0 {
             m |= 1 << 24;
         }
@@ -20559,7 +20559,7 @@ mod checked_term {
         } else {
             t.c_iflag &= !libc::IXON;
         }
-        // s248 (#802): the runtime's three, bit for bit.
+        // wolf-lang#804 (#802): the runtime's three, bit for bit.
         if m & 32 != 0 {
             t.c_iflag &= !libc::ICRNL;
         } else {
@@ -20575,7 +20575,7 @@ mod checked_term {
         } else {
             t.c_iflag &= !libc::ISTRIP;
         }
-        // s272 (#976): RAW_LF clears ONLCR, the runtime's bit 24.
+        // wolf-lang#1009 and #1023 (#976): RAW_LF clears ONLCR, the runtime's bit 24.
         if m & 1 << 24 != 0 {
             t.c_oflag &= !libc::ONLCR;
         } else {
@@ -20595,7 +20595,7 @@ mod checked_term {
         Err("unsupported")
     }
 
-    /// s234 (`[os.term.size]`): rows and columns (`TIOCGWINSZ`).
+    /// wolf-lang#725 (`[os.term.size]`): rows and columns (`TIOCGWINSZ`).
     #[cfg(unix)]
     pub(super) fn size(f: &std::fs::File) -> Result<(i64, i64), &'static str> {
         // SAFETY: a zeroed winsize filled by the ioctl.
@@ -20612,7 +20612,7 @@ mod checked_term {
         Err("unsupported")
     }
 
-    /// s234 (`[os.term.chars]`): the twelve special characters in
+    /// wolf-lang#725 (`[os.term.chars]`): the twelve special characters in
     /// `wolf_rt::term::chars`'s order — erase, kill, interrupt, quit,
     /// suspend, end of file, word erase, literal next, start, stop,
     /// reprint, discard — -1 for one disabled (0 on linux, 255 on macOS
@@ -20650,7 +20650,7 @@ mod checked_term {
         Err("unsupported")
     }
 
-    // ---- s292: the pseudo-terminal and its settings, in the `wolf`
+    // ---- wolf-lang#1091: the pseudo-terminal and its settings, in the `wolf`
     // process. `wolf_rt::term`'s rules and its op table, transcribed (the
     // runtime is not a dependency of this crate); the driver's row holds
     // the two tables equal (`pty_lanes.rs`).
@@ -20948,14 +20948,14 @@ mod checked_term {
         }
     }
 
-    /// s292 (`[os.term.attr]`): one setting of the terminal `f` holds.
+    /// wolf-lang#1091 (`[os.term.attr]`): one setting of the terminal `f` holds.
     #[cfg(unix)]
     pub(super) fn attr(f: &std::fs::File, place: Field) -> Result<i64, &'static str> {
         let t = get(f.as_raw_fd())?;
         read_field(&t, place)
     }
 
-    /// s292 (`[os.term.attr]`): `wolf_rt::term::set_attr` past the shape
+    /// wolf-lang#1091 (`[os.term.attr]`): `wolf_rt::term::set_attr` past the shape
     /// and the host: set, read back, and put back what was found when the
     /// host did not keep it.
     #[cfg(unix)]
@@ -20985,7 +20985,7 @@ mod checked_term {
         Ok(())
     }
 
-    /// s292 (`[os.term.size.set]`): the four fields (`TIOCSWINSZ`); the
+    /// wolf-lang#1091 (`[os.term.size.set]`): the four fields (`TIOCSWINSZ`); the
     /// shape is the caller's.
     #[cfg(unix)]
     pub(super) fn set_size(f: &std::fs::File, w: [i64; 4]) -> Result<(), &'static str> {
@@ -21021,14 +21021,14 @@ mod checked_term {
         Some(unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }.to_owned())
     }
 
-    /// s292 (`[os.term.pty]`): the slave's name for the master `f` holds.
+    /// wolf-lang#1091 (`[os.term.pty]`): the slave's name for the master `f` holds.
     #[cfg(unix)]
     pub(super) fn pty_name(f: &std::fs::File) -> Result<String, &'static str> {
         let name = name_of(f.as_raw_fd()).ok_or("io")?;
         name.into_string().map_err(|_| "io")
     }
 
-    /// s292 (`[os.term.pty]`): `wolf_rt::term::open_pty` in the `wolf`
+    /// wolf-lang#1091 (`[os.term.pty]`): `wolf_rt::term::open_pty` in the `wolf`
     /// process — the master and a slave, both close-on-exec and opened
     /// with `O_NOCTTY`, under one lock; a refusal is `io` with the host's
     /// number, and closes whatever was opened.
@@ -21071,7 +21071,7 @@ mod checked_term {
     }
 }
 
-/// s292 (`[os.term.attr]`): the checked machine's transcription of the
+/// wolf-lang#1091 (`[os.term.attr]`): the checked machine's transcription of the
 /// runtime's op table, rendered line for line as `wolf_rt::term::attr_table`
 /// renders it — the driver's row holds them equal on each host.
 #[cfg(unix)]
@@ -21096,17 +21096,17 @@ impl std::ops::Deref for FsHandle<'_> {
     }
 }
 
-/// s254 (`[os.fs.open.nofollow]`): the open mode's no-follow bit —
+/// wolf-lang#848 (`[os.fs.open.nofollow]`): the open mode's no-follow bit —
 /// `wolf_rt::fs::fs_mode::NOFOLLOW`.
 const FS_NOFOLLOW: i64 = 16;
 
-/// s277 (`[os.fs.open.directory]`): the open mode's directory bit —
+/// wolf-lang#1034 (`[os.fs.open.directory]`): the open mode's directory bit —
 /// `wolf_rt::fs::fs_mode::DIRECTORY`.
 const FS_DIRECTORY: i64 = 32;
 
 /// Did an open of `mode` fail because one of its two flags refused the
 /// name? The host's `ELOOP` (freebsd's `EMLINK`) under the no-follow bit,
-/// `ENOTDIR` under the directory bit (s277) — the runtime's `open_code`.
+/// `ENOTDIR` under the directory bit (wolf-lang#1034) — the runtime's `open_code`.
 fn fs_open_flag_refused(e: &std::io::Error, mode: i64) -> bool {
     #[cfg(unix)]
     {
@@ -21125,13 +21125,13 @@ fn fs_open_flag_refused(e: &std::io::Error, mode: i64) -> bool {
     }
 }
 
-/// s200 (#405): is `fd` one of the three standard streams?
+/// wolf-lang#627 (#405): is `fd` one of the three standard streams?
 fn fs_is_std(fd: i64) -> bool {
     (0..FS_FIRST_HANDLE as i64).contains(&fd)
 }
 
 thread_local! {
-    /// s200 (#407, `[os.fs.error]`): the host's number for the fs call in
+    /// wolf-lang#627 (#407, `[os.fs.error]`): the host's number for the fs call in
     /// flight — cleared by [`Machine::io_fs_builtin`] on entry, set by
     /// [`fs_host_error`] when the host refuses, and copied into the
     /// machine's word when the call returns. The machine runs on one
@@ -21147,7 +21147,7 @@ fn fs_host_error(e: &std::io::Error) {
 /// `os_error_text(code)`: `wolf_rt::fs::os_error_text`'s answer — std's
 /// rendering of the host's message without its ` (os error N)` suffix,
 /// "" for a code at or below zero or outside the host's `i32`. The
-/// runtime is not a dependency of this crate (D15), so the dozen lines
+/// runtime is not a dependency of this crate, so the dozen lines
 /// are mirrored and the driver's parity test holds them equal.
 pub fn host_error_text(code: i64) -> String {
     let Some(n) = i32::try_from(code).ok().filter(|n| *n > 0) else {
@@ -21164,7 +21164,7 @@ pub fn host_error_text(code: i64) -> String {
 /// Descriptor 0, 1 or 2, duplicated (`dup`; `DuplicateHandle`): the
 /// duplicate shares the stream's offset, so a seek through it is a
 /// seek of the stream, and dropping it closes only the duplicate.
-/// s260 (#642): write `bytes` to `f` as far as it takes them — the count
+/// wolf-lang#896 (#642): write `bytes` to `f` as far as it takes them — the count
 /// written and the error that stopped the write, if one did (`write_all`
 /// answers the error alone, and the count is the copy's answer).
 fn write_counted(f: &std::fs::File, bytes: &[u8]) -> (usize, Option<std::io::Error>) {
@@ -21212,7 +21212,7 @@ fn std_stream_dup(fd: i64) -> Option<std::fs::File> {
     }
 }
 
-/// s199: is `f` a disk file, by the host's own classification?
+/// wolf-lang#512: is `f` a disk file, by the host's own classification?
 /// `wolf_rt::fs::is_disk`'s twin: unix `true` (the mode bits and
 /// `ESPIPE` already tell), windows `GetFileType == FILE_TYPE_DISK` —
 /// std's metadata calls an anonymous pipe a regular file there
@@ -21236,9 +21236,9 @@ fn fs_is_disk(_f: &std::fs::File) -> bool {
 
 /// The `OpenOptions` of one of `[os.fs.open]`'s six modes, or `None`
 /// for a mode outside the set — `wolf_rt::fs::open_options`'s twin,
-/// shared by the open family and `fs_open_perm` (s230). s254
+/// shared by the open family and `fs_open_perm` (wolf-lang#712). wolf-lang#848
 /// (`[os.fs.open.nofollow]`): bit 16 adds `O_NOFOLLOW` to any of them;
-/// windows refuses the bit (`None`). s277 (`[os.fs.open.directory]`): bit
+/// windows refuses the bit (`None`). wolf-lang#1034 (`[os.fs.open.directory]`): bit
 /// 32 adds `O_DIRECTORY` to the two read modes and is `None` beside any
 /// other; windows refuses it too.
 fn fs_open_options(mode: i64) -> Option<std::fs::OpenOptions> {
@@ -21274,7 +21274,7 @@ fn fs_open_options(mode: i64) -> Option<std::fs::OpenOptions> {
         2 => o.append(true).create(true),
         3 => o.read(true).write(true).create(true),
         4 => o.read(true).write(true).create_new(true),
-        // s149 (#289, `[os.fs.open]`): mode 5 is mode 0 carrying
+        // wolf-lang#306 (#289, `[os.fs.open]`): mode 5 is mode 0 carrying
         // `O_NONBLOCK` where the host has it, so an open cannot park
         // on a fifo nobody writes. The checked machine opens the same
         // file the same way — parity by construction, and the handle
@@ -21295,7 +21295,7 @@ fn fs_open_options(mode: i64) -> Option<std::fs::OpenOptions> {
     Some(o)
 }
 
-/// s230 (`[os.fs.times]`): one of `fs_set_times`'s two times —
+/// wolf-lang#712 (`[os.fs.times]`): one of `fs_set_times`'s two times —
 /// `wolf_rt::fs_change::TimeArg`'s twin.
 #[derive(Clone, Copy)]
 enum FsTime {
@@ -21315,7 +21315,7 @@ fn fs_time_arg(s: i64, ns: i64) -> Option<FsTime> {
     }
 }
 
-/// s230 (`[os.fs.times]`): one `utimensat` — `wolf_rt::fs_change::
+/// wolf-lang#712 (`[os.fs.times]`): one `utimensat` — `wolf_rt::fs_change::
 /// set_times`'s twin, call for call.
 #[cfg(unix)]
 fn fs_set_times(path: &str, a: FsTime, m: FsTime, follow: bool) -> std::io::Result<()> {
@@ -21386,7 +21386,7 @@ fn fs_set_times(path: &str, a: FsTime, m: FsTime, follow: bool) -> std::io::Resu
     f.set_times(ft)
 }
 
-/// s218 (`[os.fs.stat]`): the record's `kind` for a host file type —
+/// wolf-lang#637 (`[os.fs.stat]`): the record's `kind` for a host file type —
 /// `wolf_rt::fs::stat_kind_of`'s twin: 0 file, 1 directory, 2 anything
 /// else, 3 link, 4 fifo, 5 socket, 6 character device, 7 block device.
 fn fs_stat_kind(ft: std::fs::FileType) -> i64 {
@@ -21418,7 +21418,7 @@ fn fs_stat_kind(ft: std::fs::FileType) -> i64 {
     2
 }
 
-/// s218: whole seconds (floored) and nanoseconds `0..1e9` from the Unix
+/// wolf-lang#637: whole seconds (floored) and nanoseconds `0..1e9` from the Unix
 /// epoch — `wolf_rt::fs::split_time`'s twin.
 fn fs_split_time(t: std::time::SystemTime) -> Option<(i64, i64)> {
     match t.duration_since(std::time::UNIX_EPOCH) {
@@ -21439,7 +21439,7 @@ fn fs_split_time(t: std::time::SystemTime) -> Option<(i64, i64)> {
     }
 }
 
-/// s218 (`[os.fs.stat]`): the 20-word record — `wolf_rt::fs::stat_record`'s
+/// wolf-lang#637 (`[os.fs.stat]`): the 20-word record — `wolf_rt::fs::stat_record`'s
 /// twin, word for word: `[kind, size, modified_ms, have, mode, nlink, uid,
 /// gid, blocks, dev, ino, rdev, atime s/ns, mtime s/ns, ctime s/ns, btime
 /// s/ns]`, bit `i` of `have` set when word `i` was answered. `None` is the
@@ -21495,7 +21495,7 @@ fn fs_stat_record(md: &std::fs::Metadata) -> Option<Vec<i64>> {
     Some(r)
 }
 
-/// s218 (`[os.fs.readlink]`): a `readlink` failure that says "not a
+/// wolf-lang#637 (`[os.fs.readlink]`): a `readlink` failure that says "not a
 /// link" — `EINVAL` on unix, `ERROR_NOT_A_REPARSE_POINT` on windows.
 fn fs_not_a_link(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::InvalidInput

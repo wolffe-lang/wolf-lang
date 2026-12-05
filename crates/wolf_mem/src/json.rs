@@ -1,13 +1,13 @@
-//! The s40 json reference implementation (RFC 8259) — the checked
+//! The `73ea338` json reference implementation (RFC 8259) — the checked
 //! lane's single source of truth for the `json_*` builtin tier, and
 //! the semantics a future native mirror pins itself to (the
 //! `fmtspec` convention: one reference, shims mirror it, a parity
 //! test pins the two).
 //!
-//! Scope is the *query-kernel* tier std.x.json wraps (D31 — the
+//! Scope is the *query-kernel* tier std.x.json wraps (the
 //! nursery member delegates here for validation and path queries; the
 //! DOM-into-region, reflection serde, and streaming reader are the
-//! std facade's own, over D29/D10 machinery this module deliberately
+//! std facade's own, over comptime and Tier-0 machinery this module deliberately
 //! does not model):
 //!
 //! - full RFC 8259 parse: objects, arrays, strings with every escape
@@ -24,7 +24,7 @@
 //! - rendering: strings decode (escapes resolved), numbers render as
 //!   their SOURCE text (exactness preserved — no i64/f64 rounding is
 //!   introduced by the tier itself), `true`/`false`/`null` literally.
-//!   Containers split by ADDRESS (s111, wolf-lang#125 — found by
+//!   Containers split by ADDRESS (`21b129e`, wolf-lang#125 — found by
 //!   lupin's independent parser): the ROOT renders as its raw
 //!   source slice, surrounding whitespace trimmed; a NESTED container
 //!   re-renders COMPACT (whitespace gone, strings re-encoded with the
@@ -33,7 +33,7 @@
 //!   binary has always behaved this way — the old one-mechanism doc
 //!   line was the wrong side.
 //!
-//! Errors are three honest kinds, mapped onto D30 rows by the caller:
+//! Errors are three honest kinds, mapped onto error rows by the caller:
 //! `Parse` (any RFC violation), `Missing` (a path that addresses
 //! nothing), `Kind` (a node of the wrong kind for the operation).
 //! Nesting deeper than [`MAX_DEPTH`] is a `Parse` error — RFC 8259
@@ -603,7 +603,7 @@ mod tests {
     }
 
     /// Ruling B22 (wolf-lang#124): a repeated name is last-wins, one
-    /// member per name at its first position — the seven s224 rows.
+    /// member per name at its first position — the seven wolf-lang#648 rows.
     #[test]
     fn duplicate_names_are_last_wins() {
         assert_eq!(get(r#"{"a": 1, "a": 2}"#, "a").unwrap(), "2");

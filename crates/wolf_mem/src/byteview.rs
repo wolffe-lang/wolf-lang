@@ -1,11 +1,11 @@
-//! The byte-view **lend** (s89, wolf-lang#86) — what a `List[byte]`
-//! parameter (`List[int]` until s136 moved the byte producers to the
+//! The byte-view **lend** (wolf-lang#927, wolf-lang#86) — what a `List[byte]`
+//! parameter (`List[int]` until wolf-lang#236 moved the byte producers to the
 //! octet type, wolf-lang#231) may do with bytes it was handed as a
 //! view rather than a copy.
 //!
 //! # Why this lives in the memory checker
 //!
-//! s77 made `s.bytes()` the receiver's own `{ptr, len}` and lowered it
+//! An earlier change made `s.bytes()` the receiver's own `{ptr, len}` and lowered it
 //! in place wherever it was consumed — iteration, indexing, and the
 //! `len`/`count`/`is_empty`/`get`/`first`/`last` queries. Every other
 //! position materialized, and an ARGUMENT is another position, so
@@ -22,7 +22,7 @@
 //!
 //! [`Lend::Lendable`] is the only verdict that changes code
 //! generation, and it is deliberately the narrow one: EVERY use of the
-//! parameter must be one of s77's seven read positions, or a re-lend
+//! parameter must be one of the seven read positions, or a re-lend
 //! into another parameter that is itself `Lendable`. Anything this
 //! module has not proved is [`Lend::Opaque`] — the caller materializes,
 //! which is bit-for-bit the pre-s89 behaviour and therefore always
@@ -30,8 +30,8 @@
 //! returned, or assigned away, or handed on `take`/`mut`) is `Opaque`
 //! too. Until wolf-lang#387 it was its own verdict, `Escapes(Span)`,
 //! reported as W1004 — the copy the analysis PROVED necessary, said
-//! once instead of silently costing (s92; through s91 it was E1015, a
-//! refusal). s165's wolf-lang#366 then made every such escape of a
+//! once instead of silently costing (`5d0d3ac`; through `04daf40` it was E1015, a
+//! refusal). wolf-lang#401's wolf-lang#366 then made every such escape of a
 //! `read` parameter a refusal in the CALLEE (E1002/E1014), so the
 //! warning either fired beside an error for one root cause (VOICE
 //! rule 5) or, on the one legal shape left — a local that dies with
@@ -45,7 +45,7 @@
 //!
 //! A lend the callee wants to keep is spelled by binding first — `let
 //! bs = s.bytes()` materializes (a `let` is not a lend position, and
-//! s77's comment already said so), and the bound list may then be
+//! the lowering's comment already said so), and the bound list may then be
 //! passed anywhere. A callee that wants its own copy instead spells
 //! `copy bs`, which is a READ position (wolf-lang#387): the call still
 //! lends for free, and the copy happens once, inside the callee, where
@@ -70,7 +70,7 @@ const MAX_DEPTH: usize = 16;
 /// What a callee does with a `List[byte]` parameter offered as a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lend {
-    /// Every use is a read s77 models: the view may cross the call.
+    /// Every use is a read the lowering models: the view may cross the call.
     Lendable,
     /// Some use is outside the modelled surface, or provably outlives
     /// the call: materialize (this is the pre-s89 behaviour, and it is
@@ -80,7 +80,7 @@ pub enum Lend {
     Opaque,
 }
 
-/// Is this the type a byte view has — `List[byte]` (s136; `List[int]`
+/// Is this the type a byte view has — `List[byte]` (wolf-lang#236; `List[int]`
 /// before the producers spoke bytes)?
 pub fn is_byte_list(table: &TypeTable, ty: wolf_sema::types::TyId) -> bool {
     match table.kind(ty) {

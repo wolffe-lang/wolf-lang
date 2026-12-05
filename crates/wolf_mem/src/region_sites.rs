@@ -40,6 +40,6 @@ pub const HOST_STR_SITES: &[&str] = &[
 ];
 
 /// Methods on a `str` receiver that build fresh bytes in the current
-/// region, as `+` does (s160, wolf-lang#321). The view methods
+/// region, as `+` does (wolf-lang#373, wolf-lang#321). The view methods
 /// (`[mem.str.view]`) allocate nothing and are not here.
 pub const STR_METHOD_SITES: &[&str] = &["upper", "lower", "repeat", "replace"];

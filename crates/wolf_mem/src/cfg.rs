@@ -1,12 +1,12 @@
-//! The check CFG (s18 Target 1) — basic blocks of *effect statements*
+//! The check CFG — basic blocks of *effect statements*
 //! over places, with explicit edges for `if`/`match`/loops, explicit
-//! error-union edges (`?` is a branch, D30), and explicit trap edges
+//! error-union edges (`?` is a branch), and explicit trap edges
 //! for checked arithmetic (X3).
 //!
 //! # Invariants
 //!
 //! - **Checker-internal.** This CFG is used only by `wolf_mem`. WIR is
-//!   built from sema's typed HIR (s25); checker facts flow to WIR as
+//!   built from sema's typed HIR; checker facts flow to WIR as
 //!   fact annotations, never as this CFG.
 //! - **Effects, not values.** Statements record what an expression
 //!   *does to places* — reads, moves, initializations, borrows, call
@@ -30,19 +30,19 @@ use wolf_span::Span;
 
 use crate::place::{PlaceId, PlaceTable};
 
-/// A region variable (s19). Regions are type-level facts with zero
+/// A region variable. Regions are type-level facts with zero
 /// runtime representation (`[mem.region.create.4]`): the table exists
 /// so every allocation in the dump is attributable to one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RegionId(pub u32);
 
-/// What introduced a region variable. The crate invariant s20 stands
+/// What introduced a region variable. The crate invariant the region checker stands
 /// on: distinct `Scope`/`Value` regions that never unify denote
 /// provably distinct regions (`[mem.region.create.2]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegionKind {
     /// The function's implicit caller-region parameter — the ambient
-    /// default (D12, `[mem.region.create.3]`).
+    /// default (`[mem.region.create.3]`).
     Caller,
     /// Module state (`ρ_static`): item initializers allocate here.
     Static,
@@ -56,8 +56,8 @@ pub enum RegionKind {
 }
 
 /// A region's allocation strategy (`[mem.region.create.1]`): cost,
-/// never safety. Parsed and carried here; `rc` semantics are s21's,
-/// `pool` internals are s21's.
+/// never safety. Parsed and carried here; `rc` semantics are the shared tier's,
+/// `pool` internals are the shared tier's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Strategy {
     Arena,
@@ -77,7 +77,7 @@ pub struct Region {
     pub span: Span,
 }
 
-/// An allocation site (s19). There is no `new` keyword: allocation
+/// An allocation site. There is no `new` keyword: allocation
 /// sites are struct literals, constructor calls, and (later)
 /// collection constructors and closures (`[mem.model.alloc]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -94,7 +94,7 @@ pub enum SiteKind {
     /// The pseudo-site of a non-`Copy` parameter: data received in
     /// that parameter's generalized region.
     Param,
-    /// s233 (wolf-lang#678): the pseudo-site of a `Copy` parameter
+    /// wolf-lang#727 (wolf-lang#678): the pseudo-site of a `Copy` parameter
     /// that can name bytes (a `str`, a fn value): carried only as a
     /// VIEW (`Val::views`), in the caller's region, so the one reader
     /// is the must-join check ([`crate::procjoin`]) asking which
@@ -187,11 +187,11 @@ pub struct CallSurface {
     /// `take` arguments: already moved by their evaluation-order
     /// `Move` statements; listed here for pairwise conflicts.
     pub take_args: Vec<(PlaceId, Span)>,
-    /// s22 — a call through the `import c` namespace: unsafe-tier by
-    /// D11, always emitted (even with an empty argument surface) as
+    /// a call through the `import c` namespace: unsafe-tier by
+    /// always emitted (even with an empty argument surface) as
     /// the FFI attribution point ([mem.boundary.ffi]).
     pub c_call: bool,
-    /// EG3 (eg03, `[mem.model.place.elem]` item 4): every local the
+    /// EG3 (wolf-lang#491, `[mem.model.place.elem]` item 4): every local the
     /// call's callee, receiver or argument evaluation may write — a
     /// store, a move, a nested `mut`/`take` lend. R1 and R2 never prove
     /// anything through one of these (`xs[i]` and `xs[i + 1]` name one
@@ -230,7 +230,7 @@ pub enum Stmt {
     /// edge (X3).
     CheckedOp { span: Span },
     /// A heap allocation, attributed to its inferred region — the "no
-    /// hidden allocations" law (s19): every allocation is visible in
+    /// hidden allocations" law: every allocation is visible in
     /// the dump.
     Alloc { site: SiteId, span: Span },
     /// A region becomes the ambient region (`region name {` /
@@ -241,29 +241,29 @@ pub enum Stmt {
     /// also the wholesale free (`[mem.region.intra.2]`); `Value`
     /// regions free at their binding scope's end unless moved away.
     RegionClose { region: RegionId, span: Span },
-    /// s21 — a recorded RC increment on a `shared` cell (Perceus dup:
+    /// a recorded RC increment on a `shared` cell (Perceus dup:
     /// genuine fan-out only, today exactly the explicit `clone()`
-    /// sites). The insertion *plan*: c05/s26 lower these; reuse/fusion
+    /// sites). The insertion *plan*: c05 lowers these; reuse/fusion
     /// analysis refines them later. Not a use for the moves pass.
     Dup { place: PlaceId, span: Span },
-    /// s21 — a recorded RC decrement/drop of a `shared`/`weak`-typed
+    /// a recorded RC decrement/drop of a `shared`/`weak`-typed
     /// local at scope exit, LIFO with `defer`s (`[mem.shared.drop.1]`
     /// — the declaration span is the anchor). Conditional semantics
     /// (drop-if-live, Rust-drop-flag-shaped) so re-drops of moved-away
     /// locals never fire; drop-at-last-use migration is recorded in
     /// the facts, applied in c05.
     Drop { place: PlaceId, span: Span },
-    /// s21 — a generational check at a `pool[h]` slot access
+    /// a generational check at a `pool[h]` slot access
     /// (`[mem.shared.handle.3]`): the containing block carries a trap
     /// edge (`stale-handle`, X5's deterministic-fault contract —
     /// dynamic by design, no static half). Emitted as a checked-op
-    /// fact so s42 can hoist/dedup within provably-unfreed windows.
+    /// fact so `c055bf8` can hoist/dedup within provably-unfreed windows.
     HandleCheck { place: PlaceId, span: Span },
-    // ------------------------------------------- the unsafe tier (s22) --
+    // ------------------------------------------- the unsafe tier --
     // Raw-tier statements carry *rendered* pointer expressions, not
     // places: raw memory has no place discipline by design (the rules
-    // are simpler than the safe tier's, D11), and these statements
-    // exist for UB *attribution* — s23's miri-lite and the WIR trace
+    // are simpler than the safe tier's), and these statements
+    // exist for UB *attribution* — the miri-lite and the WIR trace
     // every dynamic verdict back to one of them. The pointer value's
     // own read is a separate `Read` statement when it is a place.
     /// `unsafe {` — ring 1 opens (audit + attribution scope).
@@ -289,7 +289,7 @@ pub enum Stmt {
         span: Span,
     },
     /// Re-entry door 1 — `borrow r from p` ([mem.unsafe.door]): the
-    /// claim is UB-if-false at the *door* (P6); s23 checks range +
+    /// claim is UB-if-false at the *door* (P6); the miri-lite checks range +
     /// liveness + tag compatibility dynamically.
     Door {
         region: String,
@@ -319,9 +319,9 @@ pub struct Cfg {
     pub places: PlaceTable,
     pub loans: Vec<Loan>,
     /// Region variables, walk order; `regions[0]` is always the
-    /// caller/static ambient (s19).
+    /// caller/static ambient.
     pub regions: Vec<Region>,
-    /// Allocation sites, walk order (s19).
+    /// Allocation sites, walk order.
     pub sites: Vec<AllocSite>,
     pub entry: BlockId,
     /// The single normal/error exit (nothing is analyzed past it).
@@ -330,12 +330,12 @@ pub struct Cfg {
     /// moves, s128 #173): the `copy`-at-the-move fix-it does not parse
     /// there, so E1001 skips it.
     pub pattern_moves: Vec<wolf_span::Span>,
-    /// wolf-lang#466 (s186): each nested named fn's own exit block and
+    /// wolf-lang#466 (wolf-lang#485): each nested named fn's own exit block and
     /// its parameter locals. The nested body is walked inline, so its
     /// `mut` parameters are checked at THAT exit
     /// (`[mem.tier0.mode.mut]`'s at-return rule), not the outer one.
     pub nested_exits: Vec<(BlockId, Vec<u32>)>,
-    /// EG3's R2 (eg03): each `for` index whose range has integer-literal
+    /// EG3's R2 (wolf-lang#491): each `for` index whose range has integer-literal
     /// bounds and which its body never writes, with the half-open range
     /// `[lo, hi)` of values it takes (`LO..=HI` is `[LO, HI + 1)`).
     pub induction: std::collections::HashMap<u32, (u128, u128)>,
@@ -389,7 +389,7 @@ impl Cfg {
         }
     }
 
-    /// The deterministic textual dump (the s01 IR-dump snapshot
+    /// The deterministic textual dump (the IR-dump snapshot
     /// family): byte-offset spans, walk-order ids.
     pub fn dump(&self) -> String {
         use std::fmt::Write;
