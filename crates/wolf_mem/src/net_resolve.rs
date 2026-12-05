@@ -1,7 +1,7 @@
 //! The checked machine's bounded resolver and numeric dial
 //! (`[os.net.resolve]`, `[os.net.connect.addrs]`): the HAND MIRROR of
 //! `wolf_rt::resolve`. wolf_mem and wolf_rt may not see each other (the
-//! locked graph, D15), so the rules are implemented here directly, call for
+//! locked crate graph), so the rules are implemented here directly, call for
 //! call, and the driver's `net_parity` test pins every table and scripted
 //! outcome of the two against each other.
 //!

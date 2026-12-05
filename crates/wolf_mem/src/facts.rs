@@ -1,5 +1,5 @@
-//! Fact export stubs (s18 Target 7, s19 Target 5): per-function
-//! summary records for the optimizer pipeline. Dead weight until s26
+//! Fact export stubs: per-function
+//! summary records for the optimizer pipeline. Dead weight until the optimizer
 //! lowers them — the schema exists now and is snapshot-tested.
 //!
 //! - `mut` parameter → `noalias` + `dereferenceable` for the call
@@ -7,29 +7,29 @@
 //! - `read` parameter → immutable-for-the-call, Frozen (§7/O2 — the
 //!   SB "holy grail");
 //! - whole-value move sites → memcpy-and-forget (§7/O7);
-//! - allocation sites → their inferred regions (s26 alias scopes);
+//! - allocation sites → their inferred regions (the optimizer's alias scopes);
 //! - promoted regions / non-escaping allocations → stack placement
 //!   (c05; `[mem.region.promote.1]` — must stay unobservable);
-//! - s21 Tier-2 plan facts: recorded RC dups (genuine fan-out) and
+//! - Shared-tier plan facts: recorded RC dups (genuine fan-out) and
 //!   drops (scope exit, LIFO with defers, migratable to last use —
 //!   Perceus's drop-at-last-use is the c05 refinement), `shared`
 //!   cells with the **static atomicity bit** (non-atomic unless a
 //!   freeze/transfer point reaches the cell — thread-exclusivity is
 //!   structural, never guessed), and generational handle checks as
-//!   checked-op facts (s42 hoists/dedups them within provably-unfreed
+//!   checked-op facts (`c055bf8` hoists/dedups them within provably-unfreed
 //!   windows).
 //!
-//! # The s22 unsafe-tier fact schema (UB attribution)
+//! # The unsafe-tier fact schema (UB attribution)
 //!
-//! Every raw-tier operation records the fact s23's miri-lite and the
+//! Every raw-tier operation records the fact the miri-lite and the
 //! WIR need to *attribute* a dynamic UB verdict back to a source
 //! operation — the D2 contract's other half (each [mem.ub] row names
 //! its licensed optimization; each recorded op names the rows it can
 //! reach). All entries carry the op's span and the rendered pointer
 //! expression:
 //!
-//! - `assume noalias p, q` → the O5 licence fact for s26 **and** the
-//!   P5 obligation s23 checks dynamically ([mem.unsafe.raw.2]);
+//! - `assume noalias p, q` → the O5 licence fact for the optimizer **and** the
+//!   P5 obligation the miri-lite checks dynamically ([mem.unsafe.raw.2]);
 //! - raw reads/writes → P1/P2/P3/P4/L1/L2 candidates (reads) plus
 //!   P2/T2 (writes) — deliberately *unchecked* statically: raw
 //!   pointers carry no aliasing assumptions ([mem.unsafe.raw.1]);
@@ -41,7 +41,7 @@
 //!   safe-tier entitlement (O6);
 //! - C calls → the FFI attribution point ([mem.boundary.ffi]: the
 //!   callee borrows an implicit region for the call's extent);
-//! - `unsafe` block spans → the audit ring (D11), counted per module
+//! - `unsafe` block spans → the audit ring, counted per module
 //!   by `wolf audit-surface`.
 
 use wolf_span::Span;
@@ -68,33 +68,33 @@ pub struct FnFacts {
     pub promoted_regions: Vec<(String, Span)>,
     /// Individually stackable allocations: (type, span).
     pub stack_allocs: Vec<(String, Span)>,
-    /// s21 — recorded RC increments (place, span): explicit `clone()`
+    /// recorded RC increments (place, span): explicit `clone()`
     /// fan-out; everything else is statically elided (single owner).
     pub dups: Vec<(String, Span)>,
-    /// s21 — recorded RC decrements (place, decl span): scope exit,
+    /// recorded RC decrements (place, decl span): scope exit,
     /// LIFO with defers ([mem.shared.drop.1]); payloads carry no
     /// destructors yet, so every one is migratable to last use.
     pub drops: Vec<(String, Span)>,
-    /// s21 — `shared`/`weak` cell allocations with the static
+    /// `shared`/`weak` cell allocations with the static
     /// atomicity bit (true = the atomic form is required: the cell is
     /// reachable from a freeze/transfer point).
     pub cells: Vec<(String, Span, bool)>,
-    /// s21 — generational checks at pool slot accesses.
+    /// generational checks at pool slot accesses.
     pub handle_checks: Vec<(String, Span)>,
-    /// s22 — `unsafe { }` block spans (ring 1, audit surface).
+    /// `unsafe { }` block spans (ring 1, audit surface).
     pub unsafe_blocks: Vec<Span>,
-    /// s22 — `assume noalias` facts: (rendered operands, span).
+    /// `assume noalias` facts: (rendered operands, span).
     pub assumes: Vec<(String, Span)>,
-    /// s22 — raw accesses through pointers: (rendered ptr, is_write,
+    /// raw accesses through pointers: (rendered ptr, is_write,
     /// span).
     pub raw_accesses: Vec<(String, bool, Span)>,
-    /// s22 — provenance bridges: (rendered value, direction, span).
+    /// provenance bridges: (rendered value, direction, span).
     pub exposes: Vec<(String, &'static str, Span)>,
-    /// s22 — re-entry doors: (region, rendered ptr, span).
+    /// re-entry doors: (region, rendered ptr, span).
     pub doors: Vec<(String, String, Span)>,
-    /// s22 — strict-provenance ops: (op, rendered ptr, span).
+    /// strict-provenance ops: (op, rendered ptr, span).
     pub prov_ops: Vec<(String, String, Span)>,
-    /// s22 — calls through the `import c` namespace: (callee, span).
+    /// calls through the `import c` namespace: (callee, span).
     pub c_calls: Vec<(String, Span)>,
 }
 
@@ -170,7 +170,7 @@ pub fn collect(
                 Stmt::HandleCheck { place, span } => {
                     facts.handle_checks.push((cfg.show_place(*place), *span));
                 }
-                // ---- the s22 unsafe-tier attribution facts ----
+                // ---- the unsafe-tier attribution facts ----
                 Stmt::UnsafeEnter { span } => facts.unsafe_blocks.push(*span),
                 Stmt::Assume { ops, span } => facts.assumes.push((ops.clone(), *span)),
                 Stmt::RawRead { ptr, span } => {
@@ -199,7 +199,7 @@ pub fn collect(
 }
 
 impl FnFacts {
-    /// Deterministic textual form (the snapshot surface, and s26's
+    /// Deterministic textual form (the snapshot surface, and the optimizer's
     /// starting contract).
     pub fn render(&self) -> String {
         use std::fmt::Write;
@@ -267,7 +267,7 @@ impl FnFacts {
                 span.lo, span.hi
             );
         }
-        // ---- the s22 unsafe-tier attribution facts ----
+        // ---- the unsafe-tier attribution facts ----
         for span in &self.unsafe_blocks {
             let _ = writeln!(
                 out,

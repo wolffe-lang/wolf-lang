@@ -1,9 +1,9 @@
-//! s216 (wolf-lang#618): which declared fns hand back only STATIC `str`
+//! `647b4d1` (wolf-lang#618): which declared fns hand back only STATIC `str`
 //! bytes — the precision half of the call-result rule.
 //!
 //! `[mem.region.escape]` makes a call's `str` result an allocation in
 //! the caller's ambient region (the callee builds where its caller
-//! decides, D12), so a call inside a `region` block mints a site there
+//! decides), so a call inside a `region` block mints a site there
 //! and the result cannot leave the block. That is the sound default,
 //! and it refuses a helper that only ever answers a literal —
 //! boreutils' `bore.io_error() -> str { "Input/output error" }`, held

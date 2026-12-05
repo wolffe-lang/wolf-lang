@@ -1,4 +1,4 @@
-//! Maybe-uninitialized dataflow (s18 Target 2): use-after-move and
+//! Maybe-uninitialized dataflow: use-after-move and
 //! use-of-uninit, field-granular, with move-site provenance
 //! (`[mem.tier0.move]`, E1001).
 //!
@@ -16,18 +16,18 @@
 //! over the interned place universe (the lowerer interned every
 //! mentioned place's field siblings exactly for this).
 //!
-//! Elements (`[mem.model.place.elem]`, eg01): a use conflicts with a
+//! Elements (`[mem.model.place.elem]`, wolf-lang#462): a use conflicts with a
 //! moved place when the two MAY share storage (`overlap_elem`: two
 //! different literal indices never do); a store revives a moved place
 //! only when it SURELY re-initializes all of it (`covers_must`, item 3
-//! — before eg01 any index store revived the collapsed element,
+//! — before wolf-lang#462 any index store revived the collapsed element,
 //! wolf-lang#460). R3: `xs[i]` surely denotes the element a `move
 //! xs[i]` emptied while `i` is unwritten since the move; any write to
 //! `i` blurs every moved place spelled through it, and a local that is
 //! ever borrowed — or any raw-tier statement in the body — never
 //! qualifies.
 //!
-//! Returns (`[mem.tier0.mode.mut]`, s184, wolf-lang#464): the state
+//! Returns (`[mem.tier0.mode.mut]`, wolf-lang#467, wolf-lang#464): the state
 //! reaching the exit is what every caller gets back, so a place under
 //! a `mut` parameter still maybe-moved there is E1001 at its move — the
 //! caller's place would otherwise name the moved value.
@@ -66,7 +66,7 @@ impl Emptied {
 /// Which locals can never carry R3's proof: every local some loan is
 /// taken on (a write through the borrower is not a statement on the
 /// local), and — when the body has any raw-tier statement — all of
-/// them. EG3's call-surface proof (`crate::excl`, eg03) excludes the
+/// them. EG3's call-surface proof (`crate::excl`, wolf-lang#491) excludes the
 /// same locals.
 pub(crate) struct SymRule {
     loaned: HashSet<u32>,
@@ -188,7 +188,7 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
 
     // ------------------------------------ `mut` parameters at return ----
     let used: HashSet<Span> = seen.iter().map(|&(_, _, moved_at)| moved_at).collect();
-    // wolf-lang#466 (s186): a nested fn's parameters at the nested
+    // wolf-lang#466 (wolf-lang#485): a nested fn's parameters at the nested
     // fn's own exit — and only there: they are out of scope after it.
     let nested: HashSet<u32> = cfg
         .nested_exits
@@ -205,7 +205,7 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
     }
 }
 
-/// `[mem.tier0.mode.mut]` (s184, wolf-lang#464): a `mut` parameter is
+/// `[mem.tier0.mode.mut]` (wolf-lang#467, wolf-lang#464): a `mut` parameter is
 /// initialized at every return of the callee. Every return — a
 /// `return`, the `?` error edge, the fall-through — joins `cfg.exit`
 /// after its defers, so the state there is what the caller gets back:
@@ -363,7 +363,7 @@ fn transfer(
             check_use(state, place, *span);
             blur(cfg, state, place);
         }
-        // s21: `Dup` rides its `clone()` call's own receiver read;
+        // `Dup` rides its `clone()` call's own receiver read;
         // `Drop` is conditional (drop-if-live — a moved-away local
         // must not re-report); `HandleCheck` guards the access that
         // carries its own `Read`. None are uses here.
@@ -376,7 +376,7 @@ fn transfer(
         | Stmt::Dup { .. }
         | Stmt::Drop { .. }
         | Stmt::HandleCheck { .. } => {}
-        // s22 — raw-tier statements are attribution facts, not place
+        // raw-tier statements are attribution facts, not place
         // effects: raw memory has no move discipline (the pointer
         // value's own reads are separate `Read` statements).
         Stmt::UnsafeEnter { .. }
@@ -446,7 +446,7 @@ fn report(cfg: &Cfg, use_span: Span, place: PlaceId, why: Emptied, moved: PlaceI
         };
         d = d.with_note(note);
     }
-    // s252 (wolf-lang#822, `[mem.tier0.mode.read]`): a move out of a
+    // wolf-lang#824 (wolf-lang#822, `[mem.tier0.mode.read]`): a move out of a
     // `read` parameter is a lend — the caller keeps its value — but the
     // place is empty in this frame all the same; say which parameter,
     // and how to read twice without a deep copy.
