@@ -4,7 +4,7 @@
 //! Every operation here carries the `net` capability (I13's tagging
 //! discipline, same ledger as the fs tier's `fs` tag; enforcement/audit
 //! UX is `73ea338`+`9107242`). The comptime sandbox refuses the whole family
-//! categorically (D33: `wolf add` must never mean arbitrary code talks
+//! categorically (`wolf add` must never mean arbitrary code talks
 //! to the network with the builder's credentials).
 //!
 //! # Posture (X6; `bcbae98` reactor-routed on the native linux, macOS, and windows runtimes)

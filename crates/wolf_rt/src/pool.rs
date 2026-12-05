@@ -61,7 +61,7 @@
 //! wolf-lang#31) can store through it without a read-modify-write of
 //! the whole element. A stale handle answers 0 there, and lowering
 //! turns the zero into `trap(stale-handle)` — the miss code carries
-//! the trap identity, the D25 posture the list already follows.
+//! the trap identity, the posture the list already follows.
 
 use core::ffi::c_void;
 
@@ -348,7 +348,7 @@ pub unsafe extern "C" fn __wolf_rt_pool_len(hdr: i64) -> i64 {
     unsafe { (*(hdr as *const PoolHdr)).live }
 }
 
-/// `capacity` — slots the pool can hold before it grows again (D50's
+/// `capacity` — slots the pool can hold before it grows again (the pool's
 /// accessor set).
 ///
 /// # Safety

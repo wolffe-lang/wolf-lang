@@ -957,7 +957,7 @@ pub use sys::{
 
 // ---- wolf-lang#804: the restore at exit (`[os.term.restore]`, wolf-lang#794) ----
 //
-// Ruling #93 R1 C: the runtime restores the terminal on every exit it
+// The runtime restores the terminal on every exit it
 // owns, in the runtime, never in a handler of the program's. ONE
 // registration a process: a duplicate of the terminal's descriptor (>= 3,
 // close-on-exec), the mode, the bytes to write after it, and the pid that

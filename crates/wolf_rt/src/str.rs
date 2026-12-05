@@ -40,7 +40,7 @@
 //!   outgrows its chunk copies into a fresh chunk and ABANDONS the old
 //!   bytes to the arena — regions reclaim wholesale, never per-object
 //!   (`[mem.region.intra.2]`); the debug tier pays memory for
-//!   simplicity, the same trade the s28 bump allocator made.
+//!   simplicity, the same trade the first bump allocator made.
 //! - **Interpolation materializes through a strbuf.** Lowering emits
 //!   `strbuf_new` → per-segment appends (literal chunks from rodata,
 //!   holes through the SAME packed-spec renderers the `5be3dd2` print path
@@ -105,8 +105,8 @@
 //!
 //! # The byte source (`e794ea7`, wolf-lang#58)
 //!
-//! s77 left the byte tier one-way on purpose — a view and no source —
-//! and named the missing half: a `List[byte] -> str ! {utf8}` primitive
+//! The first byte tier was one-way on purpose — a view and no source —
+//! and its plan named the missing half: a `List[byte] -> str ! {utf8}` primitive
 //! (`List[int]` until wolf-lang#236, wolf-lang#231) that VALIDATES, because an
 //! unchecked one is the forging hole rather than the fix.
 //! [`__wolf_rt_str_from_utf8`] is that half, and it is the only
@@ -179,7 +179,7 @@ use crate::io::{
 // chunk, `fetch_add` per allocation. It removes the futex but keeps a
 // contended cache line and an atomic RMW on every allocation, and
 // chunk replacement is still a lock or a CAS loop. (b) Per-region
-// arenas for tasks (#421's ruling #30: each `par` worker allocates in
+// arenas for tasks (#421: each `par` worker allocates in
 // its own region): a semantic change to where a task's allocations
 // land, owed its own lane, and it does nothing for a one-thread
 // lobo hand, which allocates in the root. (c) **Per-thread windows over
@@ -220,7 +220,7 @@ use crate::io::{
 //    reporter writes and exits), and nothing between reading and
 //    writing `cur` can call back into the allocator, so the window is
 //    never re-entered mid-bump. Tasks are OS threads with their own
-//    stacks (D13: no green threads), so a task never changes threads
+//    stacks (no green threads), so a task never changes threads
 //    under a window it is using.
 //
 // **Cost.** One thread-local window per thread that has allocated in
@@ -819,7 +819,7 @@ const SHORT_NEEDLE: usize = 4;
 /// `"\r\n"` has no `char` spelling.
 ///
 /// Byte search is exact for `str`: UTF-8 is self-synchronizing, so a
-/// valid sequence can only ever match at a character boundary. D15
+/// valid sequence can only ever match at a character boundary. The dependency-thin rule
 /// keeps this crate's dependency list to `libc`, so this is the byte
 /// loop and not the `memchr` crate.
 fn str_find(s: &str, n: &str, rev: bool) -> Option<usize> {
@@ -1184,8 +1184,8 @@ pub unsafe extern "C" fn __wolf_rt_str_bytes(sp: i64, sl: i64) -> i64 {
     crate::list::from_bytes(s.as_bytes()) as i64
 }
 
-/// `chars()` — code-point iteration, materialized (s120, #17,
-/// `[mem.str.chars]`; typed `a900b8c`, D58): a `List[char]` with each
+/// `chars()` — code-point iteration, materialized (#17,
+/// `[mem.str.chars]`; typed `a900b8c`): a `List[char]` with each
 /// Unicode scalar value as a 4-byte element — `char`'s ruled layout,
 /// the i32 stride WIR walks. The elements are scalars —
 /// `0..=0x10FFFF` minus the surrogate gap, guaranteed by the `str`
@@ -1218,7 +1218,7 @@ pub unsafe extern "C" fn __wolf_rt_str_chars(sp: i64, sl: i64) -> i64 {
 ///
 /// 0 = accepted, with the materialized pair through `out`; 1 = the
 /// `utf8` row. It VALIDATES, and that is the whole reason it exists:
-/// s77 declined to add an unchecked bytes-to-str path because an
+/// The runtime declines an unchecked bytes-to-str path because an
 /// unchecked one is the forging hole — every other str-producing entry
 /// here only ever narrows an ALREADY-valid `str` on code-point
 /// boundaries, and a cast would have made "every `str` is valid UTF-8"
@@ -1387,7 +1387,7 @@ mod tests {
         }
     }
 
-    /// s77: the byte view IS the receiver's `{ptr, len}` pair, and the
+    /// The byte view IS the receiver's `{ptr, len}` pair, and the
     /// i-th byte is `*(ptr + i)` — that is the whole ABI compiled code
     /// relies on (`ptr.off` at stride 1 + `load.i8`), so it is pinned
     /// here the way `list.rs` pins the header offsets. Move the pair
@@ -1408,7 +1408,7 @@ mod tests {
         assert_eq!((out[0], out[1]), (sp, sl));
     }
 
-    /// s77 target 2: the whole zero-copy family hands back subslices of
+    /// The whole zero-copy family hands back subslices of
     /// the RECEIVER's storage — one representation shared with the byte
     /// view, not a second one. Every pair below must point inside the
     /// receiver's bytes.
@@ -1440,7 +1440,7 @@ mod tests {
         }
     }
 
-    /// s77 target 4: the code-point test the COMPILER inlines is the
+    /// The code-point test the COMPILER inlines is the
     /// one this runtime makes. `wolf_wir::lower`'s `str_boundary_ok`
     /// spells `off == len || (byte[off] & 0xC0) != 0x80`; that must be
     /// `str::is_char_boundary`, offset for offset, or `s[a..b]` and
@@ -1462,7 +1462,7 @@ mod tests {
         }
     }
 
-    /// s120 (#17, `[mem.str.chars]`; typed `a900b8c`): `chars()`
+    /// #17 (`[mem.str.chars]`; typed `a900b8c`): `chars()`
     /// yields the Unicode scalar values in string order as 4-byte
     /// `char` elements — pinned against Rust's own decoder — and each
     /// scalar's UTF-8 width, a pure function of its value, advances a
@@ -1494,7 +1494,7 @@ mod tests {
         }
     }
 
-    /// s77 target 4, the other half: the inlined DOMAIN (`lo <=u hi
+    /// The other half: the inlined DOMAIN (`lo <=u hi
     /// <=u len`, then both endpoints on boundaries) accepts exactly
     /// what `__wolf_rt_str_get` accepts — `[mem.str.get]`'s "same
     /// domain" law, checked over every endpoint pair of a mixed-width

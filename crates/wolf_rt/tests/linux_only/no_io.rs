@@ -1,4 +1,4 @@
-//! `bcbae98`'s D15 lazy-lifecycle check — the no-spawn family widened to
+//! `bcbae98`'s lazy-lifecycle check — the no-spawn family widened to
 //! io: a wolf program that performs no io carries NO reactor (no
 //! thread, no epoll state), even once the task pool is up; the FIRST
 //! io wait brings up exactly one reactor thread, lazily.
@@ -22,7 +22,7 @@ pub fn main() {
     assert_eq!(os_thread_count(), 1, "threads exist before any runtime use");
 
     // Task machinery WITHOUT io: the pool comes up; the reactor must
-    // not (io is its own lazy tier — D15 pay-for-what-you-use).
+    // not (io is its own lazy tier — pay-for-what-you-use).
     let r = task::scope("compute", |s| {
         for i in 0..4 {
             s.spawn(&format!("t{i}"), |_| task::ExitReason::Normal);

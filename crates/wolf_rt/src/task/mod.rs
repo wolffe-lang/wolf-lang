@@ -15,7 +15,7 @@
 //! work" 1). Stacks never move, so FFI pointers into stack memory are
 //! legal exactly as in C (contrast Go's register-calling and
 //! cgo-pointer rules, `40724-register-calling.md` /
-//! `12416-cgo-pointers.md` — the whole reason D13 rejected green
+//! `12416-cgo-pointers.md` — the whole reason the runtime rejected green
 //! threads).
 //!
 //! Blocking discipline: runtime-owned blocking primitives route
@@ -31,7 +31,7 @@
 //! hooks.rs for exactly how much of X12 lands here), and all runtime
 //! nondeterminism draws from the seam's seeded PRNG.
 //!
-//! # The symbol contract (codegen-facing, frozen like s28's)
+//! # The symbol contract (codegen-facing, frozen like the trap contract)
 //!
 //! Compiled wolf code drives the s32 task layer through five entry
 //! points (`f0da6e6` adds the channel/select family in chan.rs —
@@ -44,7 +44,7 @@
 //! consumption):
 //!
 //! - [`__wolf_rt_scope_new`] — open a scope; the returned handle IS
-//!   the language's scope value (D16: scope handles are values; the
+//!   the language's scope value (scope handles are values; the
 //!   checker keeps them inside their region, the runtime object is
 //!   the capability).
 //! - [`__wolf_rt_scope_spawn`] — schedule `entry(env)` under the
@@ -65,7 +65,7 @@
 //! "concurrency typing (c05)" NotYet, closures included; the conc
 //! corpus tier sits at `phase: resolve`), so nothing emits calls to
 //! any of these symbols yet — the surfaces are frozen here first,
-//! exactly as s28 froze the trap contract before `0a68e8c` consumed it
+//! exactly as the trap contract was frozen before `0a68e8c` consumed it
 //! fully.
 //!
 //! The pool, proc registry and pooled stack store remain lazy. On
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn __wolf_rt_scope_new(name: *const u8, len: i64) -> *mut 
 }
 
 /// Spawn `entry(env)` under `scope`. `env` moves: the task owns it
-/// from this call on (D14 `move`; the checker proved the transfer).
+/// from this call on (`move`; the checker proved the transfer).
 /// `entry` returns 0 for normal completion or an error tag
 /// (`[abi.err]` first-register discipline) to fail the scope.
 ///
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn __wolf_rt_region_transfer(handle: *mut c_void) -> *mut 
 }
 
 /// Write the structured task dump (Target 8) to stderr: live scopes,
-/// their live tasks, names and states, grouped by scope tree. s54's
+/// their live tasks, names and states, grouped by scope tree. The
 /// debugger pretty-printers call this.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_dump_tasks() {

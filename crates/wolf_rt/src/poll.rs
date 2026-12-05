@@ -92,7 +92,7 @@ pub(crate) fn readable(fds: &[RawIo], timeout_ms: i32) -> std::io::Result<Vec<bo
     const POLLERR: i16 = 0x0001;
     const POLLHUP: i16 = 0x0002;
     const POLLNVAL: i16 = 0x0004;
-    // Declared directly (D15: no `windows-sys` in the runtime).
+    // Declared directly (no `windows-sys` in the runtime).
     #[link(name = "ws2_32")]
     unsafe extern "system" {
         fn WSAPoll(fds: *mut PollFd, count: u32, timeout_ms: i32) -> i32;

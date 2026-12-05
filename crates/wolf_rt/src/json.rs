@@ -31,7 +31,7 @@
 //! shim family with no process-global state.
 //!
 //! Errors are three honest kinds mapped to codes ([`json_code`]);
-//! lowering turns codes into the declared D30 rows (`parse`,
+//! lowering turns codes into the declared error rows (`parse`,
 //! `missing`, `kind`) — the runtime never sees a tag name.
 
 use crate::str::{ambient_copy, view, write_pair};
@@ -506,7 +506,7 @@ fn quote(s: &str) -> String {
 // ------------------------------------------- the `3f4a007` shim tier --
 
 /// Error codes of the json family (lowering maps them to the declared
-/// D30 rows; the runtime never sees a tag name — the fs/net
+/// error rows; the runtime never sees a tag name — the fs/net
 /// discipline).
 pub mod json_code {
     pub const OK: i64 = 0;

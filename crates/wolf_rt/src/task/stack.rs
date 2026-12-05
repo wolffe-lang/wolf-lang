@@ -28,14 +28,14 @@
 //! floor are released with `madvise(MADV_FREE)` (fallback
 //! `MADV_DONTNEED`), so pooled stacks do not pin peak RSS. Stacks
 //! never move, ever — FFI pointers into stack memory are legal exactly
-//! as in C (the whole reason D13 rejected green threads; contrast the
+//! as in C (the whole reason green threads were rejected; contrast the
 //! Go register-calling/cgo-pointer machinery cited in mod.rs).
 //!
 //! Windows is stack_win.rs (wolf-lang#218): the same surface over the kernel's
 //! own `VirtualAlloc(MEM_RESERVE)` + `PAGE_GUARD` thread stacks and a
 //! vectored exception handler for the report — its module doc says
 //! why the span is the kernel's there and what (idle trim, the `9c337ba`
-//! commit-failure injection) is the s60c delta.
+//! commit-failure injection) is later work.
 
 #![cfg(unix)]
 
@@ -254,7 +254,7 @@ pub fn enter_thread() {
 /// wolf-lang#931 (wolf-lang#918): the main thread's registration, from the entry
 /// shim (`__wolf_rt_stack_start`) before user `main`. The same guard,
 /// altstack and handler as [`enter_thread`], paid for more cheaply:
-/// - linux (ruled 2026-10-24):
+/// - linux (settled 2026-10-24):
 ///   the guard's bounds are not asked for here at all. They are needed
 ///   only when a fault arrives, so the handler resolves them on the main
 ///   thread's first fault ([`resolve_main_guard`]); the entry records an
@@ -541,7 +541,7 @@ fn mapping_holding(addr: usize) -> Option<(usize, usize, usize)> {
 
 // Read the instruction address from the kernel's saved context. No
 // unwinder, loader lock, allocation or symbol lookup in a handler.
-// File I/O: the rule changed at wolf-lang#931 (ruled 2026-10-24).
+// File I/O: the rule changed at wolf-lang#931 (settled 2026-10-24).
 // wolf-lang#869 kept every file out of the handler, so the main thread's stack
 // bounds were asked for before `main` — about 37 us at every program's
 // start (wolf-lang#918) for bounds that are read only when a fault
