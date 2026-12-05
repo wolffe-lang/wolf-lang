@@ -26,6 +26,27 @@
   unsupported filesystem flags cannot be distinguished; PAX's known flag
   refusal is unsupported with its host errno.
 
+### A field read through a `mut` parameter loads only that field (wolf-lang#1291)
+
+Reading `p.f` through a `mut` parameter loaded every field of `p` and then
+kept one. The release tier's optimizer deleted the other loads; the native
+tier compiled them all. A function that read three fields of a 224-field
+struct was 2718 native instructions with 672 loads, and adding a field that
+nothing read grew every function that read any other field of the struct.
+In a large program that also moved some stack frames, through register
+allocation.
+
+The read now takes the field's address, as an assignment to the field
+already did, and loads that field alone: the same function is 51 native
+instructions with 3 loads. Program output is unchanged on both tiers. The
+release tier already deleted the extra loads, and its optimized IR is the
+same size for every corpus program; where a by-value read of the whole
+parameter follows a field read, its copy can now come after an intervening
+call instead of before it. The naive lowering that the IR-volume gate
+divides by is smaller, so that gate's record moves for the programs that
+read fields this way. A field read through an index (`xs[i].f`) is
+unchanged.
+
 ### `wolf lsp` finds an imported module's package when its importer is closed (wolf-lang#1282)
 
 A module that other files import, opened by itself, was analysed as its

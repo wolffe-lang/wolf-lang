@@ -1,0 +1,21 @@
+// One field read through a `mut` parameter. `pick` reads only `c` and
+// writes only `a`; `b` is never read.
+
+struct S {
+    a: int,
+    b: bool,
+    c: int,
+}
+
+#[consttime(public(s))]
+fn pick(mut s: S) -> int {
+    let v = s.c
+    s.a = v
+    v
+}
+
+fn main() {
+    var s = S { a: 1, b: true, c: 3 }
+    let r = pick(mut s)
+    print("{r} {s.a}")
+}

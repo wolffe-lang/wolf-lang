@@ -1,0 +1,22 @@
+// pick_base with one more field that nothing reads. `pick` is
+// unchanged: it still reads only `c` and writes only `a`.
+
+struct S {
+    a: int,
+    b: bool,
+    said: bool,
+    c: int,
+}
+
+#[consttime(public(s))]
+fn pick(mut s: S) -> int {
+    let v = s.c
+    s.a = v
+    v
+}
+
+fn main() {
+    var s = S { a: 1, b: true, said: false, c: 3 }
+    let r = pick(mut s)
+    print("{r} {s.a}")
+}
