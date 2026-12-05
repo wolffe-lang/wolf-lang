@@ -1,14 +1,14 @@
-//! The backend interface (s28) — the PERMANENT artifact of c06.
+//! The backend interface — the PERMANENT artifact of c06.
 //!
 //! WIR in, relocatable objects out. `wolf_codegen_clif` (Cranelift, the
 //! interim debug backend) and the owned Tier-F backend (c12) both
 //! implement [`Backend`]; the driver programs against this trait and
 //! branches on [`Capabilities`], never on backend identity (D1: the
 //! Cranelift crate is scaffolding and is DELETED at c12 closeout — if
-//! replacing it touches anything above this crate, s28 failed).
+//! replacing it touches anything above this crate, the seam failed).
 //!
 //! This crate also owns [`layout`] — the aggregate layout rules shared
-//! by every backend — and [`abi`] (s29): the call-boundary plans every
+//! by every backend — and [`abi`] (`6bfff9a`): the call-boundary plans every
 //! backend executes mechanically (wolf-native v0 + the SysV C
 //! membrane). Both are language contracts, never a Cranelift-private
 //! detail.
@@ -51,7 +51,7 @@ pub struct SymbolInfo {
 /// backend defined or imported (the driver's link step consumes both).
 #[derive(Clone, Debug)]
 pub struct ObjectProduct {
-    /// Relocatable ELF object bytes (linux/x86-64 in s28; D35's wider
+    /// Relocatable ELF object bytes (linux/x86-64 at first; the wider
     /// matrix is c13).
     pub bytes: Vec<u8>,
     pub symbols: Vec<SymbolInfo>,
@@ -65,12 +65,12 @@ pub enum BackendError {
     /// the driver reports the construct and keeps the file's phase
     /// honest.
     Unsupported(String),
-    /// The tier cannot run on THIS host or toolchain (a target D35's
+    /// The tier cannot run on THIS host or toolchain (a target the tier
     /// matrix has not reached, a missing or too-old clang) — an
     /// environment fact like an absent `cc`, never a verdict about
     /// the program: the driver exits 2 and every lane skips loudly.
     /// Classifying this as `Unsupported` made a windows host read as
-    /// "this program refuses" (the s59 flip's blind spot).
+    /// "this program refuses" (the `7a77edd` flip's blind spot).
     Environment(String),
     /// A backend invariant broke — a compiler bug (ICE), never a
     /// verdict.
@@ -130,7 +130,7 @@ pub enum DebugTy {
 }
 
 /// Where debug information flows OUT of a backend — part of the trait
-/// from day one so Tier-F's DWARF-first design is not bolted on. s30
+/// from day one so Tier-F's DWARF-first design is not bolted on. `8a5747d`
 /// consumes: WIR instructions carry statement-grain source spans, and
 /// the backend reports, per function and in this order —
 /// [`DebugSink::function`], [`DebugSink::function_span`], then any
@@ -166,11 +166,11 @@ pub trait DebugSink {
     /// A named scalar variable of the current function, spilled to a
     /// frame slot: location is frame-base-relative (`DW_OP_fbreg`,
     /// frame base = the frame pointer), valid for the whole function
-    /// (the s28 debug-tier decision: debuggability over debug-build
-    /// speed — no live-range locations until s58).
+    /// (the debug-tier decision: debuggability over debug-build
+    /// speed — no live-range locations yet).
     fn var(&mut self, _name: &str, _ty: DebugTy, _fbreg_offset: i32, _param: bool) {}
     /// A source location for the instruction range starting at
-    /// `code_offset` within the current function (s30: WIR spans flow
+    /// `code_offset` within the current function (`8a5747d`: WIR spans flow
     /// through here into line tables).
     fn srcloc(&mut self, _code_offset: u32, _span_lo: u32, _span_hi: u32) {}
     /// The current function's machine-code size, reported once after
@@ -227,11 +227,11 @@ impl DebugSink for NullDebugSink {}
 pub trait Backend {
     fn capabilities(&self) -> Capabilities;
 
-    /// Provide the source files trap sites resolve against (s125):
+    /// Provide the source files trap sites resolve against (`e561c6f`):
     /// `wolf_span::FileId` index → display path + line-start table,
     /// the same plain-data shape [`dwarf::DwarfBuilder`] takes. A
     /// backend given none (the default) emits site-less traps — the
-    /// one-line `wolf-trap: <kind>` report — exactly as before s125;
+    /// one-line `wolf-trap: <kind>` report — exactly as before `e561c6f`;
     /// with the map, trap checks whose WIR instruction carries a
     /// srcspan into a mapped file report `  at <file>:<line>:<col>`
     /// on the second stderr line via `__wolf_rt_trap_at`.
@@ -267,7 +267,7 @@ pub trait Backend {
         linkage: Linkage,
     ) -> Result<(), BackendError>;
 
-    /// kw09 (`[mem.static]`): define module state — `module.data[idx]`,
+    /// wolf-lang#576 (`[mem.static]`): define module state — `module.data[idx]`,
     /// a `let` (read-only) or `var` (writable) declaration — in this
     /// object under its own symbol, its `#[section]` honoured. Exactly
     /// one object of a build defines each; the others import it on
@@ -308,7 +308,7 @@ pub trait Backend {
     fn finish(self: Box<Self>) -> Result<ObjectProduct, BackendError>;
 }
 
-/// kw09 (`[abi.link.section]`): `#[section]` on an object format other
+/// wolf-lang#576 (`[abi.link.section]`): `#[section]` on an object format other
 /// than ELF — Mach-O names a section `segment,section` and COFF groups
 /// by `$` — refused by name on both tiers until a lane rules those
 /// spellings.
@@ -319,16 +319,16 @@ pub fn section_unsupported(format: &str) -> BackendError {
     ))
 }
 
-/// Symbol mangling v1 (s28, revised s30 for issue #26): `_W` + the
+/// Symbol mangling v1 (revised `8a5747d` for issue #26): `_W` + the
 /// WIR item name + `$` + a 16-hex hash of the name, the rendered
 /// signature, and the native convention version
-/// ([`abi::CONVENTION_VERSION`], s29). WIR names are MODULE-PATH
-/// QUALIFIED since s30 (`std.list.len`, not `len` — lowering owns the
+/// ([`abi::CONVENTION_VERSION`], `6bfff9a`). WIR names are MODULE-PATH
+/// QUALIFIED since `8a5747d` (`std.list.len`, not `len` — lowering owns the
 /// qualification; interior dots are ELF-legal), so the full module
 /// path is folded into both the visible name and the hash: two
 /// modules sharing an item name can never collide. A convention bump
 /// changes every symbol, so mixed-convention objects fail to LINK
-/// rather than silently miscompile (D7) — the s30 scheme change
+/// rather than silently miscompile (D7) — the `8a5747d` scheme change
 /// itself bumped the version to `wolf-abi-1` under that same rule. Deliberately NOT C-linkable:
 /// the FFI membrane is explicit (`extern "c"`/`export` symbols are
 /// emitted unmangled). Deterministic across runs — the hash is FNV-1a
