@@ -190,7 +190,7 @@ pub enum ValueKind {
 }
 
 /// The hash-consing arena with per-value content hashes and a logical
-/// heap gauge (cells) that the D33 heap cap reads.
+/// heap gauge (cells) that the comptime heap cap reads.
 #[derive(Debug, Default)]
 pub struct ValueArena {
     kinds: Vec<ValueKind>,

@@ -1,6 +1,6 @@
 //! wolf-lang#1009 (wolf-lang#686, #921, #922, #975): the comptime sandbox
 //! categories of the OS surface's calls, which are also the capabilities
-//! `0d1180b` charges a package for reaching them (R-s272-10, the recommendation
+//! `0d1180b` charges a package for reaching them (the recommendation
 //! implemented). `os_term_set_mode` (#976's bit) keeps its own.
 
 use wolf_sema::ctfe::SandboxCategory;

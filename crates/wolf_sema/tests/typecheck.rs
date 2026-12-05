@@ -1,4 +1,4 @@
-//! Behavioral tests for the s13 checker: the checkable set checks, the
+//! Behavioral tests for the checker: the checkable set checks, the
 //! not-yet set refuses honestly, inference is stable, and the
 //! independence/parallelism contract holds.
 
@@ -243,8 +243,8 @@ fn is_nyc(tc: &Typecheck, name: &str) -> bool {
 
 #[test]
 fn str_methods_type_since_s37() {
-    // s13 refused builtin-receiver methods honestly; `01ab40c`'s builtin
-    // `str` surface types them (D24/D25).
+    // The first checker refused builtin-receiver methods honestly; `01ab40c`'s builtin
+    // `str` surface types them.
     let tc = check_one("fn main() -> !int {\n    let s = \"abc\".upper()\n    s.len\n}\n");
     assert!(
         tc.fully_checked(),
@@ -261,7 +261,7 @@ fn str_methods_type_since_s37() {
 
 #[test]
 fn generic_instantiation_checks_since_s14() {
-    // s13 refused this honestly; s14's instantiation solves `T` from
+    // The first checker refused this honestly; generic instantiation solves `T` from
     // the argument and the call checks end to end.
     let tc = check_one("fn first[T](x: T) -> T { x }\nfn main() -> !int { first(1) }\n");
     assert!(
@@ -274,7 +274,7 @@ fn generic_instantiation_checks_since_s14() {
 
 #[test]
 fn else_defaulting_and_try_check_since_s15() {
-    // s13 refused these honestly; s15's row engine types them.
+    // The first checker refused these honestly; the row engine types them.
     let tc = check_one(
         "fn may() -> !int { 1 }\n\
          fn a() -> !int { may() else 0 }\n\
@@ -291,8 +291,8 @@ fn else_defaulting_and_try_check_since_s15() {
 
 #[test]
 fn regions_type_since_s19_freeze_since_s20() {
-    // s13 refused every region form; s19 types the creation/ambient
-    // surface (X4); s20 types `freeze`: a frozen region block yields
+    // The first checker refused every region form; now the creation/ambient
+    // surface types (X4), and so does `freeze`: a frozen region block yields
     // its body's value, `freeze r` on a region value yields `region`,
     // and a non-region operand is a type error.
     let tc = check_one(
@@ -329,7 +329,7 @@ fn in_target_must_be_a_region() {
 
 #[test]
 fn unsafe_blocks_typecheck_since_s22_but_asm_still_refuses() {
-    // s22: `unsafe { }` types as its body's value inside a fully safe
+    // `unsafe { }` types as its body's value inside a fully safe
     // signature ([mem.unsafe.scope]); the ring *rules* are wolf_mem's.
     let tc = check_one("fn main() -> !int { unsafe { 0 } }\n");
     assert!(
@@ -347,7 +347,7 @@ fn unsafe_blocks_typecheck_since_s22_but_asm_still_refuses() {
 
 #[test]
 fn str_slicing_types_since_s37() {
-    // `s[a..b]` is the D25 checked byte slice — typed as `str`,
+    // `s[a..b]` is the checked byte slice — typed as `str`,
     // including `^n` end-relative endpoints.
     let tc = check_one(
         "fn main() -> !int {\n    let s = \"abcdef\"\n    let h = s[0..3]\n    let t = s[..^1]\n    h.len + t.len\n}\n",
@@ -722,9 +722,9 @@ fn nested_row_flattens() {
     }
 }
 
-// --------------------------------------- #38 / D52: declared-row-first --
+// --------------------------------------- #38: declared-row-first -------
 
-/// D52 ([gram.expr.tagident]): a bare lowercase identifier in a
+/// The tag rule ([gram.expr.tagident]): a bare lowercase identifier in a
 /// checked position whose expected type is an error union declaring
 /// that tag resolves as the tag — argument position and annotated
 /// `let` position join the raise-site rule.
@@ -747,7 +747,7 @@ fn declared_tag_resolves_at_argument_and_let() {
     }
 }
 
-/// D52's priced hazard: a local named like a declared tag SHADOWS it
+/// The tag rule's priced hazard: a local named like a declared tag SHADOWS it
 /// (locals win, resolution's rule everywhere) — and W0305 warns at
 /// the use, so the collision is never silent.
 #[test]
@@ -765,7 +765,7 @@ fn local_shadows_declared_tag_and_w0305_warns() {
     assert_eq!(codes(&tc), ["W0305"], "{:?}", tc.diagnostics);
 }
 
-/// D51's recorded cost: the same tag in both layers with CONFLICTING
+/// The flattening rule's recorded cost: the same tag in both layers with CONFLICTING
 /// payload types cannot flatten — E0609, once, at the outer entry.
 #[test]
 fn nested_row_payload_conflict_is_e0609() {

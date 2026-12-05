@@ -88,7 +88,7 @@ fn e1101_projection_write() {
 
 /// Two spawns, two E1101s, ONE teach note (`3d5cee6`, #59): the second
 /// diagnostic keeps its message and labels but the channels lesson
-/// renders once per group — rp01 measured 57 lines for two tasks.
+/// renders once per group — 57 lines were measured for two tasks.
 #[test]
 fn e1101_two_spawns_note_once() {
     snap_one(
@@ -158,7 +158,7 @@ fn e1101_clean_task_local_lend() {
 // ---------------------------------------------------------- E1102 -----
 
 /// A bare `List` cannot cross a channel: none of `Copy`, `imm`,
-/// region, `sync` — the D14-verbs teach ([conc.chan.type]).
+/// region, `sync` — the verbs teach ([conc.chan.type]).
 #[test]
 fn e1102_unsendable_payload() {
     snap_one(

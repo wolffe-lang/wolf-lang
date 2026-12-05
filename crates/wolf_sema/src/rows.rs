@@ -8,7 +8,7 @@
 //! ordinary first-class value with a concrete type.
 //!
 //! The engine is a cycle-aware fixpoint over each module's call graph
-//! (legal because row inference never crosses module boundaries, s12:
+//! (legal because row inference never crosses module boundaries:
 //! private functions are invisible elsewhere). Each pass runs the body
 //! checker in *collection* mode ([`crate::check::collect_body_rows`]):
 //! tags raised into the function's own (marked) row and rows

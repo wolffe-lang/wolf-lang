@@ -1,5 +1,5 @@
 //! Rendered snapshots for the E03xx resolution family — every code
-//! ships with at least one reviewed fixture (s10 catalog discipline;
+//! ships with at least one reviewed fixture (the catalog discipline;
 //! `cargo xtask diag-catalog` enforces the pairing).
 
 use wolf_diag::{RenderOptions, Sources, render_human};
@@ -66,7 +66,7 @@ fn e0301_missing_module_item() {
     insta::assert_snapshot!("e0301_member", render(&res));
 }
 
-// ---------------------------------------------------- E0301 + D59 ---
+// ---------------------------------------------------- E0301 + membership ---
 // The module explains itself (`de9593b`): the four situations a user can
 // be in when a name or module fails to resolve, each with its own
 // note. The messages are the deliverable; these are their reviewed

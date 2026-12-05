@@ -1,4 +1,4 @@
-//! Behavioral tests for the s14 trait engine: the golden rule
+//! Behavioral tests for the trait engine: the golden rule
 //! (definition-site checking, call-site-only instantiation errors),
 //! qualified calls, associated types/consts through the rewrite
 //! engine, coherence, adapters, dyn-safety, and the input/output
@@ -467,7 +467,7 @@ fn inherent_impl_bodies_and_self_receiver_check() {
 
 #[test]
 fn trait_default_bodies_check_against_archetype() {
-    // s17: a default body checks once against the trait's own
+    // A default body checks once against the trait's own
     // archetype Self — this one is fine…
     let tc = check_one(
         "trait Show {\n    fn show(x: Self) -> str {\n        \"default\"\n    }\n}\n\

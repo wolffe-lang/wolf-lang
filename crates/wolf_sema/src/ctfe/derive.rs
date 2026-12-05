@@ -1,6 +1,6 @@
 //! The derive-class exemplar (s16, Target 3): a comptime generator
 //! producing an equality impl from reflection, whose output then goes
-//! through **ordinary s14 checking** — comptime produces concrete
+//! through **ordinary trait checking** — comptime produces concrete
 //! code, checked like any other code (the Zig-vs-wolf line: no
 //! `anytype`, no post-instantiation surprises).
 //!
@@ -9,7 +9,7 @@
 //! *generator's provenance chain* attached — who generated it, invoked
 //! from where — so the reader debugs the generator, not a ghost.
 //!
-//! Discipline (the D29 amendment): the generator consumes semantic
+//! Discipline: the generator consumes semantic
 //! values (a type's fields via reflection) and produces semantic
 //! values (an [`ImplDef`]) — at no point does any API observe or
 //! construct syntax trees.
@@ -139,7 +139,7 @@ pub fn derive_eq(
     Ok(Generated { impl_def, table })
 }
 
-/// Run the generated impl through ordinary s14 conformance checking.
+/// Run the generated impl through ordinary trait conformance checking.
 /// Every resulting diagnostic carries the generator's provenance
 /// chain — this is the staged-diagnostics contract.
 pub fn check_generated(

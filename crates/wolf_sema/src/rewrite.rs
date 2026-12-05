@@ -18,7 +18,7 @@
 //! set and demands identical output.
 //!
 //! There is **no surface syntax** for rewrite constraints this sprint
-//! (`where .Item = T` spellings are an s15/s17 spec-amendment
+//! (`where .Item = T` spellings are a spec-amendment
 //! candidate); the engine serves impl-supplied bindings and the
 //! checker's projection normalization only.
 

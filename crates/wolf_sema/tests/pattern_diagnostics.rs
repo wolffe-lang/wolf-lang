@@ -1,4 +1,4 @@
-//! Rendered snapshots for the s17 pattern family: exhaustiveness with
+//! Rendered snapshots for the pattern family: exhaustiveness with
 //! witnesses (E0801), unreachable arms (E0802, warning), refutable
 //! bindings (E0806), pattern shape mismatches (E0808), and row-tag
 //! misses in match position (E0602). Every code ships with a reviewed

@@ -1,4 +1,4 @@
-//! The comptime intrinsics allowlist and the D33 sandbox tables.
+//! The comptime intrinsics allowlist and the comptime sandbox tables.
 //!
 //! Everything callable at comptime is *enumerated here*: the
 //! reflection intrinsics ([`Intrinsic`]) and user functions with
@@ -9,7 +9,7 @@
 //! nothing (VOICE rule 3).
 //!
 //! Reflection consumes and produces **semantic values only** — types,
-//! fields, variants, trait names — never syntax trees (the D29
+//! fields, variants, trait names — never syntax trees (a comptime
 //! amendment). No API in this module can observe or construct AST.
 
 use wolf_ast::EnumDecl;
@@ -199,7 +199,7 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         }
         // The `dae8ea0` net builtin tier: every entry point carries the
         // `net` capability (I13), and the whole family is refused at
-        // comptime categorically — sockets are the loudest D33 case.
+        // comptime categorically — sockets are the loudest sandbox case.
         "net_fetch" | "net_listen" | "net_port" | "net_accept" | "net_connect" | "net_read"
         | "net_connect_within"
         | "net_resolve"
@@ -232,7 +232,7 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         // wolf-lang#858: the machine's name, with the OS and architecture.
         | "os_hostname" => SandboxCategory::Env,
         "os_spawn" | "os_spawn_with" | "os_wait" | "os_kill" | "os_exit" => SandboxCategory::Exec,
-        // s215, ruling #54: the spawn with a descriptor map starts a
+        // The spawn with a descriptor map starts a
         // program and the pipe exists to plumb one — both `exec`, with
         // the trio. The directory change moves process context that
         // `os_cwd` reads — `env`, with it. The terminal question acts on
@@ -241,13 +241,13 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         "os_spawn_fds" | "os_pipe" => SandboxCategory::Exec,
         "os_chdir" => SandboxCategory::Env,
         "os_isatty" => SandboxCategory::Io,
-        // wolf-lang#651 (wolf-lang#534; rulings #53/#54's reading): replacing the
+        // wolf-lang#651 (wolf-lang#534): replacing the
         // running program is process control, `exec` with the spawn
         // family — at comptime it would replace the compiler. Removing a
         // variable mutates the environment `env_set` writes, `env`.
         "os_exec" => SandboxCategory::Exec,
         "env_unset" => SandboxCategory::Env,
-        // wolf-lang#712 (wolf-lang#704; ruling #54's reading): the umask is
+        // wolf-lang#712 (wolf-lang#704): the umask is
         // process state every later creation reads, as the working
         // directory is — `env`, with `os_chdir`.
         "os_umask" => SandboxCategory::Env,
@@ -307,7 +307,7 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         // wolf-lang#1009 (#975): one meaning's action, read and never
         // changed — `env`, with `os_signal_ignored`.
         "os_signal_action_one" => SandboxCategory::Env,
-        // wolf-lang#747 (#633; ruling #74's reading of `os_pid`): who the process
+        // wolf-lang#747 (#633; the same reading as `os_pid`): who the process
         // runs as is process state it reads — `env`. Changing it (#742)
         // is process control, and changes what every later spawn, exec
         // and signal may do — `exec`, with `os_exec` and
@@ -332,7 +332,7 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         // handles, `exec` with `os_signal_wait_fds`.
         "os_wait_ready" | "os_ready_open" | "os_ready_set" | "os_ready_wait"
         | "os_ready_close" => SandboxCategory::Exec,
-        // wolf-lang#768 (#54's reading): a signal to a group or to
+        // wolf-lang#768: a signal to a group or to
         // every process is process control, `exec` with `os_signal_send`;
         // moving this process into a group changes which group every later
         // signal and terminal hand-over reaches, `exec` with `os_set_ids`.
@@ -361,7 +361,7 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
             SandboxCategory::Clock
         }
         // The OS random source joins `random_seed`'s category (`54857aa`,
-        // #143): D33's determinism rule — same program + target must
+        // #143): the determinism rule — same program + target must
         // give bit-identical comptime results on every host, and OS
         // entropy is the loudest possible violation of that.
         "random_seed" | "os_random" => SandboxCategory::Random,
@@ -374,15 +374,15 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
 /// deliberately absent from the sandbox table — the I13 metadata for a
 /// package using only these stays capability-free. The comptime engine
 /// still refuses them (it models no json evaluator at v0; growing the
-/// D33 allowlist is a design decision, not a convenience).
+/// comptime allowlist is a design decision, not a convenience).
 /// (`e794ea7` adds `str_from_utf8` to the same shelf: turning bytes into text
 /// is pure arithmetic over a byte sequence, reaches no ambient surface,
 /// and carries no capability. It stays comptime-refused with the rest —
-/// admitting it would mean modelling `List` values in the D33 sandbox,
+/// admitting it would mean modelling `List` values in the comptime sandbox,
 /// which is a design decision, not a convenience.)
 /// (wolf-lang#202 adds the region accounting queries, wolf-lang#187: they read
 /// the memory model's own ledger — no ambient OS surface, no
-/// capability — and stay comptime-refused with the rest: the D33
+/// capability — and stay comptime-refused with the rest: the comptime
 /// sandbox models no region machine, and a comptime "bytes charged"
 /// would be a bit-identical lie on every host.)
 /// (wolf-lang#627 adds the byte scan, wolf-lang#411 — arithmetic over a byte
@@ -397,7 +397,7 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
 /// stays comptime-refused with the rest — a comptime number would be
 /// the COMPILING host's, not the target's.)
 /// (wolf-lang#768 adds `os_signal_last`, `os_signal_realtime` and
-/// `os_signal_text`, ruling #79 R6: the same table's last number, its
+/// `os_signal_text`: the same table's last number, its
 /// real-time range and its words — no ambient surface, comptime-refused
 /// for the same reason.)
 pub fn pure_builtin(name: &str) -> bool {
@@ -571,7 +571,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// `implements(T, Trait)`: answered by the s14 satisfaction engine
+    /// `implements(T, Trait)`: answered by the trait satisfaction engine
     /// over a scratch table — trial unification, snapshot-safe, no
     /// impl selected, nothing recorded.
     pub(super) fn eval_implements(

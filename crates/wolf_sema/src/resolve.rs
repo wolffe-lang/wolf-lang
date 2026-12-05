@@ -5,14 +5,14 @@
 //! declarations and resolves every name in signatures and bodies against
 //! file-scoped imports + module items + the prelude — never against
 //! types: member access on values, error-row tags (a capitalized
-//! name that fails lookup is a *candidate tag*, D30), and pattern paths
+//! name that fails lookup is a *candidate tag*), and pattern paths
 //! all defer to the type checker.
 //!
 //! Modules resolve independently once the tables exist, so this pass
 //! runs per-module in parallel (rayon) over the topological order;
 //! `WOLF_SEMA_SINGLE_THREAD=1` forces the sequential fallback for
 //! debugging. Each module's diagnostic sink is seeded with its files'
-//! parse error regions — the s10 cascade-suppression contract — and the
+//! parse error regions — the cascade-suppression contract — and the
 //! merged output is deterministically ordered regardless of thread
 //! interleaving.
 
@@ -181,7 +181,7 @@ fn error_alias_row<'p>(
 /// Every SINGLE-SEGMENT tag name spelled in an `ErrorRow` under `node`
 /// that is not one of `generics` (a payload-less generic entry is the
 /// row's polymorphic tail, not a tag — deferring it would trade E0301
-/// for silence). The per-parameter scan behind D52's argument-position
+/// for silence). The per-parameter scan behind the tag rule's argument-position
 /// deferral ([`Resolver::callee_param_rows`]); dotted tags need no
 /// deferral (a bare identifier cannot spell one).
 fn collect_bare_row_tags(
@@ -225,7 +225,7 @@ pub enum RefTarget {
     Local(Span),
     /// A module item (fn / struct / enum / trait / type / const /
     /// global), by module index and name — the package's own item
-    /// table is the cross-file source of truth (D32 modules).
+    /// table is the cross-file source of truth (directory modules).
     Item { module: usize, name: String },
     /// A package module used as a namespace (`use geometry` →
     /// `geometry.area`).
@@ -895,7 +895,7 @@ impl Resolver<'_> {
         set.into_iter().collect()
     }
 
-    /// Resolve a single name occurrence. `defer_tags` applies D30's
+    /// Resolve a single name occurrence. `defer_tags` applies the error model's
     /// rule: in expression position a capitalized miss may be an
     /// error-row tag, whose existence only typing can decide.
     fn resolve_name(&mut self, name: &str, span: Span, defer_tags: bool) {
@@ -905,7 +905,7 @@ impl Resolver<'_> {
             return;
         }
         if name == "self" {
-            return; // a bare `self` outside any receiver: s17's
+            return; // a bare `self` outside any receiver: the checker's
         }
         if let Some(i) = self.binding_index(name) {
             self.used[i] = true;
@@ -937,7 +937,7 @@ impl Resolver<'_> {
             return;
         }
         if defer_tags && name.chars().next().is_some_and(char::is_uppercase) {
-            return; // candidate error-row tag — s13's call
+            return; // candidate error-row tag — the checker's call
         }
         // A lowercase miss can still be a tag when the enclosing fn
         // spells it in some error row (#4): `return none` against
@@ -1215,7 +1215,7 @@ impl Resolver<'_> {
                 }
             }
             SyntaxKind::CallExpr | SyntaxKind::BracketApply => {
-                // D52 ([gram.expr.tagident]): arguments join the
+                // The tag rule ([gram.expr.tagident]): arguments join the
                 // raise-position deferral — a bare lowercase miss in
                 // argument position whose callee's declared parameter
                 // row spells that tag is typing's to resolve.
@@ -1454,7 +1454,7 @@ impl Resolver<'_> {
                     self.resolve_type(v);
                     continue;
                 }
-                // D52 ([gram.expr.tagident]) — declared-row-first, one
+                // The tag rule ([gram.expr.tagident]) — declared-row-first, one
                 // position wider: a bare lowercase identifier that
                 // resolves NOWHERE, sitting in an argument position
                 // whose declared parameter row spells that tag, defers
@@ -1478,7 +1478,7 @@ impl Resolver<'_> {
                         && !prelude::in_prelude(&name)
                         && !prelude::is_builtin_type(&name)
                     {
-                        continue; // the tag — s13's call
+                        continue; // the tag — the checker's call
                     }
                 }
                 self.resolve_expr(v);
@@ -1486,7 +1486,7 @@ impl Resolver<'_> {
         }
     }
 
-    /// D52's lexical half: for a call through a bare fn name, the tag
+    /// The tag rule's lexical half: for a call through a bare fn name, the tag
     /// names each declared parameter row spells — minus the callee's
     /// generic parameters (a payload-less generic entry is the row's
     /// tail, not a tag) — indexed by parameter position. `None` when
@@ -1585,7 +1585,7 @@ impl Resolver<'_> {
             return;
         }
         self.resolve_expr(base);
-        // The member itself is type-dependent — s13's job.
+        // The member itself is type-dependent — the checker's job.
     }
 
     // ------------------------------------------------------- types -----
@@ -1603,7 +1603,7 @@ impl Resolver<'_> {
                                 self.resolve_type(a);
                             }
                             // TypeArgPending (expression-shaped const
-                            // generics) opens in s13.
+                            // generics) opens in the checker.
                         }
                     }
                 }
@@ -1962,7 +1962,7 @@ mod tests {
 
     #[test]
     fn arg_position_defers_when_callee_row_spells_the_tag() {
-        // D52 ([gram.expr.tagident]): the callee's declared parameter
+        // The tag rule ([gram.expr.tagident]): the callee's declared parameter
         // row spells `none`, so the bare argument defers to typing.
         let r = resolve(&[(
             &[],
