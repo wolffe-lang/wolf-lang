@@ -1,4 +1,4 @@
-//! Profile counters and the `.wprof` dump (s45 target 1, the runtime
+//! Profile counters and the `.wprof` dump (`9f7bdfe` target 1, the runtime
 //! half).
 //!
 //! Three shims, present only in `--profile-gen` builds:

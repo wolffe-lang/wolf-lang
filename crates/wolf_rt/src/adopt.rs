@@ -1,4 +1,4 @@
-//! s253 (wolf-lang#815, `[os.proc.adopt]`; ruling asked,
+//! wolf-lang#847 (wolf-lang#815, `[os.proc.adopt]`; ruling asked,
 //! `[os.process.calls.note]` R4, the recommendation implemented): a
 //! descriptor this process INHERITED, at 3 or above, made an fs handle —
 //! `fs_adopt(fd) -> int ! {invalid, io, unsupported}`.

@@ -1,8 +1,8 @@
-//! s33 acceptance — channel ping-pong microbench (D5): rendezvous and
+//! `f0da6e6` acceptance — channel ping-pong microbench (D5): rendezvous and
 //! bounded-16 round trips between two tasks. Prints the numbers the
 //! campaign closeout records and asserts only loose sanity ceilings
 //! (CI boxes vary; judgement against the s01 C/Rust channel kernels is
-//! informal by contract — M2 gates arrive with s44).
+//! informal by contract — M2 gates arrive with `8e6216b`).
 //!
 //! D5 JSONL wiring is a recorded delta, same as spawn_bench: `xtask
 //! bench`'s runtime track times COMPILED corpus programs, and no

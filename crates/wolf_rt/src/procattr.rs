@@ -1,4 +1,4 @@
-//! s272 (wolf-lang#921, #922; R-s272-5 and R-s272-6, the recommendations
+//! wolf-lang#1009 (wolf-lang#921, #922; R-s272-5 and R-s272-6, the recommendations
 //! implemented): two attributes of the calling process a program could not
 //! reach — its ROOT directory (`chroot(2)`, `[os.proc.chroot]`) and its
 //! scheduling PRIORITY, the nice value (`getpriority(2)` and

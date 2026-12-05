@@ -1,8 +1,8 @@
-//! s265 (wolf-lang#918): the main thread's stack guard that the entry
+//! wolf-lang#931 (wolf-lang#918): the main thread's stack guard that the entry
 //! shim registers (`__wolf_rt_stack_start` → `enter_main_thread`) is
 //! read from `/proc/self/maps` and `RLIMIT_STACK` directly; this holds
 //! it to the bounds `pthread_getattr_np(3)` reports for the same thread,
-//! which is what s256 registered. Linux only; `harness = false` so the
+//! which is what wolf-lang#869 registered. Linux only; `harness = false` so the
 //! check runs on the process's main thread, never a libtest worker.
 //!
 //! The parent checks itself, then re-executes this binary under each

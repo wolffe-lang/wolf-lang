@@ -3,7 +3,7 @@
 //! scheduler — the c06 closeout routed the `--checked` runtime hooks,
 //! and with them this allocator's bodies, to s54, which is here).
 //!
-//! # What it is (D21)
+//! # What it is
 //!
 //! A debug/`--checked`-profile allocator for Tiers 1–3 that turns
 //! latent use-after-free into a **deterministic fault**. It is the
@@ -23,7 +23,7 @@
 //!
 //! # Two layers that WILL confuse everyone, so: the distinction
 //!
-//! - The **pool's semantic generation** (`[mem.shared.handle.2]`, s21)
+//! - The **pool's semantic generation** (`[mem.shared.handle.2]`)
 //!   is a *language-visible* value: `handle T` carries it, `pool[h]`
 //!   re-validates it, and a stale handle is a **defined trap**
 //!   (`trap(stale-handle)`) in *every* profile — it is part of the
@@ -43,7 +43,7 @@
 //! The hook signatures are the frozen interface and the bodies are
 //! now real: a granule store over `std::alloc`, a deterministic tag
 //! PRNG, and the FIFO quarantine the budget bounds. `wolf_rt` stays
-//! dependency-thin (D15) — the backing memory is `std::alloc`, there
+//! dependency-thin — the backing memory is `std::alloc`, there
 //! is no new crate. The checker-side equivalent runs in
 //! [`crate::super`]`::ubcheck` (in `wolf_mem`), so the model was
 //! validated before the runtime grew around it (01 Q6).

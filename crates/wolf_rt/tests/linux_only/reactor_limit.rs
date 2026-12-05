@@ -1,4 +1,4 @@
-//! s239 (wolf-lang#750): the reactor at the descriptor limit. Until s239
+//! wolf-lang#760 (wolf-lang#750): the reactor at the descriptor limit. Until wolf-lang#760
 //! the readiness set was made at the first wait and its creation was
 //! ASSERTED, so a process that had used up its descriptors before it
 //! ever parked ended there (`epoll_create1 failed`, a panic in a
@@ -8,7 +8,7 @@
 //! call after descriptors come back.
 //!
 //!
-//! s243 (wolf-lang#763): the signal hub likewise. Until s243 the first
+//! wolf-lang#772 (wolf-lang#763): the signal hub likewise. Until wolf-lang#772 the first
 //! `listen` or `wait` made its two pipes and its drain thread and
 //! PANICKED at a refusal; now they answer `io`, [`signal::start`] the
 //! error, and the hub is made by the first call after descriptors come
@@ -139,7 +139,7 @@ fn start() {
     println!("start: ok");
 }
 
-/// s243 (#763): the signal hub at the limit, in a process that did not
+/// wolf-lang#772 (#763): the signal hub at the limit, in a process that did not
 /// start it (no compiled program is one: the entry shim starts it).
 fn hub() {
     lower(64);

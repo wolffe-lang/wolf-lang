@@ -1,4 +1,4 @@
-//! The deterministic test scheduler (s36 Phase B) — spec/07's engine.
+//! The deterministic test scheduler (`9c337ba` Phase B) — spec/07's engine.
 //!
 //! # The model
 //!

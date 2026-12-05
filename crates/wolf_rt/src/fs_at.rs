@@ -1,4 +1,4 @@
-//! s277 (wolf-lang#707, #1029, #1030, #1031, #1033): the descriptor walk —
+//! wolf-lang#1034 (wolf-lang#707, #1029, #1030, #1031, #1033): the descriptor walk —
 //! calls relative to a directory the program HOLDS, and the mode set on a
 //! handle. `[os.fs.at]`, `[os.fs.at.open]`, `[os.fs.at.stat]`,
 //! `[os.fs.at.lstat]`, `[os.fs.at.remove]`, `[os.fs.at.remove.dir]`,

@@ -1,10 +1,10 @@
-//! wolf-lang#713 (s231): the pool holds a worker for every task parked
+//! wolf-lang#713 (wolf-lang#716): the pool holds a worker for every task parked
 //! in a runtime-owned wait, however many there are. Its own test
 //! binary, so the process-wide pool is this test's alone.
 //!
 //! A parked task holds its thread (`[conc.task.order]`) and blocking
 //! compensation adds a worker so the pool's parallelism stays whole.
-//! Until s231 compensation stopped at `max(8 t, t + 4)` workers: with
+//! Until wolf-lang#716 compensation stopped at `max(8 t, t + 4)` workers: with
 //! that many tasks parked, a task spawned next waited for a worker that
 //! never came, and in a wolf program the task that would have woken the
 //! parked ones was exactly that task (`waitwolf loop`, 2N + 1 > cap).

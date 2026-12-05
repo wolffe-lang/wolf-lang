@@ -1,7 +1,7 @@
-//! s76 target 3 — the reclamation litmus (wolf-lang#81).
+//! `fa1ede7` target 3 — the reclamation litmus (wolf-lang#81).
 //!
 //! `region scratch { … }` around container work must free every byte the
-//! container used. Before s76 it freed NONE of them: `wolf_rt::list`
+//! container used. Before `fa1ede7` it freed NONE of them: `wolf_rt::list`
 //! allocated its header and element buffer in the process-lifetime root
 //! arena, so the region's wholesale free reclaimed nothing and family
 //! B's `b3_churn` leaked 720 ns per request.
@@ -65,7 +65,7 @@ fn region_free_reclaims_container_storage() {
 
         let grew = live_region_bytes() - base;
         let charged = region_bytes(r);
-        // The s131 builtin shims (#187) answer with the same ledger:
+        // The wolf-lang#202 builtin shims (#187) answer with the same ledger:
         // one i64-shaped read each, nothing recomputed.
         assert_eq!(
             __wolf_rt_region_bytes(r),
@@ -104,9 +104,9 @@ fn region_free_reclaims_container_storage() {
          (this is the assertion wolf-lang#81 fails)"
     );
 
-    // ---- s160 (wolf-lang#191): the same litmus, for `str` -----------
+    // ---- wolf-lang#373 (wolf-lang#191): the same litmus, for `str` -----------
     //
-    // The #81 twin, string edition. Until s160 `str` materialization
+    // The #81 twin, string edition. Until wolf-lang#373 `str` materialization
     // allocated in `wolf_rt::str`'s own process-lifetime arena rather
     // than the ambient region, so this second half read ~0 charged and
     // the free reclaimed nothing — a `region scratch { }` reclaimed a
@@ -161,7 +161,7 @@ fn region_free_reclaims_container_storage() {
     );
 
     // SAFETY: `r2` is live and no `{ptr, len}` pair built above is read
-    // again — E1010 is what proves that for compiled code, and s160
+    // again — E1010 is what proves that for compiled code, and wolf-lang#373
     // widened it to proc frames (#355) and projected `str` reads (#321)
     // precisely because this free makes the leak a dangle.
     unsafe { __wolf_rt_region_free(r2) };

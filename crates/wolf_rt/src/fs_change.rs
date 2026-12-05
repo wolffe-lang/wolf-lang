@@ -1,10 +1,10 @@
-//! s230 (wolf-lang#346, #698, #699, #700, #702, #704): the calls that
+//! wolf-lang#712 (wolf-lang#346, #698, #699, #700, #702, #704): the calls that
 //! CHANGE a file without writing its bytes — a mode, a link, a time, a
 //! length — and the process's file mode creation mask. `[os.fs.mode]`,
 //! `[os.fs.create.mode]`, `[os.fs.symlink]`, `[os.fs.link]`,
 //! `[os.fs.times]`, `[os.fs.truncate]`, `[os.fs.umask]`.
 //!
-//! s218 gave programs the read side (`fs_stat`'s mode, link count and
+//! wolf-lang#637 gave programs the read side (`fs_stat`'s mode, link count and
 //! four times); this is the write side `chmod`, `touch`, `ln`,
 //! `mkdir -m` and `cp -p` need. A module of its own, as `exec.rs` is:
 //! it shares [`crate::fs`]'s handle table, error codes and host-error
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_open_perm(pp: i64, pl: i64, open: i64, mod
         use std::os::unix::fs::OpenOptionsExt as _;
         let path = unsafe { view(pp, pl) };
         match opts.mode(mode as u32).open(path) {
-            // s254 (`[os.fs.open.nofollow]`): a final link refused under the
+            // wolf-lang#848 (`[os.fs.open.nofollow]`): a final link refused under the
             // no-follow bit is `invalid`, as in `fs_open_mode`.
             Err(e) => -crate::fs::open_code(&e, open),
             Ok(f) => mint_file(f),

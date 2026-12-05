@@ -1,4 +1,4 @@
-//! The debug quarantine allocator's behaviour (D21).
+//! The debug quarantine allocator's behaviour.
 //!
 //! # Seen red before it was trusted
 //!

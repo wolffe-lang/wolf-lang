@@ -1,4 +1,4 @@
-//! The controlling terminal (s219, wolf-lang#622; spec `[os.term]`):
+//! The controlling terminal (wolf-lang#636, wolf-lang#622; spec `[os.term]`):
 //! the process group whose turn it is at the terminal, and the small
 //! part of the terminal's mode an interactive program needs — whether
 //! input comes a line at a time (canonical), whether typed characters
@@ -10,14 +10,14 @@
 //! **A mode is one int**, so a program saves it and restores it as a
 //! value: bit 0 [`mode::CANONICAL`] (`ICANON`), bit 1 [`mode::ECHO`]
 //! (`ECHO`), bit 2 [`mode::SIGNALS`] (`ISIG`), bit 3 [`mode::FLOW`]
-//! (`IXON`) and bit 4 [`mode::EXTENDED`] (`IEXTEN`) — s234, #719 —
+//! (`IXON`) and bit 4 [`mode::EXTENDED`] (`IEXTEN`) — wolf-lang#725, #719 —
 //! `VMIN` in bits 8..15 and `VTIME` (tenths of a second) in bits
-//! 16..23. s248 (wolf-lang#802) adds bit 5 [`mode::RAW_CR`] (`ICRNL`
+//! 16..23. wolf-lang#804 (wolf-lang#802) adds bit 5 [`mode::RAW_CR`] (`ICRNL`
 //! cleared), bit 6 [`mode::RAW_OUTPUT`] (`OPOST` cleared) and bit 7
-//! [`mode::STRIP8`] (`ISTRIP` set). s272 (wolf-lang#976) adds bit 24
+//! [`mode::STRIP8`] (`ISTRIP` set). wolf-lang#1009 (wolf-lang#976) adds bit 24
 //! [`mode::RAW_LF`] (`ONLCR` cleared). Any other bit set is `invalid`.
 //!
-//! **s234 (wolf-lang#719, W05)** adds what a line editor asks of the
+//! **wolf-lang#725 (wolf-lang#719, W05)** adds what a line editor asks of the
 //! terminal beside its mode: the window's size ([`size`], `TIOCGWINSZ`)
 //! and the special characters the user chose ([`chars`]: erase, kill,
 //! interrupt, … as `stty` sets them). The wait on a descriptor and a
@@ -31,7 +31,7 @@
 //! `SIGTTOU` on the calling thread for the call ([`crate::os`]'s
 //! `with_ttou_blocked`) — nothing else's mask moves.
 //!
-//! **s292** adds a pseudo-terminal and the settings a program on it is
+//! **wolf-lang#1091** adds a pseudo-terminal and the settings a program on it is
 //! given: [`open_pty`] (the master and a slave, `[os.term.pty]`),
 //! [`pty_name`], [`set_size`] (`[os.term.size.set]`), and [`attr`] and
 //! [`set_attr`], one setting at a time by RFC 4254 section 8's opcode
@@ -52,29 +52,29 @@ pub mod mode {
     pub const ECHO: i64 = 2;
     /// The interrupt, quit and suspend characters raise signals (`ISIG`).
     pub const SIGNALS: i64 = 4;
-    /// s234: the start and stop characters (Ctrl-Q, Ctrl-S) resume and
+    /// wolf-lang#725: the start and stop characters (Ctrl-Q, Ctrl-S) resume and
     /// pause output, and never reach the program (`IXON`).
     pub const FLOW: i64 = 8;
-    /// s234: the host's extended input processing — literal-next,
+    /// wolf-lang#725: the host's extended input processing — literal-next,
     /// word-erase, reprint, discard — is on (`IEXTEN`); with it on, macOS
     /// keeps Ctrl-V and Ctrl-O from the program even when canonical
     /// input is off.
     pub const EXTENDED: i64 = 16;
-    /// s248 (wolf-lang#802): a typed carriage return reaches the program as
+    /// wolf-lang#804 (wolf-lang#802): a typed carriage return reaches the program as
     /// CR (`ICRNL` CLEARED) — Enter is a key of its own, not Ctrl-J. The
-    /// three s248 bits name the setting a terminal does NOT usually have,
+    /// three wolf-lang#804 bits name the setting a terminal does NOT usually have,
     /// so 0 in each is what a terminal is given (`ICRNL` and `OPOST` on,
     /// `ISTRIP` off) and every mode a program built before them still sets
     /// what it set (ruling asked R7).
     pub const RAW_CR: i64 = 32;
-    /// s248 (#802): bytes written reach the terminal as written — no
+    /// wolf-lang#804 (#802): bytes written reach the terminal as written — no
     /// output processing, so a LF is a LF and not CR LF (`OPOST` CLEARED).
     pub const RAW_OUTPUT: i64 = 64;
-    /// s248 (#802): input bytes are stripped to seven bits (`ISTRIP` set).
+    /// wolf-lang#804 (#802): input bytes are stripped to seven bits (`ISTRIP` set).
     pub const STRIP8: i64 = 128;
-    /// s272 (wolf-lang#976, R-s272-7): a written LF reaches the terminal as
+    /// wolf-lang#1009 (wolf-lang#976): a written LF reaches the terminal as
     /// LF even with output processing on — the newline is not mapped to CR
-    /// LF (`ONLCR` CLEARED). s248's family rule: the bit names the setting
+    /// LF (`ONLCR` CLEARED). wolf-lang#804's family rule: the bit names the setting
     /// a terminal does not usually have, so 0 is what a terminal is given
     /// and a mode read and set back keeps `ONLCR` exactly as found. Above
     /// `VTIME`'s byte, so every mode built before it reads and sets the
@@ -95,13 +95,13 @@ pub mod mode {
         | RAW_LF;
 }
 
-/// s234 (`[os.term.chars]`): how many special characters
+/// wolf-lang#725 (`[os.term.chars]`): how many special characters
 /// `os_term_chars` answers, in this order: erase, kill, interrupt, quit,
 /// suspend, end of file, word erase, literal next, start, stop,
 /// reprint, discard.
 pub const CHARS_COUNT: usize = 12;
 
-/// s292 (`[os.term.attr]`): the vocabulary of `os_term_attr` and
+/// wolf-lang#1091 (`[os.term.attr]`): the vocabulary of `os_term_attr` and
 /// `os_term_set_attr` — the opcodes RFC 4254 section 8 gives a terminal's
 /// modes, with RFC 8160's 42 (IUTF8) — and the runtime's own table of
 /// speeds. Where each op lives in a host's `termios`, and which ops a host
@@ -165,9 +165,9 @@ pub mod attr {
     }
 }
 
-/// s292 (`[os.term.pty]`): the runtime makes its pty opens one at a time.
+/// wolf-lang#1091 (`[os.term.pty]`): the runtime makes its pty opens one at a time.
 /// POSIX does not make `ptsname` thread-safe, and macOS's `posix_openpt`
-/// failed when eight threads opened at once (s272's tests); the unit
+/// failed when eight threads opened at once (wolf-lang#1009/#1023's tests); the unit
 /// tests' own opens take this lock too.
 pub(crate) static PTY_OPEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -235,7 +235,7 @@ mod sys {
         if t.c_lflag & libc::IEXTEN != 0 {
             m |= mode::EXTENDED;
         }
-        // s248 (#802): the three bits that name what a terminal does not
+        // wolf-lang#804 (#802): the three bits that name what a terminal does not
         // usually have.
         if t.c_iflag & libc::ICRNL == 0 {
             m |= mode::RAW_CR;
@@ -246,7 +246,7 @@ mod sys {
         if t.c_iflag & libc::ISTRIP != 0 {
             m |= mode::STRIP8;
         }
-        // s272 (#976): the output newline mapping, read whatever OPOST is.
+        // wolf-lang#1009 (#976): the output newline mapping, read whatever OPOST is.
         if t.c_oflag & libc::ONLCR == 0 {
             m |= mode::RAW_LF;
         }
@@ -272,7 +272,7 @@ mod sys {
     }
 
     /// The mode's fields written into `t`, every other field as found —
-    /// `set_mode`'s and the exit restore's one encoding (s248: the
+    /// `set_mode`'s and the exit restore's one encoding (wolf-lang#804: the
     /// restore runs it in a signal handler too, so it only assigns).
     pub(super) fn apply_bits(t: &mut libc::termios, m: i64) {
         for (bit, flag) in [
@@ -287,13 +287,13 @@ mod sys {
                 t.c_lflag &= !flag;
             }
         }
-        // s234: IXON is an input flag, the rest local flags.
+        // wolf-lang#725: IXON is an input flag, the rest local flags.
         if m & mode::FLOW != 0 {
             t.c_iflag |= libc::IXON;
         } else {
             t.c_iflag &= !libc::IXON;
         }
-        // s248 (#802): ICRNL and ISTRIP are input flags, OPOST the output
+        // wolf-lang#804 (#802): ICRNL and ISTRIP are input flags, OPOST the output
         // one; RAW_CR and RAW_OUTPUT CLEAR theirs.
         if m & mode::RAW_CR != 0 {
             t.c_iflag &= !libc::ICRNL;
@@ -310,7 +310,7 @@ mod sys {
         } else {
             t.c_iflag &= !libc::ISTRIP;
         }
-        // s272 (#976): ONLCR is an output flag; RAW_LF CLEARS it. It acts
+        // wolf-lang#1009 (#976): ONLCR is an output flag; RAW_LF CLEARS it. It acts
         // only while OPOST is on, and is kept as the mode says either way,
         // so a restore puts back the caller's mapping exactly.
         if m & mode::RAW_LF != 0 {
@@ -322,9 +322,9 @@ mod sys {
         t.c_cc[libc::VTIME] = ((m >> 16) & 0xFF) as libc::cc_t;
     }
 
-    /// s248 (`[os.term.restore]`): a duplicate of the descriptor `h`
+    /// wolf-lang#804 (`[os.term.restore]`): a duplicate of the descriptor `h`
     /// names, at 3 or above and close-on-exec (never one of the standard
-    /// three, s245's rule), checked to be a terminal; `IO` for a closed,
+    /// three, wolf-lang#779's rule), checked to be a terminal; `IO` for a closed,
     /// forged or non-terminal handle, or a duplicate the host refuses.
     pub fn hold(h: i64) -> Result<libc::c_int, i64> {
         let f = fd_of(h)?;
@@ -341,7 +341,7 @@ mod sys {
         Ok(d)
     }
 
-    /// s248 (`[os.term.restore]`): the registered mode set on `fd` and the
+    /// wolf-lang#804 (`[os.term.restore]`): the registered mode set on `fd` and the
     /// bytes written after it. Only async-signal-safe calls (`tcgetattr`,
     /// `pthread_sigmask`, `tcsetattr`, `write`) and no allocation: the
     /// stack guard runs this in its handler. A descriptor that is no
@@ -377,7 +377,7 @@ mod sys {
         Ok(i64::from(unsafe { libc::getpgrp() }))
     }
 
-    /// s241 (#762, `[os.term.group]`): `setpgid(0, pgid)` — the CALLING
+    /// wolf-lang#768 (#762, `[os.term.group]`): `setpgid(0, pgid)` — the CALLING
     /// process into group `pgid`, or leading a new group of its own for
     /// 0. The shape (`INVALID`: below 0 or past a pid's width) is
     /// decided before the host; `EPERM` (a session leader, a group of
@@ -401,7 +401,7 @@ mod sys {
         })
     }
 
-    /// s290 (`[os.term.session]`): this process's session id,
+    /// wolf-lang#1089 (`[os.term.session]`): this process's session id,
     /// `getsid(0)`. It cannot fail for the caller itself (its two errors
     /// name another process), as `getpgrp` cannot.
     pub fn sid() -> Result<i64, i64> {
@@ -409,7 +409,7 @@ mod sys {
         Ok(i64::from(unsafe { libc::getsid(0) }))
     }
 
-    /// s290 (`[os.term.session]`): `setsid()` — the CALLING process leads
+    /// wolf-lang#1089 (`[os.term.session]`): `setsid()` — the CALLING process leads
     /// a new session and a new group, both ids its pid, with no
     /// controlling terminal. One system call on the process's own state,
     /// so any thread may make it. `EPERM` (the caller leads a group, a
@@ -429,7 +429,7 @@ mod sys {
         })
     }
 
-    /// s234 (`[os.term.size]`): the window's rows and columns as the
+    /// wolf-lang#725 (`[os.term.size]`): the window's rows and columns as the
     /// terminal reports them (`TIOCGWINSZ`); 0 for a size it was never
     /// told (a fresh pseudo-terminal).
     pub fn size(h: i64) -> Result<(i64, i64), i64> {
@@ -453,7 +453,7 @@ mod sys {
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     const DISABLED: libc::cc_t = 0xFF;
 
-    /// s234 (`[os.term.chars]`): the twelve special characters, in
+    /// wolf-lang#725 (`[os.term.chars]`): the twelve special characters, in
     /// [`super::CHARS_COUNT`]'s order, each its byte or -1 when disabled.
     pub fn chars(h: i64) -> Result<[i64; super::CHARS_COUNT], i64> {
         let f = fd_of(h)?;
@@ -480,7 +480,7 @@ mod sys {
         Ok(out)
     }
 
-    // ---- s292: the pseudo-terminal and its settings --------------------
+    // ---- wolf-lang#1091: the pseudo-terminal and its settings --------------------
 
     #[cfg(target_os = "macos")]
     unsafe extern "C" {
@@ -505,7 +505,7 @@ mod sys {
         Some(unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }.to_owned())
     }
 
-    /// s292 (`[os.term.pty]`): a new pseudo-terminal's master and a slave,
+    /// wolf-lang#1091 (`[os.term.pty]`): a new pseudo-terminal's master and a slave,
     /// both close-on-exec and opened with `O_NOCTTY`, as table handles. A
     /// refusal is `IO` with the host's number in `os_error()`, and closes
     /// whatever was opened.
@@ -547,7 +547,7 @@ mod sys {
         Ok((crate::fs::mint_file(master), crate::fs::mint_file(slave)))
     }
 
-    /// s292 (`[os.term.pty]`): the slave's name for the master `h` names;
+    /// wolf-lang#1091 (`[os.term.pty]`): the slave's name for the master `h` names;
     /// `IO` for a handle that is closed, forged or no master.
     pub fn pty_name(h: i64) -> Result<String, i64> {
         let f = fd_of(h)?;
@@ -555,7 +555,7 @@ mod sys {
         name.into_string().map_err(|_| proc_code::IO)
     }
 
-    /// s292 (`[os.term.size.set]`): the window's size, all four fields of
+    /// wolf-lang#1091 (`[os.term.size.set]`): the window's size, all four fields of
     /// the host's `winsize` (`TIOCSWINSZ`). The shape first: a field
     /// outside 0..65535 is `INVALID` before the handle is read.
     pub fn set_size(h: i64, rows: i64, cols: i64, xpix: i64, ypix: i64) -> Result<(), i64> {
@@ -577,7 +577,7 @@ mod sys {
         }
     }
 
-    /// s292 (`[os.term.attr]`): where an op lives in this host's `termios`.
+    /// wolf-lang#1091 (`[os.term.attr]`): where an op lives in this host's `termios`.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Field {
         /// A special character, `c_cc[i]`.
@@ -809,7 +809,7 @@ mod sys {
         field(op).ok_or(proc_code::UNSUPPORTED)
     }
 
-    /// s292 (`[os.term.attr]`): one setting of the terminal `h` names.
+    /// wolf-lang#1091 (`[os.term.attr]`): one setting of the terminal `h` names.
     pub fn attr(h: i64, op: i64) -> Result<i64, i64> {
         let place = op_field(op)?;
         let f = fd_of(h)?;
@@ -817,7 +817,7 @@ mod sys {
         read_field(&t, place)
     }
 
-    /// s292 (`[os.term.attr]`): set one setting, every other field as
+    /// wolf-lang#1091 (`[os.term.attr]`): set one setting, every other field as
     /// found (`TCSADRAIN`, `SIGTTOU` blocked), then read it back: a set
     /// the host did not keep is `UNSUPPORTED`, with what was found put
     /// back.
@@ -860,7 +860,7 @@ mod sys {
         Ok(())
     }
 
-    /// s292: the table, one line per op and per speed, for the row that
+    /// wolf-lang#1091: the table, one line per op and per speed, for the row that
     /// holds the checked machine's transcription equal to it.
     pub fn attr_table() -> Vec<String> {
         let mut out = Vec::new();
@@ -906,7 +906,7 @@ mod sys {
         }
         Err(proc_code::UNSUPPORTED)
     }
-    /// s290: windows has no sessions of this kind.
+    /// wolf-lang#1089: windows has no sessions of this kind.
     pub fn sid() -> Result<i64, i64> {
         Err(proc_code::UNSUPPORTED)
     }
@@ -920,7 +920,7 @@ mod sys {
     pub fn chars(_h: i64) -> Result<[i64; super::CHARS_COUNT], i64> {
         Err(proc_code::UNSUPPORTED)
     }
-    /// s292: windows has no pseudo-terminal of this kind; every call is
+    /// wolf-lang#1091: windows has no pseudo-terminal of this kind; every call is
     /// `unsupported`, after its shape.
     pub fn open_pty() -> Result<(i64, i64), i64> {
         crate::fs::os_error_clear();
@@ -955,7 +955,7 @@ pub use sys::{
     set_pgid, set_size, setsid, sid, size,
 };
 
-// ---- s248: the restore at exit (`[os.term.restore]`, wolf-lang#794) ----
+// ---- wolf-lang#804: the restore at exit (`[os.term.restore]`, wolf-lang#794) ----
 //
 // Ruling #93 R1 C: the runtime restores the terminal on every exit it
 // owns, in the runtime, never in a handler of the program's. ONE
@@ -1045,7 +1045,7 @@ mod at_exit {
     }
 }
 
-/// `os_term_restore_at_exit(fd, mode, bytes)` (s248, `[os.term.restore]`):
+/// `os_term_restore_at_exit(fd, mode, bytes)` (wolf-lang#804, `[os.term.restore]`):
 /// register the restore. The order of refusal: a mode outside the bits is
 /// `INVALID` before the handle is read; then windows is `UNSUPPORTED`;
 /// then a closed, forged or non-terminal handle (or a duplicate the host
@@ -1073,14 +1073,14 @@ pub fn restore_at_exit(h: i64, m: i64, bytes: &[u8]) -> Result<(), i64> {
     }
 }
 
-/// s248: run the registered restore, once, from an exit the runtime owns
+/// wolf-lang#804: run the registered restore, once, from an exit the runtime owns
 /// (not a signal handler). Nothing registered, nothing done.
 pub fn restore_now() {
     #[cfg(unix)]
     at_exit::run(false);
 }
 
-/// s248: [`restore_now`] from the stack guard's handler: one try at the
+/// wolf-lang#804: [`restore_now`] from the stack guard's handler: one try at the
 /// claim, and only async-signal-safe calls.
 pub fn restore_in_handler() {
     #[cfg(unix)]
@@ -1118,7 +1118,7 @@ pub extern "C" fn __wolf_rt_os_term_set_mode(h: i64, m: i64) -> i64 {
 }
 
 /// `os_term_restore_at_exit(fd, mode, bytes: List[byte]) -> () ! {invalid,
-/// io, unsupported}` (s248, wolf-lang#794) — 0 or the code. The bytes are
+/// io, unsupported}` (wolf-lang#804, wolf-lang#794) — 0 or the code. The bytes are
 /// copied at the call.
 ///
 /// # Safety
@@ -1132,7 +1132,7 @@ pub unsafe extern "C" fn __wolf_rt_os_term_restore_at_exit(h: i64, m: i64, bytes
     restore_at_exit(h, m, b).err().unwrap_or(proc_code::OK)
 }
 
-/// s248 (`[os.term.restore]`): the restore on a return from `main` — the
+/// wolf-lang#804 (`[os.term.restore]`): the restore on a return from `main` — the
 /// entry shim calls this before it returns, in a program that names
 /// `os_term_restore_at_exit`.
 #[unsafe(no_mangle)]
@@ -1147,28 +1147,28 @@ pub extern "C" fn __wolf_rt_os_pgid() -> i64 {
     pgid().unwrap_or_else(|c| -c)
 }
 
-/// `os_set_pgid(pgid) -> () ! {denied, invalid, io, unsupported}` (s241)
+/// `os_set_pgid(pgid) -> () ! {denied, invalid, io, unsupported}` (wolf-lang#768)
 /// — 0 ok, else the code.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_set_pgid(pgid: i64) -> i64 {
     set_pgid(pgid).map_or_else(|c| c, |()| proc_code::OK)
 }
 
-/// `os_sid() -> int ! {unsupported}` (s290, `[os.term.session]`) — this
+/// `os_sid() -> int ! {unsupported}` (wolf-lang#1089, `[os.term.session]`) — this
 /// process's session id (> 0) or `-code`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_sid() -> i64 {
     sid().unwrap_or_else(|c| -c)
 }
 
-/// `os_setsid() -> () ! {denied, io, unsupported}` (s290,
+/// `os_setsid() -> () ! {denied, io, unsupported}` (wolf-lang#1089,
 /// `[os.term.session]`) — 0 ok, else the code.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_setsid() -> i64 {
     setsid().map_or_else(|c| c, |()| proc_code::OK)
 }
 
-/// `os_term_size(fd) -> (int, int) ! {io, unsupported}` (s234) — 0 and
+/// `os_term_size(fd) -> (int, int) ! {io, unsupported}` (wolf-lang#725) — 0 and
 /// the pair (rows, columns) through `out`, or the code.
 ///
 /// # Safety
@@ -1185,7 +1185,7 @@ pub unsafe extern "C" fn __wolf_rt_os_term_size(h: i64, out: i64) -> i64 {
     }
 }
 
-/// `os_term_chars(fd) -> List[int] ! {io, unsupported}` (s234) — 0 and
+/// `os_term_chars(fd) -> List[int] ! {io, unsupported}` (wolf-lang#725) — 0 and
 /// the minted twelve-word list through `out`, or the code. The list is
 /// minted in the ambient region after the terminal is read.
 ///
@@ -1207,7 +1207,7 @@ pub unsafe extern "C" fn __wolf_rt_os_term_chars(h: i64, out: i64) -> i64 {
     }
 }
 
-/// `os_term_open_pty() -> (int, int) ! {io, unsupported}` (s292,
+/// `os_term_open_pty() -> (int, int) ! {io, unsupported}` (wolf-lang#1091,
 /// `[os.term.pty]`) — 0 and the (master, slave) handles through `out`, or
 /// the code.
 ///
@@ -1225,7 +1225,7 @@ pub unsafe extern "C" fn __wolf_rt_os_term_open_pty(out: i64) -> i64 {
     }
 }
 
-/// `os_term_pty_name(fd) -> str ! {io, unsupported}` (s292) — 0 and the
+/// `os_term_pty_name(fd) -> str ! {io, unsupported}` (wolf-lang#1091) — 0 and the
 /// name's (pointer, length) through `out`, the text in the current region,
 /// or the code.
 ///
@@ -1245,7 +1245,7 @@ pub unsafe extern "C" fn __wolf_rt_os_term_pty_name(h: i64, out: i64) -> i64 {
 }
 
 /// `os_term_set_size(fd, rows, columns, xpixels, ypixels) -> () !
-/// {invalid, io, unsupported}` (s292, `[os.term.size.set]`) — 0 or the
+/// {invalid, io, unsupported}` (wolf-lang#1091, `[os.term.size.set]`) — 0 or the
 /// code.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_term_set_size(
@@ -1260,7 +1260,7 @@ pub extern "C" fn __wolf_rt_os_term_set_size(
         .unwrap_or(proc_code::OK)
 }
 
-/// `os_term_attr(fd, op) -> int ! {invalid, io, unsupported}` (s292,
+/// `os_term_attr(fd, op) -> int ! {invalid, io, unsupported}` (wolf-lang#1091,
 /// `[os.term.attr]`) — 0 and the value through `out`, or the code: a
 /// value may be -1 (a character disabled), so it never shares the
 /// answer word with a code.
@@ -1280,7 +1280,7 @@ pub unsafe extern "C" fn __wolf_rt_os_term_attr(h: i64, op: i64, out: i64) -> i6
 }
 
 /// `os_term_set_attr(fd, op, value) -> () ! {invalid, io, unsupported}`
-/// (s292, `[os.term.attr]`) — 0 or the code.
+/// (wolf-lang#1091, `[os.term.attr]`) — 0 or the code.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_term_set_attr(h: i64, op: i64, v: i64) -> i64 {
     set_attr(h, op, v).err().unwrap_or(proc_code::OK)
@@ -1306,8 +1306,8 @@ mod tests {
     }
 
     /// A mode with a bit outside the nine flags, VMIN and VTIME is
-    /// `invalid` before the handle is read. s248 (#802): bits 5..7 are
-    /// fields now, so a forged handle is `io` for them; s272 (#976): so is
+    /// `invalid` before the handle is read. wolf-lang#804 (#802): bits 5..7 are
+    /// fields now, so a forged handle is `io` for them; wolf-lang#1009 (#976): so is
     /// bit 24 (`RAW_LF`), and bit 25 is the first bit that is none.
     #[test]
     fn a_mode_outside_the_bits_is_invalid() {
@@ -1323,7 +1323,7 @@ mod tests {
         assert_eq!(set_mode(1_000_000, -1), Err(proc_code::INVALID));
     }
 
-    /// s272 (#976): `RAW_LF` reads the slave's ONLCR as found (on, then
+    /// wolf-lang#1009 (#976): `RAW_LF` reads the slave's ONLCR as found (on, then
     /// off), and a set with it clear turns the mapping on with OPOST; a set
     /// of the mode read back puts it back exactly.
     #[test]
@@ -1386,7 +1386,7 @@ mod tests {
     /// threads opened at once, never under one lock (the probe and its
     /// runs: wolf-lang#1009's notes).
     ///
-    /// s292: the lock is the runtime's own ([`super::PTY_OPEN`]), which
+    /// wolf-lang#1091: the lock is the runtime's own ([`super::PTY_OPEN`]), which
     /// [`open_pty`] takes too.
     fn pairs() -> &'static std::sync::Mutex<()> {
         &super::PTY_OPEN
@@ -1418,7 +1418,7 @@ mod tests {
         }
     }
 
-    /// s272: each pair the helper opens is its own: a size set on the
+    /// wolf-lang#1009: each pair the helper opens is its own: a size set on the
     /// master reads back on the slave while eight threads open pairs at
     /// once, as the term tests do. One test host's run at `7ca4f949` failed
     /// four of these tests at once (a size of 0x0, a mode word with
@@ -1458,7 +1458,7 @@ mod tests {
         assert_eq!(crossed, 0, "pairs whose slave was another pair's");
     }
 
-    /// s234 (`[os.term.size]`): the size the other side set, and a new
+    /// wolf-lang#725 (`[os.term.size]`): the size the other side set, and a new
     /// one after a resize; a file is `io`.
     #[test]
     fn size_reads_what_the_terminal_was_told() {
@@ -1480,7 +1480,7 @@ mod tests {
         assert_eq!(size(1_000_000), Err(proc_code::IO));
     }
 
-    /// s234 (`[os.term.chars]`, `[os.term.mode]`): the interrupt
+    /// wolf-lang#725 (`[os.term.chars]`, `[os.term.mode]`): the interrupt
     /// character the other side moved, a disabled one as -1; FLOW and
     /// EXTENDED read back what is set, and a mode read and set again
     /// changes nothing.
@@ -1525,7 +1525,7 @@ mod tests {
         assert_eq!(chars(1_000_000), Err(proc_code::IO));
     }
 
-    /// s248 (#802, `[os.term.mode]`): RAW_CR clears ICRNL, RAW_OUTPUT
+    /// wolf-lang#804 (#802, `[os.term.mode]`): RAW_CR clears ICRNL, RAW_OUTPUT
     /// clears OPOST, STRIP8 sets ISTRIP, each read back; a fresh terminal
     /// reads 0 in all three (the usual settings); and a mode without them
     /// gives the usual settings back.
@@ -1554,7 +1554,7 @@ mod tests {
         assert_eq!(mode_of(s), Ok(old), "the usual settings back");
     }
 
-    /// s248 (`[os.term.restore]`): the registered mode comes back and the
+    /// wolf-lang#804 (`[os.term.restore]`): the registered mode comes back and the
     /// bytes follow it; the last registration wins; it runs once; a mode
     /// outside the bits is `invalid` and a file `io`.
     #[test]
@@ -1598,7 +1598,7 @@ mod tests {
         assert_eq!(set_mode(s, saved), Ok(()));
     }
 
-    /// s292 (`[os.term.pty]`): the pair are two table handles, both
+    /// wolf-lang#1091 (`[os.term.pty]`): the pair are two table handles, both
     /// terminals and close-on-exec; the master's name has the host's form
     /// and opens a terminal; the slave and a file have no name (`io`).
     #[test]
@@ -1631,7 +1631,7 @@ mod tests {
         assert_eq!(crate::fs::__wolf_rt_fs_close(m), crate::fs::fs_code::OK);
     }
 
-    /// s292 (`[os.term.size.set]`): a size set on either end reads on the
+    /// wolf-lang#1091 (`[os.term.size.set]`): a size set on either end reads on the
     /// other; a field outside 0..65535 is `invalid` before the handle; a
     /// forged handle `io`.
     #[test]
@@ -1672,7 +1672,7 @@ mod tests {
         }
     }
 
-    /// s292 (`[os.term.attr]`): every op of the vocabulary, set on the
+    /// wolf-lang#1091 (`[os.term.attr]`): every op of the vocabulary, set on the
     /// slave to a value it does not have and read back on the master, as
     /// the host's table says; a set the host does not keep is
     /// `unsupported` with every field as it was.
@@ -1734,7 +1734,7 @@ mod tests {
         let _ = crate::fs::__wolf_rt_fs_close(m);
     }
 
-    /// s292 (`[os.term.attr]`): the order of refusal — the shape, then the
+    /// wolf-lang#1091 (`[os.term.attr]`): the order of refusal — the shape, then the
     /// host (an op it lacks, a speed outside the table), then the handle.
     #[test]
     fn the_order_of_refusal() {
@@ -1786,7 +1786,7 @@ mod tests {
         let _ = std::fs::remove_file(&p);
     }
 
-    /// s292: a disabled character reads -1; a set of -1, or of the host's
+    /// wolf-lang#1091: a disabled character reads -1; a set of -1, or of the host's
     /// disabled byte, disables it.
     #[test]
     fn a_disabled_character_is_minus_one() {
@@ -1802,7 +1802,7 @@ mod tests {
         let _ = crate::fs::__wolf_rt_fs_close(m);
     }
 
-    /// s292: the table names every op once and every speed once.
+    /// wolf-lang#1091: the table names every op once and every speed once.
     #[test]
     fn the_table_has_every_op_and_speed() {
         let t = attr_table();

@@ -1,4 +1,4 @@
-//! s253 (wolf-lang#819, `[os.uname]`): which OS and which architecture
+//! wolf-lang#847 (wolf-lang#819, `[os.uname]`): which OS and which architecture
 //! the program runs on — `os_name() -> str` and `os_arch() -> str`, no
 //! row (ruling asked, `[os.process.calls.note]` R5, the recommendation
 //! implemented).

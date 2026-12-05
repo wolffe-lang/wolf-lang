@@ -8,17 +8,17 @@
 //! blocking primitives wrap themselves in [`blocking`], which marks
 //! the worker blocked, and when unblocked workers drop below target
 //! parallelism the pool spins up a replacement thread; replacements
-//! retire lazily when idle. Since s231 (wolf-lang#713) there is no cap
+//! retire lazily when idle. Since wolf-lang#716 (wolf-lang#713) there is no cap
 //! on replacements: the pool holds `target` unblocked workers plus one
 //! thread for every task parked in a runtime-owned wait, because a
 //! parked task holds its thread and the task that would wake it may be
-//! the next one queued. Before s231 compensation stopped at
+//! the next one queued. Before wolf-lang#716 compensation stopped at
 //! `max(8 t, t + 4)` workers, and a program that parked that many
 //! tasks at once (one per connection) stopped. The slot table grows in
 //! chunks; the operating system's thread limit is the last word, and a
 //! thread it refuses is reported once on stderr. Raw FFI that blocks is
 //! invisible to this machinery — documented loudly in mod.rs; the
-//! stdlib rule (s35/s38) is that all std blocking routes through
+//! stdlib rule (`bcbae98`/`5be3dd2`) is that all std blocking routes through
 //! runtime-owned primitives.
 //!
 //! There is deliberately **no time-slicing machinery of our own**:
@@ -29,10 +29,10 @@
 //!
 //! Worker threads run on the pooled, lazily-committed stacks of
 //! stack.rs (unix) or on the kernel's own reserve-and-guard stacks
-//! (windows, stack_win.rs — s60b: the reservation is `CreateThread`'s,
+//! (windows, stack_win.rs — wolf-lang#218: the reservation is `CreateThread`'s,
 //! the guard walker ntdll's, the overflow reporter a vectored
 //! exception handler; the span is not ours to pool, so idle trim and
-//! the s36 commit-failure injection are the named s60c delta there).
+//! the `9c337ba` commit-failure injection are the named s60c delta there).
 //!
 //! The pool, like every static here, is **lazily initialized on first
 //! spawn** (Target 1): a wolf binary that never spawns never creates
@@ -133,7 +133,7 @@ struct Pool {
     base: usize,
     /// The first chunk, `base` slots.
     core: Box<[WorkerSlot]>,
-    /// Further chunks of [`CHUNK`] slots each, made on demand (s231)
+    /// Further chunks of [`CHUNK`] slots each, made on demand (wolf-lang#716)
     /// and never freed (the pool is a static). A null entry is a chunk
     /// not yet made; a slot below `made` always has its chunk.
     more: Box<[AtomicPtr<WorkerSlot>]>,
@@ -162,7 +162,7 @@ struct Pool {
 
 static POOL: OnceLock<Pool> = OnceLock::new();
 
-/// s247 (ruling #90, `[os.proc.fork]`): the fork's hold on the pool. While
+/// wolf-lang#803 (`[os.proc.fork]`): the fork's hold on the pool. While
 /// it is set, a worker that reaches its hold point ([`hold_point`]) — the
 /// top of its loop, or the step after an idle park, both places where it
 /// holds no lock — counts itself in [`HELD`] and parks there until the
@@ -242,20 +242,20 @@ thread_local! {
     static SCOPE_STACK: RefCell<Vec<Arc<ScopeInner>>> =
         const { RefCell::new(Vec::new()) };
     /// True while a `Body::Rust` task body runs on this thread — the
-    /// only frames kill teardown may unwind (s34). C-ABI frames are
+    /// only frames kill teardown may unwind (`b918bad`). C-ABI frames are
     /// never unwound (`[conc.cancel.c]`'s discipline extended to
     /// kill: compiled tasks get kill delivery when codegen lowers the
-    /// no-defer teardown branch — the honest s34 refusal).
+    /// no-defer teardown branch — the honest `b918bad` refusal).
     static IN_RUST_TASK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The running task's (id, spawn scope) — the trap-containment
     /// path's handle for retiring a task that will never return
-    /// through [`run_task`] (D68, s132). Set around the body; taken
+    /// through [`run_task`] (wolf-lang#204). Set around the body; taken
     /// by [`finish_current_task`] exactly once.
     static CURRENT_TASK: RefCell<Option<(u64, Arc<ScopeInner>)>> =
         const { RefCell::new(None) };
 }
 
-/// The kill-teardown unwind payload (s34, `[conc.proc.kill]` step 1):
+/// The kill-teardown unwind payload (`b918bad`, `[conc.proc.kill]` step 1):
 /// blocking points in a killed scope terminate their task by raising
 /// this token instead of returning a value, so NO further user code —
 /// and therefore no `defer` — runs on the killed path (contrast
@@ -301,7 +301,7 @@ pub fn current_scope() -> Option<Arc<ScopeInner>> {
 
 /// Retire the calling thread's running task with `reason` — the
 /// trap-containment path's half of [`run_task`]'s completion (D68,
-/// s132): the task's frames never resume, so its `child_done` must
+/// wolf-lang#204): the task's frames never resume, so its `child_done` must
 /// come from here for the scope join to quiesce. Idempotent by
 /// construction (the TLS slot is taken); a thread with no running
 /// task (the harness root) is a no-op.
@@ -312,19 +312,19 @@ pub(crate) fn finish_current_task(reason: ExitReason) {
 }
 
 /// Park the calling worker forever after a contained trap (D68,
-/// s132). The frames below this call are compiled wolf frames plus
+/// wolf-lang#204). The frames below this call are compiled wolf frames plus
 /// the trap path's own — never unwound (`[abi.native.nounwind]`),
 /// never resumed.
 ///
-/// The THREAD stays (its frames cannot be discarded), but since s228
+/// The THREAD stays (its frames cannot be discarded), but since wolf-lang#668
 /// (wolf-lang#662) it stops being a WORKER: it hands its queued work
 /// to the injector and gives its pool slot back before it parks, so
-/// the pool starts a replacement in that slot. Until s228 the parked
+/// the pool starts a replacement in that slot. Until wolf-lang#668 the parked
 /// thread kept the slot — counted as a blocked worker for ever — and
 /// the pool had a fixed table of slots (eight per core): after that
 /// many contained traps every slot was a parked thread, nothing could
 /// run a task, and the process stopped answering (a 20-cpu host:
-/// between 120 and 250 traps; a 2-cpu host had 16 slots). Since s231
+/// between 120 and 250 traps; a 2-cpu host had 16 slots). Since wolf-lang#716
 /// the table grows, but a slot held for ever is still a slot lost.
 ///
 /// What a contained trap still costs is the parked thread itself: its
@@ -361,7 +361,7 @@ pub(crate) fn park_after_contained_trap() -> ! {
     }
     crate::scratch::release_thread();
     crate::native::release_thread_pools();
-    // det (s36): the baton frees for good — this thread never takes
+    // det (`9c337ba`): the baton frees for good — this thread never takes
     // another grant (no-op outside the det domain).
     super::hooks::det_block_enter();
     loop {
@@ -400,7 +400,7 @@ thread_local! {
 fn pool() -> &'static Pool {
     POOL.get_or_init(|| {
         let _ = ON_WORKER_WAIT.set(wait_on_worker);
-        // s286 (#1051): glibc's own arena limit, set here, before the first
+        // wolf-lang#1077 (#1051): glibc's own arena limit, set here, before the first
         // worker exists, on the one thread running the program
         // ([`crate::arena`]).
         crate::arena::settle_at_pool_start();
@@ -436,7 +436,7 @@ fn pool() -> &'static Pool {
 /// Spawn a task under `scope` (the ONLY spawn — D16; every caller
 /// holds a scope). Sub-microsecond path: id + queue push + wake.
 /// The pool's target parallelism — `[conc.task.par.chunk]`'s `W`,
-/// the worker count `par` bounds its chunk count by (s166). One per
+/// the worker count `par` bounds its chunk count by (wolf-lang#409). One per
 /// logical core, at least two.
 pub fn worker_target() -> usize {
     pool().target
@@ -451,7 +451,7 @@ pub fn spawn_task(scope: &Arc<ScopeInner>, name: &str, body: Body) {
         task: id,
         scope: scope.id(),
     });
-    // det (s36): an in-flight tracked task holds the fast-grant path
+    // det (`9c337ba`): an in-flight tracked task holds the fast-grant path
     // open until a worker enters it.
     super::hooks::det_note_spawn(scope);
     let task = Box::new(Task {
@@ -514,7 +514,7 @@ fn wake_one(p: &Pool) {
 /// Wrap a runtime-owned blocking wait: mark the worker blocked so the
 /// pool can compensate (Target 6). Non-worker threads pass through.
 ///
-/// Handler atomicity (s34, `[conc.chan.mailbox]`): proc message
+/// Handler atomicity (`b918bad`, `[conc.chan.mailbox]`): proc message
 /// handlers are atomic and NON-BLOCKING — a handler that must block
 /// spawns the work onto its proc's scope instead. The checker rejects
 /// what it can see statically; this debug-assert is the defense in
@@ -531,13 +531,13 @@ pub fn blocking<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// [`blocking`]'s compensation alone, for a wait the program asked for
-/// by name — `time_sleep_ms`, `net_wait` (s231: until then they held
+/// by name — `time_sleep_ms`, `net_wait` (wolf-lang#716: until then they held
 /// their worker with no compensation at all). They are not runtime
 /// blocking primitives in [`blocking`]'s handler sense, so its handler
 /// assert is not applied to them.
 pub(crate) fn compensated<R>(f: impl FnOnce() -> R) -> R {
     let Some(w) = WORKER_ID.with(std::cell::Cell::get) else {
-        // det (s36): the harness root context blocks off-pool.
+        // det (`9c337ba`): the harness root context blocks off-pool.
         super::hooks::det_block_enter();
         let r = f();
         super::hooks::det_block_exit();
@@ -581,7 +581,7 @@ fn wait_on_worker(w: usize, f: &mut dyn FnMut()) {
     }
     p.unblocked.fetch_sub(1, SeqCst);
     compensate(p);
-    // det (s36): the baton frees while the primitive parks; the
+    // det (`9c337ba`): the baton frees while the primitive parks; the
     // return edge re-requests a grant before user-observable state
     // moves again. Both no-op outside the det domain. The worker
     // stays counted blocked through the grant wait, so compensation
@@ -613,10 +613,10 @@ fn nudge_sleeping_extra(p: &Pool) {
 }
 
 /// Live unblocked workers dipped below target: add a replacement
-/// thread. Any free slot serves (s228): a core slot is free only when a
+/// thread. Any free slot serves (wolf-lang#668/#673): a core slot is free only when a
 /// contained trap vacated it ([`park_after_contained_trap`]), and its
 /// replacement is a core worker like the one it replaces — it never
-/// retires. No cap (s231, wolf-lang#713): a parked task holds its
+/// retires. No cap (wolf-lang#716, wolf-lang#713): a parked task holds its
 /// thread, so every one parked needs a worker beside the `target`
 /// unblocked ones, or the task that would wake them never runs. The
 /// count is bounded by the tasks parked at once; the operating system
@@ -668,7 +668,7 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
     *p.slot(slot).thread.lock().unwrap() = Some(std::thread::current());
     let mut rng = SchedRng::for_worker(slot);
     loop {
-        // s247 (`[os.proc.fork]`): no lock is held here.
+        // wolf-lang#803 (`[os.proc.fork]`): no lock is held here.
         hold_point();
         if let Some(task) = find_task(p, slot, &mut rng) {
             run_task(task);
@@ -700,7 +700,7 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
                 std::thread::park_timeout(std::time::Duration::from_millis(50));
             } else {
                 // No surplus, so this extra cannot retire: sleep until
-                // work or a surplus wakes it (s231). Until s231 it woke
+                // work or a surplus wakes it (wolf-lang#716). Until wolf-lang#716 it woke
                 // every 50 ms regardless, and each wake scans every
                 // slot — with 10,000 tasks parked, sixteen idle extras
                 // cost 28 % of a cpu. `sleepers` before the re-check, so
@@ -713,13 +713,13 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
                 }
                 p.sleepers.fetch_sub(1, SeqCst);
             }
-            // s247: nor here, before the retire check takes the idle lock.
+            // wolf-lang#803: nor here, before the retire check takes the idle lock.
             hold_point();
             let mut idle = p.idle.lock().unwrap();
             let still_idle = idle.iter().position(|&w| w == slot);
             // Retire only out of SURPLUS unblocked parallelism, and take
             // the unblocked count down in the same step (wolf-lang#570,
-            // s210). 0.2.23 retired while `running > target`, and
+            // wolf-lang#588). 0.2.23 retired while `running > target`, and
             // `running` counts blocked workers: with `target` workers
             // blocked, every idle extra left the pool, nothing was left
             // to run new work, and nothing compensates on spawn. A
@@ -732,7 +732,7 @@ fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
                     .fetch_update(SeqCst, SeqCst, |u| (u > p.target).then(|| u - 1))
                     .is_ok()
             {
-                // Retire lazily: leave the pool. s247: counted as exiting
+                // Retire lazily: leave the pool. wolf-lang#803: counted as exiting
                 // before it stops counting as running, so a fork waits
                 // for it and joins it (`os::park_retired`).
                 idle.remove(pos);
@@ -781,14 +781,14 @@ fn find_task(p: &Pool, slot: usize, rng: &mut SchedRng) -> Option<Box<Task>> {
     }
     // 4. Steal — victim choice draws from the seeded PRNG (the one
     //    nondeterminism the s32 scheduler owns), over the first chunk
-    //    exactly as before s231.
+    //    exactly as before wolf-lang#716.
     for _ in 0..(4 * p.base) {
         let victim = rng.below(p.base);
         if let Some(t) = try_steal(p, slot, victim) {
             return Some(t);
         }
     }
-    // 5. Past the first chunk (s231: the pool grew because tasks
+    // 5. Past the first chunk (wolf-lang#716: the pool grew because tasks
     //    parked, and a parked worker's deque holds what it spawned
     //    before it parked): one pass from a random start, so a thief
     //    finds any stealable task in time linear in the workers.
@@ -833,11 +833,11 @@ fn run_task(task: Box<Task>) {
         body,
     } = *task;
     super::stack::set_fault_label(&name);
-    // s200 (#407, `[os.fs.error]`): workers are reused, and `os_error()` is
+    // wolf-lang#627 (#407, `[os.fs.error]`): workers are reused, and `os_error()` is
     // the TASK's — a task starts with no code, never its predecessor's.
     crate::fs::os_error_clear();
     scope.child_state(id, TaskState::Running);
-    // det (s36): a tracked task joins the det domain and waits for
+    // det (`9c337ba`): a tracked task joins the det domain and waits for
     // its first grant before the body runs; the wait routes through
     // `blocking` so the pool compensates for the parked worker. The
     // trackedness check comes first — untracked tasks (and release
@@ -846,12 +846,12 @@ fn run_task(task: Box<Task>) {
     if super::det::is_tracked(&scope) {
         blocking(|| super::det::ctx_enter(id, &scope));
     }
-    // s76: workers are REUSED, so a body that left the thread's ambient
+    // `fa1ede7`: workers are REUSED, so a body that left the thread's ambient
     // region set would hand the next task a handle that is no longer
     // live. A task starts at the process root either way — a task's
     // allocations are not its spawner's region's (the region-transfer
     // seam is how a region crosses a spawn).
-    // The trap-containment handle (D68, s132): while the body runs,
+    // The trap-containment handle (wolf-lang#204): while the body runs,
     // a contained trap retires the task through this slot instead of
     // through the return path below. Cleared after the body either
     // way — a task that completed normally must not be retirable.
@@ -887,12 +887,12 @@ fn run_task(task: Box<Task>) {
             Body::C { entry, env } => {
                 // SAFETY: codegen's contract — `entry` is the lowered
                 // task body, `env` its moved environment. Entered so that
-                // a killed task can leave at its park (s260, #683).
+                // a killed task can leave at its park (wolf-lang#896, #683).
                 let tag = unsafe { super::leave::run_compiled(entry, env.0) };
                 if tag == 0 {
                     ExitReason::Normal
                 } else if tag == super::conc_abi::CANCEL_TAG {
-                    // The s73 protocol extension (reviewed): the reserved
+                    // The `8f49989` protocol extension (reviewed): the reserved
                     // cancel sentinel is the compiled body saying
                     // "structured cancellation stopped me" — a
                     // consequence, never a scope failure (conc_abi.rs).
@@ -906,7 +906,7 @@ fn run_task(task: Box<Task>) {
     super::stack::set_fault_label("");
     CURRENT_TASK.with(|c| *c.borrow_mut() = None);
     scope.child_done(id, reason);
-    // det (s36): completion (child_done's join/cancel wakeups
+    // det (`9c337ba`): completion (child_done's join/cancel wakeups
     // included) happened under the baton; release it for the next
     // grant. No-op when this task never entered the det domain.
     super::hooks::det_ctx_exit();
@@ -927,7 +927,7 @@ mod os {
     // POSIX `pthread_attr_setstack` exists on macOS (pthread.h) but
     // the libc crate does not bind it for apple targets (it carries
     // only the deprecated setstackaddr/setstacksize pair) — declared
-    // here directly, s59.
+    // here directly, `7a77edd`.
     #[cfg(target_os = "macos")]
     unsafe extern "C" {
         fn pthread_attr_setstack(
@@ -1011,11 +1011,11 @@ mod os {
             .unwrap()
             .retired
             .push((JoinableThread(me), stack));
-        // s247: parked for the join; a fork may join it now.
+        // wolf-lang#803: parked for the join; a fork may join it now.
         super::EXITING.fetch_sub(1, SeqCst);
     }
 
-    /// s247 (`[os.proc.fork]`): join every retired worker — each has
+    /// wolf-lang#803 (`[os.proc.fork]`): join every retired worker — each has
     /// parked its stack and is past its last lock, but may still be in
     /// its exit path; a join returns once it has ended — and keep its
     /// stack for the next taker. The fallback workers that retired are
@@ -1042,7 +1042,7 @@ mod os {
         }
     }
 
-    /// s247: in a forked child — the parked threads were the parent's
+    /// wolf-lang#803: in a forked child — the parked threads were the parent's
     /// (joined before the fork, so none is listed), and no fallback
     /// thread is this process's. The free stacks are mapped here too and
     /// no thread runs on them: they stay for the child's own workers.
@@ -1080,7 +1080,7 @@ mod os {
     /// Spawn `run` on a pooled stack. Falls back to `std::thread` if
     /// mapping or pthread_create fails; `Err` when that fails too (the
     /// operating system's thread or memory limit — the caller reports
-    /// it, s231).
+    /// it, wolf-lang#716).
     pub fn spawn_worker(run: Box<dyn FnOnce() + Send>) -> Result<(), String> {
         let Some(stack) = take_stack() else {
             return fallback(run, "no stack could be mapped");
@@ -1114,7 +1114,7 @@ mod os {
     /// The plain `std::thread` worker, when the pooled stack could not
     /// be had; `Err` names both refusals.
     fn fallback(run: Box<dyn FnOnce() + Send>, first: &str) -> Result<(), String> {
-        // s247: a worker's body returns only when it retires; the flag
+        // wolf-lang#803: a worker's body returns only when it retires; the flag
         // says so and the fork joins the thread (`join_retired`).
         let done = std::sync::Arc::new(AtomicBool::new(false));
         let flag = done.clone();
@@ -1153,7 +1153,7 @@ thread_local! {
 
 #[cfg(windows)]
 mod os {
-    //! Win32 workers (s60b). `std::thread::Builder::stack_size` is
+    //! Win32 workers (wolf-lang#218). `std::thread::Builder::stack_size` is
     //! `CreateThread(…, STACK_SIZE_PARAM_IS_A_RESERVATION)`: the
     //! kernel reserves the span and commits on fault behind its
     //! `PAGE_GUARD` page (stack_win.rs's module doc says why the span
@@ -1193,7 +1193,7 @@ pub fn initialized() -> bool {
     POOL.get().is_some()
 }
 
-// ---- the fork (s247, ruling #90, `[os.proc.fork]`) ------------------------
+// ---- the fork (wolf-lang#803, `[os.proc.fork]`) ------------------------
 
 /// Park here while a fork holds the pool. A worker calls it only where it
 /// holds no lock.
@@ -1242,7 +1242,7 @@ pub(crate) fn backoff(round: &mut u32) {
     }
 }
 
-/// s247: bring every worker to its hold point and join every retired one,
+/// wolf-lang#803: bring every worker to its hold point and join every retired one,
 /// so that no thread of the pool holds a lock of the runtime's, of Rust's
 /// standard library or of the C library (its allocator's) when the caller
 /// forks. Called only with no task live (the busy rule), from a thread
@@ -1265,7 +1265,7 @@ pub(crate) fn fork_hold() {
     os::join_retired();
 }
 
-/// s247: the parent's side after the fork — release the held workers and
+/// wolf-lang#803: the parent's side after the fork — release the held workers and
 /// wait until each has left its hold point, so the next fork counts afresh.
 #[cfg(unix)]
 pub(crate) fn fork_release() {
@@ -1280,7 +1280,7 @@ pub(crate) fn fork_release() {
     }
 }
 
-/// s247: the child's side — the pool's threads were the parent's and none
+/// wolf-lang#803: the child's side — the pool's threads were the parent's and none
 /// is this process's, so the pool is emptied in place and made again by
 /// the child's first spawn ([`ensure_workers`]): every slot free, no
 /// worker running, the counts zero. The queues are empty already (no task

@@ -1,4 +1,4 @@
-//! wolf-lang#570 (s210): workers blocked in runtime-owned waits must not
+//! wolf-lang#570 (wolf-lang#588): workers blocked in runtime-owned waits must not
 //! strand the pool. Its own test binary, so the process-wide pool is
 //! this test's alone.
 //!

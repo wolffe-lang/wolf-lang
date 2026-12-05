@@ -1,4 +1,4 @@
-//! s228 (wolf-lang#661, #662): what the runtime KEEPS per closed file,
+//! wolf-lang#668 (wolf-lang#661, #662): what the runtime KEEPS per closed file,
 //! per closed socket and per finished proc — counted, not sampled.
 //!
 //! lobo#71 measured a serving process's remaining growth as three residues
