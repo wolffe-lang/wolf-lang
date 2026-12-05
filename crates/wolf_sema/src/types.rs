@@ -1,4 +1,4 @@
-//! The interned type table (s13, Target 3).
+//! The interned type table (Target 3).
 //!
 //! Types are hash-consed into a flat arena: structurally equal types
 //! intern to the same [`TyId`], so equality fast-paths on index
@@ -29,7 +29,7 @@ impl TyId {
 pub enum Prim {
     Bool,
     Str,
-    /// An octet (D72, s135): `0..=255`, 1 byte, alignment 1 — the
+    /// An octet (wolf-lang#229): `0..=255`, 1 byte, alignment 1 — the
     /// element type of every byte buffer. Deliberately NOT an integer
     /// type, `char`'s posture (`[type.byte]`): no numeric-literal
     /// adoption, no closed arithmetic (a byte operand widens to `int`
@@ -49,7 +49,7 @@ pub enum Prim {
     U64,
     F32,
     F64,
-    /// A Unicode scalar value (D58, s121): `0..=0x10FFFF` excluding
+    /// A Unicode scalar value (`a900b8c`): `0..=0x10FFFF` excluding
     /// the surrogate gap `0xD800..=0xDFFF`. Deliberately NOT an
     /// integer type — no arithmetic, no numeric-literal adoption; the
     /// only numeric bridges are the spelled casts (`char as int`
@@ -105,7 +105,7 @@ impl Prim {
     }
 
     /// Is this one of the integer types (the `{integer}` literal kind)?
-    /// `byte` is not one (D72): a literal adopts no byte, and byte
+    /// `byte` is not one: a literal adopts no byte, and byte
     /// arithmetic is `int`'s — see [`Prim::Byte`].
     pub fn is_integer(self) -> bool {
         matches!(
@@ -129,7 +129,7 @@ impl Prim {
     }
 }
 
-/// The closed family of comptime reflection types (s16, D29). Small on
+/// The closed family of comptime reflection types (s16). Small on
 /// purpose: reflection consumes and produces *semantic* values — types,
 /// fields, variants, traits — never syntax (the D29 amendment).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -182,7 +182,7 @@ pub enum TyKind {
     Tuple(Vec<TyId>),
     /// `fn(params) -> ret`.
     Fn(Vec<TyId>, TyId),
-    /// `!T` / `T ! {row}` — the error channel (D30, s15): the ok type
+    /// `!T` / `T ! {row}` — the error channel: the ok type
     /// plus the row. The row position holds a [`TyKind::Row`], a
     /// [`TyKind::Rigid`] row variable (a generic signature's tail), a
     /// [`TyKind::Var`] (instantiation), or — transiently, inside
@@ -206,7 +206,7 @@ pub enum TyKind {
         module: u32,
         name: String,
     },
-    /// The `..` open-row marker (s17, D30): appears only as a
+    /// The `..` open-row marker: appears only as a
     /// [`TyKind::Row`] tail. `! {A, B, ..}` declares *at least* these
     /// tags — raises of new tags are admitted, any row widens into it,
     /// and a `match` over the row value must bind a rest (`_` or a
@@ -221,7 +221,7 @@ pub enum TyKind {
     Nominal {
         module: u32,
         name: String,
-        /// Type arguments, in declaration order (s94): empty for a
+        /// Type arguments, in declaration order (`2c6980a`): empty for a
         /// non-generic nominal, one `TyId` per parameter for an
         /// elaborated application (`Map[str, int]`). Const-generic
         /// arguments do not land here — they stay opaque
@@ -245,21 +245,21 @@ pub enum TyKind {
     Weak(TyId),
     Distinct(TyId),
     /// The two prelude containers the memory-tier corpus rests on
-    /// (s21): `List[T]` (growable sequence, `bounds`-trapping index)
+    ///: `List[T]` (growable sequence, `bounds`-trapping index)
     /// and `Pool[T]` (generational slab behind `handle T`, X5). Typed
     /// as builtins exactly like `Shared`/`Handle` — *not* the generic
-    /// std surface (s16 generic data / s37 std own that); every other
+    /// std surface (s16 generic data / `01ab40c` std own that); every other
     /// generic instantiation still lands in [`TyKind::Unsupported`].
     List(TyId),
     Pool(TyId),
-    /// `Map[K, V]` (s152, `[type.map]`): the keyed store the prelude
+    /// `Map[K, V]` (wolf-lang#324, `[type.map]`): the keyed store the prelude
     /// names, typed as a builtin like `List` — `K` is one of the four
     /// key types `[type.map.key]` admits (`str`, `int`, `char`,
     /// `bool`) or a rigid inside a generic body, `V` is any value
     /// type. `m[k]` reads as `V ! {none}` (`[mem.map.absent]`),
     /// `m[k] = v` inserts or replaces, `pairs()` is `List[(K, V)]`.
     Map(TyId, TyId),
-    /// The concurrency surface's builtin types (spec 03, D14). Typed
+    /// The concurrency surface's builtin types (spec 03). Typed
     /// as builtins exactly like the containers above — the real std
     /// sync surface subsumes these later. `Chan` is `channel[T](n)`'s
     /// value ([conc.chan.type]); `Mutex` is the `sync` wrapper the
@@ -271,8 +271,8 @@ pub enum TyKind {
     TaskScope,
     /// A proc handle — `spawn proc f(args)`'s value ([conc.proc.1]:
     /// an unforgeable generational id; no memory handle crosses the
-    /// proc API). Methods: `monitor`/`kill`/`cancel`/`link` (s73) and
-    /// `join` (s170). The payload is the COMPLETION type the join
+    /// proc API). Methods: `monitor`/`kill`/`cancel`/`link` (`8f49989`) and
+    /// `join` (wolf-lang#430). The payload is the COMPLETION type the join
     /// collects — `[conc.proc.exit]`'s `normal(value)` read as a
     /// value rather than as a class — which is what BACKLOG B21 ruled
     /// for wolf-lang#110 and what makes the surface spelling
@@ -284,22 +284,22 @@ pub enum TyKind {
     /// `is_error`/`is_killed`/`is_cancelled` observe the class.
     ExitReason,
     /// `dyn Trait` with the trait resolved to its defining module
-    /// (s14). Dyn-safety is checked where the type is written; witness
+    ///. Dyn-safety is checked where the type is written; witness
     /// layout is c05's.
     Dyn {
         module: u32,
         name: String,
     },
-    /// An associated-type projection `Base.Name` (s14). Bases are
+    /// An associated-type projection `Base.Name`. Bases are
     /// rigid inside generic bodies; concrete bases normalize away via
     /// the impl's rewrite rules ([`crate::rewrite`]). Equality is
-    /// textual-after-normalization — no equality solver (D28).
+    /// textual-after-normalization — no equality solver.
     Proj(TyId, String),
     /// The `region` type (X4).
     RegionTy,
-    /// The `type` type (comptime, D29).
+    /// The `type` type (comptime).
     TypeTy,
-    /// A comptime-only reflection value's type (s16, D29): what
+    /// A comptime-only reflection value's type (s16): what
     /// `typeinfo(T)` and its projections type as. These kinds exist
     /// only during semantic analysis — reflection values never reach
     /// runtime code, and no runtime type ever unifies with one.
@@ -521,7 +521,7 @@ pub fn render(
 ) -> String {
     match table.kind(id) {
         TyKind::Error => "<error>".to_string(),
-        // s213 (wolf-lang#572): bottom renders as its spelling, so an
+        // `bc173bf` (wolf-lang#572): bottom renders as its spelling, so an
         // interface or a diagnostic reads back as source would.
         TyKind::Never => "never".to_string(),
         TyKind::Unit => "()".to_string(),
@@ -580,7 +580,7 @@ pub fn render(
         ),
         TyKind::Chan(t) => format!("channel[{}]", render(table, *t, resolve)),
         TyKind::Mutex(t) => format!("Mutex[{}]", render(table, *t, resolve)),
-        // s170 (wolf-lang#316): the rendered name is now the name a
+        // wolf-lang#430 (wolf-lang#316): the rendered name is now the name a
         // program can WRITE. It was the lowercase keyword, which no
         // type position ever accepted — a diagnostic that named a
         // spelling the parser refuses.
@@ -596,7 +596,7 @@ pub fn render(
     }
 }
 
-/// The structural type diff (D22): where two types share a constructor
+/// The structural type diff: where two types share a constructor
 /// but differ inside, name the differing parts instead of making the
 /// reader eyeball two long renderings. Returns human path descriptions,
 /// innermost mismatches only.

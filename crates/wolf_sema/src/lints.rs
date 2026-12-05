@@ -1,4 +1,4 @@
-//! The `#[allow(…)]` scan (s67 — the warning system's source surface).
+//! The `#[allow(…)]` scan (`5fb500e` — the warning system's source surface).
 //!
 //! `#[allow(w1301)]` is item-granular suppression: a warning whose
 //! primary span falls inside the attributed declaration — body

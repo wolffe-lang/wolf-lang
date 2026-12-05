@@ -3,7 +3,7 @@
 //! bindings (E0806), pattern shape mismatches (E0808), and row-tag
 //! misses in match position (E0602). Every code ships with a reviewed
 //! fixture (`cargo xtask diag-catalog` enforces the pairing) — the
-//! rendering IS the artifact (D22).
+//! rendering IS the artifact.
 
 use wolf_diag::{RenderOptions, Sources, render_human};
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
@@ -126,7 +126,7 @@ fn e0806_refutable_let() {
 // ---------------------------------------------------------- E0809 -----
 
 /// `else |Tag(p)|` over a wider row: the handler pattern must cover
-/// the row entire (s71, #43) — the diagnostic names the missing case
+/// the row entire (`3d5cee6`, #43) — the diagnostic names the missing case
 /// and points at the match-over-row shape.
 #[test]
 fn e0809_handler_uncovered() {
@@ -189,7 +189,7 @@ fn e0602_pattern_unknown_tag() {
     );
 }
 
-// ------------------------------------------- range patterns (s147) ---
+// ------------------------------------------- range patterns (wolf-lang#294) ---
 
 /// `[gram.pat.range]` (#287): `5..5` stops before its own low end —
 /// E0815 with the one-value spelling offered.
@@ -214,7 +214,7 @@ fn e0815_empty_range_backwards() {
 
 // ------------------------------------------------ [type.row.match] -----
 
-/// `[type.row.match]` (s197, #497): a `match` over `int ! {Bad(str),
+/// `[type.row.match]` (wolf-lang#510, #497): a `match` over `int ! {Bad(str),
 /// eof}` with `Bad(_)` and the binding `v` leaves `eof` uncovered —
 /// E0801 names the missing tag.
 #[test]
@@ -351,7 +351,7 @@ fn e0415_literal_pattern_defaulted_to_i32() {
     );
 }
 
-// ------------------------------------------------- s287, E0827 -----
+// ------------------------------------------------- wolf-lang#1079, E0827 -----
 
 /// wolf-lang#1062 (`[gram.pat.names]`): a pattern binds each name once,
 /// so `P { a: x, b: x }` is E0827 at the second `x`, the first named.
@@ -374,7 +374,7 @@ fn e0827_parameter_declared_twice() {
     );
 }
 
-// ------------------------------------------- s287, E0828 and E0401 -----
+// ------------------------------------------- wolf-lang#1079, E0828 and E0401 -----
 
 /// wolf-lang#1061 (`[gram.pat.or]`): `B(_)` binds no `x`, so E0828 at that
 /// alternative, naming `x` and where another alternative binds it.
@@ -399,7 +399,7 @@ fn e0401_or_pattern_name_at_two_types() {
     );
 }
 
-// ------------------------------------------------- s287, E0410 -----
+// ------------------------------------------------- wolf-lang#1079, E0410 -----
 
 /// wolf-lang#1059 (`[gram.pat.nullary.scope]`): the arm's `gone` tests the
 /// tag of the scrutinee's row and binds nothing, so `gone = 9` writes the

@@ -1,12 +1,12 @@
-//! Name resolution, pass B (s12): signatures and bodies.
+//! Name resolution, pass B: signatures and bodies.
 //!
 //! Pass A ([`crate::graph`]) built the module graph, the per-module item
 //! tables, and every file's import bindings. This pass walks each file's
 //! declarations and resolves every name in signatures and bodies against
 //! file-scoped imports + module items + the prelude — never against
-//! types (D27): member access on values, error-row tags (a capitalized
+//! types: member access on values, error-row tags (a capitalized
 //! name that fails lookup is a *candidate tag*, D30), and pattern paths
-//! all defer to the type checker (s13).
+//! all defer to the type checker.
 //!
 //! Modules resolve independently once the tables exist, so this pass
 //! runs per-module in parallel (rayon) over the topological order;
@@ -71,14 +71,14 @@ pub(crate) fn lexical_row_tags(
                         })
                         .collect();
                     let name = segs.join(".");
-                    // s158 — an entry naming an error-set alias
+                    // wolf-lang#357 — an entry naming an error-set alias
                     // contributes that alias's TAGS, not its own name
                     // (`[type.err.alias.union]`): the deferral set is
                     // what `[gram.expr.tagident]` reads, so a raise of
                     // `parse` under `! IoErrors` has to find `parse`
                     // here, exactly as it would under `{none, parse}`.
                     // The alias may sit in another module, named
-                    // qualified or through a `use` (s175,
+                    // qualified or through a `use` (wolf-lang#440,
                     // wolf-lang#434) — the lookup mirrors
                     // `Lower::resolve_type_head`. A cycle among
                     // aliases is E0610 at signature elaboration; this
@@ -149,7 +149,7 @@ pub(crate) fn alias_target(
 }
 
 /// The `ErrorRow` syntax of the error-set alias `name` in `module`,
-/// with the file it belongs to and that file's source (s158,
+/// with the file it belongs to and that file's source (wolf-lang#357,
 /// `[type.err.alias]`). `None` when nothing of that name is an `error`
 /// item — which is how the resolution rule reads: an alias name
 /// expands, everything else is a tag.
@@ -211,7 +211,7 @@ fn collect_bare_row_tags(
     }
 }
 
-/// What one resolved name occurrence bound to (s133 — the binding
+/// What one resolved name occurrence bound to (wolf-lang#210 — the binding
 /// table). The resolver decides every name in signatures and bodies;
 /// this is that decision, kept. `wolf lsp` navigates it (definition,
 /// references, rename) and never runs a textual search.
@@ -234,7 +234,7 @@ pub enum RefTarget {
     Std,
     /// The `c` FFI namespace (`import c`; header contents are c10's).
     CNamespace,
-    /// An ambient prelude name (D31): no declaration to navigate to.
+    /// An ambient prelude name: no declaration to navigate to.
     Prelude(String),
     /// A builtin type name (`int`, `str`, `List`, …).
     BuiltinType(String),
@@ -256,7 +256,7 @@ pub struct NameRef {
 pub struct Resolution {
     pub package: Package,
     pub diagnostics: Vec<Diagnostic>,
-    /// The binding table (s133), one list per `package.files` entry:
+    /// The binding table (wolf-lang#210), one list per `package.files` entry:
     /// every name the resolver bound in that file, in visit order —
     /// uses AND binders (a binder is a `Local` ref to itself; an item
     /// declaration is an `Item` ref to itself; an import's bound name
@@ -374,7 +374,7 @@ fn resolve_module(pkg: &Package, module: usize) -> ModuleResolved {
     for &fi in &pkg.modules[module].files {
         crate::letcheck::check_file(pkg, fi, &globals, &mut sink);
     }
-    // The s68 lint wave's resolve-rung pass (syntax + lexical binding
+    // The `955bb58` lint wave's resolve-rung pass (syntax + lexical binding
     // structure only — see `wave`): warnings, never errors.
     for &fi in &pkg.modules[module].files {
         crate::wave::check_file(pkg, module, fi, &mut sink);
@@ -401,7 +401,7 @@ struct Resolver<'a> {
     /// ([`lexical_row_tags`], #4).
     row_tags: Vec<BTreeSet<String>>,
     sink: &'a mut Diagnostics,
-    /// The binding table under construction (s133).
+    /// The binding table under construction (wolf-lang#210).
     refs: Vec<NameRef>,
     /// Per import binding: bound through an alias (`use m.x as y`)?
     aliased: Vec<bool>,
@@ -447,7 +447,7 @@ impl Resolver<'_> {
         self.refs.push(NameRef { span, target });
     }
 
-    /// The declaration-side entries of the binding table (s133): every
+    /// The declaration-side entries of the binding table (wolf-lang#210): every
     /// module item's name token as an `Item` ref to itself, and every
     /// import's bound name as a ref to what it imports — so a
     /// declaration and its uses share one identity, and a `use` line
@@ -566,12 +566,12 @@ impl Resolver<'_> {
                 if let Some(d) = TraitDecl::cast(node) {
                     self.push_scope();
                     // `Self` names the implementing type inside trait
-                    // and impl member signatures (s14).
+                    // and impl member signatures.
                     self.bind("Self".to_string(), None);
                     self.bind_generics(d.generics());
-                    // The ALIAS form's right-hand side (s155,
+                    // The ALIAS form's right-hand side (wolf-lang#328,
                     // `[type.trait.op.alias]`): `trait Num = ops.Add +
-                    // … + cmp.Eq` names traits, and until s156 the
+                    // … + cmp.Eq` names traits, and until wolf-lang#350 the
                     // resolver never walked the node, so the alias — the
                     // only consumer of the imports it names — marked
                     // none of them used and the file was E0305 on each
@@ -723,7 +723,7 @@ impl Resolver<'_> {
     }
 
     /// Bind `name` in the innermost scope. A binder with a token
-    /// records itself in the binding table (s133: declaration and use
+    /// records itself in the binding table (wolf-lang#210: declaration and use
     /// share one identity); the keyword-bound `Self` has none.
     fn bind(&mut self, name: String, span: Option<Span>) {
         if let Some(s) = span {
@@ -937,7 +937,7 @@ impl Resolver<'_> {
             return;
         }
         if defer_tags && name.chars().next().is_some_and(char::is_uppercase) {
-            return; // candidate error-row tag (D30) — s13's call
+            return; // candidate error-row tag — s13's call
         }
         // A lowercase miss can still be a tag when the enclosing fn
         // spells it in some error row (#4): `return none` against
@@ -961,7 +961,7 @@ impl Resolver<'_> {
                 Applicability::Maybe,
             ));
         }
-        // The teachable case (D59): a sibling file defines the name
+        // The teachable case: a sibling file defines the name
         // but opted out of the module — say so instead of leaving the
         // reader hunting for a typo.
         let d = crate::graph::excluded_definer_notes(d, &self.pkg.modules[self.module], name);
@@ -1084,7 +1084,7 @@ impl Resolver<'_> {
                     },
                 ),
             },
-            // A value import: deeper members are type-dependent (s13).
+            // A value import: deeper members are type-dependent.
             BindTarget::Item { .. } | BindTarget::StdItem => {}
         }
     }
@@ -1107,7 +1107,7 @@ impl Resolver<'_> {
             | SyntaxKind::AssumeStmt => self.resolve_child_exprs(stmt),
             SyntaxKind::LetDecl => {
                 if let Some(d) = LetDecl::cast(stmt) {
-                    // Binders in order (D63): a later initializer may
+                    // Binders in order: a later initializer may
                     // read an earlier binder's names.
                     for b in d.binders() {
                         if let Some(t) = b.ty {
@@ -1228,7 +1228,7 @@ impl Resolver<'_> {
                         self.resolve_expr(n);
                     } else if let Some(args) = ArgList::cast(n) {
                         if field_named {
-                            // kw08 (`[abi.layout.query]`): `offset_of(T,
+                            // wolf-lang#573 (`[abi.layout.query]`): `offset_of(T,
                             // field)`'s second argument names a field of
                             // `T`, not a binding — resolve `T` only.
                             for (i, a) in args.args().enumerate() {
@@ -1592,7 +1592,7 @@ impl Resolver<'_> {
                                 self.resolve_type(a);
                             }
                             // TypeArgPending (expression-shaped const
-                            // generics) opens in s13 (D29).
+                            // generics) opens in s13.
                         }
                     }
                 }
@@ -1629,7 +1629,7 @@ impl Resolver<'_> {
         if let Some(t) = ret.ty() {
             self.resolve_type(t);
         }
-        // The explicit error row is structural (D30): its tags are
+        // The explicit error row is structural: its tags are
         // declared by use, so the row resolves nothing here.
     }
 
@@ -1662,7 +1662,7 @@ impl Resolver<'_> {
                         .into_owned()
                     })
                     .collect();
-                // s175 (wolf-lang#434): the alias may be this module's,
+                // wolf-lang#440 (wolf-lang#434): the alias may be this module's,
                 // bound by `use m.Alias`, or named `m.Alias` — the
                 // three forms `alias_target` resolves. A binding the
                 // entry reaches through is USED by it, which is what
@@ -1877,7 +1877,7 @@ mod tests {
     #[test]
     fn std_root_keeps_prelude_ambient_and_checks_real_members() {
         // With a real std tree configured the prelude stays ambient
-        // (D31) and `std` member checks answer from the real item
+        // and `std` member checks answer from the real item
         // table: `fs.read_text` resolves, `fs.gone` is E0301.
         let mut ml = MemoryLoader::new("t");
         ml.add_file(

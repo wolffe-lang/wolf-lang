@@ -7,7 +7,7 @@
 //! host-stack recursion anywhere, so recursion depth is a *resource
 //! limit* (E0704), not a segfault. Every step charges fuel, every new
 //! value charges heap cells, and none of the three budgets is
-//! disableable (D33).
+//! disableable.
 //!
 //! Evaluation order is the language's: strict left-to-right everywhere
 //! (`[mem.model.order]`) — comptime evaluation obeys the same clause
@@ -41,7 +41,7 @@ use super::value::{CtType, ValId, ValueArena, ValueKind, canon_f32, canon_f64, i
 
 // ------------------------------------------------------------ budgets ---
 
-/// The three resource limits (D33): defaults, per-site overrides via
+/// The three resource limits: defaults, per-site overrides via
 /// `#[budget(fuel = …, heap = …, depth = …)]`, hard ceilings —
 /// never disableable.
 #[derive(Clone, Copy, Debug)]
@@ -107,7 +107,7 @@ pub enum FaultKind {
         detail: String,
     },
     /// A layout query on a type with no comptime layout (E0708):
-    /// anything but a scalar or a `#[repr(c)]` struct (kw08,
+    /// anything but a scalar or a `#[repr(c)]` struct (wolf-lang#573,
     /// `[abi.layout.query]`).
     Layout { what: String },
     /// `offset_of(T, f)` where the struct `T` has no field `f` (E0403).
@@ -226,19 +226,19 @@ enum Step<'a> {
         name: String,
         span: Span,
     },
-    /// Pop hi then lo; push the `lo..hi` range value (s71).
+    /// Pop hi then lo; push the `lo..hi` range value (`3d5cee6`).
     RangeBuild {
         span: Span,
     },
     /// Pop the scrutinee; an error value evaluates the handler with
-    /// an optional binder scope, anything else passes through (s71).
+    /// an optional binder scope, anything else passes through (`3d5cee6`).
     ElseUnwrap {
         binder: Option<String>,
         fallback: Option<&'a GreenNodeAlias>,
         span: Span,
     },
     /// Pop one rendered value per hole (deepest = first hole) and
-    /// splice them into the literal segments (s71).
+    /// splice them into the literal segments (`3d5cee6`).
     StrBuild {
         node: &'a GreenNodeAlias,
         holes: Vec<Span>,
@@ -266,7 +266,7 @@ enum Callee {
         module: usize,
         name: String,
     },
-    /// A builtin method on a value receiver (s71 subset): the
+    /// A builtin method on a value receiver (`3d5cee6` subset): the
     /// receiver evaluates as the first "argument".
     Method {
         name: String,
@@ -389,7 +389,7 @@ impl<'a> Engine<'a> {
         out
     }
 
-    /// kw09 (`[mem.static.3]`): evaluate a module item's initializer —
+    /// wolf-lang#576 (`[mem.static.3]`): evaluate a module item's initializer —
     /// a `const`, `let` or `var` — at compile time. Its value is the
     /// image's initial bytes (or, for a `const`, the value itself), so
     /// module state has no run-time initialization order. A fault
@@ -876,7 +876,7 @@ impl<'a> Engine<'a> {
                     ValueKind::Slice(xs) if name == "len" => {
                         self.arena.int(xs.len() as i128, Prim::Int)
                     }
-                    // `str.len` is the byte length (D25), exactly the
+                    // `str.len` is the byte length, exactly the
                     // executing lanes' answer.
                     ValueKind::Str(s) if name == "len" => {
                         self.arena.int(s.len() as i128, Prim::Int)
@@ -916,7 +916,7 @@ impl<'a> Engine<'a> {
                     let mut scope = Vec::new();
                     if let Some(name) = binder {
                         // The binder sees the caught error value (the
-                        // tag itself in the s71 comptime subset).
+                        // tag itself in the `3d5cee6` comptime subset).
                         scope.push((name, scrut));
                     }
                     frame.scopes.push(scope);
@@ -1015,7 +1015,7 @@ impl<'a> Engine<'a> {
                         }
                     }
                     Callee::Method { name } => {
-                        // The s71 builtin-method subset: the boundary
+                        // The `3d5cee6` builtin-method subset: the boundary
                         // primitive `str.get` ([mem.str.get]) — the
                         // one str method a comptime string walker
                         // cannot spell any other way.
@@ -1158,7 +1158,7 @@ impl<'a> Engine<'a> {
                 let raw = self.text(file, node.span);
                 let interps: Vec<_> = d.interps().collect();
                 if interps.iter().any(|i| i.expr().is_some()) {
-                    // The s71 interpolation subset: single-line
+                    // The `3d5cee6` interpolation subset: single-line
                     // strings, plain `{x}` holes. Format specs and
                     // multiline dedent stay honest gaps.
                     if raw.starts_with("\"\"\"") {
@@ -1494,7 +1494,7 @@ impl<'a> Engine<'a> {
                 };
                 let mut prepared: Vec<Step<'a>> = Vec::new();
                 // A method callee evaluates its receiver as the first
-                // "argument" (s71).
+                // "argument" (`3d5cee6`).
                 if let Callee::Method { .. } = &callee {
                     let base = MemberExpr::cast(callee_node).and_then(|m| m.base());
                     let Some(base) = base else {
@@ -1503,7 +1503,7 @@ impl<'a> Engine<'a> {
                     prepared.push(Step::Eval(base));
                 }
                 let recv = usize::from(matches!(&callee, Callee::Method { .. }));
-                // `offset_of(T, field)` (kw08): the second argument is
+                // `offset_of(T, field)` (wolf-lang#573): the second argument is
                 // a field NAME, pushed as its text — never evaluated
                 // (no binding of that name need exist).
                 let field_arg = matches!(callee, Callee::Intrinsic(Intrinsic::OffsetOf));
@@ -1548,7 +1548,7 @@ impl<'a> Engine<'a> {
                 gap!(node.span, "`break`/`continue` at comptime")
             }
             SyntaxKind::RangeExpr => {
-                // The s71 subset: the exclusive two-endpoint form
+                // The `3d5cee6` subset: the exclusive two-endpoint form
                 // (`a..b`) — `str.get`'s argument shape. Inclusive
                 // and end-relative forms stay honest gaps.
                 let d = wolf_ast::RangeExpr::cast(node).expect("kind");
@@ -1566,7 +1566,7 @@ impl<'a> Engine<'a> {
             }
             SyntaxKind::CastExpr => gap!(node.span, "`as` conversions at comptime"),
             SyntaxKind::ElseExpr => {
-                // `expr else fallback` / `expr else |e| body` (s71
+                // `expr else fallback` / `expr else |e| body` (`3d5cee6`
                 // subset): the caught value is the tag itself; payload
                 // destructuring stays a gap.
                 let d = wolf_ast::ElseExpr::cast(node).expect("kind");
@@ -1662,7 +1662,7 @@ impl<'a> Engine<'a> {
                     });
                     PathVal::Value(v)
                 }
-                // kw09: decided by the item's form BEFORE the slot is
+                // wolf-lang#576: decided by the item's form BEFORE the slot is
                 // read — `evaluate_global` fills a `var`'s slot with its
                 // initial value, which a comptime reader must not see.
                 Some(ItemSig::Global(g)) if g.kind == GlobalKind::Var => {
@@ -1699,7 +1699,7 @@ impl<'a> Engine<'a> {
                                     construct: "a global outside the item table",
                                 }));
                             };
-                            // kw09 (`[mem.static.3]`): a module `let`
+                            // wolf-lang#576 (`[mem.static.3]`): a module `let`
                             // is comptime-known like a `const` — its
                             // initializer IS comptime. A `var`'s value
                             // changes at run time, and an `extern "c"
@@ -1811,7 +1811,7 @@ impl<'a> Engine<'a> {
             if let Some(category) = intrinsics::host_stub(&name) {
                 return Ok(Callee::HostStub { name, category });
             }
-            // The pure builtins (s40 json, s81 `str_from_utf8`): no
+            // The pure builtins (`73ea338` json, `e794ea7` `str_from_utf8`): no
             // sandbox category — they reach nothing ambient — but the
             // engine models neither a json evaluator nor `List` values,
             // so the refusal is an honest gap, not E0701.
@@ -1822,7 +1822,7 @@ impl<'a> Engine<'a> {
                          `List` values; growing the D33 allowlist is a design \
                          decision, not a convenience)"
                     } else if name == "bytes_find" || name == "bytes_count" {
-                        // s200 (#411): `str_from_utf8`'s gap, the same list.
+                        // wolf-lang#627 (#411): `str_from_utf8`'s gap, the same list.
                         "the byte scan at comptime (the engine models no \
                          `List` values; growing the D33 allowlist is a design \
                          decision, not a convenience)"
@@ -1830,17 +1830,17 @@ impl<'a> Engine<'a> {
                         name.as_str(),
                         "os_signal_last" | "os_signal_realtime" | "os_signal_text"
                     ) {
-                        // s241: the running host's table, as the number.
+                        // wolf-lang#768: the running host's table, as the number.
                         "the host's signal table at comptime (`os_signal_last`, \
                          `os_signal_realtime`, `os_signal_text` read the running \
                          host's C library, not the compiling one's)"
                     } else if name == "os_signal_number" {
-                        // s232: the number is the host's, and the host
+                        // wolf-lang#715: the number is the host's, and the host
                         // that compiles is not the one that runs.
                         "`os_signal_number` at comptime (a signal's number \
                          is the running host's, not the compiling one's)"
                     } else if name == "os_error" || name == "os_error_text" {
-                        // s200 (#407): no fs call runs at comptime to
+                        // wolf-lang#627 (#407): no fs call runs at comptime to
                         // leave a code, and the text is the host's table.
                         "`os_error` at comptime (no fs call runs in the \
                          sandbox to leave a code, and the message text is \
@@ -1909,7 +1909,7 @@ impl<'a> Engine<'a> {
                     name: tn,
                 });
             }
-            // A method on a value receiver (s71): the receiver
+            // A method on a value receiver (`3d5cee6`): the receiver
             // evaluates as the first "argument"; the dispatch is on
             // its comptime value.
             if let Some(t) = m.member() {
@@ -2164,7 +2164,7 @@ impl<'a> Engine<'a> {
                         K::Amp => Some(a & b),
                         K::Pipe => Some(a | b),
                         K::Caret => Some(a ^ b),
-                        // s237 (wolf-lang#736, `[type.int.shift]`): what
+                        // wolf-lang#748 (wolf-lang#736, `[type.int.shift]`): what
                         // the run-time machines compute. A `wrapping[T]`
                         // count masks to the width (#130's rule); a plain
                         // integer's shift is the value's: a negative
@@ -2339,7 +2339,7 @@ impl<'a> Engine<'a> {
                 }
             }
             (SyntaxKind::Not, ValueKind::Bool(b)) => Ok(self.arena.bool_(!b)),
-            // s213 (wolf-lang#575, `[type.int.not]`): the bitwise
+            // `bc173bf` (wolf-lang#575, `[type.int.not]`): the bitwise
             // complement at the value's width — `-x - 1` for a signed
             // one, `max - x` for an unsigned one; it never leaves the
             // range, so it never faults. A `byte` widens to `int` first
@@ -2434,7 +2434,7 @@ fn parse_int(text: &str) -> Option<i128> {
 }
 
 /// Strip quotes and process escapes of a string literal's source text.
-/// Rebuild an interpolated single-line string at comptime (s71):
+/// Rebuild an interpolated single-line string at comptime (`3d5cee6`):
 /// literal bytes copied as-is, escapes decoded exactly as the checked
 /// executor decodes them, rendered hole text spliced at each hole's
 /// span. Code-point escapes (`\xNN`, `\u{…}`) stay a gap here — the

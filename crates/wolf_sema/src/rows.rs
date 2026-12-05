@@ -1,4 +1,4 @@
-//! Inferred-row sealing (s15, Target 3 — the Zig-trap fix).
+//! Inferred-row sealing (Target 3 — the Zig-trap fix).
 //!
 //! A module-private function may write `-> !T` and let the compiler
 //! infer its error row. Unlike Zig — where an inferred error set makes

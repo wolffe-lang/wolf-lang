@@ -1,4 +1,4 @@
-//! kw01 (K13, K7 — wolf-lang#519, #524): reviewed snapshots for E0817
+//! wolf-lang#543 (K13, K7 — wolf-lang#519, #524): reviewed snapshots for E0817
 //! (an attribute not known, not implemented, or misplaced; a `cfg` the
 //! compiler cannot decide) and E0818 (an ABI string other than `"c"`),
 //! the diag-catalog fixture rule; and the cfg strip's effect on what
@@ -50,7 +50,7 @@ fn e0817_contract_not_implemented() {
     );
 }
 
-/// kw01 wrote this with `packed`, which kw08 implemented; `transparent`
+/// wolf-lang#543 wrote this with `packed`, which wolf-lang#573 implemented; `transparent`
 /// is the known representation still refused.
 #[test]
 fn e0817_repr_arguments() {
@@ -62,7 +62,7 @@ fn e0817_repr_arguments() {
     );
 }
 
-/// kw08: `packed` and `align(N)` are implemented; nothing to refuse.
+/// wolf-lang#573: `packed` and `align(N)` are implemented; nothing to refuse.
 #[test]
 fn packed_and_aligned_reprs_are_accepted() {
     let out = render_attrs(
@@ -73,7 +73,7 @@ fn packed_and_aligned_reprs_are_accepted() {
     assert_eq!(out, "", "kw08's shapes are representations: {out}");
 }
 
-/// kw08 (E0820): an alignment that is not a power of two, zero, or past
+/// wolf-lang#573 (E0820): an alignment that is not a power of two, zero, or past
 /// gcc's 2^28 ceiling; a non-integer alignment.
 #[test]
 fn e0820_alignment_values() {
@@ -88,7 +88,7 @@ fn e0820_alignment_values() {
     );
 }
 
-/// kw08 (E0820): how representations combine — `packed`/`align`
+/// wolf-lang#573 (E0820): how representations combine — `packed`/`align`
 /// without `c`, both at once, on a generic struct, named twice.
 #[test]
 fn e0820_combinations() {
@@ -138,7 +138,7 @@ fn e0818_abi_string() {
     );
 }
 
-/// kw09 (`[abi.link.section]`): what `#[section]` still refuses — a
+/// wolf-lang#576 (`[abi.link.section]`): what `#[section]` still refuses — a
 /// `const` (no storage), a name that is not one, and Rust's spelling.
 #[test]
 fn e0817_section_shapes() {
@@ -152,7 +152,7 @@ fn e0817_section_shapes() {
     );
 }
 
-/// kw09 (`[abi.link.extern]`): E0821's syntactic shapes (attrs) and its
+/// wolf-lang#576 (`[abi.link.extern]`): E0821's syntactic shapes (attrs) and its
 /// type (signatures) — an initializer, a `var`, a body position, a
 /// non-pointer type.
 #[test]

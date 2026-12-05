@@ -1,4 +1,4 @@
-//! The origin marker scan (s126, D61 — `[gram.attr.index]`).
+//! The origin marker scan (`c1ca543`, D61 — `[gram.attr.index]`).
 //!
 //! `#![index(0|1)]` on the file and `#[index(0|1)]` on a statement or
 //! item decide whether subscripts in their lexical scope count from 0

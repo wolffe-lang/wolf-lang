@@ -1,5 +1,5 @@
-//! s230 (D33; ruling #54's reading): the comptime sandbox categories of
-//! the calls that change a file, which are also the capabilities s217
+//! wolf-lang#712 (ruling #54's reading): the comptime sandbox categories of
+//! the calls that change a file, which are also the capabilities `0d1180b`
 //! charges a package for reaching them. The seven `fs_*` calls change
 //! the filesystem — `fs`, refused at comptime with the family
 //! (`corpus/comptime/sandbox_set_mode.lu` reaches one). `os_umask`
@@ -29,7 +29,7 @@ fn each_s230_builtin_has_its_category() {
     }
 }
 
-/// Every s230 name is a host builtin with a signature: the table the
+/// Every wolf-lang#712 name is a host builtin with a signature: the table the
 /// spec's host-table block is rendered from knows each one.
 #[test]
 fn each_s230_builtin_has_a_signature() {

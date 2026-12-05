@@ -343,7 +343,7 @@ fn main() -> !int { 0 }\n";
     );
 }
 
-/// s88 (wolf-lang#101, wolf-std F-0077): the engine models no
+/// `ba5dcf8` (wolf-lang#101, wolf-std F-0077): the engine models no
 /// container value, and it now SAYS so. The gap itself stands — a
 /// hash-consed immutable arena has no `List` — but a refusal that
 /// names nothing the author wrote costs a reader a bisect, which is

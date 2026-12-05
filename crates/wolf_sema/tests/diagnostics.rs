@@ -10,7 +10,7 @@ fn resolve(files: &[(&[&str], &str, &str)]) -> Resolution {
 }
 
 /// `standalone` files are excluded from their directory's module
-/// (D59) — present only so the E0301 machinery can explain them.
+/// — present only so the E0301 machinery can explain them.
 fn resolve_with_standalone(
     files: &[(&[&str], &str, &str)],
     standalone: &[(&[&str], &str, &str)],
@@ -67,7 +67,7 @@ fn e0301_missing_module_item() {
 }
 
 // ---------------------------------------------------- E0301 + D59 ---
-// The module explains itself (s124): the four situations a user can
+// The module explains itself (`de9593b`): the four situations a user can
 // be in when a name or module fails to resolve, each with its own
 // note. The messages are the deliverable; these are their reviewed
 // fixtures.
@@ -246,7 +246,7 @@ fn e0306_duplicate_import() {
 }
 
 // ------------------------------------------------------------ E0410 ---
-// Moved here from the typecheck suite at s29 (DIV-2026-010): `let`
+// Moved here from the typecheck suite at `6bfff9a` (DIV-2026-010): `let`
 // immutability is binding structure — lexical knowledge — so E0410 is
 // the resolve rung's law, matching the interpreter's placement.
 
@@ -287,9 +287,9 @@ fn e0410_global_let_assign() {
     insta::assert_snapshot!("e0410_global", render(&res));
 }
 
-/// wolf-lang#331 (s154): a FIELD of a `let` binding is as immutable
+/// wolf-lang#331 (wolf-lang#338): a FIELD of a `let` binding is as immutable
 /// as the binding — `let` is a rule about the value, not about
-/// rebinding. Both machines ran this to completion until s154. The
+/// rebinding. Both machines ran this to completion until wolf-lang#338. The
 /// nested projection is the same write one level down.
 #[test]
 fn e0410_let_field_assign() {

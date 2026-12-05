@@ -1,4 +1,4 @@
-//! The rewrite-constraint engine (s14, Target 2): associated-type
+//! The rewrite-constraint engine (Target 2): associated-type
 //! equalities as **textual canonicalization to a fixed point** —
 //! Carbon's model (report 02 Done-well #3), adopted because it is
 //! deterministic and terminating *by construction*: no general

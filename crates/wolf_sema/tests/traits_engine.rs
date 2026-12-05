@@ -153,7 +153,7 @@ fn associated_consts_reach_generic_bodies_through_bounds() {
 
 #[test]
 fn adapter_types_are_their_own_nominals_with_free_casts() {
-    // The sanctioned orphan escape (D28): distinct adapter, own impl
+    // The sanctioned orphan escape: distinct adapter, own impl
     // set, free bidirectional casts to/from the base.
     let tc = check(&[
         (
@@ -436,7 +436,7 @@ fn non_trait_bounds_are_e0503() {
     assert!(codes(&tc).contains(&"E0503"), "{:?}", tc.diagnostics);
 }
 
-// -------------------------------------------- impl bodies check (s14) --
+// -------------------------------------------- impl bodies check --
 
 #[test]
 fn impl_member_bodies_check_with_self_bound() {
@@ -579,7 +579,7 @@ fn total[T: Num](a: T, b: T) -> T {
 }
 ";
 
-/// `[type.trait.op]` (s155): an alias bound means every trait in its
+/// `[type.trait.op]` (wolf-lang#328): an alias bound means every trait in its
 /// list — `[T: Num]` grants `+` and `-` inside the body, and an
 /// instantiation must satisfy each of them: `Money` implements both;
 /// `int` implements only `Add` here, so the call is E0502 naming

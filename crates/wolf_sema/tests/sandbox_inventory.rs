@@ -1,5 +1,5 @@
-//! wolf-std#156 (D33): the comptime sandbox categories of the bounded
-//! inventory calls, which are also the capabilities s217 charges a package
+//! wolf-std#156: the comptime sandbox categories of the bounded
+//! inventory calls, which are also the capabilities `0d1180b` charges a package
 //! for reaching them: every one `fs`, with the family.
 
 use wolf_sema::ctfe::SandboxCategory;

@@ -1,14 +1,14 @@
-//! The bidirectional body checker (s13, Targets 2, 4, 5).
+//! The bidirectional body checker (Targets 2, 4, 5).
 //!
 //! Two judgments — check (`e ⇐ T`) and synthesize (`e ⇒ T`) — on the
 //! Pfenning recipe: intro forms check, elim forms synthesize, and the
-//! only annotations are item signatures (D27). Inside bodies the DK
+//! only annotations are item signatures. Inside bodies the DK
 //! "complete and easy" discipline runs on a union-find of existential
 //! variables with levels ([`crate::unify`]); locals are monomorphic
 //! (no let-generalization — a local helper that needs polymorphism
 //! becomes a named item).
 //!
-//! Every constraint carries provenance (D22): a source span plus a
+//! Every constraint carries provenance: a source span plus a
 //! machine-readable [`Reason`], threaded through unification so a
 //! mismatch reports *where the requirement came from* as a because
 //! chain, with structural type diffs for large types and one concrete
@@ -17,11 +17,11 @@
 //! **The ledger-honesty contract:** constructs not yet typeable
 //! return [`BodyResult::NotYetCheckable`] — never a guess. After s17
 //! that set is: region/concurrency expressions (c04/c05), the unsafe
-//! tier (c04/c10), std generic data and builtin-type methods (s05),
+//! tier (c04/c10), std generic data and builtin-type methods,
 //! indexing/slicing (`e[…]`, `^n`), and the small c14-backlog tail
 //! (loop values, nested items, bound methods as values).
 //! String-interpolation holes are accepted at any sized
-//! primitive/`str` type; full format-spec validation is s16 (D26).
+//! primitive/`str` type; full format-spec validation is s16.
 //!
 //! Since s17 the surface is closed: full patterns with Maranget
 //! exhaustiveness (`exhaust`, E0801/E0802), method resolution with
@@ -75,7 +75,7 @@ pub struct NotYet {
 }
 
 /// The range refusal when the refused range is an `else` fallback
-/// (s266, wolf-lang#932). `s[i else 0 + 2..]` is `s[i else (0 + 2..)]`
+/// (wolf-lang#949, wolf-lang#932). `s[i else 0 + 2..]` is `s[i else (0 + 2..)]`
 /// by `[gram.amb.else]`, so the open-ended range the ledger declines is
 /// the fallback the program did not mean; the refusal names it.
 pub const ELSE_FALLBACK_RANGE: &str =
@@ -96,7 +96,7 @@ pub fn ledger_diagnostic(construct: &str, span: Span) -> Option<Diagnostic> {
         .with_note("copy the view to materialize an independent List[byte], or bind text.bytes() before the call; `wolf --explain E1016` shows both patterns"))
 }
 
-/// The note a refusal carries to its reader, by construct (s266,
+/// The note a refusal carries to its reader, by construct (wolf-lang#949,
 /// wolf-lang#932, R-s266-1 A): the driver prints it under the refusal
 /// and `conform-run` records it as `x-unsupported-note`. `None` for
 /// every construct with nothing to add.
@@ -106,7 +106,7 @@ pub fn ledger_note(construct: &str) -> Option<&'static str> {
     )
 }
 
-/// The per-body result contract (s13).
+/// The per-body result contract.
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)] // Checked is the overwhelmingly common case
 pub enum BodyResult {
@@ -118,7 +118,7 @@ pub enum BodyResult {
     Errors(Vec<Diagnostic>),
 }
 
-/// How one `recv.method(args)` call dispatches (s17): resolution is
+/// How one `recv.method(args)` call dispatches: resolution is
 /// fixed and recorded — c04 reads receivers/modes from here, c05
 /// lowers the call (static and `dyn` calls resolve identically by
 /// name; the strategy is invisible at this layer, D27).
@@ -134,7 +134,7 @@ pub enum Dispatch {
         method: String,
         dyn_call: bool,
     },
-    /// `[type.method.resolve]` step (2) (s166): the `pub fn` `name` of
+    /// `[type.method.resolve]` step (2) (wolf-lang#409): the `pub fn` `name` of
     /// the receiver type's home module (`[type.method.home]`), called
     /// as the free call with the receiver first — `xs.any(p)` IS
     /// `list.any(xs, p)`, one instance, one lowering.
@@ -184,7 +184,7 @@ impl CallSig {
     }
 }
 
-/// Which rule admitted an `as` cast (s17). `Numeric` lowers to a real
+/// Which rule admitted an `as` cast. `Numeric` lowers to a real
 /// conversion in c05; `Adapter` and `Identity` are layout no-ops (the
 /// D28 layout-identity fact).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,7 +200,7 @@ pub enum CastKind {
     /// gates it to `unsafe` blocks (E1301) and records the expose
     /// fact.
     Raw,
-    /// s98 (D47) — trait-object construction: `place as dyn Trait`.
+    /// `de9b737` — trait-object construction: `place as dyn Trait`.
     /// Explicit, never a coercion; the operand must denote a PLACE
     /// (binding, field, index — a temporary has no home, E0810), and
     /// the source type must carry the coherence-unique impl of the
@@ -208,20 +208,20 @@ pub enum CastKind {
     /// the place; lowering emits the (data, vtable) pair
     /// (`[abi.native.dyn]`).
     Unsize,
-    /// s121 (D58) — `char as int`: TOTAL. Every scalar value fits an
+    /// `a900b8c` — `char as int`: TOTAL. Every scalar value fits an
     /// `int`; lowering is a plain zero-extension of the 32-bit scalar.
     CharToInt,
-    /// s121 (D58) — `int as char`: TRAPS (overflow, D56's family) when
+    /// `a900b8c` — `int as char`: TRAPS (overflow, D56's family) when
     /// the value is not a Unicode scalar — negative, above
     /// `0x10FFFF`, or inside the surrogate gap `0xD800..=0xDFFF`. The
-    /// gap check is what keeps "every `str` is valid UTF-8" (D24) an
+    /// gap check is what keeps "every `str` is valid UTF-8" an
     /// invariant: a `char` holding a surrogate could never be encoded.
     IntToChar,
-    /// s135 (D72) — `byte as int`: TOTAL. Every octet fits an `int`;
+    /// wolf-lang#229 — `byte as int`: TOTAL. Every octet fits an `int`;
     /// lowering is a zero-extension of the 8-bit cell (the domain has
     /// no negatives, so never a sign-extension).
     ByteToInt,
-    /// s135 (D72) — `int as byte`: TRUNCATES, never traps. The value's
+    /// wolf-lang#229 — `int as byte`: TRUNCATES, never traps. The value's
     /// low eight bits are kept and the rest discarded (`256 as byte`
     /// is `0`, `-1 as byte` is `255`) — the one narrowing `as` with a
     /// ruled low-bits meaning, because a byte type exists to hold the
@@ -239,7 +239,7 @@ pub struct TypedBody {
     pub exprs: Vec<(Span, TyId)>,
     /// (name, span, type) per local binding.
     pub locals: Vec<(String, Span, TyId)>,
-    /// s133 — the type-dependent half of the binding table: every
+    /// wolf-lang#210 — the type-dependent half of the binding table: every
     /// member name this body resolved (a field through `.`, a struct
     /// literal or pattern field, an enum variant in value, call or
     /// pattern position, a method or associated function), as (use
@@ -247,7 +247,7 @@ pub struct TypedBody {
     /// sit in another file. The resolver's `Resolution::refs` carries
     /// the lexical half; `wolf lsp` navigates both.
     pub member_refs: Vec<(Span, Span)>,
-    /// Every `defer`/`errdefer` in declaration order (s15): `true` =
+    /// Every `defer`/`errdefer` in declaration order: `true` =
     /// `errdefer` (error-path-only). s27 lowers the strict-LIFO
     /// interleave from exactly this record; no unwinding anywhere.
     pub cleanups: Vec<(Span, bool)>,
@@ -256,12 +256,12 @@ pub struct TypedBody {
     /// order. Debug builds write one trace entry per point ([abi.err.
     /// trace]); the runtime buffer is s32's.
     pub trace_points: Vec<Span>,
-    /// Comptime call sites (s16, D29): every call to a `comptime fn`
+    /// Comptime call sites (s16): every call to a `comptime fn`
     /// or reflection intrinsic in this (runtime) body, in visit
     /// order. The package-level comptime pass evaluates exactly
     /// these ([`crate::ctfe::run_package`]).
     pub comptime_calls: Vec<Span>,
-    /// Folded comptime values (s71): the subset of `comptime_calls`
+    /// Folded comptime values (`3d5cee6`): the subset of `comptime_calls`
     /// whose evaluation succeeded with a runtime-shaped value, keyed
     /// by call-site span. Both executing lanes read the constant from
     /// here instead of stepping into (or refusing) the comptime call.
@@ -270,11 +270,11 @@ pub struct TypedBody {
     /// the body still counts as `Checked` — warnings never fail a
     /// rung — but every one is surfaced and snapshot-reviewed.
     pub warnings: Vec<Diagnostic>,
-    /// Every method-call dispatch decision, in visit order (s17).
+    /// Every method-call dispatch decision, in visit order.
     pub dispatch: Vec<(Span, Dispatch)>,
     /// Every `as` cast: (site, source type, target type, kind).
     pub casts: Vec<(Span, TyId, TyId, CastKind)>,
-    /// Every coercion the checker inserted, in visit order (s17): the
+    /// Every coercion the checker inserted, in visit order: the
     /// closed set of [`crate::coerce`], nothing else — c04 extends the
     /// table (tier adjustments) without reopening the checker.
     pub coercions: Vec<(Span, crate::coerce::Coercion)>,
@@ -282,12 +282,12 @@ pub struct TypedBody {
     /// decision trees start from exactly this annotation.
     pub matches: Vec<(Span, bool)>,
     /// Every resolved call site's declared mode surface, in visit
-    /// order (s18): direct calls, method calls (`has_self`),
+    /// order: direct calls, method calls (`has_self`),
     /// qualified trait calls, fn-typed-value calls, and enum-variant
     /// construction (`ctor`). `wolf_mem` reads argument modes and
     /// view sets from here — never by re-resolving.
     pub calls: Vec<(Span, CallSig)>,
-    /// The s73 conc lowering handoff: per `s.spawn(fn() { … })` call
+    /// The `8f49989` conc lowering handoff: per `s.spawn(fn() { … })` call
     /// site (keyed by the METHOD-CALL expression's span), the task
     /// closure's capture set in first-use order — every enclosing
     /// binding the closure body reads, with its final type. Captures
@@ -300,7 +300,7 @@ pub struct TypedBody {
     /// unit context, in visit order — W0601 sites for the typed wave,
     /// beside the non-trailing statements it finds on its own.
     pub unit_discards: Vec<Span>,
-    /// s160 (wolf-lang#355, `[mem.region.proc]`): every function this
+    /// wolf-lang#373 (wolf-lang#355, `[mem.region.proc]`): every function this
     /// body names in a `spawn proc f(args)`, as the resolved
     /// `(module, item name)` — the same pair `named_fn_target`
     /// answers, so an imported entry is recorded in the module that
@@ -310,7 +310,7 @@ pub struct TypedBody {
     pub proc_entries: Vec<(usize, String)>,
 }
 
-/// One captured binding of a task closure (the s73 handoff record).
+/// One captured binding of a task closure (the `8f49989` handoff record).
 #[derive(Debug, Clone)]
 pub struct TaskCapture {
     /// The binding's name, resolvable at the spawn site.
@@ -329,7 +329,7 @@ impl TypedBody {
     }
 }
 
-/// One body to check: a function body, an item initializer, or (s14)
+/// One body to check: a function body, an item initializer, or
 /// an impl member body.
 #[derive(Debug, Clone)]
 pub struct BodyRef {
@@ -346,7 +346,7 @@ pub struct BodyRef {
 
 // ---------------------------------------------------------- provenance --
 
-/// Machine-readable constraint provenance (D22): *why* a type was
+/// Machine-readable constraint provenance: *why* a type was
 /// required. Rendered as the because chain of a mismatch.
 #[derive(Debug, Clone)]
 pub enum Reason {
@@ -364,7 +364,7 @@ pub enum Reason {
     StructField(String),
     ForRange,
     /// A list literal's element, checked against the first element's
-    /// type or against the expectation's (s158, `[type.list.lit]`).
+    /// type or against the expectation's (wolf-lang#357, `[type.list.lit]`).
     ListElement,
     Pattern,
     /// An `if` without `else` produces `()`.
@@ -377,16 +377,16 @@ pub enum Reason {
     /// closure's own result, never the enclosing function's.
     ClosureReturn,
     GlobalInit(String),
-    /// An error tag's declared payload type (s15).
+    /// An error tag's declared payload type.
     TagPayload {
         tag: String,
         index: usize,
     },
     /// The `else` fallback produces the ok half of the fallible value.
     ElseFallback,
-    /// A method call's receiver (s17).
+    /// A method call's receiver.
     Receiver(String),
-    /// The target of `in r { … }` must be a region value (X4, s19).
+    /// The target of `in r { … }` must be a region value (X4).
     InTarget,
     /// The operand of `freeze` must be a region value (s20,
     /// `[mem.region.freeze.1]`) — or a region block, which types as
@@ -396,7 +396,7 @@ pub enum Reason {
     WhenOperand,
     /// A select arm's source must be a channel (`[conc.select.ready]`).
     SelectSource,
-    /// A region's `cap:` budget is a byte count (s132,
+    /// A region's `cap:` budget is a byte count (wolf-lang#204,
     /// `[mem.region.cap.1]`).
     RegionCap,
 }
@@ -500,7 +500,7 @@ struct Expect {
 
 type R<T> = Result<T, NotYet>;
 
-/// Brackets hold expressions (D29); a missing type name is a program
+/// Brackets hold expressions; a missing type name is a program
 /// error, while a shape we cannot read as a type is still a refusal.
 enum BracketTypeError {
     Unresolved { name: String, span: Span },
@@ -514,7 +514,7 @@ struct LoopCtx {
 /// The impl-search depth rail for blanket-impl chains.
 const SAT_DEPTH: u32 = 8;
 
-/// `[type.min.zip]` (s289, wolf-lang#708): every use of the free `zip`,
+/// `[type.min.zip]` (wolf-lang#1090, wolf-lang#708): every use of the free `zip`,
 /// declined with the clause's reason.
 const FREE_ZIP: &str = "the prelude's free `zip`, which no clause gives a meaning \
                         (`std.list`'s method `xs.zip(ys)` is the spelling)";
@@ -528,7 +528,7 @@ enum OblOrigin {
     /// A qualified call `Trait.method(…)` constrains its `Self`.
     Qualified { method: String },
     /// An operator on a user type dispatches through its trait
-    /// (`[type.trait.op]`, s155): `+` needs `Add`, `==` needs `Eq`.
+    /// (`[type.trait.op]`, wolf-lang#328): `+` needs `Add`, `==` needs `Eq`.
     Operator { op: String },
 }
 
@@ -569,7 +569,7 @@ struct LitPat {
 }
 
 /// How a binding the checker made was introduced: what E0410 needs to know
-/// about a name in the cases only a type can decide (s287).
+/// about a name in the cases only a type can decide (wolf-lang#1079).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
     /// A parameter, a `var`, a `const`, a `when` operand, an item: nothing
@@ -585,7 +585,7 @@ enum Origin {
 }
 
 /// The checker's view of binding provenance, beside its lexical scopes
-/// (s287). The resolve rung reports E0410 for every write it can see is to
+/// (wolf-lang#1079). The resolve rung reports E0410 for every write it can see is to
 /// a `let`; a bare arm name is a test or a binding by the scrutinee's type
 /// (`[gram.pat.binder]`), so the writes through an arm that tested and
 /// bound nothing are this checker's (`[gram.pat.nullary.scope]`).
@@ -623,10 +623,10 @@ struct Checker<'a> {
     lo: Lower<'a>,
     vars: VarStore,
     /// Lexical scopes: `(name, type)`. Binding *immutability* (E0410)
-    /// is the resolve rung's law since s29 (DIV-2026-010) — this
+    /// is the resolve rung's law since `6bfff9a` (DIV-2026-010) — this
     /// checker no longer tracks `let` provenance.
     scopes: Vec<Vec<(String, TyId)>>,
-    /// wolf-lang#466 (s186): per scope, the entries of `scopes` that a
+    /// wolf-lang#466 (wolf-lang#485): per scope, the entries of `scopes` that a
     /// nested fn with a `mut` or `take` parameter bound — (index in
     /// the scope, index into `nested_fns`). A fn TYPE carries no
     /// modes, so a call through the name reads the declaration here.
@@ -642,7 +642,7 @@ struct Checker<'a> {
     /// (return type, fn name, because span) of the enclosing function.
     ret: Option<(TyId, String, Span)>,
     generics: Vec<String>,
-    /// Rigid name → declared bounds (the archetype facts, D28).
+    /// Rigid name → declared bounds (the archetype facts).
     bounds: traits::Bounds,
     /// Rigid name → (declaration span, has any bound) for the
     /// add-this-bound suggestion.
@@ -654,13 +654,13 @@ struct Checker<'a> {
     /// Satisfaction cache keyed on (type, trait) — the s14 contract.
     sat_cache: HashMap<(TyId, usize, String), bool>,
     /// The receiver of the `Map` index the assignment being checked
-    /// writes through (s152): set by [`Self::bracket_place_type`],
+    /// writes through (wolf-lang#324): set by [`Self::bracket_place_type`],
     /// read once by [`Self::check_assign`] to turn a compound operator
     /// into E0417. `None` between statements.
     map_index_place: Option<(Span, String)>,
     level: u32,
     in_closure: bool,
-    /// Inside a `defer`/`errdefer` expression (s196, `[type.row.defer]`):
+    /// Inside a `defer`/`errdefer` expression (wolf-lang#509, `[type.row.defer]`):
     /// the keyword's span and whether it is an `errdefer`. A `?` that
     /// would leave the enclosing function from here is E0611 — the
     /// function is already leaving when the expression runs. Cleared
@@ -679,24 +679,24 @@ struct Checker<'a> {
     in_comptime_fn: bool,
     in_variadic: bool,
     va_start_seen: Option<Span>,
-    /// Row-sealing mode (s15): tags raised or propagated by this body
+    /// Row-sealing mode: tags raised or propagated by this body
     /// are absorbed here instead of width-checked; diagnostics are
     /// discarded by the caller ([`collect_body_rows`]).
     collect: Option<RowSink>,
     /// Where an extend-the-row fix-it inserts, for this function.
     row_fix: Option<RowFix>,
-    /// Method-dispatch decisions in visit order (s17).
+    /// Method-dispatch decisions in visit order.
     dispatch: Vec<(Span, Dispatch)>,
-    /// `as` casts in visit order (s17).
+    /// `as` casts in visit order.
     casts: Vec<(Span, TyId, TyId, CastKind)>,
-    /// Inserted coercions in visit order (s17).
+    /// Inserted coercions in visit order.
     coercions: Vec<(Span, crate::coerce::Coercion)>,
     /// Every `match` in the body, checked for exhaustiveness and
-    /// reachability at body end, once types are final (s17).
+    /// reachability at body end, once types are final.
     match_recs: Vec<MatchRec>,
     /// Per-match exhaustiveness facts, filled by [`Checker::check_matches`].
     match_facts: Vec<(Span, bool)>,
-    /// Resolved call-site mode surfaces in visit order (s18).
+    /// Resolved call-site mode surfaces in visit order.
     calls: Vec<(Span, CallSig)>,
     /// Range expressions sitting in a SLICE position that the
     /// bracket syntax does not spell — today exactly `s.get(a..b)`'s
@@ -706,12 +706,12 @@ struct Checker<'a> {
     /// [`Checker::check_slice_endpoints`], not by the general
     /// range-value rule that refuses those forms.
     slice_pos_ranges: HashSet<Span>,
-    /// The fallback operand of every `else` checked so far (s266,
+    /// The fallback operand of every `else` checked so far (wolf-lang#949,
     /// wolf-lang#932): a refused range that IS one of these is reported
     /// as [`ELSE_FALLBACK_RANGE`], because the program meant
     /// `(x else 0) + 2..` and the fallback swallowed the range.
     else_fallbacks: HashSet<Span>,
-    /// Member resolutions (s133): (use span, declaration name span).
+    /// Member resolutions (wolf-lang#210): (use span, declaration name span).
     member_refs: Vec<(Span, Span)>,
     /// Every tag name spelled in an error row of the item under check
     /// — the resolver's lowercase-deferral set, recomputed here so a
@@ -752,9 +752,9 @@ struct Checker<'a> {
     /// E1103. The stack survives into closures deliberately — the
     /// clause's word is *lexically*.
     when_stack: Vec<Span>,
-    /// Binding provenance for the checker's E0410 (s287).
+    /// Binding provenance for the checker's E0410 (wolf-lang#1079).
     binds: BindState,
-    /// s160: `spawn proc f(args)` targets resolved in this body
+    /// wolf-lang#373: `spawn proc f(args)` targets resolved in this body
     /// (`[mem.region.proc]`), in visit order.
     proc_entries: Vec<(usize, String)>,
     /// Inside the argument of a `s.spawn(…)` call ([conc.task.spawn]):
@@ -763,7 +763,7 @@ struct Checker<'a> {
     /// captured enclosing state — E1101, unless the binding is a
     /// `sync` type or a `when`-body payload rebind.
     spawn_ctx: Option<(usize, Span)>,
-    /// Per-closure raised-row frames (s73 closure rows): a `?` inside
+    /// Per-closure raised-row frames (`8f49989` closure rows): a `?` inside
     /// a closure absorbs its operand's tags into the innermost frame,
     /// and the closure's return type wraps into `!T` with the union.
     closure_rows: Vec<Vec<(String, Vec<TyId>)>>,
@@ -774,29 +774,29 @@ struct Checker<'a> {
     /// declared return type on a nested fn. Pushed and popped beside
     /// `closure_rows`.
     closure_rets: Vec<(TyId, Span)>,
-    /// Active task-capture collection frames (s73 handoff): pushed
+    /// Active task-capture collection frames (`8f49989` handoff): pushed
     /// around a spawn argument's checking; a local resolving BELOW
     /// the frame's depth limit records into the frame — the
     /// resolution-driven capture set, S-10's by-copy law made data.
     capture_frames: Vec<CaptureFrame>,
-    /// Finished capture sets, keyed by spawn call-site span (s73).
-    /// s105: every closure ALSO records its own set, keyed by the
+    /// Finished capture sets, keyed by spawn call-site span (`8f49989`).
+    /// `fc7fdec`: every closure ALSO records its own set, keyed by the
     /// closure expression's span — the same resolution-driven
     /// machinery, so the WIR and mem tiers read one record for both
     /// the spawn form and the general closure value.
     task_captures: Vec<(Span, Vec<TaskCapture>)>,
-    /// The most recently finished closure's raised row (s73): what
+    /// The most recently finished closure's raised row (`8f49989`): what
     /// its `?`s absorbed, empty when it cannot fail. The spawn typing
     /// consumes this to type the scope re-raise ([conc.task.fail]).
     last_closure_row: Vec<(String, Vec<TyId>)>,
-    /// `[type.unit.discard]` (s146, wolf-lang#275): every `!()` tail
+    /// `[type.unit.discard]` (wolf-lang#288, wolf-lang#275): every `!()` tail
     /// accepted where `()` was expected — a loop body's, an else-less
     /// `if`'s, a unit function's. The block's value is `()`, nothing
     /// consumes the tail, and the typed wave warns W0601 at each.
     unit_discards: Vec<Span>,
 }
 
-/// One in-flight capture-collection frame (s73).
+/// One in-flight capture-collection frame (`8f49989`).
 struct CaptureFrame {
     /// Bindings at depths below this capture (the spawn site's depth).
     limit: usize,
@@ -804,7 +804,7 @@ struct CaptureFrame {
     caps: Vec<(String, TyId)>,
 }
 
-/// One `match` recorded for the body-end exhaustiveness pass (s17):
+/// One `match` recorded for the body-end exhaustiveness pass:
 /// patterns already lowered to the engine's IR during typing, the
 /// scrutinee zonked when the pass runs.
 struct MatchRec {
@@ -849,7 +849,7 @@ struct RowLack {
     conflicts: Vec<(String, String, String)>,
     abstract_tail: Option<String>,
     /// The value's row is open (`..`) but the receiving row is closed
-    /// (s17): the unlisted remainder has nowhere to go.
+    ///: the unlisted remainder has nowhere to go.
     open_into_closed: bool,
 }
 
@@ -907,7 +907,7 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
             .expect("impl member index valid"),
     };
     // #34 — a nested error row (`T ! {a} ! {b}`, or `!T ! {a}`)
-    // FLATTENS at signature elaboration (D51, [`Lower::err_union_flat`]);
+    // FLATTENS at signature elaboration ([`Lower::err_union_flat`]);
     // by the time a body checks, the layers are one union and nothing
     // here needs to know they were ever spelled apart.
     let mut c = Checker {
@@ -983,13 +983,13 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
             c.finish_defaulting();
             c.discharge_obligations();
             // Exhaustiveness/reachability runs once types are final
-            // (s17): E0801 errors, E0802 warnings.
+            //: E0801 errors, E0802 warnings.
             c.check_matches();
             // Literal-fit runs once types are final too (E0415): a
             // value the decided type cannot hold is the front end's
             // rejection, never lowering's [const-range] ICE (#151).
             c.check_literal_fit(node);
-            // kw08 (`[abi.layout.packed]`): a packed field is never
+            // wolf-lang#573 (`[abi.layout.packed]`): a packed field is never
             // lent (E0819) — once types are final.
             c.check_packed_lends(node);
             // Cascade suppression: diagnostics inside parse-wrecked
@@ -1218,7 +1218,7 @@ fn zonk(table: &mut TypeTable, vars: &VarStore, ty: TyId) -> TyId {
             let z = zonk(table, vars, t);
             table.intern(TyKind::Range(z))
         }
-        // s94: an applied nominal's arguments zonk through — a
+        // `2c6980a`: an applied nominal's arguments zonk through — a
         // `Pair[T, U]` literal solved its parameters by unification
         // and the recorded type must carry the solutions, not vars.
         TyKind::Nominal { module, name, args } if !args.is_empty() => {
@@ -1557,7 +1557,7 @@ impl<'a> Checker<'a> {
     }
 
     /// [`Self::lookup_local`] with the binding's scope depth — the
-    /// capture classifier's input (s73: depth below the spawn site's
+    /// capture classifier's input (`8f49989`: depth below the spawn site's
     /// limit means the closure captures the binding).
     fn lookup_local_depth(&self, name: &str) -> Option<(usize, TyId)> {
         for (depth, scope) in self.scopes.iter().enumerate().rev() {
@@ -1571,7 +1571,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A local resolved at `depth`: record it into every active
-    /// capture frame whose spawn site sits above it (s73 — the
+    /// capture frame whose spawn site sits above it (`8f49989` — the
     /// resolution-driven capture set; by-copy per S-10).
     fn note_capture(&mut self, depth: usize, name: &str, ty: TyId) {
         for frame in &mut self.capture_frames {
@@ -1677,7 +1677,7 @@ impl<'a> Checker<'a> {
             self.pop_scope();
             return Ok(()); // extern/bodyless: nothing to check
         };
-        // `[type.fn.ret]` (s148, #284): the body's value — its tail,
+        // `[type.fn.ret]` (wolf-lang#296, #284): the body's value — its tail,
         // `()` when it ends in a statement — is checked against the
         // declared result, the ok half of a fallible one; a `()` tail
         // under `-> str` or `-> !int` is E0401 at the tail naming the
@@ -1692,7 +1692,7 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// An impl member body (s14): the body of a method or associated
+    /// An impl member body: the body of a method or associated
     /// const inside an `impl` block. `Self` is the impl's self type;
     /// the archetype facts are the impl's bounds plus the method's.
     fn run_impl_member(&mut self, node: &GreenNode, body: &BodyRef, member: usize) -> R<()> {
@@ -1775,9 +1775,9 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// A trait member's *default* body (s17): checked once against the
+    /// A trait member's *default* body: checked once against the
     /// trait's own archetype — `Self` is rigid with exactly this trait
-    /// as its bound (the golden rule, D28), so everything the body
+    /// as its bound (the golden rule), so everything the body
     /// does must be provable from the trait's own surface.
     fn run_trait_member(
         &mut self,
@@ -2082,14 +2082,14 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `[type.unit.discard]` (s146, wolf-lang#275; widened at s154,
+    /// `[type.unit.discard]` (wolf-lang#288, wolf-lang#275; widened at wolf-lang#338,
     /// wolf-lang#326): a `!T` value where `()` is expected is a warned
     /// discard, never a mismatch — the block's value is `()`, nothing
     /// consumes the tail, and W0601 (the typed wave, from
     /// [`TypedBody::unit_discards`]) says the value and the row with it
     /// are lost.
     ///
-    /// s146 admitted `!()` only, on the reading that a `!int` tail
+    /// wolf-lang#288 admitted `!()` only, on the reading that a `!int` tail
     /// where `()` is expected is a mismatch on the `int` exactly as a
     /// plain `int` tail is. It is not: a bare `xs.pop()` STATEMENT in
     /// the same body is already this warning, so the tail answered
@@ -2239,9 +2239,9 @@ impl<'a> Checker<'a> {
             );
         }
         match (&e, &a) {
-            // s135 (D72): `int` -> `byte` without `as`. A literal adopts
+            // wolf-lang#229: `int` -> `byte` without `as`. A literal adopts
             // no byte and a value never narrows implicitly; the cast is
-            // the spelling, and it keeps the low eight bits. s136
+            // the spelling, and it keeps the low eight bits. wolf-lang#236
             // (#231): with `bytes()` and the io readers speaking
             // `List[byte]`, the common site is a byte COMPARED against
             // an int literal (`b == 10`), where widening the byte is
@@ -2328,7 +2328,7 @@ impl<'a> Checker<'a> {
         );
     }
 
-    // ---------------------------------------------- error rows (s15) ---
+    // ---------------------------------------------- error rows ---
 
     /// The enclosing function's error row, if it is fallible.
     fn caller_row(&self) -> Option<TyId> {
@@ -2641,7 +2641,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Inject an error tag into `row` (D30): a bit-level re-tag, never
+    /// Inject an error tag into `row`: a bit-level re-tag, never
     /// a conversion. In sealing mode the tag is absorbed instead.
     fn inject_tag(
         &mut self,
@@ -2721,7 +2721,7 @@ impl<'a> Checker<'a> {
                         let mut lack = RowLack::default();
                         match tail.map(|t| self.kind_of(t)) {
                             // An open row admits raises of new tags —
-                            // the Roc growing-tag-union story (s17).
+                            // the Roc growing-tag-union story.
                             Some(TyKind::OpenTail) => return Ok(()),
                             Some(TyKind::Rigid(e)) => lack.abstract_tail = Some(e),
                             _ => lack.missing.push((tag.to_string(), ptys)),
@@ -2774,7 +2774,7 @@ impl<'a> Checker<'a> {
     }
 
     /// E0501 — a generic body uses a capability its bounds do not
-    /// provide (definition-site, D28). `capability` is mid-sentence
+    /// provide (definition-site). `capability` is mid-sentence
     /// ("`+`", "the method `show` of `Show`"); `add_bound` names a
     /// trait that would grant it, wired to a machine edit when the
     /// parameter has no bounds yet.
@@ -2817,7 +2817,7 @@ impl<'a> Checker<'a> {
     }
 
     /// E0501 for an operator on an archetype whose bounds do not
-    /// name the operator's trait (`[type.trait.op]`, s155): the note
+    /// name the operator's trait (`[type.trait.op]`, wolf-lang#328): the note
     /// says which bound to add — "add `T: Add` to the bound" — and a
     /// machine edit inserts it when the parameter has no bounds yet.
     /// `tr` is `None` for the operators no trait covers (`!`, `&&`,
@@ -2869,7 +2869,7 @@ impl<'a> Checker<'a> {
         self.diags.push(d);
     }
 
-    /// The operator ↔ trait table (`[type.trait.op]`, s155): the
+    /// The operator ↔ trait table (`[type.trait.op]`, wolf-lang#328): the
     /// trait and method an operator dispatches through when an
     /// operand is a type parameter or a user type, and the shape the
     /// method must have. `prefix` selects `-x` over `a - b`.
@@ -2895,7 +2895,7 @@ impl<'a> Checker<'a> {
     }
 
     /// An operator whose left operand is a type parameter or a user
-    /// type dispatches through its trait (`[type.trait.op]`, s155):
+    /// type dispatches through its trait (`[type.trait.op]`, wolf-lang#328):
     /// `a + b` is `Add.add(a, b)`, `-a` is `Neg.neg(a)`, `a == b` is
     /// `Eq.eq(a, b)` (negated for `!=`), `a < b` is `Ord.cmp(a, b)`
     /// read against `Less`. Homogeneous: the right operand is the
@@ -3282,7 +3282,7 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// A fn body against its declared result (`[type.fn.ret]`). s213
+    /// A fn body against its declared result (`[type.fn.ret]`). `bc173bf`
     /// (wolf-lang#572, `[type.fn.never]`, ruling owed): under `-> never`
     /// the body's value must itself be bottom — a call to a `never` fn,
     /// `assert(false)`, a `loop` with no `break` — because the unifier
@@ -3336,7 +3336,7 @@ impl<'a> Checker<'a> {
 
     // ----------------------------------------------- regions (X4) ----
 
-    /// `region(strategy?)` — a first-class region value (s19). The
+    /// `region(strategy?)` — a first-class region value. The
     /// strategy (arena default, `rc`, `pool(T)`) changes cost, never
     /// safety (`[mem.region.create.1]`), so the type is plain
     /// `region`; the memory checker reads the strategy from syntax.
@@ -3347,7 +3347,7 @@ impl<'a> Checker<'a> {
         Ok(self.lo.table.intern(TyKind::RegionTy))
     }
 
-    /// The `cap: expr` clause (s132, `[mem.region.cap.1]`): a
+    /// The `cap: expr` clause (wolf-lang#204, `[mem.region.cap.1]`): a
     /// creation-time byte budget — an `int`, evaluated at region
     /// creation. The budget's DOMAIN (nonnegative) is the runtime's
     /// contract check (`[mem.region.cap.2]`, trap `alloc-contract` at
@@ -3411,7 +3411,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `freeze r` — promotion to `imm` (s20, `[mem.region.freeze.1]`).
+    /// `freeze r` — promotion to `imm` (`[mem.region.freeze.1]`).
     /// Typing only: `freeze region { … }` yields the block's value
     /// (now deeply immutable — the memory checker enforces that);
     /// `freeze r` on a region value yields `region` (the state change
@@ -3462,7 +3462,7 @@ impl<'a> Checker<'a> {
     /// handle ([conc.proc.1]). The callee types exactly like a direct
     /// call (the CallSig records at this span for lowering); its
     /// completion value is the v0 int slot of `normal(value)` —
-    /// richer completion values ride the s39 row work. A fallible
+    /// richer completion values ride the `dae8ea0` row work. A fallible
     /// callee's row is ABSORBED by the proc boundary: it becomes the
     /// `error(tag)` exit reason, never a propagation into the
     /// spawner ([conc.proc.exit]).
@@ -3497,7 +3497,7 @@ impl<'a> Checker<'a> {
             );
             return Ok(self.error_ty());
         };
-        // s160 (wolf-lang#355, `[mem.region.proc]`): record the entry
+        // wolf-lang#373 (wolf-lang#355, `[mem.region.proc]`): record the entry
         // before typing the call. A proc's body allocates into the
         // PROC's own region, not its spawner's — `wolf_mem` cannot
         // learn that without knowing which bodies are proc entries,
@@ -3528,7 +3528,7 @@ impl<'a> Checker<'a> {
                 span: e.span,
             });
         }
-        // s170 (wolf-lang#110, ruled by B21): the handle carries the
+        // wolf-lang#430 (wolf-lang#110, ruled by B21): the handle carries the
         // completion type, so `p.join()` can hand it back. A callee
         // that returns nothing joins as `Proc[()]` — the join still
         // reports the exit CLASS, which is the part that was never
@@ -3603,7 +3603,7 @@ impl<'a> Checker<'a> {
                         }
                         SyntaxKind::WildcardPat => {}
                         // `exit(reason) from m` — the monitor-delivery
-                        // arm (s73; [conc.proc.2]): the source is a
+                        // arm (`8f49989`; [conc.proc.2]): the source is a
                         // `channel[ExitReason]` and the payload binds
                         // the reason value.
                         SyntaxKind::PathPat
@@ -3800,7 +3800,7 @@ impl<'a> Checker<'a> {
     /// aggregates are conservatively unsendable here — send the
     /// region, or share the frozen value by capture instead.
     ///
-    /// s150 (`[conc.chan.payload]`, wolf-lang#268): a payload is any
+    /// wolf-lang#315 (`[conc.chan.payload]`, wolf-lang#268): a payload is any
     /// value the type system can move — so a struct, an enum or a
     /// tuple whose every field is itself a payload is one (the
     /// channel owns it in flight; the receiver takes it on `recv`).
@@ -3829,7 +3829,7 @@ impl<'a> Checker<'a> {
             // region handle would be two owners.
             TyKind::RegionTy => depth == 0,
             TyKind::Chan(_) | TyKind::Mutex(_) => true,
-            // s73: exit reasons are values delivered over monitor
+            // `8f49989`: exit reasons are values delivered over monitor
             // channels ([conc.proc.exit]); proc handles are opaque
             // ids ([conc.proc.1]) — both cross freely.
             TyKind::ExitReason | TyKind::Proc(_) => true,
@@ -4050,7 +4050,7 @@ impl<'a> Checker<'a> {
         );
     }
 
-    /// E1101, the lend half (s74, #71). A write to captured state is
+    /// E1101, the lend half (`810973c`, #71). A write to captured state is
     /// not only an assignment: `(mut xs).push(1)` and `f(mut xs)` hand
     /// the callee an exclusive window onto the binding, and for
     /// handle-backed state (`List`, `Pool`, a `Shared` cell) the write
@@ -4108,14 +4108,14 @@ impl<'a> Checker<'a> {
         }
     }
 
-    // ----------------------------------------- the unsafe tier (s22) ----
+    // ----------------------------------------- the unsafe tier ----
 
     /// `unsafe { … }` — the tier-3 ring. Typing-wise it is a plain
     /// block (its value is the body's value); the boundary rules —
     /// which operations demand the ring, what re-enters the safe
     /// world — are wolf_mem's (E1301/E1304/E1305), so typing stays
     /// permissive and the escape hatch stays *simpler* than the tier
-    /// being escaped (the anti-Stacked-Borrows posture, D11).
+    /// being escaped (the anti-Stacked-Borrows posture).
     fn synth_unsafe(&mut self, e: &GreenNode) -> R<TyId> {
         let d = UnsafeBlock::cast(e).expect("kind");
         match d.body() {
@@ -4207,7 +4207,7 @@ impl<'a> Checker<'a> {
                     self.diags.push(diag);
                 }
                 if let Some(e) = d.and_then(|d| d.expr()) {
-                    // s196 (`[type.row.defer]`): the deferred
+                    // wolf-lang#509 (`[type.row.defer]`): the deferred
                     // expression runs while the function is leaving,
                     // so a `?` in it has nowhere to go — `synth_try`
                     // refuses it (E0611) while this is set.
@@ -4240,7 +4240,7 @@ impl<'a> Checker<'a> {
             }
             // A comma group checks as the sequence of single bindings,
             // left to right — a later binder may read an earlier one
-            // (D63).
+            //.
             SyntaxKind::LetDecl => {
                 let origin = s
                     .tokens()
@@ -4317,7 +4317,7 @@ impl<'a> Checker<'a> {
         };
         let name = single_ident(pat, self.src());
         let ty = self.binding_init(ann, init, name, stmt.span)?;
-        // The binder's names carry its provenance (s287); the initializer
+        // The binder's names carry its provenance (wolf-lang#1079); the initializer
         // above was checked first, so nothing inside it takes this origin.
         let outer = self.binds.origin.replace(origin);
         self.open_names(NameFrame::Pattern);
@@ -4499,7 +4499,7 @@ impl<'a> Checker<'a> {
                 Ok(())
             }
             SyntaxKind::StructPat => {
-                // `[gram.pat.struct]` (s129, #179): irrefutable exactly
+                // `[gram.pat.struct]` (wolf-lang#186, #179): irrefutable exactly
                 // when its sub-patterns are — admitted in binders.
                 match self.struct_pattern_fields(pat, ty)? {
                     Some(cols) => {
@@ -4525,7 +4525,7 @@ impl<'a> Checker<'a> {
             }
             _ => {
                 // E0806 — a refutable pattern where matching cannot
-                // fail (s17): `let`/`var`/`for`/params/`else |p|`.
+                // fail: `let`/`var`/`for`/params/`else |p|`.
                 self.diags.push(
                     Diagnostic::error(
                         codes::E0806,
@@ -4545,10 +4545,10 @@ impl<'a> Checker<'a> {
     }
 
     /// Resolve a struct pattern against the value it takes apart
-    /// (`[gram.pat.struct]`, s129 #179): the struct comes from the
+    /// (`[gram.pat.struct]`, wolf-lang#186 #179): the struct comes from the
     /// SCRUTINEE's type (type-directed, the #4 posture — the pattern's
     /// path must agree); each named field's sub-pattern is paired with
-    /// the field's own type (generic arguments substituted, s94), in
+    /// the field's own type (generic arguments substituted, `2c6980a`), in
     /// DECLARATION order — `None` sub-patterns are fields the pattern
     /// leaves to `..`. Field-list errors are this method's: unknown
     /// field E0403 (the member-access code, typo suggestions),
@@ -4649,7 +4649,7 @@ impl<'a> Checker<'a> {
                 format!("write `{name} {{ … }}` — the scrutinee's type decides"),
             );
         }
-        // s94: field types answer under the application's arguments.
+        // `2c6980a`: field types answer under the application's arguments.
         let inst_map: std::collections::BTreeMap<String, TyId> = sig
             .generics
             .iter()
@@ -4757,7 +4757,7 @@ impl<'a> Checker<'a> {
             return Ok(());
         };
         // E0410 — `let` is immutable — is the RESOLVE rung's law
-        // (s29, DIV-2026-010): binding structure is lexical, so the
+        // (`6bfff9a`, DIV-2026-010): binding structure is lexical, so the
         // rejection fires before this checker ever runs. The one write it
         // cannot see is through an arm whose bare name tested and bound
         // nothing, since only the scrutinee's type says so
@@ -4774,7 +4774,7 @@ impl<'a> Checker<'a> {
         if let Some(op_kind) = op
             && op_kind != SyntaxKind::Eq
         {
-            // s152 (`[mem.map.absent]`, E0417): `m[k] op= v` has no
+            // wolf-lang#324 (`[mem.map.absent]`, E0417): `m[k] op= v` has no
             // place to read-modify-write — the key may be absent, and
             // `m[k]` is a row. E0416's sibling; the note names the two
             // spellings that do the work (`else` + `=`, `map.tally`).
@@ -4831,7 +4831,7 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// E0417 — `m[k] op= v` (s152, `[mem.map.absent]`): the `Map`
+    /// E0417 — `m[k] op= v` (wolf-lang#324, `[mem.map.absent]`): the `Map`
     /// index is not a place, because the entry may not exist. The
     /// fix is the two-statement spelling or std's `tally`.
     fn report_map_compound(
@@ -4898,10 +4898,10 @@ impl<'a> Checker<'a> {
             // (wolf_mem gates the latter to `unsafe` blocks, E1301).
             // The receiver synthesizes like the read; what the bracket
             // read refuses stays NotYetCheckable, and a `str` index or
-            // slice is never a place — E0416 (s148, #293), not
+            // slice is never a place — E0416 (wolf-lang#296, #293), not
             // conservatism.
             SyntaxKind::BracketApply => self.bracket_place_type(place),
-            // kw06: `*p = v` writes the pointee, as `p[0] = v` does.
+            // wolf-lang#565: `*p = v` writes the pointee, as `p[0] = v` does.
             SyntaxKind::PrefixExpr
                 if PrefixExpr::cast(place)
                     .and_then(|d| d.op())
@@ -4913,7 +4913,7 @@ impl<'a> Checker<'a> {
                 }
             }
             // The conservatism ledger's `assignment through this
-            // place`, narrowed at s148 (#293) to what sema does not
+            // place`, narrowed at wolf-lang#296 (#293) to what sema does not
             // type as a place yet: a tuple on the left (`(a, b) = …`,
             // destructuring assignment — unruled), a deref, a call
             // result, a literal. None of these is a `str` write; the
@@ -4925,7 +4925,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// kw06: the type `*p` reads or writes — the pointee of a `*T`.
+    /// wolf-lang#565: the type `*p` reads or writes — the pointee of a `*T`.
     /// Any other operand is E0409, the bad-operand family's code
     /// (wolf has no references to dereference: `&` is not a pointer).
     fn deref_type(&mut self, operand: &GreenNode) -> R<TyId> {
@@ -4948,11 +4948,11 @@ impl<'a> Checker<'a> {
     /// The type of a `recv[idx]` PLACE (#55): `List[T]` elements and
     /// raw-pointer cells type exactly as their reads do. A `str` index
     /// or slice is refused as a type error (E0416, `[mem.str.imm]`: a
-    /// `str` never changes and a slice is a view, not a place — s148,
+    /// `str` never changes and a slice is a view, not a place — wolf-lang#296,
     /// #293). What stays conservatism is the receiver whose bracket
     /// READ is itself not served yet — generic application, the std
     /// containers beyond `List` — and a tuple index. A `Pool` cell is a
-    /// place since s173 (`[mem.shared.handle.3]`).
+    /// place since wolf-lang#442 (`[mem.shared.handle.3]`).
     fn bracket_place_type(&mut self, place: &GreenNode) -> R<TyId> {
         let Some(d) = BracketApply::cast(place) else {
             return Ok(self.error_ty());
@@ -4972,7 +4972,7 @@ impl<'a> Checker<'a> {
                 self.check_index_arg(d.args(), int_, "raw pointer index")?;
                 Ok(elem)
             }
-            // s173 (`[mem.shared.handle.3]`): `pool[h] = v` — the pool
+            // wolf-lang#442 (`[mem.shared.handle.3]`): `pool[h] = v` — the pool
             // is the place base and the handle is the index, so the
             // place types as the payload exactly as the read does.
             // The index argument is a `handle T`, never an `int`: a
@@ -4982,7 +4982,7 @@ impl<'a> Checker<'a> {
                 self.check_index_arg(d.args(), h, "pool handle")?;
                 Ok(elem)
             }
-            // s152 (`[mem.map.absent]`): `m[k] = v` inserts when `k` is
+            // wolf-lang#324 (`[mem.map.absent]`): `m[k] = v` inserts when `k` is
             // absent and replaces when it is bound — the place types
             // as `V`. The compound spellings are E0417, decided by the
             // assignment once it knows the operator (`map_index_place`).
@@ -5180,7 +5180,7 @@ impl<'a> Checker<'a> {
     fn synth_expr_inner(&mut self, e: &GreenNode) -> R<TyId> {
         // A type-shaped node in value position (call arguments like
         // `typeinfo(*T)`): types are comptime values of kind `type`
-        // (D29, s16). The node elaborates for validation only.
+        // (s16). The node elaborates for validation only.
         if is_type_kind(e.kind) {
             let _ = self.lower_ty(e);
             return Ok(self.lo.table.intern(TyKind::TypeTy));
@@ -5227,7 +5227,7 @@ impl<'a> Checker<'a> {
                 construct: "end-relative `^n` position",
                 span: e.span,
             }),
-            // ---- the region surface (X4, s19): the three creation /
+            // ---- the region surface (X4): the three creation /
             // ambient forms type here; inference and the region rules
             // live in wolf_mem. `freeze` changes what a region *is*
             // (deep imm promotion) and is s20's.
@@ -5243,10 +5243,10 @@ impl<'a> Checker<'a> {
             SyntaxKind::ScopeExpr => self.synth_scope(e),
             SyntaxKind::SelectExpr => self.synth_select(e),
             SyntaxKind::WhenExpr => self.synth_when(e),
-            // `spawn proc f(args)` — the proc surface (s73):
+            // `spawn proc f(args)` — the proc surface (`8f49989`):
             // handles, monitors, exit reasons ([conc.proc.model]).
             SyntaxKind::SpawnExpr => self.synth_spawn(e),
-            // ---- the unsafe tier (s22): `unsafe { }` types as its
+            // ---- the unsafe tier: `unsafe { }` types as its
             // body's value inside a fully safe signature
             // ([mem.unsafe.scope]); `borrow r from p` is re-entry
             // door 1 ([mem.unsafe.door]). The ring *rules* (E13xx)
@@ -5259,7 +5259,7 @@ impl<'a> Checker<'a> {
                 construct: "inline C / asm typing",
                 span: e.span,
             }),
-            // Broken trees type as `<error>`, silently (D22).
+            // Broken trees type as `<error>`, silently.
             _ => Ok(self.error_ty()),
         }
     }
@@ -5277,7 +5277,7 @@ impl<'a> Checker<'a> {
             SyntaxKind::Int => self.fresh(NumKind::Integer, e.span),
             SyntaxKind::Float => self.fresh(NumKind::Float, e.span),
             SyntaxKind::TrueKw | SyntaxKind::FalseKw => self.lo.table.prim(Prim::Bool),
-            // `'a'` (s121, D58): concretely `char`, never a numeric
+            // `'a'` (`a900b8c`): concretely `char`, never a numeric
             // inference var — a char literal adopts nothing and
             // nothing adopts it (the casts are the only bridges).
             SyntaxKind::Char => self.lo.table.prim(Prim::Char),
@@ -5291,7 +5291,7 @@ impl<'a> Checker<'a> {
     /// nested-hole form, which stays an honest lane refusal), so they
     /// parse and validate HERE: a malformed spec is E0412 and a spec
     /// that does not fit the hole's type is E0413 — at the span inside
-    /// the user's literal, never a runtime surprise (s38, D26, #28).
+    /// the user's literal, never a runtime surprise (`5be3dd2`, #28).
     fn synth_string(&mut self, e: &GreenNode) -> R<TyId> {
         let d = StringExpr::cast(e).expect("kind");
         for i in d.interps() {
@@ -5333,7 +5333,7 @@ impl<'a> Checker<'a> {
                 return;
             }
         };
-        // `[type.interp.union]` (s156, wolf-lang#323): a `!T` hole is
+        // `[type.interp.union]` (wolf-lang#350, wolf-lang#323): a `!T` hole is
         // two values and a spec describes one. `{m[k]}` prints the ok
         // payload or the row, which is this clause's own rule; a spec
         // on it would be padding a number on one path and a tag's name
@@ -5391,7 +5391,7 @@ impl<'a> Checker<'a> {
             TyKind::Prim(Prim::Str) => Some(HoleClass::Str),
             TyKind::Prim(Prim::Bool) => Some(HoleClass::Bool),
             TyKind::Prim(Prim::F32 | Prim::F64) => Some(HoleClass::Float),
-            // `{c}` prints the CHARACTER (D58), so a char hole takes
+            // `{c}` prints the CHARACTER, so a char hole takes
             // the str spec surface (fill/align/width), never the
             // numeric one — `{c:x}` is the E0413 it looks like.
             TyKind::Prim(Prim::Char) => Some(HoleClass::Str),
@@ -5405,7 +5405,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// What a hole may hold (s143, wolf-lang#268 — `[type.interp.value]`):
+    /// What a hole may hold (wolf-lang#272, wolf-lang#268 — `[type.interp.value]`):
     /// every primitive as before, and the values both machines render
     /// the same bytes for — `()`, tuples, non-generic structs and
     /// enums, `!T` unions, caught rows, exit reasons, lists. What still
@@ -5459,7 +5459,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A capitalized name that resolves nowhere is a candidate
-    /// error-row tag (D30) — resolution deferred it to us; we accept it
+    /// error-row tag — resolution deferred it to us; we accept it
     /// only against an opaque `!T` row and refuse elsewhere. A
     /// *lowercase* name is a candidate only when the expected `row`
     /// declares it (#4) — or, with no expectation in sight, when the
@@ -5480,7 +5480,7 @@ impl<'a> Checker<'a> {
                 return None;
             }
         }
-        // s37 / wolf-lang#30 — a raise-position bare identifier
+        // `01ab40c` / wolf-lang#30 — a raise-position bare identifier
         // resolves against the *declared row first*: when the
         // expected row declares this tag, the tag wins over module
         // items, imports, prelude names and builtin types. Without
@@ -5512,7 +5512,7 @@ impl<'a> Checker<'a> {
         Some(t.span)
     }
 
-    /// W0305 at a checked position (D52, [gram.expr.tagident]): the
+    /// W0305 at a checked position ([gram.expr.tagident]): the
     /// bare identifier names a tag the EXPECTED row declares, but a
     /// local binding or generic parameter shadows it — the local wins
     /// (resolution's rule everywhere), and the collision is warned at
@@ -5592,7 +5592,7 @@ impl<'a> Checker<'a> {
     /// wolf-lang#348 (`[gram.expr.variant]`): a bare capitalized name
     /// in value position that resolves to nothing, but that an enum in
     /// scope declares as a variant. A variant value is spelled with its
-    /// enum; the bare spelling is an error-row tag's (D30), which is why
+    /// enum; the bare spelling is an error-row tag's, which is why
     /// it did not resolve. E0301 with the qualified spelling as the fix,
     /// instead of a decline that told the reader nothing. Returns
     /// whether it reported.
@@ -5646,7 +5646,7 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// wolf-lang#1085: a deferred tag (D30) that no error row takes where
+    /// wolf-lang#1085: a deferred tag that no error row takes where
     /// it stands — the expected type carries none. Reports and returns
     /// `true`, except for `[type.unit.discard]`'s recorded decline: a tag
     /// the enclosing *fallible* function spells, in a unit position (or
@@ -5828,7 +5828,7 @@ impl<'a> Checker<'a> {
             return Ok(ty);
         }
         if name == "self" {
-            // Bound as a local inside impl member bodies (s14); bare
+            // Bound as a local inside impl member bodies; bare
             // elsewhere it is s17's receiver machinery.
             return Err(NotYet {
                 construct: "`self` receivers",
@@ -5836,7 +5836,7 @@ impl<'a> Checker<'a> {
             });
         }
         if self.generics.contains(&name) || name == "Self" {
-            // Types are comptime values (D29, s16): a generic
+            // Types are comptime values (s16): a generic
             // parameter in expression position is a `type`-kinded
             // value.
             return Ok(self.lo.table.intern(TyKind::TypeTy));
@@ -5890,7 +5890,7 @@ impl<'a> Checker<'a> {
             }
             // The census (wolf-lang#708): every other ambient name answers
             // by its class. A prelude type is a `type`-kinded value, as a
-            // builtin type is (D29).
+            // builtin type is.
             if prelude::kind(&name) == Some(prelude::Kind::Type) {
                 return Ok(self.lo.table.intern(TyKind::TypeTy));
             }
@@ -5950,12 +5950,12 @@ impl<'a> Checker<'a> {
                         span,
                     });
                 }
-                // wolf-lang#484 (s188): a fn type carries no modes
+                // wolf-lang#484 (wolf-lang#489): a fn type carries no modes
                 // (`[gram.type]`, `[type.fn.value]`), so a call through
                 // the value could not spell `mut` or `take` (X1,
                 // `[mem.tier0.mode.mut]`) and would pass the caller's
                 // place as a `read` into a body that writes or consumes
-                // it. Refused by name, as s186 refuses a moded nested fn
+                // it. Refused by name, as wolf-lang#485 refuses a moded nested fn
                 // used as a value (#466); a call by name is unaffected
                 // (`call_named` never comes here).
                 if f.params.iter().any(|p| p.mode.is_some()) {
@@ -5982,14 +5982,14 @@ impl<'a> Checker<'a> {
                 | ItemSig::Alias { .. }
                 | ItemSig::Distinct { .. },
             ) => {
-                // Types are comptime values (D29, s16).
+                // Types are comptime values (s16).
                 Ok(self.lo.table.intern(TyKind::TypeTy))
             }
             Some(ItemSig::Trait) => Err(NotYet {
                 construct: "a trait used as a value (comptime)",
                 span,
             }),
-            // s158: an error-set alias is a spelling for tags, not a
+            // wolf-lang#357: an error-set alias is a spelling for tags, not a
             // value and not a type (`[type.err.alias.transparent]`) —
             // it has no identity a program can observe, so there is
             // nothing here to be.
@@ -6017,7 +6017,7 @@ impl<'a> Checker<'a> {
                     self.golden_rule_op(operand.span, &n, "!", None);
                     return Ok(bool_);
                 }
-                // s213 (wolf-lang#575, `[type.int.not]`, ruling owed):
+                // `bc173bf` (wolf-lang#575, `[type.int.not]`, ruling owed):
                 // `!` on an integer is the bitwise complement, at the
                 // operand's own type — a literal adopts the type its
                 // context expects first, as `-` does. A `byte` widens
@@ -6051,7 +6051,7 @@ impl<'a> Checker<'a> {
                 {
                     return Ok(r);
                 }
-                // `-b` on a byte widens first (D72, [type.byte.op]):
+                // `-b` on a byte widens first ([type.byte.op]):
                 // the negation is `int`'s and so is the result.
                 if matches!(self.kind_of(t), TyKind::Prim(Prim::Byte)) {
                     return Ok(self.lo.table.prim(Prim::Int));
@@ -6067,7 +6067,7 @@ impl<'a> Checker<'a> {
                 construct: "borrow expressions",
                 span: e.span,
             }),
-            // kw06 (`[mem.unsafe.raw.1]`): `*p` is the pointee of a
+            // wolf-lang#565 (`[mem.unsafe.raw.1]`): `*p` is the pointee of a
             // raw pointer, `p[0]` spelled as a dereference; wolf_mem
             // gates it to `unsafe` (E1301), as it gates `p[i]`.
             Some(SyntaxKind::Star) => self.deref_type(operand),
@@ -6262,7 +6262,7 @@ impl<'a> Checker<'a> {
                 )? {
                     return Ok(r);
                 }
-                // `char` orders by scalar value (D58): total, defined,
+                // `char` orders by scalar value: total, defined,
                 // no locale — the same temperament as str's byte order.
                 if matches!(self.kind_of(lt), TyKind::Prim(Prim::Char)) {
                     let exp = Expect {
@@ -6277,7 +6277,7 @@ impl<'a> Checker<'a> {
                         self.lo.table.prim(Prim::Bool)
                     });
                 }
-                // `byte` orders by octet value (D72, [type.byte.op]):
+                // `byte` orders by octet value ([type.byte.op]):
                 // total, closed over two bytes — the unsigned compare.
                 // A byte against an int is the mismatch it looks like
                 // (widen the byte); no adoption bridges it.
@@ -6436,7 +6436,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// s135 (D72, `[type.byte.op]`): a `byte` operand of an arithmetic
+    /// wolf-lang#229 (`[type.byte.op]`): a `byte` operand of an arithmetic
     /// or bitwise operator widens to `int` and the term is `int`. The
     /// other side must be an `int` (a literal adopts `int`; a `byte`
     /// widens too); anything else is the ordinary mismatch against
@@ -6516,7 +6516,7 @@ impl<'a> Checker<'a> {
         };
         let sk = self.kind_of(src_ty);
         let tk = self.kind_of(target);
-        // s121 (D58): the char casts — the only numeric bridges `char`
+        // `a900b8c`: the char casts — the only numeric bridges `char`
         // has. `char as int` is TOTAL (every scalar fits); `int as
         // char` TRAPS on a non-scalar value (negative, > 0x10FFFF, or
         // the surrogate gap 0xD800..=0xDFFF — D56's trapping family).
@@ -6541,7 +6541,7 @@ impl<'a> Checker<'a> {
                 return Ok(target);
             }
         }
-        // s135 (D72): the byte bridges — the only numeric bridges
+        // wolf-lang#229: the byte bridges — the only numeric bridges
         // `byte` has, `char`'s shape. `byte as int` WIDENS (total, a
         // zero-extension); `int as byte` TRUNCATES to the low eight
         // bits and never traps ([type.byte.cast]). Everything else
@@ -6581,7 +6581,7 @@ impl<'a> Checker<'a> {
                 .push((e.span, src_ty, target, CastKind::Identity));
             return Ok(target);
         }
-        // Adapter casts (D28): between `type X = distinct B` and its
+        // Adapter casts: between `type X = distinct B` and its
         // base `B`, `as` is free and bidirectional — same layout (the
         // recorded layout-identity fact; a no-op at c05 lowering).
         let src_res = self.shallow(src_ty);
@@ -6596,7 +6596,7 @@ impl<'a> Checker<'a> {
                 self.vars.rollback(snap);
             }
         }
-        // s98 (D47): trait-object construction — `place as dyn Trait`.
+        // `de9b737`: trait-object construction — `place as dyn Trait`.
         // Explicit, never a coercion (the coercion table's header rule
         // holds); places only (a temporary has no home in the region
         // story). Dyn-safety was checked where the `dyn` type was
@@ -6654,7 +6654,7 @@ impl<'a> Checker<'a> {
             self.casts.push((e.span, src_ty, target, CastKind::Unsize));
             return Ok(target);
         }
-        // Raw-tier pointer bridges (s22, `[mem.prov.expose]`): typing
+        // Raw-tier pointer bridges (`[mem.prov.expose]`): typing
         // admits them anywhere — the pointer is inert data — and
         // `wolf_mem` gates the *operation* to `unsafe` blocks (E1301).
         //   *T as *U          free retyping, same tag
@@ -6692,7 +6692,7 @@ impl<'a> Checker<'a> {
                 return Ok(target);
             }
         }
-        // E0805 — outside the closed cast set (s17). Typed as the
+        // E0805 — outside the closed cast set. Typed as the
         // target so one report stands alone.
         let shown_s = self.show(src_ty);
         let shown_t = self.show(target);
@@ -6790,7 +6790,7 @@ impl<'a> Checker<'a> {
         }
         // Ranges iterate integers or chars — the closed builtin
         // family (D25, `[mem.iter.range]`; `range[char]` named by
-        // s158's `[type.range.name]`). The FIRST endpoint decides
+        // wolf-lang#357's `[type.range.name]`). The FIRST endpoint decides
         // which: a `char` there makes a `range[char]`, and anything
         // else takes the integer-literal variable that has always been
         // the default, so every existing range types exactly as it
@@ -6821,9 +6821,9 @@ impl<'a> Checker<'a> {
         Ok(self.lo.table.intern(TyKind::Range(elem)))
     }
 
-    // ---------------------------------------------- `?` / `else` (s15) --
+    // ---------------------------------------------- `?` / `else` --
 
-    /// Postfix `?` (D30): unwrap the ok half, propagate the error into
+    /// Postfix `?`: unwrap the ok half, propagate the error into
     /// the enclosing function's row — a width check plus re-tagging by
     /// injection, never a conversion.
     fn synth_try(&mut self, e: &GreenNode) -> R<TyId> {
@@ -6834,7 +6834,7 @@ impl<'a> Checker<'a> {
         let t = self.synth_expr(operand)?;
         match self.kind_of(t) {
             TyKind::ErrUnion(ok, row) => {
-                // s196 (wolf-lang#498, ruling #19, `[type.row.defer]`):
+                // wolf-lang#509 (wolf-lang#498, `[type.row.defer]`):
                 // a `?` inside a `defer`/`errdefer` expression would
                 // leave the function while the function is already
                 // leaving. Refused before any row is widened; the
@@ -6846,7 +6846,7 @@ impl<'a> Checker<'a> {
                     return Ok(ok);
                 }
                 if self.in_closure {
-                    // s73 closure rows: `?` inside a closure raises
+                    // `8f49989` closure rows: `?` inside a closure raises
                     // into the CLOSURE's own (inferred) row — the
                     // innermost frame collects the tags, and the
                     // closure's return type wraps into `!T` at its
@@ -6915,7 +6915,7 @@ impl<'a> Checker<'a> {
     }
 
     /// E0604 — `?` in a function whose signature admits no errors.
-    /// E0611 (s196, `[type.row.defer]`): a `?` inside a `defer` or
+    /// E0611 (wolf-lang#509, `[type.row.defer]`): a `?` inside a `defer` or
     /// `errdefer` expression. Says why (the deferred expression runs
     /// while the function is leaving, so a second error has nowhere to
     /// go) and the fix (an `else` inside the deferred expression, or
@@ -6991,7 +6991,7 @@ impl<'a> Checker<'a> {
         self.diags.push(d);
     }
 
-    /// Postfix `else` (D30): defaulting (`expr else fallback`) and the
+    /// Postfix `else`: defaulting (`expr else fallback`) and the
     /// handler form (`expr else |err| body`, the handler binding the
     /// row value). The result is the fallible value's ok type.
     fn synth_else(&mut self, e: &GreenNode, exp: Option<&Expect>) -> R<TyId> {
@@ -7008,7 +7008,7 @@ impl<'a> Checker<'a> {
                 self.push_scope();
                 if let Some(pat) = d.handler_pattern() {
                     if pat.kind == SyntaxKind::PathPat {
-                        // `else |Tag(p)|` (s71, #43): the refutable
+                        // `else |Tag(p)|` (`3d5cee6`, #43): the refutable
                         // handler form. The pattern types against the
                         // row exactly as a match arm would (unknown
                         // tag E0602, payload arity E0808) — and must
@@ -7125,7 +7125,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    // ------------------------------------- the Tier-2 surface (s21) ---
+    // ------------------------------------- the Tier-2 surface ---
 
     /// `e[…]` — indexing on the s21 builtin containers. `List[T]`
     /// indexes by `int` (OOB is the `bounds` trap, never UB);
@@ -7166,7 +7166,7 @@ impl<'a> Checker<'a> {
                 self.check_index_arg(d.args(), h, "pool access")?;
                 elem
             }
-            // s152 (`[mem.map.absent]`): `m[k]` asks whether `k` is
+            // wolf-lang#324 (`[mem.map.absent]`): `m[k]` asks whether `k` is
             // bound, and the answer is a row — `V ! {none}`, never a
             // `V` and never `()`. The key types as `K`; the miss is
             // the payload-free `none` the caller handles with `else`,
@@ -7188,7 +7188,7 @@ impl<'a> Checker<'a> {
                 self.check_index_arg(d.args(), int_, "raw pointer index")?;
                 elem
             }
-            // s37 — `s[a..b]` byte-offset checked slicing (D25).
+            // `01ab40c` — `s[a..b]` byte-offset checked slicing.
             TyKind::Prim(Prim::Str) => return self.str_bracket(e, d.args()),
             TyKind::Error | TyKind::Never => self.error_ty(),
             _ => {
@@ -7201,7 +7201,7 @@ impl<'a> Checker<'a> {
         Ok(elem)
     }
 
-    /// `s[a..b]` — zero-copy byte-offset slicing, checked (D25): the
+    /// `s[a..b]` — zero-copy byte-offset slicing, checked: the
     /// endpoints type as `int`, `^n` counts from the end, open ends
     /// default to the string's edges. **No `s[i]`** — a single index
     /// cannot honestly name "a character", so E0411 refuses with the
@@ -7255,7 +7255,7 @@ impl<'a> Checker<'a> {
             );
             return Ok(self.error_ty());
         }
-        // `s[i]` — no character indexing exists, by decision (D25).
+        // `s[i]` — no character indexing exists, by decision.
         self.synth_expr(one)?;
         self.diags.push(
             Diagnostic::error(
@@ -7334,7 +7334,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `List[int]()` / `Pool[Node]()` — the container constructors
-    /// (s21). Zero value arguments; the bracket carries one type
+    ///. Zero value arguments; the bracket carries one type
     /// argument. Recorded as a ctor call so the memory checker sites
     /// the container's allocation ([mem.region.create.3]).
     fn call_container_ctor(
@@ -7350,7 +7350,7 @@ impl<'a> Checker<'a> {
             .flat_map(|a| a.args())
             .filter_map(Arg::value)
             .collect();
-        // s152 (`[type.map]`): `Map[K, V]()` carries two type
+        // wolf-lang#324 (`[type.map]`): `Map[K, V]()` carries two type
         // arguments; the key is checked where it is spelled (E0418).
         let mut map_key: Option<(TyId, Span)> = None;
         let elem = match (name, ty_nodes.as_slice()) {
@@ -7483,7 +7483,7 @@ impl<'a> Checker<'a> {
             return Ok(self.lo.table.intern(TyKind::Ptr(pointee)));
         }
         // A nested builtin instantiation (`channel[List[int]]`): the
-        // element spells as an expression (D29), so the bracket shape
+        // element spells as an expression, so the bracket shape
         // recurses here.
         if node.kind == SyntaxKind::BracketApply {
             let b = BracketApply::cast(node).ok_or_else(ambiguous)?;
@@ -7595,7 +7595,7 @@ impl<'a> Checker<'a> {
             };
         }
         // A tuple element (`List[(str, int)]()`, wolf-lang#349): brackets
-        // hold expressions (D29), so the element type `(str, int)` parses
+        // hold expressions, so the element type `(str, int)` parses
         // as a tuple EXPRESSION of type heads. Each element reads as a
         // bracket argument in its own right; a parenthesized single head
         // is that head.
@@ -7663,7 +7663,7 @@ impl<'a> Checker<'a> {
     /// Methods on the Tier-2 builtins: `shared`/`weak` cells
     /// ([mem.shared.rc]) and the prelude containers. Typed stubs —
     /// exactly the surface the memory corpus rests on; the real std
-    /// API (capacity, iteration adapters) is s37's. Receivers carry
+    /// API (capacity, iteration adapters) is `01ab40c`'s. Receivers carry
     /// their honest X1 modes (#6): the mutators (`push`, `reserve`,
     /// `init`, `remove`) take `mut self`, so call sites spell
     /// `(mut xs).push(v)`; the readers stay bare.
@@ -7710,7 +7710,7 @@ impl<'a> Checker<'a> {
             view: None,
             store: true,
         };
-        // s166 — `[conc.task.par]`: the one builtin combinator.
+        // wolf-lang#409 — `[conc.task.par]`: the one builtin combinator.
         if mname == "par"
             && let TyKind::List(elem) = self.kind_of(recv_ty)
         {
@@ -7740,7 +7740,7 @@ impl<'a> Checker<'a> {
                 let u = self.lo.table.unit();
                 (vec![pm("self", recv_ty), ps("value", t)], u)
             }
-            // s37 — List method depth: the recoverable element reads
+            // `01ab40c` — List method depth: the recoverable element reads
             // (`{none}` rows, the D25 posture — absence is a row, not
             // a sentinel or a trap), the emptiness probe, and the
             // drain/clear mutators.
@@ -7807,7 +7807,7 @@ impl<'a> Checker<'a> {
                 let u = self.lo.table.unit();
                 (vec![pm("self", recv_ty)], u)
             }
-            // s255 (wolf-lang#844, #821; `[type.list.reserve]`,
+            // wolf-lang#859 (wolf-lang#844, #821; `[type.list.reserve]`,
             // `[type.list.reset]`): the capacity hint and the emptying
             // that keeps the buffer — both on a `mut` receiver, both
             // unit-valued.
@@ -7820,14 +7820,14 @@ impl<'a> Checker<'a> {
                 let u = self.lo.table.unit();
                 (vec![pm("self", recv_ty)], u)
             }
-            // s152 — the `Map` surface (`[type.map]`): the entry
+            // wolf-lang#324 — the `Map` surface (`[type.map]`): the entry
             // count, the emptiness probe, the drain, and `pairs()` —
             // every entry as a `(K, V)` tuple in the map's iteration
             // order (insertion order on both machines, unspecified by
             // the clause), the one door std's key functions walk
             // through. `has`/`get`/`get_or`/`tally` are std.map's,
             // written over `pairs()` and the index; `remove` is a
-            // builtin since s165 (#344).
+            // builtin since wolf-lang#401 (#344).
             (TyKind::Map(..), "len" | "count") => {
                 let int_ = self.lo.table.prim(Prim::Int);
                 (vec![p("self", recv_ty)], int_)
@@ -7840,7 +7840,7 @@ impl<'a> Checker<'a> {
                 let u = self.lo.table.unit();
                 (vec![pm("self", recv_ty)], u)
             }
-            // s165 (#344, D50): the key erase — `V ! {none}`, the shape
+            // wolf-lang#401 (#344): the key erase — `V ! {none}`, the shape
             // `[mem.map.absent]` gives the read: the erased value, or the
             // row when the key was absent (the map unchanged).
             (TyKind::Map(k, v), "remove") => {
@@ -7856,7 +7856,7 @@ impl<'a> Checker<'a> {
                 let r = self.lo.table.intern(TyKind::List(pair));
                 (vec![p("self", recv_ty)], r)
             }
-            // s37 — Pool observability (the wolf-lang#11 gap: no
+            // `01ab40c` — Pool observability (the wolf-lang#11 gap: no
             // length, no liveness probe): `len`/`is_empty` count live
             // slots; `alive` is the non-trapping handle probe.
             (TyKind::Pool(_), "len") => {
@@ -7888,7 +7888,7 @@ impl<'a> Checker<'a> {
                 let u = self.lo.table.unit();
                 (vec![pm("self", recv_ty), p("handle", h)], u)
             }
-            // s173 (D50's accessor set on wolf-lang#11): `has` is
+            // wolf-lang#442 (D50's accessor set on wolf-lang#11): `has` is
             // `alive` under the name every other container uses for
             // the same question, and `clear` empties the pool —
             // bumping every generation, so every handle it ever
@@ -7961,7 +7961,7 @@ impl<'a> Checker<'a> {
         )
     }
 
-    /// `xs.par(f)` (s166, `[conc.task.par]`): `f` is `fn(T) -> U` checked
+    /// `xs.par(f)` (wolf-lang#409, `[conc.task.par]`): `f` is `fn(T) -> U` checked
     /// as a spawned closure's body — the spawn context is open while it
     /// checks, so a write to captured enclosing state is E1101 with the
     /// `par` as the spawn site (`[conc.task.par.capture]`). The value is
@@ -7989,7 +7989,7 @@ impl<'a> Checker<'a> {
             mode: None,
             view: None,
             // Neither the receiver nor `f` is stored into a container
-            // (s167's store flag): `par` reads both.
+            // (wolf-lang#410's store flag): `par` reads both.
             store: false,
         };
         let sig = FnSig {
@@ -8045,7 +8045,7 @@ impl<'a> Checker<'a> {
     /// Methods on the conc builtins (spec 03): the channel operations
     /// and the scope handle's `spawn`. Typed stubs exactly like the
     /// Tier-2 containers'. `send` and `recv` are both row-shaped over
-    /// `{closed, cancelled}` ([conc.chan.close]; `send` since s146,
+    /// `{closed, cancelled}` ([conc.chan.close]; `send` since wolf-lang#288,
     /// wolf-lang#275 — it was `()` while the clause said otherwise,
     /// and the fix waited on `[type.unit]`). `Mutex` deliberately
     /// carries no methods: acquisition is the `when` construct
@@ -8094,7 +8094,7 @@ impl<'a> Checker<'a> {
             // `[conc.chan.close]` — receives on a drained-closed
             // channel return the closed error value, so `recv` is
             // row-shaped: handle it with `else`, `?`, or `match`.
-            // `cancelled` joined the row in s73 ([conc.cancel.points]:
+            // `cancelled` joined the row in `8f49989` ([conc.cancel.points]:
             // cancellation surfaces as an error VALUE at blocking
             // points — recv is one).
             (TyKind::Chan(t), "recv") => {
@@ -8121,7 +8121,7 @@ impl<'a> Checker<'a> {
                 let u = self.lo.table.unit();
                 (vec![p("self", recv_ty), p("task", task)], u)
             }
-            // ---- the proc surface (s73; [conc.proc.model]) ----
+            // ---- the proc surface (`8f49989`; [conc.proc.model]) ----
             // `monitor` delivers exit REASONS over an ordinary channel
             // ([conc.proc.2]); `kill`/`cancel` are the two teardown
             // verbs (D14's signature distinction); `link` couples
@@ -8135,7 +8135,7 @@ impl<'a> Checker<'a> {
                 let u = self.lo.table.unit();
                 (vec![p("self", recv_ty)], u)
             }
-            // s170, wolf-lang#110 as BACKLOG B21 ruled it: the proc
+            // wolf-lang#430, wolf-lang#110 as BACKLOG B21 ruled it: the proc
             // TALKS BACK by a typed result the supervisor collects at
             // the join. `p.join()` blocks until the proc exits and
             // answers `T ! {error, killed, cancelled, fault}` — the ok
@@ -8148,7 +8148,7 @@ impl<'a> Checker<'a> {
             // The row is payload-free at v0, exactly as `recv`'s is:
             // `error(tag)`'s tag rides the monitor channel's reason
             // word, and a row payload here would be the only place in
-            // the conc surface that carries one (s39's work). A
+            // the conc surface that carries one (`dae8ea0`'s work). A
             // caller that needs the tag still has `monitor`.
             (TyKind::Proc(val), "join") => {
                 let row = self.lo.table.row(
@@ -8189,7 +8189,7 @@ impl<'a> Checker<'a> {
             // `[conc.proc.exit]`'s closed set, observed as class
             // predicates on the reason value (D30: values, never
             // unwinding). `is_fault()` reads the contained-trap class
-            // (D68, s132) and `is_alloc_contract()` its one named
+            // (wolf-lang#204) and `is_alloc_contract()` its one named
             // kind — the region-cap breach the join matches on
             // (`[mem.region.cap.3]`, #187's budget discriminator).
             (
@@ -8234,7 +8234,7 @@ impl<'a> Checker<'a> {
         let saved = self.spawn_ctx;
         if is_spawn {
             self.spawn_ctx = Some((self.scopes.len(), e.span));
-            // s73 handoff: collect what the task closure captures
+            // `8f49989` handoff: collect what the task closure captures
             // while its body resolves (note_capture records every
             // local resolving below this depth).
             self.capture_frames.push(CaptureFrame {
@@ -8282,7 +8282,7 @@ impl<'a> Checker<'a> {
         out
     }
 
-    /// s37 — the builtin `str` method surface (D24/D25). Typed stubs
+    /// `01ab40c` — the builtin `str` method surface (D24/D25). Typed stubs
     /// like the Tier-2 containers': `str` is an immutable two-word
     /// UTF-8 slice, so every receiver is a plain read and every
     /// offset is a *byte* offset (D25 — the one honest currency).
@@ -8295,8 +8295,8 @@ impl<'a> Checker<'a> {
     /// are `{none}` rows, never traps. The views (`bytes`, `split`,
     /// `words`, `lines`) type as materialized `List`s at v0; the
     /// zero-copy iterator views arrive with the D28 protocol's
-    /// builtin adoption (tracked in the s37 ledger). `chars()`
-    /// (s120, #17; typed s121, D58) yields the code points as
+    /// builtin adoption (tracked in the `01ab40c` ledger). `chars()`
+    /// (#17; typed `a900b8c`) yields the code points as
     /// `List[char]` — the scalar tier, one element per code point;
     /// `bytes()` stays the byte tier (`List[int]`), and a scalar's
     /// UTF-8 byte extent is still a function of its value, so the
@@ -8349,7 +8349,7 @@ impl<'a> Checker<'a> {
                 (vec![p("self", recv_ty), p("range", r)], ret)
             }
             // The byte view (D25 licenses byte indexing on `bytes`;
-            // `b[i]` rides List indexing). `List[byte]` since s136
+            // `b[i]` rides List indexing). `List[byte]` since wolf-lang#236
             // (wolf-lang#231, D72's producer half): each element is
             // the octet itself, so a walk binds a `byte` and the
             // materialized list strides by 1.
@@ -8358,9 +8358,9 @@ impl<'a> Checker<'a> {
                 let ret = self.lo.table.intern(TyKind::List(byte_));
                 (vec![p("self", recv_ty)], ret)
             }
-            // Code-point iteration ([mem.str.chars], s120; typed s121):
+            // Code-point iteration ([mem.str.chars]; typed `a900b8c`):
             // `List[char]` — each element is the `char` primitive
-            // (D58), and its UTF-8 byte extent is a function of the
+            //, and its UTF-8 byte extent is a function of the
             // scalar value (1/2/3/4 by range), so the width walk
             // survives the typing unchanged (`c as int` names the
             // scalar when the arithmetic needs it).
@@ -8398,14 +8398,14 @@ impl<'a> Checker<'a> {
                 vec![p("self", recv_ty), p("from", str_), p("to", str_)],
                 str_,
             ),
-            // s142 (wolf-lang#263): `to_int() -> int ! {parse}` — the
+            // wolf-lang#269 (wolf-lang#263): `to_int() -> int ! {parse}` — the
             // parse the book's chapter 1 reaches for first
             // (`row.to_int() else 0`). Ruled by `[mem.str.to_int]`
-            // (s143, #265): the surrounding `[mem.str.ws]` whitespace
+            // (wolf-lang#272, #265): the surrounding `[mem.str.ws]` whitespace
             // is ignored, a sign is accepted, and anything else that
             // is not an optionally signed run of ASCII digits in
             // `int`'s range is the row, never a trap. The row is the
-            // lowercase mark `parse` — `[mem.str.parse]` retired s142's
+            // lowercase mark `parse` — `[mem.str.parse]` retired wolf-lang#269's
             // `NotAnInt`, the one CapCase payload-free mark on the
             // builtin surface (W0603's pact; the json family's `parse`
             // is the same condition) — and `to_int` is the family's
@@ -8420,7 +8420,7 @@ impl<'a> Checker<'a> {
             }
             _ => {
                 // `[type.method.resolve]` step (2): `std.str`. Before
-                // s166 this was a NotYet naming the method (#263); a
+                // wolf-lang#409 this was a NotYet naming the method (#263); a
                 // method outside the builtin set is std's now.
                 if let Some(r) =
                     self.home_method_call(base, recv_ty, recv_mode, member_span, mname, e, args)
@@ -8494,7 +8494,7 @@ impl<'a> Checker<'a> {
         self.volatile_pointee(t) && !matches!(self.kind_of(t), TyKind::Prim(Prim::Byte))
     }
 
-    /// kw11 (`[conc.mm.atomic.order]`): read one order operand. The
+    /// wolf-lang#593 (`[conc.mm.atomic.order]`): read one order operand. The
     /// operand is a MARK, not an expression — `Order.<mark>` whatever
     /// else `Order` names here — so it is never synthesized; anything
     /// else in the slot is E1309. `None` after a reported error.
@@ -8541,7 +8541,7 @@ impl<'a> Checker<'a> {
         );
     }
 
-    /// kw11 (K5 = A, `[conc.mm.atomic.raw]`): `p.atomic_load(o)`,
+    /// wolf-lang#593 (K5 = A, `[conc.mm.atomic.raw]`): `p.atomic_load(o)`,
     /// `p.atomic_store(v, o)`, `p.atomic_swap/add/sub/and/or/xor(v, o)`
     /// (the old value) and `p.atomic_cas(expected, new, success,
     /// failure) -> (T, bool)`. The value operands check against the
@@ -8714,10 +8714,10 @@ impl<'a> Checker<'a> {
         Ok(self.normalize(ret))
     }
 
-    /// kw11 (`[conc.mm.fence]`): `fence(o)` — a builtin, unit-typed;
+    /// wolf-lang#593 (`[conc.mm.fence]`): `fence(o)` — a builtin, unit-typed;
     /// every order but `relaxed` (E1309). wolf_mem rings every order
     /// but `seq_cst` (E1301).
-    /// `[type.min]` (s289, wolf-lang#708): `min(a, b)` takes two values of
+    /// `[type.min]` (wolf-lang#1090, wolf-lang#708): `min(a, b)` takes two values of
     /// one integer type and answers the smaller, as that type. The arity is
     /// E0402; an operand outside the integers is E0401 at that operand; the
     /// second operand is checked against the first's type, so a second
@@ -8829,7 +8829,7 @@ impl<'a> Checker<'a> {
             // p.expose() / p.with_exposed(a) — the exposed round-trip.
             "expose" => (vec![p("self", recv_ty)], uint_),
             "with_exposed" => (vec![p("self", recv_ty), p("addr", uint_)], recv_ty),
-            // kw07 (K3 = B, `[mem.unsafe.volatile]`): one access of the
+            // wolf-lang#564 (K3 = B, `[mem.unsafe.volatile]`): one access of the
             // pointee's width per call, never elided, split, merged or
             // reordered against another. The pointee must BE one access
             // (`[mem.unsafe.volatile.1]`, E1307); wolf_mem rings both
@@ -8865,7 +8865,7 @@ impl<'a> Checker<'a> {
                     (vec![p("self", recv_ty), p("value", pointee)], unit)
                 }
             }
-            // kw11 (K5 = A, `[conc.mm.atomic.raw]`): the nine atomic
+            // wolf-lang#593 (K5 = A, `[conc.mm.atomic.raw]`): the nine atomic
             // operations, each with its order operand(s).
             m if wolf_ast::atomic::AtomicOp::from_method(m).is_some() => {
                 let op = wolf_ast::atomic::AtomicOp::from_method(m).expect("matched");
@@ -8926,7 +8926,7 @@ impl<'a> Checker<'a> {
 
     fn synth_call(&mut self, e: &GreenNode) -> R<TyId> {
         let d = CallExpr::cast(e).expect("kind");
-        // E1101's lend half (s74, #71) — every call expression funnels
+        // E1101's lend half (`810973c`, #71) — every call expression funnels
         // through here, so one hook covers named calls, method calls,
         // ctors and calls-by-type alike.
         self.check_task_capture_lends(d);
@@ -8969,26 +8969,26 @@ impl<'a> Checker<'a> {
                     if matches!(name.as_str(), "va_start" | "va_arg" | "va_copy" | "va_end") {
                         return self.call_va_builtin(&name, None, e, d.args());
                     }
-                    // kw11 (`[conc.mm.fence]`): the fence builtin.
+                    // wolf-lang#593 (`[conc.mm.fence]`): the fence builtin.
                     if name == "fence" {
                         return self.call_fence(e, d.args());
                     }
                     // print/print_raw builtin signature; the stderr
-                    // writers type identically (s38 io v0).
+                    // writers type identically (`5be3dd2` io v0).
                     if matches!(
                         name.as_str(),
                         "print" | "print_raw" | "eprint" | "eprint_raw"
                     ) {
                         return self.call_print(&name, e, d.args());
                     }
-                    // `[type.min]` (s289, wolf-lang#708): two operands of one
+                    // `[type.min]` (wolf-lang#1090, wolf-lang#708): two operands of one
                     // integer type, the smaller one answered.
                     if name == "min" {
                         return self.call_min(e, d.args());
                     }
                     // Ambient host surfaces (s16): typed here, callable
                     // at runtime, categorically refused at comptime by
-                    // the D33 sandbox. The pure builtins (s40 json)
+                    // the D33 sandbox. The pure builtins (`73ea338` json)
                     // type through the same table but carry no sandbox
                     // category — no capability, no ambient reach.
                     if crate::ctfe::intrinsics::host_stub(&name).is_some()
@@ -8996,7 +8996,7 @@ impl<'a> Checker<'a> {
                     {
                         return self.call_host_stub(&name, e, d.args());
                     }
-                    // `Mutex(v)` — the sync-cell ctor (spec 03, D14).
+                    // `Mutex(v)` — the sync-cell ctor (spec 03).
                     if name == "Mutex" {
                         return self.call_mutex_ctor(e, d.args());
                     }
@@ -9049,7 +9049,7 @@ impl<'a> Checker<'a> {
                 return self.call_trait_method(&tr, callee.span, &mname, member_span, e, d.args());
             }
             // `c.malloc(…)` — a call through the `import c` namespace
-            // (s22): the modelled intrinsic set types here; the full
+            //: the modelled intrinsic set types here; the full
             // header importer is c10's.
             if let Some((mname, member_span)) = self.c_namespace_member(m) {
                 return self.c_call(&mname, member_span, e, d.args());
@@ -9058,7 +9058,7 @@ impl<'a> Checker<'a> {
                 return self.call_named(&item, module, callee.span, e, d.args());
             }
             // `Type.Variant(args)` / `Type.assoc(args)` — enum
-            // construction and inherent statics (s17).
+            // construction and inherent statics.
             if let Some(res) = self.type_member_call(m, e, d.args())? {
                 return Ok(res);
             }
@@ -9329,7 +9329,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The operator trait `tname` REACHABLE from this file without
-    /// being bound to a bare name (`[type.trait.op]`, s156,
+    /// being bound to a bare name (`[type.trait.op]`, wolf-lang#350,
     /// wolf-lang#336).
     ///
     /// The lookup used to be bare-name only, which made every user type
@@ -9495,7 +9495,7 @@ impl<'a> Checker<'a> {
             },
         ));
         // Blame span for the Self obligation: the argument that pins
-        // `Self` (call-site errors point at the argument, D28).
+        // `Self` (call-site errors point at the argument).
         let mut self_blame = callee_span;
         for (i, arg) in arg_nodes.iter().enumerate() {
             let Some(v) = Arg::value(*arg) else { continue };
@@ -9531,10 +9531,10 @@ impl<'a> Checker<'a> {
                 method: mname.to_string(),
             },
         );
-        // s95: the dispatch record — the same record method-call sites
+        // `635ef63`: the dispatch record — the same record method-call sites
         // get, so lowering reads the trait identity instead of
         // re-deriving it from the callee string (the s18 rule). Pushed
-        // AFTER the arguments check (s96): `Self` has solved by now,
+        // AFTER the arguments check (`4727bfb`): `Self` has solved by now,
         // and a `Self` that landed on a trait object makes this a dyn
         // call — the record must say so, or lowering would hunt a
         // static impl for a type that erased it. At an archetype site
@@ -9580,7 +9580,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `c.name` where `c` is the contextual namespace an `import c`
-    /// declaration binds (s22; header contents are c10's).
+    /// declaration binds (header contents are c10's).
     fn c_namespace_member(&self, m: MemberExpr<'_>) -> Option<(String, Span)> {
         let base = m.base()?;
         let t = PathExpr::cast(base)?.ident()?;
@@ -9598,7 +9598,7 @@ impl<'a> Checker<'a> {
         Some((self.text(member.span), member.span))
     }
 
-    /// A call through the `c` namespace (s22). The typed set is
+    /// A call through the `c` namespace. The typed set is
     /// exactly the five allocator/memory intrinsics the reference oracle
     /// models (`c.malloc`, `c.calloc`, `c.free`, `c.memset`,
     /// `c.memcpy` — its approximation contract §8); every other
@@ -9627,11 +9627,11 @@ impl<'a> Checker<'a> {
             "memset" => (vec![u8p, int_, uint_], u8p),
             "memcpy" => (vec![u8p, u8p, uint_], u8p),
             _ => {
-                // s46 built the importer interface (`wolf c-import`,
+                // `71817eb` built the importer interface (`wolf c-import`,
                 // `wolf_cimport`) and the artifact these shapes will
                 // come from; what is still hardcoded here is *which*
                 // artifact the `c` namespace resolves against, which is
-                // the plumbing s46 hands to its successor. Until that
+                // the plumbing `71817eb` hands to its successor. Until that
                 // lands the refusal stays honest rather than guessing a
                 // signature — an imported C call typed by hope is a
                 // miscompile, not a nicety.
@@ -9708,7 +9708,7 @@ impl<'a> Checker<'a> {
     /// like `print`: real signatures so runtime code checks, with the
     /// comptime sandbox refusing every one of them by category.
     ///
-    /// The s38 io/fs tier speaks D30: errors are payload rows, never
+    /// The `5be3dd2` io/fs tier speaks D30: errors are payload rows, never
     /// sentinels or traps — `not_found`/`denied`/`io` for the
     /// filesystem family, `utf8` where text decoding can fail, `eof`
     /// where an end is an outcome. (`eof`/`utf8` are exactly the tags
@@ -9723,7 +9723,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `List[byte]` — the type every byte producer returns and every
-    /// byte consumer takes (s136, wolf-lang#231): `str.bytes()`,
+    /// byte consumer takes (wolf-lang#236, wolf-lang#231): `str.bytes()`,
     /// `str_from_utf8`, the four `fs_*` byte calls and the two `net_*`
     /// byte calls. One spelling, so the eight signatures cannot drift.
     /// A comptime intrinsic call (the D33 allowlist): `typeinfo` /
@@ -9823,7 +9823,7 @@ impl<'a> Checker<'a> {
                 self.call_fixed(name, &[type_ty], int_, e, args)
             }
             I::OffsetOf => {
-                // kw08 (`[abi.layout.query]`): `offset_of(T, field)` —
+                // wolf-lang#573 (`[abi.layout.query]`): `offset_of(T, field)` —
                 // a type value, then a field NAME (never an
                 // expression; the resolver leaves it alone). Whether
                 // `T` has the field is the evaluator's question (E0403
@@ -10021,7 +10021,7 @@ impl<'a> Checker<'a> {
         explicit: Option<&[TyId]>,
     ) -> R<TyId> {
         // A call to a `comptime fn` from runtime code is a root
-        // comptime site: the ctfe pass evaluates it (D29, s16).
+        // comptime site: the ctfe pass evaluates it (s16).
         if sig.comptime {
             self.note_comptime_call(e.span);
         }
@@ -10034,7 +10034,7 @@ impl<'a> Checker<'a> {
                 has_self: false,
                 ctor: false,
                 params: sig.params.clone(),
-                // kw02 (`[abi.c.import]`): a call into a bodyless
+                // wolf-lang#549 (`[abi.c.import]`): a call into a bodyless
                 // `extern "c" fn` is a call into imported C — the same
                 // raw-tier operation as `c.malloc` (E1301).
                 c_call: sig.membrane == Some(crate::sig::Membrane::Import),
@@ -10355,7 +10355,7 @@ impl<'a> Checker<'a> {
         );
     }
 
-    // ---------------------------------------------- method calls (s17) --
+    // ---------------------------------------------- method calls --
 
     /// `Type.Member(args)`: enum-variant construction (`Color.Rgb(…)`)
     /// or an inherent associated function. `Ok(None)` ⇒ the callee is
@@ -10551,7 +10551,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `recv.method(args)` — the fixed resolution order (s17, D27):
+    /// `recv.method(args)` — the fixed resolution order:
     /// (1) inherent methods of the receiver's type; (2) trait methods
     /// from traits *in scope*, coherence making the impl unique per
     /// trait; ambiguity across traits is E0803 (qualify), a method on
@@ -10590,7 +10590,7 @@ impl<'a> Checker<'a> {
             }),
             // An opaque type (`Buf[2 + 2]`, a spelling the table has no
             // home for) carries no method surface the checker can read.
-            // Not std data — s166 moved that surface to the home modules.
+            // Not std data — wolf-lang#409 moved that surface to the home modules.
             TyKind::Unsupported(_) => Err(NotYet {
                 construct: "a method on a value whose type this checker cannot spell yet",
                 span: e.span,
@@ -10605,7 +10605,7 @@ impl<'a> Checker<'a> {
                 self.tier2_method_call(base, recv_ty, recv_mode, member.span, &mname, e, args)
             }
             // The conc builtins (spec 03): channel ops, the scope's
-            // `spawn`, and (s73) the proc verbs + exit-reason
+            // `spawn`, and (`8f49989`) the proc verbs + exit-reason
             // predicates. `Mutex` has no methods by design —
             // acquisition is the `when` construct.
             TyKind::Chan(_)
@@ -10615,7 +10615,7 @@ impl<'a> Checker<'a> {
             | TyKind::ExitReason => {
                 self.conc_method_call(base, recv_ty, recv_mode, member.span, &mname, e, args)
             }
-            // s37 — the builtin `str` surface (D24/D25).
+            // `01ab40c` — the builtin `str` surface (D24/D25).
             TyKind::Prim(Prim::Str) => {
                 self.str_method_call(base, recv_ty, recv_mode, member.span, &mname, e, args)
             }
@@ -10721,7 +10721,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Resolution step 2 for a concrete receiver.
-    /// `[type.method.resolve]` step (2) (s166, wolf-lang#390): a method
+    /// `[type.method.resolve]` step (2) (wolf-lang#409, wolf-lang#390): a method
     /// the builtin surface does not answer on a std data type resolves
     /// to its home module's `pub fn` of that name (`[type.method.home]`),
     /// and the call IS that free call — the receiver checked against the
@@ -10914,7 +10914,7 @@ impl<'a> Checker<'a> {
                 .find(|mm| mm.name == mname && mm.has_self)
                 .cloned()
                 .expect("found above");
-            // s94: the dispatch record carries the type's HEAD name —
+            // `2c6980a`: the dispatch record carries the type's HEAD name —
             // `Pair`, not `Pair[int, str]` — because the record is the
             // lowering's impl-lookup key and the instance's arguments
             // travel through the recorded expression types instead.
@@ -10944,7 +10944,7 @@ impl<'a> Checker<'a> {
                 args,
             );
         }
-        // s166 — a range's home module (`std.range`) answers before
+        // wolf-lang#409 — a range's home module (`std.range`) answers before
         // the traits, `[type.method.resolve]`'s order.
         if let Some(r) =
             self.home_method_call(base, recv_ty, recv_mode, member_span, mname, e, args)
@@ -11070,7 +11070,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A method call on an archetype receiver: the bounds are the
-    /// whole story (the golden rule, D28).
+    /// whole story (the golden rule).
     #[allow(clippy::too_many_arguments)]
     fn archetype_method_call(
         &mut self,
@@ -11654,7 +11654,7 @@ impl<'a> Checker<'a> {
                 return Ok(self.fresh(NumKind::Float, e.span));
             }
         }
-        // s73 — duration members on integer literals ([gram.amb.intdot]
+        // `8f49989` — duration members on integer literals ([gram.amb.intdot]
         // resolves `1.s` as member access; the member scales into the
         // v0 int nanosecond currency `timeout` consumes —
         // [conc.select.timeout]). Literal bases only: fields named
@@ -11682,7 +11682,7 @@ impl<'a> Checker<'a> {
                 return Ok(int_);
             }
         }
-        // kw11 (`[conc.mm.atomic.order]`): `Order.<mark>` is an order
+        // wolf-lang#593 (`[conc.mm.atomic.order]`): `Order.<mark>` is an order
         // operand's mark, read by the operation that takes it and
         // never synthesized there; anywhere else — where `Order` names
         // nothing in scope — it is E1309 (an `Order` value is not
@@ -11707,7 +11707,7 @@ impl<'a> Checker<'a> {
             );
             return Ok(self.error_ty());
         }
-        // `Type.Member` in value position (s17): enum variant values.
+        // `Type.Member` in value position: enum variant values.
         if let Some((module, tyname)) = self.type_target(d)
             && let Some(ItemSig::Enum {
                 generic,
@@ -11830,7 +11830,7 @@ impl<'a> Checker<'a> {
                                 span: e.span,
                             });
                         }
-                        // s94: field types under the receiver's
+                        // `2c6980a`: field types under the receiver's
                         // arguments — `Pair[int, str].a` is `int`.
                         let inst = |me: &mut Self, t: TyId| -> TyId {
                             if s.generics.is_empty() {
@@ -11925,7 +11925,7 @@ impl<'a> Checker<'a> {
                     })
                 }
             }
-            // s158 (`[type.range.accessor]`, wolf-lang#24): `r.start`
+            // wolf-lang#357 (`[type.range.accessor]`, wolf-lang#24): `r.start`
             // and `r.end` — the two field-shaped members a range
             // carries, spelled without parentheses the way `xs.len`
             // is. `end` is EXCLUSIVE, always: `a..=b` normalized to
@@ -11961,7 +11961,7 @@ impl<'a> Checker<'a> {
                     Ok(self.error_ty())
                 }
             }
-            // s152: `m.len` — the entry count, the same field-shaped
+            // wolf-lang#324: `m.len` — the entry count, the same field-shaped
             // member `List` carries (std.map's `len` reads it).
             TyKind::Map(..) => {
                 let mname = self.text(member.span);
@@ -11974,7 +11974,7 @@ impl<'a> Checker<'a> {
                     })
                 }
             }
-            // s37: `s.len` — byte length, O(1), documented honestly
+            // `01ab40c`: `s.len` — byte length, O(1), documented honestly
             // (`"é".len == 2`; D24/D25). The one field-shaped member
             // `str` carries; everything else on `str` is a method.
             TyKind::Prim(Prim::Str) => {
@@ -12017,7 +12017,7 @@ impl<'a> Checker<'a> {
                 }),
             },
             // Reflection values (s16): a closed member table per meta
-            // kind — semantic values only, no syntax anywhere (D29).
+            // kind — semantic values only, no syntax anywhere.
             TyKind::Meta(m) => {
                 let mname = self.text(member.span);
                 match meta_member_ty(m, &mname) {
@@ -12196,7 +12196,7 @@ impl<'a> Checker<'a> {
                 span: path.span,
             });
         };
-        // s94: a generic struct literal instantiates the s14 way —
+        // `2c6980a`: a generic struct literal instantiates the s14 way —
         // one fresh existential per parameter, solved by the field
         // initializers (argument-driven; nothing else drives it). The
         // literal's type carries the solved arguments.
@@ -12241,7 +12241,7 @@ impl<'a> Checker<'a> {
             self.member_refs.push((nt.span, field.span));
             let fty = field_ty(self, field.ty);
             // The shorthand `{ x }` carries its own `PathExpr` value
-            // since s190 and is checked here like `x: x`; an `x:` with no
+            // since wolf-lang#488 and is checked here like `x: x`; an `x:` with no
             // expression was reported by the parse.
             if let Some(v) = init.value() {
                 let exp = Expect {
@@ -12313,14 +12313,14 @@ impl<'a> Checker<'a> {
         self.check_expr(cond, &exp)
     }
 
-    /// Ruling #34 = A (s208, wolf-lang#541 part 2): an `if` with no
+    /// Ruling #34 = A (wolf-lang#559, wolf-lang#541 part 2): an `if` with no
     /// `else` (or a chain that ends without one) checked against a
     /// fallible `!()` — the tail of a `-> () ! {…}` function, the operand
     /// of a `return` in one — is still `[type.unit.context]`'s "then-block
     /// of an `if` with no `else`": its blocks are checked against `()`, so
     /// a `!T` tail there is the warned discard (`[type.unit.discard]`),
     /// and the `if`'s own value, `()`, is what the function's `!()` takes
-    /// as its ok value. Until s208 the blocks were checked against the
+    /// as its ok value. Until wolf-lang#559 the blocks were checked against the
     /// `!()` itself, a raising tail met it, and the raise left the
     /// function with no `?`, no `return` and no W0601 — on all four
     /// machines, and native and release already discarded it in an
@@ -12494,7 +12494,7 @@ impl<'a> Checker<'a> {
 
     /// `match`: synthesizes from its arms when `exp` is `None`, checks
     /// each arm against `exp` otherwise. Patterns are the full [gram.
-    /// pat] grammar (s17); each match is recorded for the body-end
+    /// pat] grammar; each match is recorded for the body-end
     /// exhaustiveness pass ([`Checker::check_matches`]).
     fn check_match(&mut self, e: &GreenNode, exp: Option<&Expect>) -> R<TyId> {
         let d = MatchExpr::cast(e).expect("kind");
@@ -12502,7 +12502,7 @@ impl<'a> Checker<'a> {
             Some(s) => self.synth_expr(s)?,
             None => self.error_ty(),
         };
-        // `[type.row.match]` (s197, #497, ruling #21): a `match` over
+        // `[type.row.match]` (wolf-lang#510, #497): a `match` over
         // `T ! {row}` has two halves. An arm naming a tag of the row
         // is a row arm (its payload binds as a handler's would); any
         // other pattern is a value pattern over `T`; `_` covers both.
@@ -12595,7 +12595,7 @@ impl<'a> Checker<'a> {
     }
 
     /// One arm pattern over a fallible scrutinee `ok ! row`
-    /// (`[type.row.match]`, s197). The half is decided by name
+    /// (`[type.row.match]`, wolf-lang#510). The half is decided by name
     /// ([`fallible_arm_half`]): a row arm types against the row exactly
     /// as a `match` over a bound row value does (tag by name, payload
     /// arity E0808, unknown tag E0602); a value pattern types against
@@ -12676,7 +12676,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Type one match pattern against the scrutinee and lower it to
-    /// the exhaustiveness IR (s17): wildcards, bindings, literals,
+    /// the exhaustiveness IR: wildcards, bindings, literals,
     /// enum variants and error-row tags with payloads, tuples,
     /// or-patterns, `@`-bindings.
     fn match_pattern(&mut self, pat: &GreenNode, scrut: TyId) -> R<exhaust::Pat> {
@@ -12736,7 +12736,7 @@ impl<'a> Checker<'a> {
                         return Ok(Pat::Wild);
                     }
                 } else if name.chars().next().is_some_and(char::is_uppercase) {
-                    // W0801 (s68): the scrutinee has no cases, so a
+                    // W0801 (`955bb58`): the scrutinee has no cases, so a
                     // capitalized bare name BINDS — the arm matches
                     // everything, and it reads as a variant test (the
                     // first-arm-always scar).
@@ -12857,7 +12857,7 @@ impl<'a> Checker<'a> {
             SyntaxKind::LiteralPat => self.literal_pattern(pat, scrut),
             SyntaxKind::RangePat => self.range_pattern(pat, scrut),
             SyntaxKind::PathPat => self.path_pattern(pat, scrut),
-            // `[gram.pat.struct]` (s129, #179): a struct is a
+            // `[gram.pat.struct]` (wolf-lang#186, #179): a struct is a
             // single-constructor product — the pattern lowers to the
             // Tuple ctor over the fields in DECLARATION order,
             // `..`/omission as wildcards, so exhaustiveness sees
@@ -12878,7 +12878,7 @@ impl<'a> Checker<'a> {
                 }
                 None => Ok(Pat::Wild),
             },
-            _ => Ok(Pat::Wild), // broken tree: silence (D22)
+            _ => Ok(Pat::Wild), // broken tree: silence
         }
     }
 
@@ -12955,7 +12955,7 @@ impl<'a> Checker<'a> {
             }
             Some(SyntaxKind::TrueKw) => (self.lo.table.prim(Prim::Bool), Some(Ctor::Bool(true))),
             Some(SyntaxKind::FalseKw) => (self.lo.table.prim(Prim::Bool), Some(Ctor::Bool(false))),
-            // A char literal pattern (s121): tests the scalar value —
+            // A char literal pattern (`a900b8c`): tests the scalar value —
             // the Int ctor over the cooked code point (see `col_ty`).
             Some(SyntaxKind::Char) => {
                 let text = self.text(tok.expect("token").span);
@@ -12982,7 +12982,7 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// A range pattern `lo..hi` / `lo..=hi` (`[gram.pat.range]`, s147
+    /// A range pattern `lo..hi` / `lo..=hi` (`[gram.pat.range]`, wolf-lang#294
     /// #287): both endpoints type against the scrutinee — integer
     /// literals as `{integer}` (so `int`, the sized primitives and
     /// `wrapping[T]` take them; `byte` refuses as it refuses a literal),
@@ -12991,7 +12991,7 @@ impl<'a> Checker<'a> {
     /// exclusive high end normalized to `hi - 1`. An empty range is
     /// E0815 at the pattern and lowers to a never-matching textual
     /// constructor (it claims no coverage). A range with a missing end
-    /// is a parse-reported tree: silence (D22).
+    /// is a parse-reported tree: silence.
     fn range_pattern(&mut self, pat: &GreenNode, scrut: TyId) -> R<exhaust::Pat> {
         use exhaust::{Ctor, Pat};
         let d = wolf_ast::RangePat::cast(pat).expect("kind");
@@ -13299,7 +13299,7 @@ impl<'a> Checker<'a> {
         self.diags.push(d);
     }
 
-    // ------------------------------------------- exhaustiveness (s17) --
+    // ------------------------------------------- exhaustiveness --
 
     /// The body-end match pass: with types final, run the usefulness
     /// engine over every recorded `match` — non-exhaustive is E0801
@@ -13421,13 +13421,13 @@ impl<'a> Checker<'a> {
             TyKind::Prim(Prim::Bool) => ColTy::Bool,
             TyKind::Prim(Prim::Str) => ColTy::Str,
             TyKind::Prim(p) if p.is_integer() => ColTy::Int,
-            // `char` (s121): literal patterns test scalar values —
+            // `char` (`a900b8c`): literal patterns test scalar values —
             // the Int column semantics (equality splits; literals
             // never complete the column, a wildcard is required).
             // A missing-case witness may therefore print as a bare
             // scalar number; cosmetic, noted in D58.
             TyKind::Prim(Prim::Char) => ColTy::Int,
-            // `byte` (s135): no literal spells a byte pattern (a
+            // `byte` (wolf-lang#229): no literal spells a byte pattern (a
             // literal arm is written over `b as int`), so a byte
             // column is bindings and wildcards — the Int column's
             // "never complete without a wildcard" rule is exact.
@@ -13457,7 +13457,7 @@ impl<'a> Checker<'a> {
                     }
                     ColTy::Enum(out)
                 }
-                // `[gram.pat.struct]` (s129): a STRUCT is a
+                // `[gram.pat.struct]` (wolf-lang#186): a STRUCT is a
                 // single-constructor product — its column is the tuple
                 // of its field columns (declaration order, arguments
                 // substituted), so struct patterns participate in
@@ -13512,7 +13512,7 @@ impl<'a> Checker<'a> {
                     open: tail.is_some(),
                 }
             }
-            // `[type.row.match]` (s197): a fallible scrutinee is the
+            // `[type.row.match]` (wolf-lang#510): a fallible scrutinee is the
             // row's tags plus the value half as one more constructor
             // over `T`'s own column. A row that is not a sealed tag
             // set (a row variable) is open: only `_` closes it.
@@ -13560,13 +13560,13 @@ impl<'a> Checker<'a> {
                     // litmuses iterate lists; the general iteration
                     // protocol stays s17's).
                     TyKind::List(elem) => elem,
-                    // s73: `for v in ch` drains a channel to
+                    // `8f49989`: `for v in ch` drains a channel to
                     // drained-close ([conc.chan.close]: iteration
                     // ends there; cancellation also ends it —
                     // [conc.cancel.points]).
                     TyKind::Chan(elem) => elem,
                     TyKind::Error | TyKind::Never => self.error_ty(),
-                    // s152: a `Map` is walked through `pairs()`
+                    // wolf-lang#324: a `Map` is walked through `pairs()`
                     // (`[type.map]`); iterating the map value itself
                     // is not ruled — refused by name, not typed.
                     TyKind::Map(..) => {
@@ -13698,7 +13698,7 @@ impl<'a> Checker<'a> {
             reason: Reason::ReturnOfFn(name),
             because: Some(because),
         };
-        // s213 (wolf-lang#572, `[type.fn.never]`): a `-> never` fn has
+        // `bc173bf` (wolf-lang#572, `[type.fn.never]`): a `-> never` fn has
         // no `return` — the value's type (or `()`) is the mismatch.
         if matches!(self.kind_of(ret), TyKind::Never) {
             let t = match d.value() {
@@ -13724,7 +13724,7 @@ impl<'a> Checker<'a> {
     // ------------------------------------------------------ closures ---
 
     /// `[a, b, c]` in SYNTHESIS position (`[type.list.lit.elem]`,
-    /// s158 wolf-lang#154): the first element fixes the element type
+    /// wolf-lang#357 wolf-lang#154): the first element fixes the element type
     /// and every later one is checked against it, so the first element
     /// that does not fit is the error site and the first element is
     /// its "because". An empty literal has nothing to read and nothing
@@ -13902,8 +13902,8 @@ impl<'a> Checker<'a> {
                     );
                     return Ok(());
                 }
-                // s105: collect this closure's own capture set (the
-                // s73 machinery, keyed by the closure's span) — locals
+                // `fc7fdec`: collect this closure's own capture set (the
+                // `8f49989` machinery, keyed by the closure's span) — locals
                 // resolving below this depth are captures.
                 self.capture_frames.push(CaptureFrame {
                     limit: self.scopes.len(),
@@ -13939,7 +13939,7 @@ impl<'a> Checker<'a> {
                 // The body checks against its OWN result var; the
                 // context's `ret` unifies afterwards, wrapped in the
                 // closure's raised row when its `?`s made it fallible
-                // (s73 closure rows). A `return` in the body meets
+                // (`8f49989` closure rows). A `return` in the body meets
                 // the same var (#268).
                 let body_t = self.fresh(NumKind::Any, e.span);
                 // `[type.unit.context]`: a closure checked against a
@@ -14006,11 +14006,11 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Wrap a closure's result in the row its `?`s raised (s73) —
+    /// Wrap a closure's result in the row its `?`s raised (`8f49989`) —
     /// flattened when the result is itself fallible (D51, #34: a
     /// nested `(T ! a) ! b` is the one union `T ! {a, b}`). The case
     /// is a task whose tail is `ch.send(v)` and whose body also `?`s
-    /// (s146, wolf-lang#275; chapter 10's `answer.send(words_of(t)?)`):
+    /// (wolf-lang#288, wolf-lang#275; chapter 10's `answer.send(words_of(t)?)`):
     /// `() ! {closed, cancelled, unknown}`, never
     /// `(() ! {closed, cancelled}) ! {unknown}`, which no tier lowers.
     /// The spawn's re-raise width check keeps reading the `?`-raised
@@ -14034,7 +14034,7 @@ impl<'a> Checker<'a> {
     fn synth_closure(&mut self, e: &GreenNode) -> R<TyId> {
         let d = ClosureExpr::cast(e).expect("kind");
         let params: Vec<_> = d.params().into_iter().flat_map(|p| p.params()).collect();
-        // s105: the closure's own capture set (see `check_closure`).
+        // `fc7fdec`: the closure's own capture set (see `check_closure`).
         self.capture_frames.push(CaptureFrame {
             limit: self.scopes.len(),
             caps: Vec::new(),
@@ -14094,7 +14094,7 @@ impl<'a> Checker<'a> {
         };
         self.expect_unify(d.body().map(|b| b.span).unwrap_or(e.span), ret, &tail_exp);
         // A closure whose `?`s raised becomes fallible: its return
-        // type wraps into `!T` with the collected row (s73).
+        // type wraps into `!T` with the collected row (`8f49989`).
         let ret = if raised.is_empty() {
             ret
         } else {
@@ -14107,7 +14107,7 @@ impl<'a> Checker<'a> {
     /// #116b — a nested named `fn` in statement position: typed as a
     /// capture-free fn VALUE (the closure recipe with a declared
     /// signature), bound by name like a `let`. The fn type records at
-    /// the DECL's span, so lowering's closure machinery (s105) picks
+    /// the DECL's span, so lowering's closure machinery (`fc7fdec`) picks
     /// it up unchanged; an empty capture set records there too, which
     /// is also the enforcement point — a nested fn that reaches an
     /// enclosing local refuses by name rather than growing an env.
@@ -14235,11 +14235,11 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// wolf-lang#466 (s186) — a call to a nested fn that declares a
+    /// wolf-lang#466 (wolf-lang#485) — a call to a nested fn that declares a
     /// `mut` or `take` parameter, by its name. The call surface
     /// carries the DECLARED parameters, so `wolf_mem` holds the site
     /// to X1 exactly as for a module fn: `f(mut xs)` against `mut xs`
-    /// is legal and `f(xs)` is E1007 (before s186 it was the reverse —
+    /// is legal and `f(xs)` is E1007 (before wolf-lang#485 it was the reverse —
     /// the synthesized `read` params of a fn-typed callee). No
     /// `decl_span`: the callee is not an item, and the lowering finds
     /// the body through the binding.
@@ -14405,7 +14405,7 @@ impl<'a> Checker<'a> {
     /// so `-2147483648` fits `i32` while a bare `2147483648` does not;
     /// a `wrapping[…]` type wraps its arithmetic, never its literals,
     /// so it is checked at its scalar's width.
-    /// E0819 (kw08, `[abi.layout.packed]`): a field of a
+    /// E0819 (wolf-lang#573, `[abi.layout.packed]`): a field of a
     /// `#[repr(c, packed)]` struct may be read and written but never
     /// lent. A `mut` argument or receiver hands the callee the field's
     /// address, and so does an aggregate passed or received `read`; in
@@ -14724,7 +14724,7 @@ fn parse_int_text(text: &str) -> Option<i128> {
 }
 
 /// Cook a `char` literal's source text (`'a'`, `'\n'`, `'\u{1F43A}'`)
-/// into its scalar value — THE one decoder (s121, `[gram.lex.char]`),
+/// into its scalar value — THE one decoder (`a900b8c`, `[gram.lex.char]`),
 /// shared by sema, the native lowering (`wolf_wir`) and the checked
 /// executor (`wolf_mem`) so the three lanes cannot drift. The lexer
 /// already refused malformed shapes (E0110), so `None` here means a
@@ -14733,7 +14733,7 @@ fn parse_int_text(text: &str) -> Option<i128> {
 /// The escape set is the string set plus `\'`:
 /// `\n \t \r \\ \' \" \0 \xNN \u{1–6 hex}`.
 /// Which half of a `T ! {row}` scrutinee an arm pattern belongs to
-/// (`[type.row.match]`, s197, ruling #21). THE one rule, replayed by
+/// (`[type.row.match]`, wolf-lang#510). THE one rule, replayed by
 /// the checked machine and the WIR lowering so every tier sorts arms
 /// the same way: `_` covers both halves; a bare identifier or a path
 /// head that names a tag of the row (by its dotted spelling or its
@@ -14857,7 +14857,7 @@ fn single_ident(pat: &GreenNode, src: &[u8]) -> Option<String> {
     None
 }
 
-/// s98 (D47's storage rule): does this expression SPELL a place — a
+/// `de9b737` (D47's storage rule): does this expression SPELL a place — a
 /// binding or module global (path), a field of a place, an index into
 /// a place, possibly parenthesized? Syntactic on purpose: a path that
 /// names a fn item fails the impl check first (E0811 — fn types carry
@@ -14894,7 +14894,7 @@ fn chain_is_bare(n: &GreenNode) -> bool {
     }
 }
 
-/// The host builtin table (`[os.host]`, s163 — wolf-lang#181): every
+/// The host builtin table (`[os.host]`, wolf-lang#399 — wolf-lang#181): every
 /// prelude function the checker types through `call_host_stub`, as its
 /// parameter types and its result, the row included. `None` for any
 /// other name. Pure over the type table, so the spec annex's pin test
@@ -14962,14 +14962,14 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             rowed(table, unit, &["not_found", "denied", "io"]),
         ),
         "fs_exists" => (vec![str_], bool_),
-        // The s90 fs surface (wolf-lang#51/#52). Four themes, one
+        // The `17ba766` fs surface (wolf-lang#51/#52). Four themes, one
         // rule: anything a tier-1 platform cannot promise is a
         // declared ROW, never a doc comment and never a `#[cfg]`.
         //
         // MODES. `fs_open_mode(path, mode)` is the moded open the
         // family never had — 0 read, 1 write (create+truncate),
         // 2 append (create), 3 read-write (create, no truncate),
-        // 4 create-new (exclusive), and since s149 (#289,
+        // 4 create-new (exclusive), and since wolf-lang#306 (#289,
         // `[os.fs.open]`) 5 read-non-blocking — mode 0 with
         // `O_NONBLOCK` on the hosts that have it, so an open
         // cannot park on a fifo nobody writes and a server can
@@ -14989,10 +14989,10 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["not_found", "denied", "exists", "invalid", "io"],
             ),
         ),
-        // BYTES. `List[byte]` is the byte carrier (s136,
+        // BYTES. `List[byte]` is the byte carrier (wolf-lang#236,
         // wolf-lang#231): the octet type D72 ruled, one ledger byte
-        // per payload byte on every tier — before s136 these were
-        // `List[int]`, the carrier s77's `bytes()` and s81's
+        // per payload byte on every tier — before wolf-lang#236 these were
+        // `List[int]`, the carrier s77's `bytes()` and `e794ea7`'s
         // `str_from_utf8` had established, and a 64 KiB read
         // charged 16x its payload. No `utf8` row anywhere here: a
         // file holding a lone `0x80` is data, and refusing to carry
@@ -15087,7 +15087,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![str_],
             rowed(table, int_, &["not_found", "denied", "io"]),
         ),
-        // s142 (#261, `[os.fs.fstat]`): the stat on an OPEN handle
+        // wolf-lang#269 (#261, `[os.fs.fstat]`): the stat on an OPEN handle
         // — kind, size and mtime from one `metadata()` on the file
         // the program is about to read anyway (nginx's `fstat`),
         // as `[kind, size, modified_ms]` (kind 0 file, 1 directory,
@@ -15100,7 +15100,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, list_int, &["not_found", "denied", "io"]),
             )
         }
-        // s218 (#625, #536, `[os.fs.stat]`): the full record by path —
+        // wolf-lang#637 (#625, #536, `[os.fs.stat]`): the full record by path —
         // 20 words, the first three `fs_fstat`'s — from ONE host call;
         // `fs_stat` follows a final link, `fs_lstat` answers the link
         // itself. The row set is `fs_size`'s.
@@ -15111,7 +15111,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, list_int, &["not_found", "denied", "io"]),
             )
         }
-        // s272 (#686, `[os.fs.statfs]`; R-s272-1): the record of the file
+        // wolf-lang#1009 (#686, `[os.fs.statfs]`): the record of the file
         // system that holds a path — twelve words, a `have` word first, from
         // one host call. The row set is `fs_stat`'s.
         "fs_statfs" => {
@@ -15121,7 +15121,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, list_int, &["not_found", "denied", "io"]),
             )
         }
-        // s218 (#625, `[os.fs.readlink]`): the link's target as the
+        // wolf-lang#637 (#625, `[os.fs.readlink]`): the link's target as the
         // host stored it — bytes, because a name need not be UTF-8.
         // `invalid` is a path that is not a link.
         "fs_read_link" => {
@@ -15131,7 +15131,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, list_byte, &["not_found", "denied", "invalid", "io"]),
             )
         }
-        // s218 (#626, `[os.fs.readdir]`): the directory in its own
+        // wolf-lang#637 (#626, `[os.fs.readdir]`): the directory in its own
         // order, each entry `[kind] ++ name bytes`; no `utf8` row — a
         // name is data, listed whatever its bytes.
         "fs_read_dir_entries" => {
@@ -15142,7 +15142,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, entries, &["not_found", "denied", "io"]),
             )
         }
-        // s230 (wolf-lang#346, `[os.fs.mode]`): `chmod` by path — the
+        // wolf-lang#712 (wolf-lang#346, `[os.fs.mode]`): `chmod` by path — the
         // permission, set-id and sticky bits become exactly `mode`
         // (0..=0o7777, else `invalid`); a final link is followed.
         // `unsupported` is a host with no permission bits (windows).
@@ -15154,7 +15154,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["not_found", "denied", "invalid", "unsupported", "io"],
             ),
         ),
-        // s230 (wolf-lang#346, `[os.fs.create.mode]`): `fs_open_mode`
+        // wolf-lang#712 (wolf-lang#346, `[os.fs.create.mode]`): `fs_open_mode`
         // and `fs_create_dir` with the permission bits a creation uses
         // (0..=0o777, less the umask), so a file is never wider than
         // asked for even for an instant.
@@ -15188,7 +15188,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ],
             ),
         ),
-        // s230 (wolf-lang#698, `[os.fs.symlink]`): `fs_symlink(target,
+        // wolf-lang#712 (wolf-lang#698, `[os.fs.symlink]`): `fs_symlink(target,
         // path)` — the target stored verbatim, as `fs_read_link` reads
         // it back; an empty target is `invalid`.
         "fs_symlink" => (
@@ -15206,7 +15206,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ],
             ),
         ),
-        // s230 (wolf-lang#699, `[os.fs.link]`): `fs_link(existing,
+        // wolf-lang#712 (wolf-lang#699, `[os.fs.link]`): `fs_link(existing,
         // path)` — a second name; it never replaces and never follows a
         // final link in `existing`.
         "fs_link" => (
@@ -15217,7 +15217,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["not_found", "denied", "exists", "cross_device", "io"],
             ),
         ),
-        // s230 (wolf-lang#700, `[os.fs.times]`): `fs_set_times(path,
+        // wolf-lang#712 (wolf-lang#700, `[os.fs.times]`): `fs_set_times(path,
         // atime_s, atime_ns, mtime_s, mtime_ns, follow)` — one
         // `utimensat`; a nanosecond word is 0..=999999999, -1 "now" or
         // -2 "leave", anything else `invalid`.
@@ -15225,11 +15225,11 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![str_, int_, int_, int_, int_, bool_],
             rowed(table, unit, &["not_found", "denied", "invalid", "io"]),
         ),
-        // s230 (wolf-lang#702, `[os.fs.truncate]`): `ftruncate` on a
+        // wolf-lang#712 (wolf-lang#702, `[os.fs.truncate]`): `ftruncate` on a
         // handle; a negative length is `invalid`, every host refusal
         // `io`.
         "fs_truncate" => (vec![int_, int_], rowed(table, unit, &["invalid", "io"])),
-        // s236 (wolf-lang#701, `[os.fs.owner]`): `fs_set_owner(path, uid,
+        // wolf-lang#747 (wolf-lang#701, `[os.fs.owner]`): `fs_set_owner(path, uid,
         // gid, follow)` — one `fchownat`; an id is -1 ("leave") or
         // 0..=4294967294, anything else `invalid`, as is an id the host
         // has no mapping for. `follow` false changes a link itself.
@@ -15242,13 +15242,13 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["not_found", "denied", "invalid", "unsupported", "io"],
             ),
         ),
-        // s236 (`[os.fs.owner]`): the same change on a handle
+        // wolf-lang#747 (`[os.fs.owner]`): the same change on a handle
         // (`fchown`) — the file the handle holds, whatever its name.
         "fs_set_owner_fd" => (
             vec![int_, int_, int_],
             rowed(table, unit, &["denied", "invalid", "unsupported", "io"]),
         ),
-        // s248 (wolf-lang#796, `[os.fs.sync]`): the atomic save's syncs —
+        // wolf-lang#804 (wolf-lang#796, `[os.fs.sync]`): the atomic save's syncs —
         // a handle's bytes on the disk (every refusal `io`), and a
         // directory's entries (`invalid` a name that is no directory;
         // `unsupported` windows, by name).
@@ -15261,11 +15261,11 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["not_found", "denied", "invalid", "unsupported", "io"],
             ),
         ),
-        // s248 (wolf-lang#797, `[os.fs.realpath]`): the canonical path,
+        // wolf-lang#804 (wolf-lang#797, `[os.fs.realpath]`): the canonical path,
         // as realpath(3) resolves it; a missing name (a dangling link
         // too) `not_found`, every other refusal `io`.
         "fs_realpath" => (vec![str_], rowed(table, str_, &["not_found", "io"])),
-        // s254 (wolf-lang#820, `[os.fs.access]`): access(2) — the path and
+        // wolf-lang#848 (wolf-lang#820, `[os.fs.access]`): access(2) — the path and
         // the mode bits (0 exists; 4 read, 2 write, 1 execute); `invalid` a
         // mode outside 0..7; `unsupported` windows, by name.
         "fs_access" => (
@@ -15276,7 +15276,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["not_found", "denied", "invalid", "unsupported", "io"],
             ),
         ),
-        // s254 (#820, `[os.fs.lock]`): the advisory lock on a handle (1
+        // wolf-lang#848 (#820, `[os.fs.lock]`): the advisory lock on a handle (1
         // shared, 2 exclusive), tried once — `busy` held elsewhere;
         // `unsupported` a host with no lock (PAX); and its release.
         "fs_lock" => (
@@ -15284,13 +15284,13 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             rowed(table, unit, &["busy", "invalid", "unsupported", "io"]),
         ),
         "fs_unlock" => (vec![int_], rowed(table, unit, &["unsupported", "io"])),
-        // s254 (#820, `[os.fs.fstat.record]`): `[os.fs.stat]`'s twenty words
+        // wolf-lang#848 (#820, `[os.fs.fstat.record]`): `[os.fs.stat]`'s twenty words
         // from the handle; every refusal `io`.
         "fs_fstat_record" => {
             let list_int = table.intern(TyKind::List(int_));
             (vec![int_], rowed(table, list_int, &["io"]))
         }
-        // s254 (#820, `[os.fs.mkfifo]`): a fifo, `fs_create_dir_mode`'s rows.
+        // wolf-lang#848 (#820, `[os.fs.mkfifo]`): a fifo, `fs_create_dir_mode`'s rows.
         "fs_mkfifo" => (
             vec![str_, int_],
             rowed(
@@ -15306,7 +15306,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ],
             ),
         ),
-        // s254 (#818, `[os.fs.nonblock]`): the handle's O_NONBLOCK, set or
+        // wolf-lang#848 (#818, `[os.fs.nonblock]`): the handle's O_NONBLOCK, set or
         // cleared (`invalid` 0..2; `unsupported` windows); and one write,
         // the count taken, `busy` when a non-blocking handle takes nothing.
         "fs_set_nonblock" => (
@@ -15320,7 +15320,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, int_, &["busy", "invalid", "io"]),
             )
         }
-        // s277 (#707, `[os.fs.at.open]`; R-s277-2): `openat` relative to a
+        // wolf-lang#1034 (#707, `[os.fs.at.open]`): `openat` relative to a
         // held directory — `fs_open_perm`'s open word, permission and rows;
         // `invalid` is also a name that is empty or absolute, and the host's
         // ENOTDIR or ELOOP; `unsupported` windows.
@@ -15339,7 +15339,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ],
             ),
         ),
-        // s277 (#707, `[os.fs.at.stat]`, `[os.fs.at.lstat]`): the record of
+        // wolf-lang#1034 (#707, `[os.fs.at.stat]`, `[os.fs.at.lstat]`): the record of
         // a name relative to a held directory, following a final link or
         // not — `fs_stat`'s twenty words and rows, with the family's
         // `invalid` and `unsupported`.
@@ -15354,7 +15354,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ),
             )
         }
-        // s277 (#707, `[os.fs.at.remove]`, `[os.fs.at.remove.dir]`):
+        // wolf-lang#1034 (#707, `[os.fs.at.remove]`, `[os.fs.at.remove.dir]`):
         // `unlinkat`, plain and with `AT_REMOVEDIR` — `fs_remove`'s and
         // `fs_remove_dir`'s rows, with the family's two.
         "fs_remove_at" | "fs_remove_dir_at" => (
@@ -15365,7 +15365,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["not_found", "denied", "invalid", "unsupported", "io"],
             ),
         ),
-        // s277 (#1029, `[os.fs.at.mkdir]`): `mkdirat` — `fs_create_dir_mode`'s
+        // wolf-lang#1034 (#1029, `[os.fs.at.mkdir]`): `mkdirat` — `fs_create_dir_mode`'s
         // mode and rows.
         "fs_create_dir_at" => (
             vec![int_, str_, int_],
@@ -15382,7 +15382,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ],
             ),
         ),
-        // s277 (#1030, `[os.fs.at.symlink]`): `symlinkat(target, dir, name)`
+        // wolf-lang#1034 (#1030, `[os.fs.at.symlink]`): `symlinkat(target, dir, name)`
         // — `fs_symlink`'s verbatim target and rows.
         "fs_symlink_at" => (
             vec![str_, int_, str_],
@@ -15399,7 +15399,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ],
             ),
         ),
-        // s277 (#1031, #910, `[os.fs.at.link]`): `linkat` between two held
+        // wolf-lang#1034 (#1031, #910, `[os.fs.at.link]`): `linkat` between two held
         // directories, `follow` the final link's choice — `fs_link`'s rows,
         // with the family's two.
         "fs_link_at" => (
@@ -15418,7 +15418,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ],
             ),
         ),
-        // s277 (#707, `[os.fs.at.readdir]`): the held directory's own
+        // wolf-lang#1034 (#707, `[os.fs.at.readdir]`): the held directory's own
         // entries — `fs_read_dir_entries`' shape and rows, with the
         // family's two.
         "fs_read_dir_entries_at" => {
@@ -15433,7 +15433,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ),
             )
         }
-        // s277 (#1033, `[os.fs.mode.fd]`; R-s277-9): `fchmod` — the mode of
+        // wolf-lang#1034 (#1033, `[os.fs.mode.fd]`): `fchmod` — the mode of
         // the file a handle holds; `fs_set_owner_fd`'s rows.
         "fs_dir_stream_open" => (
             vec![str_],
@@ -15593,7 +15593,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ),
             )
         }
-        // s199 (#426, `[os.fs.seek]`, `[os.fs.tell]`,
+        // wolf-lang#512 (#426, `[os.fs.seek]`, `[os.fs.tell]`,
         // `[os.fs.read_at]`): the handle's offset. `unseekable` is a
         // pipe, fifo, socket or terminal (ESPIPE) — its own tag
         // because the response differs from `io`: read forward
@@ -15605,7 +15605,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             rowed(table, int_, &["invalid", "io", "unseekable"]),
         ),
         "fs_tell" => (vec![int_], rowed(table, int_, &["io", "unseekable"])),
-        // s200 (#417, `[os.fs.copy]`): `fs_read_chunk` then
+        // wolf-lang#627 (#417, `[os.fs.copy]`): `fs_read_chunk` then
         // `fs_write_chunk` fused — at most `max` bytes from `src`'s
         // offset to `dst`'s, both advancing, the count answered; the
         // host moves them where it can (linux `copy_file_range`,
@@ -15620,14 +15620,14 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, list_byte, &["eof", "invalid", "io", "unseekable"]),
             )
         }
-        // The s39 net builtin tier (blocking TCP v0): the row
+        // The `dae8ea0` net builtin tier (blocking TCP v0): the row
         // vocabulary is {refused, timeout, closed, io} — `closed`
         // is the peer's finish (the socket `eof`), `timeout` is
-        // declared now so the vocabulary is stable when s35/s40
+        // declared now so the vocabulary is stable when `bcbae98`/`73ea338`
         // deadlines make it routinely reachable. A forged or
         // wrong-kind fd is `io`, never a trap.
         "net_listen" => (vec![str_], rowed(table, int_, &["io"])),
-        // s136 (#227, `[os.net.unix]`): the unix-domain family, in
+        // wolf-lang#236 (#227, `[os.net.unix]`): the unix-domain family, in
         // the TCP pair's shape. The rows distinguish "this host
         // does not serve the family" (`unsupported` — windows at
         // this pin, by name) from "the path failed" (`exists` for
@@ -15651,7 +15651,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["unsupported", "refused", "not_found", "denied", "io"],
             ),
         ),
-        // s137 (#234, `[os.net.listen.opts]`): `net_listen` with
+        // wolf-lang#240 (#234, `[os.net.listen.opts]`): `net_listen` with
         // the two listener options a prefork server needs —
         // `reuse_port` (`SO_REUSEPORT` before the bind: N hands
         // share one port; what the kernel does with the group is
@@ -15660,20 +15660,20 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         // tell the host from the address: `unsupported` is the host
         // (windows, by name), `exists` an address another socket
         // holds — the "in use" row #234 asked for, in the
-        // vocabulary s136 gave the family — `denied` a privileged
+        // vocabulary wolf-lang#236 gave the family — `denied` a privileged
         // port. `(addr, false, 0)` is `net_listen(addr)`.
         "net_listen_with" => (
             vec![str_, bool_, int_],
             rowed(table, int_, &["unsupported", "exists", "denied", "io"]),
         ),
-        // s137 (#235, `[os.proc.inherit]`): take an OS descriptor
+        // wolf-lang#240 (#235, `[os.proc.inherit]`): take an OS descriptor
         // this process was HANDED (`os_spawn_with`'s inherit set
         // arrives as 3, 4, … in the child) as a listener. Not a
         // socket, not listening, a foreign family, or a number
         // already adopted: `io`; the host (windows) `unsupported`,
         // by name.
         "net_adopt_listener" => (vec![int_], rowed(table, int_, &["unsupported", "io"])),
-        // s253 (wolf-lang#815, `[os.proc.adopt]`; ruling asked R4): an
+        // wolf-lang#847 (wolf-lang#815, `[os.proc.adopt]`; ruling asked R4): an
         // inherited descriptor made an fs handle — 0..2 and a number past
         // i32 `invalid`, one not open or this process's own `io`, windows
         // `unsupported`.
@@ -15681,7 +15681,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![int_],
             rowed(table, int_, &["unsupported", "invalid", "io"]),
         ),
-        // s137 (#127, `[os.net.wait]`): readiness over a SET —
+        // wolf-lang#240 (#127, `[os.net.wait]`): readiness over a SET —
         // which of these handles can be read without blocking.
         // The answer is the subset, in the caller's order; an
         // EMPTY answer is the deadline expiring with nothing
@@ -15691,7 +15691,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             let list_int = table.intern(TyKind::List(int_));
             (vec![list_int, int_], rowed(table, list_int, &["io"]))
         }
-        // s290 (`[os.net.write.some]`): ONE send, never a park — the count
+        // wolf-lang#1102 (`[os.net.write.some]`): ONE send, never a park — the count
         // the host took; `busy` nothing taken, `closed` a peer gone,
         // `invalid` a list of the wrong width.
         "net_write_some" => {
@@ -15701,7 +15701,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, int_, &["busy", "closed", "invalid", "io"]),
             )
         }
-        // s290 (`[os.net.peer.cred]`): (pid, uid, gid) of a Unix-domain
+        // wolf-lang#1102 (`[os.net.peer.cred]`): (pid, uid, gid) of a Unix-domain
         // stream's peer; windows `unsupported`.
         "net_peer_cred" => {
             let triple = table.intern(TyKind::Tuple(vec![int_, int_, int_]));
@@ -15757,7 +15757,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             rowed(table, str_, &["closed", "timeout", "utf8", "io"]),
         ),
         "net_write" => (vec![int_, str_], rowed(table, unit, &["closed", "io"])),
-        // s115 (#137): the byte twins. `List[byte]` in/out (s136,
+        // `64a38f3` (#137): the byte twins. `List[byte]` in/out (wolf-lang#236,
         // #231 — `List[int]` before), no `utf8` row (bytes are
         // bytes — the `fs_read_bytes` posture over the socket); the
         // write keeps `invalid` declared exactly as `fs_write_bytes`
@@ -15793,7 +15793,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, unit, &["closed", "invalid", "timeout", "io"]),
             )
         }
-        // s141 (#254, `[os.net.writev]`): the gathered write — a
+        // wolf-lang#262 (#254, `[os.net.writev]`): the gathered write — a
         // `List[List[byte]]`, every part in order in one syscall,
         // with `net_write`'s rows exactly: `invalid` is
         // `net_write_bytes`'s FFI-shaped refusal, and a typed
@@ -15803,7 +15803,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             let parts = table.intern(TyKind::List(list_byte));
             (vec![int_, parts], rowed(table, unit, &["closed", "io"]))
         }
-        // s160 (#299, `[os.net.writev.head]`): the gather with a
+        // wolf-lang#373 (#299, `[os.net.writev.head]`): the gather with a
         // `str` head. A response head IS a `str`, and
         // `[mem.str.view.lend]` materializes a `List[byte]` for it
         // in a `let` or a push — so the one-syscall write cost a
@@ -15818,13 +15818,13 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, unit, &["closed", "io"]),
             )
         }
-        // s141 (#254, `[os.net.nodelay]`): Nagle off (`true`, the
+        // wolf-lang#262 (#254, `[os.net.nodelay]`): Nagle off (`true`, the
         // posture every stream is handed out with) or on for a
         // TCP stream; a listener, a unix stream or a forged
         // handle is `io`.
         "net_nodelay" => (vec![int_, bool_], rowed(table, unit, &["io"])),
         "net_close" => (vec![int_], rowed(table, unit, &["io"])),
-        // s106 (#45's builtin half): arm (`ms > 0`) or clear
+        // `7b5897b` (#45's builtin half): arm (`ms > 0`) or clear
         // (`ms <= 0`) a per-socket deadline budget — every
         // subsequent parking call on that socket (`accept`,
         // `read`, `write`) resolves as its row's `timeout` tag
@@ -15832,7 +15832,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         // a forged/closed fd (or a host that cannot hold a
         // deadline): `io`.
         "net_deadline" => (vec![int_, int_], rowed(table, unit, &["io"])),
-        // The s40 os/env builtin tier. `env_get`'s absent variable
+        // The `73ea338` os/env builtin tier. `env_get`'s absent variable
         // is the `missing` row (an outcome, never a sentinel);
         // `utf8` covers a value the host holds in a non-UTF-8
         // encoding. `env_set` rejects names the platform cannot
@@ -15851,16 +15851,16 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         }
         "env_get" => (vec![str_], rowed(table, str_, &["missing", "utf8"])),
         "env_set" => (vec![str_, str_], rowed(table, unit, &["invalid"])),
-        // s225 (wolf-lang#534, `[os.env.unset]`): remove a variable;
+        // wolf-lang#651 (wolf-lang#534, `[os.env.unset]`): remove a variable;
         // absent is not an error (POSIX `unsetenv`), and the names
         // `env_set` refuses are `invalid` here too.
         "env_unset" => (vec![str_], rowed(table, unit, &["invalid"])),
-        // `os_exe` (s90, #69) is `os_cwd`'s shape: a process-context
+        // `os_exe` (`17ba766`, #69) is `os_cwd`'s shape: a process-context
         // read whose one failure — no path, or one this str tier
         // cannot hold — is `io`. It exists so std.process's rig can
         // spawn ITSELF and finally witness a child's exit code.
         "os_cwd" | "os_exe" => (Vec::new(), rowed(table, str_, &["io"])),
-        // s137 (#233, `[os.cpus]`): the count of schedulable
+        // wolf-lang#240 (#233, `[os.cpus]`): the count of schedulable
         // cores, `os_cwd`'s shape without the string. Always
         // `>= 1` when it answers; a host that cannot is `io`, so
         // `worker_processes auto` can say it did not learn the
@@ -15873,7 +15873,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         // The process trio (I13 `exec`): argv-array only — there
         // is deliberately NO shell-string spawn anywhere. v0 stdio
         // is null-wired (pipes arrive with the std facade over the
-        // s38 io traits); `signal` is a child that died without an
+        // `5be3dd2` io traits); `signal` is a child that died without an
         // exit code.
         "os_spawn" => {
             let list_str = table.intern(TyKind::List(str_));
@@ -15882,7 +15882,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, int_, &["not_found", "denied", "io"]),
             )
         }
-        // s137 (#235, `[os.proc.inherit]`): `os_spawn` with the
+        // wolf-lang#240 (#235, `[os.proc.inherit]`): `os_spawn` with the
         // program named apart from its arguments and an INHERIT
         // set — this process's net handles, which the child
         // receives as descriptors 3, 4, … in the order given (the
@@ -15930,7 +15930,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![str_],
             rowed(table, unit, &["not_found", "denied", "io"]),
         ),
-        // s272 (#921, `[os.proc.chroot]`; R-s272-5): `chroot(2)` alone, the
+        // wolf-lang#1009 (#921, `[os.proc.chroot]`): `chroot(2)` alone, the
         // working directory left as it is — `os_chdir`'s rows and windows'
         // `unsupported`.
         "os_chroot" => (
@@ -15940,12 +15940,12 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         // s215 (`[os.fs.isatty]`): whether a handle names a terminal;
         // a closed or forged handle is `io`.
         "os_isatty" => (vec![int_], rowed(table, bool_, &["io"])),
-        // s230 (wolf-lang#704, `[os.fs.umask]`): set the process's file
+        // wolf-lang#712 (wolf-lang#704, `[os.fs.umask]`): set the process's file
         // mode creation mask and answer the one it replaced — POSIX's
         // only form. `invalid` is a mask outside 0..=0o777;
         // `unsupported` a host with no mask (windows).
         "os_umask" => (vec![int_], rowed(table, int_, &["invalid", "unsupported"])),
-        // s225 (wolf-lang#534, `[os.proc.exec]`): replace the running
+        // wolf-lang#651 (wolf-lang#534, `[os.proc.exec]`): replace the running
         // program. `os_exec(exe, argv, env, map)` — argv WHOLE (argv[0]
         // included), env the complete environment as `NAME=VALUE`
         // entries, map `os_spawn_fds`'s pairs with an unmapped 0..2 left
@@ -15965,7 +15965,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         }
         "os_wait" => (vec![int_], rowed(table, int_, &["signal", "io"])),
         "os_kill" => (vec![int_], rowed(table, unit, &["io"])),
-        // signal RECEPTION (s114, #126): the abstraction is by
+        // signal RECEPTION (`d99d81a`, #126): the abstraction is by
         // MEANING — the set is a bitmask (reload=1, terminate=2,
         // quit=4, upgrade=8). `listen` registers interest, `wait`
         // parks the task until one of the set arrives and returns
@@ -15974,7 +15974,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         // itself is a value, never a trap.
         "os_signal_listen" | "os_signal_raise" => (vec![int_], rowed(table, unit, &["io"])),
         "os_signal_wait" => (vec![int_], rowed(table, int_, &["io"])),
-        // s219 (wolf-lang#622, `[os.signal.disp]`, `[os.signal.poll]`):
+        // wolf-lang#636 (wolf-lang#622, `[os.signal.disp]`, `[os.signal.poll]`):
         // a meaning's disposition set to ignored or to the host default
         // (`unsupported` on windows, by name), and the non-blocking take
         // of a queued meaning (0 = none yet). The set gains INTERRUPT=16,
@@ -15982,7 +15982,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         "os_signal_ignore" | "os_signal_default" => {
             (vec![int_], rowed(table, unit, &["unsupported", "io"]))
         }
-        // s246 (wolf-lang#783, `[os.signal.disp.one]`): ONE meaning in the
+        // wolf-lang#789 (wolf-lang#783, `[os.signal.disp.one]`): ONE meaning in the
         // sending shape — one bit of the table or `-N` — ignored or back
         // to its default; 0, `KILL`, `STOP` and every other shape refusal
         // `invalid`, windows `unsupported`, the host's refusal `io`.
@@ -15990,11 +15990,11 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![int_],
             rowed(table, unit, &["unsupported", "invalid", "io"]),
         ),
-        // s246 (wolf-lang#784, `[os.signal.exit]`): this process ended by one
+        // wolf-lang#789 (wolf-lang#784, `[os.signal.exit]`): this process ended by one
         // meaning's signal (the sending shape); it returns only a shape
         // refusal (`invalid`) or windows' `unsupported`.
         "os_exit_signal" => (vec![int_], rowed(table, unit, &["unsupported", "invalid"])),
-        // s253 (wolf-lang#811, `[os.proc.core]`; ruling asked R1): the core
+        // wolf-lang#847 (wolf-lang#811, `[os.proc.core]`; ruling asked R1): the core
         // limit (soft, hard; -1 unlimited), its set — the shape `invalid`,
         // windows `unsupported`, a raise the host refuses `denied` — and an
         // end that dumps no core.
@@ -16007,7 +16007,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             rowed(table, unit, &["unsupported", "invalid", "denied"]),
         ),
         "os_core_off" => (Vec::new(), rowed(table, unit, &["unsupported"])),
-        // s272 (#922, `[os.proc.priority]`; R-s272-6): the nice value and
+        // wolf-lang#1009 (#922, `[os.proc.priority]`): the nice value and
         // its change by a delta, `nice(2)`'s shape — a lowering without the
         // privilege `denied` (EPERM or EACCES, told apart by `os_error`),
         // windows `unsupported`.
@@ -16016,7 +16016,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![int_],
             rowed(table, unit, &["unsupported", "denied", "io"]),
         ),
-        // s253 (wolf-lang#819, `[os.uname]`; ruling asked R5): the OS and the
+        // wolf-lang#847 (wolf-lang#819, `[os.uname]`; ruling asked R5): the OS and the
         // architecture the program runs on, as the kernel answers; no row.
         "os_name" | "os_arch" => (Vec::new(), str_),
         // wolf-lang#858 (`[os.hostname]`): the kernel's node name, read on
@@ -16027,11 +16027,11 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             rowed(table, str_, &["unsupported", "utf8", "io"]),
         ),
         "os_signal_poll" => (vec![int_], rowed(table, int_, &["io"])),
-        // s234 (wolf-lang#719, `[os.signal.wait.fd]`): park until a
+        // wolf-lang#725 (wolf-lang#719, `[os.signal.wait.fd]`): park until a
         // meaning in the set is delivered (answered) or the descriptor
         // has something to read (0); windows `unsupported`.
         "os_signal_wait_fd" => (vec![int_, int_], rowed(table, int_, &["unsupported", "io"])),
-        // s248 (wolf-lang#795, `[os.signal.wait.fds]`; ruling #93 R2 A): the
+        // wolf-lang#804 (wolf-lang#795, `[os.signal.wait.fds]`): the
         // wait over several descriptors, a set and a deadline — (the lowest
         // ready index or -1, the meaning or 0); a deadline below -1 is
         // `invalid`.
@@ -16043,7 +16043,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, pair, &["invalid", "unsupported", "io"]),
             )
         }
-        // s290 (`[os.ready.wait]`): the one wait over both tables and a
+        // wolf-lang#1102 (`[os.ready.wait]`): the one wait over both tables and a
         // set — ([index, facts, …], the meaning or 0).
         "os_wait_ready" => {
             let list_int = table.intern(TyKind::List(int_));
@@ -16053,7 +16053,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, pair, &["invalid", "unsupported", "io"]),
             )
         }
-        // s290 (`[os.ready.set]`): the set the kernel holds — its handle,
+        // wolf-lang#1102 (`[os.ready.set]`): the set the kernel holds — its handle,
         // an entry added, changed or removed under the caller's key, a wait
         // answering ([key, facts, …], the meaning or 0), its close.
         "os_ready_open" => (Vec::new(), rowed(table, int_, &["unsupported", "io"])),
@@ -16070,11 +16070,11 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             )
         }
         "os_ready_close" => (vec![int_], rowed(table, unit, &["io"])),
-        // s232 (wolf-lang#681, `[os.signal.ignored]`): the listenable
+        // wolf-lang#715 (wolf-lang#681, `[os.signal.ignored]`): the listenable
         // meanings ignored now (before the program's first disposition
         // call, the ones it started with); windows `unsupported`.
         "os_signal_ignored" => (Vec::new(), rowed(table, int_, &["unsupported"])),
-        // s272 (#975, `[os.signal.action.one]`; R-s272-8): one meaning's
+        // wolf-lang#1009 (#975, `[os.signal.action.one]`): one meaning's
         // action in the sending shape, read and never changed — 0 default,
         // 1 ignored, 2 another handler; the shape `invalid`, windows
         // `unsupported`, the host's refusal of the GET `io` (its number in
@@ -16083,7 +16083,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![int_],
             rowed(table, int_, &["unsupported", "invalid", "io"]),
         ),
-        // s232 (wolf-lang#141, `[os.signal.send]`): one meaning (the
+        // wolf-lang#715 (wolf-lang#141, `[os.signal.send]`): one meaning (the
         // whole table, KILL and STOP included) to a process id > 0, or 0
         // to ask whether one could be sent.
         "os_signal_send" => (
@@ -16094,9 +16094,9 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["unsupported", "invalid", "not_found", "denied", "io"],
             ),
         ),
-        // s232 (`[os.signal.number]`): the host's number for a meaning.
+        // wolf-lang#715 (`[os.signal.number]`): the host's number for a meaning.
         "os_signal_number" => (vec![int_], rowed(table, int_, &["unsupported", "invalid"])),
-        // s241 (wolf-lang#739, `[os.signal.send.group]`,
+        // wolf-lang#768 (wolf-lang#739, `[os.signal.send.group]`,
         // `[os.signal.send.all]`; ruling #79 R1): one meaning (or `-N`, a
         // host number) to every member of a group (> 1), or to every
         // process this one may signal — `os_signal_send`'s rows.
@@ -16116,17 +16116,17 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 &["unsupported", "invalid", "not_found", "denied", "io"],
             ),
         ),
-        // s241 (wolf-lang#740, `[os.signal.host]`; #79 R4): the host's last
+        // wolf-lang#768 (wolf-lang#740, `[os.signal.host]`; #79 R4): the host's last
         // signal number and its C library's real-time range.
         "os_signal_last" => (Vec::new(), rowed(table, int_, &["unsupported"])),
         "os_signal_realtime" => {
             let pair = table.intern(TyKind::Tuple(vec![int_, int_]));
             (Vec::new(), rowed(table, pair, &["unsupported"]))
         }
-        // s241 (wolf-lang#741, `[os.signal.text]`; #79 R5): the C library's
+        // wolf-lang#768 (wolf-lang#741, `[os.signal.text]`; #79 R5): the C library's
         // words for a signal, in the C locale.
         "os_signal_text" => (vec![int_], rowed(table, str_, &["unsupported", "invalid"])),
-        // s219 (`[os.proc.job]`): `os_spawn_fds` plus the job-control
+        // wolf-lang#636 (`[os.proc.job]`): `os_spawn_fds` plus the job-control
         // trio done in the child before exec — a process group (-1
         // stay, 0 lead, > 0 join), the terminal's foreground (a handle
         // or -1) and the meanings set back to default.
@@ -16142,7 +16142,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ),
             )
         }
-        // s290 (`[os.proc.session]`): `os_spawn_job` with the child leading
+        // wolf-lang#1089 (`[os.proc.session]`): `os_spawn_job` with the child leading
         // a new session in place of the group and the terminal.
         "os_spawn_session" => {
             let list_str = table.intern(TyKind::List(str_));
@@ -16156,17 +16156,17 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ),
             )
         }
-        // s219 (`[os.proc.status]`): a child's pid, and its status — an
+        // wolf-lang#636 (`[os.proc.status]`): a child's pid, and its status — an
         // exit code, or -N for a death by signal N.
         "os_proc_pid" => (vec![int_], rowed(table, int_, &["io"])),
         "os_wait_status" => (vec![int_], rowed(table, int_, &["io"])),
-        // s246 (wolf-lang#785; ruling #88 R3 D): the same wait, a core the
+        // wolf-lang#789 (wolf-lang#785): the same wait, a core the
         // host wrote answered as -(256 + N); `os_wait_status` keeps -N.
         "os_wait_status_core" => (vec![int_], rowed(table, int_, &["io"])),
-        // s242 (wolf-lang#680, `[os.proc.poll]`; ruling owed): never
+        // wolf-lang#771 (wolf-lang#680, `[os.proc.poll]`; ruling owed): never
         // blocks — (h, status) for the first child that ended or stopped
         // (256 + N a stop by host signal N), or (-1, n), n still live.
-        // s246 (ruling #88 R3 D): `os_wait_poll_core`, the same poll with a
+        // wolf-lang#789: `os_wait_poll_core`, the same poll with a
         // core answered as -(256 + N).
         "os_wait_poll" | "os_wait_poll_core" => {
             let pair = table.intern(TyKind::Tuple(vec![int_, int_]));
@@ -16186,7 +16186,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             let pair = table.intern(TyKind::Tuple(vec![int_, int_]));
             (Vec::new(), rowed(table, pair, &["unsupported", "io"]))
         }
-        // s247 (ruling #90, `[os.proc.fork]`; ruling asked): a child that
+        // wolf-lang#803 (`[os.proc.fork]`; ruling asked): a child that
         // keeps running wolf code — (pid, h) in the parent, the child's id
         // and its handle in the child table, (0, -1) in the child; `busy`
         // the protocol's rule (a task, or tasks live), `io` the host's
@@ -16198,11 +16198,11 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, pair, &["busy", "io", "unsupported"]),
             )
         }
-        // s232 (wolf-lang#141, `[os.proc.self]`): this process's id
+        // wolf-lang#715 (wolf-lang#141, `[os.proc.self]`): this process's id
         // (every host has one) and its parent's (windows `unsupported`).
         "os_pid" => (Vec::new(), int_),
         "os_ppid" => (Vec::new(), rowed(table, int_, &["unsupported"])),
-        // s236 (wolf-lang#633, `[os.proc.ids]`): who this process runs
+        // wolf-lang#747 (wolf-lang#633, `[os.proc.ids]`): who this process runs
         // as — the real and effective user and group ids, and the
         // supplementary groups as the host lists them. windows has no
         // such ids: `unsupported`.
@@ -16213,7 +16213,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             let list_int = table.intern(TyKind::List(int_));
             (Vec::new(), rowed(table, list_int, &["unsupported", "io"]))
         }
-        // s236 (wolf-lang#742, `[os.proc.ids.set]`): become user `uid`,
+        // wolf-lang#747 (wolf-lang#742, `[os.proc.ids.set]`): become user `uid`,
         // group `gid`, with exactly the supplementary groups given —
         // for good, in the one order that works, read back; whole or
         // not at all.
@@ -16224,24 +16224,24 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, unit, &["denied", "invalid", "unsupported", "io"]),
             )
         }
-        // s219 (`[os.term]`): this process's group, the terminal's
+        // wolf-lang#636 (`[os.term]`): this process's group, the terminal's
         // foreground group and its mode (canonical=1, echo=2, signals=4,
         // vmin in bits 8..15, vtime in 16..23). windows: `unsupported`.
         "os_pgid" => (Vec::new(), rowed(table, int_, &["unsupported"])),
-        // s241 (wolf-lang#762, `[os.term.group]`; #79 R2): the CALLING
+        // wolf-lang#768 (wolf-lang#762, `[os.term.group]`; #79 R2): the CALLING
         // process into a group (0 leads a new one of its own).
         "os_set_pgid" => (
             vec![int_],
             rowed(table, unit, &["denied", "invalid", "unsupported", "io"]),
         ),
-        // s290 (`[os.term.session]`): the CALLING process into a session of
+        // wolf-lang#1089 (`[os.term.session]`): the CALLING process into a session of
         // its own (`setsid`), and its session id (`getsid(0)`).
         "os_setsid" => (
             Vec::new(),
             rowed(table, unit, &["denied", "unsupported", "io"]),
         ),
         "os_sid" => (Vec::new(), rowed(table, int_, &["unsupported"])),
-        // s292 (`[os.term.pty]`): a pseudo-terminal's (master, slave), both
+        // wolf-lang#1091 (`[os.term.pty]`): a pseudo-terminal's (master, slave), both
         // close-on-exec handles, `os_pipe`'s pair shape; and the slave's
         // name for a master.
         "os_term_open_pty" => {
@@ -16249,13 +16249,13 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             (Vec::new(), rowed(table, pair, &["unsupported", "io"]))
         }
         "os_term_pty_name" => (vec![int_], rowed(table, str_, &["unsupported", "io"])),
-        // s292 (`[os.term.size.set]`): the window's rows, columns and the
+        // wolf-lang#1091 (`[os.term.size.set]`): the window's rows, columns and the
         // two pixel sizes, each 0..65535 (`invalid` otherwise).
         "os_term_set_size" => (
             vec![int_, int_, int_, int_, int_],
             rowed(table, unit, &["invalid", "unsupported", "io"]),
         ),
-        // s292 (`[os.term.attr]`): one setting by RFC 4254's opcode, read
+        // wolf-lang#1091 (`[os.term.attr]`): one setting by RFC 4254's opcode, read
         // and set (`invalid` an op outside the vocabulary or a value
         // outside its op's range).
         "os_term_attr" => (
@@ -16274,7 +16274,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![int_, int_],
             rowed(table, unit, &["unsupported", "invalid", "io"]),
         ),
-        // s248 (wolf-lang#794, `[os.term.restore]`; ruling #93 R1 C): the
+        // wolf-lang#804 (wolf-lang#794, `[os.term.restore]`): the
         // restore at every exit the runtime owns — the handle, the mode the
         // set takes, and the bytes to write after it. `invalid` the mode's
         // shape, `io` a handle that is closed, forged or no terminal
@@ -16286,20 +16286,20 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 rowed(table, unit, &["invalid", "unsupported", "io"]),
             )
         }
-        // s234 (wolf-lang#719, `[os.term.size]`): the window's rows and
+        // wolf-lang#725 (wolf-lang#719, `[os.term.size]`): the window's rows and
         // columns, `os_pipe`'s pair shape.
         "os_term_size" => {
             let pair = table.intern(TyKind::Tuple(vec![int_, int_]));
             (vec![int_], rowed(table, pair, &["unsupported", "io"]))
         }
-        // s234 (`[os.term.chars]`): the twelve special characters, -1
+        // wolf-lang#725 (`[os.term.chars]`): the twelve special characters, -1
         // for one disabled.
         "os_term_chars" => {
             let list_int = table.intern(TyKind::List(int_));
             (vec![int_], rowed(table, list_int, &["unsupported", "io"]))
         }
-        // the OS random source (s118, #143): exactly n OS-provided
-        // entropy bytes as a `List[int]` (s115's byte carrier).
+        // the OS random source (`54857aa`, #143): exactly n OS-provided
+        // entropy bytes as a `List[int]` (`64a38f3`'s byte carrier).
         // Deliberately NO error row — the one os-tier surface
         // whose failure TRAPS ([os.random.trap]): a row would
         // invite the `else`-arm fallback to predictable bytes this
@@ -16310,15 +16310,15 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             let list_int = table.intern(TyKind::List(int_));
             (vec![int_], list_int)
         }
-        // The s40 time builtin tier (X12): ms integers — monotonic
+        // The `73ea338` time builtin tier (X12): ms integers — monotonic
         // from an arbitrary process-local anchor, wall ms since
         // the Unix epoch, and a blocking sleep.
         "time_now_ms" | "time_unix_ms" => (Vec::new(), int_),
         "time_sleep_ms" => (vec![int_], unit),
-        // s248 (wolf-lang#798, `[os.clock.ns]`): the monotonic clock in
+        // wolf-lang#804 (wolf-lang#798, `[os.clock.ns]`): the monotonic clock in
         // nanoseconds from `time_now_ms`'s anchor; no row, as it.
         "os_clock_ns" => (Vec::new(), int_),
-        // The s40 json builtin tier (pure; std.x.json's query
+        // The `73ea338` json builtin tier (pure; std.x.json's query
         // kernels). `parse` is any RFC 8259 violation, `missing`
         // a path that addresses nothing, `kind` a node of the
         // wrong kind for the operation. Paths are dotted
@@ -16329,8 +16329,8 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![str_, str_],
             rowed(table, int_, &["parse", "missing", "kind"]),
         ),
-        // The s81 str-construction border (#58): `List[byte] -> str
-        // ! {utf8}` (s136, #231 — `List[int]` before), pure like the
+        // The `e794ea7` str-construction border (#58): `List[byte] -> str
+        // ! {utf8}` (wolf-lang#236, #231 — `List[int]` before), pure like the
         // json family. The row is the whole point — s77 refused an
         // unchecked bytes-to-str path because that is the forging
         // hole, and this closes the gap the honest way: the
@@ -16342,7 +16342,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             let list_byte = byte_list(table);
             (vec![list_byte], rowed(table, str_, &["utf8"]))
         }
-        // The region accounting queries (s131, wolf-lang#187):
+        // The region accounting queries (wolf-lang#202, wolf-lang#187):
         // pure reads of the ledger `[mem.region.account]` names.
         // No row — the query cannot fail: the argument is a live
         // region binding by construction (the affine value's
@@ -16353,7 +16353,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             (vec![region_], int_)
         }
         "live_region_bytes" => (Vec::new(), int_),
-        // s200 (#407, `[os.fs.error]`): the host's number for the task's
+        // wolf-lang#627 (#407, `[os.fs.error]`): the host's number for the task's
         // most recent fallible fs-family call (0 when it succeeded or
         // failed before the host), and the host's text for a number.
         // Beside the row, never on it: a payload on the lowercase `io`
@@ -16361,7 +16361,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         // neither can fail.
         "os_error" => (Vec::new(), int_),
         "os_error_text" => (vec![int_], str_),
-        // s200 (#411, `[mem.list.bytes]`): the bulk byte scan, pure.
+        // wolf-lang#627 (#411, `[mem.list.bytes]`): the bulk byte scan, pure.
         // `find` and `count` are `str`'s words for the same questions;
         // a byte list answers them through the runtime's vectorised
         // loops. Absence is `none`, as `xs.get(i)` answers it.
@@ -16382,7 +16382,7 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
 
 /// `[type.method.home]` — the home module (`std.<name>`) of a std data
 /// type's constructor, or `None` for a type that has none. Public for
-/// the editor's member completion (s235), which lists a receiver's
+/// the editor's member completion (wolf-lang#726), which lists a receiver's
 /// home-module methods by this same table.
 pub fn home_of(k: &TyKind) -> Option<&'static str> {
     match k {

@@ -1,6 +1,6 @@
-//! s241 (D33; ruling #79 R6, #54's reading): the comptime sandbox
+//! wolf-lang#768 (#54's reading): the comptime sandbox
 //! categories of the group send, the move into a group and the host's
-//! signal table, which are also the capabilities s217 charges a package
+//! signal table, which are also the capabilities `0d1180b` charges a package
 //! for reaching them. A signal to a group or to every process is process
 //! control — `exec`, with `os_signal_send`. Moving this process into a
 //! group changes which group every later signal and terminal hand-over
@@ -37,7 +37,7 @@ fn each_s241_builtin_has_its_category() {
     }
 }
 
-/// Every s241 name is a host builtin with a signature of its arity: the
+/// Every wolf-lang#768 name is a host builtin with a signature of its arity: the
 /// table the spec's host-table block is rendered from knows each one.
 #[test]
 fn each_s241_builtin_has_a_signature() {

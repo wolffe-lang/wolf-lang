@@ -1,4 +1,4 @@
-//! The prelude census (s289, wolf-lang#1083 and #708): every ambient name,
+//! The prelude census (wolf-lang#1087, wolf-lang#1083 and #708): every ambient name,
 //! used as a value (`let f = NAME`), called (`NAME()`) and as a member's
 //! receiver (`NAME.member()`), and none may answer "a std/prelude stub
 //! without a signature" — the refusal that read as the compiler's limit

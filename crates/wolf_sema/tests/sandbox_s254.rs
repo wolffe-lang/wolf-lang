@@ -1,6 +1,6 @@
-//! s254 (D33; wolf-lang#820, #818): the comptime sandbox categories of what
+//! wolf-lang#848 (wolf-lang#820, #818): the comptime sandbox categories of what
 //! an editor's save path, journal and clipboard met, which are also the
-//! capabilities s217 charges a package for reaching them.
+//! capabilities `0d1180b` charges a package for reaching them.
 
 use wolf_sema::ctfe::SandboxCategory;
 use wolf_sema::ctfe::intrinsics::{host_stub, pure_builtin};
@@ -29,7 +29,7 @@ fn each_s254_builtin_has_its_category() {
     }
 }
 
-/// Every s254 name is a host builtin with a signature of its arity: the
+/// Every wolf-lang#848 name is a host builtin with a signature of its arity: the
 /// table the spec's host-table block is rendered from knows each one.
 #[test]
 fn each_s254_builtin_has_a_signature() {
