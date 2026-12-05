@@ -1724,7 +1724,7 @@ the runner; and `wolf fmt` a fixed point, with a gate.
   canonical is where the formatter stops.
 
 wolf-lang#848 — the fs gaps and the pipe write (wolf-lang#820, #818, #834; yew
-yew#7 G30, G32; pelt pelt#44). What an editor's save path, journal and
+yew#7 G30, G32; pelt#44). What an editor's save path, journal and
 clipboard met as absences, and a shell's working directory kept in the
 root; the spellings beyond the contract are rulings asked at audit
 (`[os.fs.gaps.note]` R1–R8), each recommendation what is built.
@@ -1762,13 +1762,13 @@ root; the spellings beyond the contract are rulings asked at audit
 - **`os_cwd()`'s answer lands in the region it is asked in** (#834,
   `[mem.region.escape]`): it went to the process root, so a loop asking
   it inside `region { }` kept the name every turn — 32 B a call for a
-  28-byte directory on both tiers, 0 now (pelt pelt#44 read 48 B for 39).
+  28-byte directory on both tiers, 0 now (pelt#44 read 48 B for 39).
   `os_cwd` is a site first (#374's order), so its answer returned out of
   the region it was asked in is E1010; the checked machine charges it to
   the region.
 
 wolf-lang#847 — the process calls (wolf-lang#811, #812, #815, #819; boreutils
-boreutils#43, yew yew#7 G26 and G31, pax's sigwolf). Five calls and one refusal
+boreutils#43, yew#7 G26 and G31, pax's sigwolf). Five calls and one refusal
 by name; the spellings beyond the contract are rulings asked at audit
 (`[os.process.calls.note]` R1–R7), each recommendation what is built.
 
@@ -2092,7 +2092,7 @@ exceed its RSS bound under load (#652, #731, open), a test flake.
 `conform-run --native`/`--release` give the program no terminal on
 standard input (#766). Carried from 0.2.33, open: #790, #791, #792.
 Filed since 0.2.33, open: by yew's lanes, #800 (no bitwise not), #801,
-#806–#810, #813–#822; by lobo's lobo#98, #805; by boreutils' boreutils#43, #811
+#806–#810, #813–#822; by lobo#98, #805; by boreutils#43, #811
 (no undumpable or core-limit call), #812. lupin 0.1.55 lags 0.2.34's
 seven names (wolf-interp#268, #269).
 
@@ -3223,7 +3223,7 @@ checked machine entirely.
   lupin 0.1.52 and 0.1.53 trap on a count of 128 or more where the
   rule answers (pinned by version and release commit, measured on both
   archives) and do not range-check a constant initialiser; lupin 0.1.54
-  answers both (wolf-interp wolf-lang#773, #251).
+  answers both (wolf-interp#255, #251).
 
 ## 0.2.30 — 2026-10-15
 
@@ -3578,7 +3578,7 @@ machine resolved a name for any of it.
   the same order; the checked machine sets the real ids of the `wolf`
   process the program runs as, as `os_umask` sets the real mask. lupin
   serves the two owner calls and refuses the five reads and
-  `os_set_ids` by name (wolf-interp's wolf-lang#747, released in lupin 0.1.53;
+  `os_set_ids` by name (wolf-interp#244, released in lupin 0.1.53;
   0.1.52 resolved none of the eight).
 - **Capabilities.** The five reads charge `env`, the owner calls `fs`,
   `os_set_ids` `exec`.
@@ -4124,7 +4124,7 @@ A grep for a declaration (`fn`, `let`, `var`, `const`, `type`,
 `struct`, `enum`) of any of the eight in wolf-std `98e1b7bc`, boreutils
 `abc59f5b`, lobo `d6bd15b2`, pelt `84a02dc1`, pax `1af462d5`, muzzle
 `7c95300e` and the book `2504a0fc` found **none**. The only calls are
-boreutils' boreutils#26 probes for the then-missing builtins
+boreutils#26 probes for the then-missing builtins
 (`notes/bu21/census/missing/`), which are notes and are not built. wolf-lang#657,
 wolf-lang#666, wolf-lang#668 and wolf-lang#697 add no prelude name.
 
@@ -4132,8 +4132,8 @@ wolf-lang#666, wolf-lang#668 and wolf-lang#697 add no prelude name.
 throughout: the seed, `trap(race)`, a UB finding inside a proc ends the
 run, the rendezvous back-edge, the deadlock through a closure, a task's
 ambient region and module state, exit 121 when the root domain is
-killed, `par` regions on checked first), wolf-lang#666 (R1–R6), wolf-lang#668 (
-a finished proc keeps its exit reason for now, #671; the parked
+killed, `par` regions on checked first), wolf-lang#666 (R1–R6), wolf-lang#668
+(a finished proc keeps its exit reason for now, #671; the parked
 worker's frames by option A as their own lane, #670), wolf-lang#697 (R1–R6:
 refuse now; a copying send stays the alternative), wolf-lang#712 (R1–R10,
 the umask the real process mask on the checked machine).
@@ -4266,7 +4266,7 @@ to R10).
 
 wolf-lang#637 let a program read what `ls -l` shows; these let it write the same
 words — what `chmod`, `touch`, `ln`, `mkdir -m`, `cp -p` and a shell's
-`umask` are made of (boreutils' boreutils#26 left them out for want of each).
+`umask` are made of (boreutils#26 left them out for want of each).
 Every call judges its arguments first (`invalid`, the same on every
 host), then says so by name where the host has no such operation
 (`unsupported`), then makes the host's one call.
@@ -4314,7 +4314,7 @@ host), then says so by name where the host has no such operation
   where it keeps the working directory to itself (`[os.fs.umask]` says
   why); the freestanding target refuses each by name; lupin mirrors
   seven and refuses `os_umask`, and a link's own times, by name
-  (wolf-interp wolf-lang#712). `os_error()` carries the host's number after each
+  (wolf-interp#236). `os_error()` carries the host's number after each
   new `fs_*` refusal.
 - **An octal or binary literal lowers (#688).** `0o755` and `0b101` ran
   on the checked machine and lupin and were refused by native and
@@ -4828,7 +4828,7 @@ json object with a repeated name.
   `{"a":3,"b":2}`). The root's own text is unchanged. All four machines
   answered first-wins before (the checked machine's `wolf_mem::json`,
   native and release's `wolf_rt::json`, and lupin); lupin's half is
-  wolf-interp wolf-lang#648, in lupin 0.1.50; `json_dup_lanes` pinned lupin
+  wolf-interp#225, in lupin 0.1.50; `json_dup_lanes` pinned lupin
   0.1.49 to its measured first-wins answers until then (dropped at
   this pairing).
   wolf-std's `tests/x/json/dom_typed_reads.lu` pinned first-wins (rows
@@ -4980,7 +4980,7 @@ negative narrow one).
   plain unsigned type is `0 - x` there, trapping `overflow` for any `x`
   but 0: `-x` on a `u8` printed `251` on native and release and `-5`
   on the checked machine, where lupin traps.
-- **lupin** (wolf-interp wolf-lang#638): a `wrapping[u64]` product past 2^127
+- **lupin** (wolf-interp#219): a `wrapping[u64]` product past 2^127
   trapped `overflow` (its `i128` multiply); it now keeps the low bits.
   Found by the sweep; `int_truth_lanes` pinned 0.1.48 and 0.1.49 by
   version and commit until 0.1.50 carried it (dropped at this pairing).
@@ -5147,7 +5147,7 @@ objects, which link no runtime, do not); that is layout, not behaviour.
   `env_unset` beside `env_set` (no `os_env_set`: `env_set` exists),
   `os_exec`'s execve shape, the handed environment's `PATH`, and the
   record-less checked exec.
-- **lupin** (wolf-interp wolf-lang#651) mirrors both; its exec is std's
+- **lupin** (wolf-interp#224) mirrors both; its exec is std's
   `CommandExt::exec` for descriptors 0..2 and refuses a map above 2 or
   a close by name. `exec_lanes` pinned 0.1.49 (`f516a5f`) and its
   trunk (`51cb491`) as pre-mirror by version and commit until 0.1.50
@@ -5197,7 +5197,7 @@ answers three words, and every path call still follows a link.
   link) without a stat per entry. `ls -U` prints this order.
 - Every machine: the checked machine reads the same metadata the runtime
   does, word for word; native and release call the runtime; lupin
-  mirrors all four (wolf-interp wolf-lang#637). A path is still a `str`, so a
+  mirrors all four (wolf-interp#218). A path is still a `str`, so a
   name that is not UTF-8 can be listed but not yet stat'd by name; the
   record from an open handle stays `fs_fstat`'s three words. Witnesses:
   `crates/wolf_driver/tests/fs_stat_lanes.rs` (every word against
@@ -6685,8 +6685,8 @@ THE TWENTY-FIRST. A `match` over a fallible value compiles and runs on
 every lane (`[type.row.match]`): an arm
 naming a tag of the scrutinee's row handles the error half, any other
 pattern handles the value half, and the match must cover both. A `?`
-inside a `defer` or `errdefer` is refused (
-`[type.row.defer]`, new E0611) where native and release overflowed the
+inside a `defer` or `errdefer` is refused
+(`[type.row.defer]`, new E0611) where native and release overflowed the
 compiler's stack, and a block's `errdefer` runs when the block's value
 is an error. An unannotated binding's literal takes
 `i32` at the binding, as lupin always answered, and three native and
@@ -6905,8 +6905,8 @@ The mid-end walked a natural loop's block set in `HashSet` order, so the version
 
 ## 0.2.20 — 2026-10-01
 
-THE TWENTIETH. Arguments are two-phase (
-`[mem.tier0.excl.4]`): a later argument may read what an earlier `mut`
+THE TWENTIETH. Arguments are two-phase
+(`[mem.tier0.excl.4]`): a later argument may read what an earlier `mut`
 argument claims, and may not write, move, re-claim or lend it — for a
 `mut` receiver too. Seven silent wrong answers in the published 0.2.19
 are fixed, and the checked machine no longer runs a slice's endpoints
@@ -10264,7 +10264,7 @@ either reading", and the formatter erased one of the two readings that
 sentence names.
 
 **`str.find` dispatches on the needle's length** (#335). A `&str`
-pattern constructs a Two-Way searcher on every call, and lobo's lobo#13
+pattern constructs a Two-Way searcher on every call, and lobo#13
 profile priced the family at 1.9% of a keepalive request — with the
 searcher's CONSTRUCTION at 0.69% by itself — for needles of one to four
 bytes. Short needles take a first-byte scan and a tail compare;
@@ -10276,7 +10276,7 @@ request head with a parser's six needles. No exported symbol moves.
 — and `grammar/structlit_paren.lu` spelled its point with an equality
 wolf-lang#328 made a refusal; the compiler's own ledger could not see either,
 because the phase each header named stops before the rung that
-answers. wolf-interp's wolf-interp#101 census found them from the other side.
+answers. wolf-interp#101's census found them from the other side.
 
 Not moved: **#345** was already discharged at `3a7703c` — wolf-lang#338's #318
 added `then` to `[gram.inv.ctx]` §6.2 with its position, and §6.2 is
@@ -10833,7 +10833,7 @@ the child can write.
 
 ### Two syscalls a request, gone (wolf-lang#306 — #289 closes, #290 closes)
 
-lobo's lobo#9 counted, with `strace -c -f` over a whole `ab` drive on
+lobo#9 counted, with `strace -c -f` over a whole `ab` drive on
 the linux runner, what a request costs the kernel on lobo and on the
 pinned nginx serving the same config: keepalive **7.41 against 6.14**,
 close **13.36 against 10.13**. Three of that gap were not lobo's code
