@@ -210,7 +210,7 @@ fn every_lane_refuses(entry: &Path, lupin_pre_mirror: &[(&str, &str)]) {
             None => assert_eq!(
                 lupin.verdict,
                 want,
-                "lupin {}'s answer on {} (the mirror of ruling #19 rode with wolf-interp's is67); \
+                "lupin {}'s answer on {} (the mirror of ruling #19 rode with wolf-interp#168); \
                  codes {:?}, stdout {:?}",
                 lupin.version,
                 entry.display(),
