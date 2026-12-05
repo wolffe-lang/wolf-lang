@@ -110,7 +110,7 @@ pub fn lookup(log_file: &Path, key: &str) -> Result<Option<LogRecord>, String> {
     Ok(None)
 }
 
-/// Append a record (the maintainer flow behind `wolf publish` v1).
+/// Append a record (the flow behind `wolf publish` v1).
 /// Append-only by contract: re-publishing an existing key is refused —
 /// even the author cannot swap bits under a tag.
 pub fn append(log_file: &Path, rec: &LogRecord) -> Result<(), String> {
