@@ -1,4 +1,4 @@
-//! Expression-level tree snapshots for the s03 ambiguity corpus
+//! Expression-level tree snapshots for the ambiguity corpus
 //! (`corpus/grammar/*.lu`, the `[gram.amb.*]` annex): the parser's
 //! answer to every pinned ambiguity, as a full tree shape — else
 //! binding, bracket postfix, closure extent, intdot, struct-literal
