@@ -138,7 +138,7 @@ region identity. `region.foreign` carries a role immediate now
 consumer that claims disjointness keys on the class:
 
 - the LLVM emitter gives all same-role foreign regions one `!alias.scope`;
-  header-vs-buffer separation is untouched, which is the alias-scope theorem and
+  header-vs-buffer separation is untouched, which is the foreign-region theorem and
   all `c7b7f02` needed.
 - `memopt` drops availability entries whose token names a foreign region at
   every call, at every store through a same-role foreign token, and on
