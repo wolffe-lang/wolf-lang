@@ -1,4 +1,4 @@
-//! s272 (wolf-lang#686, `[os.fs.statfs]`; accepted on
+//! wolf-lang#1009 (wolf-lang#686, `[os.fs.statfs]`; accepted on
 //! 2026-11-01, its recommendations implemented): the
 //! record of the FILE SYSTEM that holds a path — what `df` and `stat -f`
 //! print.
@@ -43,7 +43,7 @@ pub mod word {
     pub const WORDS: usize = 12;
 }
 
-/// The flags word's bits (R-s272-2): POSIX's two `statvfs` flags, the same
+/// The flags word's bits: POSIX's two `statvfs` flags, the same
 /// on every host.
 pub mod flag {
     /// The file system is mounted read-only (`ST_RDONLY`).

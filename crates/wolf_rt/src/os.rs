@@ -1,4 +1,4 @@
-//! The s40 native os/env runtime — argv, environment, cwd, exit.
+//! The `73ea338` native os/env runtime — argv, environment, cwd, exit.
 //!
 //! Semantics are `ubcheck.rs`'s `os_builtin`, entry for entry, with
 //! the one DOCUMENTED lane asymmetry: the checked machine's `env_set`
@@ -10,19 +10,19 @@
 //! `env_set` rejects `=`/NUL/empty names as `invalid`, argv drops the
 //! program name in `env_args`; `env_arg0` and `env_args_bytes` retain it.
 //!
-//! The process trio (`os_spawn`/`os_wait`/`os_kill`) crossed at s107
+//! The process trio (`os_spawn`/`os_wait`/`os_kill`) crossed at `3f4a007`
 //! (c26's last crossing, wolf-lang#118): a [`ChildTable`] over
 //! `std::process` — dense i64 handles into an id-keyed store (the
 //! NetTable shape), never raw pids, so a forged handle can never
 //! alias a foreign OS process. Argv is array-only, straight from the
 //! `List[str]` header (no shell-string spawn exists anywhere, by
-//! construction). Child stdio (s111, wolf-lang#129/F-0065): stdout
+//! construction). Child stdio (`21b129e`, wolf-lang#129/F-0065): stdout
 //! and stderr INHERIT the parent's — the child writes through, so a
 //! parent whose stdout is captured (conform-run's pipe, a test rig)
 //! sees the child's output in its own stream; stdin stays null-wired
 //! (a child never consumes the parent's input; it reads immediate
 //! EOF). Capture-to-string handles remain the named upstream ask on
-//! #129 — no capture surface is declared (s40/s107), and none is
+//! #129 — no capture surface is declared (`73ea338`/`3f4a007`), and none is
 //! invented here. The checked lane's `os_builtin` mirrors this
 //! wiring entry for entry.
 //!
@@ -49,7 +49,7 @@ use std::sync::Mutex;
 use crate::list::push_str;
 use crate::str::{ambient_copy, view, write_pair, write_word};
 
-/// The invocation as the C entry received it (s267, wolf-lang#962,
+/// The invocation as the C entry received it (wolf-lang#963, wolf-lang#962,
 /// `[abi.target.main]`). The compiled program's entry shim is `int
 /// main(int argc, char **argv, char **envp)`, and its first call hands the
 /// three to [`crate::native::__wolf_rt_main_start`], which records them
@@ -58,7 +58,7 @@ use crate::str::{ambient_copy, view, write_pair, write_word};
 /// library's start-up also hands its arguments to the runtime's own
 /// early-init code: a static musl link answered `argc=0` through the
 /// standard library's capture, which glibc fills and musl does not
-/// (ld02a's probe, black-box). Until the wolf entry runs (a wolf object
+/// (ligature#14's probe, black-box). Until the wolf entry runs (a wolf object
 /// linked under a foreign `main`; this crate's own tests) the record is
 /// empty and the readers keep the standard library's capture, as before.
 /// `envp` is recorded as handed and read by nothing yet: `env_vars` reads
@@ -269,9 +269,9 @@ pub extern "C" fn __wolf_rt_env_vars() -> i64 {
 /// `os_cwd() -> str ! {io}` — a non-UTF-8 cwd is `io` (unreachable
 /// through the str tier, the fs coarsening rule).
 ///
-/// s254 (wolf-lang#834; pelt#44): the name is copied into the CURRENT
+/// wolf-lang#848 (wolf-lang#834; pelt#44): the name is copied into the CURRENT
 /// region ([`crate::str::region_copy`]), as every materializing builtin
-/// since s160 and `net_read` since s228 — until here it went to the
+/// since wolf-lang#373 and `net_read` since wolf-lang#668/#673 — until here it went to the
 /// process root whatever region was open, so a shell asking it every
 /// turn inside a region of its own kept every answer (48 B a call for a
 /// 39-byte directory: the length rounded up to the root's 16-byte step).
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn __wolf_rt_os_cwd(out: i64) -> i64 {
     }
 }
 
-/// `os_cpus() -> int ! {io}` (s137, wolf-lang#233, `[os.cpus]`) — the
+/// `os_cpus() -> int ! {io}` (wolf-lang#240, wolf-lang#233, `[os.cpus]`) — the
 /// count of SCHEDULABLE cores, `>= 1`, or the `io` code.
 /// `available_parallelism` is the one call that answers it on every
 /// tier-1 host and answers the right thing: on linux it honours a
@@ -324,7 +324,7 @@ pub unsafe extern "C" fn __wolf_rt_os_cpus(out: i64) -> i64 {
     }
 }
 
-/// `os_exe() -> str ! {io}` (s90, wolf-lang#69) — the RUNNING
+/// `os_exe() -> str ! {io}` (`17ba766`, wolf-lang#69) — the RUNNING
 /// executable's path. Portable on every tier-1 target through
 /// `std::env::current_exe` (procfs on linux, `_NSGetExecutablePath` on
 /// macOS, `GetModuleFileNameW` on windows); a non-UTF-8 or
@@ -354,15 +354,15 @@ pub unsafe extern "C" fn __wolf_rt_os_exe(out: i64) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_exit(code: i64) -> ! {
     // `main` never returns through here, so the compiler's dump before
-    // `ret` cannot fire; this is the s45 counterpart. No-op in a
+    // `ret` cannot fire; this is the `9f7bdfe` counterpart. No-op in a
     // normal build.
     crate::prof::dump_on_exit();
-    // s248 (`[os.term.restore]`): the registered terminal restore.
+    // wolf-lang#804 (`[os.term.restore]`): the registered terminal restore.
     crate::term::restore_now();
     std::process::exit(code.rem_euclid(256) as i32)
 }
 
-// ------------------------- s107: the process trio (wolf-lang#118) --
+// ------------------------- `3f4a007`: the process trio (wolf-lang#118) --
 
 /// A process operation's failure: the row tag it raises. The
 /// vocabulary is `{not_found, denied, signal, io}` — `not_found` and
@@ -382,8 +382,8 @@ pub struct ChildTable {
     children: Vec<Option<Kid>>,
 }
 
-/// One child of the table: a spawn's (Rust's `Child`), or, since s247
-/// (ruling #90, `[os.proc.fork]`), one `os_fork` made, known by its process
+/// One child of the table: a spawn's (Rust's `Child`), or, since wolf-lang#803
+/// (`[os.proc.fork]`), one `os_fork` made, known by its process
 /// id alone — every table call serves both, by `waitpid` and `kill` on the
 /// id for a forked one.
 #[derive(Debug)]
@@ -403,7 +403,7 @@ impl Kid {
     }
 }
 
-/// A forked child's wait (s247): `waitpid(pid, 0)`, an interrupted call
+/// A forked child's wait (wolf-lang#803): `waitpid(pid, 0)`, an interrupted call
 /// asked again; the raw status, or `None` when the host has no such child
 /// (`ECHILD`: reaped already, or this process ignores `CHILD`).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -423,8 +423,8 @@ fn wait_forked(pid: libc::pid_t) -> Option<libc::c_int> {
 }
 
 /// A spawn the host refused, as its row: `not_found`, `denied`, or `io`
-/// for the rest (`ENOEXEC` among them since s260, #682). The host's
-/// number is kept in `os_error()` (`[os.fs.error]`'s word; s260): a
+/// for the rest (`ENOEXEC` among them since wolf-lang#896, #682). The host's
+/// number is kept in `os_error()` (`[os.fs.error]`'s word; wolf-lang#896): a
 /// shell that must say "not an executable format" reads `ENOEXEC` there
 /// instead of guessing from the file's first bytes.
 fn spawn_refusal(e: &std::io::Error) -> ProcErr {
@@ -462,7 +462,7 @@ impl ChildTable {
             .stderr(Stdio::inherit());
         #[cfg_attr(not(unix), allow(unused_variables))]
         let hooked = keep_pipe_ignore(&mut cmd);
-        // s260 (#682): a hooked spawn execs the program itself, and so
+        // wolf-lang#896 (#682): a hooked spawn execs the program itself, and so
         // does every spawn off glibc ([`EXEC_ALWAYS_OURS`]).
         #[cfg(unix)]
         if (hooked || EXEC_ALWAYS_OURS)
@@ -482,7 +482,7 @@ impl ChildTable {
         }
     }
 
-    /// `os_spawn_with(exe, args, inherit)` (s137, #235,
+    /// `os_spawn_with(exe, args, inherit)` (wolf-lang#240, #235,
     /// `[os.proc.inherit]`): [`ChildTable::spawn`] with an inherit set —
     /// OS descriptors (already mapped from this process's net handles
     /// by the shim) the child receives as **3, 4, …** in the order
@@ -580,7 +580,7 @@ impl ChildTable {
         if !inherit.is_empty() {
             return Err("unsupported");
         }
-        // s260 (#682): last, the exec itself — never `execvp`'s shell,
+        // wolf-lang#896 (#682): last, the exec itself — never `execvp`'s shell,
         // and off glibc never `posix_spawn`'s ([`EXEC_ALWAYS_OURS`]).
         #[cfg(unix)]
         if (hooked || EXEC_ALWAYS_OURS)
@@ -599,7 +599,7 @@ impl ChildTable {
         }
     }
 
-    /// `os_spawn_fds(exe, args, map)` (s215, `[os.proc.fds]`): spawn
+    /// `os_spawn_fds(exe, args, map)` (`[os.proc.fds]`): spawn
     /// `exe` with `args` and the child's descriptors set up as `map`
     /// says. Each entry is `(target, source)`: `source` an OS
     /// descriptor of this process (already duplicated by the shim, so
@@ -640,7 +640,7 @@ impl ChildTable {
         self.spawn_job(exe, args, map, &JobOpts::PLAIN)
     }
 
-    /// `os_spawn_job(exe, args, map, group, tty, defaults)` (s219,
+    /// `os_spawn_job(exe, args, map, group, tty, defaults)` (wolf-lang#636,
     /// `[os.proc.job]`): [`ChildTable::spawn_fds`] with the three things
     /// a job-control shell does between `fork` and `exec`, in this order
     /// inside the child's hook, before the map is placed (so `tty` is
@@ -704,7 +704,7 @@ impl ChildTable {
             // other threads.
             unsafe {
                 cmd.pre_exec(move || {
-                    // s290 (`[os.proc.session]`): a new session first, in
+                    // wolf-lang#1089 (`[os.proc.session]`): a new session first, in
                     // place of the group (a new session is a new group).
                     if session && libc::setsid() < 0 {
                         return Err(std::io::Error::last_os_error());
@@ -761,7 +761,7 @@ impl ChildTable {
                     Ok(())
                 });
             }
-            // s260 (#682): last, the exec itself — never `execvp`'s shell.
+            // wolf-lang#896 (#682): last, the exec itself — never `execvp`'s shell.
             if let Some(plan) = ExecPlan::new(exe, args, &[]) {
                 exec_last(&mut cmd, plan);
             }
@@ -789,7 +789,7 @@ impl ChildTable {
         }
     }
 
-    /// `os_proc_pid(h)` (s219): the child's OS process id — the group
+    /// `os_proc_pid(h)` (wolf-lang#636): the child's OS process id — the group
     /// id a job leader gives its group. `io` for a forged or reaped
     /// handle.
     pub fn pid(&self, h: i64) -> Result<i64, ProcErr> {
@@ -799,10 +799,10 @@ impl ChildTable {
         Ok(i64::from(kid.id()))
     }
 
-    /// `os_wait_status(h)` (s219, `[os.proc.status]`): [`Self::wait`],
+    /// `os_wait_status(h)` (wolf-lang#636, `[os.proc.status]`): [`Self::wait`],
     /// but a death by signal N answers `-N` instead of the `signal` row,
     /// so a shell can say `128 + N`; an exit code is itself (0..255).
-    /// The two never collide. s246 (#785, ruling #88 R3 D): with `core`
+    /// The two never collide. wolf-lang#789 (#785): with `core`
     /// (`os_wait_status_core`) a death with a core dumped is `-(256 + N)`
     /// ([`signal_status`]); without it (`os_wait_status`, as released) `-N`
     /// whether or not the host wrote one.
@@ -848,7 +848,7 @@ impl ChildTable {
                 {
                     use std::os::unix::process::ExitStatusExt as _;
                     if let Some(sig) = status.signal() {
-                        // s246 (#785): and whether the host wrote a core.
+                        // wolf-lang#789 (#785): and whether the host wrote a core.
                         return Ok(signal_status(sig, core && status.core_dumped()));
                     }
                 }
@@ -857,7 +857,7 @@ impl ChildTable {
         }
     }
 
-    /// `os_wait_poll()` (s242, wolf-lang#680, `[os.proc.poll]`): never
+    /// `os_wait_poll()` (wolf-lang#771, wolf-lang#680, `[os.proc.poll]`): never
     /// blocks. Looks at every child of the table not yet seen to end, in
     /// handle order, and answers `(h, status)` for the first that ended
     /// or stopped since it was last looked at: 0..255 an exit code, `-N`
@@ -871,7 +871,7 @@ impl ChildTable {
     /// runtime, a test binary's other children). A child the host
     /// reaped itself (this process ignores `SIGCHLD`) is `io` once and
     /// its slot tombstoned.
-    /// s246 (ruling #88 R3 D): `core` (`os_wait_poll_core`) carries a core
+    /// wolf-lang#789: `core` (`os_wait_poll_core`) carries a core
     /// as `-(256 + N)`; without it the end is `-N`, as released.
     pub fn poll(&mut self, core: bool) -> Result<(i64, i64), ProcErr> {
         #[cfg(not(unix))]
@@ -910,7 +910,7 @@ impl ChildTable {
                     }
                     if libc::WIFSIGNALED(st) {
                         *slot = None;
-                        // s246 (#785): `WCOREDUMP` rides the status.
+                        // wolf-lang#789 (#785): `WCOREDUMP` rides the status.
                         let core = core && libc::WCOREDUMP(st);
                         return Ok((i as i64, signal_status(libc::WTERMSIG(st), core)));
                     }
@@ -1050,7 +1050,7 @@ impl ChildTable {
         };
         match kid {
             Kid::Spawned(child) => child.kill().map_err(|_| "io"),
-            // s247: the forked child's id, not reaped yet (a reaped one is
+            // wolf-lang#803: the forked child's id, not reaped yet (a reaped one is
             // a tombstone above), so the id is still the child's.
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Kid::Forked(pid) => {
@@ -1064,7 +1064,7 @@ impl ChildTable {
         }
     }
 
-    /// s247 (`[os.proc.fork]`): a child `os_fork` made, as the parent's
+    /// wolf-lang#803 (`[os.proc.fork]`): a child `os_fork` made, as the parent's
     /// handle for it — the next number, as a spawn's.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn adopt_forked(&mut self, pid: libc::pid_t) -> i64 {
@@ -1073,7 +1073,7 @@ impl ChildTable {
         h
     }
 
-    /// s247: in a forked child — the parent's children are not this
+    /// wolf-lang#803: in a forked child — the parent's children are not this
     /// process's (a wait on one would be `ECHILD`), so every slot is a
     /// tombstone: each handle answers `io` as a reaped one does, and the
     /// child's own children take the numbers after them. A spawned child's
@@ -1087,11 +1087,11 @@ impl ChildTable {
     }
 }
 
-/// What `os_spawn_job` asks of the child beyond its map (s219):
+/// What `os_spawn_job` asks of the child beyond its map (wolf-lang#636):
 /// `group` -1 stay in this process's group, 0 lead a new one, > 0 join
 /// that one; `tty` a descriptor whose terminal the child's group takes
 /// as foreground; `defaults` the signal numbers set back to default
-/// (0 slots unused). s290: `session`, `os_spawn_session`'s — the child
+/// (0 slots unused). wolf-lang#1089: `session`, `os_spawn_session`'s — the child
 /// leads a new session (`setsid`) first; `group` is -1 and `tty` none
 /// beside it.
 #[derive(Clone, Copy, Debug)]
@@ -1113,7 +1113,7 @@ impl JobOpts {
 }
 
 /// Run `f` with `SIGTTOU` blocked on the calling thread, then restore
-/// the thread's mask (s219): a process outside the terminal's
+/// the thread's mask (wolf-lang#636): a process outside the terminal's
 /// foreground group may change the foreground or the mode only while
 /// it blocks or ignores `SIGTTOU` (XBD 11.1.4), and blocking for the
 /// call, on this thread only, changes nothing anyone else can see.
@@ -1145,7 +1145,7 @@ unsafe fn errno_loc() -> *mut libc::c_int {
     unsafe { libc::__error() }
 }
 
-/// The OS descriptor type an inherit set carries (s137): a unix fd; on
+/// The OS descriptor type an inherit set carries (wolf-lang#240): a unix fd; on
 /// windows the set is refused before it is read, so the type only has
 /// to exist.
 #[cfg(unix)]
@@ -1153,12 +1153,12 @@ pub type InheritFd = std::os::fd::RawFd;
 #[cfg(not(unix))]
 pub type InheritFd = i32;
 
-/// The most descriptors one `os_spawn_with` hands over (s137): the
+/// The most descriptors one `os_spawn_with` hands over (wolf-lang#240): the
 /// `pre_exec` hook stages the set on the stack, and no prefork server
 /// hands a child more listeners than this.
 pub const MAX_INHERIT: usize = 64;
 
-/// s246: the fault signals this process ignores (the stack guard holds
+/// wolf-lang#789: the fault signals this process ignores (the stack guard holds
 /// the choice: `task::ignored_sent_faults`); none where the task layer,
 /// and so the guard, is not built (s61's hosts).
 #[cfg(unix)]
@@ -1173,7 +1173,7 @@ pub(crate) fn ignored_faults() -> [libc::c_int; 2] {
     }
 }
 
-/// s246: the stack guard back on `faults` after a failed exec (nothing
+/// wolf-lang#789: the stack guard back on `faults` after a failed exec (nothing
 /// where there is no guard).
 #[cfg(unix)]
 pub(crate) fn reinstall_faults(faults: [libc::c_int; 2]) {
@@ -1185,7 +1185,7 @@ pub(crate) fn reinstall_faults(faults: [libc::c_int; 2]) {
 
 /// Error codes of the process family (lowering maps them to row tags,
 /// coarsening any the call's row does not declare to `io`).
-/// s232 (`[os.signal.disp]`, wolf-lang#423): a child starts with an
+/// wolf-lang#715 (`[os.signal.disp]`, wolf-lang#423): a child starts with an
 /// ignored `BROKEN_PIPE` still ignored, as `exec` leaves it. Rust's
 /// `Command` sets `SIGPIPE` back to the default in every child it starts
 /// (it assumes its own runtime ignored it, which a wolf program's never
@@ -1212,7 +1212,7 @@ pub(crate) fn keep_pipe_ignore(cmd: &mut Command) -> bool {
                 });
             }
         }
-        // s246 (`[os.signal.disp.one]`): a fault meaning this process
+        // wolf-lang#789 (`[os.signal.disp.one]`): a fault meaning this process
         // ignores is held by the stack guard's handler, which the child's
         // exec resets to the default; the child sets it ignored instead.
         let faults = ignored_faults();
@@ -1239,7 +1239,7 @@ pub(crate) fn keep_pipe_ignore(cmd: &mut Command) -> bool {
     }
 }
 
-// --------------------- s260: a hooked spawn execs, never execvp (#682) --
+// --------------------- wolf-lang#896: a hooked spawn execs, never execvp (#682) --
 //
 // `[os.proc.exec]`: "a file without the `#!` line the kernel needs is
 // `io` (`ENOEXEC`): no machine re-runs it under `/bin/sh`." A spawn that
@@ -1265,10 +1265,10 @@ pub(crate) fn keep_pipe_ignore(cmd: &mut Command) -> bool {
 // does on macOS, so off glibc every spawn ends with the hook
 // ([`EXEC_ALWAYS_OURS`]).
 
-/// s260 (#682): whether a spawn that needs no hook of its own still ends
+/// wolf-lang#896 (#682): whether a spawn that needs no hook of its own still ends
 /// with [`exec_last`]. A hookless `Command` is spawned with
 /// `posix_spawn`, and the C libraries part on a `#!`-less file there:
-/// glibc's answers `ENOEXEC` (t06 at 0.2.34 and s260's rows on a Linux host:
+/// glibc's answers `ENOEXEC` (t06 at 0.2.34 and wolf-lang#896's rows on a Linux host:
 /// `spawn_fds[]` and `spawn` were `io`), macOS's runs it under
 /// `/bin/sh` (CI run 39906953002, macos-latest: `./noshebang spawn: RAN
 /// status 0`, `./junk spawn: RAN status 126`), and none other was
@@ -1411,7 +1411,7 @@ pub mod proc_code {
     pub const DENIED: i64 = 2;
     pub const SIGNAL: i64 = 3;
     pub const IO: i64 = 4;
-    /// s137 (#235): an inherit set on a host whose runtime does not
+    /// wolf-lang#240 (#235): an inherit set on a host whose runtime does not
     /// hand descriptors across a spawn (windows at this pin) — refused
     /// BY NAME, declared only by `os_spawn_with`.
     pub const UNSUPPORTED: i64 = 5;
@@ -1421,7 +1421,7 @@ pub mod proc_code {
     /// pairs — decided before any handle is read or child made.
     /// Declared only by `os_spawn_fds`.
     pub const INVALID: i64 = 6;
-    /// s247 (ruling #90, `[os.proc.fork]`): a fork asked of a process
+    /// wolf-lang#803 (`[os.proc.fork]`): a fork asked of a process
     /// whose other tasks are live, or from a task — the protocol's rule,
     /// decided before the host is asked. Declared only by `os_fork`.
     pub const BUSY: i64 = 7;
@@ -1430,18 +1430,18 @@ pub mod proc_code {
     pub const UTF8: i64 = 8;
 }
 
-/// The most `(target, source)` pairs one `os_spawn_fds` places (s215):
+/// The most `(target, source)` pairs one `os_spawn_fds` places:
 /// the `pre_exec` hook keeps the map on the stack.
 pub const MAX_FD_PAIRS: usize = 64;
 
-/// The highest descriptor number a map may name in the child (s215).
+/// The highest descriptor number a map may name in the child.
 /// POSIX guarantees a process at least 20 descriptors and every tier-1
 /// unix allows far more; 255 is room for any shell's `N>&M` and keeps
 /// the staging floor small.
 pub const MAX_FD_TARGET: i64 = 255;
 
 /// `os_spawn_fds`'s map, read and checked before anything else happens
-/// (s215, `[os.proc.fds]`): the flat `[target, source, …]` list as
+/// (`[os.proc.fds]`): the flat `[target, source, …]` list as
 /// `(target, source)` pairs, `source` `None` for `-1` (closed in the
 /// child). `Err("invalid")` for a list that is not a map: an odd
 /// length, a target outside `0..=MAX_FD_TARGET`, a repeated target, a
@@ -1462,12 +1462,12 @@ pub fn map_of(flat: &[i64]) -> Result<Vec<(i64, Option<i64>)>, ProcErr> {
     Ok(out)
 }
 
-/// `os_wait_poll`'s stop (s242, `[os.proc.poll]`): `256 + N` for a child
+/// `os_wait_poll`'s stop (wolf-lang#771, `[os.proc.poll]`): `256 + N` for a child
 /// stopped by host signal N — above every exit code (0..255) and apart
 /// from every end by signal (`-N`), so no status means two things.
 pub const STOPPED: i64 = 256;
 
-/// s246 (wolf-lang#785, `[os.proc.status]`): an end by host signal N with
+/// wolf-lang#789 (wolf-lang#785, `[os.proc.status]`): an end by host signal N with
 /// a core dumped is `-(CORE + N)` — below every end without one (`-N`,
 /// N at most 64), the stop range's mirror. `|status| & 255` is N for
 /// every signal status, and `(128 - status) & 255`, a shell's exit
@@ -1488,13 +1488,13 @@ fn children() -> std::sync::MutexGuard<'static, ChildTable> {
     CHILDREN.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// s247 (`[os.proc.fork]`): the parent's handle for a forked child.
+/// wolf-lang#803 (`[os.proc.fork]`): the parent's handle for a forked child.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn adopt_forked(pid: libc::pid_t) -> i64 {
     children().adopt_forked(pid)
 }
 
-/// s247: the child's table, every slot a tombstone.
+/// wolf-lang#803: the child's table, every slot a tombstone.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn fork_child_clear() {
     children().fork_child_clear();
@@ -1513,7 +1513,7 @@ fn proc_code_of_tag(tag: ProcErr) -> i64 {
 }
 
 /// `os_spawn_with(exe: str, args: List[str], inherit: List[int]) -> int
-/// ! {unsupported, not_found, denied, io}` (s137, #235,
+/// ! {unsupported, not_found, denied, io}` (wolf-lang#240, #235,
 /// `[os.proc.inherit]`) — the child's handle (>= 0), or `-code`.
 /// `inherit` holds this process's NET handles; the shim maps each to
 /// its OS descriptor first ([`crate::net::raw_fds_of`]) and a forged
@@ -1526,7 +1526,7 @@ fn proc_code_of_tag(tag: ProcErr) -> i64 {
 /// `inherit` a live `List[int]` header.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_os_spawn_with(ep: i64, el: i64, args: i64, inherit: i64) -> i64 {
-    // s260 (#682): the family keeps the program step's host number.
+    // wolf-lang#896 (#682): the family keeps the program step's host number.
     crate::fs::os_error_clear();
     let exe = unsafe { view(ep, el) };
     let Some(pairs) = (unsafe { crate::list::str_pair_elems(args) }) else {
@@ -1565,7 +1565,7 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_with(ep: i64, el: i64, args: i64, in
 /// a live `List[int]` header.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_os_spawn_fds(ep: i64, el: i64, args: i64, map: i64) -> i64 {
-    // s260 (#682): the family keeps the program step's host number.
+    // wolf-lang#896 (#682): the family keeps the program step's host number.
     crate::fs::os_error_clear();
     let exe = unsafe { view(ep, el) };
     let Some(pairs) = (unsafe { crate::list::str_pair_elems(args) }) else {
@@ -1611,7 +1611,7 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_fds(ep: i64, el: i64, args: i64, map
 
 /// `os_spawn_job(exe: str, args: List[str], map: List[int], group: int,
 /// tty: int, defaults: int) -> int ! {denied, invalid, io, not_found,
-/// unsupported}` (s219, `[os.proc.job]`) — the child's handle (>= 0),
+/// unsupported}` (wolf-lang#636, `[os.proc.job]`) — the child's handle (>= 0),
 /// or `-code`. Read in a fixed order, as `os_spawn_fds` reads its map:
 /// the SHAPE (`invalid`: a bad map, `group` below -1, `tty` below -1,
 /// a `defaults` bit outside the meanings), then the HOST (windows: any
@@ -1634,7 +1634,7 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_job(
     tty: i64,
     defaults: i64,
 ) -> i64 {
-    // s260 (#682): the family keeps the program step's host number.
+    // wolf-lang#896 (#682): the family keeps the program step's host number.
     crate::fs::os_error_clear();
     let exe = unsafe { view(ep, el) };
     let Some(pairs) = (unsafe { crate::list::str_pair_elems(args) }) else {
@@ -1712,7 +1712,7 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_job(
 }
 
 /// `os_spawn_session(exe: str, args: List[str], map: List[int], defaults:
-/// int) -> int ! {denied, invalid, io, not_found, unsupported}` (s290,
+/// int) -> int ! {denied, invalid, io, not_found, unsupported}` (wolf-lang#1089,
 /// `[os.proc.session]`) — `os_spawn_job` with the child leading a new
 /// session first, in place of the group and the terminal: its session,
 /// group and process ids one number, no controlling terminal. Read in
@@ -1793,20 +1793,20 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_session(
     }
 }
 
-/// The meaning bits a spawn's `defaults` may name (s219) — the signal
-/// module's `LISTENABLE` (s232: twenty catchable signals; `KILL`,
+/// The meaning bits a spawn's `defaults` may name (wolf-lang#636) — the signal
+/// module's `LISTENABLE` (wolf-lang#715: twenty catchable signals; `KILL`,
 /// `STOP` and the fault signals cannot be put back to a default they
 /// never left), restated here because that module is platform-gated.
 const SIGNAL_MEANINGS: i64 = (1 << 20) - 1;
 
-/// `os_pid() -> int` (s232, #141, `[os.proc.self]`) — this process's
+/// `os_pid() -> int` (wolf-lang#715, #141, `[os.proc.self]`) — this process's
 /// id. Every host has one (windows: the process id std reads).
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_pid() -> i64 {
     i64::from(std::process::id())
 }
 
-/// `os_ppid() -> int ! {unsupported}` (s232, #141, `[os.proc.self]`) —
+/// `os_ppid() -> int ! {unsupported}` (wolf-lang#715, #141, `[os.proc.self]`) —
 /// the parent's process id now (`getppid`: a process whose parent ended
 /// answers the id of the process that adopted it), or `-UNSUPPORTED` on
 /// a host with no such call (windows).
@@ -1823,7 +1823,7 @@ pub extern "C" fn __wolf_rt_os_ppid() -> i64 {
     }
 }
 
-/// `os_proc_pid(h) -> int ! {io}` (s219) — the child's process id (> 0)
+/// `os_proc_pid(h) -> int ! {io}` (wolf-lang#636) — the child's process id (> 0)
 /// or `-IO`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_proc_pid(h: i64) -> i64 {
@@ -1833,7 +1833,7 @@ pub extern "C" fn __wolf_rt_os_proc_pid(h: i64) -> i64 {
     }
 }
 
-/// `os_wait_status(h) -> int ! {io}` (s219, `[os.proc.status]`) — waits
+/// `os_wait_status(h) -> int ! {io}` (wolf-lang#636, `[os.proc.status]`) — waits
 /// and REAPS as `os_wait` does; the status (an exit code, or `-N` for a
 /// death by signal N) through `out` on code 0.
 ///
@@ -1850,7 +1850,7 @@ unsafe fn __wolf_rt_os_wait_status_parks(h: i64, out: i64) -> i64 {
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_os_wait_status_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_os_wait_status_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -1864,7 +1864,7 @@ pub unsafe extern "C" fn __wolf_rt_os_wait_status(h: i64, out: i64) -> i64 {
     r
 }
 
-/// `os_wait_poll() -> (int, int) ! {io}` (s242, wolf-lang#680,
+/// `os_wait_poll() -> (int, int) ! {io}` (wolf-lang#771, wolf-lang#680,
 /// `[os.proc.poll]`) — never blocks: `(h, status)` for the first child
 /// of the table that ended or stopped since it was last looked at, or
 /// `(-1, n)` with `n` the children still live, through `out` on code 0.
@@ -1886,7 +1886,7 @@ pub unsafe extern "C" fn __wolf_rt_os_wait_poll(out: i64) -> i64 {
     }
 }
 
-/// `os_wait_status_core(h: int) -> int ! {io}` (s246, wolf-lang#785,
+/// `os_wait_status_core(h: int) -> int ! {io}` (wolf-lang#789, wolf-lang#785,
 /// ruling #88 R3 D, `[os.proc.status]`) — `os_wait_status`, with a core
 /// the host wrote for the child answered as `-(256 + N)`.
 ///
@@ -1903,7 +1903,7 @@ unsafe fn __wolf_rt_os_wait_status_core_parks(h: i64, out: i64) -> i64 {
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_os_wait_status_core_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_os_wait_status_core_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -1917,7 +1917,7 @@ pub unsafe extern "C" fn __wolf_rt_os_wait_status_core(h: i64, out: i64) -> i64 
     r
 }
 
-/// `os_wait_poll_core() -> (int, int) ! {io}` (s246, ruling #88 R3 D,
+/// `os_wait_poll_core() -> (int, int) ! {io}` (wolf-lang#789, ruling #88 R3 D,
 /// `[os.proc.poll]`) — `os_wait_poll`, with an end that dumped core
 /// answered as `-(256 + N)`.
 ///
@@ -2117,7 +2117,7 @@ fn raw_of(_f: &std::fs::File) -> InheritFd {
     -1
 }
 
-/// `os_pipe() -> (int, int) ! {io}` (s215, `[os.proc.pipe]`) — a pipe's
+/// `os_pipe() -> (int, int) ! {io}` (`[os.proc.pipe]`) — a pipe's
 /// read end and write end, as two fs handles (3 and up), written
 /// through `out` (16 bytes) on code 0. Both ends are close-on-exec, as
 /// every runtime descriptor is: a child receives one only through an
@@ -2170,7 +2170,7 @@ pub unsafe extern "C" fn __wolf_rt_os_chdir(pp: i64, pl: i64) -> i64 {
     }
 }
 
-/// `os_isatty(fd) -> bool ! {io}` (s215, `[os.fs.isatty]`) — whether
+/// `os_isatty(fd) -> bool ! {io}` (`[os.fs.isatty]`) — whether
 /// the handle names a terminal: 0..2 the standard streams, 3 and up
 /// the table. The answer (0 or 1) goes through `out` on code 0; a
 /// closed or forged handle is code 1 (`io`).
@@ -2203,7 +2203,7 @@ pub unsafe extern "C" fn __wolf_rt_os_isatty(fd: i64, out: i64) -> i64 {
 /// pairs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_os_spawn(hdr: i64) -> i64 {
-    // s260 (#682): the family keeps the program step's host number.
+    // wolf-lang#896 (#682): the family keeps the program step's host number.
     crate::fs::os_error_clear();
     let Some(pairs) = (unsafe { crate::list::str_pair_elems(hdr) }) else {
         return -proc_code::IO;
@@ -2238,7 +2238,7 @@ unsafe fn __wolf_rt_os_wait_parks(h: i64, out: i64) -> i64 {
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_os_wait_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_os_wait_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -2328,7 +2328,7 @@ mod tests {
         );
     }
 
-    // ------------------- s107: the process trio over a ChildTable --
+    // ------------------- `3f4a007`: the process trio over a ChildTable --
     //
     // Platform posture: the row tests spawn nothing and run on every
     // tier-1 host; the live-child tests are unix-gated on the checked
@@ -2431,7 +2431,7 @@ mod tests {
         assert_eq!(unsafe { __wolf_rt_os_wait(h2, o) }, proc_code::IO);
     }
 
-    /// s137 (#233, `[os.cpus]`): the count is at least one and the
+    /// wolf-lang#240 (#233, `[os.cpus]`): the count is at least one and the
     /// call answers it — every tier-1 host does. The exact number is
     /// the machine's, so the relation is what is pinned, never a
     /// value; it is also compared against the thread pool's own view,
@@ -2452,9 +2452,9 @@ mod tests {
         assert_eq!(out[0], want, "the same source the pool sizes itself from");
     }
 
-    // ---------------- s137: the inherit set (#235, [os.proc.inherit]) --
+    // ---------------- wolf-lang#240: the inherit set (#235, [os.proc.inherit]) --
 
-    /// s137: a listener handed through `spawn_with` is the child's 3.
+    /// wolf-lang#240: a listener handed through `spawn_with` is the child's 3.
     /// Two children answer it. The SHELL'S child settles the coarse
     /// question with `test -S /dev/fd/3` — a socket at that number, or
     /// not — and its negative control is a plain spawn, where 3 is not
@@ -2609,7 +2609,7 @@ mod tests {
         );
     }
 
-    /// s137: the shim maps NET HANDLES (this process's table indexes)
+    /// wolf-lang#240: the shim maps NET HANDLES (this process's table indexes)
     /// to descriptors — a real listener handle reaches the child as 3;
     /// a forged handle is the `io` code with nothing spawned; a
     /// header of the wrong element width is `io` too.
@@ -2670,7 +2670,7 @@ mod tests {
         );
     }
 
-    /// s137 on windows: an inherit set is refused BY NAME (the
+    /// wolf-lang#240 on windows: an inherit set is refused BY NAME (the
     /// `unsupported` code, never a bare `io`) with no child spawned;
     /// an empty set is `spawn` — the child runs and its code comes
     /// back through the reap.
@@ -2957,7 +2957,7 @@ mod tests {
         out[0]
     }
 
-    /// s219 (`[os.proc.job]`): the shape is read first — a group below
+    /// wolf-lang#636 (`[os.proc.job]`): the shape is read first — a group below
     /// -1, a tty below -1, a defaults bit outside the nine meanings are
     /// `invalid` with no child made.
     #[test]
@@ -2971,7 +2971,7 @@ mod tests {
             -proc_code::INVALID
         );
         assert_eq!(
-            // s232: 512 is USER now; KILL (send-only) cannot be put
+            // wolf-lang#715: 512 is USER now; KILL (send-only) cannot be put
             // back to a default it never left.
             spawn_job_shim("true", &[], &[], -1, -1, 1 << 20),
             -proc_code::INVALID
@@ -2982,7 +2982,7 @@ mod tests {
         );
     }
 
-    /// s219 (`[os.proc.status]`): an exit code is itself, a death by
+    /// wolf-lang#636 (`[os.proc.status]`): an exit code is itself, a death by
     /// signal N is -N, and the handle is reaped (a second wait is `io`).
     #[cfg(unix)]
     #[test]
@@ -3001,7 +3001,7 @@ mod tests {
         );
     }
 
-    /// s242: poll a table of the test's own (the process-wide one is
+    /// wolf-lang#771: poll a table of the test's own (the process-wide one is
     /// shared with the other tests' children) until it has something to
     /// say, for up to five seconds.
     #[cfg(unix)]
@@ -3016,7 +3016,7 @@ mod tests {
         panic!("nothing to report in five seconds");
     }
 
-    /// s242 (`[os.proc.poll]`): the poll never blocks; an end is
+    /// wolf-lang#771 (`[os.proc.poll]`): the poll never blocks; an end is
     /// reported once and reaps (a later wait is `io`); a stop is `256 +
     /// N`, reported once, and the child stays; a continue is not
     /// reported; with nothing to say it answers `(-1, n)`, `n` the
@@ -3048,7 +3048,7 @@ mod tests {
         assert_eq!(t.wait_status(a, false), Err("io"));
     }
 
-    /// s242: a stopped child that is then ended while stopped answers its
+    /// wolf-lang#771: a stopped child that is then ended while stopped answers its
     /// end, and a blocking `os_wait_status` never answers a stop.
     #[cfg(unix)]
     #[test]
@@ -3067,7 +3067,7 @@ mod tests {
         assert_eq!(t.poll(false), Ok((-1, 0)));
     }
 
-    /// s242: the poll on windows answers ends and never a stop (the host
+    /// wolf-lang#771: the poll on windows answers ends and never a stop (the host
     /// has none).
     #[cfg(windows)]
     #[test]
@@ -3087,7 +3087,7 @@ mod tests {
         assert_eq!(t.poll(false), Ok((-1, 0)));
     }
 
-    /// s219: group 0 makes the child the leader of a new group (its
+    /// wolf-lang#636: group 0 makes the child the leader of a new group (its
     /// group id is its pid, not ours); a later child joins it by id;
     /// os_proc_pid answers the pid and is `io` for a forged handle.
     #[cfg(unix)]
@@ -3113,7 +3113,7 @@ mod tests {
         assert_eq!(__wolf_rt_os_proc_pid(1_000_000), -proc_code::IO);
     }
 
-    /// s219: joining a group that does not exist is the hook's EPERM,
+    /// wolf-lang#636: joining a group that does not exist is the hook's EPERM,
     /// `denied`, with no child left behind.
     #[cfg(unix)]
     #[test]
@@ -3132,7 +3132,7 @@ mod tests {
         );
     }
 
-    /// s232 (`[os.signal.disp]`, #423): a child of a process that
+    /// wolf-lang#715 (`[os.signal.disp]`, #423): a child of a process that
     /// ignores SIGPIPE starts with it ignored (Rust's `Command` would
     /// put it back to the default). This test binary ignores SIGPIPE
     /// (Rust's runtime), so a child that sends itself SIGPIPE lives.
@@ -3156,7 +3156,7 @@ mod tests {
         );
     }
 
-    /// s232 (#141, `[os.proc.self]`): this process's id, and its
+    /// wolf-lang#715 (#141, `[os.proc.self]`): this process's id, and its
     /// parent's — the ids a child that asks reads back.
     #[cfg(unix)]
     #[test]
@@ -3175,7 +3175,7 @@ mod tests {
         assert_eq!(theirs, __wolf_rt_os_pid());
     }
 
-    /// s219: a tty that is not a terminal is `io` before any child.
+    /// wolf-lang#636: a tty that is not a terminal is `io` before any child.
     #[cfg(unix)]
     #[test]
     fn spawn_job_tty_must_be_a_terminal() {
@@ -3186,7 +3186,7 @@ mod tests {
         let _ = std::fs::remove_file(&p);
     }
 
-    /// s260 (#682, `[os.proc.exec]`): the three files of the issue — a
+    /// wolf-lang#896 (#682, `[os.proc.exec]`): the three files of the issue — a
     /// `#!`-less text file that would leave a marker if anything ran it,
     /// four NUL bytes, and a `#!/bin/sh` control — executable, in a fresh
     /// directory. Returns (dir, noshebang, junk, control, marker).
@@ -3209,7 +3209,7 @@ mod tests {
         [d, nos, junk, ctl, marker]
     }
 
-    /// s260 (#682): every spawn of the family answers `io` for a file the
+    /// wolf-lang#896 (#682): every spawn of the family answers `io` for a file the
     /// kernel will not exec, with `ENOEXEC` in `os_error()`, and nothing
     /// runs it under `/bin/sh`: the descriptor map (the issue's call),
     /// the job spawn, a non-empty inherit set, and the plain spawn — which
@@ -3265,7 +3265,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// s260 (#682): the shim answers `-IO` with `ENOEXEC` in `os_error()`
+    /// wolf-lang#896 (#682): the shim answers `-IO` with `ENOEXEC` in `os_error()`
     /// (the issue's witness at the C surface), and a refusal decided
     /// before the program step leaves the word 0.
     #[cfg(unix)]
@@ -3295,7 +3295,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// s260 (#682): what the hooked exec hands the program — argv[0] as
+    /// wolf-lang#896 (#682): what the hooked exec hands the program — argv[0] as
     /// written and the words after it, this process's environment with
     /// the seam's additions over it, and a bare name found along `PATH`.
     #[cfg(unix)]
@@ -3324,7 +3324,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// s267 (#962): the entry record's decoder — `argc` entries with their
+    /// wolf-lang#963 (#962): the entry record's decoder — `argc` entries with their
     /// bytes verbatim (a non-UTF-8 argument and an empty one included), an
     /// early null entry ends the list, a null `argv` or `argc` 0 is an
     /// absent argv.
@@ -3347,7 +3347,7 @@ mod tests {
         }
     }
 
-    /// s267 (#962): with no wolf entry (this test binary's `main` is
+    /// wolf-lang#963 (#962): with no wolf entry (this test binary's `main` is
     /// Rust's), nothing is recorded and the readers keep the standard
     /// library's capture, exactly as before the record existed.
     #[cfg(unix)]

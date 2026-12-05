@@ -1,8 +1,8 @@
 //! The OS thread count of this process — the no-background-threads
 //! assertions' instrument (no_spawn, no_io), one arm per tier-1 host
 //! so the claim has teeth on each: `/proc/self/task` on linux,
-//! `proc_pidinfo(PROC_PIDTASKINFO)` on macOS (s59), a toolhelp thread
-//! snapshot on windows (s60b). Never a guess: a host without an arm
+//! `proc_pidinfo(PROC_PIDTASKINFO)` on macOS (`7a77edd`), a toolhelp thread
+//! snapshot on windows (wolf-lang#218). Never a guess: a host without an arm
 //! does not compile these tests.
 
 #[cfg(target_os = "linux")]

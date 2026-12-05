@@ -1,9 +1,9 @@
-//! Parked waits, woken by cancellation (s231, wolf-lang#713).
+//! Parked waits, woken by cancellation (wolf-lang#716, wolf-lang#713).
 //!
 //! A task parked in a runtime-owned wait — a reactor wait (`net_read`,
 //! `net_accept`, …), a channel operation, a `when` acquisition — must
 //! leave it when its scope is cancelled or its proc killed
-//! (`[conc.cancel.points]`, `[conc.proc.kill]`). Until s231 every such
+//! (`[conc.cancel.points]`, `[conc.proc.kill]`). Until wolf-lang#716 every such
 //! wait woke each 5 ms to look: a parked task cost ~200 wakeups a
 //! second for as long as it stayed parked (`[conc.task.order]`'s cost
 //! paragraph measured ~196), so 10,000 parked tasks cost two million.

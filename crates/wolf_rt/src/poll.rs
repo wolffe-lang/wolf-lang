@@ -1,4 +1,4 @@
-//! s137 (#127, `[os.net.wait]`): the LEVEL-TRIGGERED readiness call,
+//! wolf-lang#240 (#127, `[os.net.wait]`): the LEVEL-TRIGGERED readiness call,
 //! the reactor's sibling and deliberately not part of it.
 //!
 //! `crate::reactor` owns the oneshot, edge-consuming readiness set the
@@ -27,7 +27,7 @@ pub(crate) type RawIo = std::os::fd::RawFd;
 #[cfg(windows)]
 pub(crate) type RawIo = std::os::windows::io::RawSocket;
 
-/// s137 (#127, `[os.net.wait]`): readiness over a SET of handles, in
+/// wolf-lang#240 (#127, `[os.net.wait]`): readiness over a SET of handles, in
 /// one blocking call, for a program that runs no tasks.
 ///
 /// This is deliberately NOT the reactor's poller. That set is

@@ -1,4 +1,4 @@
-//! Task stacks and the guard-page reporter — windows (s60b; the
+//! Task stacks and the guard-page reporter — windows (wolf-lang#218; the
 //! stack.rs twin, same surface).
 //!
 //! **The reservation is the kernel's.** A Win32 thread stack IS
@@ -17,14 +17,14 @@
 //! not arise), and a retiring extra worker's stack goes back with its
 //! thread. Idle trim (`MEM_DECOMMIT` beneath the parked frame and a
 //! re-armed `PAGE_GUARD`, the `_resetstkoflw` shape) is the s60c
-//! delta; the s36 chaos hooks' commit-failure injection lands with it.
+//! delta; the `9c337ba` chaos hooks' commit-failure injection lands with it.
 //!
 //! **The reporter is a vectored exception handler** — the one place
-//! s60a's finding (sited traps are calls, never SEH) does not reach.
+//! wolf-lang#207's finding (sited traps are calls, never SEH) does not reach.
 //! A stack overflow is not a call: it is the kernel raising
 //! `STATUS_STACK_OVERFLOW` (`0xC00000FD`) on the guard page, and
 //! without a handler the process dies with that status and no words
-//! (the s60a ledger's named gap, measured). The VEH is the
+//! (the wolf-lang#207 ledger's named gap, measured). The VEH is the
 //! `sigaction(SIGSEGV)` twin: installed at pool init (D15 — a program
 //! that never spawns installs nothing), it matches ONLY that status,
 //! writes the report stack.rs writes — `wolf-rt: stack overflow in

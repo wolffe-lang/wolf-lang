@@ -1,65 +1,65 @@
 //! The wolf runtime (c07) — links into USER programs, not the compiler.
 //!
-//! Contract, by law (D15): pay-for-what-you-use; no global GC, no mandatory
+//! Contract, by law: pay-for-what-you-use; no global GC, no mandatory
 //! background threads; a wolf binary that never spawns is a C binary. May
 //! depend on `wolf_span` at most, nothing else in the workspace —
 //! `cargo xtask deps-check` enforces it. Deterministic-scheduler hooks
-//! (s36) are part of this crate's v1 spec surface.
+//! (`9c337ba`) are part of this crate's v1 spec surface.
 
-// s253 (wolf-lang#815): an inherited descriptor made an fs handle —
+// wolf-lang#847 (wolf-lang#815): an inherited descriptor made an fs handle —
 // `[os.proc.adopt]`.
 pub mod adopt;
-// s200 (#411): the bulk byte scan over a `List[byte]`, `[mem.list.bytes]`.
+// wolf-lang#627 (#411): the bulk byte scan over a `List[byte]`, `[mem.list.bytes]`.
 pub mod bytes;
-// s253 (wolf-lang#811): the core limit, and an end that dumps no core —
+// wolf-lang#847 (wolf-lang#811): the core limit, and an end that dumps no core —
 // `[os.proc.core]`.
 pub mod coredump;
-// s225 (wolf-lang#534): replacing the running program and removing a
+// wolf-lang#651 (wolf-lang#534): replacing the running program and removing a
 // variable — `[os.proc.exec]`, `[os.env.unset]`.
 pub mod exec;
-// s247 (ruling #90): a child that keeps running wolf code — `[os.proc.fork]`.
+// wolf-lang#803: a child that keeps running wolf code — `[os.proc.fork]`.
 pub mod fork;
 pub mod fs;
-// s230 (wolf-lang#346, #698, #699, #700, #702, #704): the calls that
+// wolf-lang#712 (wolf-lang#346, #698, #699, #700, #702, #704): the calls that
 // change a file without writing its bytes, and the umask — `[os.fs.mode]`,
 // `[os.fs.create.mode]`, `[os.fs.symlink]`, `[os.fs.link]`, `[os.fs.times]`,
 // `[os.fs.truncate]`, `[os.fs.umask]`.
 pub mod fs_change;
-// s248 (wolf-lang#796, #797; ruling #93): the atomic save's two syncs and
+// wolf-lang#804 (wolf-lang#796, #797): the atomic save's two syncs and
 // the canonical path — `[os.fs.sync]`, `[os.fs.realpath]`.
 pub mod fs_save;
-// s254 (wolf-lang#820, #818): access(2), the advisory lock, the handle's
+// wolf-lang#848 (wolf-lang#820, #818): access(2), the advisory lock, the handle's
 // full record, the fifo, and the non-blocking write — `[os.fs.access]`,
 // `[os.fs.lock]`, `[os.fs.fstat.record]`, `[os.fs.mkfifo]`,
 // `[os.fs.nonblock]`.
 pub mod fs_gaps;
-// s277 (wolf-lang#707, #1029, #1030, #1031, #1033): the descriptor walk —
+// wolf-lang#1034 (wolf-lang#707, #1029, #1030, #1031, #1033): the descriptor walk —
 // calls relative to a held directory and the mode set on a handle —
 // `[os.fs.at]` and its clauses, `[os.fs.mode.fd]`.
 pub mod fs_at;
 pub mod fs_cursor;
 pub mod fs_stream;
 mod fs_stream_host;
-// s253 (wolf-lang#819): which OS and architecture the program runs on, as
+// wolf-lang#847 (wolf-lang#819): which OS and architecture the program runs on, as
 // the kernel answers — `[os.uname]`.
 pub mod host;
-// s228 (wolf-lang#661): the table behind `fs_open`'s and the net
+// wolf-lang#668 (wolf-lang#661): the table behind `fs_open`'s and the net
 // calls' handles — numbers never reused, storage always.
 pub(crate) mod handles;
-// s236 (wolf-lang#633, #701, #742): who the process runs as, a file's
+// wolf-lang#747 (wolf-lang#633, #701, #742): who the process runs as, a file's
 // owner, and the drop — `[os.proc.ids]`, `[os.proc.ids.set]`,
 // `[os.fs.owner]`.
 pub mod ids;
 pub mod io;
-// The s107 json query kernels (c26's last crossing): the HAND MIRROR
+// The `3f4a007` json query kernels (c26's last crossing): the HAND MIRROR
 // of `wolf_mem::json` — the locked graph keeps the reference out of
-// reach (D15), the driver's `json_parity` test keeps the copies from
+// reach, the driver's `json_parity` test keeps the copies from
 // drifting (the fmtspec precedent).
 #[doc(hidden)]
 pub mod debug_layout;
 pub mod json;
 pub mod list;
-// The s152 keyed store (`[type.map]`): the list buffer discipline
+// The wolf-lang#324 keyed store (`[type.map]`): the list buffer discipline
 // under a linear-scan key lookup, one entry layout on both tiers.
 pub mod map;
 pub mod native;
@@ -69,26 +69,26 @@ pub mod os;
 // absent call does, so a spawning program built on glibc 2.39 imports
 // neither and starts on older glibc.
 pub(crate) mod pidfd_absent;
-// s272 (wolf-lang#921, #922): the calling process's root and nice value —
+// wolf-lang#1009 (wolf-lang#921, #922): the calling process's root and nice value —
 // `[os.proc.chroot]`, `[os.proc.priority]`.
 pub mod procattr;
-// Profile counters (s45). Present in the archive always, referenced
+// Profile counters (`9f7bdfe`). Present in the archive always, referenced
 // only by `--profile-gen` builds — `--gc-sections` drops them from
 // every other binary, so the never-required posture costs nothing.
 pub mod prof;
-// The native `Pool[T]` (s173): a generational slot arena and the
+// The native `Pool[T]` (wolf-lang#442): a generational slot arena and the
 // `handle T` word that names a slot without addressing it.
 pub mod pool;
 pub mod quarantine;
-// The OS random source (s118, #143): OS-provided entropy or a TRAP —
+// The OS random source (`54857aa`, #143): OS-provided entropy or a TRAP —
 // no userspace generator, no seeding, no fallback. NOT linux-gated:
 // the call has no concurrency-layer dependency, so the macOS/Windows
 // arms compile and unit-test on the host matrix today; compiled-
 // program delivery follows the backend port (`[os.random.platform]`).
 pub mod random;
-// The io reactor (s35) shares the task layer's platform posture:
-// epoll on linux (the campaign floor), kqueue on macOS since s59, and
-// `WSAPoll` on windows since s60b — each port promised by the
+// The io reactor (`bcbae98`) shares the task layer's platform posture:
+// epoll on linux (the campaign floor), kqueue on macOS since `7a77edd`, and
+// `WSAPoll` on windows since wolf-lang#218 — each port promised by the
 // reactor's interface, readiness adapted underneath (`Interest`/
 // `Ready` unchanged). IOCP (the completion-port rung: async fs, the
 // scale story) is s60c's, behind the same seam.
@@ -97,7 +97,7 @@ pub mod reactor;
 // `[os.net.resolve]`, `[os.net.connect.addrs]`, `[os.net.io.until]`: the
 // bounded resolver, the numeric dial and the absolute-end park loop.
 pub mod resolve;
-// s137 (#127): the reactor's LEVEL-TRIGGERED sibling — `poll(2)` /
+// wolf-lang#240 (#127): the reactor's LEVEL-TRIGGERED sibling — `poll(2)` /
 // `WSAPoll` over a borrowed set, for `net_wait`. Separate from the
 // reactor on purpose: it disturbs no task registration, and it
 // compiles on every host with a libc (freebsd included, where the
@@ -105,48 +105,48 @@ pub mod resolve;
 #[cfg(any(unix, windows))]
 pub(crate) mod poll;
 pub(crate) mod scratch;
-// s245 (wolf-lang#778): the runtime's own descriptors (the signal hub's
+// wolf-lang#779 (wolf-lang#778): the runtime's own descriptors (the signal hub's
 // pipes, the readiness set's) never take a closed 0, 1 or 2.
 #[cfg(unix)]
 pub(crate) mod stdfd;
-// s286 (wolf-lang#1051): glibc's arena limit, settled before any thread
+// wolf-lang#1077 (wolf-lang#1051): glibc's arena limit, settled before any thread
 // runs the program, so glibc never reads the CPU count on a closed 0–2.
 pub(crate) mod arena;
-// Signal RECEPTION (s114, #126): the meaning-based receive surface
-// over the self-pipe/sigaction trampoline (linux at s114, macOS since
-// s59 — `pipe` + FD_CLOEXEC where pipe2 does not exist, spec
+// Signal RECEPTION (`d99d81a`, #126): the meaning-based receive surface
+// over the self-pipe/sigaction trampoline (linux at `d99d81a`, macOS since
+// `7a77edd` — `pipe` + FD_CLOEXEC where pipe2 does not exist, spec
 // `[os.signal.platform]`'s pre-authorized widening) and over
-// `SetConsoleCtrlHandler` on windows (s60b — the console-control
+// `SetConsoleCtrlHandler` on windows (wolf-lang#218 — the console-control
 // mapping the same clause spec'd). Rides the task layer's platform
 // gate; BSD delivery widens with s61 (a NAMED stop).
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod signal;
-// s290, the one wait (`[os.ready.wait]`, `[os.ready.set]`): one wait over
+// wolf-lang#1102, the one wait (`[os.ready.wait]`, `[os.ready.set]`): one wait over
 // the fs and net tables and the signal set, every ready entry answered;
 // served on linux and macOS, refused by name elsewhere.
 pub mod ready;
-// s272 (wolf-lang#686): the record of the file system that holds a path —
+// wolf-lang#1009 (wolf-lang#686): the record of the file system that holds a path —
 // `[os.fs.statfs]`.
 pub mod statfs;
 pub mod str;
-// s219 (wolf-lang#622): the controlling terminal — its foreground
+// wolf-lang#636 (wolf-lang#622): the controlling terminal — its foreground
 // process group and its mode (canonical, echo, signals, vmin/vtime).
 pub mod term;
 pub mod time;
 // The task layer opened on linux (s28's platform posture), crossed
-// to macOS at s59 (the stack plumbing — mmap/madvise/guard-fault
+// to macOS at `7a77edd` (the stack plumbing — mmap/madvise/guard-fault
 // reporting — already carried macOS arms, and the pool is POSIX
-// pthreads), and to windows at s60b (Win32 threads on the kernel's
+// pthreads), and to windows at wolf-lang#218 (Win32 threads on the kernel's
 // own reserve-and-guard stacks, the guard reporter a vectored
 // exception handler — task/stack_win.rs). Other hosts compile
-// wolf_rt without it; freebsd (s61) widens this gate next.
+// wolf_rt without it; freebsd widens this gate next.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod task;
 
 /// A wait the program asked for by name — `time_sleep_ms`, `net_wait`,
 /// the dial — on a thread that may be a pool worker: where the task
 /// layer exists the pool compensates for it as for any runtime wait
-/// (s231, wolf-lang#713); elsewhere there is no pool to tell.
+/// (wolf-lang#716, wolf-lang#713); elsewhere there is no pool to tell.
 pub(crate) fn host_wait<R>(f: impl FnOnce() -> R) -> R {
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     {
@@ -159,7 +159,7 @@ pub(crate) fn host_wait<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// A killed compiled task leaves at the exit of a runtime call that parks
-/// (s260, wolf-lang#683): [`task::leave_if_killed`] where the task layer
+/// (wolf-lang#896, wolf-lang#683): [`task::leave_if_killed`] where the task layer
 /// exists; elsewhere no task runs a compiled body, so there is nothing to
 /// leave and this is nothing (the `host_wait` posture, above).
 ///
@@ -176,7 +176,7 @@ pub(crate) unsafe fn leave_if_killed() {
     }
 }
 
-/// `time_sleep_ms`'s sleep (s260, wolf-lang#683): one its proc's kill ends
+/// `time_sleep_ms`'s sleep (wolf-lang#896, wolf-lang#683): one its proc's kill ends
 /// where the task layer exists ([`task::sleep_unless_killed`]); the host's
 /// sleep elsewhere, as before.
 pub(crate) fn sleep_unless_killed(d: std::time::Duration) {

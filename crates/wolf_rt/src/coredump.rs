@@ -1,4 +1,4 @@
-//! s253 (wolf-lang#811, `[os.proc.core]`; ruling asked,
+//! wolf-lang#847 (wolf-lang#811, `[os.proc.core]`; ruling asked,
 //! `[os.process.calls.note]` R1, the recommendation implemented): what a
 //! process can know and set of the core its end may leave.
 //!
@@ -14,7 +14,7 @@
 //! - `os_core_off() -> () ! {unsupported}` — this process dumps no core
 //!   whatever ends it. On linux (and PAX) that is the "dumpable" attribute
 //!   (`prctl(PR_SET_DUMPABLE, 0)`, GNU `timeout`'s own call, measured by
-//!   s253): a pattern that pipes cores to a program ignores the limit
+//!   wolf-lang#847): a pattern that pipes cores to a program ignores the limit
 //!   (core(5)), never the attribute; `exec` sets the attribute back, so a
 //!   child it starts is untouched. Elsewhere a core is a file the soft
 //!   limit governs, and the call sets the soft limit to 0 (which a child

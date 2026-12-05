@@ -1,4 +1,4 @@
-//! Typed channels and `select` (s33) — the synchronization vocabulary
+//! Typed channels and `select` (`f0da6e6`) — the synchronization vocabulary
 //! of the `sync` verb (D13/D14).
 //!
 //! # The model
@@ -13,7 +13,7 @@
 //! a frozen `imm` reference, or a plain value — and layout freedom
 //! stays with codegen (`[conc.chan.move]`, `[conc.chan.imm]`).
 //!
-//! Close semantics (`[conc.chan.close]`, D30): `close` is explicit and
+//! Close semantics (`[conc.chan.close]`): `close` is explicit and
 //! idempotent; buffered items drain; recv on drained-closed yields the
 //! closed error VALUE; send on closed is an error value, never a
 //! panic. A drained-closed channel makes a `select` recv arm READY
@@ -50,7 +50,7 @@
 //! select registers ONE waiter cell on every arm; exactly-one-commit
 //! is the cell's atomic state machine. Timeout arms need no timer
 //! wheel yet (pay-for-what-you-use, D15: the deadline rides the
-//! waiter's own timed wait; s35's wheel takes over when I/O arms
+//! waiter's own timed wait; `bcbae98`'s wheel takes over when I/O arms
 //! land); a fired deadline is a `timer.fire` seam event.
 //!
 //! Every operation routes through the spec/07 seam — see hooks.rs for
@@ -70,7 +70,7 @@ use crate::handles::SeqTable;
 /// Why a channel operation did not deliver: the channel is closed
 /// (`[conc.chan.close]`'s error value) or structured cancellation
 /// reached the blocking point (`[conc.cancel.points]`). Both are
-/// VALUES (D30) — never faults, never unwinds.
+/// VALUES — never faults, never unwinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChanErr {
     /// The channel is closed (and, for recv, drained).
@@ -148,13 +148,13 @@ impl WaitCell {
     /// proc does — the join's wait once it has forwarded its task's
     /// cancellation (`[conc.proc.join]`, wolf-lang#732).
     fn wait_ended_by(&self, deadline: Option<Instant>, kill_only: bool) -> (u32, Committed) {
-        // det (s36): a deadline in the det domain becomes a VIRTUAL
+        // det (`9c337ba`): a deadline in the det domain becomes a VIRTUAL
         // timer — it fires when the scheduler decides (whole-domain
         // quiescence), never off the real clock; no real sleeping.
         let timer = super::hooks::det_timer_register(deadline);
         let out = blocking(|| {
             let scope = current_scope();
-            // s231: outside the det domain the wait sleeps until an
+            // wolf-lang#716: outside the det domain the wait sleeps until an
             // event — a peer's commit, its deadline, or a cancellation
             // (the parked registry nudges it) — never on a poll timer.
             let poll = super::hooks::det_in_domain();
@@ -280,7 +280,7 @@ static NEXT_CHAN: AtomicU64 = AtomicU64::new(1);
 pub struct Chan {
     id: u64,
     cap: usize,
-    /// s150 (`[conc.chan.payload]`): every word this channel carries
+    /// wolf-lang#315 (`[conc.chan.payload]`): every word this channel carries
     /// is a payload BOX (`__wolf_rt_box_new`) — a payload wider than
     /// one machine word crosses in a heap box the sender fills and
     /// the receiver empties, and the channel OWNS a box in flight: a
@@ -288,7 +288,7 @@ pub struct Chan {
     /// frees every box still buffered or parked with a blocked
     /// sender.
     boxed: bool,
-    /// The monitor table's serial for this channel, or 0 (s228): set
+    /// The monitor table's serial for this channel, or 0 (wolf-lang#668): set
     /// when `__wolf_rt_proc_monitor` hands the channel to compiled
     /// code as a table handle, read when the proc's exit sequence lets go
     /// of it.
@@ -328,7 +328,7 @@ impl Chan {
     }
 
     /// Indistinguishable from a channel just made: nothing buffered,
-    /// nobody parked, not closed (s228 — when a monitor's channel may
+    /// nobody parked, not closed (wolf-lang#668 — when a monitor's channel may
     /// be dropped).
     fn is_pristine(&self) -> bool {
         let st = self.st.lock().unwrap();
@@ -388,7 +388,7 @@ impl Chan {
             Committed::Closed => Err(ChanErr::Closed),
             Committed::Cancelled => {
                 self.remove_waiters_of(&cell);
-                // Kill teardown (s34, `[conc.proc.kill]`): with the
+                // Kill teardown (`b918bad`, `[conc.proc.kill]`): with the
                 // channel state consistent again, a killed scope's
                 // task terminates HERE — the cancelled error value is
                 // never returned, so no defer runs on the kill path.
@@ -401,11 +401,11 @@ impl Chan {
 
     /// Send a region value: the affine move (`[conc.chan.move]`).
     /// Routes the handle through s32's `__wolf_rt_region_transfer`
-    /// seam (the checked profile's retag point, s36's recorded
+    /// seam (the checked profile's retag point, `9c337ba`'s recorded
     /// ownership transfer), then moves the one pointer word. The
     /// donor's loss of access is `[conc.chan.staleuse]`: statically
     /// E1001, dynamically `trap(use-after-move)` — enforced by the
-    /// checker / checked-profile retag (s54), not by this word move.
+    /// checker / checked-profile retag, not by this word move.
     ///
     /// # Safety
     ///
@@ -588,7 +588,7 @@ pub fn select_with(
     assert!(!arms.is_empty() || timeout.is_some() || has_else);
     assert!(arms.len() <= 64, "select supports at most 64 arms");
     let deadline = timeout.map(|d| Instant::now() + d);
-    // det (s36): carry the timeout's DURATION to the wait side — the
+    // det (`9c337ba`): carry the timeout's DURATION to the wait side — the
     // virtual timer orders by (duration, arm order), not wall clock.
     if let Some(d) = timeout {
         super::hooks::det_arm_timer(d);
@@ -629,7 +629,7 @@ pub fn select_with(
             // The tie-break: seeded PRNG, never ambient entropy. In
             // the det domain the choice is the SCHEDULER's (drawn
             // from the seed or a replay stream, recorded with the
-            // select.arm event — s36).
+            // select.arm event — `9c337ba`).
             let idx =
                 super::hooks::det_choose(ready.len()).unwrap_or_else(|| rng.below(ready.len()));
             let choice = ready[idx];
@@ -811,10 +811,10 @@ const ST_OK: i32 = 0;
 const ST_CLOSED: i32 = 1;
 const ST_CANCELLED: i32 = 2;
 
-// ---- monitor handles (s228, wolf-lang#662) --------------------------
+// ---- monitor handles (wolf-lang#668, wolf-lang#662) --------------------------
 //
 // `w.monitor()` is a `channel[ExitReason]`, and compiled code never
-// frees a channel handle: until s228 the monitor's `Arc<Chan>` was
+// frees a channel handle: until wolf-lang#668 the monitor's `Arc<Chan>` was
 // leaked into the program with `Arc::into_raw`, so every monitored
 // proc left its channel behind for the life of the process — 260 of
 // the 277 bytes lobo#71 measured per proc.
@@ -870,7 +870,7 @@ fn settle(table: &mut SeqTable<Arc<Chan>>, serial: u64) {
 }
 
 /// A proc's exit sequence lets go of a monitor channel it has delivered to
-/// (s228).
+/// (wolf-lang#668/#673).
 /// If the program already received the reason, this is the last
 /// reference but the table's, and the channel goes here; if not, it
 /// goes at the end of the call that receives it ([`Held::drop`]).
@@ -977,7 +977,7 @@ pub extern "C" fn __wolf_rt_chan_new(cap: i64) -> *mut c_void {
     Arc::into_raw(Chan::new(cap)).cast_mut().cast()
 }
 
-/// s150 (`[conc.chan.payload]`): a channel whose every word is a
+/// wolf-lang#315 (`[conc.chan.payload]`): a channel whose every word is a
 /// payload box — lowering picks this constructor when the payload
 /// type is wider than one machine word, and every send on it hands
 /// over a `__wolf_rt_box_new` word.
@@ -987,7 +987,7 @@ pub extern "C" fn __wolf_rt_chan_new_boxed(cap: i64) -> *mut c_void {
     Arc::into_raw(Chan::new_boxed(cap)).cast_mut().cast()
 }
 
-// ---- payload boxes (s150, `[conc.chan.payload]`) -----------------------
+// ---- payload boxes (wolf-lang#315, `[conc.chan.payload]`) -----------------------
 //
 // A payload wider than one word crosses a channel in a heap box: one
 // header word (the payload's byte size) followed by the bytes. The
@@ -1104,7 +1104,7 @@ impl Drop for Chan {
 pub unsafe extern "C" fn __wolf_rt_chan_clone(ch: *mut c_void) -> *mut c_void {
     if ch as usize & 1 == 1 {
         // A monitor's handle is a number: a copy is the same number
-        // (s228), and the table's one reference serves every copy.
+        // (wolf-lang#668), and the table's one reference serves every copy.
         return ch;
     }
     // SAFETY: borrow without consuming, then bump the count.
@@ -1120,7 +1120,7 @@ pub unsafe extern "C" fn __wolf_rt_chan_clone(ch: *mut c_void) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_chan_free(ch: *mut c_void) {
     if ch as usize & 1 == 1 {
-        // A monitor's handle owns no reference (s228): the table drops
+        // A monitor's handle owns no reference (wolf-lang#668): the table drops
         // the channel when it is spent. Resolving it here is that
         // check.
         // SAFETY: a monitor handle per the caller's contract.
@@ -1151,7 +1151,7 @@ unsafe fn __wolf_rt_chan_send_parks(ch: *mut c_void, val: u64) -> i32 {
     status(r)
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_chan_send_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_chan_send_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -1180,7 +1180,7 @@ unsafe fn __wolf_rt_chan_send_region_parks(ch: *mut c_void, region: *mut c_void)
     status(unsafe { ch.send_region(region) })
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_chan_send_region_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_chan_send_region_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -1216,7 +1216,7 @@ unsafe fn __wolf_rt_chan_recv_parks(ch: *mut c_void, out: *mut u64) -> i32 {
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_chan_recv_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_chan_recv_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -1334,7 +1334,7 @@ unsafe fn __wolf_rt_select_parks(
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_select_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_select_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -1429,7 +1429,7 @@ mod tests {
     }
 
     /// Close resolves BLOCKED ops with the error value — never a
-    /// fault (D30): a parked sender (full buffer) and a parked
+    /// fault: a parked sender (full buffer) and a parked
     /// receiver (empty channel) both come back with `Closed`.
     #[test]
     fn close_wakes_blocked_ops_with_error_value() {
@@ -1674,7 +1674,7 @@ mod tests {
         assert_eq!(select(&[Arm::Recv(&b)], None, true), Selected::Else);
     }
 
-    /// The seam sees the s33 inventory: chan.send/chan.recv (block +
+    /// The seam sees the `f0da6e6` inventory: chan.send/chan.recv (block +
     /// commit), chan.close, select.arm with the ready set, and
     /// timer.fire (spec/07's kinds, exactly).
     #[test]

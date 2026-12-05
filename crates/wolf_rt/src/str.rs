@@ -1,4 +1,4 @@
-//! The s40 native `str` runtime — region-backed strbuf materialization.
+//! The `73ea338` native `str` runtime — region-backed strbuf materialization.
 //!
 //! # Design note: region-backed strbuf materialization (owed by c08)
 //!
@@ -8,14 +8,14 @@
 //! shortcut, so this note records the decision:
 //!
 //! - **The value form is unchanged.** A `str` stays the two-word
-//!   `{ptr, len}` pair (s31); materialization only decides where the
+//!   `{ptr, len}` pair (`0a68e8c`); materialization only decides where the
 //!   BYTES live. Literals stay in rodata; zero-copy results (`trim`,
 //!   `get`, `strip_*`, `split` elements) stay subslices of their
 //!   receiver's bytes; only genuinely new byte sequences (interpolation,
 //!   `upper`/`lower`, `repeat`, `replace`, `fs_read_text`) allocate.
 //! - **The ambient region, realized.** The checked lane tracks an
 //!   ambient-region stack and charges every materialization against
-//!   it. So does the native tier, since s160 (wolf-lang#191):
+//!   it. So does the native tier, since wolf-lang#373 (wolf-lang#191):
 //!   [`write_owned`] — the one function every materializing shim in
 //!   this file funnels through — routes through `list::alloc_in`, the
 //!   same dispatch `List` has used since s76/#81, so the bytes land in
@@ -23,11 +23,11 @@
 //!   the process root only when no named region is open.
 //!
 //!   *History, because the reasoning here was wrong for four sprints.*
-//!   s40 realized the ambient region as the PROCESS-LIFETIME root
+//!   `73ea338` realized the ambient region as the PROCESS-LIFETIME root
 //!   unconditionally, and argued it was "the semantically correct
 //!   region, not an approximation", because `region` blocks owned no
 //!   str materializations yet and `main`'s enclosing region is exactly
-//!   the process. The first half stopped being true at s76, when
+//!   the process. The first half stopped being true at `fa1ede7`, when
 //!   containers learned to charge named regions; the note was not
 //!   revisited, so a `region scratch { }` reclaimed a `List`'s storage
 //!   and none of the string work beside it. The claim that the
@@ -43,7 +43,7 @@
 //!   simplicity, the same trade the s28 bump allocator made.
 //! - **Interpolation materializes through a strbuf.** Lowering emits
 //!   `strbuf_new` → per-segment appends (literal chunks from rodata,
-//!   holes through the SAME packed-spec renderers the s38 print path
+//!   holes through the SAME packed-spec renderers the `5be3dd2` print path
 //!   uses — parity with the checked executor's `eval_string` is by
 //!   construction, the fmt_parity precedent) → `strbuf_finish`, which
 //!   copies the built bytes into the ambient region and returns the
@@ -52,7 +52,7 @@
 //!   `str` writes `{ptr: i64, len: i64}` through a 16-byte out slot
 //!   the caller owns; the scalar return (where present) carries the
 //!   hit/miss or error code. This keeps the whole family inside the
-//!   frozen all-`i64` runtime-symbol shape (s28) — no ABI novelty at
+//!   frozen all-`i64` runtime-symbol shape — no ABI novelty at
 //!   the debug tier.
 //! - **Misses are codes, never traps.** `get`/`strip_*`/`find` report
 //!   miss as a return code; LOWERING decides between building a
@@ -74,7 +74,7 @@
 //! `str` values handed to these shims are valid UTF-8 by construction
 //! (the language admits no other `str`); the shims trust it.
 //!
-//! # The byte view (s77, wolf-lang#80)
+//! # The byte view (wolf-lang#80)
 //!
 //! `bytes()` used to MATERIALIZE — `__wolf_rt_str_bytes` built a
 //! `List[int]`, eight heap bytes per input byte (the byte type did not
@@ -89,8 +89,8 @@
 //! subslice could not.
 //!
 //! Element access is compiled, not called: lowering emits `ptr.off` at
-//! stride 1 plus `load.i8` (s75's gep+load at the stride bytes
-//! actually have; the element is a `byte` since s136, and the `zext`
+//! stride 1 plus `load.i8` (`c7b7f02`'s gep+load at the stride bytes
+//! actually have; the element is a `byte` since wolf-lang#236, and the `zext`
 //! sits at the operator that widens it), with the bounds check in the
 //! caller where the range analysis can see it. So `wolf_rt` owns no
 //! byte-view entry point at all — which is the point.
@@ -103,11 +103,11 @@
 //! entries here (`str_get`, and the `s[a..b]` lowering that mirrors it)
 //! only ever narrow an ALREADY-valid `str` on code-point boundaries.
 //!
-//! # The byte source (s81, wolf-lang#58)
+//! # The byte source (`e794ea7`, wolf-lang#58)
 //!
 //! s77 left the byte tier one-way on purpose — a view and no source —
 //! and named the missing half: a `List[byte] -> str ! {utf8}` primitive
-//! (`List[int]` until s136, wolf-lang#231) that VALIDATES, because an
+//! (`List[int]` until wolf-lang#236, wolf-lang#231) that VALIDATES, because an
 //! unchecked one is the forging hole rather than the fix.
 //! [`__wolf_rt_str_from_utf8`] is that half, and it is the only
 //! operation in the language that builds a `str` out of arbitrary
@@ -123,14 +123,14 @@
 //! - [`__wolf_rt_str_bytes`] is the MATERIALIZING fallback. A view that
 //!   has to become a first-class `List[byte]` value (a binding, an
 //!   argument, a return) still goes through it — one 1-byte-element
-//!   list at exact capacity since s136.
+//!   list at exact capacity since wolf-lang#236.
 //! - [`__wolf_rt_str_get`] is the reference semantics for the inline
 //!   domain test, and the C-ABI entry for an FFI caller. Its domain and
 //!   the compiled test are pinned equal by
 //!   `inline_domain_matches_the_shim` below — the `[mem.str.get]`
 //!   "same domain" law, checked rather than asserted.
 //!
-//! # The separator set (s84, wolf-lang#95)
+//! # The separator set (`27cdb14`, wolf-lang#95)
 //!
 //! `words`/`lines`/`split` used to be spelled as whatever Rust's
 //! `std::str` did — `split_whitespace`, `lines`, `split` — which meant
@@ -159,9 +159,9 @@ use crate::io::{
 
 // ------------------------------------------------ the ambient region --
 //
-// # Design note: the root arena takes no lock per allocation (s222)
+// # Design note: the root arena takes no lock per allocation (wolf-lang#649)
 //
-// **What the lock was for.** Until s222 the process root — where an
+// **What the lock was for.** Until wolf-lang#649 the process root — where an
 // allocation lands when no `region` is open (`[mem.region.create.3]`)
 // — was ONE bump window over a list of chunks behind one `Mutex`, and
 // every `list::alloc_in(null)` took it: every list header, every list
@@ -169,7 +169,7 @@ use crate::io::{
 // guarded exactly two words (the bump offset and the chunk list); it
 // existed only because every thread bumped the same window. lobo#63
 // measured it as the largest user-space cost on a lobo hand
-// (wolf-lang#635: 7.4 % self there, 12.6 % on s222's re-derivation —
+// (wolf-lang#635: 7.4 % self there, 12.6 % on wolf-lang#649's re-derivation —
 // an uncontended lock/unlock pair per allocation on a one-thread
 // hand), and wolf-book#59 measured the contended case (#421: `par` over an
 // allocating `f` slower than serial, seconds of kernel time queueing
@@ -181,7 +181,7 @@ use crate::io::{
 // chunk replacement is still a lock or a CAS loop. (b) Per-region
 // arenas for tasks (#421's ruling #30: each `par` worker allocates in
 // its own region): a semantic change to where a task's allocations
-// land, owed its own lane (s205), and it does nothing for a one-thread
+// land, owed its own lane, and it does nothing for a one-thread
 // lobo hand, which allocates in the root. (c) **Per-thread windows over
 // a shared, never-freed chunk list** — the recommendation, and what is
 // built here: each thread bumps its own window `[cur, end)` in a
@@ -399,7 +399,7 @@ pub(crate) fn ambient_copy(bytes: &[u8]) -> *const u8 {
     p
 }
 
-/// s160 (wolf-lang#191): copy `bytes` into the **current** region —
+/// wolf-lang#373 (wolf-lang#191): copy `bytes` into the **current** region —
 /// the ambient one `[mem.region.create.3]` names, which is the process
 /// root only when no named region is open.
 ///
@@ -460,7 +460,7 @@ pub(crate) unsafe fn write_word(out: i64, v: i64) {
 }
 
 /// Materialize `s` in the ambient region and write its pair. Since
-/// s160 (wolf-lang#191) the ambient region is the one the program is
+/// wolf-lang#373 (wolf-lang#191) the ambient region is the one the program is
 /// actually in, not the process root.
 unsafe fn write_owned(out: i64, s: &str) {
     let p = region_copy(s.as_bytes());
@@ -469,7 +469,7 @@ unsafe fn write_owned(out: i64, s: &str) {
 
 // -------------------------------------------------------- the strbuf --
 
-/// Interpolation buffers a thread keeps between uses (s222,
+/// Interpolation buffers a thread keeps between uses (wolf-lang#649,
 /// wolf-lang#635). Interpolations nest (a hole can itself
 /// interpolate), so it is a small stack rather than one slot.
 const STRBUF_POOL: usize = 8;
@@ -488,7 +488,7 @@ thread_local! {
 }
 
 /// `strbuf.new` — an interpolation buffer (a Rust `String`; `finish`
-/// copies the bytes into the ambient region). Since s222 (#635) the
+/// copies the bytes into the ambient region). Since wolf-lang#649 (#635) the
 /// buffer comes from this thread's pool and `finish` returns it there
 /// with its capacity, so once warm an interpolation asks the host
 /// allocator for nothing — lobo#63's profile had a `Box` malloc, a
@@ -521,7 +521,7 @@ pub unsafe extern "C" fn __wolf_rt_strbuf_str(handle: i64, ptr: i64, len: i64, s
 }
 
 /// Append a decimal (or spec-rendered) integer hole. Bit 14 of the
-/// spec marks the value unsigned, exactly as in the s38 write shims.
+/// spec marks the value unsigned, exactly as in the `5be3dd2` write shims.
 ///
 /// # Safety
 ///
@@ -530,7 +530,7 @@ pub unsafe extern "C" fn __wolf_rt_strbuf_str(handle: i64, ptr: i64, len: i64, s
 pub unsafe extern "C" fn __wolf_rt_strbuf_i64(handle: i64, v: i64, spec: i64) {
     let b = unsafe { buf(handle) };
     if spec == 0 {
-        // s222: formatted in place — `v.to_string()` was a String
+        // wolf-lang#649: formatted in place — `v.to_string()` was a String
         // allocated and freed per hole.
         use core::fmt::Write as _;
         let _ = write!(b, "{v}");
@@ -540,7 +540,7 @@ pub unsafe extern "C" fn __wolf_rt_strbuf_i64(handle: i64, v: i64, spec: i64) {
 }
 
 /// Append a `true`/`false` hole. `i8` — WIR bools cross the call
-/// boundary as one byte, exactly as in the s38 write shims.
+/// boundary as one byte, exactly as in the `5be3dd2` write shims.
 ///
 /// # Safety
 ///
@@ -571,7 +571,7 @@ pub unsafe extern "C" fn __wolf_rt_strbuf_f64(handle: i64, v: f64, spec: i64) {
     }
 }
 
-/// Append a `char` hole (s121, D58): the CHARACTER's UTF-8 encoding,
+/// Append a `char` hole (`a900b8c`): the CHARACTER's UTF-8 encoding,
 /// never the code-point number. The scalar arrives widened to `i64`
 /// (the i32 value zero-extended at the call site, like every sub-word
 /// scalar crossing this boundary); the compiled lanes guarantee it is
@@ -599,7 +599,7 @@ pub unsafe extern "C" fn __wolf_rt_strbuf_char(handle: i64, v: i64, spec: i64) {
 
 /// Copy the built bytes into the ambient region; write the `{ptr,
 /// len}` pair through `out`; return the buffer to the thread's pool
-/// (s222) or, past `STRBUF_KEEP`, to the host.
+/// (wolf-lang#649) or, past `STRBUF_KEEP`, to the host.
 ///
 /// # Safety
 ///
@@ -632,7 +632,7 @@ pub unsafe extern "C" fn __wolf_rt_assert_buf(tag: i64, handle: i64) {
     crate::native::store_assert_detail(tag, *value);
 }
 
-// ------------------------------------------ the separator set (s84) --
+// ------------------------------------------ the separator set (`27cdb14`) --
 
 /// `[mem.str.ws]` — is a `White_Space` scalar encoded at the front of
 /// `b`, and how many bytes wide is it?
@@ -746,7 +746,7 @@ pub(crate) fn lines_of(s: &str) -> Vec<&str> {
     out
 }
 
-// ----------------------------------------------- the s37 method set ---
+// ----------------------------------------------- the `01ab40c` method set ---
 
 /// Byte equality of two str pairs (1 = equal).
 ///
@@ -795,7 +795,7 @@ pub unsafe extern "C" fn __wolf_rt_str_get(sp: i64, sl: i64, a: i64, b: i64, out
 }
 
 /// The longest needle that takes the byte loop rather than the
-/// general searcher (s156, wolf-lang#335). Four covers every needle a
+/// general searcher (wolf-lang#350, wolf-lang#335). Four covers every needle a
 /// wire-format parser splits on.
 const SHORT_NEEDLE: usize = 4;
 
@@ -960,10 +960,10 @@ fn trim_bounds(s: &str, mode: i64) -> (usize, usize) {
     (lo, hi)
 }
 
-/// `to_int() -> int ! {parse}` (s142, wolf-lang#263) — the parsed
+/// `to_int() -> int ! {parse}` (wolf-lang#269, wolf-lang#263) — the parsed
 /// `i64` through `out`, 0 on success; 1 is the `parse` row (spelled
-/// `NotAnInt` until s143, #265).
-/// `[mem.str.to_int]` (s143, #265) is the clause this implements.
+/// `NotAnInt` until wolf-lang#272, #265).
+/// `[mem.str.to_int]` (wolf-lang#272, #265) is the clause this implements.
 ///
 /// The text is trimmed with `[mem.str.ws]`'s set (the trim above, so
 /// `"  7  ".to_int()` and `"  7  ".trim().to_int()` are one value),
@@ -1122,7 +1122,7 @@ pub unsafe extern "C" fn __wolf_rt_str_replace(
 }
 
 /// The view family, MATERIALIZED as `List[str]` — the fallback, since
-/// s84: `for w in s.words()` and its `lines`/`split` siblings walk the
+/// `27cdb14`: `for w in s.words()` and its `lines`/`split` siblings walk the
 /// receiver inline and never reach here (`[mem.str.view]`). This stays
 /// for the positions that need a first-class `List[str]` value — a
 /// binding, an argument, a return — exactly as `__wolf_rt_str_bytes`
@@ -1160,7 +1160,7 @@ pub unsafe extern "C" fn __wolf_rt_str_split(sp: i64, sl: i64, np: i64, nl: i64,
     hdr as i64
 }
 
-/// `bytes()` — the MATERIALIZING fallback (s77): a `List[byte]` (s136,
+/// `bytes()` — the MATERIALIZING fallback: a `List[byte]` (wolf-lang#236,
 /// wolf-lang#231 — `List[int]` of i64 cells before) holding a copy of
 /// the receiver's octets at exact capacity, the checked lane's
 /// `Value::Byte` shape one byte per byte.
@@ -1182,7 +1182,7 @@ pub unsafe extern "C" fn __wolf_rt_str_bytes(sp: i64, sl: i64) -> i64 {
 }
 
 /// `chars()` — code-point iteration, materialized (s120, #17,
-/// `[mem.str.chars]`; typed s121, D58): a `List[char]` with each
+/// `[mem.str.chars]`; typed `a900b8c`, D58): a `List[char]` with each
 /// Unicode scalar value as a 4-byte element — `char`'s ruled layout,
 /// the i32 stride WIR walks. The elements are scalars —
 /// `0..=0x10FFFF` minus the surrogate gap, guaranteed by the `str`
@@ -1208,9 +1208,9 @@ pub unsafe extern "C" fn __wolf_rt_str_chars(sp: i64, sl: i64) -> i64 {
     hdr as i64
 }
 
-/// `str_from_utf8(b: List[byte]) -> str ! {utf8}` — the s81 border post
+/// `str_from_utf8(b: List[byte]) -> str ! {utf8}` — the `e794ea7` border post
 /// (wolf-lang#58), and the ONLY operation in the language that builds a
-/// `str` out of arbitrary bytes (`List[byte]` since s136, wolf-lang#231;
+/// `str` out of arbitrary bytes (`List[byte]` since wolf-lang#236, wolf-lang#231;
 /// `List[int]` before).
 ///
 /// 0 = accepted, with the materialized pair through `out`; 1 = the
@@ -1459,7 +1459,7 @@ mod tests {
         }
     }
 
-    /// s120 (#17, `[mem.str.chars]`; typed s121, D58): `chars()`
+    /// s120 (#17, `[mem.str.chars]`; typed `a900b8c`): `chars()`
     /// yields the Unicode scalar values in string order as 4-byte
     /// `char` elements — pinned against Rust's own decoder — and each
     /// scalar's UTF-8 width, a pure function of its value, advances a
@@ -1546,7 +1546,7 @@ mod tests {
         hdr as i64
     }
 
-    /// A `List[int]` — the WRONG width for the border post since s136
+    /// A `List[int]` — the WRONG width for the border post since wolf-lang#236
     /// typed it `List[byte]`; the one refusal an FFI caller can earn
     /// that typed code cannot.
     fn int_list(values: &[i64]) -> i64 {
@@ -1569,7 +1569,7 @@ mod tests {
         }
     }
 
-    /// s81 target 2 (#58): the border post ACCEPTS text and REFUSES
+    /// `e794ea7` target 2 (#58): the border post ACCEPTS text and REFUSES
     /// everything UTF-8 refuses — and refuses it as a return code the
     /// caller turns into the `utf8` row, never as a trap. These are the
     /// ugly inputs by name, because "it validates" is a claim and this
@@ -1617,7 +1617,7 @@ mod tests {
         );
         assert!(from_utf8(&[0xFE]).is_err(), "a byte UTF-8 never uses");
 
-        // And a list that is not a `List[byte]` at all (s136): typed
+        // And a list that is not a `List[byte]` at all (wolf-lang#236): typed
         // code cannot build one, an FFI caller can, and the answer is
         // the same `utf8` code — even when every element is in range.
         let mut out = [0i64; 2];
@@ -1630,7 +1630,7 @@ mod tests {
         );
     }
 
-    // ------------------------------- the separator set (s84, #95) ---
+    // ------------------------------- the separator set (`27cdb14`, #95) ---
 
     /// `[mem.str.ws]`'s twenty-five scalars, written out. This list is
     /// the CLAUSE, not a copy of one: the spec freezes the set at v1,
@@ -1897,7 +1897,7 @@ mod tests {
 
     /// `trim` moved off `str::trim` onto [`ws_at`] so one frozen set
     /// serves the whole family; the answers must not have moved with it.
-    /// s142 (wolf-lang#263): the parse behind `to_int`, row for row
+    /// wolf-lang#269 (wolf-lang#263): the parse behind `to_int`, row for row
     /// with the reference interpreter's `str::parse` grammar over a
     /// `[mem.str.ws]` trim — a magnitude outside `i64` included, which
     /// is the row here and not a wider integer. That was the one place
@@ -2000,7 +2000,7 @@ mod tests {
         assert_eq!(read_pair(&out), "wolf", "the str owns its bytes");
     }
 
-    // ------------------------------------ s222 (wolf-lang#635, #421) --
+    // ------------------------------------ wolf-lang#649 (wolf-lang#635, #421) --
     //
     // The root arena's witnesses. The first is the lock itself: an
     // allocation on the common path must not wait for the arena's

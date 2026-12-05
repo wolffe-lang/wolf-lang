@@ -1,4 +1,4 @@
-//! The runtime's own descriptors stay off 0, 1 and 2 (s245,
+//! The runtime's own descriptors stay off 0, 1 and 2 (wolf-lang#779,
 //! wolf-lang#778, `[os.fs.std]`).
 //!
 //! A host hands out the LOWEST free descriptor (pipe(2), epoll_create(2),
@@ -6,7 +6,7 @@
 //! descriptor (`prog >&-`) would find the runtime's signal hub or
 //! readiness set sitting on it before `main`: its `fs_fstat(1)` answers
 //! ok and its writes to standard output go into the runtime's pipe. 0.2.31
-//! did exactly that on the dev tier (the hub made at start, s243). Every
+//! did exactly that on the dev tier (the hub made at start, wolf-lang#772). Every
 //! descriptor the runtime makes for itself goes through [`off_std`], which
 //! moves one the host placed on 0, 1 or 2 to the lowest free number at 3
 //! or above (`fcntl(F_DUPFD_CLOEXEC, 3)`) and closes the low one, so the

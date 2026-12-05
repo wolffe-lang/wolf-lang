@@ -1,10 +1,10 @@
-//! A killed task leaves at its park (s260, wolf-lang#683).
+//! A killed task leaves at its park (wolf-lang#896, wolf-lang#683).
 //!
 //! `[conc.proc.kill]` step 1: the proc's task tree is cancelled *without
 //! running any further user code*. A Rust task body meets that by
 //! unwinding ([`super::pool::KilledToken`]); a COMPILED body cannot be
 //! unwound — wolf code has no unwind tables (`[abi.native.nounwind]`) —
-//! and until s260 the park answered the program instead: the reactor
+//! and until wolf-lang#896 the park answered the program instead: the reactor
 //! completed the claimed wait `Cancelled`, `net_read` answered `io`, and
 //! the killed proc ran its `else` arm and the statements after it before
 //! it was gone (t06 replayed it at 0.2.34 and at trunk `06cff722`; the
@@ -220,8 +220,8 @@ pub(crate) fn scope_closed(scope: *const ScopeInner) {
     }
 }
 
-/// A task's `time_sleep_ms` (s260, #683): a sleep the kill ends. Until
-/// s260 a sleeping task slept in the host (`std::thread::sleep`) for the
+/// A task's `time_sleep_ms` (wolf-lang#896, #683): a sleep the kill ends. Until
+/// wolf-lang#896 a sleeping task slept in the host (`std::thread::sleep`) for the
 /// whole duration — a proc killed while asleep ran on afterwards, and its
 /// kill waited the sleep out. Now the sleep waits on a condvar the parked
 /// registry nudges at every cancellation (`parked::wake_all`), so the kill
@@ -512,7 +512,7 @@ mod arch {
     use core::ffi::c_void;
 
     /// No leave on this architecture: the park returns to the program,
-    /// as before s260 (no CI target is one).
+    /// as before wolf-lang#896 (no CI target is one).
     pub(super) const LEAVES: bool = false;
 
     pub(super) unsafe extern "C" fn enter(entry: Entry, env: *mut c_void, _ctx: *mut Ctx) -> i64 {

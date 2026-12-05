@@ -1,4 +1,4 @@
-//! s286 (wolf-lang#1051): the arena limit the runtime settles is glibc's
+//! wolf-lang#1077 (wolf-lang#1051): the arena limit the runtime settles is glibc's
 //! own, and a limit the user set is left alone.
 //!
 //! glibc reads the CPU count for its arena limit the first time a thread

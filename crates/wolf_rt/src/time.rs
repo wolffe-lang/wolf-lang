@@ -1,10 +1,10 @@
-//! The s40 native time runtime — ms integers, X12 posture.
+//! The `73ea338` native time runtime — ms integers, X12 posture.
 //!
 //! Semantics are `ubcheck.rs`'s `time_builtin`, entry for entry:
 //! `time_now_ms` is MONOTONIC from an arbitrary process-local anchor
 //! (values are durations to compare/subtract, never wall timestamps),
 //! `time_unix_ms` is the wall clock since the Unix epoch,
-//! `time_sleep_ms` blocks the calling thread. s248 (wolf-lang#798,
+//! `time_sleep_ms` blocks the calling thread. wolf-lang#804 (wolf-lang#798,
 //! `[os.clock.ns]`): `os_clock_ns` is the same monotonic clock, from the
 //! same anchor, in nanoseconds — so `os_clock_ns() / 1_000_000` and
 //! `time_now_ms()` read the same clock.
@@ -12,12 +12,12 @@
 //! # The X12 seam
 //!
 //! [`now_anchor`] is the ONE monotonic clock read in this module —
-//! the site the s36 deterministic scheduler virtualizes when its
+//! the site the `9c337ba` deterministic scheduler virtualizes when its
 //! clock-hook seam widens from timers to clock READS (today the det
 //! engine virtualizes timer fire order; a virtual `now` is the
 //! tracked campaign-closeout item). Nothing else in `wolf_rt` may
 //! read the clock for program-visible values; the CI grep-gate over
-//! the intrinsics allowlist (s37) starts from this inventory.
+//! the intrinsics allowlist (`01ab40c`) starts from this inventory.
 
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -53,7 +53,7 @@ pub extern "C" fn __wolf_rt_time_now_ms() -> i64 {
     now_anchor().elapsed().as_millis().min(i64::MAX as u128) as i64
 }
 
-/// `os_clock_ns() -> int` (s248, wolf-lang#798, `[os.clock.ns]`) — the
+/// `os_clock_ns() -> int` (wolf-lang#804, wolf-lang#798, `[os.clock.ns]`) — the
 /// monotonic clock in nanoseconds since the anchor [`__wolf_rt_time_now_ms`]
 /// reads: the host's finest monotonic clock (`clock_gettime(CLOCK_MONOTONIC)`
 /// on linux, the mach clock on macOS, `QueryPerformanceCounter` on
@@ -76,9 +76,9 @@ pub extern "C" fn __wolf_rt_time_unix_ms() -> i64 {
 
 /// `time_sleep_ms(ms)` — blocks the calling thread; non-positive
 /// durations return immediately. A task's sleep holds its worker, so
-/// the pool compensates as for any wait (s231: until then a sleeping
+/// the pool compensates as for any wait (wolf-lang#716: until then a sleeping
 /// task's worker was simply gone for the duration — two sleeping tasks
-/// on a one-cpu host left no worker for anything else). s260 (#683): a
+/// on a one-cpu host left no worker for anything else). wolf-lang#896 (#683): a
 /// task's sleep is one its proc's kill ends, and a killed compiled task
 /// leaves here instead of running on ([`crate::leave_if_killed`]).
 #[unsafe(no_mangle)]
@@ -107,7 +107,7 @@ mod tests {
         __wolf_rt_time_sleep_ms(-5); // immediate, never a panic
     }
 
-    /// s248 (#798): nanoseconds from the anchor the ms clock reads — a
+    /// wolf-lang#804 (#798): nanoseconds from the anchor the ms clock reads — a
     /// ~100 us piece of work is never 0 ns, and the two clocks agree to
     /// the millisecond.
     #[test]
