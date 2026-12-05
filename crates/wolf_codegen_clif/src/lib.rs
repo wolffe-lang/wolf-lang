@@ -1,10 +1,10 @@
-//! Interim debug backend: WIR → Cranelift → relocatable ELF objects
-//! (s28–s31). Sits behind [`wolf_backend::Backend`]; DELETED at c12
+//! Interim debug backend: WIR → Cranelift → relocatable ELF objects.
+//! Sits behind [`wolf_backend::Backend`]; DELETED at c12
 //! closeout when the owned Tier-F backend takes the same trait (D1 —
 //! this crate is scaffolding, and everything above the interface crate
 //! must not notice the swap).
 //!
-//! # The fact-erasure table (s28 acceptance)
+//! # The fact-erasure table
 //!
 //! WIR facts are PROVEN semantics (D2): dropping them is always sound,
 //! exploiting them is optional. This debug tier drops nearly all of
@@ -23,7 +23,7 @@
 //! |                        | stays in WIR where the verifier proves   |
 //! |                        | it; nothing to elide until `bounds.br`)  |
 //! | `region p rN`          | ERASED (provenance never reaches CLIF)   |
-//! | `frozen m`             | ERASED (rematerialization is s42's)      |
+//! | `frozen m`             | ERASED (rematerialization is `c055bf8`'s)      |
 //! | effect tokens          | ERASED to program order: instruction     |
 //! | (`mem.rN`, `io`)       | order within a block IS the memory       |
 //! |                        | order; tokens become nothing             |
@@ -39,11 +39,11 @@
 //! sequences that branch to per-kind trap blocks calling
 //! `__wolf_rt_trap` — a CALL, not a hardware trap, so the trap KIND
 //! survives to the process boundary without signal-handler machinery
-//! (recorded s28 delta from the contract's `trapnz` sketch; the
-//! trap-info table `_W.traps` is still emitted for s31's runtime).
+//! (a recorded delta from the contract's `trapnz` sketch; the
+//! trap-info table `_W.traps` is still emitted for `0a68e8c`'s runtime).
 //! Aggregates and error unions live in explicit stack slots addressed
 //! through `wolf_backend::layout` — locals stay addressable (no SROA
-//! heroics; s30's debugger story depends on it).
+//! heroics; `8a5747d`'s debugger story depends on it).
 
 mod debug_frame;
 mod dense;
@@ -70,7 +70,7 @@ use wolf_wir::types;
 pub use translate::RT_SYMBOLS;
 
 /// The trap-info table's symbol: `[count][code u8, name bytes, NUL]…`
-/// — which check fired, by code, for s31's runtime reporting.
+/// — which check fired, by code, for `0a68e8c`'s runtime reporting.
 pub const TRAP_TABLE_SYMBOL: &str = "_W.traps";
 
 /// The Cranelift implementation of the backend trait.
@@ -78,17 +78,17 @@ pub struct ClifBackend {
     module: ObjectModule,
     /// WIR name → declared entry: how call sites resolve.
     funcs: HashMap<String, translate::FuncEntry>,
-    /// WIR FuncId index → object function id (s30: debug relocations
+    /// WIR FuncId index → object function id (`8a5747d`: debug relocations
     /// name functions by WIR id; this map resolves them to symbols).
     by_id: HashMap<u32, cranelift_module::FuncId>,
     /// Runtime shims declared so far (`__wolf_rt_*`).
     rt: HashMap<&'static str, cranelift_module::FuncId>,
-    /// C membrane imports declared so far (`c.*` callee names, s29).
+    /// C membrane imports declared so far (`c.*` callee names, `6bfff9a`).
     imports: HashMap<String, cranelift_module::FuncId>,
-    /// Module data blobs defined so far (s31 str/data): WIR data index
+    /// Module data blobs defined so far (`0a68e8c` str/data): WIR data index
     /// → object data id, lazily defined on first `data.addr`.
     data_ids: HashMap<u32, cranelift_module::DataId>,
-    /// Source files trap sites resolve against (s125): FileId index →
+    /// Source files trap sites resolve against (`e561c6f`): FileId index →
     /// path + line starts. Empty (the default) keeps every trap
     /// site-less — the pre-s125 one-line report.
     site_files: HashMap<u32, wolf_backend::dwarf::SourceFile>,
@@ -100,33 +100,33 @@ pub struct ClifBackend {
     /// golden-snapshot surface (lowering changes are reviewed diffs).
     clif_texts: Vec<(String, String)>,
     /// DWARF sections handed over via `add_debug_sections`, embedded
-    /// into the object at `finish` (s30).
+    /// into the object at `finish` (`8a5747d`).
     debug_sections: Vec<DebugSection>,
     fb_ctx: FunctionBuilderContext,
-    /// The build's target (kw04): the host, or `x86_64-unknown-none`.
+    /// The build's target (wolf-lang#554): the host, or `x86_64-unknown-none`.
     target: wolf_backend::target::Target,
-    /// kw09 (`[abi.link.section]`): every function is emitted in its
+    /// wolf-lang#576 (`[abi.link.section]`): every function is emitted in its
     /// own text section (Cranelift's `.text.subsection`), so a placed
     /// function's section can be renamed in the finished ELF object.
     /// Set only for an object that holds a placed function — every
     /// other object is laid out exactly as before.
     per_function_sections: bool,
-    /// kw09: (object symbol, section name) for each placed function.
+    /// wolf-lang#576: (object symbol, section name) for each placed function.
     fn_sections: Vec<(String, String)>,
     variadic_shims: Vec<translate::VariadicShim>,
 }
 
 impl ClifBackend {
-    /// A backend for the host target. s28 opened linux/x86-64 (M1);
-    /// s59 widened to macOS/aarch64; s60a opens windows/x86-64 (the
+    /// A backend for the host target. The first opened linux/x86-64 (M1);
+    /// `7a77edd` widened to macOS/aarch64; wolf-lang#207 opens windows/x86-64 (the
     /// bring-up: COFF objects under `WindowsFastcall`, linked by the
     /// driver against `wolf_rt.lib`) — anything else is an honest
-    /// refusal (c13, D35's tier-1 matrix).
+    /// refusal (c13, the tier-1 matrix).
     pub fn new() -> Result<ClifBackend, BackendError> {
         Self::for_target(wolf_backend::target::Target::Host)
     }
 
-    /// A backend for `target` (kw04). The freestanding
+    /// A backend for `target` (wolf-lang#554). The freestanding
     /// `x86_64-unknown-none` is emitted from EVERY host (Cranelift's
     /// x86 backend is built everywhere): ELF, the SysV convention for
     /// exports, position-independent, frame pointers kept
@@ -140,7 +140,7 @@ impl ClifBackend {
     }
 
     /// [`ClifBackend::for_target`] for an object that may place
-    /// functions in named sections (kw09, `[abi.link.section]`):
+    /// functions in named sections (wolf-lang#576, `[abi.link.section]`):
     /// `per_function_sections` gives each function its own section so a
     /// placed one can be renamed at `finish`. The driver passes `true`
     /// exactly when the object's functions carry a `#[section]`.
@@ -182,7 +182,7 @@ impl ClifBackend {
         flags
             .set("is_pic", "true")
             .map_err(|e| BackendError::Internal(e.to_string()))?;
-        // The debug tier keeps frame pointers (s30): frame base = %rbp
+        // The debug tier keeps frame pointers (`8a5747d`): frame base = %rbp
         // (x29 on arm64 — Apple MANDATES live frame pointers) for
         // DW_OP_fbreg variable locations, and debugger stack walks
         // work even where .eh_frame coverage is thin.
@@ -201,13 +201,13 @@ impl ClifBackend {
         let mut builder =
             ObjectBuilder::new(isa, "wolf", cranelift_module::default_libcall_names())
                 .map_err(|e| BackendError::Internal(e.to_string()))?;
-        // NO cranelift-object .eh_frame (recorded s30 delta from the
+        // NO cranelift-object .eh_frame (recorded `8a5747d` delta from the
         // contract): its absolute relocations produce DT_TEXTREL
         // warnings in PIE links, and with frame pointers preserved the
         // debugger's stack walks are already sound via the %rbp chain
         // (verified: gdb backtraces through wolf frames into libc).
-        // PC-relative .eh_frame via gimli CFI is an s31/s58 follow-up;
-        // wolf itself has no unwinding semantics (D30).
+        // PC-relative .eh_frame via gimli CFI is an `0a68e8c` follow-up;
+        // wolf itself has no unwinding semantics.
         builder.unwind_info(false);
         builder.per_function_section(per_function_sections);
         Ok(ClifBackend {
@@ -235,7 +235,7 @@ impl ClifBackend {
         &self.clif_texts
     }
 
-    /// The object format's name when it is not ELF (kw09: section
+    /// The object format's name when it is not ELF (wolf-lang#576: section
     /// placement is ELF's at this cut).
     fn non_elf_format(&self) -> Option<&'static str> {
         match self.module.isa().triple().binary_format {
@@ -277,7 +277,7 @@ impl Backend for ClifBackend {
         linkage: Linkage,
     ) -> Result<(), BackendError> {
         // `export` functions are C membranes: declared under the SysV
-        // plan (s29, D19). Everything else is wolf-native.
+        // plan (`6bfff9a`). Everything else is wolf-native.
         let conv = if module.funcs.get(id).is_some_and(|f| f.export) {
             wolf_backend::abi::Conv::C
         } else {
@@ -447,7 +447,7 @@ impl Backend for ClifBackend {
                 29
             },
         );
-        // The function's source coordinates (s30): the file plus the
+        // The function's source coordinates (`8a5747d`): the file plus the
         // earliest span any of its instructions carries (the decl-site
         // span lowering seeds the cursor with). Synthetic functions
         // (entry shim, fixtures) have neither — no DIE, no line rows.
@@ -641,7 +641,7 @@ impl Backend for ClifBackend {
 
     fn finish(self: Box<Self>) -> Result<ObjectProduct, BackendError> {
         let mut product = self.module.finish();
-        // Embed the DWARF sections (s30): section data first, then
+        // Embed the DWARF sections (`8a5747d`): section data first, then
         // relocations — function targets resolve through the WIR-id →
         // object-symbol map, section targets through the section's own
         // symbol. Absolute 64-bit (or 32-bit offset) relocations; the
@@ -698,14 +698,14 @@ impl Backend for ClifBackend {
                 )
                 .map_err(|e| BackendError::Internal(e.to_string()))?;
         }
-        // Section naming is format-aware (s59): ELF spells DWARF
+        // Section naming is format-aware (`7a77edd`): ELF spells DWARF
         // sections `.debug_*`; Mach-O spells them `__debug_*` inside
         // the `__DWARF` segment (which `segment_name(Debug)` already
         // provides). The generic Absolute relocations below translate
         // to ARM64_RELOC_UNSIGNED there — verified on the emitted
         // objects.
         let is_macho = product.object.format() == cranelift_object::object::BinaryFormat::MachO;
-        // COFF (s60a): a 32-bit reference from one DWARF section into
+        // COFF (wolf-lang#207): a 32-bit reference from one DWARF section into
         // another (`DW_AT_stmt_list` -> .debug_line, the abbrev offset
         // -> .debug_abbrev) is a SECTION-RELATIVE offset by the
         // DWARF-in-COFF convention (`IMAGE_REL_AMD64_SECREL`, what
@@ -742,7 +742,7 @@ impl Backend for ClifBackend {
             });
             sec_ids.insert(sec.name, (id, sym));
         }
-        // Mach-O (s59): dsymutil consumes debug relocations in the
+        // Mach-O (`7a77edd`): dsymutil consumes debug relocations in the
         // APPLE ASSEMBLER convention — SECTION-BASED (non-extern)
         // entries whose embedded bytes hold the target's final object
         // address; it derives the covering symbol from that address,
@@ -910,7 +910,7 @@ fn patch_macho_debug(bytes: &mut [u8], patches: &[DebugPatch]) -> Result<(), Bac
     Ok(())
 }
 
-/// kw09 (`[abi.link.section]`): rename each placed function's own text
+/// wolf-lang#576 (`[abi.link.section]`): rename each placed function's own text
 /// section (and its relocation section) in the finished ELF64 object.
 /// Every function sits alone in a `.text.subsection` (the backend was
 /// built with per-function sections), so renaming that section places
@@ -984,7 +984,7 @@ fn place_elf_functions(
     Ok(())
 }
 
-/// The runtime's start call for the readiness set (s239, wolf-lang#750,
+/// The runtime's start call for the readiness set (wolf-lang#760, wolf-lang#750,
 /// `[os.net.reactor]`).
 pub const REACTOR_START: &str = "__wolf_rt_reactor_start";
 
@@ -1002,15 +1002,15 @@ pub const PARKING_NET: [&str; 7] = [
     "__wolf_rt_net_writev_head",
 ];
 
-/// The runtime's start call for the signal hub (s243, wolf-lang#763,
+/// The runtime's start call for the signal hub (wolf-lang#772, wolf-lang#763,
 /// `[os.signal.hub]`).
 pub const SIGNAL_START: &str = "__wolf_rt_signal_start";
 
 /// The runtime's start call for the descriptor waits' shared wake pipe
-/// (s246, wolf-lang#781, `[os.signal.wait.fd]`), after [`SIGNAL_START`].
+/// (wolf-lang#789, wolf-lang#781, `[os.signal.wait.fd]`), after [`SIGNAL_START`].
 pub const WAIT_FD_START: &str = "__wolf_rt_signal_wait_fd_start";
 
-/// The entry shim's first call in every hosted program (s267,
+/// The entry shim's first call in every hosted program (wolf-lang#963,
 /// wolf-lang#962, `[abi.target.main]`): the C entry's `(argc, argv, envp)`
 /// handed to the runtime, which records them for the argv readers and
 /// then registers the main thread (what `__wolf_rt_stack_start` did alone
@@ -1018,18 +1018,18 @@ pub const WAIT_FD_START: &str = "__wolf_rt_signal_wait_fd_start";
 pub const MAIN_START: &str = "__wolf_rt_main_start";
 
 /// The C entry's parameters, `int argc, char **argv, char **envp`: the
-/// entry shim's signature and [`MAIN_START`]'s (s267).
+/// entry shim's signature and [`MAIN_START`]'s (wolf-lang#963).
 pub const C_MAIN_PARAMS: [types::TypeId; 3] = [types::I32, types::I64, types::I64];
 
-/// s248 (wolf-lang#794, `[os.term.restore]`): the runtime's restore on a
+/// wolf-lang#804 (wolf-lang#794, `[os.term.restore]`): the runtime's restore on a
 /// return from `main`, which the entry shim calls before it returns in a
 /// program that names [`TERM_RESTORE_AT_EXIT`].
 pub const TERM_RESTORE_EXIT: &str = "__wolf_rt_term_restore_exit";
 
-/// s248: the registration of the terminal restore at exit.
+/// wolf-lang#804: the registration of the terminal restore at exit.
 pub const TERM_RESTORE_AT_EXIT: &str = "__wolf_rt_os_term_restore_at_exit";
 
-/// Whether a function `m` reaches calls `os_term_restore_at_exit` (s248):
+/// Whether a function `m` reaches calls `os_term_restore_at_exit` (wolf-lang#804):
 /// its return from `main` then restores the terminal too.
 pub fn names_a_restore(m: &WirModule) -> bool {
     names_any(m, &[TERM_RESTORE_AT_EXIT])
@@ -1043,9 +1043,9 @@ pub const HUB_SIGNAL: [&str; 6] = [
     "__wolf_rt_os_signal_listen",
     "__wolf_rt_os_signal_wait",
     "__wolf_rt_os_signal_wait_fd",
-    // s248 (#795): the wait over several descriptors makes the hub too.
+    // wolf-lang#804 (#795): the wait over several descriptors makes the hub too.
     "__wolf_rt_os_signal_wait_fds",
-    // s290 (`[os.ready.wait]`, `[os.ready.set]`): the one wait and the
+    // wolf-lang#1089 and #1102 (`[os.ready.wait]`, `[os.ready.set]`): the one wait and the
     // set's wait, whatever set a call passes.
     "__wolf_rt_os_wait_ready",
     "__wolf_rt_os_ready_wait",
@@ -1056,7 +1056,7 @@ pub const HUB_SIGNAL: [&str; 6] = [
 /// so a call the optimizer removed costs nothing, and only in the
 /// functions reachable from `main` and the exports
 /// ([`wolf_wir::midend::live_functions`]), so a library function the
-/// program imports and never calls costs nothing either. s245
+/// program imports and never calls costs nothing either. wolf-lang#779
 /// (wolf-lang#778): before, the dev tier (no mid-end, so no dead-function
 /// elimination) read every function the module held, and `use
 /// std.signal` alone made the signal hub before `main` there while the
@@ -1080,13 +1080,13 @@ pub fn names_a_park(m: &WirModule) -> bool {
     names_any(m, &PARKING_NET)
 }
 
-/// Whether any function of `m` calls one of [`HUB_SIGNAL`] (s243).
+/// Whether any function of `m` calls one of [`HUB_SIGNAL`] (wolf-lang#772).
 pub fn names_a_hub_call(m: &WirModule) -> bool {
     names_any(m, &HUB_SIGNAL)
 }
 
-/// Whether a function `m` reaches calls `os_signal_wait_fd` (s246,
-/// wolf-lang#781) or `os_signal_wait_fds` (s248, #795): their shared wake
+/// Whether a function `m` reaches calls `os_signal_wait_fd` (wolf-lang#789,
+/// wolf-lang#781) or `os_signal_wait_fds` (wolf-lang#804, #795): their shared wake
 /// pipe is made before `main` too.
 pub fn names_a_descriptor_wait(m: &WirModule) -> bool {
     names_any(
@@ -1094,7 +1094,7 @@ pub fn names_a_descriptor_wait(m: &WirModule) -> bool {
         &[
             "__wolf_rt_os_signal_wait_fd",
             "__wolf_rt_os_signal_wait_fds",
-            // s290: the one wait and the set's wait share the pipe.
+            // wolf-lang#1089 and #1102: the one wait and the set's wait share the pipe.
             "__wolf_rt_os_wait_ready",
             "__wolf_rt_os_ready_wait",
         ],
@@ -1115,22 +1115,22 @@ fn c_main_sig(m: &mut WirModule) -> SigId {
 /// first call hands the three to the runtime ([`MAIN_START`]) and whose
 /// last calls wolf's `@main`. A plain
 /// `() -> i64` main truncates its result to the C exit code. An
-/// error-union main (`!int`, s29 `[abi.err]`) branches on the
+/// error-union main (`!int`, `6bfff9a` `[abi.err]`) branches on the
 /// discriminant: the ok value becomes the exit code; an error value
-/// becomes the documented D30 process behavior — `error: <tag name>`
+/// becomes the documented process behavior — `error: <tag name>`
 /// on stdout and exit 1, via `__wolf_rt_main_err` (the tag's name
 /// bytes ride as packed immediates selected by a compile-time tag
 /// dispatch: tag names are module-static, so no runtime name table is
 /// needed). The returned id must be declared with the UNMANGLED
 /// symbol `main` ([`compile_module`] does).
 pub fn add_entry_shim(m: &mut WirModule) -> Result<FuncId, BackendError> {
-    // s239 (#750, `[os.net.reactor]`): a program that names a call which
+    // wolf-lang#760 (#750, `[os.net.reactor]`): a program that names a call which
     // can park in the reactor makes the readiness set before `main`;
-    // s243 (#763, `[os.signal.hub]`): one that names a call which makes
-    // the signal hub makes the hub there too, after the set; s246 (#781):
+    // wolf-lang#772 (#763, `[os.signal.hub]`): one that names a call which makes
+    // the signal hub makes the hub there too, after the set; wolf-lang#789 (#781):
     // one that names `os_signal_wait_fd` makes the descriptor waits' wake
     // pipe last, so no wait makes a descriptor once the program runs.
-    // s267 (#962, `[abi.target.main]`): every hosted program hands the C
+    // wolf-lang#963 (#962, `[abi.target.main]`): every hosted program hands the C
     // entry's `(argc, argv, envp)` to the runtime first ([`MAIN_START`]),
     // so the argv readers answer what the program was started with on any
     // C library — a static musl link read `argc=0` when the shim took
@@ -1164,7 +1164,7 @@ pub fn add_entry_shim(m: &mut WirModule) -> Result<FuncId, BackendError> {
             }
         }
     };
-    // s248 (#794, `[os.term.restore]`): a program that names the terminal
+    // wolf-lang#804 (#794, `[os.term.restore]`): a program that names the terminal
     // restore restores on a return from `main` too — a call before each
     // return of the shim (main's error path restores in the runtime).
     // Every other program's shim is unchanged.
@@ -1197,7 +1197,7 @@ pub fn add_entry_shim(m: &mut WirModule) -> Result<FuncId, BackendError> {
     if !sd.params.is_empty() || sd.results.len() > 1 {
         return refuse(&sd);
     }
-    // s88 (wolf-lang#103): `fn main()` — no return at all — is the form
+    // `ba5dcf8` (wolf-lang#103): `fn main()` — no return at all — is the form
     // a newcomer writes first and the one every other lane already runs
     // (the checked rung and lupin both print and exit 0). The shim calls
     // it for its effects and hands the process a 0.
@@ -1318,7 +1318,7 @@ pub fn add_entry_shim(m: &mut WirModule) -> Result<FuncId, BackendError> {
 /// everything, emit the trap-info table. Functions get mangled local
 /// symbols; `entry_shim` (from [`add_entry_shim`]) exports the
 /// unmangled `main`. `debug` receives the per-function debug stream
-/// (s30) — pass [`wolf_backend::NullDebugSink`] to drop it.
+/// (`8a5747d`) — pass [`wolf_backend::NullDebugSink`] to drop it.
 pub fn compile_module(
     backend: &mut dyn Backend,
     m: &WirModule,
@@ -1330,13 +1330,13 @@ pub fn compile_module(
 }
 
 /// [`compile_module`] restricted to a subset of the module's functions
-/// — the s31 per-module object seam. Wolf functions are declared
+/// — the `0a68e8c` per-module object seam. Wolf functions are declared
 /// `Export` when `cross_module` (other objects call them by mangled
 /// symbol; calls to functions OUTSIDE the subset import the same
 /// mangled names — see the translator's callee fallback), `Local` in a
 /// single-object build. The trap-info table is emitted only where
 /// `trap_table` (exactly one object per executable — the entry one).
-/// kw09 (`[mem.static]`): module state — every `let`/`var` data
+/// wolf-lang#576 (`[mem.static]`): module state — every `let`/`var` data
 /// declaration, read here or not — is defined only where
 /// `statics_here` (exactly one object per build), under the same
 /// linkage as wolf functions; every other object imports what it reads.
@@ -1368,7 +1368,7 @@ pub fn compile_selected(
         let (symbol, linkage) = if Some(id) == entry_shim {
             ("main".to_string(), Linkage::Export)
         } else if f.export {
-            // The C membrane (s29, D19): unmangled, externally
+            // The C membrane (`6bfff9a`): unmangled, externally
             // visible, defined under the SysV plan.
             (f.name.clone(), Linkage::Export)
         } else {
