@@ -167,11 +167,11 @@ use crate::io::{
 // every `list::alloc_in(null)` took it: every list header, every list
 // growth, every `str` materialized with no region open. The lock
 // guarded exactly two words (the bump offset and the chunk list); it
-// existed only because every thread bumped the same window. ws54
+// existed only because every thread bumped the same window. lobo#63
 // measured it as the largest user-space cost on a lobo hand
 // (wolf-lang#635: 7.4 % self there, 12.6 % on s222's re-derivation —
 // an uncontended lock/unlock pair per allocation on a one-thread
-// hand), and bs50 measured the contended case (#421: `par` over an
+// hand), and wolf-book#59 measured the contended case (#421: `par` over an
 // allocating `f` slower than serial, seconds of kernel time queueing
 // on the futex).
 //
@@ -493,7 +493,7 @@ thread_local! {
 /// copies the bytes into the ambient region). Since s222 (#635) the
 /// buffer comes from this thread's pool and `finish` returns it there
 /// with its capacity, so once warm an interpolation asks the host
-/// allocator for nothing — ws54's profile had a `Box` malloc, a
+/// allocator for nothing — lobo#63's profile had a `Box` malloc, a
 /// `realloc` per doubling and a free on every one.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_strbuf_new() -> i64 {
@@ -805,7 +805,7 @@ const SHORT_NEEDLE: usize = 4;
 ///
 /// `str::find` with a `&str` pattern constructs a `StrSearcher` — the
 /// Two-Way preprocessing: critical factorization, period, byteset — on
-/// EVERY call, and then runs it. lobo's ws31 profile (v0.2.11, linux,
+/// EVERY call, and then runs it. lobo#13's profile (v0.2.11, linux,
 /// `perf record` on one serving hand under four `ab -k -c 8`) put the
 /// family at **1.9%** of a keepalive request's cpu, the third largest
 /// user-space row on the serving path, with `StrSearcher::new` alone

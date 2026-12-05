@@ -4,7 +4,7 @@
 //! `fs_read_chunk`, `fs_read_at` — used to allocate `vec![0u8; max]`
 //! (clamped to 1 MiB), let the kernel overwrite the front of it, copy
 //! the `n` bytes read into the ambient region, and free it: a zeroed
-//! allocation and a free per call for bytes nobody reads. ws54
+//! allocation and a free per call for bytes nobody reads. lobo#63
 //! profiled it on a lobo hand (`alloc_zeroed` under `read_shim`;
 //! s222 found `fs_read_chunk`, lobo's body read, paying the same).
 //!

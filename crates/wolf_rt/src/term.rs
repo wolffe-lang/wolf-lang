@@ -1384,7 +1384,7 @@ mod tests {
     /// overwrites: on linux one test opened another's slave), and
     /// macOS's `posix_openpt` answered -1 with errno -6 when eight
     /// threads opened at once, never under one lock (the probe and its
-    /// runs: `notes/s272-evidence/nomad/ptyprobe/`).
+    /// runs: wolf-lang#1009's notes).
     ///
     /// s292: the lock is the runtime's own ([`super::PTY_OPEN`]), which
     /// [`open_pty`] takes too.
@@ -1420,7 +1420,7 @@ mod tests {
 
     /// s272: each pair the helper opens is its own: a size set on the
     /// master reads back on the slave while eight threads open pairs at
-    /// once, as the term tests do. hasu's head4 run at `7ca4f949` failed
+    /// once, as the term tests do. One test host's run at `7ca4f949` failed
     /// four of these tests at once (a size of 0x0, a mode word with
     /// another test's bits) because one test's slave was another's; on
     /// macOS this row failed at `posix_openpt` itself (see `PAIRS`).

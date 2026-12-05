@@ -57,8 +57,8 @@
 //!   console's default disposition (FALSE: the process ends, as an
 //!   unhandled SIGTERM would). RELOAD (SIGHUP) and UPGRADE (SIGUSR2)
 //!   have NO Windows analog for EXTERNAL delivery: a NAMED platform gap
-//!   — wws reload/upgrade on Windows uses a control channel (ws04's
-//!   ungated half), not a signal. Self-delivery (`raise`) is a plain
+//!   — wws reload/upgrade on Windows uses a control channel, not a
+//!   signal. Self-delivery (`raise`) is a plain
 //!   in-process enqueue on windows for every meaning — `kill(getpid())`
 //!   has no console twin that would not also hit every process on the
 //!   console (`GenerateConsoleCtrlEvent` is console-wide) — so the
@@ -265,7 +265,7 @@ struct HubState {
     /// takes another's wake. Until s246 each call made a pipe of its own,
     /// and its end could sit on a closed 0, 1 or 2 for the moment before
     /// the runtime moved it (measured at 0.2.32: `fs_fstat(1)` on another
-    /// task answered ok 760,739 times in 2 s, kasumi).
+    /// task answered ok 760,739 times in 2 s).
     #[cfg(unix)]
     wake: WakeState,
 }
@@ -2119,7 +2119,7 @@ mod sys {
     /// thread's races, compiled into no runtime a program links. The park
     /// for a fork's hold may leave an errno (the futex's EAGAIN when
     /// `fork_release`'s unpark lands between std's parker state change and
-    /// its `FUTEX_WAIT`, sh34's strace), and the drain thread's next poll
+    /// its `FUTEX_WAIT`, pelt#103's strace), and the drain thread's next poll
     /// may answer a chosen errno (EINTR, a transient failure, a fatal one).
     #[cfg(test)]
     pub(super) mod hook {
@@ -3693,8 +3693,8 @@ mod tests {
     /// wait's wakes. A hosted runner's stall delays one wait now and then:
     /// 1 of 200 over 50 ms in trunk's macOS job of 2026-10-23 (run
     /// 39990785067, before s275), and again at s275's labelled head, while
-    /// the distribution on nomad is the same at trunk and the head (median
-    /// 2.5 ms, longest 3.4 ms in 4,000 waits each; `notes/s275-evidence/lat/`).
+    /// the distribution on a development host is the same at trunk and the head (median
+    /// 2.5 ms, longest 3.4 ms in 4,000 waits each; wolf-lang#1011's notes).
     /// What the row guards — a wake with no timer — moves every wait when it
     /// regresses: a fallback timer puts the median at its period, and a lost
     /// wake parks for ever. So: at most 2 of the waits over 50 ms, none over
@@ -3992,7 +3992,7 @@ mod tests {
     /// wolf-lang#1006, the race itself: a fork holds the drain thread in
     /// its poll, a signal interrupts the poll (EINTR), the thread parks for
     /// the hold, and the park leaves an errno before the unpark — EAGAIN,
-    /// the futex's answer sh34's strace caught on linux, then EINVAL, which
+    /// the futex's answer pelt#103's strace caught on linux, then EINVAL, which
     /// no host's poll retries, so the row asks the read's order on every
     /// host whatever the park leaves. The thread must take the poll's own
     /// errno, go on, and move the signal's byte onto the queue. Until s275

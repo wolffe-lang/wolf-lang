@@ -2,7 +2,7 @@
 //! interpolation ask of the HOST allocator once warm — counted, not
 //! profiled.
 //!
-//! ws54's profile of a lobo hand named three per-request costs beside
+//! lobo#63's profile of a lobo hand named three per-request costs beside
 //! the root arena's lock: a read buffer allocated ZEROED on every read
 //! (`vec![0u8; max]` in the net and fs read families), two
 //! malloc/free pairs in every `net_writev_head` (the part list and the
@@ -22,7 +22,7 @@
 //! fix frees nothing once warm. (The first bound, one host call of any
 //! kind per 50 calls, was too tight for a 1 KiB result: `fs_read_at`
 //! read 21 — 17 chunk refills and 4 chunk-list reallocs — in 2 of 30
-//! release runs under `taskset -c 0-3` on kasumi.)
+//! release runs under `taskset -c 0-3` on a Linux host.)
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

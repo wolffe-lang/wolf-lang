@@ -357,7 +357,7 @@ impl ScopeInner {
         // live — a fork right after the join is never `busy` for a task that
         // has ended. (Dropping it after the lock let `main` leave the join
         // and fork before the worker got there: 1 to 24 forks of 300 were
-        // `busy` on kasumi, and CI's 4-vcpu runner met it in
+        // `busy` on a development host, and CI's 4-vcpu runner met it in
         // `the_busy_rule_and_the_pool`.) The worker still runs the rest of
         // its task's epilogue; the fork's hold waits for it to come to rest.
         LIVE_TASKS.fetch_sub(1, SeqCst);
