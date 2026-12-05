@@ -1,5 +1,5 @@
 //! member: false
-//! s200 (wolf-lang#411) micro-benchmark, the BUILTIN: the same count as
+//! wolf-lang#627 (wolf-lang#411) micro-benchmark, the BUILTIN: the same count as
 //! `scalar_count.lu` through `bytes_count` (`[mem.list.bytes]`), one
 //! runtime call per 1 MiB chunk into the runtime's vectorised loop.
 

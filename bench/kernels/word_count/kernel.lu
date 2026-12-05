@@ -1,9 +1,9 @@
 // word_count = d3-split-count (family D) — whitespace word count over a
 // ~1 MiB buffer. wolf's `words()` hands back ZERO-COPY views into the
-// buffer (D25), so the count is a byte scan with no per-word allocation;
+// buffer, so the count is a byte scan with no per-word allocation;
 // naive C writes the two-state byte scan by hand (ref.c).
 //
-// s84 is what made that sentence true. Until then `words()` built a
+// `27cdb14` is what made that sentence true. Until then `words()` built a
 // `List[str]` — 72 000 pushes per call — and this kernel measured the
 // allocation at 0.192x of naive C; `[mem.str.view]` makes the `for`
 // head a walk over the receiver's own bytes and it now measures 0.935x.

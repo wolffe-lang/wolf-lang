@@ -1,4 +1,4 @@
-//! Black-box witness (yw08, yew#77): does a `match` over 60 integer literal
+//! Black-box witness (yew#88, yew#77): does a `match` over 60 integer literal
 //! arms dispatch in constant time on the release tier? Each op is read
 //! from a 1,000,000-entry list (so the dispatch cannot be hoisted), the list
 //! all arm 0, then all arm 30, then all arm 59; each arm adds a constant. Equal times mean a table; times growing with the arm's position

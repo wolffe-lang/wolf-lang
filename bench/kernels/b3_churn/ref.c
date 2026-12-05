@@ -1,10 +1,10 @@
 /* b3-request-churn (family B), NAIVE C: malloc a 16-entry scratch buffer
  * per request, use it, free it.
  *
- * s79 baseline audit: as first written, this buffer provably did not
+ * `5b73bd8` baseline audit: as first written, this buffer provably did not
  * escape `handle`, so clang deleted the malloc/free pair outright — the
  * binary contained no call to malloc at all (checked with objdump) and
- * the lane measured 2.6 ns/op of arithmetic (2.9 when s76 found it). With
+ * the lane measured 2.6 ns/op of arithmetic (2.9 when `fa1ede7` found it). With
  * the allocation back it is 7-9 ns/op on this host and the sink is
  * unchanged, so the program computes what it always did — it just does
  * the work now. The
