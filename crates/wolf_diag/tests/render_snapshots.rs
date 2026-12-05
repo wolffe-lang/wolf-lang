@@ -1,8 +1,8 @@
 //! Renderer snapshots over hand-built diagnostics — the layout cases
-//! the s10 contract names: multi-line primary spans, multiple secondary
+//! the contract names: multi-line primary spans, multiple secondary
 //! spans, suggestion previews, tab expansion, width truncation, and the
 //! mock sema shape (secondary-heavy, across two files) that proves the
-//! API for s13/s18 before those clients exist. Real lexer/parser
+//! API for sema and the memory checker before those clients exist. Real lexer/parser
 //! diagnostics get their renderer snapshots in wolf_lex/wolf_parse
 //! (the crate graph points that way).
 //!
@@ -206,8 +206,8 @@ fn a_second_annotation_past_the_cut_clips_instead_of_overflowing() {
     insta::assert_snapshot!("width_truncation_two_annotations", out);
 }
 
-/// The mock sema shape (s10 contract): secondary-heavy, three
-/// secondaries across two files — proves the API and layout s13/s18
+/// The mock sema shape: secondary-heavy, three
+/// secondaries across two files — proves the API and layout sema and the memory checker
 /// will lean on, before those clients exist.
 #[test]
 fn mock_sema_case_secondaries_across_two_files() {

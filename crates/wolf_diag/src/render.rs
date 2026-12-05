@@ -22,7 +22,7 @@
 //! of the line, end-line underline carries the label; long spans elide
 //! their middle with a `...` gutter row), secondary spans in *other
 //! files* (their own `:::` locus block — the sema shape), spans inside
-//! f-string interpolations (byte-exact via s07 fragment spans — nothing
+//! f-string interpolations (byte-exact via fragment spans — nothing
 //! special, which is the point), tab expansion (tabs render as 4-column
 //! stops; underlines stay aligned), and width-aware truncation (long
 //! lines are windowed around the annotation with `…` at the cut edges;

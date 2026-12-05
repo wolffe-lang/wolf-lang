@@ -1,6 +1,6 @@
 //! The machine format: one JSON object per diagnostic, one per line.
 //!
-//! This is the LSP/editor contract before the LSP exists (s52 consumes
+//! This is the LSP/editor contract before the LSP exists (the LSP consumes
 //! it), and the corpus runner's structured `fail(E…)` matching feeds on
 //! it. The schema is versioned (`"diag_schema": 1`) and documented in
 //! `crates/wolf_diag/diag-schema.md`; `tests/json_schema.rs` holds the

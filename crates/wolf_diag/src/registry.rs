@@ -12,14 +12,14 @@
 //! values, grep-friendly): do not wrap entries in helper macros, build
 //! summaries from `concat!`, or declare two codes in one entry. The
 //! explanation is mandatory and must be real prose (a test below
-//! rejects stubs); it becomes `wolf --explain E####` and the s65 docs
+//! rejects stubs); it becomes `wolf --explain E####` and the docs
 //! pages.
 //!
 //! [`Code`] has a private field, so the *only* way to obtain one is
 //! through the consts this registry emits — a diagnostic cannot be
 //! constructed with an unregistered code, by type. Families: `E01xx`
 //! lexer, `E000x` spec/01 §9 reservations + `E02xx` parser, `E03xx`
-//! name resolution (s12), `E1xxx+` sema and beyond (s13+). Warnings
+//! name resolution, `E1xxx+` sema and beyond. Warnings
 //! are `W####`. Retiring a code retires its number forever.
 
 /// A registered diagnostic code (e.g. `E0101`). Constructible only by
@@ -426,7 +426,7 @@ statement is the scoped spelling ([gram.attr.index]).
 "#);
 
 // ------------------------------------------------------------------------
-// E03xx — name resolution's family (s12).
+// E03xx — name resolution's family.
 // ------------------------------------------------------------------------
 
 code!(E0301, "nothing with this name is in scope", r#"
@@ -565,7 +565,7 @@ form.
 "#);
 
 // ------------------------------------------------------------------------
-// E04xx — the type checker's family (s13).
+// E04xx — the type checker's family.
 // ------------------------------------------------------------------------
 
 code!(E0401, "the types do not match", r#"
@@ -882,7 +882,7 @@ by themselves (`let xs = [1, 2, 3]`).
 "#);
 
 // ------------------------------------------------------------------------
-// E05xx — traits, checked generics, and coherence (s14).
+// E05xx — traits, checked generics, and coherence.
 // ------------------------------------------------------------------------
 
 code!(E0501, "the generic body uses something its bounds do not provide", r#"
@@ -1073,7 +1073,7 @@ int`) waits on a stated need.
 "#);
 
 // ------------------------------------------------------------------------
-// E06xx — error rows, `?`, `else`, `errdefer` (s15, D30).
+// E06xx — error rows, `?`, `else`, `errdefer`.
 // ------------------------------------------------------------------------
 
 code!(E0601, "the error row is not well-formed", r#"
@@ -1243,7 +1243,7 @@ propagation and is not this error.
 "#);
 
 // ------------------------------------------------------------------------
-// E07xx — comptime / CTFE (s16, D29 + D33). The sandbox family: every
+// E07xx — comptime / CTFE. The sandbox family: every
 // refusal names its reason, every budget is finite, and the witness
 // line for const-generic equality is documented in the diagnostic.
 // ------------------------------------------------------------------------
@@ -1376,7 +1376,7 @@ wrong.
 "#);
 
 // ------------------------------------------------------------------------
-// E08xx — sema completion's family (s17): patterns & exhaustiveness,
+// E08xx — sema completion's family: patterns & exhaustiveness,
 // method resolution & receivers, the closed cast set.
 // ------------------------------------------------------------------------
 
@@ -1754,23 +1754,23 @@ binding: each name an or-pattern binds has one type.
 
 
 // ------------------------------------------------------------------------
-// E1xxx — the memory tier (c04, spec/02). s18 registers the Tier-0
-// value/exclusivity codes; s19 the region-inference codes (E1004
-// conflicting placement, E1010 escape of region-local data); s20 the
+// E1xxx — the memory tier (c04, spec/02). The first registers the Tier-0
+// value/exclusivity codes; then the region-inference codes (E1004
+// conflicting placement, E1010 escape of region-local data); the
 // region-checker codes (E1005 transfer/freeze of an open region,
 // E1011 multiopen antichain violation, E1012 write through frozen
-// data); s21 the shared tier's E1006 (strong `shared` cycle at the
+// data); the shared tier's E1006 (strong `shared` cycle at the
 // type level — acyclicity is what lets RC drops skip cycle detection
-// forever, [mem.ub.defined]); s22 the unsafe tier's E13xx sub-family
-// (below, after E1014); s72 the mode-enforcement pair (E1013
-// iteration exclusivity per D40's [mem.iter.excl], E1014 callee-side
-// read-mode immutability per D39). The
+// forever, [mem.ub.defined]); the unsafe tier's E13xx sub-family
+// (below, after E1014); `26fa98e` the mode-enforcement pair (E1013
+// iteration exclusivity per [mem.iter.excl], E1014 callee-side
+// read-mode immutability). The
 // dynamic counterparts are normative: E1001 ⇄ trap(use-after-move),
 // E1002 ⇄ trap(exclusivity), E1004/E1005/E1010 ⇄ region-fault per
 // [conf.trap.map] — the interpreter checks at runtime what these
 // codes prove statically. E1011 and E1012 pair with region-fault
 // rules the dynamic machine already enforces ([mem.region.multiopen],
-// [mem.region.freeze.1]); their [conf.trap.map] rows ride the s23
+// [mem.region.freeze.1]); their [conf.trap.map] rows ride the
 // conformance sprint.
 // ------------------------------------------------------------------------
 
@@ -2108,7 +2108,7 @@ explains this refusal even when the compiled tier cannot proceed.
 "#);
 
 // ------------------------------------------------------------------------
-// E11xx — the concurrency family (spec/03, D14). The static half of
+// E11xx — the concurrency family (spec/03). The static half of
 // the conc-safety contract: dangerous sharing shapes are rejected at
 // compile time so the documented dynamic semantics (capture-by-copy
 // tasks, canonical-order `when` acquisition) never surprise. The
@@ -2168,7 +2168,7 @@ reached through a call is detected at run time as trap(deadlock).
 "#);
 
 // ------------------------------------------------------------------------
-// E13xx — the unsafe tier (s22, spec/02 §5–§7, D11). The raw tier's
+// E13xx — the unsafe tier (spec/02 §5–§7). The raw tier's
 // rules are deliberately *simpler* than the safe tier's (the
 // anti-Stacked-Borrows posture): raw pointers are inert data anywhere,
 // and only the tier's *operations* — deref, write, provenance ops,
@@ -2308,7 +2308,7 @@ machines run every order as.
 "#);
 
 // ------------------------------------------------------------------------
-// E14xx — the checked-execution family (s23): verdicts of the miri-lite
+// E14xx — the checked-execution family: verdicts of the miri-lite
 // UB machine, reported when `--checked` runs a program dynamically.
 // ------------------------------------------------------------------------
 
@@ -2329,8 +2329,8 @@ defined shape for each row.
 "#);
 
 // ------------------------------------------------------------------------
-// E15xx — the package manager (s51): manifest, resolution, integrity,
-// and capability enforcement. The manifest is declarative data (D33) —
+// E15xx — the package manager (`9107242`): manifest, resolution, integrity,
+// and capability enforcement. The manifest is declarative data —
 // several of these codes exist precisely to keep it that way.
 // ------------------------------------------------------------------------
 
@@ -2552,8 +2552,8 @@ against the parameter list.
 "#);
 
 // ------------------------------------------------------------------------
-// W03xx — frontend/resolution-adjacent warnings (s67; W0301 is the
-// formatter's grandfathered s11 code). Warnings are leveled via
+// W03xx — frontend/resolution-adjacent warnings (`5fb500e`; W0301 is the
+// formatter's grandfathered code). Warnings are leveled via
 // `wolf_diag::lint` — allow/warn/deny per code, per family
 // (`W13xx`), or wholesale — and every one obeys the spec/01 §9
 // severity contract: legal-but-inadvisable, citing a concrete hazard
@@ -3063,7 +3063,7 @@ mod tests {
 
     /// The placeholder detector: an explanation is real prose — at
     /// least two sentences and a real summary — or registration fails.
-    /// Stub explanations are a CI failure by design (s10 acceptance).
+    /// Stub explanations are a CI failure by design.
     #[test]
     fn explanations_are_not_stubs() {
         for info in REGISTRY {
