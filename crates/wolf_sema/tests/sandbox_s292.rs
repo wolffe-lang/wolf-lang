@@ -1,4 +1,4 @@
-//! s292 (D33; `[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`): the
+//! wolf-lang#1091 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`): the
 //! comptime sandbox categories of the pty calls, which are also the
 //! capabilities a package is charged for reaching them.
 
@@ -26,7 +26,7 @@ fn each_s292_builtin_has_its_category() {
     }
 }
 
-/// Every s292 name is a host builtin with a signature of its arity.
+/// Every wolf-lang#1091 name is a host builtin with a signature of its arity.
 #[test]
 fn each_s292_builtin_has_a_signature() {
     let mut table = wolf_sema::TypeTable::new();

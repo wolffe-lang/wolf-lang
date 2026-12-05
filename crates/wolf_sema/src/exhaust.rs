@@ -1,4 +1,4 @@
-//! Match exhaustiveness and reachability (s17, Target 1).
+//! Match exhaustiveness and reachability (Target 1).
 //!
 //! The usefulness algorithm over the pattern matrix — Maranget's
 //! specialization scheme, the `rustc` `_match` lineage, not a bespoke
@@ -28,7 +28,7 @@
 //! the engine cannot split ([`ColTy::Opaque`]) are covered only by a
 //! binding or `_`.
 //!
-//! Range patterns (`[gram.pat.range]`, s147 #287) are one more
+//! Range patterns (`[gram.pat.range]`, wolf-lang#294 #287) are one more
 //! integer constructor, [`Ctor::IntRange`], and keep the column
 //! infinite: no union of ranges and literals is computed for any
 //! domain, so a wildcard is still the only cover, and the witness is
@@ -66,7 +66,7 @@ pub(crate) enum ColTy {
         tags: Vec<(String, Vec<ColTy>)>,
         open: bool,
     },
-    /// A fallible value `T ! {row}` (`[type.row.match]`, s197): two
+    /// A fallible value `T ! {row}` (`[type.row.match]`, wolf-lang#510): two
     /// halves in one column. The row's tags are constructors as in
     /// [`ColTy::Row`]; the value half is one more constructor,
     /// [`Ctor::Ok`], whose single field is `T`'s own column. A row arm
@@ -578,7 +578,7 @@ mod tests {
         assert!(witnesses(&matrix, &[col], 3).is_empty());
     }
 
-    /// `[type.row.match]` (s197): a fallible column is the row's tags
+    /// `[type.row.match]` (wolf-lang#510): a fallible column is the row's tags
     /// plus the value half. A tag arm and a value binding leave the
     /// other tag as the witness; a tag arm alone leaves the value half
     /// (rendered as the value's own witness); `_` closes both; a

@@ -1,4 +1,4 @@
-//! `[os.host.sigs]` (s163, wolf-lang#181): the spec's host builtin
+//! `[os.host.sigs]` (wolf-lang#399, wolf-lang#181): the spec's host builtin
 //! table and the checker's are ONE table. The fenced `host-table` block
 //! in `spec/11-os.md` must equal, line for line and in prelude order,
 //! what `host_builtin_sig` renders for every prelude name it types — so

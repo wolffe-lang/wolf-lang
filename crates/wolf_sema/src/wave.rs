@@ -1,4 +1,4 @@
-//! The lived lint corpus (s68) — the first wave's analysis passes.
+//! The lived lint corpus (`955bb58`) — the first wave's analysis passes.
 //!
 //! Every lint here is mined from a recorded scar: a case where wolf
 //! let someone write something legal that was wrong or confusing. The
@@ -309,14 +309,14 @@ impl Wave<'_> {
                     .collect()
             })
             .unwrap_or_default();
-        // s158: an entry naming an error-set ALIAS is not a tag — it
+        // wolf-lang#357: an entry naming an error-set ALIAS is not a tag — it
         // is a spelling for the tags of another declaration, which
         // carry the shape rules themselves at their own site
         // (`[type.err.alias]`). Judging `IoErrors` as a mark would ask
         // an alias to be lowercase and then collide it with the item
         // it is deliberately named after.
         // The alias may also be bound into this module by `use m.Alias`
-        // (s175, wolf-lang#434, `[type.err.alias.qualified]`): the
+        // (wolf-lang#440, wolf-lang#434, `[type.err.alias.qualified]`): the
         // binding's target is the alias item, and the entry is that
         // alias, not a mark spelled CapCase.
         let (pkg, module) = (self.pkg, self.module);
@@ -376,7 +376,7 @@ impl Wave<'_> {
             }
         }
         for (tag, span, _) in entries {
-            // s158: naming an error-set alias is not a collision — it
+            // wolf-lang#357: naming an error-set alias is not a collision — it
             // is the point (`[type.err.alias]`). The alias and the
             // entry are the SAME declaration, not two meanings of one
             // word, which is what this lint is about.
@@ -961,7 +961,7 @@ impl Wave<'_> {
     }
 
     /// W0307 — a comparison operator in fallback position; W0318 —
-    /// an arithmetic or bitwise one (s154, wolf-lang#329) whose left
+    /// an arithmetic or bitwise one (wolf-lang#338, wolf-lang#329) whose left
     /// operand is a literal or a bare name, which is the shape of a
     /// fallback value that was meant to end at itself.
     fn else_chain(&mut self, e: &GreenNode) {
@@ -1329,7 +1329,7 @@ fn all_tokens(node: &GreenNode, f: &mut impl FnMut(&GreenToken)) {
 /// match/`for` binders, closure parameters. A parameter whose name is
 /// in this set is shadowed somewhere, and the flat write scan cannot
 /// tell the two apart.
-/// W0318's trigger (s154, wolf-lang#329): the operator that begins the
+/// W0318's trigger (wolf-lang#338, wolf-lang#329): the operator that begins the
 /// term a defaulting `else` swallowed, if this fallback has one.
 ///
 /// `x else 0 + y` is `x else (0 + y)`, so the default eats the `+ y`
@@ -1753,7 +1753,7 @@ pub(crate) fn check_typed_body(pkg: &Package, body: &BodyRef, tb: &TypedBody) ->
     // expected (a loop body's, an else-less `if`'s, a unit function's).
     // The checker recorded the site; the block's value is `()`, so the
     // tail is discarded exactly as a non-trailing statement is. When
-    // the ok side carries a value (s154, wolf-lang#326) the discard
+    // the ok side carries a value (wolf-lang#338, wolf-lang#326) the discard
     // costs the value too, and the note names the spelling that makes
     // it visible — `let _ = …`.
     for &span in &tb.unit_discards {
@@ -1908,7 +1908,7 @@ pub(crate) fn int_range(p: Prim) -> Option<(i128, i128)> {
         Prim::I32 => (i32::MIN as i128, i32::MAX as i128),
         Prim::I64 | Prim::Int => (i64::MIN as i128, i64::MAX as i128),
         Prim::U8 => (0, u8::MAX as i128),
-        // `byte` (D72, [type.byte.cast]): `as byte` TRUNCATES by clause,
+        // `byte` ([type.byte.cast]): `as byte` TRUNCATES by clause,
         // so a literal outside 0..=255 is not a W0401 "cannot fit" —
         // `300 as byte` is `44`, deliberately. And no literal adopts a
         // byte, so E0415's binding check never has one to range.

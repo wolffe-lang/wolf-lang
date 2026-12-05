@@ -1,6 +1,6 @@
-//! s232 (D33; ruling #54's reading): the comptime sandbox categories of
+//! wolf-lang#715 (ruling #54's reading): the comptime sandbox categories of
 //! the shell's signal and process calls, which are also the capabilities
-//! s217 charges a package for reaching them. A signal to another
+//! `0d1180b` charges a package for reaching them. A signal to another
 //! process is process control — `exec`, with `os_kill`. This process's
 //! id, its parent's and the dispositions it holds are process context
 //! read, starting nothing — `env`, with `os_pgid`. A meaning's number on
@@ -28,7 +28,7 @@ fn each_s232_builtin_has_its_category() {
     assert!(pure_builtin("os_signal_number"));
 }
 
-/// Every s232 name is a host builtin with a signature: the table the
+/// Every wolf-lang#715 name is a host builtin with a signature: the table the
 /// spec's host-table block is rendered from knows each one.
 #[test]
 fn each_s232_builtin_has_a_signature() {

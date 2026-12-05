@@ -1,4 +1,4 @@
-//! s212 (ruling #39 = B, wolf-lang#586, wolf-lsp#32): the published
+//! wolf-lang#591 (wolf-lang#586, wolf-lsp#32): the published
 //! prelude list against the language it describes.
 //!
 //! `prelude::names()` is generated from the rows resolution reads, so
@@ -65,7 +65,7 @@ fn the_list_by_kind() {
             ("intrinsic", 8),
             ("provisional", 6),
             ("mark", 22),
-            // s289 (wolf-lang#708): `min` and `zip` cite `[type.min]` and
+            // wolf-lang#1090 (wolf-lang#708): `min` and `zip` cite `[type.min]` and
             // `[type.min.zip]`, and the free `zip` draws no W0304.
             ("unanchored", 28),
             ("w0304", 258),

@@ -1,4 +1,4 @@
-//! The closed coercion set (s17, Target 2). **The list below is the
+//! The closed coercion set (Target 2). **The list below is the
 //! spec**: these are the only places the checker changes a value's
 //! type without the programmer spelling an operation, and each one is
 //! recorded in the typed HIR ([`crate::check::TypedBody::coercions`])
@@ -8,15 +8,15 @@
 //!
 //! 1. **Literal typing** — `{integer}`/`{float}` literal variables
 //!    solve from context, then default (`i32`/`f64`) *by rule* at body
-//!    end (s13). A typing discipline rather than a value conversion,
+//!    end. A typing discipline rather than a value conversion,
 //!    so it is not recorded as a coercion node.
 //! 2. **Ok-injection** ([`Coercion::OkInjection`]) — `T ⇐ !T`: a plain
 //!    value flows into a fallible context by tagging it as the ok
-//!    half. A representation-level injection, no user code (D30).
+//!    half. A representation-level injection, no user code.
 //! 3. **Error-row width subtyping** ([`Coercion::RowWiden`]) — at call
 //!    and return boundaries only, a value of `T ! {A}` flows where
 //!    `T ! {A, B}` is expected; the tag re-numbers by injection
-//!    (s15). Never subsumption inside the unifier.
+//!. Never subsumption inside the unifier.
 //! 4. **Never-to-any** ([`Coercion::NeverToAny`]) — a diverging
 //!    expression (`return`, `break`, `continue`, a `loop` without
 //!    `break`) has type `!` and checks at any type. No value exists
@@ -61,10 +61,10 @@
 /// addition (c04), never by a new implicit mechanism.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Coercion {
-    /// `T ⇐ !T`: ok-injection into the error union (D30).
+    /// `T ⇐ !T`: ok-injection into the error union.
     OkInjection,
     /// `T ! {A} ⇐ T ! {A, B}`: width subtyping at a checking
-    /// boundary; tags re-number by injection (s15).
+    /// boundary; tags re-number by injection.
     RowWiden,
     /// `! ⇐ T`: divergence checks at any type; no runtime value.
     NeverToAny,

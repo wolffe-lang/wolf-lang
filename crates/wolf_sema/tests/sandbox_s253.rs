@@ -1,5 +1,5 @@
-//! s253 (D33; wolf-lang#811, #815, #819): the comptime sandbox categories
-//! of the process calls, which are also the capabilities s217 charges a
+//! wolf-lang#847 (wolf-lang#811, #815, #819): the comptime sandbox categories
+//! of the process calls, which are also the capabilities `0d1180b` charges a
 //! package for reaching them (ruling asked R6, the recommendation
 //! implemented).
 
@@ -33,7 +33,7 @@ fn each_s253_builtin_has_its_category() {
     }
 }
 
-/// Every s253 name is a host builtin with a signature of its arity: the
+/// Every wolf-lang#847 name is a host builtin with a signature of its arity: the
 /// table the spec's host-table block is rendered from knows each one.
 #[test]
 fn each_s253_builtin_has_a_signature() {

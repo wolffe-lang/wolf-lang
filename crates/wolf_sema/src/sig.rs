@@ -1,4 +1,4 @@
-//! Item signature elaboration (s13, Target 1).
+//! Item signature elaboration (Target 1).
 //!
 //! Every item declares its full signature (D27 — no inference across
 //! item boundaries, ever; SE-0244's "a mistake"). This pass elaborates
@@ -41,9 +41,9 @@ pub struct ParamSig {
     pub span: Span,
     /// The declared passing mode (X1): `None` is the default `read`.
     /// On a `self` receiver this is the mode the call site must spell
-    /// — `(mut p).norm()` / `(take p).consume()` (E0804, s17); the
+    /// — `(mut p).norm()` / `(take p).consume()` (E0804); the
     /// exclusivity/move *checking* behind the modes is c04's
-    /// (`wolf_mem`, s18).
+    /// (`wolf_mem`).
     pub mode: Option<wolf_ast::ParamMode>,
     /// The `self.{a, b}` view set on a `mut self` receiver (s18,
     /// [mem.tier0.excl.3]): the exact field set the method may touch,
@@ -88,7 +88,7 @@ pub struct GenericSig {
 pub struct FnSig {
     pub params: Vec<ParamSig>,
     /// The declared return type; `()` when no `->` is written. `!T`
-    /// elaborates as an opaque-row error union (D30; rows are s15).
+    /// elaborates as an opaque-row error union (rows are s15).
     pub ret: TyId,
     pub name_span: Span,
     /// The `-> …` node's span (the "because" locus of return-type
@@ -101,7 +101,7 @@ pub struct FnSig {
     /// ⇒ calls instantiate (s14: fresh existentials per parameter,
     /// argument-driven, bounds checked at the call site only).
     pub generics: Vec<GenericSig>,
-    /// `comptime fn` (D29, s16): calls with comptime-known arguments
+    /// `comptime fn` (s16): calls with comptime-known arguments
     /// evaluate during checking; the body itself checks like any
     /// other body.
     pub comptime: bool,
@@ -120,7 +120,7 @@ pub struct FnSig {
     /// verifier enforces it (`[ct.taint]`). `None` = ordinary
     /// function, and the tier costs nothing.
     pub consttime: Option<CtSig>,
-    /// kw02 — which side of the C membrane this function stands on
+    /// wolf-lang#549 — which side of the C membrane this function stands on
     /// (`[abi.c.export]`, `[abi.c.import]`): `None` for an ordinary
     /// wolf function.
     pub membrane: Option<Membrane>,
@@ -130,7 +130,7 @@ pub struct FnSig {
 }
 
 /// The two sides of the C membrane a function item can stand on
-/// (`[abi.c.seams]`; kw02, wolf-lang#513 and #521).
+/// (`[abi.c.seams]`; wolf-lang#549, wolf-lang#513 and #521).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Membrane {
     /// `export fn f(…) { … }`, or `extern "c" fn f(…) { … }` with a
@@ -187,7 +187,7 @@ pub struct FieldSig {
 #[derive(Debug, Clone)]
 pub struct StructSig {
     pub generic: bool,
-    /// Generic parameter names, in declaration order (s94). The
+    /// Generic parameter names, in declaration order (`2c6980a`). The
     /// rigid names the field types were elaborated under; an applied
     /// `Nominal { args }` substitutes positionally against these.
     /// (Bounds on data-type parameters are not elaborated anywhere
@@ -197,12 +197,12 @@ pub struct StructSig {
     pub name_span: Span,
     /// `#[repr(c)]` is written on the item (`[abi.layout.c]`): the one
     /// struct shape that crosses the C membrane by value
-    /// (`[abi.c.types]`; read by lowering, kw02).
+    /// (`[abi.c.types]`; read by lowering, wolf-lang#549).
     pub repr_c: bool,
-    /// `#[repr(c, packed)]` (`[abi.layout.packed]`, kw08): alignment 1,
+    /// `#[repr(c, packed)]` (`[abi.layout.packed]`, wolf-lang#573): alignment 1,
     /// no padding. Never set without `repr_c` (E0820 refuses that).
     pub packed: bool,
-    /// `#[repr(c, align(N))]` (`[abi.layout.align]`, kw08): the
+    /// `#[repr(c, align(N))]` (`[abi.layout.align]`, wolf-lang#573): the
     /// struct's alignment is at least `N`, a power of two (E0820
     /// refuses any other). Never set beside `packed`.
     pub align: Option<u64>,
@@ -219,16 +219,16 @@ pub enum GlobalKind {
     /// module `var`: writable data, raw-tier access (`[mem.static.2]`).
     Var,
     /// `extern "c" let NAME: *T`: a link-time symbol's address
-    /// (`[abi.link.extern]`, kw09).
+    /// (`[abi.link.extern]`, wolf-lang#576).
     Extern,
 }
 
-/// kw09 (`[mem.static.3]`): is `ty` a type module state holds at this
+/// wolf-lang#576 (`[mem.static.3]`): is `ty` a type module state holds at this
 /// cut — static data whose initial bytes the compiler can emit? The
 /// integers, `byte`, `bool` and the floats for every form, and `str`
 /// for a `const` or `let` (its literal; a `var` of `str` would store a
 /// region's view in state every task shares). Anything else is
-/// refused by name where the item is executed or lowered. s252
+/// refused by name where the item is executed or lowered. wolf-lang#824
 /// (wolf-lang#814): "the integers" include `wrapping[T]` over an
 /// integer type, whose value is its width's bits exactly as the plain
 /// type's is — yew's `const PRIME: wrapping[u64] = …` was refused
@@ -250,7 +250,7 @@ pub fn is_static_data(table: &TypeTable, ty: TyId, kind: GlobalKind) -> bool {
 /// A `const`/module-level `let`/`var` item's elaborated signature.
 #[derive(Debug, Clone)]
 pub struct GlobalSig {
-    /// The form (kw09): what lowering emits and which tier reads it.
+    /// The form (wolf-lang#576): what lowering emits and which tier reads it.
     pub kind: GlobalKind,
     /// `None` when the annotation is missing (reported as E0407; uses
     /// of the item are then NotYetCheckable, never guessed).
@@ -277,11 +277,11 @@ pub struct VariantSig {
 pub enum ItemSig {
     Fn(FnSig),
     Struct(StructSig),
-    /// An enum with its variant table (s17): construction and match
+    /// An enum with its variant table: construction and match
     /// exhaustiveness both read `variants`.
     Enum {
         generic: bool,
-        /// As [`StructSig::generics`] (s94).
+        /// As [`StructSig::generics`] (`2c6980a`).
         generics: Vec<String>,
         name_span: Span,
         variants: Vec<VariantSig>,
@@ -300,7 +300,7 @@ pub enum ItemSig {
         name_span: Span,
     },
     Trait,
-    /// `error IoErrors = {…}` — an error-set alias (s158,
+    /// `error IoErrors = {…}` — an error-set alias (wolf-lang#357,
     /// `[type.err.alias]`). No type is recorded because the alias IS
     /// not a type: its row is read from the item's own syntax at every
     /// use, the way a trait alias's bound list is.
@@ -319,19 +319,19 @@ pub struct SigTables {
     pub modules: Vec<BTreeMap<String, ItemSig>>,
     /// Dotted module names for rendering.
     pub module_names: Vec<String>,
-    /// Every trait declaration, by global identity (s14).
+    /// Every trait declaration, by global identity.
     pub traits: BTreeMap<crate::traits::TraitRef, crate::traits::TraitDef>,
-    /// Every impl block, coherence-checked (s14).
+    /// Every impl block, coherence-checked.
     pub impls: Vec<crate::traits::ImplDef>,
     /// Signature-elaboration + trait/coherence + row-sealing
     /// diagnostics (E0407, E05xx, E06xx), deterministic order.
     pub diagnostics: Vec<Diagnostic>,
-    /// Sealed inferred rows (s15): `(module, fn name, rendered sealed
+    /// Sealed inferred rows: `(module, fn name, rendered sealed
     /// signature)` — module-private facts, shown by `wolf interface`
     /// but never serialized or hashed (private items are not
     /// interface surface).
     pub sealed: Vec<(usize, String, String)>,
-    /// The origin-marker regions (s126, D61 `[gram.attr.index]`):
+    /// The origin-marker regions (`c1ca543`, D61 `[gram.attr.index]`):
     /// which subscript sites count from 1. Scanned once here so both
     /// executing lanes (WIR lowering, checked executor) and the body
     /// checker read one map; its E0813 diagnostics ride
@@ -386,7 +386,7 @@ pub fn build_sigs(pkg: &Package) -> SigTables {
     // checks — all elaborating into the same base table.
     let (traits, impls) = crate::traits::build(&mut lower);
     let mut diagnostics = lower.diags;
-    // The origin-marker scan (s126): syntax-only, so it rides
+    // The origin-marker scan (`c1ca543`): syntax-only, so it rides
     // signature elaboration and every later consumer reads one map.
     let origin_scan = crate::origin::scan_origins(pkg);
     diagnostics.extend(origin_scan.diagnostics);
@@ -412,7 +412,7 @@ pub fn build_sigs(pkg: &Package) -> SigTables {
     // program's entry, and its shape is a property of the declaration
     // — ruled here, not at some backend's shim.
     check_entry_sig(&mut sigs);
-    // kw08 (`[abi.layout.packed]`): an aligned struct inside a packed
+    // wolf-lang#573 (`[abi.layout.packed]`): an aligned struct inside a packed
     // one has no single C layout (E0820) — a whole-signature question.
     let packed = crate::layout::check_aligned_in_packed(&sigs);
     sigs.diagnostics.extend(packed);
@@ -437,7 +437,7 @@ pub fn build_sigs(pkg: &Package) -> SigTables {
 /// numerics stay #32's open spec question; this rules only the shapes.
 /// Runs after row sealing so `-> !T` inferred rows are concrete.
 fn check_entry_sig(sigs: &mut SigTables) {
-    // kw04 (`[abi.target.entry]`): on the freestanding target `main` is
+    // wolf-lang#554 (`[abi.target.entry]`): on the freestanding target `main` is
     // an ordinary function — the entry is the `export fn` the boot code
     // calls — so no process hands it anything and no shape applies.
     if crate::attrs::build_target() == crate::attrs::FREESTANDING_TARGET {
@@ -451,7 +451,7 @@ fn check_entry_sig(sigs: &mut SigTables) {
             TyKind::ErrUnion(ok, _) => ok,
             _ => f.ret,
         };
-        // `Error` unifies with everything (D22): the wreck already
+        // `Error` unifies with everything: the wreck already
         // has its own diagnostic, never a cascade off it.
         matches!(
             sigs.table.kind(ok_ty),
@@ -547,7 +547,7 @@ pub(crate) struct Lower<'a> {
     pub table: TypeTable,
     /// Alias-expansion cycle guard: (module, item name).
     alias_stack: Vec<(usize, String)>,
-    /// Error-set alias expansion cycle guard (s158,
+    /// Error-set alias expansion cycle guard (wolf-lang#357,
     /// `[type.err.alias.cycle]`): (module, item name). Separate from
     /// `alias_stack` — a type alias and an error set are different
     /// namespaces of thing, and a cycle in one is not a cycle in the
@@ -638,7 +638,7 @@ impl<'a> Lower<'a> {
             SyntaxKind::TypeDecl => {
                 let d = TypeDecl::cast(node).expect("kind");
                 let generic = d.generics().is_some_and(|g| g.params().next().is_some());
-                // `type X = distinct T` — the adapter form (D28): a
+                // `type X = distinct T` — the adapter form: a
                 // nominal type of its own with a recorded base (the
                 // layout-identity fact for c05).
                 if !generic
@@ -723,7 +723,7 @@ impl<'a> Lower<'a> {
             }
             SyntaxKind::LetDecl | SyntaxKind::VarDecl => {
                 // The binder that declares THIS name — a comma group
-                // carries several, each with its own ascription (D63);
+                // carries several, each with its own ascription;
                 // a flat declaration is its own single binder.
                 let binders = wolf_ast::binding_binders(node);
                 let owner = binders
@@ -749,7 +749,7 @@ impl<'a> Lower<'a> {
                 } else {
                     GlobalKind::Let
                 };
-                // E0821 (kw09, `[abi.link.extern]`): the symbol's value
+                // E0821 (wolf-lang#576, `[abi.link.extern]`): the symbol's value
                 // is its address, so the type is a raw pointer. The
                 // other E0821 shapes (an initializer, a `var`, a body
                 // position) are `attrs::check`'s, read from the syntax.
@@ -920,7 +920,7 @@ impl<'a> Lower<'a> {
                 match r.error_row() {
                     // Explicit `T ! {row}` — the stated row (D30/s15).
                     // Additional `! {row}` tails FLATTEN into the same
-                    // union (D51, #34): one row, tags merged; the
+                    // union (#34): one row, tags merged; the
                     // extend-the-row fix-it site is the LAST row's
                     // closing brace.
                     Some(_) => {
@@ -1082,7 +1082,7 @@ impl<'a> Lower<'a> {
             ));
     }
 
-    /// Elaborate an enum's variant table (s17): names + payload types.
+    /// Elaborate an enum's variant table: names + payload types.
     fn variant_sigs<'n>(
         &mut self,
         module: usize,
@@ -1114,7 +1114,7 @@ impl<'a> Lower<'a> {
     /// duplicate labels are E0601. A payload-less entry naming a
     /// generic parameter in scope is the row's polymorphic tail (the
     /// HOF `rethrows` answer); a second tail is E0601. A row ending in
-    /// `..` is *open* (s17): it declares at least the listed tags,
+    /// `..` is *open*: it declares at least the listed tags,
     /// admits raises of new ones, and forces rest-arm matching
     /// downstream ([`TyKind::OpenTail`]).
     pub(crate) fn lower_row(
@@ -1129,7 +1129,7 @@ impl<'a> Lower<'a> {
     }
 
     /// Find the error-set alias named `name` in `module`, and its row
-    /// syntax (s158, `[type.err.alias]`). The shape mirrors
+    /// syntax (wolf-lang#357, `[type.err.alias]`). The shape mirrors
     /// [`Lower::alias_bound_of`]: the alias is read from the item's own
     /// syntax at every use, so there is one source of truth for its
     /// tags and no elaborated copy to keep in step.
@@ -1217,13 +1217,13 @@ impl<'a> Lower<'a> {
                 tail = Some(self.table.intern(TyKind::Rigid(name)));
                 continue;
             }
-            // s158 — an error-set alias entry
+            // wolf-lang#357 — an error-set alias entry
             // (`[type.err.alias.union]`): a path naming an `error` item
             // contributes that alias's tags, not a tag of its own.
             // Resolution decides, in one step: everything else here is
             // a tag. The path resolves exactly as a type path does —
             // this module's items, a `use m.Alias` binding, or
-            // `m.Alias` through a module binding (s175, wolf-lang#434,
+            // `m.Alias` through a module binding (wolf-lang#440, wolf-lang#434,
             // `[type.err.alias.qualified]`): until then only the first
             // form was looked up, so `fs.IoErrors` was accepted as a
             // spelling and contributed no tags at all.
@@ -1609,7 +1609,7 @@ impl<'a> Lower<'a> {
     /// with resolved trait bounds. A bound naming anything but a
     /// trait — or a trait with its own input parameters, which the
     /// bound surface cannot apply yet — is E0503. A bound naming an
-    /// alias bound (`trait Num = Add + Sub`, s155) elaborates as the
+    /// alias bound (`trait Num = Add + Sub`, wolf-lang#328) elaborates as the
     /// alias's own list, so every consumer of the bounds sees traits
     /// only.
     pub(crate) fn generic_defs(
@@ -1835,7 +1835,7 @@ impl<'a> Lower<'a> {
                 };
                 // A union whose ok side is itself a union —
                 // `T ! {a} ! {b}` (postfix, #34) or `!T ! {a}` —
-                // FLATTENS (D51): one union, tags merged.
+                // FLATTENS: one union, tags merged.
                 self.err_union_flat(file, inner, row, row_ast.as_ref(), node.span)
             }
             SyntaxKind::TupleType => {
@@ -1863,7 +1863,7 @@ impl<'a> Lower<'a> {
                             .map(|t| self.lower_type(module, file, generics, t))
                             .unwrap_or_else(|| self.table.error());
                         // Every `! {row}` tail folds into ONE union —
-                        // nested return rows flatten (D51, #34).
+                        // nested return rows flatten (#34).
                         r.error_rows().fold(base, |acc, row| {
                             let row_ty = self.lower_row(module, file, generics, row);
                             self.err_union_flat(file, acc, row_ty, Some(&row), row.syntax().span)
@@ -1976,7 +1976,7 @@ impl<'a> Lower<'a> {
 
         if generics.contains(&first) {
             if has_args {
-                // The no-HKP ceiling (D28): a parameter names one
+                // The no-HKP ceiling: a parameter names one
                 // complete type, never a constructor.
                 self.diags.push(
                     Diagnostic::error(
@@ -2013,7 +2013,7 @@ impl<'a> Lower<'a> {
         {
             return self.table.prim(p);
         }
-        // s213 (wolf-lang#572, `[type.fn.never]`, ruling owed): the
+        // `bc173bf` (wolf-lang#572, `[type.fn.never]`, ruling owed): the
         // bottom type's name — a fn declared `-> never` never returns.
         if segs.len() == 1 && !has_args && first == "never" {
             return self.table.never();
@@ -2025,14 +2025,14 @@ impl<'a> Lower<'a> {
         match target {
             TypeHead::Item { module: tm, name } => {
                 if has_args {
-                    // s94: an APPLIED user nominal (`Map[str, int]`)
+                    // `2c6980a`: an APPLIED user nominal (`Map[str, int]`)
                     // elaborates to `Nominal { args }` when every
                     // argument is a type and the arity matches the
                     // declaration. Anything else — const-generic
                     // value arguments (`Buf[2 + 2]`), arity errors,
                     // generic aliases — stays opaque, exactly the
                     // pre-s94 rendering, so nothing downstream
-                    // changes for the shapes s94 does not claim.
+                    // changes for the shapes `2c6980a` does not claim.
                     if let Some(t) = self.applied_item_type(tm, &name, module, file, generics, &d) {
                         return t;
                     }
@@ -2051,10 +2051,10 @@ impl<'a> Lower<'a> {
                     )
                 {
                     // The two prelude containers the Tier-2 corpus
-                    // rests on (s21): typed as builtins so `handle`
+                    // rests on: typed as builtins so `handle`
                     // pools and the region litmuses check. Every other
-                    // prelude generic stays opaque until s16/s37 —
-                    // except `channel[T]` (s143, wolf-lang#268): a
+                    // prelude generic stays opaque until s16/`01ab40c` —
+                    // except `channel[T]` (wolf-lang#272, wolf-lang#268): a
                     // channel in a SIGNATURE position (a parameter, a
                     // field) is the same `TyKind::Chan` the expression
                     // `channel[T](n)` mints, so `for v in ch` over a
@@ -2075,7 +2075,7 @@ impl<'a> Lower<'a> {
                         .collect();
                     match (first.as_str(), arg_tys.as_slice()) {
                         ("List", &[elem]) => self.table.intern(TyKind::List(elem)),
-                        // s158 (`[type.range.name]`, wolf-lang#24):
+                        // wolf-lang#357 (`[type.range.name]`, wolf-lang#24):
                         // `range[int]` / `range[char]` in a signature
                         // position is the same `TyKind::Range` the
                         // expression `a..b` mints — the type wolf has
@@ -2111,7 +2111,7 @@ impl<'a> Lower<'a> {
                         }
                         ("Pool", &[elem]) => self.table.intern(TyKind::Pool(elem)),
                         ("channel", &[elem]) => self.table.intern(TyKind::Chan(elem)),
-                        // s152 (`[type.map]`): `Map[K, V]` in a
+                        // wolf-lang#324 (`[type.map]`): `Map[K, V]` in a
                         // signature position — a parameter, a field, a
                         // return — is the same `TyKind::Map` the
                         // expression `Map[K, V]()` mints. The key is
@@ -2128,7 +2128,7 @@ impl<'a> Lower<'a> {
                             }
                             self.table.intern(TyKind::Map(k, v))
                         }
-                        // s170 (wolf-lang#316, ruled by B21): the two
+                        // wolf-lang#430 (wolf-lang#316, ruled by B21): the two
                         // concurrency handle types in signature
                         // position. `Scope` takes no argument — a
                         // scope handle is one thing, and D16's
@@ -2247,7 +2247,7 @@ impl<'a> Lower<'a> {
                         })
                     }
                     // An adapter (`type X = distinct T`) is a nominal
-                    // type of its own — never alias-expanded (D28).
+                    // type of its own — never alias-expanded.
                     Some(def) if !generic && is_distinct_def(def) => {
                         self.table.intern(TyKind::Nominal {
                             module: module as u32,
@@ -2274,8 +2274,8 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// s94: elaborate `Name[args…]` against a generic struct/enum
-    /// declaration. `None` means "not a shape s94 elaborates" — the
+    /// `2c6980a`: elaborate `Name[args…]` against a generic struct/enum
+    /// declaration. `None` means "not a shape `2c6980a` elaborates" — the
     /// caller falls back to the opaque rendering.
     #[allow(clippy::too_many_arguments)]
     fn applied_item_type(
@@ -2333,7 +2333,7 @@ impl<'a> Lower<'a> {
 }
 
 /// E0418 — a type `[type.map.key]` does not admit as a `Map` key
-/// (s152). One builder for both spellings — the signature position
+/// (wolf-lang#324). One builder for both spellings — the signature position
 /// (`fn f(m: Map[Point, int])`) and the constructor (`Map[Point,
 /// int]()`) — so the two sites answer word for word.
 pub(crate) fn map_key_refusal(shown: &str, nominal: bool, span: Span) -> Diagnostic {
@@ -2360,7 +2360,7 @@ pub(crate) fn map_key_refusal(shown: &str, nominal: bool, span: Span) -> Diagnos
 }
 
 /// E0401 — a concurrency handle type written with the wrong number of
-/// arguments (s170, wolf-lang#316). The two spellings are fixed and
+/// arguments (wolf-lang#430, wolf-lang#316). The two spellings are fixed and
 /// they are not symmetric: `Scope` names one thing, `Proc[T]` names a
 /// handle *and* the completion value its `join` collects
 /// ([conc.proc.exit]'s `normal(value)`), so a bare `Proc` is an
@@ -2448,11 +2448,11 @@ fn generic_names(lower: &Lower<'_>, file: usize, node: &GreenNode) -> Vec<String
 }
 
 /// The `#[trusted]` / `#[trusted("obligation")]` attribute on an item
-/// node (s22, D11 ring 2). Returns the declared obligation text —
+/// node (D11 ring 2). Returns the declared obligation text —
 /// empty for the bare form — or `None` when the item is not trusted.
 /// Shared by signature elaboration, the `wolfi` roster, and the audit
 /// surface, so the three never disagree.
-/// What `#[repr(…)]` on an item says (kw02 read `c`; kw08 adds
+/// What `#[repr(…)]` on an item says (wolf-lang#549 read `c`; wolf-lang#573 adds
 /// `packed` and `align(N)`). attrs.rs has already refused every other
 /// representation and every shape that cannot be laid out (E0817,
 /// E0820), so a program that reaches lowering only ever carries the
@@ -2629,7 +2629,7 @@ mod tests {
 
     #[test]
     fn generic_instantiations_elaborate() {
-        // s94 (the reversal of the s21-era pin): an applied DECLARED
+        // `2c6980a` (the reversal of the s21-era pin): an applied DECLARED
         // generic nominal elaborates to `Nominal { args }` — two args,
         // both typed. An UNDECLARED head still goes opaque (resolution
         // owns that report), and a const-generic application (`Buf[2 +
@@ -2667,7 +2667,7 @@ mod tests {
             sigs.table.kind(m.fields[0].ty),
             TyKind::Rigid(r) if r == "K"
         ));
-        // Const-generic application: opaque, exactly as before s94.
+        // Const-generic application: opaque, exactly as before `2c6980a`.
         let ItemSig::Struct(h) = sigs.get(0, "Holds").expect("Holds") else {
             panic!("Holds sig")
         };

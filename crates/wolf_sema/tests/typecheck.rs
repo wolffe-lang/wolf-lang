@@ -243,7 +243,7 @@ fn is_nyc(tc: &Typecheck, name: &str) -> bool {
 
 #[test]
 fn str_methods_type_since_s37() {
-    // s13 refused builtin-receiver methods honestly; s37's builtin
+    // s13 refused builtin-receiver methods honestly; `01ab40c`'s builtin
     // `str` surface types them (D24/D25).
     let tc = check_one("fn main() -> !int {\n    let s = \"abc\".upper()\n    s.len\n}\n");
     assert!(
@@ -252,7 +252,7 @@ fn str_methods_type_since_s37() {
         tc.diagnostics,
         tc.not_yet
     );
-    // Outside the s37 set the method is `std.str`'s (s166,
+    // Outside the `01ab40c` set the method is `std.str`'s (wolf-lang#409,
     // `[type.method.root]`): with no std root configured that is
     // E0301 naming the home module, where it used to be a not-yet.
     let tc = check_one("fn main() -> !int {\n    let s = \"abc\".frobnicate()\n    0\n}\n");
@@ -364,7 +364,7 @@ fn str_slicing_types_since_s37() {
     assert!(is_nyc(&tc, "main"));
 }
 
-/// `==` on a struct is `Eq.eq` (`[type.trait.op]`, s155): with no
+/// `==` on a struct is `Eq.eq` (`[type.trait.op]`, wolf-lang#328): with no
 /// `Eq` in scope it is E0301 naming the trait — a checked verdict,
 /// never a not-yet refusal.
 #[test]
@@ -635,10 +635,10 @@ fn assert_wrong_arity_is_e0402() {
     );
 }
 
-// -------------------------------------- closure capture records (s105) ----
+// -------------------------------------- closure capture records (`fc7fdec`) ----
 
 /// Every closure records its capture set, keyed by the closure
-/// expression's span — the s73 spawn machinery generalized. The WIR
+/// expression's span — the `8f49989` spawn machinery generalized. The WIR
 /// and mem tiers read this record; nothing re-derives captures.
 #[test]
 fn closures_record_their_capture_sets() {
@@ -693,8 +693,8 @@ fn nested_closure_captures_propagate() {
 
 // -------------------------------------------------- #34: nested rows --
 
-/// A nested row parses (s108: the grammar's `type '!' error_row`
-/// admits its own result) and FLATTENS (D51): `T ! {a} ! {b}` is
+/// A nested row parses (`7187c6d`: the grammar's `type '!' error_row`
+/// admits its own result) and FLATTENS: `T ! {a} ! {b}` is
 /// `T ! {a ∪ b}` — one union, tags merged, in return and parameter
 /// position alike. The bodies check clean; nothing downstream knows
 /// the layers were ever spelled apart.
@@ -822,7 +822,7 @@ fn nested_fn_refusals_are_named() {
     );
 }
 
-/// wolf-lang#466 (s186): a nested fn with a `mut` or `take` parameter
+/// wolf-lang#466 (wolf-lang#485): a nested fn with a `mut` or `take` parameter
 /// is called by name with its DECLARED parameters on the call surface
 /// (the modes `wolf_mem` holds the site to), and every other use of the
 /// name — a binding, a higher-order argument — refuses by name, since a
@@ -873,8 +873,8 @@ fn a_moded_nested_fn_is_called_by_name_only() {
     );
 }
 
-/// wolf-lang#484 (s188): a MODULE fn with a `mut` or `take` parameter
-/// read as a value refuses by name, as s186's nested fn does — a fn type
+/// wolf-lang#484 (wolf-lang#489): a MODULE fn with a `mut` or `take` parameter
+/// read as a value refuses by name, as wolf-lang#485's nested fn does — a fn type
 /// carries no modes. Called by name it checks, and a modeless module fn
 /// is still a value; a local of the same name shadows the item.
 #[test]

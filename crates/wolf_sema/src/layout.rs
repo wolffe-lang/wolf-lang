@@ -1,4 +1,4 @@
-//! The clause's layout (kw08, K4 — STATUS #31): `[abi.layout.c]`,
+//! The clause's layout (wolf-lang#573, K4 — STATUS #31): `[abi.layout.c]`,
 //! `[abi.layout.packed]` and `[abi.layout.align]`, computed once from
 //! the struct signatures and never from codegen. Two readers share it:
 //! the comptime queries (`size_of`, `align_of`, `offset_of`,
@@ -243,7 +243,7 @@ fn aligned_inside(sigs: &SigTables, table: &TypeTable, ty: TyId, depth: u32) -> 
     }
 }
 
-/// E0820 (kw08, `[abi.layout.packed]`): a packed struct's field may not
+/// E0820 (wolf-lang#573, `[abi.layout.packed]`): a packed struct's field may not
 /// be, or hold, an `align(N)` struct. The C compilers disagree on that
 /// layout by target: gcc and clang on SysV and Apple targets place the
 /// aligned member at the next byte (`struct { u8; A16; u8 }` packed is

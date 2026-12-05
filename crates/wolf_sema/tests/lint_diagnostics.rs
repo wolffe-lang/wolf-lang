@@ -1,4 +1,4 @@
-//! The s67 allow-scan: reviewed snapshots for W0302/W0303 (the
+//! The `5fb500e` allow-scan: reviewed snapshots for W0302/W0303 (the
 //! diag-catalog fixture rule) and the region semantics of
 //! `#[allow(…)]` — item-granular, body included.
 

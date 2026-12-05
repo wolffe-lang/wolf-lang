@@ -2,7 +2,7 @@
 //! ambiguity (E0803), the X1 receiver-mode law (E0804), the closed
 //! cast set (E0805), out-of-scope traits (E0807), unknown methods
 //! (E0403), and the `1.e5` float-exponent classic (E0004). Reviewed
-//! artifacts, one per shape (D22).
+//! artifacts, one per shape.
 
 use wolf_diag::{RenderOptions, Sources, render_human};
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
@@ -122,7 +122,7 @@ fn e0805_str_to_int() {
     );
 }
 
-/// s142 (#263): `to_int`'s signature, in the mismatch that shows it —
+/// wolf-lang#269 (#263): `to_int`'s signature, in the mismatch that shows it —
 /// `int ! {parse}` is what a `str` binding is offered.
 #[test]
 fn e0401_to_int_row_in_the_mismatch() {
@@ -187,7 +187,7 @@ fn e0004_float_exponent_member() {
 
 #[test]
 fn e0810_dyn_cast_of_a_temporary() {
-    // s98 (D47's storage rule): the pair's data half points AT the
+    // `de9b737` (D47's storage rule): the pair's data half points AT the
     // operand, so a temporary — here a struct literal — has no home
     // and the cast refuses, naming the fix (bind it first).
     snap_one(
@@ -206,7 +206,7 @@ fn e0810_dyn_cast_of_a_temporary() {
 
 #[test]
 fn e0811_dyn_cast_without_an_impl() {
-    // s98: the vtable is built FROM the coherence-unique impl; a type
+    // `de9b737`: the vtable is built FROM the coherence-unique impl; a type
     // with no impl of the trait has nothing to erase behind.
     snap_one(
         "e0811_dyn_cast_without_an_impl",
@@ -225,7 +225,7 @@ fn e0811_dyn_cast_without_an_impl() {
 
 #[test]
 fn e1307_volatile_pointee_not_one_access() {
-    // kw07 (`[mem.unsafe.volatile.1]`): a volatile access names exactly
+    // wolf-lang#564 (`[mem.unsafe.volatile.1]`): a volatile access names exactly
     // one machine access, so the pointee is one of the eight fixed-width
     // integers or `byte`. `*bool` (a restricted value set) and `*int`
     // (the platform integer, not a width) are each E1307 on the method.
@@ -247,7 +247,7 @@ fn e1307_volatile_pointee_not_one_access() {
 
 #[test]
 fn e1308_atomic_pointee_not_a_fixed_width_integer() {
-    // kw11 (`[conc.mm.atomic.raw.1]`): an atomic operation is one
+    // wolf-lang#593 (`[conc.mm.atomic.raw.1]`): an atomic operation is one
     // indivisible operation with integer arithmetic, so the pointee is
     // one of the eight fixed-width integers. `*int` (the platform
     // integer) and `*byte` (no arithmetic) are each E1308 on the method.
@@ -269,7 +269,7 @@ fn e1308_atomic_pointee_not_a_fixed_width_integer() {
 
 #[test]
 fn e1309_order_not_admitted() {
-    // kw11 (`[conc.mm.atomic.raw.2]`, `[conc.mm.fence]`): a load with a
+    // wolf-lang#593 (`[conc.mm.atomic.raw.2]`, `[conc.mm.fence]`): a load with a
     // release order, a CAS whose failure order is stronger than its
     // success order, a relaxed fence, and an order that is not a mark.
     snap_one(

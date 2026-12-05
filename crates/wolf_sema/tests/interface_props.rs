@@ -252,7 +252,7 @@ fn private_inferred_row_churn_moves_no_hash() {
 #[test]
 fn explicit_row_source_order_is_canonicalized() {
     // The tag-set canonical order (sorted by name) is fixed in the
-    // interface format NOW (s15): reordering a row's entries in
+    // interface format NOW: reordering a row's entries in
     // source moves nothing.
     let one = interfaces(&[
         BASE_MAIN,

@@ -1,4 +1,4 @@
-//! The D5 compile-time-track bench (s13): bodies-checked-per-second
+//! The D5 compile-time-track bench: bodies-checked-per-second
 //! over the corpus.
 //!
 //! Resolves every corpus entry file once (parsing and resolution are
@@ -88,7 +88,7 @@ fn main() {
     } else {
         0.0
     };
-    // D9 (s17): single-body re-check latency — the per-body path an
+    // D9: single-body re-check latency — the per-body path an
     // editor edit takes (signatures cached, one body re-checked).
     // Measured on the largest checked body in the corpus.
     let mut best: Option<(usize, wolf_sema::BodyRef)> = None;

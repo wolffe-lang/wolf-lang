@@ -1,6 +1,6 @@
-//! s242 (D33; wolf-lang#680, ruling owed, #54's reading): the comptime
+//! wolf-lang#771 (wolf-lang#680, ruling owed, #54's reading): the comptime
 //! sandbox category of the poll of the children, which is also the
-//! capability s217 charges a package for reaching it. The poll reaps a
+//! capability `0d1180b` charges a package for reaching it. The poll reaps a
 //! child that ended, as `os_wait_status` does — process control, `exec`,
 //! with it — and is refused at comptime (a child is the running
 //! program's, never the compiler's).
