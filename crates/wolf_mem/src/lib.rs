@@ -95,7 +95,7 @@
 //!   (E1304); door 1's operands must be `region` + `*T` (E1305, the
 //!   claim itself is the dynamic P6 obligation). Every raw op is
 //!   recorded as an **attribution fact** (see [`facts`]'s s22
-//!   schema) for s23's miri-lite and the is04 oracle — no aliasing
+//!   schema) for the miri-lite and wolf-interp's oracle — no aliasing
 //!   is assumed, no UB is approximated statically: a file this tier
 //!   accepts may still be `ub(mem.ub)` at run time, by design. The
 //!   `# Safety:` comment lint is W1301 (advisory). The `#[trusted]`

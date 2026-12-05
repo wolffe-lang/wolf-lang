@@ -25,7 +25,7 @@
 //!   their SOURCE text (exactness preserved — no i64/f64 rounding is
 //!   introduced by the tier itself), `true`/`false`/`null` literally.
 //!   Containers split by ADDRESS (s111, wolf-lang#125 — found by
-//!   lupin's independent parser, is18): the ROOT renders as its raw
+//!   lupin's independent parser): the ROOT renders as its raw
 //!   source slice, surrounding whitespace trimmed; a NESTED container
 //!   re-renders COMPACT (whitespace gone, strings re-encoded with the
 //!   minimal escape set + lowercase-hex control escapes) because the
@@ -576,7 +576,7 @@ mod tests {
         assert!(valid(&ok));
     }
 
-    /// wolf-lang#125 — the is18 probe shapes, pinned exactly as
+    /// wolf-lang#125 — the lupin probe shapes, pinned exactly as
     /// lupin's independent parser measured the binary: nested
     /// containers re-render compact (strings re-encoded), the root
     /// answers its trimmed source slice, spaces preserved.
