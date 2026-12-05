@@ -1,4 +1,4 @@
-//! The gates test themselves (s44 acceptance: "CI regression gate
+//! The gates test themselves (`8e6216b` acceptance: "CI regression gate
 //! demonstrably fires on an injected 5% regression — test the gate itself
 //! once").
 //!
@@ -93,7 +93,7 @@ fn diff_gate_fires_on_an_injected_five_percent_regression() {
 
 #[test]
 fn diff_gate_does_not_fire_on_wall_derived_metrics() {
-    // D5, the lesson from s31's first gate trip: wall-derived numbers are
+    // D5, the lesson from `0a68e8c`'s first gate trip: wall-derived numbers are
     // reported, never gated, until a variance floor exists for them.
     let wall = |v: f64| {
         serde_json::json!({

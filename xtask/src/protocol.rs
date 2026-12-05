@@ -74,7 +74,7 @@ pub fn validate_record(v: &serde_json::Value) -> Result<Verdict, String> {
             return Err("diagnostic entries need {code, span[2], severity}".into());
         }
     }
-    // The file index ([proto.record.diag], s181 — #437): optional and
+    // The file index ([proto.record.diag], wolf-lang#454 — #437): optional and
     // additive, but all-or-nothing. With `files` present every
     // diagnostic carries an in-range integer `file`; without it none
     // does. `files[0]` is the entry, so the array is never empty.
@@ -104,7 +104,7 @@ pub fn validate_record(v: &serde_json::Value) -> Result<Verdict, String> {
             }
         }
     }
-    // `warnings` ([proto.record.warn], s67): optional and additive —
+    // `warnings` ([proto.record.warn], `5fb500e`): optional and additive —
     // honest-absent when the implementation runs no warning analyses —
     // but well-shaped when present: `{code, span[2]}` entries.
     if let Some(w) = obj.get("warnings") {
@@ -122,7 +122,7 @@ pub fn validate_record(v: &serde_json::Value) -> Result<Verdict, String> {
             }
         }
     }
-    // `trap_message` ([proto.record.trap], s169): optional and additive
+    // `trap_message` ([proto.record.trap], wolf-lang#427): optional and additive
     // — the program's own words for its fault, honest-absent when the
     // implementation does not hold them — but well-shaped when present,
     // and only on a trap. It is NEVER compared (see `compare`).
@@ -144,12 +144,12 @@ pub fn validate_record(v: &serde_json::Value) -> Result<Verdict, String> {
 
 /// Divergence classes per `[proto.cmp.severity]`, descending.
 ///
-/// `SpanWidth` (s134, D71 — wolf-lang#220) is a named SUB-class of
+/// `SpanWidth` (wolf-lang#221 — wolf-lang#220) is a named SUB-class of
 /// `Diag`: both sides reject with the same code at the same START
-/// byte and disagree only on the span's width. is34's first full
+/// byte and disagree only on the span's width. The first full
 /// three-lane diff-run found eight such rows and could only file them
 /// as a waiver, because the report spelled them exactly like a
-/// wrong-locus divergence. D71 ruled the width (the span is the
+/// wrong-locus divergence. The ruling settled the width (the span is the
 /// offending token), and the class exists so the NEXT width drift is
 /// a row that names itself, not a waiver. It is still a divergence —
 /// `[proto.cmp.phase]` compares spans byte-exact — and gates like one.
@@ -175,13 +175,13 @@ pub fn compare(
     if va == Verdict::Unsupported || vb == Verdict::Unsupported {
         return None; // conservatism ledger, not divergence
     }
-    // [proto.cmp.pass] (s169): a `pass` side stopped WITHOUT EXECUTING,
+    // [proto.cmp.pass] (wolf-lang#427): a `pass` side stopped WITHOUT EXECUTING,
     // so against a dynamic verdict the two records are not two answers
     // to one question — there is nothing to compare. The carve-out is
     // exactly this wide: `pass` vs `fail(CODE)` falls through to the
     // verdict comparison below and IS a divergence, because there both
     // sides answered the static question and answered it differently.
-    // That pair was INVISIBLE before s169 (wolfgang spelled its clean
+    // That pair was INVISIBLE before wolf-lang#427 (wolfgang spelled its clean
     // stop `unsupported`, which the clause above excuses), so the
     // amendment opens a hole rather than widening one.
     let dynamic = |v: &Verdict| matches!(v, Verdict::Exit(_) | Verdict::Trap(_) | Verdict::Ub(_));
@@ -196,7 +196,7 @@ pub fn compare(
             // Both detect UB and agree on the anchor: compare the row
             // where both carry it ([proto.record.ext] — an x- key
             // participates in equality only when both sides have it).
-            // A row disagreement is where the two independent s04
+            // A row disagreement is where the two independent
             // implementations part on the closed enumeration — a
             // spec-clarification trigger ([proto.cmp.triage]), the
             // highest-severity class because the row names the
@@ -224,7 +224,7 @@ pub fn compare(
     if let Verdict::Fail(_) = va {
         // first diagnostic's code+span must agree [proto.cmp.phase],
         // and the file it names ([proto.record.diag]'s file index,
-        // s181): the index resolves to its path, and a diagnostic
+        // wolf-lang#454): the index resolves to its path, and a diagnostic
         // without `file` (or `file: 0`) names the entry.
         let first = |r: &serde_json::Value| {
             r["diagnostics"]
@@ -243,8 +243,8 @@ pub fn compare(
                 })
         };
         if first(a) != first(b) {
-            // Same code, same start byte, different width: the D71
-            // sub-class (s134), named so a width drift reads as what
+            // Same code, same start byte, different width: the
+            // sub-class (wolf-lang#221), named so a width drift reads as what
             // it is instead of as a wrong locus.
             let lo = |r: &serde_json::Value| {
                 r["diagnostics"]
@@ -274,7 +274,7 @@ pub fn compare(
         return Some((Class::Stdout, "stdout hash mismatch".into()));
     }
     // A trap's output is compared when BOTH records carry it
-    // ([proto.cmp.phase], s163 — wolf-lang#216, ruled B25): what a
+    // ([proto.cmp.phase], wolf-lang#399 — wolf-lang#216, ruled B25): what a
     // program wrote before its fault is an observation exactly as an
     // exiting program's is. An absent digest on either side is the
     // honest-absent of [proto.record.fields], never a divergence; `ub`
@@ -286,7 +286,7 @@ pub fn compare(
     {
         return Some((Class::Stdout, "trap stdout hash mismatch".into()));
     }
-    // Warning parity ([proto.record.warn], s67): compared only when
+    // Warning parity ([proto.record.warn], `5fb500e`): compared only when
     // BOTH records carry the array (the additive-key rule of
     // [proto.record.ext] applied to a named field) — the sorted
     // {code, span} sets must agree.
@@ -317,7 +317,7 @@ pub fn compare(
 // ------------------------------------------------------- lane coverage --
 
 /// Does this record show the lane **executing the program**?
-/// (`[proto.cmp.coverage]`, s82 — the answer to wolf-lang#90.)
+/// (`[proto.cmp.coverage]`, `f58da21` — the answer to wolf-lang#90.)
 ///
 /// The run rung can only compare files a lane actually ran, so coverage
 /// counts exactly the records carrying a dynamic observation:
@@ -337,7 +337,7 @@ pub fn compare(
 /// - `pass` is the ladder's clean stop (`[proto.record.pass]`): an
 ///   explicit `--phase` request, or a full-ladder run that reached the
 ///   deepest rung its lane implements. Either way nothing executed, so
-///   there is no program outcome in it. s169 made wolfgang's default
+///   there is no program outcome in it. wolf-lang#427 made wolfgang's default
 ///   lane spell its clean stop `pass` instead of `unsupported`, which
 ///   moves entries between two EXCLUDED classes and cannot move this
 ///   number — the `default` lane's count stays 0, which is exactly the
@@ -478,7 +478,7 @@ mod tests {
         assert!(validate_record(&r).is_err());
     }
 
-    /// [proto.cmp.phase] (s163, wolf-lang#216): a trap compares kind AND
+    /// [proto.cmp.phase] (wolf-lang#399, wolf-lang#216): a trap compares kind AND
     /// the stdout digest when both records carry one; one side's absent
     /// digest is not a divergence; `ub` bytes are never compared.
     #[test]
@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(class, Class::Soundness);
     }
 
-    /// D71 (s134, wolf-lang#220): the eight DIV-2026-020 rows were
+    /// wolf-lang#221 (wolf-lang#220): the eight DIV-2026-020 rows were
     /// same-code, same-start, different-width — a class of their own
     /// now, so the next drift is a named row. A different start byte
     /// stays plain `Diag`.

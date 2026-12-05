@@ -1,4 +1,4 @@
-//! The T1 micro-suite harness (s44, the M2 gate) — the process-driving
+//! The T1 micro-suite harness (`8e6216b`, the M2 gate) — the process-driving
 //! half; the arithmetic lives in `xtask::t1` where it can be tested.
 //!
 //! Three commands sit here:
@@ -8,7 +8,7 @@
 //!   several LAYOUT CONFIGURATIONS, compute each kernel's layout-noise
 //!   floor, and emit every sample into the report JSON.
 //! - `bench --track=irvolume` measures issue #70's two metrics: the LLVM
-//!   IR instruction count handed to LLVM against the naive s41 lowering,
+//!   IR instruction count handed to LLVM against the naive `c650e73` lowering,
 //!   and LLVM's share of Tier-R build wall time.
 //! - `bench gate <t1.jsonl>` re-derives the M2 verdict from stored data,
 //!   which is how the nightly lane declares (or refuses) M2 without
@@ -41,14 +41,14 @@ use xtask::stats;
 use xtask::t1::{self, Kernel, Scored, Verdict};
 
 /// The runtime archive the wolf lanes link, and the label that rides into
-/// the report JSON beside every wolf number (s79 target 1).
+/// the report JSON beside every wolf number (`5b73bd8` target 1).
 ///
-/// Until s79 this was implicit and wrong: the driver locates
+/// Until `5b73bd8` this was implicit and wrong: the driver locates
 /// `libwolf_rt.a` next to the `wolf` binary, the harness runs
 /// `target/debug/wolf`, so every wolf lane linked `target/debug/
-/// libwolf_rt.a` — the runtime compiled `-O0`. s76 measured the size of
+/// libwolf_rt.a` — the runtime compiled `-O0`. `fa1ede7` measured the size of
 /// that mistake on family B (310 vs 180 ns/op between the two runtimes);
-/// s79 measured it across the suite and found up to **12.8x** on
+/// `5b73bd8` measured it across the suite and found up to **12.8x** on
 /// `word_count`. A kernel whose body is runtime calls was reporting a
 /// number about the wrong binary.
 ///
@@ -237,7 +237,7 @@ fn write_ir_volume_table(
 /// `clang <flags> -o <bin> <source>` — one translation unit, which is
 /// what every kernel in this suite is.
 ///
-/// s79 tried to give `a5_hoist_call` a second TU (the only construction
+/// `5b73bd8` tried to give `a5_hoist_call` a second TU (the only construction
 /// in which its "opaque call" is genuinely opaque to clang) and backed it
 /// out: wolf compiles whole-program into a single module with no
 /// `noinline` and no `func.addr` at Tier-R, so the wolf lane folds the
@@ -322,9 +322,9 @@ fn sample(b: &Built, l: &Layout, setarch: bool) -> Option<Reading> {
     })
 }
 
-/// One report-JSON record. The frozen s01 schema (`bench`, `track`,
+/// One report-JSON record. The frozen original schema (`bench`, `track`,
 /// `lang`, `metric`, `value`, `unit`, `commit`, `config`, `style`) plus
-/// additive s44 keys — `bench diff` keys on the frozen five and ignores
+/// additive `8e6216b` keys — `bench diff` keys on the frozen five and ignores
 /// the rest, so extending is safe and dropping one is not.
 #[allow(clippy::too_many_arguments)]
 fn rec(
@@ -508,10 +508,10 @@ fn build_lanes(k: &Kernel, dir: &Path, bin_dir: &Path, rt: &Runtime) -> Option<V
     Some(out)
 }
 
-/// The wolf PGO lane (s45), **UNGATED and never part of the M2 gate**.
+/// The wolf PGO lane (`9f7bdfe`), **UNGATED and never part of the M2 gate**.
 ///
 /// The sprint's never-required posture is a contract about the GATE:
-/// every s44 number was achieved without PGO and stays that way, so
+/// every `8e6216b` number was achieved without PGO and stays that way, so
 /// this lane is published beside the gated figure exactly as the
 /// scrutiny lanes are, and `bench gate` never reads it. If it ever
 /// becomes load-bearing for M2, that is a regression in the default
@@ -895,7 +895,7 @@ pub fn run(runs: u32, only: Option<&str>, commit: &str) -> Option<Vec<serde_json
             eprintln!("t1: {}: no wolf samples", k.name);
             continue;
         };
-        // The folded-workload guard applies to the SUBJECT too (s79). It
+        // The folded-workload guard applies to the SUBJECT too (`5b73bd8`). It
         // used to police only the comparison lanes, which is the half of
         // the check that cannot flatter us: a folded wolf lane would
         // manufacture an unbounded win against every other lane at once.
@@ -1042,7 +1042,7 @@ pub fn run(runs: u32, only: Option<&str>, commit: &str) -> Option<Vec<serde_json
                 &[],
             ));
         }
-        // The PGO delta (s45), UNGATED. Reported as a speedup of the
+        // The PGO delta (`9f7bdfe`), UNGATED. Reported as a speedup of the
         // profiled build over the default one — `> 1` means PGO helped
         // — and reported WITH the two things that decide whether it
         // means anything: the layout-noise floor (a win inside the
@@ -1095,7 +1095,7 @@ pub fn run(runs: u32, only: Option<&str>, commit: &str) -> Option<Vec<serde_json
         // The sentinel: what the bonus channel is worth on this kernel.
         // Reported WITH its resolution (#84): the delta is only a result
         // when it is bigger than one tick of the millisecond clock, and
-        // s79 sizes family A so that it is.
+        // `5b73bd8` sizes family A so that it is.
         if let (Some(w), Some(st)) = (med("wolf"), med("wolf_stripped")) {
             // The sentinel's two lanes are timed by the same clock, so the
             // resolution that limits their RATIO is the coarser of the two
@@ -1253,7 +1253,7 @@ pub fn run(runs: u32, only: Option<&str>, commit: &str) -> Option<Vec<serde_json
         "exceptions_declared": outcome.exceptions_declared,
     });
     records.push(suite);
-    // Which runtime the wolf lanes linked, stated as data (s79 target 1).
+    // Which runtime the wolf lanes linked, stated as data (`5b73bd8` target 1).
     // A suite whose subject is half runtime calls must say which build of
     // the runtime it measured, or its absolute numbers mean nothing.
     records.push(serde_json::json!({
@@ -1275,7 +1275,7 @@ pub fn run(runs: u32, only: Option<&str>, commit: &str) -> Option<Vec<serde_json
 
 /// `bench --track=irvolume` — issue #70's two metrics, measured.
 ///
-/// 1. LLVM IR instruction count handed to LLVM vs the naive s41 lowering
+/// 1. LLVM IR instruction count handed to LLVM vs the naive `c650e73` lowering
 ///    (`WOLF_MIDEND=0`), geomean across the corpus. Budget: <= 0.50.
 ///    DETERMINISTIC, so this one gates.
 /// 2. LLVM's share of Tier-R build wall time. Budget: <= 0.50.
@@ -1301,7 +1301,7 @@ pub fn irvolume(commit: &str) -> Option<Vec<serde_json::Value>> {
     let dir = Path::new("target/bench-ir");
     std::fs::create_dir_all(dir).expect("mkdir bench-ir");
     // #70 metric 2 times a real `--release` build, and a release build
-    // LINKS the runtime — so this lane gets the same s79 treatment as the
+    // LINKS the runtime — so this lane gets the same `5b73bd8` treatment as the
     // t1 lane, or it would be timing a link against an -O0 archive.
     let rt = Runtime::resolve();
     eprintln!("irvolume: wolf builds link {}", rt.label);
@@ -1513,15 +1513,15 @@ pub fn irvolume(commit: &str) -> Option<Vec<serde_json::Value>> {
     Some(records)
 }
 
-/// `cargo xtask bench-gates` — the DETERMINISTIC half of s44, and the
+/// `cargo xtask bench-gates` — the DETERMINISTIC half of `8e6216b`, and the
 /// only part of this sprint that is allowed to fail a PR (D5).
 ///
 /// Two gates, both same-input-same-answer on any machine:
 ///
 /// 1. **IR volume** (#70 metric 1): the ratio of LLVM IR handed to LLVM
-///    against the naive s41 lowering. Over the kernel suite it is a
+///    against the naive `c650e73` lowering. Over the kernel suite it is a
 ///    geomean ratcheted against `bench/gates.json` (a fixed population —
-///    the manifest names it). Over the corpus it is PER FILE since s143
+///    the manifest names it). Over the corpus it is PER FILE since wolf-lang#272
 ///    (#270): `bench/ir-volume.json` records a ratio per path, an
 ///    existing path that worsens past its slack reds by name, a path the
 ///    record has never seen is reported beside the table and never reds
@@ -1532,7 +1532,7 @@ pub fn irvolume(commit: &str) -> Option<Vec<serde_json::Value>> {
 ///    0.50 target is NOT met today (57.7% corpus / 87.5% kernels), so the
 ///    gate holds the measured values instead of the aspiration and says
 ///    so out loud — a gate that is red from birth teaches nobody anything.
-/// 2. **The baselines execute their workload** (s79): a kernel that
+/// 2. **The baselines execute their workload** (`5b73bd8`): a kernel that
 ///    declares `baseline_calls` must still reference them in its compiled
 ///    naive-C binary. `b3_churn`'s malloc was deleted by clang for five
 ///    sprints and no gate could see it, because a baseline that stops
@@ -1584,7 +1584,7 @@ pub fn bench_gates(args: &[String]) -> ExitCode {
     }
     // Both deterministic gates ride the RELEASE tier (`--emit=llvm-ir`
     // and the clang-built C baselines). The tier itself runs on
-    // macOS/aarch64 since s127, but the gates' CEILINGS and geomean
+    // macOS/aarch64 since `63454f6`, but the gates' CEILINGS and geomean
     // history are MEASUREMENTS of the linux/x86-64 lane (D5: gates
     // are rig-pinned; the bench rituals live on wolf-bench-i7) — an
     // arm64 lowering has its own volumes and its own asm shapes, and
@@ -1769,7 +1769,7 @@ pub fn bench_gates(args: &[String]) -> ExitCode {
 
     // ---- gate 2: the baselines still execute their workload ---------
     //
-    // s79's instrument for the fault the rig had no way to see. A kernel
+    // `5b73bd8`'s instrument for the fault the rig had no way to see. A kernel
     // whose thesis is allocation discipline declares `baseline_calls` in
     // the manifest, and its compiled naive-C binary must still reference
     // them: `b3_churn`'s malloc was elided for five sprints and the only
@@ -1854,7 +1854,7 @@ pub fn bench_gates(args: &[String]) -> ExitCode {
         }
         let ll = dir.join(format!("{}.ll", k.name));
         if emit(&kdir.join("kernel.lu"), &ll, true).is_some() {
-            // s101 witness: the buffer-pointer alignment fact in the
+            // `262fbed` witness: the buffer-pointer alignment fact in the
             // emitted module (`!align` on the Header-role data-field
             // load). Deterministic for a given wolf build, so it
             // gates: the claim silently degrading fails HERE before
@@ -1877,7 +1877,7 @@ pub fn bench_gates(args: &[String]) -> ExitCode {
                     ));
                 }
             }
-            // s104 witness: the guarded-noalias pair scopes in the
+            // `62da7cf` witness: the guarded-noalias pair scopes in the
             // emitted module (`{fn}.pairN.a/b` scope definitions from
             // the versioner's overlap guard). Deterministic for a
             // given wolf build, so it gates: the fast-loop window
@@ -1948,13 +1948,13 @@ pub fn bench_gates(args: &[String]) -> ExitCode {
     }
 }
 
-/// The start-up row's record (s265, wolf-lang#918).
+/// The start-up row's record (wolf-lang#931, wolf-lang#918).
 const STARTUP_PATH: &str = "bench/startup.json";
 
-/// s265 (wolf-lang#918): the start-up row. 0.2.35's entry shim began
-/// registering the main thread's stack guard before `main` (s256), and
+/// wolf-lang#931 (wolf-lang#918): the start-up row. 0.2.35's entry shim began
+/// registering the main thread's stack guard before `main` (wolf-lang#869), and
 /// every program paid for it — a release-tier hello world 39 us slower on
-/// kasumi (+16 %), seventeen more system calls — with no row anywhere to
+/// the 16-cpu Linux host (+16 %), seventeen more system calls — with no row anywhere to
 /// see it. The DETERMINISTIC half gates: `corpus/hello.lu` on the release
 /// tier and its C twin (`bench/startup/hello.c`, the host's clang) are
 /// each traced by strace(1) in an empty environment, and the difference
@@ -1964,8 +1964,8 @@ const STARTUP_PATH: &str = "bench/startup.json";
 /// given wolf build on a given C library. It may not rise above
 /// `bench/startup.json`'s record (`--record` ratchets it down). The WALL
 /// half is report-only: fifty interleaved starts of each, the medians
-/// and their ratio printed; on kasumi the start's spread is about the
-/// size of the change the gate exists for (the s265 note), so D5 keeps
+/// and their ratio printed; on the 16-cpu Linux host the start's spread is about the
+/// size of the change the gate exists for (the wolf-lang#931 note), so D5 keeps
 /// it out of the merge gate. No `strace` on PATH is a loud skip, or a
 /// failure where `WOLF_SYSCALL_REQUIRE_STRACE` is set (every CI job).
 ///
@@ -2026,7 +2026,7 @@ fn startup_gate(dir: &Path, wolf: &Path, record: bool, failures: &mut Vec<String
         // several directories, and the loader probes each for every
         // library — two for wolf (libgcc_s, libc), one for C — so the
         // difference grew with the caller's environment (the gauntlet
-        // read 15 where the bare count is 12; s265).
+        // read 15 where the bare count is 12; wolf-lang#931).
         let ok = Command::new(&strace)
             .env_clear()
             .arg("-qq")
@@ -2514,7 +2514,7 @@ pub fn gate(path: &str) -> ExitCode {
 }
 
 /// The gate's decision half, separated from its rendering so the
-/// ritual (s44's codified nightly) can persist the outcome. Byte-for-
+/// ritual (`8e6216b`'s codified nightly) can persist the outcome. Byte-for-
 /// byte the same procedure `gate` always ran; `gate` now delegates.
 pub fn gate_eval(path: &str) -> Result<(Vec<Scored>, t1::GateOutcome), String> {
     let Ok(body) = std::fs::read_to_string(path) else {

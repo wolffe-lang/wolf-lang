@@ -20,7 +20,7 @@ fn extensions_accept_and_do_not_diverge_alone() {
 
 #[test]
 fn warnings_fixture_accepts_and_absence_never_diverges() {
-    // The s67 additive array ([proto.record.warn]): validates when
+    // The `5fb500e` additive array ([proto.record.warn]): validates when
     // present, and a record without it never diverges against one with
     // it (honest-absent — lupin implements the subset it has).
     let w = fixture("with-warnings.json");
@@ -30,7 +30,7 @@ fn warnings_fixture_accepts_and_absence_never_diverges() {
     assert!(xtask::protocol::compare(&w, &plain, false).is_none());
 }
 
-/// `[proto.record.pass]` (s169): a full-ladder `pass` — the ladder
+/// `[proto.record.pass]` (wolf-lang#427): a full-ladder `pass` — the ladder
 /// completed clean and the lane executed nothing — validates, is not a
 /// divergence against a lane that DID execute, and is not coverage.
 #[test]
@@ -61,7 +61,7 @@ fn a_clean_stop_validates_and_compares_against_a_run_as_nothing() {
     );
 }
 
-/// `[proto.record.trap]` (s169): additive, honest-absent, never
+/// `[proto.record.trap]` (wolf-lang#427): additive, honest-absent, never
 /// compared.
 #[test]
 fn a_trap_message_validates_and_never_diverges() {
@@ -78,7 +78,7 @@ fn a_trap_message_validates_and_never_diverges() {
     );
 }
 
-/// `[proto.record.diag]`'s file index (s181, #437): additive, and
+/// `[proto.record.diag]`'s file index (wolf-lang#454, #437): additive, and
 /// all-or-nothing; the comparator reads the file a diagnostic names,
 /// not the raw index.
 #[test]
