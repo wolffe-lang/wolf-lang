@@ -1,9 +1,9 @@
-//! s99: the interprocedural range channel, pinned at the WIR level.
+//! `ceca1d1`: the interprocedural range channel, pinned at the WIR level.
 //!
 //! The positive fixture is the real a2/stencil program (a caller
 //! pushing `i & 255` into src, a callee whose element-sum `iadd.chk`s
 //! want that proof and whose `mut out` token parameter keeps it out
-//! of line forever — the s42 v0 rule).
+//! of line forever — the `c055bf8` v0 rule).
 //!
 //! The alias fixture is the SAME program with one edit: the loop
 //! carries src's header as the `mut out` argument, so the callee
@@ -134,7 +134,7 @@ fn reverify_rejects_a_tampered_fact() {
 
 #[test]
 fn a_zero_index_element_access_is_still_an_element() {
-    // The a5 shape (the s104 regression, ritual 1.011x → 0.603x): the
+    // The a5 shape (the `62da7cf` regression, ritual 1.011x → 0.603x): the
     // callee reads `src[0]` — a zero-INDEX element access, ptr.off
     // with const 0 at scale 8 — and stores to `scratch[0]`, the same
     // shape on the write side. c3b8b2a's identity rule keyed on the

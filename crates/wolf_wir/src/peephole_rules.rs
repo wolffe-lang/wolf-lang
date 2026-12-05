@@ -106,7 +106,7 @@ pub static RULES: &[Rule] = &[
     // x / 1 and x % 1 (no zero, no MIN/-1: trap-free).
     rule!(IdivChk, ConstIs(Rhs, 1), Rewrite::Lhs),
     rule!(IremChk, ConstIs(Rhs, 1), Rewrite::ConstInt(0)),
-    // The unsigned checked family (s26): the same trap-free identities.
+    // The unsigned checked family: the same trap-free identities.
     // u + 0, u - 0, u - u (no borrow), u * 1, u * 0, u / 1, u % 1.
     rule!(UaddChk, ConstIs(Rhs, 0), Rewrite::Lhs),
     rule!(UaddChk, ConstIs(Lhs, 0), Rewrite::Rhs),

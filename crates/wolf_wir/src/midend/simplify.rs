@@ -1,4 +1,4 @@
-//! Simplify (s42 target 4, amendment 4): constant folding, the ONE
+//! Simplify (`c055bf8` target 4, amendment 4): constant folding, the ONE
 //! declarative identity table, dominator-scoped GVN, branch folding,
 //! trivial block-parameter removal, and trap-free DCE — applied
 //! EAGERLY (the aegraph evidence: eager application loses ~0.1%
@@ -324,7 +324,7 @@ fn morph_const(f: &mut Function, inst: Inst, aux: Aux, op: Opcode) {
 }
 
 /// Rewrite an instruction into an INTEGER constant — unless its result
-/// is bool-typed, where the constant must be `bconst` (s130: the
+/// is bool-typed, where the constant must be `bconst` (wolf-lang#194: the
 /// bitwise identity table is type-blind, and `bxor x, x` over bools —
 /// a product arm's folded `!cond` — must not mint an `iconst.bool`,
 /// which the verifier rejects).
@@ -578,7 +578,7 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
         }
         Opcode::UnionView => {
             // `union.view` of a visible `union.make` of the SAME member
-            // type → the member value (s257). Another member's view
+            // type → the member value (wolf-lang#870). Another member's view
             // reads the bytes as written and never folds.
             let Some(src) = analysis::def_inst(f, args[0]) else {
                 return Fold::None;

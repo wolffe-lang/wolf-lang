@@ -1,11 +1,11 @@
-//! s45 in the mid-end: the reserved `hot=` slot, filled by content
+//! `9f7bdfe` in the mid-end: the reserved `hot=` slot, filled by content
 //! hash, and what reading it changes.
 //!
 //! The properties under test are the ones the design commitments cash
 //! out to:
 //!
 //! 1. **The format did not move.** s43 froze the summary schema with a
-//!    `hot=` slot in it; s45 fills that slot and adds no field beside
+//!    `hot=` slot in it; `9f7bdfe` fills that slot and adds no field beside
 //!    it, so the line shape, the field order and the version are all
 //!    unchanged.
 //! 2. **Content-hash keying.** A record applies iff its key is a
@@ -285,7 +285,7 @@ fn a_changed_body_loses_exactly_its_own_record() {
 /// not change a single body, so the bodies a profile describes are
 /// still there afterwards and its block counts still reach LLVM.
 ///
-/// This is the s45 finding, pinned. Records are keyed by the
+/// This is the `9f7bdfe` finding, pinned. Records are keyed by the
 /// post-mid-end body hash, so a mid-end knob that acts on hotness
 /// destroys the record of every body it changes — measured on
 /// `word_count`, where a hot 155-instruction callee inlined and took
@@ -329,7 +329,7 @@ fn the_default_thresholds_do_not_move_a_single_body() {
 
 /// A hot callee earns the extra inline budget WHEN THE KNOB IS TURNED
 /// UP; the same callee without a record does not. The unprofiled path
-/// is the s42 decision verbatim.
+/// is the `c055bf8` decision verbatim.
 ///
 /// The fixture puts `@big` and `@main` in DIFFERENT source modules,
 /// which is what defers the decision to the cross-cluster round — the

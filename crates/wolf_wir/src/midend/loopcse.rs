@@ -1,4 +1,4 @@
-//! Loop-region CSE (s102, e3's mechanism): two IDENTICAL pure
+//! Loop-region CSE (`a3f537f`, e3's mechanism): two IDENTICAL pure
 //! constant-shape loops executed in sequence compute identical exit
 //! values, so the second loop's results are the first's — GVN, at the
 //! granularity of a loop region.

@@ -51,7 +51,7 @@ pub(crate) fn successors(f: &Function, b: Block) -> Vec<Block> {
 
 /// The order a consumer must WALK a function's blocks in: reverse
 /// postorder from the entry, then any remaining layout block in layout
-/// order (s74, #72).
+/// order (`810973c`, #72).
 ///
 /// `Function::layout` is a *printing* order — entry first, nothing more
 /// (see its doc). Lowering appends blocks as it creates them, and a
@@ -250,7 +250,7 @@ pub(crate) fn render_inst(m: &Module, f: &Function, canon: &Canon, inst: Inst) -
         | Opcode::FtouiChk
         | Opcode::Load => {
             if let Some(&r) = results.first() {
-                // s257: a union blob's type rides the result
+                // wolf-lang#870: a union blob's type rides the result
                 // annotation (the suffix is one token).
                 if m.types.is_union(f.value_ty(r)) {
                     s.push_str(".union");
@@ -291,7 +291,7 @@ pub(crate) fn render_inst(m: &Module, f: &Function, canon: &Canon, inst: Inst) -
     }
     // Operands.
     match data.aux {
-        // `iconst N`, and `region.foreign ROLE` (s80): a bare immediate
+        // `iconst N`, and `region.foreign ROLE` (`430f5a4`): a bare immediate
         // with no operands to render beside it.
         Aux::Int(n) if matches!(data.op, Opcode::Iconst | Opcode::RegionForeign) => {
             write!(s, " {n}").unwrap();
@@ -338,7 +338,7 @@ pub(crate) fn render_inst(m: &Module, f: &Function, canon: &Canon, inst: Inst) -
             write!(s, " @{name}").unwrap();
         }
         // `call.ind %f(%args…) : (…) -> …` — the sig rendered INLINE
-        // by content (s97 target 7a): the D8 hash input is this
+        // by content (`18931bc` target 7a): the D8 hash input is this
         // printed form, and a raw `sigN` here would be its first
         // non-content byte.
         Aux::Sig(sig) => {
@@ -432,7 +432,7 @@ pub(crate) fn print_function(m: &Module, f: &Function) -> String {
                 .join(", ")
         ),
     };
-    // kw09 [abi.link.section]: the placement is canonical text.
+    // wolf-lang#576 [abi.link.section]: the placement is canonical text.
     let section = match &f.section {
         None => String::new(),
         Some(sec) => format!("section \"{}\" ", escape_bytes(sec.as_bytes())),
@@ -491,7 +491,7 @@ pub(crate) fn escape_bytes(bytes: &[u8]) -> String {
     s
 }
 
-/// kw09: one module-state declaration's canonical line —
+/// wolf-lang#576: one module-state declaration's canonical line —
 /// `data @sym = let|var "bytes" align N [section ".x"]` or
 /// `data @sym = extern`.
 fn render_static(d: &crate::ir::DataDecl, st: &crate::ir::StaticData) -> String {
@@ -512,7 +512,7 @@ fn render_static(d: &crate::ir::DataDecl, st: &crate::ir::StaticData) -> String 
 }
 
 /// Every module-state declaration a build DEFINES (`let`/`var`), one
-/// canonical line each, in definition order (kw09). The object that
+/// canonical line each, in definition order (wolf-lang#576). The object that
 /// defines them folds this text into its cache key: the other objects
 /// only import them, so their printed WIR names what they read, while
 /// this text is what the defining object emits.
@@ -540,7 +540,7 @@ pub fn print_module(m: &Module) -> String {
 /// `decl` union of the subset's callees, the data declarations the
 /// subset references (in definition order), and the functions in the
 /// given order. The whole-module print is `print_selected(all)`. This
-/// is the per-module cache-key input of the s31 driver: the printed
+/// is the per-module cache-key input of the `0a68e8c` driver: the printed
 /// text IS the codegen input, so hashing it keys objects soundly (D8).
 pub fn print_selected(m: &Module, funcs: &[crate::ir::FuncId]) -> String {
     let mut decls: BTreeMap<String, SigId> = BTreeMap::new();
@@ -573,7 +573,7 @@ pub fn print_selected(m: &Module, funcs: &[crate::ir::FuncId]) -> String {
         } else if d.funcs.is_empty() {
             writeln!(out, "data @{} = \"{}\"", d.name, escape_bytes(&d.bytes)).unwrap();
         } else {
-            // s98: a vtable — fn-pointer slots, content in the dump so
+            // `de9b737`: a vtable — fn-pointer slots, content in the dump so
             // the D8 hash sees the slot list like any other bytes.
             let slots: Vec<String> = d.funcs.iter().map(|f| format!("@{f}")).collect();
             writeln!(out, "data @{} = fns ({})", d.name, slots.join(", ")).unwrap();

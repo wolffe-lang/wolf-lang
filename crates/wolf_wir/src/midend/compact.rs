@@ -1,5 +1,5 @@
 //! Pass-boundary compaction — the batch half of deferred invariant
-//! maintenance (s42 target 1, the egg discipline).
+//! maintenance (`c055bf8` target 1, the egg discipline).
 //!
 //! Passes mutate in place and may leave garbage behind: instructions
 //! dropped from blocks, blocks made unreachable by branch folding,
@@ -39,7 +39,7 @@ pub(crate) fn compact(f: &Function) -> CompactOut {
     nf.src_file = f.src_file;
     // c28: the constant-time contract survives every pass ([ct.attr.carry]).
     nf.consttime = f.consttime.clone();
-    // kw09 [abi.link.section]: so does the function's placement.
+    // wolf-lang#576 [abi.link.section]: so does the function's placement.
     nf.section = f.section.clone();
     nf.cold = f.cold;
     nf.code_home = f.code_home.clone();

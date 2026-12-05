@@ -1,4 +1,4 @@
-//! s94: the D8 dedup ratio's pin, over the corpus witness the s43
+//! `2c6980a`: the D8 dedup ratio's pin, over the corpus witness the s43
 //! contract named — `corpus/generics/hundred_shapes.lu`, one generic
 //! fn, one hundred call sites, one layout. The per-file lowering
 //! ledger says `lowers`; the unique count is a whole-module fact a
@@ -49,7 +49,7 @@ fn hundred_shapes_is_one_body() {
     );
 }
 
-/// s98: the vtable dedup pin, over `corpus/traits/dyn_ok.lu` — TWO
+/// `de9b737`: the vtable dedup pin, over `corpus/traits/dyn_ok.lu` — TWO
 /// `as dyn` cast sites, one (trait, impl) pair, ONE content-interned
 /// table (D8's discipline applied to dispatch data). The per-file
 /// ledger says `lowers`; the table count is a whole-module fact
@@ -88,11 +88,11 @@ fn two_casts_one_vtable() {
     assert_eq!(shims, 1, "one slot, one shim, however many casts");
 }
 
-/// s251 (wolf-lang#806): a static callable record's slot pins its
+/// wolf-lang#823 (wolf-lang#806): a static callable record's slot pins its
 /// function against dedup. `corpus/typecheck/closure_entry_to_module`
 /// makes `fn(k: str) lookup(k)` in the entry and again in `lib`; after
 /// the module phase inlines each `lookup` the two entries are ONE body,
-/// and until s251 dedup merged `main.cls0` into `lib.tier_env.cls0`
+/// and until wolf-lang#823 dedup merged `main.cls0` into `lib.tier_env.cls0`
 /// while the entry's record still named it (`retarget` rewrites callee
 /// tables, never `data.funcs`), DFE then dropped the representative,
 /// and the release emitter refused `a vtable slot @main.cls0 outside

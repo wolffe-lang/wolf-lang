@@ -1,4 +1,4 @@
-//! s42 mid-end evidence: per-pass WIR snapshots on fixtures (the s01
+//! `c055bf8` mid-end evidence: per-pass WIR snapshots on fixtures (the s01
 //! review-artifact convention), the two holy-grail witnesses LOCKED as
 //! snapshots (contract acceptance), the amendment passes' positive AND
 //! negative litmuses, and the conc-conservatism structural proof.
@@ -146,7 +146,7 @@ fn inline_token_callee_rebinds_region() {
     insta::assert_snapshot!("inline_token_callee", out);
 }
 
-/// wolf-lang#470 (eg02): two token formals bound to ONE caller region —
+/// wolf-lang#470 (wolf-lang#473): two token formals bound to ONE caller region —
 /// `add2(mut r.a, mut r.b)` off a `mut` parameter, or two elements of
 /// one list under EG2. The callee's two chains are one chain in the
 /// caller, so a splice would consume the caller's token twice; the
@@ -411,9 +411,9 @@ fn coalesce_never_crosses_a_call() {
 /// by the loop guard's π refinement alone (i < n ⇒ i+1 ≤ MAX) plus
 /// the induction lower bound.
 ///
-/// The data accumulator is the s85 case. `acc = acc + i` cannot be
+/// The data accumulator is the `76820c5` case. `acc = acc + i` cannot be
 /// proven outright — `n` is opaque, so nothing bounds the sum — and
-/// before s85 the check simply stayed. Now the reduction versions:
+/// before `76820c5` the check simply stayed. Now the reduction versions:
 /// `n <= 2^31-1` is tested ONCE outside, and under it the trip-scaled
 /// bound puts the accumulator inside `0..=n(n-1)`, which is inside
 /// i64. The fast copy is not unchecked arithmetic; it is arithmetic
@@ -485,7 +485,7 @@ fn rangeopt_versioning_backstop() {
     insta::assert_snapshot!("rangeopt_versioned_loop", out);
 }
 
-/// s75, the relational channel: intervals cannot prove `i <u n` from
+/// `c7b7f02`, the relational channel: intervals cannot prove `i <u n` from
 /// `i <s n` — the fact is a RELATION, and an interval domain forgets
 /// relations by construction. The π seeding therefore keeps the
 /// comparison itself, and the guard over the same operand pair
@@ -523,7 +523,7 @@ fn rangeopt_relation_proves_the_unsigned_bounds_test() {
     );
 }
 
-/// The UTF-8 continuation probe's interval shape (d2, the s99
+/// The UTF-8 continuation probe's interval shape (d2, the `ceca1d1`
 /// follow-on diagnosis): `x & 192` with `x` proven non-negative and
 /// bounded BELOW the probe constant decides `(x & 192) != 128` — AND
 /// cannot increase a non-negative operand, so the result is bounded
@@ -556,7 +556,7 @@ fn rangeopt_band_carries_the_operand_bound() {
     );
 }
 
-/// wolf-lang#600 (s214): a logical shift reads its operand as unsigned
+/// wolf-lang#600 (wolf-lang#607): a logical shift reads its operand as unsigned
 /// bits, so `x >> s` reaches `(2^bits - 1) >> s`. At 0.2.24 the bound was
 /// the SIGNED maximum shifted — `x >> 63` was [0, 0] and `x >> 39`
 /// [0, 2^24 - 1] — and the branch on the top half was deleted.
@@ -669,7 +669,7 @@ fn rangeopt_keeps_a_bounds_test_over_an_unrelated_bound() {
     );
 }
 
-/// s78, the AFFINE half of the relational channel — `a2_stencil1d`'s
+/// `7935cbd`, the AFFINE half of the relational channel — `a2_stencil1d`'s
 /// exact shape, which the same-pair rule could not touch: the guard is
 /// `i < n - 1` and the three indices are `i - 1`, `i`, `i + 1`. Each
 /// query decomposes to the same base pair as the guard, so the
@@ -815,7 +815,7 @@ fn rangeopt_versioning_skips_loops_with_calls() {
     assert_eq!(stats.loops_versioned, 0, "calls bar versioning: {stats}");
 }
 
-/// s85, the trip-scaled accumulator, on the shape D44 named: `acc =
+/// `76820c5`, the trip-scaled accumulator, on the shape D44 named: `acc =
 /// acc + (i & 1023)` over a loop whose bound is a CONSTANT. Nothing
 /// about the accumulator is constant — it is not an induction variable
 /// with a fixed step, which is why every earlier round left its check
@@ -902,7 +902,7 @@ fn rangeopt_versions_a_reduction_against_an_opaque_bound() {
 /// `i < 0` guard keeps its trap.
 ///
 /// This is a soundness regression test, not a precision one: before
-/// s85 the wrap form was accepted as monotone on the stated grounds
+/// `76820c5` the wrap form was accepted as monotone on the stated grounds
 /// that this pass only mints wrap forms it has already proven — true
 /// of the ones it mints, false of the ones a `wrapping[T]` program
 /// hands it, and the difference is a trap that would go missing.
@@ -1019,7 +1019,7 @@ fn pipeline_preserves_entry_facts() {
     assert!(out.contains("fact frozen"), "{out}");
 }
 
-// ------------------------------------------------ licm licensor (s102) --
+// ------------------------------------------------ licm licensor (`a3f537f`) --
 
 /// The a5 shape, reduced: a loop whose CALL stores only through its
 /// `excl.mut` parameter's object graph, while the loop's loads chain
@@ -1103,7 +1103,7 @@ fn licm_refuses_the_license_without_the_theorem() {
 }
 
 /// An EXTERNAL callee has no write set — Unknown blocks everything,
-/// exactly as before s102.
+/// exactly as before `a3f537f`.
 #[test]
 fn licm_refuses_the_license_for_an_external_callee() {
     let src = "decl @mystery(mut ptr, mem.r0, i64) -> i64\n\
@@ -1136,7 +1136,7 @@ fn licm_refuses_the_license_for_an_external_callee() {
     );
 }
 
-// ---------------------------------------------- loop-region CSE (s102) --
+// ---------------------------------------------- loop-region CSE (`a3f537f`) --
 
 /// Two identical sequential pure loops: the second merges onto the
 /// first (e3's mechanism at WIR level).
@@ -1275,7 +1275,7 @@ fn loopcse_refuses_a_loop_that_loads() {
     assert_eq!(stats.loops_cse, 0, "a loading loop never merges: {stats}");
 }
 
-// ---------------------------------- rewrite relations (s102, d2) --
+// ---------------------------------- rewrite relations (`a3f537f`, d2) --
 
 /// A just-proven `iadd.chk x, 5` IS the relation `sum >= x` — the
 /// branch folder spends it on d2's skeleton shape `x <= x+5`, which
@@ -1340,7 +1340,7 @@ fn rangeopt_never_spends_a_user_wrap_as_a_relation() {
 
 // ------------------------------------------------------- hdrprom ----
 //
-// s110 header promotion, per-arm litmuses on hand WIR (the corpus
+// `d27b5c9` header promotion, per-arm litmuses on hand WIR (the corpus
 // witnesses in midend_corpus.rs cover the end-to-end pipeline; these
 // pin each licensor arm in isolation).
 

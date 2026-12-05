@@ -49,7 +49,7 @@ use super::analysis;
 use super::{OptStats, Thresholds, run_managed};
 
 /// (region.new inst, its block, the free, laid-out allocs, total,
-/// region, the s76 ambient enter/leave calls to retire with it).
+/// region, the `fa1ede7` ambient enter/leave calls to retire with it).
 type Proto = (Inst, Block, Inst, Vec<(Inst, u64)>, u64, u32, Vec<Inst>);
 
 /// One promotable region, fully analyzed.
@@ -62,7 +62,7 @@ struct Candidate {
     total: u64,
     /// The retired region.
     old_region: u32,
-    /// s76: the `__wolf_rt_region_ambient_enter`/`leave` calls that
+    /// `fa1ede7`: the `__wolf_rt_region_ambient_enter`/`leave` calls that
     /// opened this region for container placement. They retire with the
     /// region — which `analyze_region` only permits after proving the
     /// region's extent CANNOT have allocated through the ambient slot
@@ -75,7 +75,7 @@ struct Candidate {
     new_region: RegionId,
 }
 
-/// The s76 ambient-region seam's symbol names (see
+/// The `fa1ede7` ambient-region seam's symbol names (see
 /// `wolf_rt::native`'s ambient-region note).
 const AMBIENT_ENTER: &str = "__wolf_rt_region_ambient_enter";
 const AMBIENT_LEAVE: &str = "__wolf_rt_region_ambient_leave";
@@ -176,7 +176,7 @@ pub(crate) fn run(
     Ok(changed)
 }
 
-/// The s76 ambient bracket around `handle`: the
+/// The `fa1ede7` ambient bracket around `handle`: the
 /// `__wolf_rt_region_ambient_enter(%handle)` calls plus every
 /// `__wolf_rt_region_ambient_leave(%saved)` that consumes one of their
 /// results. Two passes, so RPO order never decides whether a leave is
@@ -214,7 +214,7 @@ fn ambient_bracket(f: &Function, cfg: &analysis::Cfg, handle: Value) -> Vec<Inst
 }
 
 /// Can anything in the region's EXTENT have allocated through the
-/// ambient slot? (s76 — only asked when the region carries an ambient
+/// ambient slot? (`fa1ede7` — only asked when the region carries an ambient
 /// bracket.)
 ///
 /// The extent is bounded by the enter and the leave, so every
@@ -294,7 +294,7 @@ fn analyze_region(
     // Handle uses: allocs + exactly one free, nothing else. Token
     // consumers on the chain: only those same ops, plus loads/stores.
     //
-    // s76 adds one more permitted handle use: the ambient enter/leave
+    // `fa1ede7` adds one more permitted handle use: the ambient enter/leave
     // pair. It is not an escape (the runtime stores the handle in a
     // thread slot for the extent and drops it at the leave), but it DOES
     // make the region reachable to `wolf_rt`'s container allocator, so
@@ -354,7 +354,7 @@ fn analyze_region(
         .iter()
         .copied()
         .find(|&b| f.blocks[b].insts.contains(&frees[0]))?;
-    // s76: an ambient bracket means `wolf_rt` could have bump-allocated
+    // `fa1ede7`: an ambient bracket means `wolf_rt` could have bump-allocated
     // container storage in this region behind the pass's back. Retiring
     // the region — as a stack slab or as nothing at all — is only sound
     // once the extent is cleared of every opaque call.
@@ -423,7 +423,7 @@ fn analyze_region(
 
 /// Apply one promotion.
 fn promote(f: &mut Function, view: &super::ModView, ctx: &mut PassCtx, c: &Candidate) {
-    // s76: the ambient bracket retires with the region in BOTH shapes —
+    // `fa1ede7`: the ambient bracket retires with the region in BOTH shapes —
     // elision (the region ceases to exist) and promotion (the handle
     // becomes a frame pointer, which `wolf_rt` must never be handed as
     // a region). `analyze_region` proved the extent allocates nothing

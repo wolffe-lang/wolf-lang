@@ -7,9 +7,9 @@
 //!   wrapping/saturating behavior is only ever spelled explicitly.
 //! - Effect tokens are OPERANDS, not annotations: loads read a `mem`
 //!   token, stores/calls consume tokens and produce successors.
-//! - There is deliberately NO unwind/invoke-shaped terminator (D30):
+//! - There is deliberately NO unwind/invoke-shaped terminator:
 //!   unwinding is unrepresentable, not just unused. Error unions lower
-//!   through the `eu.*` value ops plus ordinary `br` (s27).
+//!   through the `eu.*` value ops plus ordinary `br`.
 //! - The `sync.transfer` mnemonic is RESERVED: it parses and prints
 //!   (so the text format doesn't churn) but the verifier rejects it
 //!   until its semantics land (c05 concurrency). The `region.*`,
@@ -127,7 +127,7 @@ impl FloatCc {
     }
 }
 
-/// The identity a `trap` terminator carries (s28): WHICH check fired.
+/// The identity a `trap` terminator carries: WHICH check fired.
 ///
 /// X3 makes traps deterministic OUTCOMES, so the kind is part of the
 /// program's observable behavior — it must survive constant folding
@@ -193,7 +193,7 @@ impl TrapKind {
 }
 
 /// Which class of runtime-owned storage a `region.foreign` root names
-/// (s80, wolf-lang#83). The set is CLOSED: a role is a disjointness
+/// (`430f5a4`, wolf-lang#83). The set is CLOSED: a role is a disjointness
 /// claim, so adding one asserts a new separation the runtime has to
 /// guarantee. Both current members are backed by D46 — `wolf_rt` always
 /// allocates a container's header and its element buffer as separate
@@ -275,7 +275,7 @@ pub enum Opcode {
     IsubSat,
     /// `%r = imul.sat %a, %b` — saturating multiply.
     ImulSat,
-    /// `%r = uadd.chk %a, %b` — unsigned add; TRAPS on carry-out (s26).
+    /// `%r = uadd.chk %a, %b` — unsigned add; TRAPS on carry-out.
     UaddChk,
     /// `%r = usub.chk %a, %b` — unsigned subtract; traps on borrow.
     UsubChk,
@@ -311,7 +311,7 @@ pub enum Opcode {
     Fdiv,
     /// `%r = frem %a, %b` — float remainder, C `fmod`: truncated
     /// toward zero, the sign of the dividend, `x % 0.0` is NaN, never
-    /// a trap (`[type.float.rem]`, s156).
+    /// a trap (`[type.float.rem]`, wolf-lang#350).
     Frem,
     /// `%r = fneg %a` — float negate.
     Fneg,
@@ -356,13 +356,13 @@ pub enum Opcode {
     // ---- memory --------------------------------------------------------
     /// `%r = ptr.off %p, %i, S` — pointer p + i*S bytes (S a positive imm).
     PtrOff,
-    /// `%r = ptr.to_int %p` — the pointer's address as an `i64` (kw06,
+    /// `%r = ptr.to_int %p` — the pointer's address as an `i64` (wolf-lang#565,
     /// `[mem.prov.expose]`'s lowering sentence): `*T as int`, `p.addr()`
     /// and `p.expose()`. Pure. A pointer read here has escaped as far as
     /// the mid-end's region analysis is concerned — its address is data.
     PtrToInt,
     /// `%r = ptr.from_int %a` — the pointer at the `i64` address `a`, with
-    /// exposed (wildcard) provenance (kw06): `int as *T` and
+    /// exposed (wildcard) provenance (wolf-lang#565): `int as *T` and
     /// `p.with_exposed(a)`. Pure. On the freestanding target this is how
     /// a kernel names a device register (`[mem.prov.device]`).
     PtrFromInt,
@@ -377,13 +377,13 @@ pub enum Opcode {
     /// `%r = agg.get.K %a` — extract field K (imm) from an aggregate.
     AggGet,
 
-    // ---- module data (s31: the str/data story) -------------------------
+    // ---- module data (`0a68e8c`: the str/data story) -------------------------
     /// `%p = data.addr @sym` — address of a module data declaration
     /// (read-only bytes; string literals live here). Pure: the address
     /// is a link-time constant, so GVN may dedup it freely.
     DataAddr,
     /// `%p = func.addr @f()` — address of a module function or known
-    /// symbol as an opaque `ptr` (s73: the compiled task-entry pointer
+    /// symbol as an opaque `ptr` (`8f49989`: the compiled task-entry pointer
     /// `__wolf_rt_scope_spawn`/`__wolf_rt_proc_spawn_outcome` consume).
     /// Pure: a link-time constant, GVN-dedupable like `data.addr`.
     FuncAddr,
@@ -394,7 +394,7 @@ pub enum Opcode {
     /// for each (after the declared results, in param order).
     Call,
     /// `%res = call.ind %f(%args…) : (…) -> …` — call through a fn
-    /// VALUE (s97, #112): operand 0 is the callee `ptr` (what
+    /// VALUE (`18931bc`, #112): operand 0 is the callee `ptr` (what
     /// `func.addr` produced), the rest are the arguments, and the
     /// signature rides in `Aux::Sig`, rendered inline in text. The
     /// sig is by-value and token-free — fn TYPES carry no modes and
@@ -411,7 +411,7 @@ pub enum Opcode {
     /// SysV needs no instruction; LLVM retains the intrinsic pairing.
     VaEnd,
 
-    // ---- terminators (exactly one per block; NO unwind form, D30) ------
+    // ---- terminators (exactly one per block; NO unwind form) ------
     /// `jmp bN(%args…)` — unconditional branch, passing block arguments.
     Jmp,
     /// `br %c, bT(%args…), bF(%args…)` — branch on bool c.
@@ -421,7 +421,7 @@ pub enum Opcode {
     /// `trap` — abort the program (checked-arith overflow lowers here).
     Trap,
 
-    // ---- the memory story (s26; explicit result types in text) ---------
+    // ---- the memory story (explicit result types in text) ---------
     /// `%h: ptr, %m: mem.rN = region.new` — create region rN: the arena
     /// handle and rN's FIRST token. rN is fresh within the function
     /// (one root per region; the verifier holds it).
@@ -440,20 +440,20 @@ pub enum Opcode {
     RcDup,
     /// `%m2: mem.rN = rc.drop %p, %m` — refcount decrement; may free.
     /// Token-threaded: drops order against loads/stores (Perceus
-    /// placement stays in c04/s42; this is the faithful op).
+    /// placement stays in c04/`c055bf8`; this is the faithful op).
     RcDrop,
     /// `%f: mem.rN = sync.freeze %h, %m` — freeze region rN to deeply
     /// immutable. Consumes the mutable token; the FROZEN token it
     /// returns is read-only and never invalidated (loads may use it
-    /// forever — what licenses rematerialization in s42), and no
+    /// forever — what licenses rematerialization in `c055bf8`), and no
     /// consuming op may take it (stores/free through frozen are
     /// unrepresentable).
     SyncFreeze,
     /// `%p: ptr, %m: mem.rN = stack.alloc %size` — one frame slot of
     /// `%size` bytes (an iconst), its own one-slot region rN: stack
-    /// provenance, escape-to-stack promotion's landing pad (s19).
+    /// provenance, escape-to-stack promotion's landing pad.
     StackAlloc,
-    /// `%m: mem.rN = region.foreign ROLE` (s75) — root rN over storage
+    /// `%m: mem.rN = region.foreign ROLE` (`c7b7f02`) — root rN over storage
     /// the RUNTIME allocates and this frame does not own: the `List`
     /// element buffers and their headers, placed by `wolf_rt` in the
     /// ambient region. A token root like `region.new`, but with no
@@ -461,12 +461,12 @@ pub enum Opcode {
     /// so it can never free it, and the verifier's linearity story is
     /// unchanged.
     ///
-    /// # The ROLE immediate (s80, wolf-lang#83)
+    /// # The ROLE immediate (`430f5a4`, wolf-lang#83)
     ///
     /// The immediate is a [`ForeignRole`]: which CLASS of runtime
     /// storage this root names. It exists because a foreign root is
     /// per-FUNCTION while the storage is not, so region identity alone
-    /// cannot answer "may these two accesses alias?" — and s80 produced
+    /// cannot answer "may these two accesses alias?" — and `430f5a4` produced
     /// a live miscompile out of exactly that gap. Inlining a
     /// container-touching callee gives the caller a SECOND foreign root
     /// over the SAME buffers (the inliner freshens callee-internal
@@ -488,7 +488,7 @@ pub enum Opcode {
     /// therefore key on the role, not the region: the LLVM emitter
     /// gives all same-role foreign regions ONE `!alias.scope`.
     ///
-    /// s76 correction: this storage does NOT necessarily outlive the
+    /// `fa1ede7` correction: this storage does NOT necessarily outlive the
     /// frame. Since containers allocate in the ambient region at their
     /// site, a `List` built inside `region scratch { }` dies at that
     /// block's `region.free`. Nothing here changes — a foreign root has
@@ -514,14 +514,14 @@ pub enum Opcode {
     /// does not consume a region's token cannot touch that region" is a
     /// theorem for `region.new`/`stack.alloc`/token-parameter regions
     /// and a FALSEHOOD for this one, so `memopt` and `licm` special-case
-    /// it (s80).
+    /// it (`430f5a4`).
     RegionForeign,
 
     // ---- RESERVED mnemonics (parse/print now; semantics c05) -----------
     /// RESERVED (c05): `%q = sync.transfer %p` — region transfer to a task.
     SyncTransfer,
 
-    // ---- error unions (s27, D30 — value ops; branching is plain `br`) --
+    // ---- error unions (D30 — value ops; branching is plain `br`) --
     /// `%e: eu{T, …} = eu.make.ok %v?` — wrap a success value (tag 0);
     /// no operand when the ok half is unit.
     EuMakeOk,
@@ -537,7 +537,7 @@ pub enum Opcode {
     /// index (`eu.err %e, K`) extract error-payload slot K instead.
     EuErr,
 
-    // ---- union slots (s257, `[abi.native.enum]`) ------------------------
+    // ---- union slots (wolf-lang#870, `[abi.native.enum]`) ------------------------
     /// `%u: union{…} = union.make %v` — the slot holding member `%v`
     /// (its type one of the union's members) at offset 0; the bytes
     /// the member does not cover are unspecified. Pure.

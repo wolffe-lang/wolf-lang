@@ -1,4 +1,4 @@
-//! s194 (#496): every fact the printer can emit re-parses to the same
+//! wolf-lang#501 (#496): every fact the printer can emit re-parses to the same
 //! fact, and every numeric immediate the printer writes beside another
 //! token reads back as itself.
 //!

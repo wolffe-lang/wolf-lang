@@ -27,7 +27,7 @@
 //!    refs=[<referee>,…] impls=[]
 //! ```
 //!
-//! v2 (s99) adds the interprocedural range half — `ret=` is the
+//! v2 (`ceca1d1`) adds the interprocedural range half — `ret=` is the
 //! function's provable return range (`-` = unbounded), `stores=` the
 //! store-meet per visible local container allocation site (`a<k>` in
 //! RPO discovery order; poisoned or store-free sites are absent).
@@ -35,8 +35,8 @@
 //! index describes. The bump invalidates every release cluster cache
 //! key by construction (the version leads the key accumulator).
 //!
-//! v3 (s117, #136) adds `refs=` — the module functions whose address
-//! this function takes via `func.addr` (task-entry shims, s105
+//! v3 (`dde12aa`, #136) adds `refs=` — the module functions whose address
+//! this function takes via `func.addr` (task-entry shims, `fc7fdec`
 //! closure/fn-value entries, and every future `func.addr` construct
 //! by construction). A reference is a REACHABILITY edge the call
 //! graph cannot see: the release emitter resolves a `func.addr`
@@ -54,7 +54,7 @@
 //!   quantity every threshold in [`super::Thresholds`] is denominated
 //!   in.
 //! - `flags` — one letter per predicate, in this fixed order, `-` where
-//!   absent: `E` exported (C membrane, D19), `M` the program entry,
+//!   absent: `E` exported (C membrane), `M` the program entry,
 //!   `T` has effect-token parameters, `S` single-block body, `R`
 //!   recursive (in a call-graph SCC with itself), `K` contains a task
 //!   seam (`__wolf_rt_scope_*`/`__wolf_rt_proc_*` — the conc
@@ -63,7 +63,7 @@
 //!   up to local names only; see [`super::dedup::body_hash`]).
 //! - `facts` — the D2 fact digest: counts per fact kind, in the fixed
 //!   order region/noalias/range/deref/frozen.
-//! - `hot` — the hotness hint. **s43 reserved this slot and s45 fills
+//! - `hot` — the hotness hint. **s43 reserved this slot and `9f7bdfe` fills
 //!   it; the format did not change to accommodate it, which is the
 //!   whole point of having reserved it.** `-` means *unknown* (no
 //!   profile, or a profile with no record for this body) and is the
@@ -84,13 +84,13 @@
 //!   deepest loop depth any site sits at, the site count, and the
 //!   constant-argument count — the exact inputs [`super::inline`]'s budget consults, so
 //!   the import decision can be made from summaries alone.
-//! - `refs` — v3 (s117): outgoing `func.addr` REFERENCE edges to
+//! - `refs` — v3 (`dde12aa`): outgoing `func.addr` REFERENCE edges to
 //!   module functions, name-sorted and deduped. No depth/site/const
 //!   payload: a reference is not a call site, so nothing here feeds
 //!   the inline budget or the import ranking — it exists so the
 //!   partitioner can keep the referee co-resident with its referrer
 //!   (the release emitter's own-object subset rule for `func.addr`).
-//! - `impls` — **RESERVED HEADROOM (D42)**. Per-trait
+//! - `impls` — **RESERVED HEADROOM**. Per-trait
 //!   possible-implementation sets, for the singleton-dyn
 //!   devirtualization pass ruled POST-M2 backlog by report 10 (no T1
 //!   kernel is dyn-bound). The field is emitted and parsed at v1 and is
@@ -136,7 +136,7 @@ impl Homes {
     /// The map the driver uses: a WIR function's home is the sema
     /// module owning the source file its spans point into. Synthetic
     /// functions (entry shims, hand-built fixtures) have no file and
-    /// ride the root module — the same rule the s31 per-module object
+    /// ride the root module — the same rule the `0a68e8c` per-module object
     /// split uses, so homes and objects never disagree.
     pub fn from_package(pkg: &wolf_sema::Package, m: &Module) -> Homes {
         let mut file_mod: HashMap<u32, usize> = HashMap::new();
@@ -226,7 +226,7 @@ pub struct CallEdge {
     pub const_args: u32,
 }
 
-/// RESERVED (D42): a trait and the implementations a call site could
+/// RESERVED: a trait and the implementations a call site could
 /// dispatch to. Always empty at v1 — see the module docs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TraitImpls {
@@ -244,20 +244,20 @@ pub struct FuncSummary {
     pub flags: Flags,
     pub body_hash: String,
     pub facts: FactDigest,
-    /// v2 (s99): the provable return range; `None` = unbounded.
+    /// v2 (`ceca1d1`): the provable return range; `None` = unbounded.
     pub ret: Option<(i128, i128)>,
-    /// v2 (s99): store-meet per local container allocation site.
+    /// v2 (`ceca1d1`): store-meet per local container allocation site.
     pub stores: Vec<(u32, (i128, i128))>,
     /// The `hot=` slot: `None` = unknown (no profile / no record),
     /// `Some(0..=1000)` = normalized hotness rank. See the module docs
     /// and [`apply_profile`].
     pub hotness: Option<u32>,
     pub calls: Vec<CallEdge>,
-    /// v3 (s117): `func.addr` reference edges — module functions whose
+    /// v3 (`dde12aa`): `func.addr` reference edges — module functions whose
     /// address this body takes, name-sorted and deduped. Reachability
     /// for the partitioner, never a call site — see the module docs.
     pub refs: Vec<String>,
-    /// RESERVED (D42): always empty at v1.
+    /// RESERVED: always empty at v1.
     pub impls: Vec<TraitImpls>,
 }
 
@@ -344,7 +344,7 @@ impl ProgramSummary {
 /// body in the program). A rank, not a count — see the module docs.
 pub const HOTNESS_SCALE: u32 = 1000;
 
-/// Fill the reserved `hot=` slot from a `.wprof` (s45), and score how
+/// Fill the reserved `hot=` slot from a `.wprof` (`9f7bdfe`), and score how
 /// much of the profile applied.
 ///
 /// Matching is by **content hash and nothing else** — a record applies
@@ -394,7 +394,7 @@ pub fn apply_profile(
 /// Deterministic: output is sorted by function name; every internal
 /// traversal is over sorted or arena-index order.
 pub fn summarize(m: &Module, homes: &Homes) -> ProgramSummary {
-    // v2 (s99): the interprocedural range half rides the same scan.
+    // v2 (`ceca1d1`): the interprocedural range half rides the same scan.
     let ipr = super::interproc::analyze(m);
     let by_name: HashMap<&str, FuncId> = m
         .funcs
@@ -415,7 +415,7 @@ pub fn summarize(m: &Module, homes: &Homes) -> ProgramSummary {
             }
         }
     }
-    // s98: a vtable slot is address-taken the same way — the shim's
+    // `de9b737`: a vtable slot is address-taken the same way — the shim's
     // address escapes into module data, so its identity is pinned
     // (dedup) and it never inlines away.
     for d in &m.data {
@@ -456,14 +456,14 @@ fn one(
     // Edges keyed by callee name; `depth` takes the max, `const_args`
     // the count at the deepest site (ties: the first in RPO).
     let mut edges: BTreeMap<String, CallEdge> = BTreeMap::new();
-    // v3 (s117): `func.addr` reference edges, deduped and name-sorted
+    // v3 (`dde12aa`): `func.addr` reference edges, deduped and name-sorted
     // by the set itself.
     let mut refs: BTreeSet<String> = BTreeSet::new();
     for &b in &cfg.rpo {
         let depth = loops.depth.get(&b).copied().unwrap_or(0);
         for &inst in &f.blocks[b].insts {
             size += 1;
-            // s98: a `data.addr` of a vtable is an edge to every slot
+            // `de9b737`: a `data.addr` of a vtable is an edge to every slot
             // shim — the table is emitted in the object that uses it,
             // and its slots relocate against functions that must be
             // co-resident (`func.addr`'s own subset rule). Without
@@ -492,7 +492,7 @@ fn one(
                 }
                 continue;
             }
-            // s117 (#136): a `func.addr` naming a module function is a
+            // `dde12aa` (#136): a `func.addr` naming a module function is a
             // REFERENCE edge — the task-entry / closure-entry shape.
             // The release emitter resolves the symbol only inside its
             // own object, so the partitioner must see this edge or it
@@ -590,7 +590,7 @@ fn one(
 
 /// A conc seam: the runtime entry points that create, spawn into, or
 /// join a structured scope or proc. A callee carrying one is never
-/// imported across a cluster boundary (the s42 conc conservatism,
+/// imported across a cluster boundary (the `c055bf8` conc conservatism,
 /// restated at the whole-program layer).
 pub(crate) fn is_task_seam(name: &str) -> bool {
     name.starts_with("__wolf_rt_scope_")
