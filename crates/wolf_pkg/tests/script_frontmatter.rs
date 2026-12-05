@@ -1,4 +1,4 @@
-//! Script frontmatter (s53): the manifest that rides in a `//!` block.
+//! Script frontmatter (wolf-lang#79): the manifest that rides in a `//!` block.
 //!
 //! The load-bearing property under test is not "it parses" — it is that
 //! **diagnostics point at the real file, at the real line and column**,

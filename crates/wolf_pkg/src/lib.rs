@@ -1,6 +1,6 @@
-//! wolf_pkg — the package manager (s51, c11-tooling).
+//! wolf_pkg — the package manager (`9107242`, c11-tooling).
 //!
-//! The D33 covenant as running code: a **declarative** manifest
+//! The no-build-scripts covenant as running code: a **declarative** manifest
 //! (`wolf.pkg`, wolf-literal data — reading the dependency graph never
 //! executes anything, and a manifest that asks for build-time
 //! execution is refused with E1503), **MVS** resolution (deps state
@@ -13,13 +13,13 @@
 //! path/git + dumb files; c15 changes only the fetch URL scheme).
 //!
 //! Layered bottom-up: [`version`] (points, not ranges) → [`manifest`]
-//! (parse + schema + the D33 gate) → [`mvs`] (the algorithm, pure) →
+//! (parse + schema + the no-build-scripts gate) → [`mvs`] (the algorithm, pure) →
 //! [`lock`]/[`source`]/[`log`] (integrity, store, provenance) →
 //! [`project`] (disk resolution) → [`audit`] (I13 trees and the E1504
 //! import-graph check). The driver owns the verbs; this crate owns the
 //! formats and never touches sema.
 //!
-//! s53 adds [`script`]: the same manifest schema and the same parser
+//! wolf-lang#79 adds [`script`]: the same manifest schema and the same parser
 //! reading a manifest that rides in a script's `//!` block, plus the
 //! cache layout ([`source::cache_root`]) every artifact lives under.
 

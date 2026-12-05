@@ -1,4 +1,4 @@
-//! Package versions (s51): dotted numerics, no ranges, ever (D33 —
+//! Package versions (`9107242`): dotted numerics, no ranges, ever (
 //! MVS resolves over minimums, so a version is a point, not a set).
 
 use std::fmt;
@@ -23,7 +23,7 @@ impl Version {
 
     /// Parse `"1"`, `"1.4"`, or `"1.4.0"`. Anything else (ranges,
     /// wildcards, pre-release tags) is refused — MVS has no use for
-    /// them and D33 wants the manifest boring.
+    /// them and the manifest stays boring.
     pub fn parse(s: &str) -> Option<Version> {
         let mut parts = s.split('.');
         let major = parts.next()?.parse().ok()?;
