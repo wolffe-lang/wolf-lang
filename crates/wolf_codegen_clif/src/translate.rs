@@ -1,4 +1,4 @@
-//! WIR function → CLIF translation (s28).
+//! WIR function → CLIF translation.
 //!
 //! The easy 80% is structural: WIR and CLIF are both phi-free
 //! block-parameter SSA (same lineage), so blocks, params and branches
@@ -19,7 +19,7 @@
 //!   slot; every entering edge copies into it (loads before stores, so
 //!   swapping edges can't clobber); `br` edges with aggregate args go
 //!   through per-edge trampoline blocks.
-//! - **Call boundaries execute `wolf_backend::abi` plans** (s29):
+//! - **Call boundaries execute `wolf_backend::abi` plans** (`6bfff9a`):
 //!   classification lives THERE, this file is mechanical. Small
 //!   aggregates scalarize into register units; MEMORY-class values go
 //!   by pointer (wolf) or byval/sret (C membrane); `c.*` callees are
@@ -47,18 +47,18 @@ use wolf_wir::ir::{Aux, Block as WBlock, Function as WFunction, Module as WModul
 use wolf_wir::ops::{FloatCc, IntCc, Opcode, TrapKind};
 use wolf_wir::types::{TypeData, TypeId};
 
-/// The runtime symbols compiled code may reference (the s28/s29 symbol
+/// The runtime symbols compiled code may reference (the `6bfff9a` symbol
 /// contract with `wolf_rt`): name, param count, has-result.
-/// `__wolf_rt_main_err` is the eu-main exit path (s29): tag id, name
+/// `__wolf_rt_main_err` is the eu-main exit path (`6bfff9a`): tag id, name
 /// length, and the tag's name bytes packed little-endian into four
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
-/// exits 1, the documented D30 process behavior for a `main` that
+/// exits 1, the documented process behavior for a `main` that
 /// returns an error value.
 pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
-    // s125: the sited trap — kind, then the site as immediates the
+    // `e561c6f`: the sited trap — kind, then the site as immediates the
     // per-site cold block materializes: file path rodata (ptr, len)
     // and 1-based line/col. First stderr line byte-identical to
     // `__wolf_rt_trap`'s; the site is its own additive line.
@@ -67,61 +67,61 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_region_alloc", 2, true),
     ("__wolf_rt_region_free", 1, false),
     ("__wolf_rt_region_freeze", 1, false),
-    // s76: the ambient-region seam ([mem.region.create.3]). Lowering
+    // `fa1ede7`: the ambient-region seam ([mem.region.create.3]). Lowering
     // brackets every construct that opens a region; `enter` returns the
     // previous handle and `leave` restores it on the X4 cleanup chain,
     // so container allocation (`wolf_rt::list`) lands in the region at
     // the allocation site instead of the process root.
     ("__wolf_rt_region_ambient_enter", 1, true),
     ("__wolf_rt_region_ambient_leave", 1, false),
-    // s131 (#187): the region accounting queries — the ledger the
+    // wolf-lang#202 (#187): the region accounting queries — the ledger the
     // runtime keeps unconditionally, read into a register.
     ("__wolf_rt_region_bytes", 1, true),
     ("__wolf_rt_live_region_bytes", 0, true),
-    // s132 (D68, #187): the creation-time byte budget — installed
+    // wolf-lang#204 (#187): the creation-time byte budget — installed
     // right after region.new, compared on every charge; a breach is
     // trap(alloc-contract) at the allocating site.
     ("__wolf_rt_region_set_cap", 2, false),
     ("__wolf_rt_main_err", 6, false),
-    // s239 (#750, `[os.net.reactor]`): the readiness set made before
+    // wolf-lang#760 (#750, `[os.net.reactor]`): the readiness set made before
     // `main` — the entry shim's first call in a program that names a
     // parking net call; a refusal is one stderr line and exit 71.
     ("__wolf_rt_reactor_start", 0, false),
     ("__wolf_rt_stack_start", 0, false),
-    // s267 (#962, `[abi.target.main]`): the entry shim's first call, the C
+    // wolf-lang#963 (#962, `[abi.target.main]`): the entry shim's first call, the C
     // entry's `(argc, argv, envp)` (`argc` crosses as i32) for the argv
     // readers, then the main thread's start-up `stack_start` made alone.
     ("__wolf_rt_main_start", 3, false),
-    // s243 (#763, `[os.signal.hub]`): the signal hub made before `main`
+    // wolf-lang#772 (#763, `[os.signal.hub]`): the signal hub made before `main`
     // in a program that names a call which makes it; a refusal is one
     // stderr line and exit 71.
     ("__wolf_rt_signal_start", 0, false),
-    // s246 (#781, `[os.signal.wait.fd]`): the descriptor waits' shared
+    // wolf-lang#789 (#781, `[os.signal.wait.fd]`): the descriptor waits' shared
     // wake pipe, made before `main` after the hub in a program that names
     // `os_signal_wait_fd`; a refusal is one stderr line and exit 71.
     ("__wolf_rt_signal_wait_fd_start", 0, false),
-    // The s31 print path: `print` lowers to per-segment writes — bytes
+    // The `0a68e8c` print path: `print` lowers to per-segment writes — bytes
     // (ptr, len), decimal i64, `true`/`false` — flushed per call so no
     // buffered bytes outlive the C-shim `main` return.
     ("__wolf_rt_print_str", 2, false),
     ("__wolf_rt_print_i64", 1, false),
     ("__wolf_rt_print_bool", 1, false),
-    // D43: one `print` statement is one atomic line. Lowering brackets
+    // one `print` statement is one atomic line. Lowering brackets
     // the segment calls; the runtime buffers between them and locks
     // the stream once.
     ("__wolf_rt_print_begin", 0, false),
     ("__wolf_rt_print_end", 1, false),
-    // The s38 io path: stream-parameterized writes (stdout/stderr)
+    // The `5be3dd2` io path: stream-parameterized writes (stdout/stderr)
     // with the comptime-packed format spec as a trailing i64 immediate
     // (0 = none) — `wolf_rt::io`'s symbol contract.
     ("__wolf_rt_write_str", 4, false),
     ("__wolf_rt_write_i64", 3, false),
     ("__wolf_rt_write_bool", 3, false),
     ("__wolf_rt_write_f64", 3, false),
-    // s121 (D58): the char hole — the scalar widened to i64, printed
+    // `a900b8c`: the char hole — the scalar widened to i64, printed
     // as its UTF-8 encoding, never the code-point number.
     ("__wolf_rt_write_char", 3, false),
-    // The s40 str/List/fs families (wolf_rt::{str,list,fs}): token
+    // The `73ea338` str/List/fs families (wolf_rt::{str,list,fs}): token
     // params in the WIR sigs erase here, so the counts below are the
     // REAL machine params — pointers/lens/codes as i64 (str values
     // travel as {ptr, len} pairs through caller out slots), and one
@@ -131,7 +131,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_strbuf_i64", 3, false),
     ("__wolf_rt_strbuf_bool", 3, false),
     ("__wolf_rt_strbuf_f64", 3, false),
-    // s121 (D58): the char strbuf hole — same contract as write_char.
+    // `a900b8c`: the char strbuf hole — same contract as write_char.
     ("__wolf_rt_strbuf_char", 3, false),
     ("__wolf_rt_strbuf_finish", 2, false),
     ("__wolf_rt_str_eq", 4, true),
@@ -145,15 +145,15 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_str_strip", 6, true),
     ("__wolf_rt_str_repeat", 4, false),
     ("__wolf_rt_str_replace", 7, false),
-    // s142 (wolf-lang#263): the parse — pair in, code out, the word
+    // wolf-lang#269 (wolf-lang#263): the parse — pair in, code out, the word
     // through the out slot.
     ("__wolf_rt_str_to_int", 3, true),
     ("__wolf_rt_str_split", 5, true),
     ("__wolf_rt_str_bytes", 2, true),
-    // s120 (#17): code-point iteration — `(sp, sl) -> List[int]` of
+    // #17: code-point iteration — `(sp, sl) -> List[int]` of
     // Unicode scalar values, the materializing `chars()`.
     ("__wolf_rt_str_chars", 2, true),
-    // s81 (#58): the validating byte source. `(hdr, out) -> code` —
+    // `e794ea7` (#58): the validating byte source. `(hdr, out) -> code` —
     // the one entry that builds a `str` from arbitrary numbers, and a
     // rejection comes back as a code lowering turns into the `utf8`
     // row.
@@ -168,7 +168,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_list32_write", 4, true),
     ("__wolf_rt_list_len", 1, true),
     ("__wolf_rt_list_clear", 1, false),
-    // s255 (wolf-lang#844, `[type.list.reserve]`): the capacity hint —
+    // wolf-lang#859 (wolf-lang#844, `[type.list.reserve]`): the capacity hint —
     // the header, the count and the element size; grows the buffer in
     // the list's birth region, a no-op when the capacity is already there.
     ("__wolf_rt_list32_reserve", 3, false),
@@ -176,7 +176,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     // birth region by its header (the previous ambient handle back);
     // compiled code does not read a list's region word.
     ("__wolf_rt_list32_enter", 1, true),
-    // s152 (`[type.map]`, wolf_rt::map): the keyed store — `new` takes
+    // wolf-lang#324 (`[type.map]`, wolf_rt::map): the keyed store — `new` takes
     // the entry layout (key kind, key size, value offset and size,
     // stride); `get`/`set` take the header and one entry-shaped slot
     // (the key read from it; the value written into it on a hit, or
@@ -186,17 +186,17 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_map_set", 2, false),
     ("__wolf_rt_map_pairs", 1, true),
     ("__wolf_rt_map_clear", 1, false),
-    // s165 (#344): the key erase — the get slot shape, a hit flag.
+    // wolf-lang#401 (#344): the key erase — the get slot shape, a hit flag.
     ("__wolf_rt_map_remove", 2, true),
-    // s165 (#384): `copy` of a List and of a Map — a fresh header and
+    // wolf-lang#401 (#384): `copy` of a List and of a Map — a fresh header and
     // buffer in the ambient region (a list's with its element size).
     ("__wolf_rt_list32_copy", 2, true),
     ("__wolf_rt_map_copy", 1, true),
-    // s228 (#663): `xs[lo..hi]` — the header, the two resolved
+    // wolf-lang#668 and #673 (#663): `xs[lo..hi]` — the header, the two resolved
     // endpoints and the element size in, a fresh header out; one copy,
     // not a push a slot.
     ("__wolf_rt_list32_slice", 4, true),
-    // s173 (#31/#268, `wolf_rt::pool`): the generational slot arena.
+    // wolf-lang#442 (#31/#268, `wolf_rt::pool`): the generational slot arena.
     // `new` takes the payload size; every other entry takes the
     // header and a packed handle word. `addr` is the odd one out and
     // the reason wolf-lang#31 lowers at all: it hands back the live
@@ -221,7 +221,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_fs_close", 1, true),
     ("__wolf_rt_fs_remove", 2, true),
     ("__wolf_rt_fs_exists", 2, true),
-    // s90 (#51/#52): bytes, directories, metadata, rename. List
+    // `17ba766` (#51/#52): bytes, directories, metadata, rename. List
     // results and single-word results ride caller out slots exactly
     // like str pairs do; `List[int]` arguments arrive as one header
     // pointer. `fs_open`'s third parameter is now a MODE, not a
@@ -235,16 +235,16 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_fs_remove_dir", 3, true),
     ("__wolf_rt_fs_is", 3, true),
     ("__wolf_rt_fs_stat", 4, true),
-    // s142 (#261): the stat on an open handle — fd in, code out, the
+    // wolf-lang#269 (#261): the stat on an open handle — fd in, code out, the
     // `List[int]` header through the out slot.
     ("__wolf_rt_fs_fstat", 2, true),
-    // s218 (#625, #626): the full stat record by path (path pair,
+    // wolf-lang#637 (#625, #626): the full stat record by path (path pair,
     // follow, out), the link's target (path pair, out) and the typed
     // listing (path pair, out) — code out, the list through the slot.
     ("__wolf_rt_fs_stat_record", 4, true),
     ("__wolf_rt_fs_read_link", 3, true),
     ("__wolf_rt_fs_read_dir_entries", 3, true),
-    // s230 (#346, #698, #699, #700, #702, #704): the changers — each
+    // wolf-lang#712 (#346, #698, #699, #700, #702, #704): the changers — each
     // named for its builtin, so the freestanding target refuses each by
     // that name. A path pair and a mode; the open with a creation's
     // bits; two path pairs for a link; a path pair, four time words and
@@ -256,18 +256,18 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_fs_link", 4, true),
     ("__wolf_rt_fs_set_times", 7, true),
     ("__wolf_rt_fs_truncate", 2, true),
-    // s236 (#701): the owner — a path pair, the two ids and `follow`;
+    // wolf-lang#747 (#701): the owner — a path pair, the two ids and `follow`;
     // a handle and the two ids.
     ("__wolf_rt_fs_set_owner", 5, true),
     ("__wolf_rt_fs_set_owner_fd", 3, true),
-    // s248 (#796, #797, `[os.fs.sync]`, `[os.fs.realpath]`): a handle's
+    // wolf-lang#804 (#796, #797, `[os.fs.sync]`, `[os.fs.realpath]`): a handle's
     // sync (a code out), a directory's (the path pair, a code out), and
     // the canonical path (the path pair, the str pair through the
     // 16-byte out slot).
     ("__wolf_rt_fs_sync", 1, true),
     ("__wolf_rt_fs_sync_dir", 2, true),
     ("__wolf_rt_fs_realpath", 3, true),
-    // s254 (#820, #818; `[os.fs.access]`, `[os.fs.lock]`,
+    // wolf-lang#848 (#820, #818; `[os.fs.access]`, `[os.fs.lock]`,
     // `[os.fs.fstat.record]`, `[os.fs.mkfifo]`, `[os.fs.nonblock]`): the
     // access query (the path pair, the mode), the lock (handle, kind) and
     // its release, the handle's record (handle, the list through the
@@ -281,7 +281,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_fs_mkfifo", 3, true),
     ("__wolf_rt_fs_set_nonblock", 2, true),
     ("__wolf_rt_fs_write_some", 3, true),
-    // s277 (#707, #1029, #1030, #1031, #1033; `[os.fs.at]`): the calls
+    // wolf-lang#1034 (#707, #1029, #1030, #1031, #1033; `[os.fs.at]`): the calls
     // relative to a held directory — the open (handle, name pair, open
     // word, perm; the handle or the negated code), both stats (handle,
     // name pair, `follow`, the record through the 8-byte slot), both
@@ -310,28 +310,28 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_fs_open_regular", 10, true),
     ("__wolf_rt_fs_rename_noreplace", 4, true),
     ("__wolf_rt_os_umask", 1, true),
-    // s199 (#426): the handle's offset — seek (fd, off, whence, out),
+    // wolf-lang#512 (#426): the handle's offset — seek (fd, off, whence, out),
     // tell (fd, out), and the positional read (fd, off, max, out).
     ("__wolf_rt_fs_seek", 4, true),
     ("__wolf_rt_fs_tell", 2, true),
     ("__wolf_rt_fs_read_at", 4, true),
-    // s200 (#417, `[os.fs.copy]`): the fused chunk copy (src, dst,
+    // wolf-lang#627 (#417, `[os.fs.copy]`): the fused chunk copy (src, dst,
     // max, out) — code out, the count through the slot.
     ("__wolf_rt_fs_copy_chunk", 4, true),
-    // s200 (#407, `[os.fs.error]`): the task's host code, and its text as
+    // wolf-lang#627 (#407, `[os.fs.error]`): the task's host code, and its text as
     // a str pair through the slot (code, out; no result).
     ("__wolf_rt_os_error", 0, true),
     ("__wolf_rt_os_error_text", 2, false),
-    // s200 (#411, `[mem.list.bytes]`): the byte scan — (hdr, byte,
+    // wolf-lang#627 (#411, `[mem.list.bytes]`): the byte scan — (hdr, byte,
     // from) -> index or -1, and (hdr, byte) -> count.
     ("__wolf_rt_bytes_find", 3, true),
     ("__wolf_rt_bytes_count", 2, true),
     ("__wolf_rt_fs_rename", 4, true),
     ("__wolf_rt_read_line", 1, true),
-    // The s106 net family (wolf_rt::net, #118's first crossing): fd
+    // The `7b5897b` net family (wolf_rt::net, #118's first crossing): fd
     // handles and codes as i64, addresses/payloads as str pairs, the
     // read result through a caller out slot — the fs discipline over
-    // the NetTable that was waiting. `net_deadline` arms the s35
+    // the NetTable that was waiting. `net_deadline` arms the wolf-lang#127
     // reactor budget (#45's builtin half).
     ("__wolf_rt_net_listen", 2, true),
     ("__wolf_rt_net_port", 1, true),
@@ -379,10 +379,10 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     // deadline in, the ready subset minted through the caller out
     // slot, `[os.net.wait]`.
     ("__wolf_rt_net_wait", 3, true),
-    // s290 (`[os.net.write.some]`, `[os.net.peer.cred]`).
+    // wolf-lang#1089 and #1102 (`[os.net.write.some]`, `[os.net.peer.cred]`).
     ("__wolf_rt_net_write_some", 3, true),
     ("__wolf_rt_net_peer_cred", 2, true),
-    // The s107 json family (wolf_rt::json, #118's last crossing):
+    // The `3f4a007` json family (wolf_rt::json, #118's last crossing):
     // pure query kernels — two str pairs in, a code back, the
     // rendered node through a caller out slot; `json_len` rides the
     // handle convention (the count >= 0, or the negated code).
@@ -390,7 +390,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_json_get", 5, true),
     ("__wolf_rt_json_type", 5, true),
     ("__wolf_rt_json_len", 4, true),
-    // The s40 os/env/time families (wolf_rt::{os,time}): same shape
+    // The `73ea338` os/env/time families (wolf_rt::{os,time}): same shape
     // discipline — pointers/lens/codes as i64, str results through
     // caller out slots, list results as header pointers. `os_exit`
     // never returns (the lowering seals the block with a residual
@@ -400,24 +400,24 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_env_args", 0, true),
     ("__wolf_rt_env_get", 3, true),
     ("__wolf_rt_env_set", 4, true),
-    // s225 (#534, `[os.env.unset]`): the name's str pair, 0 or 1 back.
+    // wolf-lang#651 (#534, `[os.env.unset]`): the name's str pair, 0 or 1 back.
     ("__wolf_rt_env_unset", 2, true),
     ("__wolf_rt_env_vars", 0, true),
     ("__wolf_rt_os_cwd", 1, true),
-    // s90 (#69): the running executable's path — the rig that spawns
+    // `17ba766` (#69): the running executable's path — the rig that spawns
     // ITSELF as its child.
     ("__wolf_rt_os_exe", 1, true),
     ("__wolf_rt_os_exit", 1, false),
-    // s107 (#118): the process trio over the ChildTable. `os_spawn`
+    // `3f4a007` (#118): the process trio over the ChildTable. `os_spawn`
     // reads the caller's `List[str]` header (one pointer in, the
     // handle >= 0 or the negated code back); `os_wait` writes the
     // exit code through the out word and its 0-code REAPS.
     ("__wolf_rt_os_spawn", 1, true),
-    // s137 (#235): the spawn with an inherit set — the exe as a str
+    // wolf-lang#240 (#235): the spawn with an inherit set — the exe as a str
     // pair, the args `List[str]` header and the inherit `List[int]`
     // header (both read by the shim), the handle or the negated code.
     ("__wolf_rt_os_spawn_with", 4, true),
-    // s215 (pelt's H2): the spawn with a descriptor map (the exe pair,
+    // pelt's H2: the spawn with a descriptor map (the exe pair,
     // the args and map headers), the pipe (its two handles through a
     // 16-byte out slot), chdir (a str pair) and isatty (handle in, the
     // answer through an out word).
@@ -425,7 +425,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_os_pipe", 1, true),
     ("__wolf_rt_os_chdir", 2, true),
     ("__wolf_rt_os_isatty", 2, true),
-    // s225 (#534, `[os.proc.exec]`): the exe pair and the argv, env and
+    // wolf-lang#651 (#534, `[os.proc.exec]`): the exe pair and the argv, env and
     // map headers; returns only on a failed exec, with the row's code.
     ("__wolf_rt_os_exec", 5, true),
     // s137/#233: the schedulable core count through a caller out
@@ -433,29 +433,29 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_os_cpus", 1, true),
     ("__wolf_rt_os_wait", 2, true),
     ("__wolf_rt_os_kill", 1, true),
-    // signal RECEPTION (s114, #126): set in, code/meaning out — plain
+    // signal RECEPTION (`d99d81a`, #126): set in, code/meaning out — plain
     // i64 in/out, so `rt_ref` needs no special-casing.
     ("__wolf_rt_os_signal_listen", 1, true),
     ("__wolf_rt_os_signal_wait", 1, true),
     ("__wolf_rt_os_signal_raise", 1, true),
-    // s219 (#622): the dispositions and the poll (set in, code or
+    // wolf-lang#636 (#622): the dispositions and the poll (set in, code or
     // meaning out), the job spawn (exe pair, args and map headers, group,
     // tty, defaults), the child's pid, its status through an out word,
     // this process's group, and the terminal's foreground and mode.
     ("__wolf_rt_os_signal_ignore", 1, true),
     ("__wolf_rt_os_signal_default", 1, true),
-    // s246 (#783, #784): one meaning in the sending shape ignored or set
+    // wolf-lang#789 (#783, #784): one meaning in the sending shape ignored or set
     // back to its default, and the end of this process by a signal.
     ("__wolf_rt_os_signal_ignore_one", 1, true),
     ("__wolf_rt_os_signal_default_one", 1, true),
     ("__wolf_rt_os_exit_signal", 1, true),
     ("__wolf_rt_os_signal_poll", 1, true),
     ("__wolf_rt_os_spawn_job", 7, true),
-    // s290 (`[os.proc.session]`, `[os.term.session]`).
+    // wolf-lang#1089 and #1102 (`[os.proc.session]`, `[os.term.session]`).
     ("__wolf_rt_os_spawn_session", 5, true),
     ("__wolf_rt_os_setsid", 0, true),
     ("__wolf_rt_os_sid", 0, true),
-    // s292 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`).
+    // wolf-lang#1091 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`).
     ("__wolf_rt_os_term_open_pty", 1, true),
     ("__wolf_rt_os_term_pty_name", 2, true),
     ("__wolf_rt_os_term_set_size", 5, true),
@@ -468,18 +468,18 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_os_term_set_foreground", 2, true),
     ("__wolf_rt_os_term_mode", 1, true),
     ("__wolf_rt_os_term_set_mode", 2, true),
-    // s248 (#794, `[os.term.restore]`): the registration — the handle,
+    // wolf-lang#804 (#794, `[os.term.restore]`): the registration — the handle,
     // the mode and the bytes' `List[byte]` header in, a code out — and the
     // restore the entry shim calls on a return from `main`.
     ("__wolf_rt_os_term_restore_at_exit", 3, true),
     ("__wolf_rt_term_restore_exit", 0, false),
-    // s232 (#679, #681, #691, #141): the ignored set (none in, set or
+    // wolf-lang#715 (#679, #681, #691, #141): the ignored set (none in, set or
     // code out), the send (pid and meaning in, code out), a meaning's
     // number, this process's id and its parent's.
     ("__wolf_rt_os_signal_ignored", 0, true),
     ("__wolf_rt_os_signal_send", 2, true),
     ("__wolf_rt_os_signal_number", 1, true),
-    // s241 (#739, #740, #741, #762): the group and all sends, this
+    // wolf-lang#768 (#739, #740, #741, #762): the group and all sends, this
     // process into a group, the host's last number, its real-time range
     // (a 16-byte out slot) and a signal's words (a str through a 16-byte
     // out slot).
@@ -489,23 +489,23 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_os_signal_last", 0, true),
     ("__wolf_rt_os_signal_realtime", 1, true),
     ("__wolf_rt_os_signal_text", 2, true),
-    // s242 (#680): the poll of the children — the (handle, status) pair
+    // wolf-lang#771 (#680): the poll of the children — the (handle, status) pair
     // through a 16-byte out slot.
     ("__wolf_rt_os_wait_poll", 1, true),
     // wolf-lang#1153: (on, out) / (out) / (out) -> code.
     ("__wolf_rt_os_subreaper_set", 2, true),
     ("__wolf_rt_os_subreaper", 1, true),
     ("__wolf_rt_os_wait_adopted_poll", 1, true),
-    // s246 (#785; ruling #88 R3 D): the wait and the poll that report a
+    // wolf-lang#789 (#785): the wait and the poll that report a
     // core, the released two's shapes.
     ("__wolf_rt_os_wait_status_core", 2, true),
     ("__wolf_rt_os_wait_poll_core", 1, true),
-    // s247 (ruling #90, `[os.proc.fork]`): the fork — the (pid, handle)
+    // wolf-lang#803 (`[os.proc.fork]`): the fork — the (pid, handle)
     // pair through a 16-byte out slot, `os_wait_poll`'s shape.
     ("__wolf_rt_os_fork", 1, true),
     ("__wolf_rt_os_pid", 0, true),
     ("__wolf_rt_os_ppid", 0, true),
-    // s234 (#719): the window's size (handle in, the pair through a
+    // wolf-lang#725 (#719): the window's size (handle in, the pair through a
     // 16-byte out slot), the special characters (handle in, a minted
     // List[int] header through the out slot), and the wait on a
     // descriptor and a signal set (handle and set in, meaning or 0 or a
@@ -513,17 +513,17 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_os_term_size", 2, true),
     ("__wolf_rt_os_term_chars", 2, true),
     ("__wolf_rt_os_signal_wait_fd", 2, true),
-    // s248 (#795, `[os.signal.wait.fds]`): the handles' `List[int]`
+    // wolf-lang#804 (#795, `[os.signal.wait.fds]`): the handles' `List[int]`
     // header, the set and the deadline in, the (index, meaning) pair
     // through a 16-byte out slot.
     ("__wolf_rt_os_signal_wait_fds", 4, true),
-    // s290 (`[os.ready.wait]`, `[os.ready.set]`).
+    // wolf-lang#1089 and #1102 (`[os.ready.wait]`, `[os.ready.set]`).
     ("__wolf_rt_os_wait_ready", 4, true),
     ("__wolf_rt_os_ready_open", 0, true),
     ("__wolf_rt_os_ready_set", 4, true),
     ("__wolf_rt_os_ready_wait", 4, true),
     ("__wolf_rt_os_ready_close", 1, true),
-    // s236 (#633, #742): the four ids (none in, the id or a negated
+    // wolf-lang#747 (#633, #742): the four ids (none in, the id or a negated
     // code out), the supplementary groups (a minted List[int] header
     // through the out slot), and the drop (the two ids and the groups'
     // header in, a code out).
@@ -533,16 +533,16 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_os_egid", 0, true),
     ("__wolf_rt_os_groups", 1, true),
     ("__wolf_rt_os_set_ids", 3, true),
-    // The OS random source (s118, #143): count in, a minted List[int]
+    // The OS random source (`54857aa`, #143): count in, a minted List[int]
     // header through the out slot; nonzero rc is trap(assert) in
     // lowering ([os.random.trap]) — the one os shim with no row.
     ("__wolf_rt_os_random", 2, true),
     ("__wolf_rt_time_now_ms", 0, true),
     ("__wolf_rt_time_unix_ms", 0, true),
-    // s248 (#798, `[os.clock.ns]`): the monotonic clock in nanoseconds,
+    // wolf-lang#804 (#798, `[os.clock.ns]`): the monotonic clock in nanoseconds,
     // `time_now_ms`'s shape.
     ("__wolf_rt_os_clock_ns", 0, true),
-    // s253 (#819, `[os.uname]`): the OS and the architecture, each a str
+    // wolf-lang#847 (#819, `[os.uname]`): the OS and the architecture, each a str
     // pair through a slot, no row (`os_error_text`'s shape); (#811,
     // `[os.proc.core]`) the core limit's pair through a slot, its set and
     // the end with no core, each a code; (#815, `[os.proc.adopt]`) an
@@ -556,7 +556,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_os_set_core_limit", 2, true),
     ("__wolf_rt_os_core_off", 0, true),
     ("__wolf_rt_fs_adopt", 1, true),
-    // s272 (#686, `[os.fs.statfs]`): the file system's twelve words, the
+    // wolf-lang#1009 and #1023 (#686, `[os.fs.statfs]`): the file system's twelve words, the
     // list header through an out word (`fs_stat`'s shape); (#921,
     // `[os.proc.chroot]`) the change of root, a code; (#922,
     // `[os.proc.priority]`) the nice value through an out word (it may be
@@ -568,31 +568,31 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     ("__wolf_rt_os_setpriority", 1, true),
     ("__wolf_rt_os_signal_action_one", 1, true),
     ("__wolf_rt_time_sleep_ms", 1, false),
-    // The s73 conc families (wolf_rt::task, the frozen s32–s36 ABI +
+    // The `8f49989` conc families (wolf_rt::task, the frozen s32–`9c337ba` ABI +
     // the conc_abi additions): handles/ids/words as i64|ptr; the
     // narrow returns (i32 statuses, the i8 killed poll) and select's
     // i8 `has_else` ride `rt_ref`'s per-symbol exceptions. Env/slot
     // token params erase — counts are machine params.
     ("__wolf_rt_scope_new", 2, true),
     ("__wolf_rt_scope_spawn", 5, false),
-    // s179 (#431): a task env copied into its scope when the spawning
+    // wolf-lang#451 (#431): a task env copied into its scope when the spawning
     // frame did not open the scope (scope, env, len) -> the copy.
     ("__wolf_rt_scope_env_copy", 3, true),
     ("__wolf_rt_scope_join_free", 1, true),
-    // s166: `xs.par(f)` — `[conc.task.par]`'s chunked map (list, its
+    // wolf-lang#409: `xs.par(f)` — `[conc.task.par]`'s chunked map (list, its
     // element size since wolf-lang#1177, shim, record, result element
     // size, out slot) -> failure tag.
     ("__wolf_rt_par32_map", 6, true),
     ("__wolf_rt_task_killed", 0, true),
-    // s143 (#268): a proc body's `int` result, stashed by its entry
+    // wolf-lang#272 (#268): a proc body's `int` result, stashed by its entry
     // shim for `[conc.proc.exit]`'s `normal(value)`.
     ("__wolf_rt_task_value", 1, false),
-    // s150 (#300): a capturing closure's callable record, bump-
+    // wolf-lang#315 (#300): a capturing closure's callable record, bump-
     // allocated in the thread's ambient region — size in, the record
     // pointer back (`[abi.native.closure]`).
     ("__wolf_rt_closure_alloc", 1, true),
     ("__wolf_rt_chan_new", 1, true),
-    // s150 (`[conc.chan.payload]`): a channel of payload boxes, and
+    // wolf-lang#315 (`[conc.chan.payload]`): a channel of payload boxes, and
     // the boxes — `box_new` fills one from a caller slot (size, src)
     // and answers the word; `box_take` empties one into a caller slot
     // (word, size, dst) and frees it.
@@ -664,7 +664,7 @@ pub(crate) enum RSlot {
 }
 
 /// Where a call lands: a resolved `FuncRef` (direct) or a callee
-/// VALUE through an imported signature (`call.ind`, s97).
+/// VALUE through an imported signature (`call.ind`, `18931bc`).
 enum CallTarget {
     Direct(cranelift_codegen::ir::FuncRef),
     Indirect(cranelift_codegen::ir::SigRef, CValue),
@@ -679,7 +679,7 @@ pub(crate) struct SigInfo {
     pub sret_first: bool,
 }
 
-/// kw02 (`[abi.c.export]`): an export's narrow result widened by the
+/// wolf-lang#549 (`[abi.c.export]`): an export's narrow result widened by the
 /// callee, as its C callers on Apple arm64 expect (`Function::ret_ext`).
 /// Applied to the signature the definition is DECLARED and DEFINED
 /// with, so the two agree.
@@ -711,7 +711,7 @@ fn scalar_clif_ty(m: &WModule, ty: TypeId) -> Option<cranelift_codegen::ir::Type
     })
 }
 
-/// Aggregates, error unions and union slots (s257): every value with
+/// Aggregates, error unions and union slots (wolf-lang#870): every value with
 /// no CLIF type, addressed through a stack slot.
 fn is_agg(m: &WModule, ty: TypeId) -> bool {
     matches!(
@@ -737,7 +737,7 @@ fn unit_clif_ty(u: &Unit) -> cranelift_codegen::ir::Type {
 }
 
 /// The [`CTarget`] a calling convention executes against — how this
-/// backend names its host to the abi module's per-target seam (s59).
+/// backend names its host to the abi module's per-target seam (`7a77edd`).
 pub(crate) fn c_target(cc: CallConv) -> CTarget {
     match cc {
         CallConv::AppleAarch64 => CTarget::AppleArm64,
@@ -749,7 +749,7 @@ pub(crate) fn c_target(cc: CallConv) -> CTarget {
 /// Build the CLIF signature + slot map for one WIR signature under one
 /// convention, executing the shared plan from [`wolf_backend::abi`]
 /// (where ALL classification lives — this function is mechanical).
-/// `Err` when the plan records a refusal-by-shape (s59: the
+/// `Err` when the plan records a refusal-by-shape (`7a77edd`: the
 /// register-exhaustion corners the target's C contract reaches but
 /// this backend cannot express) — loud, never silently wrong.
 pub(crate) fn sig_info(
@@ -810,7 +810,7 @@ pub(crate) fn sig_info(
             ParamPass::Token => params.push(Slot::Token),
             ParamPass::Direct(ty) => {
                 let t = scalar_clif_ty(m, *ty).expect("scalar param");
-                // kw02: a narrow C argument is extended by the caller
+                // wolf-lang#549: a narrow C argument is extended by the caller
                 // (`Mode::Sext`/`Zext`, set only on `c.*` imports).
                 let ap = match p.mode {
                     wolf_wir::ir::Mode::Sext => AbiParam::new(t).sext(),
@@ -851,7 +851,7 @@ pub(crate) fn sig_info(
                             // StructArgument; C does not want one).
                             // Win64's > 8-byte rule is the same
                             // pointer-to-copy shape; its plan refuses
-                            // every aggregate at s60a, so this arm is
+                            // every aggregate at wolf-lang#207, so this arm is
                             // the lowering for the day the refusal
                             // lifts (≤ 8-byte composites will need
                             // their bits-in-register form first).
@@ -881,7 +881,7 @@ pub(crate) fn sig_info(
 }
 
 /// A WIR load/store's memory flags: `trusted` (no trap, aligned)
-/// unless the access carries an alignment below its natural one (kw08,
+/// unless the access carries an alignment below its natural one (wolf-lang#573,
 /// a packed field, `[abi.layout.packed]`), where the `aligned` promise
 /// is dropped so Cranelift never assumes it.
 fn access_flags(aux: wolf_wir::ir::Aux) -> MemFlagsData {
@@ -918,21 +918,21 @@ struct Tx<'a, 'b> {
     imports: &'a mut HashMap<String, cranelift_module::FuncId>,
     variadic_shims: &'a mut Vec<VariadicShim>,
     va_context: Option<CValue>,
-    /// Module data blobs defined so far (`data.addr` targets, s31):
+    /// Module data blobs defined so far (`data.addr` targets, `0a68e8c`):
     /// WIR data index → object data id. Lazily defined on first
     /// reference, so an object carries exactly the data it uses.
     data_ids: &'a mut HashMap<u32, cranelift_module::DataId>,
-    /// Source files trap sites resolve against (s125) — FileId index →
+    /// Source files trap sites resolve against (`e561c6f`) — FileId index →
     /// path + line starts; empty means every trap stays site-less.
     site_files: &'a HashMap<u32, wolf_backend::dwarf::SourceFile>,
     /// Per-file rodata path symbols defined so far (module-level, like
     /// `data_ids`): FileId index → object data id for the path bytes.
     site_file_data: &'a mut HashMap<u32, cranelift_module::DataId>,
-    /// The freestanding target (kw04, `[abi.target.none]`): every trap
+    /// The freestanding target (wolf-lang#554, `[abi.target.none]`): every trap
     /// reports through the one hook `wolf_trap`, and nothing else of
     /// the runtime may be referenced.
     freestanding: bool,
-    /// The srcspan `lo` of the instruction being translated (s125):
+    /// The srcspan `lo` of the instruction being translated (`e561c6f`):
     /// what a trap check emitted from it names as its site.
     cur_span_lo: Option<u32>,
     blocks: HashMap<WBlock, cranelift_codegen::ir::Block>,
@@ -943,7 +943,7 @@ struct Tx<'a, 'b> {
     /// sret addresses (entry params), in aggregate-result order.
     sret: Vec<CValue>,
     /// Lazily created cold trap blocks, one per (kind, site) — the
-    /// s125 trade: sites split the old per-kind sharing so the cold
+    /// `e561c6f` trade: sites split the old per-kind sharing so the cold
     /// body can materialize `  at file:line:col`; checks from the same
     /// statement still share ((kind, line, col) dedup). Site-less
     /// checks keep the shared per-kind block.
@@ -951,13 +951,13 @@ struct Tx<'a, 'b> {
     /// FuncRefs imported into this function, by callee name, with the
     /// convention their calls lower under.
     fref_cache: HashMap<String, (cranelift_codegen::ir::FuncRef, Conv)>,
-    /// s30 debug: WIR value → indices into `debug_slots` (a value may
+    /// `8a5747d` debug: WIR value → indices into `debug_slots` (a value may
     /// carry several names — GVN dedup; a name may have many values —
     /// rebindings, all stored to ONE slot).
     debug_names: HashMap<wolf_wir::ir::Value, Vec<(usize, u32)>>,
-    /// s30 debug: one frame slot per named scalar binding —
+    /// `8a5747d` debug: one frame slot per named scalar binding —
     /// (name, scalar shape, slot, is-param). The debug tier forces
-    /// named locals addressable (s28 decision) so `DW_OP_fbreg`
+    /// named locals addressable (by design) so `DW_OP_fbreg`
     /// locations are whole-function truths.
     debug_slots: Vec<(String, DebugTy, StackSlot, bool)>,
 }
@@ -1003,7 +1003,7 @@ fn nyi(msg: impl Into<String>) -> BackendError {
 }
 
 /// Translate one function. Returns the named-variable frame slots the
-/// debug tier spilled (s30): the caller maps them to frame-pointer-
+/// debug tier spilled (`8a5747d`): the caller maps them to frame-pointer-
 /// relative offsets once the frame layout is known.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn translate_function(
@@ -1058,9 +1058,9 @@ pub(crate) fn translate_function(
 }
 
 impl<'a, 'b> Tx<'a, 'b> {
-    /// Build the named-binding tables (s30): one frame slot per named
+    /// Build the named-binding tables (`8a5747d`): one frame slot per named
     /// SCALAR binding (aggregates already live in addressable slots;
-    /// their DIEs are s31+), shared by every rebinding of the name.
+    /// their DIEs are `0a68e8c`+), shared by every rebinding of the name.
     /// Shadowing with a DIFFERENT scalar shape keeps the first
     /// binding's slot and shape — later shadows of another type are
     /// not stored (v0 honesty: one DIE per name).
@@ -1155,7 +1155,7 @@ impl<'a, 'b> Tx<'a, 'b> {
         let Some(entry) = self.f.entry() else {
             return Err(ice("function has no entry block"));
         };
-        // The WALK order (s74, #72): reverse postorder, not `layout`.
+        // The WALK order (`810973c`, #72): reverse postorder, not `layout`.
         // `layout` is a printing order and lowering may append a block
         // that USES a value before the block that defines it (a
         // `select` arm inside a loop does exactly that — the latch is
@@ -1223,7 +1223,7 @@ impl<'a, 'b> Tx<'a, 'b> {
             self.sret.push(cparams[sret_base + k]);
         }
         // Named parameters spill to their debug slots in the prologue
-        // (s30): readable the moment a `break main`-style breakpoint
+        // (`8a5747d`): readable the moment a `break main`-style breakpoint
         // lands (prologue_end marks the first user row).
         for &wv in &wparams {
             self.debug_spill(wv);
@@ -1278,7 +1278,7 @@ impl<'a, 'b> Tx<'a, 'b> {
             }
             // Aggregate block params: bind their slot addresses. Named
             // scalar params (merged rebindings, loop variables) re-
-            // spill to their debug slots at block entry (s30).
+            // spill to their debug slots at block entry (`8a5747d`).
             for (i, wv) in self.f.block_params(wb).into_iter().enumerate() {
                 if let Some(&slot) = self.param_slots.get(&(wb, i)) {
                     let addr = self.b.ins().stack_addr(ctypes::I64, slot, 0);
@@ -1290,8 +1290,8 @@ impl<'a, 'b> Tx<'a, 'b> {
             }
             for ii in 0..self.f.blocks[wb].insts.len() {
                 let inst = self.f.blocks[wb].insts[ii];
-                // s30: the WIR span rides into the machine buffer as a
-                // Cranelift srcloc (bits = span lo; the byte-exact s07
+                // `8a5747d`: the WIR span rides into the machine buffer as a
+                // Cranelift srcloc (bits = span lo; the byte-exact span
                 // chain ends in .debug_line).
                 let sp = self.f.srcspan(inst);
                 let loc = match sp {
@@ -1299,7 +1299,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                     None => SourceLoc::default(),
                 };
                 self.b.set_srcloc(loc);
-                // s125: a trap check emitted from this instruction
+                // `e561c6f`: a trap check emitted from this instruction
                 // names this span's start as its site.
                 self.cur_span_lo = sp.map(|sp| sp.lo);
                 self.inst(inst)?;
@@ -1330,7 +1330,7 @@ impl<'a, 'b> Tx<'a, 'b> {
 
     /// A module function's reference as this object sees it: its own
     /// entry when it lowered here, else an `Import` of its mangled
-    /// symbol (#116; s134 for the LLVM tier; s251 extends it from
+    /// symbol (#116; wolf-lang#221 for the LLVM tier; wolf-lang#823 extends it from
     /// `func.addr` to a static callable record's slot,
     /// `[abi.native.closure.object]`). `None` when no module function
     /// carries the name.
@@ -1365,7 +1365,7 @@ impl<'a, 'b> Tx<'a, 'b> {
             // Name the function and the value's def site: `None` means
             // the def was never translated, which is a walk-order fault,
             // and the def site is the only way to find which one from a
-            // bug report (s74). The id is the internal entity index, not
+            // bug report (`810973c`). The id is the internal entity index, not
             // the dump's canonical number.
             other => Err(ice(format!(
                 "expected scalar repr in @{}, found {other:?} for the value defined at {:?}",
@@ -1392,7 +1392,7 @@ impl<'a, 'b> Tx<'a, 'b> {
         self.f.vpool.get(self.f.insts[inst].results)
     }
 
-    /// The trap SITE the instruction being translated names (s125):
+    /// The trap SITE the instruction being translated names (`e561c6f`):
     /// its srcspan start resolved to 1-based line:col through the
     /// backend's source-file table. `None` — no span, no known file,
     /// or no table (tests, synthetic functions) — keeps the trap
@@ -1488,7 +1488,7 @@ impl<'a, 'b> Tx<'a, 'b> {
         Ok(())
     }
 
-    /// The freestanding trap report (kw04, K8(a), `[abi.target.none.hooks]`):
+    /// The freestanding trap report (wolf-lang#554, K8(a), `[abi.target.none.hooks]`):
     /// `wolf_trap(kind, file, file_len, line, col)` — the site when this
     /// trap has one, `(null, 0, 0, 0)` otherwise. The caller emits the
     /// CLIF `trap` (`ud2`) after it: the hook must not return.
@@ -1516,7 +1516,7 @@ impl<'a, 'b> Tx<'a, 'b> {
 
     /// Declare (once) and import (per function) the trap hook
     /// `wolf_trap(i32, ptr, i64, i64, i64)` under the platform C
-    /// convention (kw04). Not a runtime shim: the program supplies it.
+    /// convention (wolf-lang#554). Not a runtime shim: the program supplies it.
     fn hook_ref(&mut self) -> Result<cranelift_codegen::ir::FuncRef, BackendError> {
         let name = wolf_backend::target::TRAP_HOOK;
         if let Some(&(fr, _)) = self.fref_cache.get(name) {
@@ -1570,7 +1570,7 @@ impl<'a, 'b> Tx<'a, 'b> {
             // The driver refuses these by name before any backend runs
             // (`wolf_backend::target::freestanding_refusal`); this is
             // the defensive twin, so no runtime symbol the freestanding
-            // runtime (kw12, `libwolf_rt_none.a`) does not define can
+            // runtime (wolf-lang#592, `libwolf_rt_none.a`) does not define can
             // reach a freestanding object whatever the caller skipped.
             let (construct, _) = wolf_backend::target::runtime_construct(name);
             return Err(BackendError::Unsupported(format!(
@@ -1582,10 +1582,10 @@ impl<'a, 'b> Tx<'a, 'b> {
             Some(&fid) => fid,
             None => {
                 // Every runtime symbol links on every host the clif
-                // gate opens for: the s60a bring-up's by-name refusal
+                // gate opens for: the wolf-lang#207 bring-up's by-name refusal
                 // table (`windows_unserved` — the task layer, procs,
                 // channels, `sync`/`when`, `os.signal`, `net`
-                // deadlines) emptied one target at a time at s60b and
+                // deadlines) emptied one target at a time at wolf-lang#218 and
                 // retired with its last row.
                 let (_, nparams, has_ret) = RT_SYMBOLS
                     .iter()
@@ -1594,7 +1594,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                     .ok_or_else(|| ice(format!("unknown runtime symbol {name}")))?;
                 let mut sig = Signature::new(self.om.isa().default_call_conv());
                 for i in 0..nparams {
-                    // The trap code and the C entry's argc (s267) are
+                    // The trap code and the C entry's argc (wolf-lang#963) are
                     // i32; the bool shims take an i8 where the value
                     // crosses (WIR bool crosses as I8); the f64 write
                     // shim takes a real f64; every other shim param is a
@@ -1608,7 +1608,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                     } else if (name == "__wolf_rt_print_bool" && i == 0)
                         || ((name == "__wolf_rt_write_bool" || name == "__wolf_rt_strbuf_bool")
                             && i == 1)
-                        // s73: select's `has_else` flag crosses as i8.
+                        // `8f49989`: select's `has_else` flag crosses as i8.
                         || (name == "__wolf_rt_select" && i == 3)
                     {
                         ctypes::I8
@@ -1622,7 +1622,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                     sig.params.push(AbiParam::new(ty));
                 }
                 if has_ret {
-                    // s73: the conc status returns are i32; the killed
+                    // `8f49989`: the conc status returns are i32; the killed
                     // poll is i8; everything else stays i64.
                     let rty = match name {
                         "__wolf_rt_chan_send"
@@ -1946,7 +1946,7 @@ impl<'a, 'b> Tx<'a, 'b> {
             // `a - trunc(a / b) * b` expansion is NOT `fmod` — it
             // loses precision badly once `|a|` is far above `|b|`. The
             // ruled semantics are C's, so C's function is what this
-            // calls (`[type.float.rem]`, s156): the same routine LLVM's
+            // calls (`[type.float.rem]`, wolf-lang#350): the same routine LLVM's
             // own `frem` lowers to, so the two backends agree by
             // construction rather than by testing. libm needs no new
             // link flag on the targets this gate opens for — it is
@@ -2019,7 +2019,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 self.vals.insert(results[0], Repr::Scalar(r));
             }
             Opcode::Sitofp | Opcode::Uitofp => {
-                // int → float (D54.4): the free widening direction, no
+                // int → float: the free widening direction, no
                 // trap. Source signedness (encoded in the opcode) picks
                 // signed vs unsigned conversion.
                 let a = self.scalar(args[0])?;
@@ -2033,7 +2033,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 self.vals.insert(results[0], Repr::Scalar(r));
             }
             Opcode::FtosiChk | Opcode::FtouiChk => {
-                // float → int (D54.4): truncate toward zero, TRAP
+                // float → int: truncate toward zero, TRAP
                 // (overflow) on out-of-range or NaN. The value is the
                 // SATURATING conversion (defined for every input, so no
                 // hardware trap); the trap is an explicit range+NaN test
@@ -2086,7 +2086,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 self.vals.insert(results[0], Repr::Scalar(r));
             }
 
-            // kw06 (`[mem.prov.expose]`): a pointer is one 64-bit word
+            // wolf-lang#565 (`[mem.prov.expose]`): a pointer is one 64-bit word
             // on this tier, so both bridges are the identity.
             Opcode::PtrToInt | Opcode::PtrFromInt => {
                 let a = self.scalar(args[0])?;
@@ -2175,7 +2175,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 self.vals.insert(results[0], repr);
             }
 
-            // ---- union slots (s257): the member at offset 0 ----
+            // ---- union slots (wolf-lang#870): the member at offset 0 ----
             Opcode::UnionMake => {
                 let rty = self.f.value_ty(results[0]);
                 let l = self.layout_of(rty)?;
@@ -2264,14 +2264,14 @@ impl<'a, 'b> Tx<'a, 'b> {
                 }
             }
 
-            // ---- module data (s31: string literals in rodata) ----
+            // ---- module data (`0a68e8c`: string literals in rodata) ----
             Opcode::DataAddr => {
                 let Aux::Data(idx) = data.aux else {
                     return Err(ice("data.addr without payload"));
                 };
                 let did = match self.data_ids.get(&idx) {
                     Some(&did) => did,
-                    // kw09 (`[mem.static]`, `[abi.link.extern]`): module
+                    // wolf-lang#576 (`[mem.static]`, `[abi.link.extern]`): module
                     // state another object defines, or a link-time
                     // symbol — imported under its own name. (The
                     // defining object registered its definition first.)
@@ -2317,14 +2317,14 @@ impl<'a, 'b> Tx<'a, 'b> {
                         if d.funcs.is_empty() {
                             desc.define(d.bytes.clone().into_boxed_slice());
                         } else {
-                            // s98: a vtable — pointer-sized slots, each
+                            // `de9b737`: a vtable — pointer-sized slots, each
                             // a function relocation ([abi.native.dyn]).
                             // REAL zero bytes, not `define_zeroinit`:
                             // zeroinit is Init::Zeros, which
                             // cranelift-object places in BSS — and a
                             // relocation into a zero-fill section is
                             // malformed (Apple's ld SEGFAULTS on it;
-                            // found the day the s59 gate lifted). With
+                            // found the day the `7a77edd` gate lifted). With
                             // byte contents the table lands in
                             // read-only-data-with-relocs, where a
                             // vtable belongs on every format.
@@ -2333,7 +2333,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                             // on the default 1 and unaligned function
                             // pointers are wrong everywhere).
                             desc.set_align(8);
-                            // s251 (#806, #807): a slot's function
+                            // wolf-lang#823 (#806, #807): a slot's function
                             // need not live in this object's subset
                             // — the symbol is a link-time constant
                             // exactly as `func.addr`'s is (#116), so
@@ -2384,7 +2384,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 };
                 let callee = self.f.ext_funcs[ef].clone();
                 if let Some((store, width)) = wolf_wir::volatile_intrinsic(&callee.name) {
-                    // kw07 (`[mem.unsafe.volatile.2]`): one load or store
+                    // wolf-lang#564 (`[mem.unsafe.volatile.2]`): one load or store
                     // of the width, in place. This tier runs Cranelift
                     // at opt level `none` and no WIR mid-end, so the
                     // instruction is emitted in program order and kept;
@@ -2413,7 +2413,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 } else if let Some(a) = wolf_wir::atomic_intrinsic(&callee.name) {
                     self.lower_atomic(a, &args, &results)?;
                 } else if wolf_wir::fence_intrinsic(&callee.name).is_some() {
-                    // kw11 (`[conc.mm.fence]`): Cranelift's one fence is
+                    // wolf-lang#593 (`[conc.mm.fence]`): Cranelift's one fence is
                     // sequentially consistent, so every order is it.
                     self.b.ins().fence();
                     for &tok in &results {
@@ -2430,7 +2430,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 self.lower_call_ind(sig, &args, &results)?;
             }
             Opcode::FuncAddr => {
-                // s73: the compiled task-entry pointer — a module
+                // `8f49989`: the compiled task-entry pointer — a module
                 // function's address as an opaque i64/ptr (the same
                 // PIC regime as `symbol_value`).
                 let Aux::Callee(ef) = data.aux else {
@@ -2438,7 +2438,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 };
                 let callee = self.f.ext_funcs[ef].name.clone();
                 // #116: a wolf function OUTSIDE this object's subset
-                // (s31 per-module objects) takes the same
+                // (`0a68e8c` per-module objects) takes the same
                 // mangled-symbol import the CALL fallback takes; an
                 // address is just the import without the call.
                 let Some(fid) = self.module_func_ref(&callee)? else {
@@ -2494,7 +2494,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 self.vals.insert(results[0], Repr::Scalar(p));
                 self.vals.insert(results[1], Repr::Token);
             }
-            // s75: a token root over runtime-owned storage — ordering
+            // `c7b7f02`: a token root over runtime-owned storage — ordering
             // discipline only, no machine value, nothing to emit.
             Opcode::RegionForeign => {
                 self.vals.insert(results[0], Repr::Token);
@@ -2599,7 +2599,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 };
                 let code = trap_code(kind);
                 let c = self.b.ins().iconst(ctypes::I32, code as i64);
-                // s125: an unconditional trap is already cold where it
+                // `e561c6f`: an unconditional trap is already cold where it
                 // stands — report its site inline, same immediates as
                 // a sited cold block.
                 if self.freestanding {
@@ -2632,7 +2632,7 @@ impl<'a, 'b> Tx<'a, 'b> {
     }
 
     /// Constant payload of a value defined by `iconst`, if any.
-    // s268: subtract in the bit domain (never checked source arithmetic).
+    // wolf-lang#982: subtract in the bit domain (never checked source arithmetic).
     // The unsigned range check precedes narrowing to the br_table index,
     // so distant i64 values cannot alias an arm through their low 32 bits.
     fn dense_match(&mut self, table: crate::dense::DenseMatch) -> Result<(), BackendError> {
@@ -2893,14 +2893,14 @@ impl<'a, 'b> Tx<'a, 'b> {
         Ok(self.b.ins().select(o, clamp, r))
     }
 
-    /// Is `callee` one of this program's `export fn`s (kw02)? The
+    /// Is `callee` one of this program's `export fn`s (wolf-lang#549)? The
     /// convention is the callee's, so a wolf call into an export
     /// executes the C plan.
     fn callee_is_export(&self, callee: &str) -> bool {
         self.m.funcs.values().any(|f| f.export && f.name == callee)
     }
 
-    /// kw11 (`[conc.mm.atomic.raw.3]`): one atomic intrinsic, in
+    /// wolf-lang#593 (`[conc.mm.atomic.raw.3]`): one atomic intrinsic, in
     /// place. Cranelift's atomic instructions are sequentially
     /// consistent (its IR reference), so this tier implements every
     /// order by the strongest — correct for each, since seq_cst admits
@@ -3120,7 +3120,7 @@ impl<'a, 'b> Tx<'a, 'b> {
         let (fref, conv) = if let Some(&(fr, conv)) = self.fref_cache.get(callee) {
             (fr, conv)
         } else if let Some(entry) = self.funcs.get(callee) {
-            // kw02: a wolf call into an `export fn` crosses under the
+            // wolf-lang#549: a wolf call into an `export fn` crosses under the
             // C plan its definition was declared with (`[abi.c.export]`).
             let conv = if self.callee_is_export(callee) {
                 Conv::C
@@ -3131,7 +3131,7 @@ impl<'a, 'b> Tx<'a, 'b> {
             self.fref_cache.insert(callee.to_string(), (fr, conv));
             (fr, conv)
         } else if self.callee_is_export(callee) {
-            // kw02: an `export fn` defined in another of this program's
+            // wolf-lang#549: an `export fn` defined in another of this program's
             // objects is imported by its plain symbol under the C plan.
             let si_c = sig_info(self.m, sig, Conv::C, cc)?;
             let fid = match self.imports.get(callee) {
@@ -3149,7 +3149,7 @@ impl<'a, 'b> Tx<'a, 'b> {
             self.fref_cache.insert(callee.to_string(), (fr, Conv::C));
             (fr, Conv::C)
         } else if let Some(symbol) = abi::c_import_symbol_in(self.m, callee) {
-            // The explicit membrane (D19): the WIR name's `c.`
+            // The explicit membrane: the WIR name's `c.`
             // namespace IS the seam; the linker symbol is the plain C
             // name, declared with the SysV plan. A function this
             // program defines is never a C import (wolf-lang#620: a
@@ -3173,7 +3173,7 @@ impl<'a, 'b> Tx<'a, 'b> {
             let fr = self.rt_ref(name)?;
             (fr, Conv::Wolf)
         } else if self.m.funcs.values().any(|f| f.name == callee) {
-            // A wolf function OUTSIDE this object's subset (s31
+            // A wolf function OUTSIDE this object's subset (`0a68e8c`
             // per-module objects): import its mangled symbol under the
             // wolf plan. The mangle folds name + rendered sig +
             // convention version, so the import and the defining
@@ -3204,7 +3204,7 @@ impl<'a, 'b> Tx<'a, 'b> {
         self.emit_call_body(CallTarget::Direct(fref), &si, sig, args, results)
     }
 
-    /// `call.ind` (s97): the callee is a VALUE — always wolf-conv (the
+    /// `call.ind` (`18931bc`): the callee is a VALUE — always wolf-conv (the
     /// C membrane is name-based; no fn value can name a `c.*` import,
     /// the lowerer refuses it upstream) — sharing the direct call's
     /// argument/result marshaling exactly (target 3's parity clause).
@@ -3339,7 +3339,7 @@ impl<'a, 'b> Tx<'a, 'b> {
     }
 }
 
-/// The debug shape of a WIR scalar type (s30 variable DIEs); `None`
+/// The debug shape of a WIR scalar type (`8a5747d` variable DIEs); `None`
 /// for aggregates, error unions, and tokens (no scalar DIE at v0).
 fn debug_ty(m: &WModule, ty: TypeId) -> Option<DebugTy> {
     Some(match m.types.get(ty) {

@@ -1,4 +1,4 @@
-//! The first machine-code tests in the repo (s28 acceptance): WIR →
+//! The first machine-code tests in the repo: WIR →
 //! object → `cc` → a real process, asserted on exit codes and trap
 //! identities.
 //!
@@ -73,7 +73,7 @@ fn run_wir(name: &str, text: &str) -> Option<(i32, String)> {
     let mut module = wolf_wir::parse_module(text).expect("wir parses");
     wolf_wir::verify_module(&module).expect("wir verifies");
     let shim = add_entry_shim(&mut module).expect("entry shim");
-    // s28 targets linux/x86-64 (the M1 platform); elsewhere skip loudly.
+    // The first target is linux/x86-64 (the M1 platform); elsewhere skip loudly.
     let mut backend = match ClifBackend::new() {
         Ok(b) => b,
         Err(e) => {
@@ -125,7 +125,7 @@ fn fixture(name: &str) -> String {
     .expect("read fixture")
 }
 
-/// s97 (#112): the indirect call, executed — `func.addr` produces the
+/// `18931bc` (#112): the indirect call, executed — `func.addr` produces the
 /// pointer, `call.ind` goes through it, and the exit code proves the
 /// callee actually ran (42 = double(21), computed behind the pointer).
 #[test]
@@ -136,7 +136,7 @@ fn call_ind_runs_through_the_pointer() {
     assert_eq!(code, 42);
 }
 
-/// s96 (`[abi.native.dyn]`): the dispatch chain, executed — a one-slot
+/// `4727bfb` (`[abi.native.dyn]`): the dispatch chain, executed — a one-slot
 /// vtable in a stack slot, the (data, vtable) pair packed and passed,
 /// and the erased callee reached THROUGH the slot reads 40 through the
 /// data pointer and adds 2. Exit 42 proves both pair halves flow.
@@ -322,7 +322,7 @@ fn exit_code_flows_through_shim() {
     assert_eq!(code, 42);
 }
 
-/// s88 (wolf-lang#103): `fn main()` — no result at all — is an entry
+/// `ba5dcf8` (wolf-lang#103): `fn main()` — no result at all — is an entry
 /// the shim builds around. It is called for its effects and the
 /// process gets a 0, which is what the checked rung and lupin already
 /// did; the native rung used to refuse it at `wir`.
@@ -353,9 +353,9 @@ fn unsupported_entry_signature_names_surface_types() {
     );
 }
 
-/// eu-main (s29): an error-union `main` returning ok exits with the
+/// eu-main (`6bfff9a`): an error-union `main` returning ok exits with the
 /// payload; returning an error reports `error: <tag name>` on stdout
-/// and exits 1 (D30's documented process behavior — never a trap,
+/// and exits 1 (the documented process behavior — never a trap,
 /// never an unwind). The entry shim's compile-time tag dispatch hands
 /// the NAME to the runtime.
 #[test]
@@ -420,7 +420,7 @@ fn eu_main_err_reports_tag_and_exits_one() {
     let out = Command::new(&exe).output().expect("binary runs");
     assert_eq!(out.status.code(), Some(1));
     // The C stub's `printf` writes stdout in text mode, which is CRLF
-    // on windows (s60a) — the STUB's newline, not wolf's (wolf_rt
+    // on windows (wolf-lang#207) — the STUB's newline, not wolf's (wolf_rt
     // writes bytes through Rust std, `\n` on every host; the corpus
     // lane pins that). Normalize the stub's line ending only.
     assert_eq!(
@@ -430,10 +430,10 @@ fn eu_main_err_reports_tag_and_exits_one() {
     );
 }
 
-/// s104 witness (a): the aliasing case the overlap guard exists for.
+/// `62da7cf` witness (a): the aliasing case the overlap guard exists for.
 /// @main passes ONE container's header as both stencil arguments (the
 /// `let b = a` header-copy shape surface wolf refuses as E1002 — the
-/// s99 posture: a hand-built module is the only place this executes).
+/// `ceca1d1` posture: a hand-built module is the only place this executes).
 /// The raw lowering pins the reference semantics; the versioned build
 /// must mint the guard (noalias_guards >= 1), FAIL it at runtime, and
 /// take the slow loop to the same feedback answer — sink a[4] = 24
@@ -468,7 +468,7 @@ fn aliased_stencil_takes_the_slow_loop() {
     assert_eq!(opt, 24, "the slow loop preserves aliasing semantics (X3)");
 }
 
-/// s59 smoke witness: the characters wolf's symbol vocabulary leans on
+/// `7a77edd` smoke witness: the characters wolf's symbol vocabulary leans on
 /// — `$` (the mangle hash separator) and `.` (`_W.traps`, `_W.str.*`,
 /// `_W.vt.*`) — survive object emission on THIS host's format with the
 /// format's own C-level decoration (Mach-O prefixes `_`; ELF does
