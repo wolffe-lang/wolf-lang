@@ -1,7 +1,7 @@
 //! wolf-lang#725 (wolf-lang#719, W05; pelt#22 line editor) — what a line
 //! editor asks of the terminal, driven through a pseudo-terminal on every
 //! machine. `[os.term.size]`, `[os.term.chars]`, `[os.term.mode]`'s
-//! `FLOW` and `EXTENDED`, `[os.signal.wait.fd]`, and s232's `RESIZE`.
+//! `FLOW` and `EXTENDED`, `[os.signal.wait.fd]`, and wolf-lang#715's `RESIZE`.
 //!
 //! Each fixture under `fixtures/term_editor/` runs as the session leader
 //! of a fresh pseudo-terminal that is its controlling terminal, sized
@@ -26,12 +26,12 @@
 //! `taskset` on four CPUs of the allocation (wolf-lang#570) — and lupin under `conform-run`. The
 //! programs write to `/dev/tty`, never to standard output (the checked
 //! machine and lupin buffer standard output into their record). lupin
-//! forbids `unsafe` and links no libc: it refuses each s234 call by name
-//! (`[os.term.editor.note]` R6), and each fixture makes an s234 call
+//! forbids `unsafe` and links no libc: it refuses each wolf-lang#725 call by name
+//! (`[os.term.editor.note]` R6), and each fixture makes an wolf-lang#725 call
 //! before it opens the terminal, so the refusal names it. lupin 0.1.51
 //! and 0.1.52 (the 0.2.28 and 0.2.29 pairings) predated the mirror and
 //! answered "does not resolve" for the same names, pinned by version as
-//! s180 designed; 0.1.53 (the 0.2.30 pairing, r35) carries it, measured
+//! wolf-lang#456 designed; 0.1.53 (the 0.2.30 pairing, r35) carries it, measured
 //! on the published archive, so the pin is dropped.
 
 #![cfg(unix)]
@@ -86,7 +86,7 @@ fn sibling_lupin() -> Option<PathBuf> {
 
 /// The lupin builds that predate the mirror, by version and the commit
 /// their records report. Empty since the 0.2.30 pairing: 0.1.53 (r35)
-/// carries wolf-interp's s234, measured; the 0.1.51 release (`f72e78d`),
+/// carries wolf-interp's wolf-lang#725, measured; the 0.1.51 release (`f72e78d`),
 /// wolf-interp `71b8d97` and the 0.1.52 release (`025428b`) did not
 /// ("`os_signal_wait_fd` does not resolve").
 const PRE_MIRROR_LUPIN: &[(&str, &str)] = &[];
@@ -576,8 +576,8 @@ fn the_characters_and_flow_and_extended() {
 #[test]
 fn the_terminal_rows_on_every_machine() {
     let rel = "os/term_editor_rows.lu";
-    // s248 (#802): bit 5 is a field (`RAW_CR`); its row left the corpus.
-    // s272 (#976): so is bit 24 (`RAW_LF`); the row past every field asks
+    // wolf-lang#804 (#802): bit 5 is a field (`RAW_CR`); its row left the corpus.
+    // wolf-lang#1009 and #1023 (#976): so is bit 24 (`RAW_LF`); the row past every field asks
     // bit 25, and still reads `invalid`.
     let want = "wait_empty=io\nwait_send_only=io\nwait_past_table=io\n\
 mode_negative=invalid\nmode_past_vtime=invalid\n";

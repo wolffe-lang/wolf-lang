@@ -1,8 +1,8 @@
-//! s221 (wolf-lang#619, ruling #55) — a C declaration of the package's
+//! wolf-lang#650 (wolf-lang#619) — a C declaration of the package's
 //! own charges the `ffi` capability, exactly as `import c` does.
 //!
 //! Each fixture under `tests/fixtures/pkg/ffi/<case>/` is a package that
-//! declares no capability. Until s221 a bodyless `extern "c" fn getpid`
+//! declares no capability. Until wolf-lang#650 a bodyless `extern "c" fn getpid`
 //! called inside `unsafe` built and ran in a `caps=[]` package, `wolf
 //! audit` printed `effective: []` and `wolf audit --ci` exited 0, while
 //! the same call through `import c` was E1504.

@@ -1,4 +1,4 @@
-//! s260 (wolf-lang#682, `[os.proc.exec]`) — a file without the `#!`
+//! wolf-lang#896 (wolf-lang#682, `[os.proc.exec]`) — a file without the `#!`
 //! line the kernel needs is `io` with `ENOEXEC` in `os_error()`, on
 //! every spawn and on `os_exec`, on every machine; nothing re-runs it
 //! under `/bin/sh`.

@@ -1,4 +1,4 @@
-//! s228 — the soak: a million cycles of each thing a server does for
+//! wolf-lang#668 and #673 — the soak: a million cycles of each thing a server does for
 //! ever, and resident memory that stays where it was.
 //!
 //! lobo#71 (lobo#66) measured what a wolf server still grew by once its

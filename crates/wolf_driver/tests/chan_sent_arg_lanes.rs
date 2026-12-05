@@ -1,4 +1,4 @@
-//! s229 (wolf-lang#665, and #678's direct half) — what a call can send,
+//! wolf-lang#697 (wolf-lang#665, and #678's direct half) — what a call can send,
 //! it is taken to send; what a proc is handed outlives the spawning frame.
 //!
 //! A payload leaves the sending frame, so it must outlive it
@@ -9,7 +9,7 @@
 //! — `fwd` one line around `ch.send(s)` — was accepted while the
 //! direct send was E1010: native and release handed the receiver the
 //! chunk the next region reused, the checked machine stale bytes.
-//! Every refused row below is red before s229 (`exit(0)` on the
+//! Every refused row below is red before wolf-lang#697 (`exit(0)` on the
 //! compiler's lanes) and E1010 after.
 //!
 //! lupin keeps a payload's bytes in the sender's region and traps
@@ -29,7 +29,7 @@
 //! sound programs it refuses because it reads the signature and
 //! never the callee's body.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only; this
 //! gate asks checked, native, release and lupin.
 
@@ -69,7 +69,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -178,12 +178,12 @@ const RULED_LUPIN: &str = "trap(region-fault)";
 /// published 0.1.54 archive (the 0.2.31 pairing, r36; #232 still open),
 /// the same; and on the published 0.1.55 archive (the 0.2.34 pairing,
 /// r39; #232 still open), the same.
-// r40/r41: published .56 and .57 retain these separately measured answers.
-// r41 resume: published .58 re-measured these exact 21 rows.
+// wolf-lang#897/wolf-lang#973 and #985: published .56 and .57 retain these separately measured answers.
+// wolf-lang#973 and #985 resume: published .58 re-measured these exact 21 rows.
 // Published .59 retains these measured issue-232 outcomes; other helpers stay unchanged.
-// r43: the 0.1.60 candidate at 17bd522 answers the same 21 rows (#232 still open).
-// r44: so does the 0.1.61 candidate at a10cbe5.
-// r45: and the 0.1.62 candidate at 72eff3c.
+// wolf-lang#1067 and #1070: the 0.1.60 candidate at 17bd522 answers the same 21 rows (#232 still open).
+// wolf-lang#1097: so does the 0.1.61 candidate at a10cbe5.
+// wolf-lang#1106: and the 0.1.62 candidate at 72eff3c.
 // And the published 0.1.63 at 2becebc.
 const LUPIN_MISSES_CHANNEL_PAYLOADS: &[&str] = &[
     "0.1.50", "0.1.51", "0.1.52", "0.1.53", "0.1.54", "0.1.55", "0.1.56", "0.1.57", "0.1.58",
@@ -611,7 +611,7 @@ fn a_spawn_with_a_literal_and_a_scalar_still_runs() {
 
 // ---- the sound neighbours ----
 
-/// Every one green before s229 on all four machines.
+/// Every one green before wolf-lang#697 on all four machines.
 #[test]
 fn the_sound_neighbours_still_run() {
     runs(

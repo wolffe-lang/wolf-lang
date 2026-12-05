@@ -1,4 +1,4 @@
-//! s292 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`) — a
+//! wolf-lang#1091 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`) — a
 //! pseudo-terminal opened through the new call, on the checked machine
 //! (`conform-run --json --checked`) and as native and release binaries,
 //! linux also under `taskset` on four CPUs. Each fixture opens its own
@@ -297,7 +297,7 @@ fn sibling_lupin() -> Option<PathBuf> {
     None
 }
 
-/// The lupin releases that predate wolf-interp's mirror of s292: each
+/// The lupin releases that predate wolf-interp's mirror of wolf-lang#1091: each
 /// answers a program naming the five calls "does not resolve".
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.60"];
 

@@ -1,4 +1,4 @@
-//! wolf-lang#755 (s755) — a construct that branches in the middle of an
+//! wolf-lang#755 (wolf-lang#757) — a construct that branches in the middle of an
 //! expression, inside a function with no `if`, loop, call or index, on
 //! every machine.
 //!
@@ -16,11 +16,11 @@
 //! - a signed `wrapping` `/` or `%` whose divisor may be -1;
 //! - `==`, `!=` and the orderings on two `str`s (compared inline);
 //! - a plain `<<`, `>>` or `<<=` (`[type.int.shift]`'s count and
-//!   round-trip checks, s237).
+//!   round-trip checks, wolf-lang#748).
 //!
 //! Each of the first four panicked on native and release in the wolf
 //! 0.2.29 release archive and at trunk `b407c73b`, measured; the shifts
-//! panicked with s237's lowering before the fix (s755) landed.
+//! panicked with wolf-lang#748's lowering before the fix (wolf-lang#757) landed.
 //!
 //! Constructs that branch only in their own operation (a checked `+`, a
 //! plain `/`, a float `as int`, unsigned negation) or that the pre-scan
@@ -78,7 +78,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never the checked machine, which needs no toolchain).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();

@@ -1,4 +1,4 @@
-//! s244 (wolf-lang#720) — `net_wait` beside other tasks on the checked
+//! wolf-lang#776 (wolf-lang#720) — `net_wait` beside other tasks on the checked
 //! machine.
 //!
 //! wolf-book exercise ex33-7 serves two spawned callers from one loop on
@@ -164,7 +164,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// The native tier's record; `None` is the s59 environment skip, named.
+/// The native tier's record; `None` is the `7a77edd` environment skip, named.
 fn native(entry: &Path) -> Option<Rec> {
     ensure_rt_staticlib();
     let probe = Command::new(wolf())

@@ -1,11 +1,11 @@
-//! s168 — lending a container ELEMENT, on every lane.
+//! wolf-lang#428 — lending a container ELEMENT, on every lane.
 //!
 //! Why this needs a test of its own rather than corpus files: the
 //! corpus gate (`cargo xtask corpus`) executes every `phase: run`
 //! entry on the NATIVE lane, and `lane-coverage` counts which entries
 //! the checked lane executes, not what it ANSWERS. So a lend that
 //! reads the right cell natively and the wrong one in checked
-//! execution would sail through both gates. That is the s171 lesson,
+//! execution would sail through both gates. That is the wolf-lang#422 lesson,
 //! bought at the cost of a silent wrong answer.
 //!
 //! Every case asserts the two lanes agree AND that they agree on the
@@ -16,7 +16,7 @@
 //! lend hands the callee a raw address into the container's buffer, so
 //! anything that could reach the container — or the same element —
 //! while the callee holds it has to be rejected before it runs. Both
-//! were seen red against the shipping fix removed. Since eg02 (EG2) a
+//! were seen red against the shipping fix removed. Since wolf-lang#473 (EG2) a
 //! second lend of a provably DIFFERENT element runs; a run-time index
 //! beside it stays rejected.
 
@@ -35,7 +35,7 @@ struct Obs {
 }
 
 /// Run one entry file on one lane. `None` means the host cannot run
-/// the native lane (the s59 skip pattern), never a silent pass.
+/// the native lane (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -220,7 +220,7 @@ fn main() -> !int {
 }
 
 /// The write half of the same walk: `a.b.c = v` and `xs[i].f = v`,
-/// both refused by name on the native pipe before s168 ("assignment
+/// both refused by name on the native pipe before wolf-lang#428 ("assignment
 /// through nested places").
 #[test]
 fn nested_and_element_field_assignment_agree() {
@@ -272,7 +272,7 @@ fn main() -> !int {
     }
 }
 
-/// Exclusivity, leg one — per element since eg02 (EGC's EG2,
+/// Exclusivity, leg one — per element since wolf-lang#473 (EGC's EG2,
 /// `[mem.model.place.elem]`). Two different literal indices are
 /// distinct places, so `add2(mut xs[0], mut xs[1])` hands the callee two
 /// addresses into one buffer that can never be the same element — and
@@ -361,7 +361,7 @@ fn main() -> !int {
 }
 
 /// The same leg over a SPILLED field rather than an element — the
-/// shape that predates s168 and was wrong the other way: the
+/// shape that predates wolf-lang#428 and was wrong the other way: the
 /// writeback restored the stale copy over the nested call's write.
 #[test]
 fn a_nested_call_claiming_a_spilled_bases_prefix_is_rejected() {

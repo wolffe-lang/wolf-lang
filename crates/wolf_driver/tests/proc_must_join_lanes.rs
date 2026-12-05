@@ -1,8 +1,8 @@
-//! s233 (wolf-lang#678's helper half) — a function that may leave a proc
+//! wolf-lang#727 (wolf-lang#678's helper half) — a function that may leave a proc
 //! running with its caller's bytes is held to the frame rule at every
 //! call.
 //!
-//! s229 refused a `spawn proc` argument whose bytes live in a region
+//! wolf-lang#697 refused a `spawn proc` argument whose bytes live in a region
 //! local to the spawning frame, and passed a parameter's: a parameter
 //! outlives the frame. The proc may outlive it too. `fn helper(s: str) {
 //! let _w = spawn proc child(s, 0) }` called from `region pass {
@@ -23,14 +23,14 @@
 //! running with a value that can name bytes, and a sink taken as a fn
 //! value, are refused where they are made.
 //!
-//! Every refused row below runs to `exit(0)` before s233 on the
+//! Every refused row below runs to `exit(0)` before wolf-lang#727 on the
 //! compiler's three lanes (17 of them printing the reused chunk on
 //! native and release, linux x86-64, 549dea59). lupin runs the proc in
 //! its own failure domain and no trap reaches the program, so its
-//! verdict on a refused row is logged, not asserted (s229's spawn rows
+//! verdict on a refused row is logged, not asserted (wolf-lang#697's spawn rows
 //! do the same). The sound rows run on all four machines.
 //!
-//! Why a driver test beside the memory checker's snapshots (s171's
+//! Why a driver test beside the memory checker's snapshots (wolf-lang#422's
 //! lesson, wave 45): `cargo xtask corpus` runs every entry on the
 //! NATIVE lane only; this gate asks checked, native, release and lupin.
 
@@ -73,7 +73,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -504,7 +504,7 @@ fn a_closure_capturing_region_bytes_handed_to_a_timed_out_proc_is_refused() {
 
 // ---- sound: every path waits for the proc, or the bytes outlive it ----
 
-/// The helper joins before it returns (s229's accepted spelling).
+/// The helper joins before it returns (wolf-lang#697's accepted spelling).
 #[test]
 fn a_helper_that_joins_still_runs() {
     runs(

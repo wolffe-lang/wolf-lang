@@ -1,4 +1,4 @@
-//! s218 (wolf-lang#625, #626, #536) — the full stat record, `lstat`,
+//! wolf-lang#637 (wolf-lang#625, #626, #536) — the full stat record, `lstat`,
 //! `readlink` and the unsorted typed listing, on every machine.
 //! `[os.fs.stat]`, `[os.fs.readlink]`, `[os.fs.readdir]`.
 //!
@@ -22,7 +22,7 @@
 //!
 //! lupin 0.1.48 and 0.1.49 predated the mirror (they resolve none of the
 //! four names) and were pinned by version and release commit as
-//! pre-mirror (s180's design); 0.1.50 (the 0.2.27 pairing, r32) carries
+//! pre-mirror (wolf-lang#456's design); 0.1.50 (the 0.2.27 pairing, r32) carries
 //! the mirror, and every row agrees.
 
 mod lane_exit;
@@ -36,7 +36,7 @@ fn wolf() -> &'static str {
 
 /// The lupin releases that predate the mirror, with the commit each
 /// release archive reports: 0.1.48 (r30, `531bf05`) and 0.1.49 (r31, the
-/// pairing since v0.2.26, `f516a5f`); wolf-interp's s218 is unmerged at
+/// pairing since v0.2.26, `f516a5f`); wolf-interp's wolf-lang#637 is unmerged at
 /// both.
 ///
 /// 0.1.48 and 0.1.49 were listed; emptied at the 0.1.50 pairing (r32),

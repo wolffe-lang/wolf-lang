@@ -1,4 +1,4 @@
-//! s202 (wolf-lang#425) — the mid-end's loop versioner cloned a loop
+//! wolf-lang#539 (wolf-lang#425) — the mid-end's loop versioner cloned a loop
 //! that held a token ROOT. Inlining a callee that reads a lent
 //! `List` puts the callee's `region.foreign` roots at the call site,
 //! inside the caller's loop; versioning copied them, and `--release`
@@ -38,7 +38,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

@@ -1,4 +1,4 @@
-//! kw06 (STATUS #31 K9(a) and K9(c); wolf-lang#531, #561): integers and
+//! wolf-lang#565 (STATUS #31 K9(a) and K9(c); wolf-lang#531, #561): integers and
 //! pointers on every machine, and foreign memory on both targets.
 //!
 //! `[mem.prov.expose]`: `int as *T`, `*T as int`, `addr`, `with_addr`,
@@ -91,7 +91,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane with extra flags; `None` is the s59 environment
+/// One wolfgang lane with extra flags; `None` is the `7a77edd` environment
 /// skip for a compiling lane (never an ICE, never the checked lane).
 fn lane_with(entry: &Path, flag: &str, extra: &[&str]) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -308,7 +308,7 @@ fn a_signed_pointee_reads_back_signed() {
     row("memory/raw_deref_signed.lu", runs("-5 -6 -4\n"));
 }
 
-/// kw00's probes, as they stand at head.
+/// The audit's probes, as they stand at head.
 #[test]
 fn kw00s_f9_probes() {
     let exposed = program(
@@ -582,7 +582,7 @@ mod linux_x86_64 {
 
     /// The release tier addresses the device directly: `0xb8000` is an
     /// absolute operand in the code, not a value loaded from anywhere.
-    /// (How many stores survive `-O2` is volatile's question — kw07,
+    /// (How many stores survive `-O2` is volatile's question — wolf-lang#564,
     /// `[mem.unsafe.volatile]` — and is not asserted here.)
     #[test]
     fn the_release_kernel_addresses_the_device_directly() {

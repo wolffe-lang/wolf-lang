@@ -1,4 +1,4 @@
-//! s225 (wolf-lang#534) — replacing the running program, and removing a
+//! wolf-lang#651 (wolf-lang#534) — replacing the running program, and removing a
 //! variable, on every machine. `[os.proc.exec]`, `[os.env.unset]`.
 //!
 //! Before this lane a wolf program could not become another program
@@ -25,7 +25,7 @@
 //! lupin 0.1.49 (release archive commit `f516a5f`) and its trunk at the
 //! rebase (`51cb491`) predated the mirror: they resolve neither name and
 //! answer `unsupported`, and were pinned by version and commit as
-//! pre-mirror (s180's design). 0.1.50 (the 0.2.27 pairing, r32) carries
+//! pre-mirror (wolf-lang#456's design). 0.1.50 (the 0.2.27 pairing, r32) carries
 //! the mirror, so the pins are dropped, not widened.
 
 mod lane_exit;

@@ -1,10 +1,10 @@
-//! s224 (wolf-lang#124, ruling B22, `[os.json.dup]`) — a repeated json
+//! wolf-lang#648 (wolf-lang#124, ruling B22, `[os.json.dup]`) — a repeated json
 //! object name is last-wins, one member per name at its first position,
 //! on every machine.
 //!
 //! The seven `corpus/json/dup_*.lu` rows, each held to its own `check:`
 //! header on the checked, native and release machines and on lupin.
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only, and
 //! the checked machine's kernel (`wolf_mem::json`) is a different copy
 //! from the one native and release link (`wolf_rt::json`).
@@ -45,7 +45,7 @@ fn parse(bytes: &[u8]) -> Option<Obs> {
     })
 }
 
-/// One wolfgang machine's record, or `None` for the s59 environment
+/// One wolfgang machine's record, or `None` for the `7a77edd` environment
 /// skip (named on stderr). An ICE or a link error fails (`lane_exit`),
 /// and an exit with no record is never a skip (#550).
 fn wolfgang(dir: &Path, file: &str, flag: &str) -> Option<Obs> {

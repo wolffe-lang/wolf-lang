@@ -1,7 +1,7 @@
-//! s222 (wolf-lang#635, #421) — strings made on one thread and read on
+//! wolf-lang#649 (wolf-lang#635, #421) — strings made on one thread and read on
 //! another, through the process root, on every machine that runs them.
 //!
-//! s222 gave the native root arena a bump window per thread (the
+//! wolf-lang#649 gave the native root arena a bump window per thread (the
 //! design note in `wolf_rt::str`): the lock is taken to refill a window,
 //! never per allocation. What a program can observe must not move:
 //! a `str` materialized by a `par` worker or a scoped task is read by
@@ -14,7 +14,7 @@
 //!
 //! - native and release: the answer below, byte for byte (the release
 //!   tier links the same runtime with its own codegen).
-//! - checked: these shapes were outside the checked machine until s226
+//! - checked: these shapes were outside the checked machine until wolf-lang#657
 //!   (`par` was "this List method" and a `scope` "structured
 //!   concurrency in checked execution (C1 deferred)"). It answers now,
 //!   and must answer the same bytes; a refusal for any other reason
@@ -22,7 +22,7 @@
 //! - lupin: the oracle, and the race detector (`[conc.mm.race.3]`): it
 //!   must answer the same bytes and never `trap(race)`.
 //!
-//! The concurrency rows of s222's report run this file under
+//! The concurrency rows of wolf-lang#649's report run this file under
 //! `taskset -c 0-3` and on all cores.
 
 mod lane_exit;
@@ -58,7 +58,7 @@ fn parse_obs(bytes: &[u8], stderr: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang machine. `None`: the host cannot run the native lane
-/// (the s59 skip pattern, printed), never a silent pass.
+/// (the `7a77edd` skip pattern, printed), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

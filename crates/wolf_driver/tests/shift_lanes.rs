@@ -1,4 +1,4 @@
-//! s237 (wolf-lang#736, `[type.int.shift]`) — a shift on a plain
+//! wolf-lang#748 (wolf-lang#736, `[type.int.shift]`) — a shift on a plain
 //! (non-wrapping) integer means one thing on four machines.
 //!
 //! The rule, written here a second time and independently of the
@@ -31,7 +31,7 @@
 //! One corner lupin 0.1.52 and 0.1.53 do not answer: a count of 128 or more
 //! leaves the 128-bit integer it computes in, and it traps where the
 //! rule says 0 or -1 (`255 >> 200` at `u8`). That row is pinned by
-//! version and release commit, as s180 designed and as `reactor_lanes`
+//! version and release commit, as wolf-lang#456 designed and as `reactor_lanes`
 //! keys its pins: 0.1.52 (`025428b`) and 0.1.53 (`7896edd`) are asserted to
 //! trap, and any other build — a later release, or a build of a branch
 //! that still reports 0.1.53 (wolf-interp's mirror) — is held to
@@ -89,7 +89,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never the checked machine, which needs no toolchain).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();

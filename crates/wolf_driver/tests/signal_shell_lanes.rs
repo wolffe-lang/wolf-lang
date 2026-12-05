@@ -1,4 +1,4 @@
-//! s232 (wolf-lang#679, #681, #691, #141, #423) — the signal and process
+//! wolf-lang#715 (wolf-lang#679, #681, #691, #141, #423) — the signal and process
 //! surface a POSIX shell needs, on every machine. `[os.signal.set]`,
 //! `[os.signal.poll]`, `[os.signal.raise]`, `[os.signal.ignored]`,
 //! `[os.signal.send]`, `[os.signal.number]`, `[os.proc.self]`.
@@ -27,11 +27,11 @@
 //!
 //! lupin 0.1.51 (the 0.2.28 pairing) predated the mirror: it resolved
 //! none of the five new names and answered `unsupported`, and was pinned
-//! by version and release commit as pre-mirror (s180's design). 0.1.52
+//! by version and release commit as pre-mirror (wolf-lang#456's design). 0.1.52
 //! (the 0.2.29 pairing, r34) carries it, measured on the published
 //! archive, so the pin is dropped and every lupin must carry the mirror.
 //! lupin never listens
-//! (`os_signal_listen` is declined, ruling #57 R8), and refuses the send
+//! (`os_signal_listen` is declined, answer R8), and refuses the send
 //! and the disposition read by name (R9 here): those fixtures expect
 //! its refusal.
 
@@ -49,7 +49,7 @@ fn wolf() -> &'static str {
 
 /// The lupin builds that predate the mirror, by version and the commit
 /// their records report. Empty since the 0.2.29 pairing: 0.1.52 (r34)
-/// carries wolf-interp's s232, measured; 0.1.51 (`f72e78d`) and 0.1.50
+/// carries wolf-interp's wolf-lang#715, measured; 0.1.51 (`f72e78d`) and 0.1.50
 /// (`32b970d`) did not.
 const PRE_MIRROR_LUPIN: &[(&str, Option<&str>)] = &[];
 

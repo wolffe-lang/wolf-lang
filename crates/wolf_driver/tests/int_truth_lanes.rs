@@ -1,4 +1,4 @@
-//! s220 (wolf-lang#551, #538, #553) — every machine prints and computes
+//! wolf-lang#638 (wolf-lang#551, #538, #553) — every machine prints and computes
 //! wolf's unsigned and wrapping integers as the values their types hold
 //! (`[type.interp.value]`, `[type.wrap.div]`).
 //!
@@ -22,7 +22,7 @@
 //!    `WOLF_INT_SWEEP_VALUES` widen it on demand; the counts go to
 //!    stderr.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only.
 //!
 //! Measured at 0.2.25 (lupin 0.1.49): 13 of the first 17 rows
@@ -32,7 +32,7 @@
 //! and trap a `wrapping[u64]` product past 2^127, so the eighteenth row
 //! (`int_truth_wrap_mul_wide`) and any sweep program with such a product
 //! pin those two releases to `trap(overflow)` by version. lupin 0.1.48
-//! (the 0.2.25 pairing) also has no `!` on integers (s213's #575 mirror
+//! (the 0.2.25 pairing) also has no `!` on integers (`bc173bf`'s #575 mirror
 //! shipped in 0.1.49): the two rows that use it pin 0.1.48 to
 //! `unsupported`.
 
@@ -70,7 +70,7 @@ fn parse(bytes: &[u8]) -> Option<Obs> {
 
 enum Lane {
     Ran(Obs),
-    /// The host cannot run this tier (the s59 skip), named on stderr.
+    /// The host cannot run this tier (the `7a77edd` skip), named on stderr.
     Skip(String),
 }
 
@@ -170,7 +170,7 @@ struct Job {
     file: String,
     want: Want,
     /// lupin RELEASES measured short of the answer — by version and the
-    /// release's commit, EXACTLY — with the verdict each gave (s180's
+    /// release's commit, EXACTLY — with the verdict each gave (wolf-lang#456's
     /// pin: a release that has not mirrored is asserted as measured; any
     /// other build, a branch build at the same version included, owes
     /// the answer).
@@ -183,9 +183,9 @@ type Pin = (&'static str, &'static str, &'static str);
 /// lupin 0.1.48 has no `!` on integers (#575's mirror shipped in 0.1.49).
 const PIN_INT_NOT: Pin = ("0.1.48", "531bf05", "unsupported");
 /// lupin 0.1.48 and 0.1.49 multiplied in `i128` and trapped a wrapping
-/// product past 2^127 (found by s220's sweep). Both were listed here as
+/// product past 2^127 (found by wolf-lang#638's sweep). Both were listed here as
 /// `trap(overflow)`; emptied at the 0.1.50 pairing (r32), which keeps
-/// the product's low bits (wolf-interp's s220).
+/// the product's low bits (wolf-interp's wolf-lang#638).
 const PINS_WIDE_MUL: [Pin; 0] = [];
 
 /// Run `jobs` on four machines with a worker pool; every disagreement is

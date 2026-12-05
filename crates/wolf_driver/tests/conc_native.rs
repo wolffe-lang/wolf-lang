@@ -1,18 +1,18 @@
-//! s73 + s86 acceptance — native concurrency, end to end, both tiers.
+//! `8f49989` + `5cb458c` acceptance — native concurrency, end to end, both tiers.
 //!
 //! The conc corpus tier's run files execute NATIVELY (wir → Cranelift
-//! → cc → the s32–s36 runtime) at the exit/stdout expectations the
+//! → cc → the s32–`9c337ba` runtime) at the exit/stdout expectations the
 //! reference machine pinned (the lupin exit-parity discipline: the
 //! `check:` headers ARE the vendored verdicts). The checked lane was
-//! an honest `unsupported` for concurrency until s226 (C1 deferred);
+//! an honest `unsupported` for concurrency until wolf-lang#657 (C1 deferred);
 //! its rows and its seed stability are `checked_tasks_lanes.rs`'s, so
 //! parity here is native-vs-pinned, plus verdict STABILITY under `--seed`
 //! ([sched.stable]'s CI property: same seed ⇒ same verdict and
 //! stdout; different seeds ⇒ same VERDICT for these fixtures).
 //!
-//! s86 adds three things and one boundary:
+//! `5cb458c` adds three things and one boundary:
 //! - the RELEASE tier (wir → LLVM -O2 → clang) runs the same files at
-//!   the same verdicts. Until s86 it refused `func.addr` — the
+//!   the same verdicts. Until `5cb458c` it refused `func.addr` — the
 //!   compiled task-entry pointer — and that single opcode took every
 //!   spawn-bearing program off the tier;
 //! - a spawn UNDER A LOOP compiles, each reach getting its own capture
@@ -20,9 +20,9 @@
 //! - X12's ten-run seed stability is asserted on both tiers.
 //!
 //! The boundary: a PROC spawned in a loop still refuses, by name, and
-//! a test holds it there — s87 owns that half.
+//! a test holds it there — `626231a` owns that half.
 //!
-//! Hosts the native tier refuses skip loudly at runtime (the s59
+//! Hosts the native tier refuses skip loudly at runtime (the `7a77edd`
 //! pattern: these tests start passing the moment a gate lifts).
 
 mod lane_exit;
@@ -46,7 +46,7 @@ fn native(file: &str, seed: Option<u64>) -> Option<Obs> {
     native_opt(file, seed, false)
 }
 
-/// As [`native`], with the s42 WIR mid-end forced on (`WOLF_MIDEND=1`
+/// As [`native`], with the `c055bf8` WIR mid-end forced on (`WOLF_MIDEND=1`
 /// is the debug-tier override the driver reads; the release tier runs
 /// it unconditionally). The optimizer must be behaviorally invisible.
 fn native_opt(file: &str, seed: Option<u64>, midend: bool) -> Option<Obs> {
@@ -54,7 +54,7 @@ fn native_opt(file: &str, seed: Option<u64>, midend: bool) -> Option<Obs> {
 }
 
 /// As [`native_opt`], on either tier: `--native` alone is the Cranelift
-/// debug tier, `--native --release` the LLVM one (s86 — before it, the
+/// debug tier, `--native --release` the LLVM one (`5cb458c` — before it, the
 /// release tier refused every conc program by name at `func.addr`).
 fn native_tier(file: &str, seed: Option<u64>, midend: bool, release: bool) -> Option<Obs> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -90,14 +90,14 @@ fn native_tier(file: &str, seed: Option<u64>, midend: bool, release: bool) -> Op
     // Either tier refusing this HOST by name (linux/x86-64 + macOS/
     // aarch64; windows and freebsd are still c13's) is a loud skip,
     // not a verdict — the parity stays pinned by the lanes that run
-    // it (s59 pattern). The debug tier's refusal reaches here as a
+    // it (`7a77edd` pattern). The debug tier's refusal reaches here as a
     // conform-run `unsupported` record, exactly like the release one.
     let stderr = String::from_utf8_lossy(&out.stderr);
     if rec["verdict"] == "unsupported" && stderr.contains("native codegen targets") {
         eprintln!("SKIP: the native tier refuses this host");
         return None;
     }
-    // s60a: a host whose native tier serves the language but not THIS
+    // wolf-lang#207: a host whose native tier serves the language but not THIS
     // construct yet (windows without its task layer) refuses by name —
     // the same loud skip; lane-coverage counts the row in its residue.
     if rec["verdict"] == "unsupported" && stderr.contains("windows-native serves no") {
@@ -194,9 +194,9 @@ fn two_sequential_selects_with_timeouts_run() {
     pinned("corpus/conc/select_two_timeouts.lu", "exit(0)", "");
 }
 
-// ---- s42: the mid-end is behaviorally invisible ----------------------
+// ---- `c055bf8`: the mid-end is behaviorally invisible ----------------------
 
-/// **Conc conservatism, behaviorally** (the s42 litmus's other half —
+/// **Conc conservatism, behaviorally** (the `c055bf8` litmus's other half —
 /// the structural one is `wolf_wir`'s `midend_corpus.rs`).
 ///
 /// Every spawn/channel/select corpus file, compiled through the WIR
@@ -248,7 +248,7 @@ fn failing_child_cancels_sibling_and_reraises() {
     pinned("corpus/conc/cancel_sibling.lu", "exit(0)", "");
 }
 
-// ---- procs: the kill-vs-cancel law (D14's signature distinction) -----
+// ---- procs: the kill-vs-cancel law (the signature distinction) --------
 
 #[test]
 fn killed_proc_skips_defers() {
@@ -278,9 +278,9 @@ fn the_kitchen_sink_procs_file_runs() {
     pinned("corpus/procs.lu", "exit(0)", "");
 }
 
-// ---- s86: a spawn under a loop ---------------------------------------
+// ---- `5cb458c`: a spawn under a loop ---------------------------------------
 
-/// The fan-out shape, and the reason it was refused until s86.
+/// The fan-out shape, and the reason it was refused until `5cb458c`.
 ///
 /// The capture record used to be a frame slot. One slot, eight tasks:
 /// each would have read whatever the LAST iteration stored, and the
@@ -312,14 +312,14 @@ fn the_mid_end_does_not_merge_two_iterations_capture_records() {
     }
 }
 
-/// The other side of the same line, closed by s87: a PROC spawned in a
+/// The other side of the same line, closed by `626231a`: a PROC spawned in a
 /// loop RUNS, on both native tiers.
 ///
-/// s86's answer for tasks is the scope's arena; a proc has no scope.
-/// s87's answer is the runtime's: `__wolf_rt_proc_spawn_outcome`
+/// `5cb458c`'s answer for tasks is the scope's arena; a proc has no scope.
+/// `626231a`'s answer is the runtime's: `__wolf_rt_proc_spawn_outcome`
 /// copies the argument record before it returns
 /// (`[abi.native.procenv]`), so one frame slot per site is sound under
-/// a loop — the slot is free the instant the id is back. Until s87
+/// a loop — the slot is free the instant the id is back. Until `626231a`
 /// this test asserted the refusal and its owner; now it asserts the
 /// run, seed-stable, the way every other conc witness does. (The
 /// per-proc VALUE check is `wolf_rt`'s `proc_env_is_copied_at_spawn`,
@@ -339,12 +339,12 @@ fn a_proc_spawned_in_a_loop_runs_on_both_tiers() {
     assert_eq!(rel.stdout, "", "release tier: no output");
 }
 
-// ---- s86: the RELEASE tier runs concurrency ---------------------------
+// ---- `5cb458c`: the RELEASE tier runs concurrency ---------------------------
 
 /// Every conc run-file, on the LLVM tier, at the verdict the debug
 /// tier pins.
 ///
-/// This is the sprint's headline: before s86 the release tier refused
+/// This is the sprint's headline: before `5cb458c` the release tier refused
 /// `func.addr` — the compiled task-entry pointer — which took every
 /// program containing a `spawn` with it. `conform-run --native
 /// --release` recorded `phase_reached: wir, verdict: unsupported`,
@@ -368,7 +368,7 @@ fn the_release_tier_runs_the_conc_corpus() {
             "3 12\n",
         ),
         ("corpus/procs.lu", "exit(0)", ""),
-        // s87: the proc under a loop.
+        // `626231a`: the proc under a loop.
         ("corpus/conc/proc_spawn_loop.lu", "exit(0)", ""),
     ];
     let mut ran = 0;
@@ -383,10 +383,10 @@ fn the_release_tier_runs_the_conc_corpus() {
     assert_eq!(ran, 11, "every release-tier conc case ran");
 }
 
-/// D14's signature distinction, on the release tier too.
+/// The kill-vs-cancel signature distinction, on the release tier too.
 ///
 /// The kill path skips defers and bulk-frees regions; the cancel path
-/// runs them. c07 pinned the ORDER with runtime tests; s73 pinned it
+/// runs them. c07 pinned the ORDER with runtime tests; `8f49989` pinned it
 /// natively on the debug tier; this pins it on the tier that actually
 /// optimizes, where a mis-sunk defer or a hoisted free would show up
 /// as the other file's stdout.
@@ -413,7 +413,7 @@ fn the_defer_law_holds_on_the_release_tier() {
     assert_eq!(linked.stdout, "both-down", "linked procs share fate");
 }
 
-// ---- s86: X12 determinism, ten runs -----------------------------------
+// ---- `5cb458c`: X12 determinism, ten runs -----------------------------------
 
 /// X12's promise, stated as the sprint contract states it: the same
 /// program, the same seed, the same output — ten runs.
@@ -430,13 +430,13 @@ fn the_same_seed_gives_the_same_output_ten_times() {
         "corpus/conc/select_seeded.lu",
         "corpus/conc/message_passing.lu",
         "corpus/procs.lu",
-        // s87's acceptance, stated as the contract states it: a killed
+        // `626231a`'s acceptance, stated as the contract states it: a killed
         // proc's defers and frees in c07's pinned order, natively, TEN
         // runs — and the cancel twin, and the proc under a loop.
         "corpus/conc/proc_kill_defers.lu",
         "corpus/conc/proc_cancel_defers.lu",
         "corpus/conc/proc_spawn_loop.lu",
-        // s106's reviewer flag, decided here: a spawned `net_accept`
+        // `7b5897b`'s reviewer flag, decided here: a spawned `net_accept`
         // parks a real thread BEFORE the connect that resolves it
         // exists — the socket table must not be held across the park
         // (deadlock) and the blocked accept must not starve the

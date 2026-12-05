@@ -1,4 +1,4 @@
-//! s202 (wolf-lang#398) — `assert(cond, msg)` takes any `str` as `msg`,
+//! wolf-lang#539 (wolf-lang#398) — `assert(cond, msg)` takes any `str` as `msg`,
 //! evaluated ONLY on the failing path (`[conf.trap.assert]`). Native
 //! and release decided by SYNTAX KIND: a literal or an interpolation
 //! was accepted and dropped unevaluated, anything else (a parameter, a
@@ -12,7 +12,7 @@
 //! before the trap, so on a failing row lupin may answer the compiler's
 //! stdout plus that line. The evaluation is never dropped.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE
 //! lane only; this gate asks all four machines.
 
@@ -43,7 +43,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

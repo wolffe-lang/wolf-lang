@@ -1,12 +1,12 @@
-//! s51 acceptance — the package manager through the driver.
+//! `9107242` acceptance — the package manager through the driver.
 //!
 //! - The dogfood: a fixture project depending on a second fixture
 //!   package (`path:` source) builds AND runs end-to-end.
-//! - The D33 witness: a dependency carrying a build.rs-analog is
+//! - The no-build-scripts witness: a dependency carrying a build.rs-analog is
 //!   refused with E1503 before its content is trusted for anything.
 //! - The I13 witness: undeclared `std.net` use fails E1504; the
 //!   declared twin builds — with std itself resolved as a `path:`
-//!   dependency from the manifest (the s51 acceptance story).
+//!   dependency from the manifest (the `9107242` acceptance story).
 //! - The verbs: `wolf add/rm/update/audit/tree/why` — manifest edits
 //!   land whole, the ledger is byte-stable, and a dependency that
 //!   acquires a capability fails `wolf audit --ci` BEFORE the ledger
@@ -18,7 +18,7 @@
 //! compiles away (the refusal tests would run anywhere, but one
 //! honest gate beats two).
 //!
-//! Exit statuses here follow `[conf.exit]` (s169): a static
+//! Exit statuses here follow `[conf.exit]` (wolf-lang#427): a static
 //! rejection is **2**, not 1 — 1 is what a program that RAN and
 //! returned an error out of `main` exits with, and the two were
 //! indistinguishable at the process level until the clause ruled.
@@ -127,7 +127,7 @@ fn dogfood_dep_diagnostics_use_pkg_scheme() {
     );
 }
 
-// ---------------------------------------------------------------- D33 ----
+// --------------------------------------------------- no build scripts ----
 
 #[test]
 fn hostile_build_script_dep_is_refused_e1503() {
@@ -314,7 +314,7 @@ fn audit_tree_and_ci_gate_on_capability_acquisition() {
     let out = run_wolf(&dir, &["audit", "--ci", "--dir", "app"], &[]);
     assert_eq!(out.status.code(), Some(1), "stderr:\n{}", stderr(&out));
     // The finding is the verb's DATA, so it rides stdout with the
-    // tree and survives a pipe (s157, wolf-lang#157: it used to go to
+    // tree and survives a pipe (wolf-lang#358, wolf-lang#157: it used to go to
     // stderr, so `wolf audit | tee report.txt` dropped the one line
     // the report was for).
     let found = stdout(&out);
@@ -446,7 +446,7 @@ fn git_dep_pins_and_tamper_fails_e1506() {
     assert!(stderr(&out).contains("E1506"), "{}", stderr(&out));
 }
 
-// ---------------------------------------------------------- s51: vendor ----
+// ---------------------------------------------------------- `9107242`: vendor ----
 
 /// Run git in `repo` with fixture identity; panic loudly on failure.
 fn git_in(repo: &Path, args: &[&str]) {
@@ -647,7 +647,7 @@ fn diamond_with_two_majors_resolves_and_sum_is_byte_stable() {
     }
 }
 
-// --------------------------------------------------------- s51: publish ----
+// --------------------------------------------------------- `9107242`: publish ----
 
 /// The transparency-log round trip (acceptance + the X7 gate): publish
 /// into a static log; a fresh consumer verifies inclusion under the

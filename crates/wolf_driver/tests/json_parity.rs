@@ -1,8 +1,8 @@
-//! s107 — the ONE json parser, pinned across the seam: the reference
+//! `3f4a007` — the ONE json parser, pinned across the seam: the reference
 //! implementation is `wolf_mem::json` (the checked lane's; its module
 //! doc pins semantics), and `wolf_rt::json` is the hand mirror the
 //! native lanes link — the two crates may not see each other (the
-//! locked graph; D15), so THIS test is the single place that proves
+//! locked crate graph), so THIS test is the single place that proves
 //! they never drift. The `fmt_parity`/`net_parity` precedent, applied
 //! to the query kernels.
 

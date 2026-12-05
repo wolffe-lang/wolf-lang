@@ -39,7 +39,7 @@ fn build_stderr(dir: &Path, entry: &str) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-/// The regression itself: two `main`s in one directory (D32) report
+/// The regression itself: two `main`s in one directory report
 /// E0302, and the footer must say E0302.
 #[test]
 fn footer_names_the_reported_code_not_e0201() {

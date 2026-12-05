@@ -1,4 +1,4 @@
-//! s245 (wolf-lang#777) — a write larger than the socket's buffers,
+//! wolf-lang#779 (wolf-lang#777) — a write larger than the socket's buffers,
 //! beside the task that reads it, on the checked machine.
 //!
 //! main connects to a listener whose spawned task accepts and reads, then
@@ -10,7 +10,7 @@
 //! thread that holds the baton; the scheduler never preempts
 //! (`[exec.checked.sched]`), so once the socket's buffers were full the
 //! write waited for a reader that was a task of the same machine and
-//! never ran. s244's `net_wait` had the same shape (#720). The writes now
+//! never ran. wolf-lang#776's `net_wait` had the same shape (#720). The writes now
 //! park beside other tasks as a read does (`[exec.checked.task]`).
 //!
 //! The gates run `wolf conform-run --checked --json` (the checked
@@ -80,7 +80,7 @@ fn finish(mut child: Child, t0: Instant, what: &str) -> (String, String, Duratio
     (stdout, stderr, elapsed)
 }
 
-/// s246 (#780): a line for the CI log even when the test passes —
+/// wolf-lang#789 (#780): a line for the CI log even when the test passes —
 /// written to the process's own standard error, past libtest's capture
 /// (which takes only the print macros), so a windows run that is green
 /// still says how far each machine wrote.
@@ -172,7 +172,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// The native tier's record; `None` is the s59 environment skip, named.
+/// The native tier's record; `None` is the `7a77edd` environment skip, named.
 fn native(entry: &Path) -> Option<Rec> {
     ensure_rt_staticlib();
     let probe = Command::new(wolf())
@@ -198,7 +198,7 @@ fn native(entry: &Path) -> Option<Rec> {
 }
 
 /// Every machine gives `want` as an `exit(0)` record; the checked
-/// machine also under three seeds. s246 (wolf-lang#780): a fill
+/// machine also under three seeds. wolf-lang#789 (wolf-lang#780): a fill
 /// fixture's last line, `filled N MiB`, is how far that machine wrote
 /// before its reader's byte came back — a host's and a machine's own, so
 /// it is read and reported (`REPORT … filled`), held to at least the 8
@@ -245,17 +245,17 @@ fn every_machine_answers(name: &str, want: &str) {
     }
 }
 
-/// What a write fixture says before its `filled` line: s245's line for
-/// the 8 MiB write (`wrote 8388608 bytes to a task`), and, s246
+/// What a write fixture says before its `filled` line: wolf-lang#779's line for
+/// the 8 MiB write (`wrote 8388608 bytes to a task`), and, wolf-lang#789
 /// (wolf-lang#780), that the reader ran that the reader ran (sent its byte back)
 /// before the last write returned, which on the checked machine is a
 /// write that blocked and handed the baton on, and that it read every
-/// byte. Red with s245's hand-over removed: the checked machine is killed
+/// byte. Red with wolf-lang#779's hand-over removed: the checked machine is killed
 /// at 30 s on every host (the fill makes even windows' loopback full).
 const FILLED: &str = "wrote 8388608 bytes to a task\n\
                       the reader ran before the writes ended: true, and read every byte: true\n";
 
-/// s244's witness (its 8 MiB write, then the s246 fill): `net_write`.
+/// wolf-lang#776's witness (its 8 MiB write, then the wolf-lang#789 fill): `net_write`.
 #[test]
 fn a_big_write_beside_its_reader_hands_the_cpu_on() {
     every_machine_answers("write", FILLED);

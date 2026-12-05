@@ -1,4 +1,4 @@
-//! kw10 (K7 = B, STATUS #31): `[abi.interrupt]`. Wolf has no interrupt
+//! wolf-lang#578 (K7 = B, STATUS #31): `[abi.interrupt]`. Wolf has no interrupt
 //! calling convention; a vector enters through an assembly trampoline
 //! that builds a `#[repr(c)]` frame, calls an `export fn` handler under
 //! the C convention and returns with `iretq`.

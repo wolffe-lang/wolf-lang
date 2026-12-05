@@ -1,10 +1,10 @@
-//! s182 (wolf-lang#446) pinned `move xs[0]` on a `List[int]` then a
+//! wolf-lang#453 (wolf-lang#446) pinned `move xs[0]` on a `List[int]` then a
 //! read of `xs[1]` as a documented conservatism divergence: `fail(E1001)`
 //! on both wolfgang lanes (every element was one place, `Proj::Opaque`)
 //! and `exit(0)` `1 2` on lupin, which models elements one by one. The
 //! file asserted BOTH sides so that a change on either would be loud.
 //!
-//! eg01 (EGC's EG1) is that change, by ruling: `[mem.model.place.elem]`
+//! wolf-lang#462 (EGC's EG1) is that change, by ruling: `[mem.model.place.elem]`
 //! item 1(a) makes two integer-literal indices whose values differ
 //! distinct places, and the row now runs `1 2` on every machine. The
 //! soundness half — a run-time index stays one place, the moved element

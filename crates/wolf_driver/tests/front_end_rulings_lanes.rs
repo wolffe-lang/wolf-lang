@@ -1,6 +1,6 @@
-//! s287: the front-end rulings on the second compiler's spec silences,
+//! wolf-lang#1079: the front-end rulings on the second compiler's spec silences,
 //! each row on the checked machine, native and release, and on the pinned
-//! lupin as the fourth machine (s285's shape, `literal_pattern_lanes.rs`).
+//! lupin as the fourth machine (wolf-lang#1071's shape, `literal_pattern_lanes.rs`).
 //!
 //! Every rule here is a front-end refusal, so one fix covers all three
 //! compiled tiers. lupin's mirror is the wolf-interp change of the same

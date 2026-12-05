@@ -1,6 +1,6 @@
-//! s259 (#889, #890): refusals keep their source identity; a typo in a
+//! wolf-lang#893 (#889, #890): refusals keep their source identity; a typo in a
 //! container's type arguments is E0301 on every machine, not a refusal.
-//! s266 (#932): an `else` fallback that swallowed a range says so.
+//! wolf-lang#949 and #954 (#932): an `else` fallback that swallowed a range says so.
 mod lane_exit;
 
 use std::path::{Path, PathBuf};
@@ -177,7 +177,7 @@ fn an_unresolved_container_argument_is_e0301_on_every_lane() {
     }
 }
 
-/// s266 (wolf-lang#932, R-s266-1 A): an open-ended range that IS an
+/// wolf-lang#949 and #954 (wolf-lang#932, answer A): an open-ended range that IS an
 /// `else` fallback (`rest[i else 0 + 2..]`, `[gram.amb.else]`) is
 /// refused under a name that says so, with the parenthesising note, on
 /// the build and in every lane's record; the parenthesised and bound
@@ -232,7 +232,7 @@ fn an_else_fallback_range_names_the_fallback_and_says_to_parenthesise() {
             "    let rest = \"a\"\n    let v = rest[rest.find(\"a\") else (2..)]\n    print(v)\n",
         ),
     ] {
-        // One directory each: a directory is one module (D32).
+        // One directory each: a directory is one module.
         let sub = dir.path().join(name);
         std::fs::create_dir(&sub).unwrap();
         let file = sub.join("main.lu");

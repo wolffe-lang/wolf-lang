@@ -1,4 +1,4 @@
-//! s171 (wolf-lang#392) — a `[mem.str.view]` product carries its
+//! wolf-lang#422 (wolf-lang#392) — a `[mem.str.view]` product carries its
 //! receiver's sites, so it cannot outlive the region whose bytes it
 //! names.
 //!

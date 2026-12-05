@@ -1,4 +1,4 @@
-//! s264 / #914: inspect real non-inlined caller frames on both tiers.
+//! wolf-lang#929 / #914: inspect real non-inlined caller frames on both tiers.
 //! A functional test alone cannot see this copy: the old compiler gave
 //! the right answer while reserving kilobytes for each read lend.
 

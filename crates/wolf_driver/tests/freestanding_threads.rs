@@ -1,4 +1,4 @@
-//! s223 (wolf-lang#611, spec/04 `[abi.target.none.ambient]`,
+//! wolf-lang#646 (wolf-lang#611, spec/04 `[abi.target.none.ambient]`,
 //! `[abi.target.none.hooks]` (e)): the freestanding runtime's ambient
 //! region follows a thread of control across a switch, when the
 //! program's switch carries it with `wolf_rt_ambient_get` /
@@ -6,7 +6,7 @@
 //!
 //! The witness is pax#10's shape (`kernel/heapthreads`) without a
 //! kernel (`fixtures/freestanding_threads/`): one user-space process,
-//! two stacks, a cooperative switch in assembly (`threads.S`), kw12's
+//! two stacks, a cooperative switch in assembly (`threads.S`), wolf-lang#592's
 //! bump allocator hook in wolf, and two threads of control, each inside
 //! its own `region` across the switch. A enters `ra`, yields; B enters
 //! `rb`, yields; A builds a `List[int]` of 64 and yields; B leaves `rb`
@@ -337,7 +337,7 @@ mod linux_x86_64 {
             .unwrap_or_else(|e| panic!("`{name}` is part of this gate's host (no skip): {e}"))
     }
 
-    /// Link the boot stub (kw04's `start.S`, not listed: the boot code
+    /// Link the boot stub (wolf-lang#554's `start.S`, not listed: the boot code
     /// links the kernel), the kernel's objects (its listed assembly
     /// among them) and the archive; run it.
     fn link_and_run(dir: &Path, tier: &str, objs: &[PathBuf]) -> Output {

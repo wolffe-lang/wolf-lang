@@ -1,6 +1,6 @@
 //! The bounded resolver and the numeric dial pinned across the seam
 //! (`[os.net.resolve]`, `[os.net.connect.addrs]`): wolf_rt and wolf_mem may
-//! not see each other (D15), so each carries the rules by hand, and this
+//! not see each other, so each carries the rules by hand, and this
 //! test is where they are proved the same — the `net_parity` precedent.
 //! Every name check, address check, attempt classification, aggregate,
 //! resolver code and limit is compared, one table for both.
