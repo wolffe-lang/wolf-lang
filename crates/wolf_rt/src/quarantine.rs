@@ -51,7 +51,7 @@
 //! ## Seen red before it was trusted
 //!
 //! `crates/wolf_rt/tests/quarantine_alloc.rs` landed one commit
-//! earlier, against a rename and nothing else. Run on kasumi
+//! earlier, against a rename and nothing else. Run on a development host
 //! (linux x86-64) at that commit, with the bodies still
 //! `unimplemented!`:
 //!

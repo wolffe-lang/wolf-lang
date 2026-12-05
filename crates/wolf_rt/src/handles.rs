@@ -31,7 +31,7 @@
 //! there is nothing to hash: a key's home slot is its low bits, a
 //! lookup is that index and one comparison (the vector's index and its
 //! `None` check, plus the compare), and a close shifts at most the few
-//! entries that had been pushed past their home. Measured (kasumi,
+//! entries that had been pushed past their home. Measured (Linux,
 //! `perf stat -e instructions:u`, release tier): 72 more user
 //! instructions per `fs_open` + `fs_close` than the push-only vector
 //! (345 to 417) and 103 more per socket's life, with no change in

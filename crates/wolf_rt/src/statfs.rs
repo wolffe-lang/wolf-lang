@@ -1,5 +1,5 @@
-//! s272 (wolf-lang#686, `[os.fs.statfs]`; ruled yes by the maintainer
-//! 2026-11-01; R-s272-1 to R-s272-4, the recommendations implemented): the
+//! s272 (wolf-lang#686, `[os.fs.statfs]`; accepted on
+//! 2026-11-01, its recommendations implemented): the
 //! record of the FILE SYSTEM that holds a path — what `df` and `stat -f`
 //! print.
 //!
@@ -77,8 +77,8 @@ fn u(v: u64) -> i64 {
 }
 
 /// The two 32-bit halves of a host's file-system id as one word, the
-/// first high — the order GNU `stat -f` prints it in (`%i`, measured on
-/// hasu: halves `318c2f13` and `8f9ecd45` print `318c2f138f9ecd45`).
+/// first high — the order GNU `stat -f` prints it in (`%i`, measured:
+/// halves `318c2f13` and `8f9ecd45` print `318c2f138f9ecd45`).
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn id_of(halves: [i32; 2]) -> i64 {
     u((u64::from(halves[0] as u32) << 32) | u64::from(halves[1] as u32))
@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(code_of(&e), fs_code::IO);
     }
 
-    /// GNU's order for the id: the first half high (measured on hasu).
+    /// GNU's order for the id: the first half high (as measured).
     #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
     #[test]
     fn the_id_is_gnus_order() {

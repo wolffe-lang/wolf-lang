@@ -309,7 +309,7 @@ fn fstatat_words(
 
 /// linux's `statx(2)` record, laid out from the man page's field list (its
 /// padding omitted there: natural alignment, 256 bytes); measured against
-/// `fstatat(2)` word for word on hasu (`notes/s277-evidence/probe/`). The C
+/// `fstatat(2)` word for word on a Linux host (wolf-lang#1034's notes). The C
 /// library's own declaration is absent from the musl binding, so the call
 /// goes through `syscall(2)`.
 #[cfg(any(target_os = "linux", target_os = "android"))]

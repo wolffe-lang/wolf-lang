@@ -817,7 +817,7 @@ const ST_CANCELLED: i32 = 2;
 // frees a channel handle: until s228 the monitor's `Arc<Chan>` was
 // leaked into the program with `Arc::into_raw`, so every monitored
 // proc left its channel behind for the life of the process — 260 of
-// the 277 bytes ws57 measured per proc.
+// the 277 bytes lobo#71 measured per proc.
 //
 // A monitor's handle is now a NUMBER, not a pointer: an odd word
 // (`serial << 1 | 1` — a channel pointer is aligned, so the two can

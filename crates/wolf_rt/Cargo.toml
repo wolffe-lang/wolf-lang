@@ -46,7 +46,7 @@ name = "main_stack_bounds"
 harness = false
 
 # s149 (#289, #290): the linux syscall COUNT, read with the tracer
-# lobo's ws27 counted with. `harness = false` because the child is
+# lobo#9 counted with. `harness = false` because the child is
 # this binary re-executed and the trace must hold its calls alone.
 [[test]]
 name = "syscall_shape"
