@@ -188,7 +188,7 @@ cargo build --release -p wolf_driver -p wolf_rt
 hello, wolf
 ```
 
-`wolf --version` describes the build it came from (D57). A build made at
+`wolf --version` describes the build it came from. A build made at
 a release tag prints the bare version. Any other build, including the
 one above, prints `version+dev.<commit>`, so an off-tag build cannot be
 mistaken for the release. `cargo xtask dist` stamps the commit; a plain
@@ -221,7 +221,7 @@ wolf run main.lu
 `WOLF_STD`; both override a `std` path dependency in `wolf.pkg`, and all
 three override the `std/` beside the binary, which a freestanding
 build (`--target x86_64-unknown-none`) never reads. The directory tree is the
-namespace (D32): `use std.list` names `<root>/list/`.
+namespace: `use std.list` names `<root>/list/`.
 
 ## Where things are
 

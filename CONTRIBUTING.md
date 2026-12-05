@@ -22,7 +22,7 @@
   `wolf_rt` may depend on `wolf_span` at most.
 - Every diagnostic gets a reviewed snapshot. A corpus surface change updates
   `corpus/` in the same commit as the spec change, so the corpus never drifts
-  from the locked surface (s02 discipline; review checklist item).
+  from the locked surface (review checklist item).
 - Diagnostic messages follow `crates/wolf_diag/VOICE.md`, and a PR that adds
   or changes one quotes the guide in review. Every code needs a registry
   entry with a real explanation and at least one snapshot fixture;
@@ -32,7 +32,7 @@
   matrix (linux x86-64/aarch64, macOS aarch64, windows x86-64, freebsd
   cross-build) is the arbiter.
 
-## CI tiers and the merge rule (tl21)
+## CI tiers and the merge rule (wolf-lang#754)
 The org has 20 concurrent CI jobs for every repository, 5 of them macOS.
 `.github/workflows/ci.yml` runs in tiers, chosen by its `plan` job
 (`ci/tiers.py`, held by `ci/tiers-test.py`); the run's last job is named
@@ -78,14 +78,14 @@ not move is still tested in full at least every seventh night.
   runs the full tier; add the rule in the same PR. A prose-only PR still
   needs the label's run to merge.
 - A planted break needs one job, and no pull request. Cut the plant branch
-  from a branch that carries these tiers (trunk since tl21, or your lane
+  from a branch that carries these tiers (trunk since wolf-lang#754, or your lane
   branch rebased onto it), commit the break, push the branch, then
   `gh workflow run ci --ref <plant-branch> -f jobs="<job id> ..."`, e.g.
   `-f jobs=lint-test` for a gauntlet witness or `-f jobs=native-macos` for
   a macOS one. The run uses the plant branch's own `ci.yml`, runs only the
   named jobs, and its last job is `tier partial`: red when a named job
   failed, never a merge gate. Cite its run id; `gh run list -w ci -b
-  <plant-branch>` finds it. Before tl21 a lane had to open a draft PR for
+  <plant-branch>` finds it. Before wolf-lang#754 a lane had to open a draft PR for
   this and cancel the jobs it did not need.
 
 ## Testing conventions
@@ -115,6 +115,6 @@ not move is still tested in full at least every seventh night.
   pass. New surface the release ships gets its fence in the same PR.
 
 ## Where the plan lives
-- `.docs/` (untracked): sprint plan, decision log, research reports. The
-  sprint files under `.docs/sprints/` are the implementation contract; the
-  decision log `.docs/planning/02-decisions.md` is the design authority.
+- The sprint plan, the decision log and research reports are kept outside
+  this repository. The sprint files are the implementation contract; the
+  decision log is the design authority.

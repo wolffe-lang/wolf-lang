@@ -1,2 +1,2 @@
-# Defaults only — we eat the zero-option dogfood we plan to serve (D34).
+# Defaults only — we eat the zero-option dogfood we plan to serve.
 edition = "2024"
