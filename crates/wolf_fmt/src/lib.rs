@@ -1,16 +1,16 @@
 //! `wolf fmt` — the zero-option formatter over the lossless tree
-//! (s11; decisions D34/D36, X4, D22).
+//! (X4).
 //!
 //! One canonical style, fixed forever at this layer: width 100,
 //! 4-space indent, trailing commas in multiline lists, brace and
 //! blank-line policy per spec/01 §7 `[gram.fmt.*]`. There is no
 //! configuration — no flags, no attributes, no config file. The escape
-//! hatch is raw strings, and nothing else (D34: style wars are a tax
+//! hatch is raw strings, and nothing else (style wars are a tax
 //! wolf never pays).
 //!
 //! # Pipeline
 //!
-//! parse (lossless green tree, s08/s09) → doc IR ([`doc`], a tiny
+//! parse (lossless green tree) → doc IR ([`doc`], a tiny
 //! Wadler/Prettier algebra) → render at fixed width. Comments ride the
 //! tree's trivia: leading comments stay with their construct, trailing
 //! comments stay on their line (hand column-alignment before a
@@ -30,7 +30,7 @@
 //! unchanged ([`FormatOutcome::fell_back`]) — the formatter can be
 //! wrong, but it cannot corrupt.
 //!
-//! # Stability policy (D36, rustfmt RFC 2437 lineage)
+//! # Stability policy (rustfmt RFC 2437 lineage)
 //!
 //! The canonical style is versioned: [`STYLE_VERSION`] names the
 //! current style and is stamped into bench/report metadata so style
@@ -52,12 +52,12 @@ mod lower;
 
 pub use canon::{NTree, comment_multiset, normalize};
 
-/// The canonical-style version stamped into tooling metadata (D36).
+/// The canonical-style version stamped into tooling metadata.
 /// Bumps only with an edition-gated style change.
 pub const STYLE_VERSION: &str = "1";
 
 /// Diagnostic codes the formatter can emit — semantic aliases for the
-/// s10 registry entries (`wolf_diag::registry`, the single place a
+/// registry entries (`wolf_diag::registry`, the single place a
 /// code can be born).
 pub mod codes {
     use wolf_diag::{Code, codes as c};

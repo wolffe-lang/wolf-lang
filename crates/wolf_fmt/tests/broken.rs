@@ -1,4 +1,4 @@
-//! Broken code passes through (s11 Target 3): error regions — plus a
+//! Broken code passes through: error regions — plus a
 //! one-statement margin — are emitted byte-identical, clean siblings
 //! still format, the outcome is flagged partial, and the W0301
 //! diagnostic renders (its reviewed snapshot lives here).
