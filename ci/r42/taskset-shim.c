@@ -1,4 +1,4 @@
-/* r42's container-only shim: preserve dispositions and closed standard fds.
+/* The release container's shim: preserve dispositions and closed standard fds.
  * The test rig requests 0-3 (four constrained cores), or 0 (one core).
  * All other arguments go to the real taskset, which validates them.
  */
