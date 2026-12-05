@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ci/tiers-test.py — the planner's own proof (tl21; tl30's release tier and
+"""ci/tiers-test.py — the planner's own proof (wolf-lang#754; wolf-lang#843's release tier and
 the nightly's issue). python3, git and bash only.
 
     ci/tiers-test.py
@@ -7,7 +7,7 @@ the nightly's issue). python3, git and bash only.
   T1  the tiers by event: the nightly, a dispatch with tier release and
       the `release-matrix` label are release, every job; a trunk push, a
       dispatch with no input or tier full, and the `full-matrix` label are
-      full, every job but the native macOS gauntlet (tl30); another label's
+      full, every job but the native macOS gauntlet (wolf-lang#843); another label's
       `labeled` event is a noop, and so is `full-matrix` added beside
       `release-matrix`; a dispatch that names jobs is partial, and refuses
       a job that is none of the workflow's or whose needs it leaves out, a
@@ -131,7 +131,7 @@ wf = open(WORKFLOW, encoding="utf-8").read()
 JOBS = re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", wf[wf.index("\njobs:\n"):], re.M)
 EVERY = [j for j in JOBS if j not in ("plan", "tier", "nightly-red")]
 PR_JOBS = ["plan-test", "lint-test", "fuzz-smoke"]
-# tl30, the macOS cap: the merge's jobs are every job but the native macOS
+# wolf-lang#843, the macOS cap: the merge's jobs are every job but the native macOS
 # gauntlet, which the release tier (the nightly, a release lane) runs.
 MERGE = [j for j in EVERY if j != "native-macos"]
 

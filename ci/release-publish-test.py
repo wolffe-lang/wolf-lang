@@ -75,7 +75,7 @@ def release(ident=123, tag=TAG, draft=True, assets=None):
 
 class PublishRelease(unittest.TestCase):
     def invoke(self, releases, **options):
-        with tempfile.TemporaryDirectory(prefix="r41-publish-") as directory:
+        with tempfile.TemporaryDirectory(prefix="release-publish-") as directory:
             directory = Path(directory)
             state = directory / "state.json"
             state.write_text(json.dumps(dict(releases=releases, calls=[], **options)))

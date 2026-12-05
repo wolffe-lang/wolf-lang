@@ -58,7 +58,7 @@ class ReleasePosture(unittest.TestCase):
 
     def test_changelog_carries_the_whole_round(self):
         entry = release_entry()
-        # s281 and s283 changed no changelog line when they merged.
+        # wolf-lang#1046 and wolf-lang#1052 changed no changelog line when they merged.
         for sprint in ("s280", "s281", "s282", "s283", "s284"):
             self.assertIn(sprint, entry)
         for word in ("W0801", "E0806", "#1043", "#1022", ".debug_frame",
