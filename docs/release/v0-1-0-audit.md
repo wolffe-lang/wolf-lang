@@ -1,10 +1,10 @@
 # r01 criteria audit: wolf v0.1.0
 
-Audited 2026-08-11 against the r01 contract's ten-row criteria list
-(`sprints/release/r01-v0-1-0.md`): every row verified against current
+Audited 2026-08-11 against the release contract's ten-row criteria list
+(kept outside this repository): every row verified against current
 reality, none waived. Baseline: wolf-lang trunk `e94b879` (== origin)
 plus this sprint's uncommitted stamp/spec/notes work; wolf-interp trunk
-`bc1018e` (lupin 0.1.6). s71 and lupin v0.1.7 run concurrently, so rows
+`bc1018e` (lupin 0.1.6). `3d5cee6` and lupin v0.1.7 run concurrently, so rows
 they own take the **pending-named-work** status. A red row blocks the
 tag.
 
@@ -86,10 +86,10 @@ divergence(s)`.
 
 - 1 verdict divergence. `corpus/faults/overflow_elem_write.lu`:
   wolf `Trap("overflow")` vs lupin `Exit(0)`. Filed: wolf-interp #21
-  (the s70 X3 litmus wave postdates lupin's tenth differential round
+  (the `feb29b8` X3 litmus wave postdates lupin's tenth differential round
   at pin `13b811f`). Owner: lupin v0.1.7.
 - 20 warning-parity divergences (`warnings [W…] vs []`): the
-  s68/s69 lint wave (W03xx/W06xx/W08xx/W10xx/W13xx + E0802-as-warning)
+  `955bb58`/`e94b879` lint wave (W03xx/W06xx/W08xx/W10xx/W13xx + E0802-as-warning)
   landed at `e5f7ea8`/`e94b879`, after lupin's last round. lupin emits
   a present-but-empty `warnings` array, so `[proto.cmp.warn]` set
   equality fires (honest-absent per `[proto.record.warn]` would not).
@@ -97,7 +97,7 @@ divergence(s)`.
   drops to honest-absent or grows the lints. Owner: lupin v0.1.7.
 - Filed families: DIV-2026-001…010, 013 closed. **DIV-2026-011** (+
   riders 012, 014: rung placement) carries its ruling
-  (`[proto.cmp.rung]`, drafted s70) and closes when lupin adopts it
+  (`[proto.cmp.rung]`, drafted `feb29b8`) and closes when lupin adopts it
   (Row 4). DIV-2026-015 realigned per the log. lupin's tenth round:
   "11 divergences, all filed, none a soundness candidate."
 
@@ -105,7 +105,7 @@ divergence(s)`.
 
 **VERDICT: PENDING(lupin v0.1.7)**
 
-- wolfgang: adopted at s70 (`5e9ead6`, "proto.cmp.rung drafted — fail
+- wolfgang: adopted at `feb29b8` (`5e9ead6`, "proto.cmp.rung drafted — fail
   parity at any shared rung is agreement"). `xtask/src/protocol.rs
   compare()` compares verdicts and first-diagnostic code+span, never
   `phase_reached`, for fail/fail pairs. Spec clause present
@@ -141,7 +141,7 @@ end-to-end, including `differ-self`: `254 file(s), 0 divergence(s),
 **VERDICT: GREEN (wolf side) / PENDING(lupin v0.1.7 + integrator pin)**
 
 - Workspace `Cargo.toml` and `fuzz/Cargo.toml` stamped 0.1.0.
-  `wolf --version` prints `wolf 0.1.0 (wolfgang)` (D38) and the
+  `wolf --version` prints `wolf 0.1.0 (wolfgang)` and the
   pairing line `paired with lupin 0.1.7 (reference interpreter),
   pin UNSTAMPED`. `LUPIN_PIN_SHA` in `wolf_driver/src/main.rs` is
   the integrator's stamp at tag time; a tag never ships UNSTAMPED.
@@ -174,7 +174,7 @@ landings; the metarepo pin set is stamped then.
 elsewhere today**
 
 - wolf-lang: `ci success` at trunk `e94b879` (== origin/trunk). The
-  release sha moves when this sprint and s71 land; re-verify then.
+  release sha moves when this sprint and `3d5cee6` land; re-verify then.
 - wolf-interp: `CI success` at HEAD `bc1018e` (after two red runs
   fixed by the rung-grep repairs).
 - wolf-std `ci success` @ `1123428`; wolf-book `book success` @
@@ -205,14 +205,14 @@ elsewhere today**
 
 ## Final verdicts at tag time (integrator, 2026-08-12)
 
-- Row 1 GREEN: #27 and #15 ruled (D39/D40) and implemented (s72,
+- Row 1 GREEN: #27 and #15 ruled and implemented (`26fa98e`,
   E1013/E1014/E1002-static); #16/#17/#21/#22 closed by lupin
   v0.1.7/v0.1.8. Residue #60 (take-through-read) filed, ruled
   post-release.
 - Row 3 GREEN: diff-run at the pairing = zero unexplained
   divergences. DIV-2026-016 is unreproducible at the release sha,
   held open with evidence, and not carried as a blocker.
-- Row 4 GREEN: [proto.cmp.rung] adopted both sides (s70 /
+- Row 4 GREEN: [proto.cmp.rung] adopted both sides (`feb29b8` /
   v0.1.7).
 - Row 7 GREEN: wolf 0.1.0 (wolfgang) paired with lupin 0.1.8 at
   7886559; lupin --version names the reference posture at pin
