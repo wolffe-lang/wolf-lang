@@ -19,7 +19,7 @@
 //! `fmt_parity` test pins the two against each other, and the
 //! rendering below must stay byte-identical with the checked
 //! executor's (`wolf_sema::fmtspec::apply`) — semantics
-//! member-by-member the wolf-std sc05 reference functions:
+//! member-by-member the wolf-std reference functions:
 //!
 //! ```text
 //! bits  0..8   fill byte (0 = no spec at all; ' ' = default)

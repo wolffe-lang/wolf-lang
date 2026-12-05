@@ -203,7 +203,7 @@ pub mod seed_spec {
         Some(v | PACKED_BIT)
     }
 
-    /// Render a packed seed as the short `w1-` token bs07 asked for
+    /// Render a packed seed as the requested short `w1-` token
     /// (19-digit decimal seeds are hostile; 13 base32 digits are not).
     pub fn format_token(seed: u64) -> String {
         let mut v = seed & !PACKED_BIT;

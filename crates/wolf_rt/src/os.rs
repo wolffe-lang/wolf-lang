@@ -269,7 +269,7 @@ pub extern "C" fn __wolf_rt_env_vars() -> i64 {
 /// `os_cwd() -> str ! {io}` — a non-UTF-8 cwd is `io` (unreachable
 /// through the str tier, the fs coarsening rule).
 ///
-/// s254 (wolf-lang#834; pelt sh22): the name is copied into the CURRENT
+/// s254 (wolf-lang#834; pelt#44): the name is copied into the CURRENT
 /// region ([`crate::str::region_copy`]), as every materializing builtin
 /// since s160 and `net_read` since s228 — until here it went to the
 /// process root whatever region was open, so a shell asking it every
@@ -1268,7 +1268,7 @@ pub(crate) fn keep_pipe_ignore(cmd: &mut Command) -> bool {
 /// s260 (#682): whether a spawn that needs no hook of its own still ends
 /// with [`exec_last`]. A hookless `Command` is spawned with
 /// `posix_spawn`, and the C libraries part on a `#!`-less file there:
-/// glibc's answers `ENOEXEC` (t06 at 0.2.34 and s260's rows on kasumi:
+/// glibc's answers `ENOEXEC` (t06 at 0.2.34 and s260's rows on a Linux host:
 /// `spawn_fds[]` and `spawn` were `io`), macOS's runs it under
 /// `/bin/sh` (CI run 39906953002, macos-latest: `./noshebang spawn: RAN
 /// status 0`, `./junk spawn: RAN status 126`), and none other was

@@ -24,7 +24,7 @@
 //! Intrinsics, and not a loop left to the optimiser, because the loop was
 //! tried first: written over 32-byte rows into a `[u8; 32]` accumulator,
 //! LLVM vectorised it ACROSS rows, gathering one byte per row with scalar
-//! loads (s200's first cut: 67.7 ms to count 256 MiB on kasumi, against
+//! loads (s200's first cut: 67.7 ms to count 256 MiB, against
 //! 93.7 ms for the plain wolf loop; `bench/byte-scan/`). The crate tests
 //! hold every path to the scalar definition.
 

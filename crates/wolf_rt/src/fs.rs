@@ -1636,7 +1636,7 @@ fn copy_side(fd: i64) -> std::io::Result<Option<Side>> {
 /// just below 2 GiB), so a large `max` is never the host's `EINVAL`.
 const COPY_CLAMP: usize = 1 << 30;
 
-/// The read/write loop's buffer: bu01 swept `cat`'s read size and found
+/// The read/write loop's buffer: boreutils#4 swept `cat`'s read size and found
 /// the knee at 256 KiB (wolf-lang#417's body).
 const COPY_BUF_BYTES: usize = 256 << 10;
 

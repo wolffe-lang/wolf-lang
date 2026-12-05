@@ -122,7 +122,7 @@ impl WorkerSlot {
 /// Worker slots per chunk past the first ([`Pool::slot`]).
 const CHUNK: usize = 128;
 /// Chunks past the first: 8,192 x 128 = 1,048,576 more slots than the
-/// first chunk's, far past any host's thread limit (kasumi: 254,378).
+/// first chunk's, far past any host's thread limit (one host measured 254,378).
 const MAX_CHUNKS: usize = 8_192;
 
 struct Pool {
@@ -323,7 +323,7 @@ pub(crate) fn finish_current_task(reason: ExitReason) {
 /// thread kept the slot — counted as a blocked worker for ever — and
 /// the pool had a fixed table of slots (eight per core): after that
 /// many contained traps every slot was a parked thread, nothing could
-/// run a task, and the process stopped answering (hasu, 20 cpus:
+/// run a task, and the process stopped answering (a 20-cpu host:
 /// between 120 and 250 traps; a 2-cpu host had 16 slots). Since s231
 /// the table grows, but a slot held for ever is still a slot lost.
 ///

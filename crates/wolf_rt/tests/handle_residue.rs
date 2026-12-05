@@ -1,7 +1,7 @@
 //! s228 (wolf-lang#661, #662): what the runtime KEEPS per closed file,
 //! per closed socket and per finished proc — counted, not sampled.
 //!
-//! ws57 measured a serving process's remaining growth as three residues
+//! lobo#71 measured a serving process's remaining growth as three residues
 //! in the runtime: 4 bytes per `fs_open` (a slot of the file table), 56
 //! per socket (a slot of the socket table) and about 277 per spawned,
 //! monitored proc (its monitor channel, leaked into the program as a
@@ -321,7 +321,7 @@ mod procs {
         (got, word)
     }
 
-    /// wolf-lang#662: spawn, monitor, receive the exit — ws57's p12 at
+    /// wolf-lang#662: spawn, monitor, receive the exit — lobo#71's p12 at
     /// the shims. Trunk keeps about 277 bytes a proc (the monitor's
     /// channel is never freed).
     #[test]

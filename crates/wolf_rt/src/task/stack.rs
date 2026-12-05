@@ -107,7 +107,7 @@ impl TaskStack {
         // No transparent huge pages on a task stack (s231): on a host
         // whose THP mode is `always`, the first touch of a stack could
         // fault in a whole 2 MiB page, so a parked task's stack cost
-        // 2 MiB or 8 KiB depending on what the kernel had free (kasumi:
+        // 2 MiB or 8 KiB depending on what the kernel had free (a Linux host:
         // 64 of 2,031 stacks were huge, 45 % of the process's RSS). A
         // stack is touched a page at a time; it is paged that way.
         #[cfg(target_os = "linux")]
@@ -440,7 +440,7 @@ fn ensure_altstack() -> Option<*mut libc::c_void> {
 /// it may grow down to `RLIMIT_STACK` below its top, never into the
 /// mapping beneath it; the guard is the page under that floor. These are
 /// the bounds glibc's `pthread_getattr_np` reports for the main thread,
-/// measured black-box on kasumi (the s265 note, `stackprobe`) and held by
+/// measured black-box on a Linux host (the s265 note, `stackprobe`) and held by
 /// `tests/main_stack_bounds.rs` under five limits and environments; the
 /// cost it avoids is that call's stdio and scanf over the same file, its
 /// `fstat` and its CPU-set query. Nothing here allocates or locks, so the

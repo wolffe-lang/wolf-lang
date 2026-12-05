@@ -24,7 +24,7 @@
 //! connection, one winner — answers `WouldBlock` and the runtime goes
 //! back to the reactor against the SAME budget instead of parking in
 //! the kernel's accept queue with the deadline already spent (the
-//! shape ws17 measured: a hand alive at 0.0% CPU that answers nothing
+//! measured shape: a hand alive at 0.0% CPU that answers nothing
 //! until the next connection). Since s141 (#257, `[os.net.io]`) THE
 //! SYSCALL GOES FIRST on every socket: streams live non-blocking under
 //! the runtime too, and `read`, `write`, `writev` and `accept` try the
@@ -32,7 +32,7 @@
 //! runtime-owned one: blocking compensation applies, kill teardown
 //! reaches it, deadlines compose) happens only when the kernel answers
 //! `WouldBlock`, and the retry after the wake goes against the budget
-//! computed when the call began, never a fresh one. lobo ws22 measured
+//! computed when the call began, never a fresh one. lobo measured
 //! the pre-syscall park at ~30 of 63 µs per keepalive request — three
 //! round-trips through the `wolf-reactor` thread for sockets `net_wait`
 //! had already reported ready — and a read on a ready socket now
@@ -1161,7 +1161,7 @@ type ParkSpec = ();
 /// is answered by the first attempt and never touches the reactor: no
 /// waiter cell, no lock handshake, no `kevent`, no condvar. That
 /// round-trip was ~30 of the 63 µs a wolf HTTP server spent per
-/// keepalive request (lobo ws22, `sample(1)`, macOS arm64).
+/// keepalive request (lobo, `sample(1)`, macOS arm64).
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn try_then_park<T>(
     spec: ParkSpec,
