@@ -3334,7 +3334,7 @@ they are in the prelude.
 A grep for the eleven in wolf-std `fd6bcdcb`, boreutils `9819e449`, lobo
 `570e2a95`, pelt `00e15ca4`, pax `c81d464f`, muzzle `44387d08`, the book
 `0a5fecc0` and wolf-lsp `097bbcf0` found **no declaration**; one use, in
-boreutils' `notes/bu21/census/missing/euid/p.lu` (a probe for the
+boreutils#26's `euid` census file (a probe for the
 missing builtin, not built). wolf-lang#727 and wolf-lang#757 add no prelude name.
 
 **Capabilities.** `os_term_size` and `os_term_chars` are `io`
@@ -4125,7 +4125,7 @@ A grep for a declaration (`fn`, `let`, `var`, `const`, `type`,
 `abc59f5b`, lobo `d6bd15b2`, pelt `84a02dc1`, pax `1af462d5`, muzzle
 `7c95300e` and the book `2504a0fc` found **none**. The only calls are
 boreutils#26 probes for the then-missing builtins
-(`notes/bu21/census/missing/`), which are notes and are not built. wolf-lang#657,
+(its census notes), which are not built. wolf-lang#657,
 wolf-lang#666, wolf-lang#668 and wolf-lang#697 add no prelude name.
 
 **Spellings ruled, each as implemented:** wolf-lang#657 (R1–R8, A
