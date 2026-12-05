@@ -14,7 +14,7 @@
 //! discriminant; the `const` block keeps the ends, this keeps the
 //! membership.
 //!
-//! Seen red before it was trusted (s175's report, kasumi): a planted
+//! Seen red before it was trusted (wolf-lang#440's report): a planted
 //! `ZzzKw` after `LParen` fails here with `outside the run`. A planted
 //! `Zzz` between `AsKw` and `LParen` never reaches this test — kind.rs's
 //! own width assertion refuses the build first — so the intruder arm
