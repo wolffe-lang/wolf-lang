@@ -1,4 +1,4 @@
-//! The `pairs()` walk as a view (s273, wolf-lang#972) — when a `for`
+//! The `pairs()` walk as a view (wolf-lang#1002, wolf-lang#972) — when a `for`
 //! over `m.pairs()` may read the map's own entries instead of a fresh
 //! list of them.
 //!

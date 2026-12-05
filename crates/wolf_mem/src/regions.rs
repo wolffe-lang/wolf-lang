@@ -1,6 +1,6 @@
-//! Region inference (s19 Targets 1–3, 5): allocation-site region
+//! Region inference: allocation-site region
 //! attribution with Cyclone-rule signature defaults, and the
-//! escape-to-stack promotion facts c05/s26 consume.
+//! escape-to-stack promotion facts c05 consumes.
 //!
 //! # The model
 //!
@@ -8,7 +8,7 @@
 //! call result — `[mem.model.alloc]`; there is no `new` keyword) is
 //! attributed to the **ambient region** at its site: the innermost
 //! enclosing `in r { }` / `region name { }` scope, else the function's
-//! implicit caller-region parameter (`[mem.region.create.3]`, D12).
+//! implicit caller-region parameter (`[mem.region.create.3]`).
 //! Inference is unification-based over the function's region
 //! variables and **intraprocedural only** — call sites see the
 //! callee's *default* Cyclone scheme (every heap-reaching parameter
@@ -19,7 +19,7 @@
 //!
 //! - `Scope`/`Value` regions (syntactic introductions) are **rigid**:
 //!   they unify only with themselves. Two that never unify denote
-//!   provably distinct regions — the crate invariant s20's
+//!   provably distinct regions — the crate invariant the region checker's
 //!   disjointness argument stands on (`[mem.region.create.2]`).
 //! - `Caller` and `Static` are rigid classes; `Static` outlives
 //!   everything (returning static data is always legal).
@@ -43,7 +43,7 @@
 //! a literal allocation site whose value provably stays in-frame
 //! (never returned, never passed `take`/`mut`, never stored to module
 //! state, never caught by a region close) gets a per-site stack fact.
-//! Both are facts only — no codegen until c05/s26 — and must be
+//! Both are facts only — no codegen until c05 — and must be
 //! semantically invisible (`[mem.region.promote.1]`).
 
 use wolf_span::Span;
@@ -151,7 +151,7 @@ impl RegionTable {
 }
 
 /// The per-function inference record: the reviewable dump surface and
-/// the promotion facts (s26's input).
+/// the promotion facts (the optimizer's input).
 #[derive(Debug)]
 pub struct RegionSummary {
     pub name: String,
@@ -165,7 +165,7 @@ pub struct RegionSummary {
     /// promotion fact.
     pub promoted: Vec<RegionId>,
     /// Promoted regions with **no allocation site at all** and **no
-    /// call in their extent** (s68, W1001; r04/#192 added the second
+    /// call in their extent** (`955bb58`, W1001; r04/#192 added the second
     /// half): pure ceremony — nothing is ever built in them, their
     /// handle never leaves the frame (promotion's own proof), and no
     /// callee could have filled them behind this frame's back.
@@ -225,7 +225,7 @@ impl RegionSummary {
             let _ = writeln!(out, "  {line}");
         }
         for s in &self.sites {
-            // s233: a `Copy` parameter's pseudo-site is the must-join
+            // wolf-lang#727: a `Copy` parameter's pseudo-site is the must-join
             // check's alone — no allocation, nothing to show.
             if s.kind == SiteKind::ParamBytes {
                 continue;
@@ -295,7 +295,7 @@ pub(crate) fn summarize(
     // W1001's fact: a promoted region no site ever resolved into AND
     // no call ever stood open over. The second clause is #192 — the
     // in-frame site list is silent about a callee's own allocations,
-    // which D12 charges to the caller's ambient, so a region merely
+    // which the ambient law charges to the caller's ambient, so a region merely
     // ambient over a call may be doing all the work its block was
     // written for. Warning "nothing lives here — delete the region"
     // there was advice measured at 82 MB.

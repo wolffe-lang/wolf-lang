@@ -1,8 +1,8 @@
-//! s233 (wolf-lang#678's helper half, `[conc.proc.arg]`): the must-join
+//! wolf-lang#727 (wolf-lang#678's helper half, `[conc.proc.arg]`): the must-join
 //! check — a function that leaves a proc running with bytes its caller
 //! owns.
 //!
-//! s229 holds a `spawn proc` argument to the frame rule: bytes in a
+//! wolf-lang#697 holds a `spawn proc` argument to the frame rule: bytes in a
 //! region local to the spawning frame are E1010 at the argument. A
 //! PARAMETER's bytes pass there, because they outlive the frame — but
 //! the proc may outlive the frame too. `fn helper(s: str) { spawn proc
@@ -57,7 +57,7 @@ use crate::place::Base;
 pub(crate) enum Mark {
     /// The declared parameter at this index (the receiver is 0).
     Param(u32),
-    /// The function's caller's current region (D12's ambient).
+    /// The function's caller's current region (the ambient).
     Ambient,
 }
 

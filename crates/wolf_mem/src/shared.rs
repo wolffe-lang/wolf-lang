@@ -1,4 +1,4 @@
-//! s21 — the type-level acyclicity law of strong `shared` edges
+//! the type-level acyclicity law of strong `shared` edges
 //! (`[mem.shared.rc.2]`, E1006).
 //!
 //! `shared T` drops its payload when the last strong count drops; a
@@ -8,7 +8,7 @@
 //! recovery in `[mem.ub.defined]`). So the strong type-reachability
 //! graph must be a DAG, checked here at type-definition sites: `T`
 //! strongly-reaches `U` when a field/variant path of `T` embeds `U`
-//! by value (including through the s21 containers `List`/`Pool`,
+//! by value (including through the containers `List`/`Pool`,
 //! tuples, error unions and rows) or holds `shared U`. `weak`,
 //! `handle`, raw pointers, and function types are not strong edges —
 //! they are exactly the sanctioned back-edge vocabulary.
