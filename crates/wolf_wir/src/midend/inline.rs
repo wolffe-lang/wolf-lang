@@ -30,7 +30,7 @@
 //! Multi-block pure/eu callees inline freely with the same join. Recursive
 //! and SCC-internal calls never inline.
 //!
-//! s43 adds a [`Scope`]: which callees this run may CONSIDER at all.
+//! There is also a [`Scope`]: which callees this run may CONSIDER at all.
 //! The whole-program pipeline uses it twice — the module phase sees
 //! only same-module callees (thin-LTO's per-module optimization), the
 //! cross-cluster phase sees its cluster's members plus the bodies the
@@ -59,7 +59,7 @@ pub(crate) struct Scope<'a> {
     /// function (the `c055bf8` whole-module behaviour).
     pub allow: Option<&'a BTreeSet<String>>,
     /// Names imported from ANOTHER cluster: accepting one is a
-    /// cross-cluster inline (the s43 evidence counter).
+    /// cross-cluster inline (the whole-program evidence counter).
     pub imported: Option<&'a BTreeSet<String>>,
     /// Home modules, for the cross-module counter.
     pub homes: Option<&'a Homes>,

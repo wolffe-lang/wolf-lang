@@ -86,7 +86,7 @@ pub struct WholeProgram {
     pub stats: WpStats,
 }
 
-/// Whole-program evidence (the s43 half of the mid-end's counters).
+/// Whole-program evidence (the whole-program half of the mid-end's counters).
 #[derive(Clone, Debug, Default)]
 pub struct WpStats {
     /// The `c055bf8` counters, accumulated over every phase.
@@ -110,7 +110,7 @@ pub struct WpStats {
     pub summary_version: u32,
     /// How much of the supplied `.wprof` applied to this build (`9f7bdfe`).
     /// `None` when no profile was supplied — the normal case, and the
-    /// one that must look and behave exactly like s43's.
+    /// one that must look and behave exactly like the pipeline before profiles.
     pub profile: Option<crate::profile::Coverage>,
 }
 
@@ -249,7 +249,7 @@ pub fn optimize_whole_program(
     let mut summary = super::summary::summarize(m, homes);
     // The profile enters here, by content hash. With no profile this is
     // skipped entirely and every `hot=` stays `-`, so everything below
-    // is the s43 pipeline unchanged.
+    // is the unprofiled pipeline unchanged.
     let early_coverage = opts
         .profile
         .as_ref()

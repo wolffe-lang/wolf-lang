@@ -352,7 +352,7 @@ fn collect_lu(dir: &Path, out: &mut Vec<PathBuf>) {
             collect_lu(&p, out);
         } else if p.extension().is_some_and(|e| e == "lu")
             // Corpus entries are standalone files (the `check:` +
-            // `phase:` pair, D59); members compile through their entry.
+            // `phase:` pair); members compile through their entry.
             && std::fs::read(&p).is_ok_and(|src| wolf_sema::is_standalone_entry(
                 &p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 &src,

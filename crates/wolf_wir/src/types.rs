@@ -1,6 +1,6 @@
 //! WIR types v0: machine scalars, `ptr` (provenance rides in
-//! facts, s26), the `mem`/`io` effect-token types, and small aggregates
-//! by value list. In-crate interner; sema types map onto these in s25.
+//! facts), the `mem`/`io` effect-token types, and small aggregates
+//! by value list. In-crate interner; sema types map onto these in the builder.
 
 use crate::entity::{PrimaryMap, entity_id};
 use std::collections::HashMap;
@@ -12,7 +12,7 @@ entity_id!(
 
 entity_id!(
     /// A function-scoped region identity. `mem.r0` is the effect token
-    /// for region r0; real region semantics land in s26 — s24 carries
+    /// for region r0; real region semantics land with the memory lowering — the data model carries
     /// the identity so tokens and region facts name the same thing.
     pub struct RegionId, "r"
 );
@@ -253,8 +253,8 @@ impl TypeInterner {
     }
 }
 
-/// The f64 boundary pair for a float→int trapping conversion (D54.4,
-/// `[type.numlit.cast.trunc]`): the caller traps when
+/// The f64 boundary pair for a float→int trapping conversion
+/// (`[type.numlit.cast.trunc]`): the caller traps when
 /// `f <= lo || f >= hi || f is NaN`, otherwise truncates toward zero.
 /// The bounds sit just OUTSIDE the target's representable range, so an
 /// in-range input never traps and an out-of-range one always does.

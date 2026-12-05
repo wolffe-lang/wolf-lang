@@ -1,4 +1,4 @@
-//! Module summaries (s43 target 4) — the thin-LTO spine.
+//! Module summaries — the thin-LTO spine.
 //!
 //! A summary is everything the whole-program phase needs to reason
 //! about a function WITHOUT loading its body: size, call edges, the
@@ -63,7 +63,7 @@
 //!   up to local names only; see [`super::dedup::body_hash`]).
 //! - `facts` — the D2 fact digest: counts per fact kind, in the fixed
 //!   order region/noalias/range/deref/frozen.
-//! - `hot` — the hotness hint. **s43 reserved this slot and `9f7bdfe` fills
+//! - `hot` — the hotness hint. **The first format reserved this slot and `9f7bdfe` fills
 //!   it; the format did not change to accommodate it, which is the
 //!   whole point of having reserved it.** `-` means *unknown* (no
 //!   profile, or a profile with no record for this body) and is the

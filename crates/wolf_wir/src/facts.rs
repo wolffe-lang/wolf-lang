@@ -19,7 +19,7 @@
 //! | branch-refined index range (bounds)  | `bounds.br`           |
 //! | value derived from a specific op     | `op` / `op %v`        |
 //!
-//! s26 additionally admits OP-derived forms the verifier re-derives
+//! The memory lowering additionally admits OP-derived forms the verifier re-derives
 //! locally: `region`/`deref` citing a `region.alloc`/`stack.alloc`
 //! def, `frozen` citing a `sync.freeze` def, and `range` citing the
 //! subject's own defining op (checked-arith postconditions, X3's
@@ -96,7 +96,7 @@ impl FactKind {
 pub enum Theorem {
     /// Exclusivity of a `mut` parameter (⇒ noalias + deref).
     ExclMut,
-    /// Field-granular disjointness of two derived pointers (s18's
+    /// Field-granular disjointness of two derived pointers (the
     /// place-disjointness theorem; ⇒ noalias).
     ExclField,
     /// Frozen immutability of a `read` parameter (⇒ frozen, noalias, deref).
@@ -157,7 +157,7 @@ pub enum Just {
     /// dominates both subjects — per the custody model: the versioner
     /// that minted the fact owns the extent arithmetic, exactly as
     /// c04 owns a theorem tag's proof. The guard IS the proof, which
-    /// is what makes this D44-addendum-safe: no range of inputs can
+    /// is what makes this safe by the no-fact-without-a-proof rule: no range of inputs can
     /// make the claim false on the path where it exists.
     Guard(Value),
 }

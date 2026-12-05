@@ -1,4 +1,4 @@
-//! WIR-level content-hash deduplication (s43 target 3, D8 — the
+//! WIR-level content-hash deduplication (the
 //! volume killer).
 //!
 //! Two bodies that differ in nothing but their local names are ONE
@@ -33,7 +33,7 @@
 //!
 //! # What is NOT merged
 //!
-//! - **Exported** functions (D19 C membrane): the linker symbol must
+//! - **Exported** functions (the C membrane): the linker symbol must
 //!   exist at its own name.
 //! - **`main`**: the entry shim imports it by name.
 //! - **Address-taken** functions (`func.addr`, i.e. every task entry):
@@ -56,7 +56,7 @@
 //! retargeted to the representative (direct calls, no PLT-style
 //! indirection). Release-tier debug info is `DwarfFidelity::None`
 //! (`c650e73`), so the contract's "alias → DW entries" obligation has no
-//! surface to land on yet — recorded for c09's closeout and s58.
+//! surface to land on yet — recorded for c09's closeout.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
