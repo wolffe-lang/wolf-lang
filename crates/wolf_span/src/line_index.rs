@@ -1,4 +1,4 @@
-//! Byte offset → line/column lookup (s10).
+//! Byte offset → line/column lookup.
 //!
 //! The diagnostics renderer needs `file:line:col` loci and per-line
 //! slices of the source. [`LineIndex`] is built once per file — a
@@ -32,7 +32,7 @@ pub struct LineIndex {
 
 impl LineIndex {
     /// Index `src`. Panics on buffers longer than `u32::MAX` (spans are
-    /// `u32` byte offsets, D25 — the lexer enforces the same bound).
+    /// `u32` byte offsets — the lexer enforces the same bound).
     pub fn new(src: &[u8]) -> LineIndex {
         let len = u32::try_from(src.len()).expect("source exceeds u32::MAX bytes");
         let mut starts = vec![0u32];
