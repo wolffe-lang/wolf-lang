@@ -1,4 +1,4 @@
-//! s17 engine tests: method resolution order, receiver modes, enum
+//! Engine tests: method resolution order, receiver modes, enum
 //! variants, trait default bodies, and the closed cast set — the
 //! positive halves whose negatives live in `method_diagnostics.rs`.
 

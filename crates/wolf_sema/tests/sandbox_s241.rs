@@ -1,4 +1,4 @@
-//! wolf-lang#768 (#54's reading): the comptime sandbox
+//! wolf-lang#768: the comptime sandbox
 //! categories of the group send, the move into a group and the host's
 //! signal table, which are also the capabilities `0d1180b` charges a package
 //! for reaching them. A signal to a group or to every process is process

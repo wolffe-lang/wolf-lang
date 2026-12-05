@@ -1,4 +1,4 @@
-//! wolf-lang#747 (#67 R8 and #74's reasoning; ruling owed R5):
+//! wolf-lang#747:
 //! the comptime sandbox categories of the id and owner calls, which are
 //! also the capabilities `0d1180b` charges a package for reaching them.
 //! Reading who the process runs as is process state read and nothing

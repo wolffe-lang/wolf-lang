@@ -34,7 +34,7 @@ pub struct BodyOutcome {
     pub result: BodyResult,
 }
 
-/// The package-level result of the s13 checker.
+/// The package-level result of the checker.
 #[derive(Debug)]
 pub struct Typecheck {
     pub sigs: SigTables,

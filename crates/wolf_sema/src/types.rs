@@ -53,7 +53,7 @@ pub enum Prim {
     /// the surrogate gap `0xD800..=0xDFFF`. Deliberately NOT an
     /// integer type — no arithmetic, no numeric-literal adoption; the
     /// only numeric bridges are the spelled casts (`char as int`
-    /// total, `int as char` trapping per D56's family).
+    /// total, `int as char` trapping).
     Char,
 }
 
@@ -131,14 +131,14 @@ impl Prim {
 
 /// The closed family of comptime reflection types (s16). Small on
 /// purpose: reflection consumes and produces *semantic* values — types,
-/// fields, variants, traits — never syntax (the D29 amendment).
+/// fields, variants, traits — never syntax.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub enum MetaTy {
     /// `typeinfo(T)` — kind, name, fields, variants, implemented
     /// traits. Field offsets stay unresolved until c05 lays types out.
     TypeInfo,
     /// `typeinfo(T).fields` — the field list (`.len` today; indexing
-    /// arrives with s17 brackets).
+    /// arrives with brackets).
     FieldList,
     /// One field description: `.name`, `.ty`.
     Field,
@@ -166,7 +166,7 @@ impl MetaTy {
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum TyKind {
     /// A broken tree types as `<error>` and unifies with everything
-    /// silently (D22 — no cascades off a wreck).
+    /// silently (no cascades off a wreck).
     Error,
     /// The type of `return`/`break`/diverging expressions; unifies with
     /// everything (bottom).
@@ -214,7 +214,7 @@ pub enum TyKind {
     /// never breaks a rest-arm consumer.
     OpenTail,
     /// A range expression's builtin type (closed family — `for` iterates
-    /// it without any trait machinery; D25).
+    /// it without any trait machinery).
     Range(TyId),
     /// A nominal struct/enum: (module index, item name). Field/variant
     /// structure lives in the signature tables, not here.
@@ -230,7 +230,7 @@ pub enum TyKind {
         args: Vec<TyId>,
     },
     /// A rigid (universal) type variable — a generic item's parameter
-    /// inside its own body. Unifies only with itself; the s14 trait
+    /// inside its own body. Unifies only with itself; the trait
     /// engine instantiates these.
     Rigid(String),
     /// An existential inference variable, per body ([`crate::unify`]).
@@ -244,8 +244,8 @@ pub enum TyKind {
     Handle(TyId),
     Weak(TyId),
     Distinct(TyId),
-    /// The two prelude containers the memory-tier corpus rests on
-    ///: `List[T]` (growable sequence, `bounds`-trapping index)
+    /// The two prelude containers the memory-tier corpus rests on:
+    /// `List[T]` (growable sequence, `bounds`-trapping index)
     /// and `Pool[T]` (generational slab behind `handle T`, X5). Typed
     /// as builtins exactly like `Shared`/`Handle` — *not* the generic
     /// std surface (s16 generic data / `01ab40c` std own that); every other
@@ -264,7 +264,7 @@ pub enum TyKind {
     /// sync surface subsumes these later. `Chan` is `channel[T](n)`'s
     /// value ([conc.chan.type]); `Mutex` is the `sync` wrapper the
     /// `when` construct acquires ([conc.when.body]); `TaskScope` is
-    /// the handle a `scope name { … }` block binds (D16: scope
+    /// the handle a `scope name { … }` block binds (scope
     /// handles are ordinary values, passable as parameters).
     Chan(TyId),
     Mutex(TyId),
@@ -279,12 +279,12 @@ pub enum TyKind {
     /// `Proc[T]` rather than a bare `Proc`. A proc whose callee
     /// returns nothing is `Proc[()]`.
     Proc(TyId),
-    /// A proc exit reason ([conc.proc.exit]'s closed set as a value,
-    /// D30) — what a monitor channel delivers; `is_normal`/
+    /// A proc exit reason ([conc.proc.exit]'s closed set as a value)
+    /// — what a monitor channel delivers; `is_normal`/
     /// `is_error`/`is_killed`/`is_cancelled` observe the class.
     ExitReason,
-    /// `dyn Trait` with the trait resolved to its defining module
-    ///. Dyn-safety is checked where the type is written; witness
+    /// `dyn Trait` with the trait resolved to its defining module.
+    /// Dyn-safety is checked where the type is written; witness
     /// layout is c05's.
     Dyn {
         module: u32,
@@ -304,7 +304,7 @@ pub enum TyKind {
     /// only during semantic analysis — reflection values never reach
     /// runtime code, and no runtime type ever unifies with one.
     Meta(MetaTy),
-    /// A type form s13 elaborates only as an opaque token (generic
+    /// A type form the checker elaborates only as an opaque token (generic
     /// instantiations like `List[int]`). Carries its rendered source
     /// form; equal only to the identical rendering. Any *operation* on
     /// a value of this type is NotYetCheckable — never guessed.
@@ -461,7 +461,7 @@ pub fn render_row(
     }
 }
 
-/// The structural row delta (D22/E0602): tags of `a` absent from `b`,
+/// The structural row delta (E0602): tags of `a` absent from `b`,
 /// tags of `b` absent from `a`, and shared tags whose payloads differ —
 /// each rendered as source spells it. Never renders whole rows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -659,8 +659,8 @@ pub fn diff(
             diff(table, *x, *y, resolve, out, "the success type");
             if rx != ry {
                 // Row mismatches render tags-missing/tags-extra only —
-                // never a dump of both full rows (D22, the Koka
-                // degradation s15 exists to beat).
+                // never a dump of both full rows (the Koka
+                // degradation the row engine exists to beat).
                 match row_delta(table, *rx, *ry, resolve) {
                     Some(d) if !d.is_empty() => {
                         if !d.only_in_a.is_empty() {
@@ -697,7 +697,7 @@ pub fn diff(
     }
 }
 
-/// Substitute rigid type variables by name (s14 instantiation: an
+/// Substitute rigid type variables by name (instantiation: an
 /// archetype's rigids become the call's inference variables; a trait
 /// member's `Self` becomes the impl's self type). Structural and
 /// total — unknown rigids pass through unchanged.

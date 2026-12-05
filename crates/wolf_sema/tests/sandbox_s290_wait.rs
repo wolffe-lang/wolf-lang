@@ -1,4 +1,4 @@
-//! wolf-lang#1102, the one wait (D33; `[os.ready.wait]`, `[os.ready.set]`,
+//! wolf-lang#1102, the one wait (`[os.ready.wait]`, `[os.ready.set]`,
 //! `[os.net.write.some]`, `[os.net.peer.cred]`): the comptime sandbox
 //! categories of the seven calls, which are also the capabilities a
 //! package is charged for reaching them.

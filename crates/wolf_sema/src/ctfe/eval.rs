@@ -58,7 +58,7 @@ pub const DEFAULT_FUEL: u64 = 1_000_000;
 pub const DEFAULT_HEAP: u64 = 65_536;
 pub const DEFAULT_DEPTH: u32 = 256;
 /// Hard ceilings: an attribute may raise a budget this far and no
-/// further (the "never disableable" half of D33).
+/// further (the "never disableable" half of the sandbox rule).
 pub const MAX_FUEL: u64 = 1 << 32;
 pub const MAX_HEAP: u64 = 1 << 24;
 pub const MAX_DEPTH: u32 = 1 << 16;
@@ -86,7 +86,7 @@ pub struct FrameNote {
 /// Why comptime evaluation stopped.
 #[derive(Clone, Debug)]
 pub enum FaultKind {
-    /// D33: the sandbox refused an ambient-IO reach (E0701).
+    /// The sandbox refused an ambient-IO reach (E0701).
     Sandbox {
         name: String,
         category: SandboxCategory,
@@ -1297,7 +1297,7 @@ impl<'a> Engine<'a> {
             }
             SyntaxKind::LetDecl | SyntaxKind::VarDecl => {
                 // Binders schedule right to left on the work stack so
-                // they EVALUATE left to right (D63: a group is the
+                // they EVALUATE left to right (a group is the
                 // sequence of single bindings).
                 let binders = wolf_ast::binding_binders(node);
                 let mut steps = Vec::new();

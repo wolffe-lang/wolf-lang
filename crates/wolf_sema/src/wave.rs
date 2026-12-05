@@ -35,7 +35,7 @@
 //!   `mut` parameters never written (with the drop-the-`mut` fix-it),
 //!   W1003 `take` parameters returned unchanged;
 //! - [`check_package`] — the **package-shape** pass over the resolved
-//!   module graph (D32 lived experience): W0314 one-item modules,
+//!   module graph (directory modules in practice): W0314 one-item modules,
 //!   W0315 `pub(pkg)` items nothing else in the package uses, W0316
 //!   modules importing their own ancestor (the cyclic-adjacent shape
 //!   short of the hard error).
@@ -211,7 +211,7 @@ impl Wave<'_> {
             _ => return,
         };
         // Every binder of the declaration (a comma group has several —
-        // D63).
+        // one per name).
         for pat in wolf_ast::binding_binders(node)
             .into_iter()
             .filter_map(|b| b.pattern)

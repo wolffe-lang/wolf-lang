@@ -1,7 +1,7 @@
-//! The unsafety audit surface (s22 — the I13 precursor `wolf
+//! The unsafety audit surface (the I13 precursor `wolf
 //! audit-surface`; `wolf audit` proper is `9107242`).
 //!
-//! D11's deal is that unsafety is *greppable*: three rings — `unsafe`
+//! The unsafe tier's deal is that unsafety is *greppable*: three rings — `unsafe`
 //! blocks, the `#[trusted]` manifest, inline C/asm — plus exactly two
 //! re-entry doors. This module renders the complete inventory of a
 //! package (diffable, CI-logged, snapshot-tested) and enforces the

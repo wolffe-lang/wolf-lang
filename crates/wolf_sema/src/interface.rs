@@ -11,7 +11,7 @@
 //! paths with spans stripped, nothing serialized ever passes through
 //! hash-map iteration order, and no absolute path or timestamp exists
 //! anywhere in the format — two builds of the same source on any host
-//! are byte-identical (D33 synergy, CI-checked).
+//! are byte-identical (CI-checked).
 //!
 //! **What the two hashes are over** (ruled at wolf-lang#296, wolf-lang#292):
 //! the interface's own CONTENT — the edition (the language-surface
@@ -36,7 +36,7 @@
 //! compilation will consume (exercised by round-trip tests today), and
 //! [`pretty`] backs `wolf interface`.
 //!
-//! s14 extends the format with impl rows (headers + associated-type
+//! Traits extend the format with impl rows (headers + associated-type
 //! rewrites, canonical order) and per-trait dyn-safety records (the
 //! dyn-safe method set, canonical order). Both ride in BOTH hash
 //! partitions: coherence makes an impl addition anywhere an
@@ -116,7 +116,7 @@ pub struct Interface {
     /// Dyn-safety records for the module's exported traits,
     /// sorted by name.
     pub dyns: Vec<IfaceTraitDyn>,
-    /// s22 — the module's `#[trusted]` roster (D11 ring 2): every
+    /// The module's `#[trusted]` roster (unsafe-tier ring 2): every
     /// trusted function with its declared obligation, sorted by name.
     /// **All visibilities appear** — trust is supply-chain surface,
     /// not signature surface — and the roster rides in BOTH hash
@@ -769,7 +769,7 @@ fn render_item_sig(pkg: &Package, module: usize, item: &crate::graph::Item) -> S
                 "var"
             };
             // The binder that declares THIS name (a comma group has
-            // several — D63); fall back to the first.
+            // several); fall back to the first.
             let binders = wolf_ast::binding_binders(node);
             let owner = binders
                 .iter()
@@ -856,13 +856,13 @@ fn render_fn(ctx: &mut SigCtx<'_>, node: &GreenNode) -> String {
     out
 }
 
-/// The fn's derived region scheme (s20 — the scheme-carrying
+/// The fn's derived region scheme (the scheme-carrying
 /// interface). The Cyclone defaults, spelled explicitly and hashed
 /// with the signature: `-` is a Copy-shaped position (no region
 /// content), `ρN` a fresh generalized region per heap-reaching
 /// parameter, `ρN region` a first-class region value (the parameter
-/// *is* its region's handle), and a heap result lands in `ρ_caller`
-///; a returned region value is callee-created, fresh on the
+/// *is* its region's handle), and a heap result lands in `ρ_caller`;
+/// a returned region value is callee-created, fresh on the
 /// caller's side. Today every scheme IS the default — this makes the
 /// contract an interface artifact, so call-site instantiation errors
 /// have a signature-side fact to cite, and a future annotation
@@ -1131,8 +1131,8 @@ fn render_type(ctx: &SigCtx<'_>, node: &GreenNode) -> String {
                     .map(|a| {
                         if a.kind == SyntaxKind::TypeArgPending {
                             // Expression-shaped const generic: token
-                            // text, whitespace-normalized (D29 defers
-                            // evaluation to s13+).
+                            // text, whitespace-normalized (evaluation is
+                            // deferred to the checker).
                             a.tokens()
                                 .map(|t| ctx.text(t.span))
                                 .collect::<Vec<_>>()
@@ -1281,7 +1281,7 @@ mod tests {
         let ifaces = build_interfaces(&p);
         let root = ifaces.last().expect("root last");
         let go = root.items.iter().find(|i| i.name == "go").expect("go");
-        // s20: heap-reaching signatures carry their derived region
+        // Heap-reaching signatures carry their derived region
         // scheme (the Cyclone defaults, made interface surface).
         assert_eq!(
             go.sig,

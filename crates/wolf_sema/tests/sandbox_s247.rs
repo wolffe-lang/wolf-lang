@@ -1,4 +1,4 @@
-//! wolf-lang#803 (D33; ruling #90, `[os.proc.fork]`; ruling asked, recommendation
+//! wolf-lang#803 (`[os.proc.fork]`; its recommendation
 //! implemented): the comptime sandbox category of the fork, which is also
 //! the capability `0d1180b` charges a package for reaching it. A fork is
 //! process control — `exec`, with `os_spawn` and `os_exec` (at comptime it

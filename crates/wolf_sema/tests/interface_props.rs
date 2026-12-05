@@ -1,4 +1,4 @@
-//! The `wolfi` stability properties (s12 acceptance): byte determinism
+//! The `wolfi` stability properties: byte determinism
 //! across independent builds, and the two-hash invariance matrix —
 //! body edits move neither hash, `pub` signature edits move both,
 //! `pub(pkg)`-only edits move only `pkg_hash`, and whitespace / file
@@ -213,7 +213,7 @@ fn file_order_within_the_directory_changes_nothing() {
 
 #[test]
 fn private_inferred_row_churn_moves_no_hash() {
-    // s15: a private `-> !T` function's *sealed* row is derived from
+    // A private `-> !T` function's *sealed* row is derived from
     // its body — and bodies never serialize, private items never
     // appear, so growing/shrinking/renaming its tags moves nothing.
     let base = interfaces(&[

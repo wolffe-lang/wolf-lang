@@ -1,4 +1,4 @@
-//! The comptime/CTFE engine (s16, D29/D33).
+//! The comptime/CTFE engine.
 //!
 //! Structure:
 //! - [`value`] — the interned, content-hashable value arena (scalars,
@@ -6,12 +6,12 @@
 //! - [`eval`] — the tree-walking machine over typed HIR: explicit
 //!   value stack + environment frames, memoized per (function,
 //!   argument hash), budgeted (fuel/heap/depth — never disableable);
-//! - [`intrinsics`] — the explicit comptime allowlist and the D33
+//! - [`intrinsics`] — the explicit comptime allowlist and the comptime
 //!   sandbox tables (every ambient surface refused *with its reason*);
 //! - [`norm`] — const-generic ring normalization (the `N+1 ≡ 1+N`
 //!   fix, with the witness line drawn exactly where documented);
 //! - [`derive`] — the reflection derive exemplar whose generated
-//!   impls pass ordinary s14 checking, with staged diagnostics.
+//!   impls pass ordinary trait checking, with staged diagnostics.
 //!
 //! This module also owns the package-level comptime pass
 //! ([`run_package`]): after bodies check, every registered comptime

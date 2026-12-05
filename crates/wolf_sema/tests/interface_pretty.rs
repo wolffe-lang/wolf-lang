@@ -1,7 +1,7 @@
 //! Snapshot of the `wolf interface` rendering for a representative
-//! corpus module (s01's interface-dump snapshot family, activated by
-//! s12). Runs the real corpus case through the same entry rules the
-//! driver uses: membership per D59 (plain siblings join; standalone
+//! corpus module (the interface-dump snapshot family, activated by
+//! name resolution). Runs the real corpus case through the same entry rules the
+//! driver uses: membership (plain siblings join; standalone
 //! entries stay out).
 
 use std::path::Path;

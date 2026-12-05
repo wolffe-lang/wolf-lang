@@ -16,7 +16,7 @@
 //! files are remembered per module so diagnostics can explain a name
 //! that *would* resolve if the file had joined.
 //!
-//! This pass (pass A of s12's two-pass design) parses each loaded file,
+//! This pass (pass A of the two-pass design) parses each loaded file,
 //! collects the per-module item table (duplicate definitions report
 //! [`wolf_diag::codes::E0302`] here, with both spans), resolves every
 //! file's import prefix to concrete bindings, records the dependency
@@ -95,7 +95,7 @@ pub trait ModuleLoader {
 }
 
 /// Why a file is a *standalone entry* — its own compilation root,
-/// never a member of its directory's module (D59, `de9593b`;
+/// never a member of its directory's module (`de9593b`;
 /// `[conf.directive.standalone]`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StandaloneMark {
@@ -221,7 +221,7 @@ pub struct DiskLoader<'a> {
 /// — anchors to `./hello.lu`: the package root is then a directory
 /// that can be read, and the entry still equals the path
 /// [`std::fs::read_dir`] hands back for it, so the entry stays the
-/// entry (D59 membership turns on that comparison). Any other path is
+/// entry (membership turns on that comparison). Any other path is
 /// returned unchanged.
 ///
 /// Every verb that interns the entry file itself reads it through this
@@ -723,8 +723,8 @@ pub struct ModuleData {
     /// Per file (parallel to `files`): the import bindings, in
     /// declaration order.
     pub bindings: Vec<Vec<Binding>>,
-    /// Sibling files a standalone-entry header kept out of this module
-    ///. Never resolved or compiled — parsed lazily, only when an
+    /// Sibling files a standalone-entry header kept out of this module.
+    /// Never resolved or compiled — parsed lazily, only when an
     /// E0301 wants to say a name *would* resolve if the file joined.
     pub excluded: Vec<RawFile>,
 }
@@ -1491,7 +1491,7 @@ impl LoadState<'_> {
 /// The rider on every `use std.…` miss that reaches the prelude stub
 /// tables (#251): reaching them AT ALL means no std root is configured
 /// and none sits beside the binary, and that is the one fact the reader
-/// needs and cannot guess. Since ruling #29 a release archive carries
+/// needs and cannot guess. A release archive now carries
 /// wolf-std as `std/` beside `wolf`, so this note now speaks to a build
 /// from source or a binary moved away from its archive.
 fn no_std_root_note(d: Diagnostic) -> Diagnostic {
@@ -1774,7 +1774,7 @@ pub(crate) fn pattern_names(node: &GreenNode, src: &[u8]) -> Vec<(String, Span)>
             | SyntaxKind::StructPat
             | SyntaxKind::FieldPat => {
                 // A PathPat's path is a tag/variant (type-dependent,
-                // s13); only its payload patterns bind. A StructPat's
+                // resolved later); only its payload patterns bind. A StructPat's
                 // path is the type; its FieldPat members bind through
                 // their sub-patterns — the shorthand's own IdentPat,
                 // or the explicit form's pattern (the explicit field

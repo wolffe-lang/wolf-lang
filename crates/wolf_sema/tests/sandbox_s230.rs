@@ -1,4 +1,4 @@
-//! wolf-lang#712 (ruling #54's reading): the comptime sandbox categories of
+//! wolf-lang#712: the comptime sandbox categories of
 //! the calls that change a file, which are also the capabilities `0d1180b`
 //! charges a package for reaching them. The seven `fs_*` calls change
 //! the filesystem — `fs`, refused at comptime with the family

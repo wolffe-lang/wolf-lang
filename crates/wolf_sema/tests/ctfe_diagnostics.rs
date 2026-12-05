@@ -250,7 +250,7 @@ fn main() -> !int { 0 }\n";
         name: "Eq".to_string(),
     };
     // `derive_eq` generates `eq(a, b) -> bool`; this trait wants
-    // `-> int` — ordinary s14 conformance rejects the generated impl.
+    // `-> int` — ordinary trait conformance rejects the generated impl.
     let generated = derive_eq(&tc.sigs, m, "Pt", &tr, &prov).expect("Pt reflects fine");
     let diags = check_generated(&res.package, &tc.sigs, generated, &prov);
     assert!(!diags.is_empty(), "the generated impl must not conform");

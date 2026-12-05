@@ -1,4 +1,4 @@
-//! The `955bb58` first wave: one reviewed snapshot per lint (the s10
+//! The `955bb58` first wave: one reviewed snapshot per lint (the
 //! catalog law, extended to warnings by `5fb500e`). Every fixture here is
 //! the smallest program its lint's scar describes; the corpus twins
 //! live under `corpus/lints/`.
@@ -85,7 +85,7 @@ fn w0305_tag_collides_with_item() {
     );
 }
 
-/// D52 ([gram.expr.tagident]): at a checked position whose expected
+/// The tag rule ([gram.expr.tagident]): at a checked position whose expected
 /// row declares the tag, a local named like it WINS (locals shadow),
 /// and the collision warns at the use — the typing-rung emitter,
 /// beside the wave's declaration-site one above.
