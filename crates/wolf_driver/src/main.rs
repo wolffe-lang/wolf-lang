@@ -83,7 +83,7 @@ fn version_identity(version: &str, commit: Option<&str>, release: bool) -> Strin
 /// The pin clause names the wolf-lang commit the binary was built from,
 /// in the exact `pin <hex>` shape wolf-std's doctor already parses from
 /// a first line — so provenance becomes verifiable from the binary
-/// itself (retiring the sc24-era "trusted from acquisition" WARN at
+/// itself (retiring the earlier "trusted from acquisition" WARN at
 /// wolf-std's next bump). Additive: name and version tokens keep their
 /// r01 positions. An unstamped build has no pin clause to offer.
 fn own_version_line(version: &str, commit: Option<&str>, release: bool) -> String {
@@ -3445,7 +3445,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
 /// program that RAN and returned an error out of `main` exits with.
 /// The cost was measured, not hypothetical: wolf-book's sample runner
 /// carried `run(exit=1)` fences green across four pin bumps for two
-/// programs the compiler never built (bs46, `book/ch15/s5` and
+/// programs the compiler never built (wolf-book#51, `book/ch15/s5` and
 /// `ch15/ex15-2`), and had to add a check that greps this very
 /// function's closing prose to tell a compile failure from a run.
 ///
@@ -4211,7 +4211,7 @@ fn native_run(
 /// `unsupported` verdict carries no partial diagnostics, and a refusal
 /// has no E-code because it is not a fault in the program — but a rig
 /// reading records over a pipe was left with `{"verdict":
-/// "unsupported","diagnostics":[]}` and a bisect (lobo ws13 on a proc
+/// "unsupported","diagnostics":[]}` and a bisect (in lobo, on a proc
 /// spawn). The counterparty never emits these keys, so they take no
 /// part in comparison.
 fn report_refusal(
@@ -4273,7 +4273,7 @@ const PHASES: [&str; 8] = [
 /// Execute a mem-clean package under the s23 miri-lite UB machine and
 /// shape the run-rung observation: verdicts per `[proto.record.verdict]`
 /// (`exit`/`trap`/`ub(mem.ub)`), UB details as `x-ub-*` extension keys
-/// (row, clause, spans — the is04-compatible surface), and the E1401
+/// (row, clause, spans — the oracle-compatible surface), and the E1401
 /// diagnostic naming the row, the responsible operation, and the
 /// licensed optimization (the D2 pairing, executable). An honest
 /// refusal keeps the ladder at `mem`/`unsupported` — the conservatism

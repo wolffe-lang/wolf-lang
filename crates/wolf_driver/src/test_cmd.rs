@@ -840,7 +840,7 @@ pub fn test_cmd(args: &[String]) {
                 // to one native black-box run — the conservatism ledger
                 // stays for `test_*` fns, but a runnable program runs.
                 // s250 (wolf-lang#817): and says so. Until s250 the only
-                // trace was `[native]` in `--json`'s detail, and yw02
+                // trace was `[native]` in `--json`'s detail, and yew#7
                 // read `ok` for ten files of twenty the checked machine
                 // never finished; the row now names the refusal, the
                 // summary counts it, and `--no-native-fallback` makes it
