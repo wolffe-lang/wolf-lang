@@ -1,7 +1,7 @@
-//! Manifest fixtures, good and bad, with reviewed diagnostics (s51).
+//! Manifest fixtures, good and bad, with reviewed diagnostics (`9107242`).
 //!
 //! The bad fixtures pin the E1501/E1502/E1503 surfaces as rendered
-//! human diagnostics — snapshot-reviewed per s01 conventions. The D33
+//! human diagnostics — snapshot-reviewed per the early conventions. The no-build-scripts
 //! rejection (E1503) is the sprint's security witness: a dependency
 //! carrying a build.rs-analog is refused at parse time, before its
 //! content is trusted for anything.
@@ -200,7 +200,7 @@ fn dep_without_source_is_schema_error() {
 
 #[test]
 fn version_range_is_refused() {
-    // No ranges, ever (D33/MVS): a caret is not a version.
+    // No ranges, ever (MVS): a caret is not a version.
     let out = render(
         "wolf.pkg",
         r#"pkg {
@@ -263,8 +263,8 @@ fn syntax_error_is_e1501() {
 
 #[test]
 fn stub_manifest_is_not_an_s51_manifest() {
-    // The s22 line-based stub keeps its meaning: `is_manifest` fences
-    // the two surfaces so stub packages never hit the s51 parser.
+    // The line-based stub keeps its meaning: `is_manifest` fences
+    // the two surfaces so stub packages never hit the `9107242` parser.
     assert!(!manifest::is_manifest("# comment\ntrusted = root\n"));
     assert!(!manifest::is_manifest("lints.deny = W1301\n"));
     assert!(manifest::is_manifest("# comment\npkg {\n}\n"));

@@ -1,5 +1,5 @@
 //! Script mode's manifest: the frontmatter that rides in a `//!` block
-//! (s53). "A script is a first-class package whose manifest rides in
+//! (wolf-lang#79). "A script is a first-class package whose manifest rides in
 //! the module doc comment."
 //!
 //! One schema, one parser, one set of diagnostics — the cargo-script
@@ -27,7 +27,7 @@ use wolf_span::{FileId, Span};
 
 use crate::manifest::{self, Manifest};
 
-/// The frontmatter keys a script may carry (s53 §3).
+/// The frontmatter keys a script may carry (wolf-lang#79 §3).
 pub const SCRIPT_KEYS: &[&str] = &["edition", "wolf", "deps", "features", "capabilities"];
 
 /// A script's frontmatter, located in its own text.
@@ -296,7 +296,7 @@ fn out_of_subset(shadow_text: &str, m: &Manifest) -> Vec<(String, Span)> {
     out
 }
 
-/// The `--locked` refusal (s53 §4): the frontmatter changed since this
+/// The `--locked` refusal (wolf-lang#79 §4): the frontmatter changed since this
 /// script's resolution was pinned. `span` is the frontmatter block —
 /// the thing that moved.
 pub fn drift_diagnostic(span: Span) -> Diagnostic {
@@ -315,7 +315,7 @@ pub fn drift_diagnostic(span: Span) -> Diagnostic {
 }
 
 /// A script's cache identity: `hash(absolute path, frontmatter)` —
-/// s53 §4. Editing the frontmatter changes the id, so a clean
+/// wolf-lang#79 §4. Editing the frontmatter changes the id, so a clean
 /// re-resolve happens by construction and no pin is ever mutated in
 /// place. The path is included because two scripts may carry identical
 /// frontmatter and different `path:` deps resolve relative to them.

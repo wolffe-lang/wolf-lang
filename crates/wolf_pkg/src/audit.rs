@@ -1,4 +1,4 @@
-//! Capability manifests + `wolf audit` (s51 Target 6, I13).
+//! Capability manifests + `wolf audit` (`9107242` Target 6, I13).
 //!
 //! Every package declares its ambient-authority footprint; the audit
 //! surface renders the transitive tree, and upgrades that *acquire*
@@ -7,18 +7,18 @@
 //! reaches a capability it does not declare fails its build (E1504) —
 //! the tree is only trustworthy if it cannot silently under-report.
 //!
-//! What a package REACHES (s217, wolf-lang#615) is four things, each a
+//! What a package REACHES (`0d1180b`, wolf-lang#615) is four things, each a
 //! [`CapUse`] the driver derives from the resolved code: an import of a
 //! capability-carrying std facade module or `import c` ([`Reach::Import`]);
 //! a C declaration of its own — a bodyless `extern "c" fn` or an
-//! `extern "c" let` (s221, wolf-lang#619, ruling #55), which leaves
+//! `extern "c" let` (wolf-lang#650, wolf-lang#619), which leaves
 //! wolf's world exactly as `import c` does ([`Reach::Extern`]); a
 //! prelude host builtin named anywhere in the package's own code — the
 //! sandbox table decides its capability ([`Reach::Builtin`]); and a std
 //! module the package imports whose own code reaches one
-//! ([`Reach::Std`]). Until s217 only the first counted, so a `caps=[]`
+//! ([`Reach::Std`]). Until `0d1180b` only the first counted, so a `caps=[]`
 //! dependency read the filesystem through `fs_read_text` with no
-//! diagnostic and `wolf audit` said `effective: []`; until s221 a
+//! diagnostic and `wolf audit` said `effective: []`; until wolf-lang#650 a
 //! `caps=[]` package called `getpid` through `extern "c" fn` the same
 //! way.
 
@@ -42,7 +42,7 @@ pub fn std_module_cap(first_seg_after_std: &str) -> Option<Cap> {
 }
 
 /// The import target a `import c "header"` declaration contributes to
-/// the capability graph (s46, c10).
+/// the capability graph (`71817eb`, c10).
 pub const C_IMPORT_TARGET: &str = "import c";
 
 /// Which capability an import target carries.
@@ -56,7 +56,7 @@ pub const C_IMPORT_TARGET: &str = "import c";
 /// What this deliberately does *not* do is decide that an imported
 /// declaration also carries `exec`, `net` or `fs`. Inferring that from
 /// a C name (`system`, `socket`, `open`) would be a heuristic wearing a
-/// guarantee's clothes, and the s46 contract does not say what a
+/// guarantee's clothes, and the `71817eb` contract does not say what a
 /// declaration carries. `ffi` is the honest floor: it says "this
 /// package left the sandbox", which is true, checkable, and diffable.
 /// The finer question is recorded for the c10 closeout.
@@ -162,7 +162,7 @@ pub fn diff_against_lock(project: &Project, lock: &Lock) -> Vec<CapDelta> {
     out
 }
 
-/// How a package reaches a capability (s217).
+/// How a package reaches a capability (`0d1180b`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reach {
     /// An import the facade rule names: `use std.net` / `std.fs` /
@@ -175,8 +175,8 @@ pub enum Reach {
     /// its own code (`std.process` → `os_spawn`), `via` naming the first
     /// builtin or facade import that does.
     Std { module: String, via: String },
-    /// A C declaration in the package's own code (s221, wolf-lang#619,
-    /// ruling #55): a bodyless `extern "c" fn` (a C function wolf calls,
+    /// A C declaration in the package's own code (wolf-lang#650, wolf-lang#619):
+    /// a bodyless `extern "c" fn` (a C function wolf calls,
     /// `[abi.c.import]`) or an `extern "c" let` (a link-time symbol,
     /// `[abi.link.extern]`). It carries `ffi` at the declaration, called
     /// or not, as `import c` does at its line. `first_use` is the first
@@ -356,7 +356,7 @@ pub fn undeclared<'a>(project: &Project, uses: &'a [CapUse]) -> Vec<(&'a CapUse,
     first.into_values().collect()
 }
 
-/// I13 enforcement over the whole derivation (s217): one E1504 per
+/// I13 enforcement over the whole derivation (`0d1180b`): one E1504 per
 /// (package, capability) reached without a declaration — at the
 /// manifest, where the fix goes, naming the site and what it reaches.
 pub fn capability_check_uses(project: &Project, uses: &[CapUse]) -> Vec<Diagnostic> {
@@ -486,7 +486,7 @@ pub fn effective_reached(uses: &[CapUse]) -> BTreeSet<Cap> {
     uses.iter().map(|u| u.cap).collect()
 }
 
-/// `wolf audit`'s report (s217): the tree, then `effective` — what the
+/// `wolf audit`'s report (`0d1180b`): the tree, then `effective` — what the
 /// manifests declare united with what the code reaches — then one
 /// reason line per (capability, package). `derived` is `Err` when the
 /// code could not be loaded: the declared set is all the audit can say,

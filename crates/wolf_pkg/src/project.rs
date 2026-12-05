@@ -1,9 +1,9 @@
-//! Project resolution over the disk (s51): walk `wolf.pkg` manifests
+//! Project resolution over the disk (`9107242`): walk `wolf.pkg` manifests
 //! from a project root, resolve every dependency's source (`path`
 //! trees in place, `git` trees through the content-addressed store),
 //! and hand the driver the loader roots + the capability graph.
 //!
-//! Reading the full dependency graph never executes anything (D33):
+//! Reading the full dependency graph never executes anything:
 //! this module reads manifests and files, runs `git clone` for pinned
 //! fetches, and nothing else — no hooks, no scripts, no fallbacks.
 
@@ -71,11 +71,11 @@ pub struct Project {
     /// A dependency named `std` with a `path` source: the std facade,
     /// served through the loader's std slot (`use std.…`).
     pub std_root: Option<PathBuf>,
-    /// The ROOT manifest's `target` (kw04, `[abi.target]`): the build's
+    /// The ROOT manifest's `target` (wolf-lang#554, `[abi.target]`): the build's
     /// target when `--target` does not name one. A dependency's
     /// `target` says nothing about the build that consumes it.
     pub target: Option<(String, Span)>,
-    /// The ROOT manifest's `asm` sources (kw05, `[abi.asm.link]`), in
+    /// The ROOT manifest's `asm` sources (wolf-lang#557, `[abi.asm.link]`), in
     /// manifest order: each as spelled, resolved against the root
     /// package's directory, with its span in the manifest.
     pub asm: Vec<AsmSource>,
@@ -128,7 +128,7 @@ pub struct ResolveOpts {
     /// Content-store override (tests, hermetic tooling); `None` uses
     /// [`source::store_dir`] (WOLF_STORE / the user cache).
     pub store: Option<PathBuf>,
-    /// The posture was asked for EXPLICITLY (`--offline`, s53): a
+    /// The posture was asked for EXPLICITLY (`--offline`, wolf-lang#79): a
     /// dependency the store does not hold fails closed with E1509,
     /// naming the package and the command that would fetch it, rather
     /// than the generic resolution error. A build's own no-fetch stance
@@ -149,9 +149,9 @@ fn e1505(span: Span, msg: impl Into<String>) -> Diagnostic {
     Diagnostic::error(codes::E1505, span, msg)
 }
 
-/// The `--offline` refusal (s53 §5): one actionable error naming the
+/// The `--offline` refusal (wolf-lang#79 §5): one actionable error naming the
 /// package, the version, and the command that would fetch it. Fetching
-/// happens only at resolution time and never during a build (D33), and
+/// happens only at resolution time and never during a build, and
 /// a package that was never verified cannot be used unverified — so the
 /// failure is closed, not degraded.
 pub fn offline_diagnostic(span: Span, alias: &str, url: &str, tag: &str) -> Diagnostic {
@@ -168,7 +168,7 @@ pub fn offline_diagnostic(span: Span, alias: &str, url: &str, tag: &str) -> Diag
     ))
 }
 
-/// Resolve the project rooted at `root_dir` (which must hold an s51
+/// Resolve the project rooted at `root_dir` (which must hold an `9107242`
 /// `pkg { }` manifest). Never panics on user input: every failure is a
 /// diagnostic in `Project::diagnostics`.
 pub fn resolve_project(root_dir: &Path, sm: &mut SourceMap, opts: &ResolveOpts) -> Project {
@@ -183,7 +183,7 @@ pub fn resolve_project(root_dir: &Path, sm: &mut SourceMap, opts: &ResolveOpts) 
 }
 
 /// Resolve a dependency graph whose ROOT manifest is already parsed and
-/// does not come from a `wolf.pkg` on disk — script mode (s53), where
+/// does not come from a `wolf.pkg` on disk — script mode (wolf-lang#79), where
 /// the manifest rides in the script's `//!` block and `path:` deps
 /// resolve relative to the script's own directory. Identical machinery
 /// from the first dependency edge onward: one resolver, one store, one
@@ -271,7 +271,7 @@ fn resolve_with_root(
                 ),
             );
         }
-        // kw05 (`[abi.asm.link]`): an assembly source is not part of a
+        // wolf-lang#557 (`[abi.asm.link]`): an assembly source is not part of a
         // package's content address (`[pkg.sum]` hashes `wolf.pkg`,
         // `*.lu` and `*.wolfi`), so a dependency's listed source would
         // reach the build unhashed. Only the root lists assembly.
@@ -496,7 +496,7 @@ fn resolve_dep(
         return Some(i);
     }
 
-    // A dependency with an s51 manifest resolves recursively; a bare
+    // A dependency with an `9107242` manifest resolves recursively; a bare
     // tree is a leaf package (no declared caps, no deps).
     let manifest_path = dir.join("wolf.pkg");
     let manifest_text = std::fs::read_to_string(&manifest_path).ok();
