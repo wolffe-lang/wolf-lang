@@ -1,3 +1,0 @@
-enum A { X(B), Stop }
-enum B { Y(A) }
-fn main() -> int { 0 }

@@ -1,3 +1,0 @@
-type E = enum { A, B, A }
-type P = struct { a: int, b: int, a: str }
-fn main() -> int { 0 }

@@ -1,3 +1,0 @@
-error A = {x, x}
-
-fn main() -> int { 0 }
