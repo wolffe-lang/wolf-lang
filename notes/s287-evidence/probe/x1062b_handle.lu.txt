@@ -1,2 +1,0 @@
-struct N { v: int, next: handle N }
-fn main() -> int { 0 }

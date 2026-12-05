@@ -1,3 +1,0 @@
-error E = {E}
-
-fn main() -> int { 0 }
