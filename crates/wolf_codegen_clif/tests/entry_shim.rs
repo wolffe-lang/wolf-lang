@@ -1,4 +1,4 @@
-//! s267 (wolf-lang#962, `[abi.target.main]`): the entry shim is the C
+//! wolf-lang#963 (wolf-lang#962, `[abi.target.main]`): the entry shim is the C
 //! `int main(int argc, char **argv, char **envp)`, and its first call
 //! hands exactly those three values to the runtime (`__wolf_rt_main_start`)
 //! in place of the niladic `__wolf_rt_stack_start()` it made before, so

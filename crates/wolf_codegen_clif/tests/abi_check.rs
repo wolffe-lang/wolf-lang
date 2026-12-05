@@ -1,4 +1,4 @@
-//! The s29 differential ABI harness — s49's embryo (`xtask abi-check`
+//! The `6bfff9a` differential ABI harness — a fuzzer's embryo (`xtask abi-check`
 //! runs exactly this test in PR CI).
 //!
 //! A fixed table of signatures is compiled TWICE: the wolf side as
@@ -25,7 +25,7 @@
 //! host (the runtime-SKIP pattern below covers the rest).
 //! The wolf-CALLS-C direction rides the `c.*` import membrane
 //! (scalars — the modelled five; aggregate imports are c10's header
-//! importer). s49 replaces this fixed table with generative fuzzing;
+//! importer). A later fuzzer replaces this fixed table with generative fuzzing;
 //! the harness CONTRACT starts here.
 
 use std::path::PathBuf;
@@ -35,7 +35,7 @@ use wolf_backend::Backend;
 use wolf_codegen_clif::{ClifBackend, compile_module};
 
 /// The wolf side: every exported signature in the table, bodies that
-/// echo or probe. `export fn` = unmangled symbol + SysV plan (s29).
+/// echo or probe. `export fn` = unmangled symbol + SysV plan (`6bfff9a`).
 const WOLF_SIDE: &str = r#"
 decl @c.malloc(i64) -> ptr
 decl @c.memset(ptr, i64, i64) -> ptr
@@ -303,7 +303,7 @@ fn abi_table_round_trips_against_host_cc() {
             return;
         }
     };
-    // s60a: a C target that refuses this table BY SHAPE (win64 refuses
+    // wolf-lang#207: a C target that refuses this table BY SHAPE (win64 refuses
     // every aggregate by value until the campaign's cl.exe differential)
     // is a loud skip — the shape refusal is the contract there, and the
     // differential against the platform compiler is s49/s60's.
@@ -399,7 +399,7 @@ int main(void) {
             return;
         }
     };
-    // s60a: a C target that refuses this table BY SHAPE (win64 refuses
+    // wolf-lang#207: a C target that refuses this table BY SHAPE (win64 refuses
     // every aggregate by value until the campaign's cl.exe differential)
     // is a loud skip — the shape refusal is the contract there, and the
     // differential against the platform compiler is s49/s60's.

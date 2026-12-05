@@ -1,4 +1,4 @@
-//! Golden CLIF snapshots for corpus-derived WIR (s28 acceptance):
+//! Golden CLIF snapshots for corpus-derived WIR:
 //! lowering changes are reviewed diffs, never surprises. Fixtures are
 //! canonical `--dump=wir` output of corpus files checked in under
 //! `tests/fixtures/` (regenerate with
@@ -8,7 +8,7 @@ use wolf_backend::Backend;
 use wolf_codegen_clif::ClifBackend;
 
 /// Hosts the backend refuses skip LOUDLY (the runtime-SKIP pattern —
-/// the test starts passing the moment the s59/c13 gate lifts for a
+/// the test starts passing the moment the `7a77edd`/c13 gate lifts for a
 /// host). The golden content is host-independent EXCEPT the calling-
 /// convention token cranelift prints in every signature (`system_v` on
 /// linux/x86-64, `apple_aarch64` on macOS/aarch64) — normalized to
@@ -59,7 +59,7 @@ fn clif_call_ind() {
     }
 }
 
-/// s96 (`[abi.native.dyn]`): the dyn dispatch chain — pair split,
+/// `4727bfb` (`[abi.native.dyn]`): the dyn dispatch chain — pair split,
 /// slot load, `call_indirect` — with the vtable hand-built in a
 /// stack slot so the shape is executable without a construction rule.
 #[test]

@@ -1,4 +1,4 @@
-//! s268: the representation gate is deterministic, unlike dispatch timing.
+//! wolf-lang#982: the representation gate is deterministic, unlike dispatch timing.
 use wolf_backend::Backend;
 use wolf_codegen_clif::ClifBackend;
 
