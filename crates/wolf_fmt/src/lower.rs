@@ -771,7 +771,7 @@ impl<'a> Fmt<'a> {
     pub(crate) fn source_file(&self, root: &GreenNode) -> Doc {
         let mut out = Vec::new();
 
-        // The `#!` interpreter line (wolf-lang#79) and the `//!` header block
+        // The `#!` interpreter line (`de9ad24`) and the `//!` header block
         // stay at the very top, untouched and in that order.
         let mut header_end: Option<u32> = None;
         if let Some(first) = first_token_of_children(root) {
