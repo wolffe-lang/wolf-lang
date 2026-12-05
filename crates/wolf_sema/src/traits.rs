@@ -1,4 +1,4 @@
-//! Traits, impls, and coherence (s14, D28).
+//! Traits, impls, and coherence.
 //!
 //! Nominal traits with **isolated member namespaces** (Carbon-style:
 //! two traits may collide on method names; calls are qualified,
@@ -13,7 +13,7 @@
 //! (E0505); overlap between impls is a hard error found by trial
 //! unification on the s13 snapshot/rollback machinery (E0506), with
 //! blanket impls checked uniformly — and **no specialization of any
-//! kind** (D28, locked): there is no overlap-ordering machinery here
+//! kind** (locked): there is no overlap-ordering machinery here
 //! and none may be added.
 //!
 //! The sanctioned orphan escape is the **adapter type**:
@@ -130,7 +130,7 @@ pub struct TraitDef {
     pub assoc_types: Vec<AssocTypeDecl>,
     pub assoc_consts: Vec<AssocConstDecl>,
     pub dyn_report: DynReport,
-    /// The alias form (`trait Num = Add + Sub`, s155): a bound list
+    /// The alias form (`trait Num = Add + Sub`, wolf-lang#328): a bound list
     /// with no members. Bounds naming it elaborate as its list
     /// (`Lower::resolve_bounds`), so it is never a trait a type
     /// implements or a bound a type satisfies on its own.
@@ -431,7 +431,7 @@ fn build_impl(
             (tr, st)
         }
         None => {
-            // Inherent impl: the path is the subject type. s94: the
+            // Inherent impl: the path is the subject type. `2c6980a`: the
             // bracket list after it (`impl[K, V] Pair[K, V]`) is the
             // SUBJECT's argument list — the same direct-child slot a
             // trait impl uses for trait arguments — and an applied
@@ -594,7 +594,7 @@ fn subject_type(
         if let Some(p) = Prim::from_name(n) {
             return lower.table.prim(p);
         }
-        // s213 (wolf-lang#572): the bottom type's name.
+        // `bc173bf` (wolf-lang#572): the bottom type's name.
         if n == "never" {
             return lower.table.never();
         }
@@ -992,7 +992,7 @@ fn check_method_match(
 /// (reflection-generated) impl and return its diagnostics. The impl
 /// goes through exactly the machinery handwritten impls do
 /// ([`check_conformance`]) — comptime produces concrete code that is
-/// then ordinarily checked (D29). `table` must be the table the
+/// then ordinarily checked. `table` must be the table the
 /// impl's `TyId`s live in.
 pub(crate) fn check_generated_impl(
     pkg: &Package,

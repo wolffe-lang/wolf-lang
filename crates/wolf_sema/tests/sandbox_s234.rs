@@ -1,9 +1,9 @@
-//! s234 (D33; #57 R7's reasoning, ruling owed R5): the comptime sandbox
+//! wolf-lang#725 (#57 R7's reasoning, ruling owed R5): the comptime sandbox
 //! categories of the line editor's three terminal calls, which are also
-//! the capabilities s217 charges a package for reaching them. The
+//! the capabilities `0d1180b` charges a package for reaching them. The
 //! window's size and the special characters are read off a descriptor
 //! the program holds and start nothing — `io`, with `os_term_mode`
-//! (uncharged in a manifest, ruling #53). The wait on a descriptor and a
+//! (uncharged in a manifest). The wait on a descriptor and a
 //! signal set is signal control — `exec`, with `os_signal_wait`.
 
 use wolf_sema::ctfe::SandboxCategory;
@@ -24,7 +24,7 @@ fn each_s234_builtin_has_its_category() {
     }
 }
 
-/// Every s234 name is a host builtin with a signature of its arity: the
+/// Every wolf-lang#725 name is a host builtin with a signature of its arity: the
 /// table the spec's host-table block is rendered from knows each one.
 #[test]
 fn each_s234_builtin_has_a_signature() {

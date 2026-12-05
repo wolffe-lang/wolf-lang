@@ -1,4 +1,4 @@
-//! `[type.rec]` (s287, wolf-lang#1062): a type may contain itself only
+//! `[type.rec]` (wolf-lang#1079, wolf-lang#1062): a type may contain itself only
 //! through storage that is not inline.
 //!
 //! A struct's fields, an enum's payloads and a tuple's elements are laid

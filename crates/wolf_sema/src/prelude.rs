@@ -1,13 +1,13 @@
-//! The std/prelude stub tables (s12).
+//! The std/prelude stub tables.
 //!
-//! Until the real standard library lands (s05 surface, s51 packaging),
+//! Until the real standard library lands (s05 surface, `9107242` packaging),
 //! resolution needs *names only*: the prelude makes a small ambient set
-//! resolvable without imports (D31), and a tiny `std` module tree backs
+//! resolvable without imports, and a tiny `std` module tree backs
 //! `use std.…`. No types, no signatures — those arrive with the actual
 //! std. These tables are deliberately one obvious const each, so the
 //! whole stub inventory is reviewable at a glance.
 //!
-//! s212 (ruling #39 = B, wolf-lang#586, wolf-lsp#32): each row of the
+//! wolf-lang#591 (wolf-lang#586, wolf-lsp#32): each row of the
 //! two ambient tables carries its [`Kind`] and the spec anchor that
 //! defines it, and `wolf prelude --json` publishes exactly these rows
 //! ([`names`]). The resolver, the W0304 lint and the published list
@@ -111,14 +111,14 @@ const fn prim(name: &'static str, anchor: Option<&'static str>) -> Ambient {
     }
 }
 
-/// Ambient prelude names (D31): resolvable in every file with no import.
+/// Ambient prelude names: resolvable in every file with no import.
 ///
 /// The trailing group are provisional stand-ins that the s02 corpus
 /// programs call as if they were std (`worker()`, `acquire()`, …); they
-/// retire the moment the real std surface (s05) replaces them — keeping
+/// retire the moment the real std surface replaces them — keeping
 /// the corpus resolving cleanly is what the stub is *for* this sprint.
 pub const PRELUDE: &[Ambient] = &[
-    // io (s38: stderr writers mirror print; `read_line` is the stdin
+    // io (`5be3dd2`: stderr writers mirror print; `read_line` is the stdin
     // read — checked lane only until native str materialization lands)
     fun("print", None),
     fun("print_raw", None),
@@ -131,11 +131,11 @@ pub const PRELUDE: &[Ambient] = &[
     ty("Pool", Some("mem.shared.handle")),
     ty("Mutex", Some("conc.mm.hb.mutex")),
     ty("channel", Some("conc.chan.type")),
-    // kw11 (`[conc.mm.fence]`, K5 = A): the fence builtin. Its order
+    // wolf-lang#593 (`[conc.mm.fence]`, K5 = A): the fence builtin. Its order
     // operand's `Order` is no prelude name: an order operand is a mark,
     // not an expression (`[conc.mm.atomic.order]`).
     fun("fence", Some("conc.mm.fence")),
-    // the concurrency handle types (s170, wolf-lang#316; BACKLOG B21
+    // the concurrency handle types (wolf-lang#430, wolf-lang#316; BACKLOG B21
     // rules the spelling): `Scope` is `scope name { … }`'s handle and
     // `Proc[T]` is `spawn proc f(…)`'s, T being the completion value
     // the join collects (wolf-lang#110). Named here — not admitted as
@@ -144,7 +144,7 @@ pub const PRELUDE: &[Ambient] = &[
     // `fn f(s: Scope)`, `fn g(p: Proc[int])`. `sig.rs` types them.
     ty("Scope", Some("conc.proc.handle")),
     ty("Proc", Some("conc.proc.handle")),
-    // s158 (`[type.range]`, wolf-lang#24): `range[int]` / `range[char]`
+    // wolf-lang#357 (`[type.range]`, wolf-lang#24): `range[int]` / `range[char]`
     // — the type of `a..b`. A prelude NAME, like `List`, not a
     // `BUILTIN_TYPES` prim: it takes an argument.
     ty("range", Some("type.range.name")),
@@ -154,7 +154,7 @@ pub const PRELUDE: &[Ambient] = &[
     fun("va_copy", Some("abi.c.variadic.builtins")),
     fun("va_end", Some("abi.c.variadic.builtins")),
     // small helpers the corpus leans on. `min` is typed by its own clause
-    // (`[type.min]`, s289, wolf-lang#708); the free `zip` has no meaning
+    // (`[type.min]`, wolf-lang#1090, wolf-lang#708); the free `zip` has no meaning
     // (`[type.min.zip]`: `std.list`'s method `xs.zip(ys)` is the spelling)
     // and stays a name only so that a use is declined with that reason.
     fun("min", Some("type.min")),
@@ -166,7 +166,7 @@ pub const PRELUDE: &[Ambient] = &[
     intrinsic("typebuild", None),
     intrinsic("implements", None),
     intrinsic("size_of", Some("abi.layout.query")),
-    // kw08 (`[abi.layout.query]`): the other two layout queries.
+    // wolf-lang#573 (`[abi.layout.query]`): the other two layout queries.
     intrinsic("align_of", Some("abi.layout.query")),
     intrinsic("offset_of", Some("abi.layout.query")),
     // assertions ([conf.trap.map]: the one user-raised trap; at
@@ -180,7 +180,7 @@ pub const PRELUDE: &[Ambient] = &[
     host("env_var"),
     host("clock_ms"),
     host("random_seed"),
-    // the fs builtin tier (s38, D30 payload-less rows at v0; I13: all
+    // the fs builtin tier (`5be3dd2`, D30 payload-less rows at v0; I13: all
     // tagged `fs` in the sandbox table). std.fs (stdc02) DELEGATES to
     // these — the builtin spelling is not the std API.
     host("fs_read_text"),
@@ -192,7 +192,7 @@ pub const PRELUDE: &[Ambient] = &[
     host("fs_close"),
     host("fs_remove"),
     host("fs_exists"),
-    // the s90 additions (wolf-lang#51/#52): the same `fs` capability,
+    // the `17ba766` additions (wolf-lang#51/#52): the same `fs` capability,
     // the same D30 rows. `fs_open_mode` gives the family the open
     // MODE it never had (so `append_text` appends instead of
     // read-concat-writing); the `_bytes`/`_chunk` pairs make
@@ -216,19 +216,19 @@ pub const PRELUDE: &[Ambient] = &[
     host("fs_is_dir"),
     host("fs_size"),
     host("fs_modified_ms"),
-    // s142 (#261): the stat on an open handle, `[os.fs.fstat]`.
+    // wolf-lang#269 (#261): the stat on an open handle, `[os.fs.fstat]`.
     host("fs_fstat"),
-    // s218 (#625, #626): the full stat record by path, following and
+    // wolf-lang#637 (#625, #626): the full stat record by path, following and
     // not (`[os.fs.stat]`), the link's target (`[os.fs.readlink]`) and
     // the unsorted typed listing (`[os.fs.readdir]`).
     host("fs_stat"),
     host("fs_lstat"),
-    // s272 (wolf-lang#686, `[os.fs.statfs]`): the record of the file system
+    // wolf-lang#1009 (wolf-lang#686, `[os.fs.statfs]`): the record of the file system
     // that holds a path — `fs`-tagged with the stat family.
     host("fs_statfs"),
     host("fs_read_link"),
     host("fs_read_dir_entries"),
-    // s230 (wolf-lang#346, #698, #699, #700, #702): the calls that
+    // wolf-lang#712 (wolf-lang#346, #698, #699, #700, #702): the calls that
     // change a file without writing its bytes — a mode (`[os.fs.mode]`),
     // a mode at creation (`[os.fs.create.mode]`), a symbolic and a hard
     // link (`[os.fs.symlink]`, `[os.fs.link]`), the times
@@ -240,16 +240,16 @@ pub const PRELUDE: &[Ambient] = &[
     host("fs_link"),
     host("fs_set_times"),
     host("fs_truncate"),
-    // s236 (wolf-lang#701, `[os.fs.owner]`): a file's owner and group,
+    // wolf-lang#747 (wolf-lang#701, `[os.fs.owner]`): a file's owner and group,
     // by path (a link followed or not) and on a handle.
     host("fs_set_owner"),
     host("fs_set_owner_fd"),
-    // s248 (wolf-lang#796, #797; ruling #93): the atomic save's two syncs
+    // wolf-lang#804 (wolf-lang#796, #797): the atomic save's two syncs
     // and the canonical path — `[os.fs.sync]`, `[os.fs.realpath]`. `fs`.
     host("fs_sync"),
     host("fs_sync_dir"),
     host("fs_realpath"),
-    // s254 (wolf-lang#820, #818): what an editor's save path, journal and
+    // wolf-lang#848 (wolf-lang#820, #818): what an editor's save path, journal and
     // clipboard met — `[os.fs.access]`, `[os.fs.lock]`,
     // `[os.fs.fstat.record]`, `[os.fs.mkfifo]`, `[os.fs.nonblock]`. `fs`.
     host("fs_access"),
@@ -259,7 +259,7 @@ pub const PRELUDE: &[Ambient] = &[
     host("fs_mkfifo"),
     host("fs_set_nonblock"),
     host("fs_write_some"),
-    // s277 (wolf-lang#707, #1029, #1030, #1031, #1033): the descriptor walk —
+    // wolf-lang#1034 (wolf-lang#707, #1029, #1030, #1031, #1033): the descriptor walk —
     // the calls relative to a held directory (`[os.fs.at]`) and the mode set
     // on a handle (`[os.fs.mode.fd]`). `fs`.
     host("fs_open_at"),
@@ -289,17 +289,17 @@ pub const PRELUDE: &[Ambient] = &[
     host("fs_lstat_component"),
     host("fs_open_component"),
     host("fs_read_link_component"),
-    // s199 (#426): the handle's offset — `[os.fs.seek]`,
+    // wolf-lang#512 (#426): the handle's offset — `[os.fs.seek]`,
     // `[os.fs.tell]`, `[os.fs.read_at]`.
     host("fs_seek"),
     host("fs_tell"),
     host("fs_read_at"),
-    // s200 (#417): the fused chunk copy, `[os.fs.copy]`.
+    // wolf-lang#627 (#417): the fused chunk copy, `[os.fs.copy]`.
     host("fs_copy_chunk"),
-    // the net builtin tier (s39, blocking TCP v0 on the checked lane;
+    // the net builtin tier (`dae8ea0`, blocking TCP v0 on the checked lane;
     // D30 rows {refused, timeout, closed, io}; I13: all tagged `net`
     // in the sandbox table). std.net (stdc02+) DELEGATES to these —
-    // the builtin spelling is not the std API; the s35 reactor owns
+    // the builtin spelling is not the std API; the `bcbae98` reactor owns
     // the real async story.
     host("net_listen"),
     host("net_port"),
@@ -315,7 +315,7 @@ pub const PRELUDE: &[Ambient] = &[
     host("net_connect_addrs_until"),
     host("net_read"),
     host("net_write"),
-    // s115 (#137): the byte twins — `List[int]` in/out, no UTF-8 gate,
+    // `64a38f3` (#137): the byte twins — `List[int]` in/out, no UTF-8 gate,
     // so a server carries a binary body (`fs_read_bytes`/`fs_write_bytes`
     // for the socket). The str variants stay for text.
     host("net_read_bytes"),
@@ -323,37 +323,37 @@ pub const PRELUDE: &[Ambient] = &[
     // `[os.net.io.until]`: the byte pair against an absolute end.
     host("net_read_bytes_until"),
     host("net_write_bytes_until"),
-    // s141 (#254): the gathered write — every part of a
+    // wolf-lang#262 (#254): the gathered write — every part of a
     // `List[List[byte]]` in one syscall, `net_write`'s rows —
     // `[os.net.writev]`; and the one socket option a stream takes
     // after acquisition, `[os.net.nodelay]`.
     host("net_writev"),
     host("net_writev_head"),
     host("net_nodelay"),
-    // s136 (#227): the unix-domain pair, `[os.net.unix]`.
+    // wolf-lang#236 (#227): the unix-domain pair, `[os.net.unix]`.
     host("net_listen_unix"),
     host("net_connect_unix"),
-    // s137 (#234/#235): listener options (`reuse_port`, backlog —
+    // wolf-lang#240 (#234/#235): listener options (`reuse_port`, backlog —
     // `[os.net.listen.opts]`) and the adopt half of descriptor
     // inheritance (`[os.proc.inherit]`).
     host("net_listen_with"),
     host("net_adopt_listener"),
-    // s253 (wolf-lang#815, `[os.proc.adopt]`): the adopt half for any
+    // wolf-lang#847 (wolf-lang#815, `[os.proc.adopt]`): the adopt half for any
     // inherited descriptor, as an fs handle — `fs`-tagged with the family.
     host("fs_adopt"),
-    // s137 (#127): readiness over a set, `[os.net.wait]` — the
+    // wolf-lang#240 (#127): readiness over a set, `[os.net.wait]` — the
     // primitive a spawn-free serving loop blocks on.
     host("net_wait"),
-    // s290 (`[os.net.write.some]`, `[os.net.peer.cred]`): the send that
+    // wolf-lang#1102 (`[os.net.write.some]`, `[os.net.peer.cred]`): the send that
     // counts and the peer's credentials — `net`.
     host("net_write_some"),
     host("net_peer_cred"),
     host("net_close"),
-    // s106 (#45's builtin half): the per-socket deadline budget that
+    // `7b5897b` (#45's builtin half): the per-socket deadline budget that
     // makes the `timeout` tag reachable — declared with the family
-    // since s39, armable since the s35 reactor, crossed here.
+    // since `dae8ea0`, armable since the `bcbae98` reactor, crossed here.
     host("net_deadline"),
-    // the os/env builtin tier (s40, capability-first per I13: the env
+    // the os/env builtin tier (`73ea338`, capability-first per I13: the env
     // family + `os_cwd` carry `env`, the process trio + `os_exit`
     // carry `exec` in the sandbox table). std.os/std.env/std.process
     // (stdc02+) DELEGATE to these — the builtin spelling is not the
@@ -364,20 +364,20 @@ pub const PRELUDE: &[Ambient] = &[
     host("env_args_bytes"),
     host("env_get"),
     host("env_set"),
-    // s225 (wolf-lang#534, `[os.env.unset]`): the removal `env_set`
+    // wolf-lang#651 (wolf-lang#534, `[os.env.unset]`): the removal `env_set`
     // lacked — `env`-tagged with the family it completes.
     host("env_unset"),
     host("env_vars"),
     host("os_cwd"),
-    // s90 (wolf-lang#69): the running executable's path. `env`-tagged
+    // `17ba766` (wolf-lang#69): the running executable's path. `env`-tagged
     // with `os_cwd` — it READS process context and changes nothing —
     // even though its reason to exist is std.process's rig, which
     // spawns the test binary as its own child.
     host("os_exe"),
-    // s137 (#233, `[os.cpus]`): the schedulable core count — a
+    // wolf-lang#240 (#233, `[os.cpus]`): the schedulable core count — a
     // machine-state read, `env`-tagged with `os_cwd`/`os_exe`.
     host("os_cpus"),
-    // s253 (wolf-lang#819, `[os.uname]`): the OS and the architecture the
+    // wolf-lang#847 (wolf-lang#819, `[os.uname]`): the OS and the architecture the
     // program runs on — machine-state reads, `env`-tagged with `os_cpus`.
     host("os_name"),
     host("os_arch"),
@@ -386,7 +386,7 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_hostname"),
     host("os_exit"),
     host("os_spawn"),
-    // s137 (#235, `[os.proc.inherit]`): the spawn that hands
+    // wolf-lang#240 (#235, `[os.proc.inherit]`): the spawn that hands
     // descriptors to its child — `exec`-tagged with the trio.
     host("os_spawn_with"),
     // s215 (pelt's H2): a spawn with a descriptor map (`exec`), and
@@ -396,22 +396,22 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_spawn_fds"),
     host("os_pipe"),
     host("os_chdir"),
-    // s272 (wolf-lang#921, `[os.proc.chroot]`): the root's change —
+    // wolf-lang#1009 (wolf-lang#921, `[os.proc.chroot]`): the root's change —
     // `exec`-tagged with `os_set_ids`, the other privileged change of this
     // process.
     host("os_chroot"),
     host("os_isatty"),
-    // s230 (wolf-lang#704, `[os.fs.umask]`): the process's file mode
+    // wolf-lang#712 (wolf-lang#704, `[os.fs.umask]`): the process's file mode
     // creation mask — `env`-tagged with `os_chdir`, the other piece of
     // process state a creation reads.
     host("os_umask"),
-    // s225 (wolf-lang#534, `[os.proc.exec]`): replace the running
+    // wolf-lang#651 (wolf-lang#534, `[os.proc.exec]`): replace the running
     // program — argv, an explicit environment and a descriptor map;
     // `exec`-tagged with the spawn family it ends.
     host("os_exec"),
     host("os_wait"),
     host("os_kill"),
-    // signal RECEPTION (s114, wolf-lang#126): the receive side of the
+    // signal RECEPTION (`d99d81a`, wolf-lang#126): the receive side of the
     // process-signal world (`os_kill` is send-to-child). By MEANING —
     // a bitmask set of reload/terminate/quit/upgrade, mapped to
     // platform signals at the runtime boundary. `os_signal_raise` is
@@ -420,7 +420,7 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_signal_listen"),
     host("os_signal_wait"),
     host("os_signal_raise"),
-    // s219 (wolf-lang#622, pelt's H3): what a shell needs to survive
+    // wolf-lang#636 (wolf-lang#622, pelt's H3): what a shell needs to survive
     // Ctrl-C and run jobs — a meaning's disposition (ignore, default),
     // the non-blocking take of a queued meaning, a spawn that places
     // its child in a process group with the terminal, the child's pid
@@ -428,27 +428,27 @@ pub const PRELUDE: &[Ambient] = &[
     // group and mode.
     host("os_signal_ignore"),
     host("os_signal_default"),
-    // s246 (wolf-lang#783, #784): one meaning in the sending shape — a
+    // wolf-lang#789 (wolf-lang#783, #784): one meaning in the sending shape — a
     // send-only meaning or a host number `-N` — ignored or set back to the
     // default, and the end of this process by a signal (`exec`-tagged with
     // the dispositions and `os_exit`).
     host("os_signal_ignore_one"),
     host("os_signal_default_one"),
     host("os_exit_signal"),
-    // s253 (wolf-lang#811, `[os.proc.core]`): the core limit, read
+    // wolf-lang#847 (wolf-lang#811, `[os.proc.core]`): the core limit, read
     // (`env`-tagged with the other reads of this process) and set, and an
     // end that dumps no core (`exec`-tagged with `os_exit_signal`).
     host("os_core_limit"),
     host("os_set_core_limit"),
     host("os_core_off"),
-    // s272 (wolf-lang#922, `[os.proc.priority]`): the nice value, read
+    // wolf-lang#1009 (wolf-lang#922, `[os.proc.priority]`): the nice value, read
     // (`env`-tagged, with `os_core_limit`) and set in `nice(2)`'s shape
     // (`exec`-tagged, with `os_set_core_limit`).
     host("os_getpriority"),
     host("os_setpriority"),
     host("os_signal_poll"),
     host("os_spawn_job"),
-    // s290 (`[os.proc.session]`): the spawn in a new session (`exec`).
+    // wolf-lang#1089 (`[os.proc.session]`): the spawn in a new session (`exec`).
     host("os_spawn_session"),
     host("os_proc_pid"),
     host("os_wait_status"),
@@ -457,24 +457,24 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_term_set_foreground"),
     host("os_term_mode"),
     host("os_term_set_mode"),
-    // s248 (wolf-lang#794; ruling #93 R1 C): the terminal restored on every
+    // wolf-lang#804 (wolf-lang#794): the terminal restored on every
     // exit the runtime owns. `io`, with the set (it acts on a descriptor
     // the program holds and starts nothing).
     host("os_term_restore_at_exit"),
-    // s232 (wolf-lang#679, #681, #691, #141; pelt's trap, kill, $$ and
+    // wolf-lang#715 (wolf-lang#679, #681, #691, #141; pelt's trap, kill, $$ and
     // $PPID): what the disposition was, a signal to any process, a
     // meaning's number on this host, and this process's id and its
     // parent's.
     host("os_signal_ignored"),
-    // s272 (wolf-lang#975, `[os.signal.action.one]`): one meaning's action,
+    // wolf-lang#1009 (wolf-lang#975, `[os.signal.action.one]`): one meaning's action,
     // read and never changed — `env`-tagged with `os_signal_ignored`.
     host("os_signal_action_one"),
     host("os_signal_send"),
     host("os_signal_number"),
     host("os_pid"),
     host("os_ppid"),
-    // s236 (wolf-lang#633, #742): who this process runs as
-    // (`[os.proc.ids]`) — `env`-tagged with `os_pid` (ruling #74) — and
+    // wolf-lang#747 (wolf-lang#633, #742): who this process runs as
+    // (`[os.proc.ids]`) — `env`-tagged with `os_pid` — and
     // the one call that changes it for good (`[os.proc.ids.set]`),
     // `exec`-tagged with the process-control family.
     host("os_uid"),
@@ -483,16 +483,16 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_egid"),
     host("os_groups"),
     host("os_set_ids"),
-    // s234 (wolf-lang#719, W05; pelt's line editor): the window's size,
+    // wolf-lang#725 (wolf-lang#719, W05; pelt's line editor): the window's size,
     // the terminal's special characters, and one wait on a descriptor
     // and a signal set together.
     host("os_term_size"),
     host("os_term_chars"),
     host("os_signal_wait_fd"),
-    // s248 (wolf-lang#795; ruling #93 R2 A): the wait over several
+    // wolf-lang#804 (wolf-lang#795): the wait over several
     // descriptors, a signal set and a deadline. `exec`, with the wait.
     host("os_signal_wait_fds"),
-    // s290 (`[os.ready.wait]`, `[os.ready.set]`): the one wait over files,
+    // wolf-lang#1102 (`[os.ready.wait]`, `[os.ready.set]`): the one wait over files,
     // sockets and signals, and the set the kernel holds. `exec`, with the
     // waits.
     host("os_wait_ready"),
@@ -500,7 +500,7 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_ready_set"),
     host("os_ready_wait"),
     host("os_ready_close"),
-    // s241 (wolf-lang#739, #740, #741, #762; ruling #79): a signal to a
+    // wolf-lang#768 (wolf-lang#739, #740, #741, #762): a signal to a
     // process group and to every process this one may signal, this
     // process into a group, the host's last signal number and its
     // real-time range, and a signal's words. The sends and the move are
@@ -509,11 +509,11 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_signal_send_group"),
     host("os_signal_send_all"),
     host("os_set_pgid"),
-    // s290 (`[os.term.session]`): this process into a session of its own
+    // wolf-lang#1089 (`[os.term.session]`): this process into a session of its own
     // (`exec`, with `os_set_pgid`) and its id (`env`, with `os_pgid`).
     host("os_setsid"),
     host("os_sid"),
-    // s292 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`): a
+    // wolf-lang#1091 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`): a
     // pseudo-terminal's pair (`exec`, with `os_pipe`), its name, its size
     // set and its settings by RFC 4254 opcode (`io`, with
     // `os_term_set_mode`).
@@ -525,7 +525,7 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_signal_last"),
     host("os_signal_realtime"),
     host("os_signal_text"),
-    // s242 (wolf-lang#680; ruling owed): the poll of the children — any
+    // wolf-lang#771 (wolf-lang#680; ruling owed): the poll of the children — any
     // child of the program's that ended or stopped, never a wait.
     // `exec`-tagged with `os_wait_status`.
     host("os_wait_poll"),
@@ -534,15 +534,15 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_subreaper_set"),
     host("os_subreaper"),
     host("os_wait_adopted_poll"),
-    // s246 (wolf-lang#785; ruling #88 R3 D): the wait and the poll that
+    // wolf-lang#789 (wolf-lang#785): the wait and the poll that
     // also report a core (-(256 + N)); the released two keep -N. `exec`,
     // with them.
     host("os_wait_status_core"),
     host("os_wait_poll_core"),
-    // s247 (ruling #90, `[os.proc.fork]`; ruling asked): a child that keeps
+    // wolf-lang#803 (`[os.proc.fork]`; ruling asked): a child that keeps
     // running wolf code — `exec`-tagged with `os_spawn` and `os_exec`.
     host("os_fork"),
-    // the OS random source (s118, wolf-lang#143): `os_random(n)` mints
+    // the OS random source (`54857aa`, wolf-lang#143): `os_random(n)` mints
     // n bytes of OS-provided entropy as a `List[int]` — the ONLY
     // sanctioned source of cryptographic material ([os.random.sole]).
     // No error row: failure TRAPS ([os.random.trap], never a
@@ -550,25 +550,25 @@ pub const PRELUDE: &[Ambient] = &[
     // PRNG-seed convenience, NOT an entropy API (the issue's own
     // ruling); nothing lowers it and nothing here changes that.
     host("os_random"),
-    // s200 (#407, `[os.fs.error]`): the host's number for the task's most
+    // wolf-lang#627 (#407, `[os.fs.error]`): the host's number for the task's most
     // recent fallible fs-family call, and its text. Beside the row,
     // never on it. PURE (no capability): they read what the program's
     // own calls left, no ambient surface.
     host("os_error"),
     host("os_error_text"),
-    // the time builtin tier (s40, determinism-first per X12: every
+    // the time builtin tier (`73ea338`, determinism-first per X12: every
     // entry is Clock-tagged and comptime-refused; the ms-integer
     // spellings are the builtin ABI — Instant/SystemTime/Duration
     // typing is the std facade's, where unit confusion becomes a
     // compile error). Virtualization under --schedules/--replay rides
-    // the s36 clock-hook seam as it widens.
+    // the `9c337ba` clock-hook seam as it widens.
     host("time_now_ms"),
     host("time_unix_ms"),
     host("time_sleep_ms"),
-    // s248 (wolf-lang#798, `[os.clock.ns]`): the same monotonic clock in
+    // wolf-lang#804 (wolf-lang#798, `[os.clock.ns]`): the same monotonic clock in
     // nanoseconds; Clock-tagged and comptime-refused with the tier.
     host("os_clock_ns"),
-    // the json builtin tier (s40, nursery-first per D31: std.x.json
+    // the json builtin tier (`73ea338`, nursery-first per D31: std.x.json
     // wraps these as its query kernels). PURE — no capability tag, no
     // sandbox category; the comptime engine still refuses them (no
     // json evaluator in the D33 allowlist at v0).
@@ -576,20 +576,20 @@ pub const PRELUDE: &[Ambient] = &[
     host("json_get"),
     host("json_type"),
     host("json_len"),
-    // the str-construction border (s81, wolf-lang#58). `s.bytes()` is a
-    // byte VIEW (s77) and there was no byte SOURCE: nothing anywhere
+    // the str-construction border (`e794ea7`, wolf-lang#58). `s.bytes()` is a
+    // byte VIEW and there was no byte SOURCE: nothing anywhere
     // turned bytes back into a `str`, which is what blocked wolf-std's
     // `bytes.to_str`. This is the ONLY entry that builds a `str` from
     // arbitrary numbers, and it VALIDATES — its failure is the `utf8`
     // row, never a trap and never a cast. PURE (no capability, no
     // sandbox category), like the json family.
     host("str_from_utf8"),
-    // s200 (#411, `[mem.list.bytes]`): the bulk byte scan over a
+    // wolf-lang#627 (#411, `[mem.list.bytes]`): the bulk byte scan over a
     // `List[byte]` — `str`'s `find` and `count` for bytes, lowered to
     // the runtime's vectorised loops. PURE (no capability).
     host("bytes_find"),
     host("bytes_count"),
-    // the region accounting queries (s131, wolf-lang#187): the ledger
+    // the region accounting queries (wolf-lang#202, wolf-lang#187): the ledger
     // wolf_rt already keeps, surfaced. `region_bytes(r)` answers a
     // named region's charge; `live_region_bytes()` the process-wide
     // live-region total. PURE (no capability, no sandbox category) —
@@ -627,12 +627,12 @@ pub const BUILTIN_TYPES: &[Ambient] = &[
     prim("f32", None),
     prim("f64", None),
     prim("wrapping", None),
-    // s213 (wolf-lang#572, ruling owed): the bottom type, written as a
+    // `bc173bf` (wolf-lang#572, ruling owed): the bottom type, written as a
     // fn's return type — the fn never returns.
     prim("never", Some("type.fn.never")),
 ];
 
-/// `[type.method.home]` (s166, wolf-lang#390) — the home module of each
+/// `[type.method.home]` (wolf-lang#409, wolf-lang#390) — the home module of each
 /// std data type, as `std.<name>`, beside the builtin method names
 /// `[type.method.resolve]` step (1) answers on that type. The loader's
 /// pre-scan ([`crate::graph`]) loads a home module only when a method
@@ -730,7 +730,7 @@ pub const PRELUDE_PROVISIONAL: &[&str] = &[
     "sleeper",
 ];
 
-/// Prelude names that exist ONLY in type position (s158): `range` is
+/// Prelude names that exist ONLY in type position (wolf-lang#357): `range` is
 /// the type of `a..b` (`[type.range]`) and has no expression form at
 /// all — there is no `range(…)` constructor, the values are spelled
 /// `a..b`. A declaration named `range` therefore shadows nothing a
@@ -743,7 +743,7 @@ pub const PRELUDE_PROVISIONAL: &[&str] = &[
 /// `os_random` witnesses spell it (the word is too ordinary to tax).
 pub const PRELUDE_TYPE_ONLY: &[&str] = &["range"];
 
-/// s289 (`[type.min.zip]`, wolf-lang#708): prelude names with no meaning
+/// wolf-lang#1090 (`[type.min.zip]`, wolf-lang#708): prelude names with no meaning
 /// at all. The free `zip` is declined wherever it is used, so a module's
 /// own `zip` shadows nothing a program can spell, and W0304 exempts it as
 /// it exempts `range` (lupin exempts it too).
@@ -762,7 +762,7 @@ pub fn shadow_hazard(name: &str) -> bool {
         || (is_builtin_type(name) && !BUILTIN_TYPE_ONLY.contains(&name))
 }
 
-/// Built-in type names with no expression form (s213): `never` is
+/// Built-in type names with no expression form (`bc173bf`): `never` is
 /// written only as a fn's return type (`[type.fn.never]`), so a
 /// binding named `never` shadows nothing a program can spell — W0304
 /// exempts it, as it exempts `range` (wolf-std's tests bind a local
@@ -774,7 +774,7 @@ pub fn is_builtin_type(name: &str) -> bool {
     BUILTIN_TYPES.iter().any(|a| a.name == name)
 }
 
-/// One published row of the ambient set (s212): a table row plus
+/// One published row of the ambient set (wolf-lang#591): a table row plus
 /// whether a declaration of that name draws W0304.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PublishedName {
@@ -856,7 +856,7 @@ mod tests {
         assert!(!is_builtin_type("List")); // List is prelude, not builtin
     }
 
-    /// s170 (wolf-lang#316, B21): the two conc handle types are
+    /// wolf-lang#430 (wolf-lang#316, B21): the two conc handle types are
     /// PRELUDE names, not builtin scalars — resolvable with no import
     /// and elaborated by `sig.rs`, exactly as `channel`/`List` are.
     /// Shadowing one is a hazard (they are not provisional stand-ins).
@@ -870,7 +870,7 @@ mod tests {
         assert!(shadow_hazard("Proc"));
     }
 
-    /// s158 (`[type.range]`): `range` resolves as a type name, and
+    /// wolf-lang#357 (`[type.range]`): `range` resolves as a type name, and
     /// shadowing it is NOT a W0304 hazard — it has no expression form,
     /// so a `var range = true` severs nothing. `List` is the contrast:
     /// `List[int]()` is an expression, and shadowing it really does
@@ -885,7 +885,7 @@ mod tests {
         assert!(!shadow_hazard("worker")); // provisional stand-in
     }
 
-    /// s289 (`[type.min.zip]`, wolf-lang#708): the free `zip` has no
+    /// wolf-lang#1090 (`[type.min.zip]`, wolf-lang#708): the free `zip` has no
     /// meaning, so a module's own `zip` shadows nothing a program can use
     /// and W0304 exempts it. `min` is typed by `[type.min]`, and shadowing
     /// it is still the hazard.
@@ -896,7 +896,7 @@ mod tests {
         assert!(shadow_hazard("min"));
     }
 
-    /// s212: the stand-in list W0304 exempts and the rows of kind
+    /// wolf-lang#591: the stand-in list W0304 exempts and the rows of kind
     /// `Provisional` are one set, in one order.
     #[test]
     fn provisional_rows_are_the_exempt_stand_ins() {
@@ -908,7 +908,7 @@ mod tests {
         assert_eq!(rows, PRELUDE_PROVISIONAL);
     }
 
-    /// s212: a function's anchor is `[os.host.sigs]` exactly when the
+    /// wolf-lang#591: a function's anchor is `[os.host.sigs]` exactly when the
     /// checker types it from the host table — the anchor is not a
     /// guess about which clause a builtin lives under.
     #[test]
@@ -924,7 +924,7 @@ mod tests {
         }
     }
 
-    /// s212: no name is published twice, and every published row
+    /// wolf-lang#591: no name is published twice, and every published row
     /// answers the resolver's own two questions.
     #[test]
     fn names_are_unique_and_resolvable() {
@@ -940,7 +940,7 @@ mod tests {
         assert_eq!(all.len(), PRELUDE.len() + BUILTIN_TYPES.len());
     }
 
-    /// s212: every mark is carried by at least one builtin, and every
+    /// wolf-lang#591: every mark is carried by at least one builtin, and every
     /// carrier is a host builtin.
     #[test]
     fn marks_come_from_host_rows() {

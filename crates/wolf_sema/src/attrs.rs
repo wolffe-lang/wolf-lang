@@ -2,7 +2,7 @@
 //! the `extern` ABI string is `"c"` or nothing (K7 — wolf-lang#524).
 //!
 //! `[gram.item.attr]` says attributes are "closed, structured — not
-//! token soup", but until kw01 nothing enforced the closure: an
+//! token soup", but until wolf-lang#543 nothing enforced the closure: an
 //! attribute no pass read (`#[frobnicate]`, `#[repr(packed)]`,
 //! `#[section(…)]`, `#[noalloc]` over an allocating function) compiled
 //! on every machine and meant nothing, and `#[cfg(target = …)]` was
@@ -34,7 +34,7 @@ use crate::graph::Package;
 /// The target triples a `cfg(target = "…")` predicate may name: the
 /// hosted matrix `[abi.c.targets]` names, and the freestanding target
 /// K1 rules (`x86_64-unknown-none`, selected by `--target` or the
-/// manifest's `target`, kw04).
+/// manifest's `target`, wolf-lang#554).
 pub const KNOWN_TARGETS: &[&str] = &[
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
@@ -44,7 +44,7 @@ pub const KNOWN_TARGETS: &[&str] = &[
     "x86_64-unknown-none",
 ];
 
-/// The freestanding target (K1, kw04, spec/04 `[abi.target.none]`).
+/// The freestanding target (K1, wolf-lang#554, spec/04 `[abi.target.none]`).
 pub const FREESTANDING_TARGET: &str = "x86_64-unknown-none";
 
 /// The architectures — a triple's first component — a predicate may
@@ -62,7 +62,7 @@ const IMPLEMENTED: &str = "`trusted`, `consttime`, `allow`, `index`, `budget`, `
 pub const MAX_ALIGN: u64 = 1 << 28;
 
 /// The host's target triple: the build's target unless `--target` or
-/// the manifest's `target` named another ([`build_target`], kw04).
+/// the manifest's `target` named another ([`build_target`], wolf-lang#554).
 pub fn host_target() -> String {
     let arch = std::env::consts::ARCH;
     match std::env::consts::OS {
@@ -77,7 +77,7 @@ pub fn host_target() -> String {
 
 thread_local! {
     /// The target this thread's build selected (`--target`, or the
-    /// manifest's `target`), when it is not the host (kw04, K1).
+    /// manifest's `target`), when it is not the host (wolf-lang#554, K1).
     static BUILD_TARGET: std::cell::RefCell<Option<String>> =
         const { std::cell::RefCell::new(None) };
 }
@@ -295,7 +295,7 @@ fn is_fn(kind: SyntaxKind) -> bool {
     kind == SyntaxKind::FnDecl
 }
 
-/// kw09 (`[abi.link.section]`): the section a `#[section(".name")]`
+/// wolf-lang#576 (`[abi.link.section]`): the section a `#[section(".name")]`
 /// item names, when it is well formed — exactly one string argument
 /// whose contents are a non-empty run of printable ASCII with no
 /// space, quote, comma or backslash. `None` for anything else.
@@ -323,7 +323,7 @@ fn section_arg(item: &wolf_ast::AttrItem<'_>, src: &[u8]) -> Option<String> {
     ok.then(|| name.to_string())
 }
 
-/// kw09 (`[abi.link.section]`): the section `node` (a function or a
+/// wolf-lang#576 (`[abi.link.section]`): the section `node` (a function or a
 /// module `let`/`var`) is placed in, read from its `#[section(…)]`.
 /// `None` when it carries none (or a malformed one, which [`check`]
 /// refuses as E0817 before any lowering runs).
@@ -415,7 +415,7 @@ fn check_item(
             name.clone(),
             "thread-local storage is ruled (STATUS #32 R4) and waits on its own lane",
         ),
-        // kw09 (`[abi.link.section]`, K6): a function, or a module
+        // wolf-lang#576 (`[abi.link.section]`, K6): a function, or a module
         // `let`/`var` — the two things with code or storage. A `const`
         // is its value (`[mem.static.1]`), and an `extern "c" let` is
         // the linker's symbol, placed by whoever defines it.
@@ -469,7 +469,7 @@ fn check_item(
     }
 }
 
-/// `#[repr(…)]`'s arguments, one at a time (kw01; kw08 implements
+/// `#[repr(…)]`'s arguments, one at a time (wolf-lang#543; wolf-lang#573 implements
 /// `packed` and `align(N)`, `[abi.layout.packed]`/`[abi.layout.align]`).
 /// `c`, bare `packed` and `align(N)` with N a power of two up to
 /// [`MAX_ALIGN`] are representations; `transparent` and `packed(N)`
@@ -575,7 +575,7 @@ fn e0820(span: Span, message: String, label: &str, note: String) -> Diagnostic {
         .with_note(note)
 }
 
-/// How a struct's representations combine (kw08, E0820): `packed` and
+/// How a struct's representations combine (wolf-lang#573, E0820): `packed` and
 /// `align(N)` modify the C layout, so each needs `c`; a struct is not
 /// both packed and aligned; neither applies to a generic struct; each
 /// is named once. One diagnostic per struct, at its first `repr`.
@@ -646,7 +646,7 @@ fn check_repr_set(node: &GreenNode, src: &[u8], diags: &mut Vec<Diagnostic>) {
     }
 }
 
-/// E0821 (kw09, `[abi.link.extern]`): an `extern "c"` binding is a
+/// E0821 (wolf-lang#576, `[abi.link.extern]`): an `extern "c"` binding is a
 /// module-level `let` with no initializer. Its TYPE (a raw pointer) is
 /// checked where types are lowered (`sig.rs`).
 fn check_extern_binding(node: &GreenNode, top: bool, diags: &mut Vec<Diagnostic>) {

@@ -1,4 +1,4 @@
-//! kw08 (K4, STATUS #31): the layout queries and the packed-field lend
+//! wolf-lang#573 (K4, STATUS #31): the layout queries and the packed-field lend
 //! rule. Reviewed snapshots for E0819 (a packed field lent), E0708 on
 //! `align_of`/`offset_of` of a native-layout struct, and E0403 for an
 //! `offset_of` field the struct does not have; and the queries' values,
@@ -155,7 +155,7 @@ fn the_queries_answer_the_c_layout() {
     );
 }
 
-/// E0820 (kw08): a packed struct holding an aligned one, directly or
+/// E0820 (wolf-lang#573): a packed struct holding an aligned one, directly or
 /// inside a field — the C compilers disagree on that layout by target.
 #[test]
 fn e0820_an_aligned_struct_inside_a_packed_one() {

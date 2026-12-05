@@ -1,7 +1,7 @@
-//! s246 (D33; wolf-lang#783, #784; ruling asked, recommendation
+//! wolf-lang#789 (D33; wolf-lang#783, #784; ruling asked, recommendation
 //! implemented): the comptime sandbox categories of one meaning's
 //! disposition and of the end of this process by a signal, which are
-//! also the capabilities s217 charges a package for reaching them. A
+//! also the capabilities `0d1180b` charges a package for reaching them. A
 //! disposition is signal control — `exec`, with `os_signal_ignore` and
 //! `os_signal_default`. Ending this process is process control — `exec`,
 //! with `os_exit` (at comptime it would end the compiler).
@@ -28,7 +28,7 @@ fn each_s246_builtin_has_its_category() {
     }
 }
 
-/// Every s246 name is a host builtin with a signature of its arity and
+/// Every wolf-lang#789 name is a host builtin with a signature of its arity and
 /// the rows the clause gives it: the table the spec's host-table block is
 /// rendered from knows each one.
 #[test]

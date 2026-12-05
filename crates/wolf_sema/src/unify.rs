@@ -1,4 +1,4 @@
-//! The unification engine (s13, Target 3).
+//! The unification engine (Target 3).
 //!
 //! Union-find over existential type variables in a flat arena, with
 //! **levels** carrying the DK ordered-context scope discipline: every
@@ -22,7 +22,7 @@ use wolf_span::Span;
 
 use crate::types::{TyId, TyKind, TypeTable};
 
-/// The closed literal kinds (D27): integer literals are polymorphic
+/// The closed literal kinds: integer literals are polymorphic
 /// over `{integer}`, float literals over `{float}`; `{number}` is the
 /// meet of an operator that accepts either. Checked against context
 /// first; defaulting (`i32`/`f64`) is a *rule* applied at body end,
@@ -163,7 +163,7 @@ impl VarStore {
     /// The root of `v`'s equivalence class (no path compression — the
     /// log stays small and rollback stays trivial; chains are shallow
     /// in practice because roots are chosen by level).
-    /// The union-find root of a variable (s165, #347: an obligation
+    /// The union-find root of a variable (wolf-lang#401, #347: an obligation
     /// recorded on a var that later unified is matched by root).
     pub fn root(&self, v: u32) -> u32 {
         self.find(v)
@@ -444,7 +444,7 @@ pub fn unify(
                 args: xb,
             },
         ) if ma == mb && na == nb && xa.len() == xb.len() => {
-            // s94: an applied nominal unifies argument-wise — `Pair[int, U]`
+            // `2c6980a`: an applied nominal unifies argument-wise — `Pair[int, U]`
             // against `Pair[int, str]` binds `U`. Same-head different-arity
             // falls through to the mismatch report below.
             for (x, y) in xa.iter().zip(xb.iter()) {
@@ -484,7 +484,7 @@ pub fn unify(
         | (TyKind::TypeTy, TyKind::TypeTy)
         | (TyKind::TaskScope, TyKind::TaskScope)
         | (TyKind::ExitReason, TyKind::ExitReason) => Ok(()),
-        // s170: two proc handles unify when their completion types do
+        // wolf-lang#430: two proc handles unify when their completion types do
         // — `Proc[int]` is not `Proc[str]`, the whole point of
         // wolf-lang#110's ruled shape.
         (TyKind::Proc(a), TyKind::Proc(b)) => unify(table, store, a, b),

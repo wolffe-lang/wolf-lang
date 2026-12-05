@@ -1,4 +1,4 @@
-//! s215 (D33, ruling #54): the four builtins' comptime sandbox categories, pinned
+//! s215: the four builtins' comptime sandbox categories, pinned
 //! where no corpus row can reach them. `os_spawn_fds` takes `List`
 //! arguments, which the comptime engine cannot build, so its `exec`
 //! refusal is unreachable from a program today
@@ -21,7 +21,7 @@ fn the_spawn_with_a_map_is_exec() {
     );
 }
 
-/// Ruling #54: each builtin's category, pinned one by one — s217 charges
+/// Ruling #54: each builtin's category, pinned one by one — `0d1180b` charges
 /// package capabilities from them, so a category is a contract.
 #[test]
 fn each_s215_builtin_has_its_ruled_category() {

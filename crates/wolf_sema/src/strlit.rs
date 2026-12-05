@@ -1,14 +1,14 @@
 //! A hole-free string literal's VALUE, cooked from its source text
-//! (s210, wolf-lang#585): the `"""` dedent by the closing delimiter's
-//! column (D26, `[gram.lex.str.multi]`), the raw fence
+//! (wolf-lang#588, wolf-lang#585): the `"""` dedent by the closing delimiter's
+//! column (`[gram.lex.str.multi]`), the raw fence
 //! (`[gram.lex.str.raw]`: no escapes), the shared escape set with
 //! `\x…`/`\u{…}` (`[gram.lex.str.escape]`), and `{{`/`}}` as one brace
 //! (`[gram.lex.str]`).
 //!
 //! The comptime engine's evaluator reads literals through here. Before
-//! s210 it carried its own decoder (one quote stripped each end, five
+//! wolf-lang#588 it carried its own decoder (one quote stripped each end, five
 //! escapes), so every value it produced from a literal — a module
-//! initializer (kw09, `[mem.static.3]`) and s71's fold table alike —
+//! initializer (wolf-lang#576, `[mem.static.3]`) and `3d5cee6`'s fold table alike —
 //! held the raw source text of a `"""`, raw, code-point or brace
 //! literal. The two executing lanes keep their own byte-identical
 //! copies (`wolf_wir::lower`, `wolf_mem::ubcheck`); `wolf_wir`'s tests

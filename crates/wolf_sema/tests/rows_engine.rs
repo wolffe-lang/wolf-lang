@@ -15,7 +15,7 @@ fn check(files: &[(&[&str], &str, &str)]) -> Typecheck {
     }
     let res = resolve_package_with(&mut ml, &AliasTable::default(), true).expect("root loads");
     // Errors only: the fixtures deliberately exercise wide anonymous
-    // `pub` rows, which the s68 wave flags (W0602) — advisory here.
+    // `pub` rows, which the `955bb58` wave flags (W0602) — advisory here.
     assert!(
         !res.diagnostics
             .iter()

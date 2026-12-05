@@ -246,7 +246,7 @@ fn unreachable_arm_warns_but_body_checks() {
     assert_eq!(tb.warnings.len(), 1);
 }
 
-// ------------------------------------------ s142: to_int (#263) --
+// ------------------------------------------ wolf-lang#269: to_int (#263) --
 
 /// `str.to_int()` is in the builtin set: a program built on it checks
 /// fully — the `int ! {parse}` row propagates through `?` and
@@ -281,7 +281,7 @@ fn to_int_is_in_the_builtin_set() {
 /// reader meets next.
 #[test]
 fn a_str_method_outside_the_set_is_std_str_s() {
-    // s166 (`[type.method.root]`) retired #263's not-yet here: a `str`
+    // wolf-lang#409 (`[type.method.root]`) retired #263's not-yet here: a `str`
     // method the builtins do not answer is `std.str`'s, so with no std
     // root configured the call is E0301 naming the home module — an
     // error about the build, not a construct the checker cannot read.
@@ -318,7 +318,7 @@ fn a_str_method_outside_the_set_is_std_str_s() {
     }
 }
 
-// ------------------------------ s143: interpolation holes (#268) --
+// ------------------------------ wolf-lang#272: interpolation holes (#268) --
 
 /// `[type.interp.value]`: every value both machines render the same
 /// bytes for checks as a hole — a struct, a tuple, a `List`, a `!T`,
