@@ -1,49 +1,91 @@
 # Changelog
 
-## Unreleased
+## 0.2.45 — 2026-12-05
 
-- Six inventory prelude names: `fs_dir_cursor_open`, `fs_dir_cursor_next`,
-  `fs_dir_cursor_close`, `fs_lstat_component`, `fs_open_component` and
-  `fs_read_link_component`, plus the marks `budget` and `changed`. These
-  additions can produce W0304 on downstream declarations of the same name.
-- Inventory cursors share the directory stream's fixed 4096-byte backend,
-  admit before copying and enforce four caller limits with 64 live cursors.
-  Byte-component calls preserve held-parent and expected inode identity;
-  bounded link reads never return a truncated target as complete. FreeBSD
-  narrowly declines cursor open, while retaining byte-component service;
-  Windows declines new opens/components after shape validation. A raced
-  special-file replacement may have open side effects before classification;
-  no mismatched descriptor is returned or read.
-- Six new filesystem prelude names: `fs_dir_stream_open`, `fs_dir_stream_next`,
+Pairs with **lupin 0.1.63** again, conformance pin
+`5f1f1c949582f53121e4047bc83c86f23ff72240` (the interpreter has not
+changed since 0.2.41's pairing, and it does not have this release's
+twelve filesystem builtins), and bundles **wolf-std
+`20e8daba49745fa56d92bfd3d6a3c76de0457f4d`**, as 0.2.43 and 0.2.44 did.
+See [the release note](docs/releases/0.2.45.md).
+
+### Read this before you bump the pin
+
+- **Twelve new prelude names and two new marks.** The directory stream
+  and exact descriptor calls `fs_dir_stream_open`, `fs_dir_stream_next`,
   `fs_dir_stream_close`, `fs_set_times_fd`, `fs_open_regular` and
-  `fs_rename_noreplace`. A downstream declaration of one of these names now
-  draws W0304. Existing file APIs and metadata layouts are unchanged.
-- Directory streams use one fixed 4096-byte record buffer, descriptor times
-  follow the held inode, regular opens grant exact requested access and
-  delay truncation until classification, and no-replace rename never falls
-  back to replacement or copying. Windows and FreeBSD explicitly decline
-  these new operations. Linux rename EINVAL remains io when topology and
-  unsupported filesystem flags cannot be distinguished; PAX's known flag
-  refusal is unsupported with its host errno.
+  `fs_rename_noreplace`; the inventory calls `fs_dir_cursor_open`,
+  `fs_dir_cursor_next`, `fs_dir_cursor_close`, `fs_lstat_component`,
+  `fs_open_component` and `fs_read_link_component`; and the marks
+  `budget` and `changed`. A function of one of these names now shadows a
+  builtin (W0304, fatal under `--deny-warnings`).
+- **The native ABI is still `wolf-abi-3`.** No runtime entry is renamed
+  or removed: an object compiled by 0.2.44 links against 0.2.45's
+  runtime, which adds the twelve builtins' entries.
+- **Windows and FreeBSD decline most of the new calls by name.** Windows
+  declines all twelve; FreeBSD declines the directory stream, the three
+  exact calls and opening a cursor, and serves the three byte-component
+  calls. Existing file calls and metadata layouts are
+  unchanged everywhere.
+- **lupin 0.1.63 answers `unsupported` for the twelve new builtins**: they
+  do not resolve there. The native, release and checked tiers run them.
+- **Known cost, still open: the runtime's list entries take 13 to 24%
+  more instructions per call** than 0.2.41's (wolf-lang#1276), as in
+  0.2.42 to 0.2.44.
+- **Known issue, still open: a program that frees and reallocates a
+  block of 128 KiB or more in a loop faults its pages back in each
+  time**, on linux-gnu (wolf-lang#1265). Set `MALLOC_TRIM_THRESHOLD_`
+  with `MALLOC_MMAP_THRESHOLD_`, both above the size the program reuses;
+  `MALLOC_MMAP_THRESHOLD_` alone moves the churn to `brk`.
+  wolf-lang#1175 stays open.
+- **Other known issues:** as in 0.2.44 (wolf-lang#1178, wolf-lang#1231,
+  wolf-lang#1235, wolf-lang#836).
 
-### `wolf lsp` finds an imported module's package when its importer is closed (wolf-lang#1282)
+### The changes
 
-A module that other files import, opened by itself, was analysed as its
-own entry. Its sibling imports then failed to resolve, and references,
-definition, hover and rename answered from the file alone: `null` for an
-enum variant, and for a rename of a function an edit at the declaration
-that left every caller alone. Only an open importer repaired it.
-
-When no open file contains the module, the query now looks on disk: the
-`.lu` files directly in each directory above the file, outermost first,
-up to a directory that holds `wolf.pkg` or `.git`, at most 32 files and
-8 directories. An open buffer's text still wins over the disk's. The
-first entry that typechecks and reaches the file supplies the package.
-
-`prepareRename` and `rename` refuse by name when the file still stands
-alone with imports it cannot resolve, instead of answering a partial
-edit. Diagnostics are unchanged. The cost of the disk search was not
-measured here.
+- **A directory can be read through one fixed buffer, and three file
+  operations are exact** (`[os.fs.dir.stream]`,
+  `[os.fs.times.fd]`, `[os.fs.open.regular]`,
+  `[os.fs.rename.noreplace]`). Six new builtins:
+  `fs_dir_stream_open`, `fs_dir_stream_next` and `fs_dir_stream_close`
+  read a directory's entries through one fixed 4096-byte record buffer;
+  `fs_set_times_fd` sets a held file's times, which follow its inode;
+  `fs_open_regular` grants exactly the access asked for and truncates
+  only after the file is classified as regular; `fs_rename_noreplace`
+  never falls back to replacing or copying. On Linux a rename's EINVAL
+  stays `io` when the topology and an unsupported filesystem flag cannot
+  be told apart; PAX's known flag refusal is `unsupported` with its host
+  errno. The prelude gains six functions; the runtime gains six symbols.
+- **A backup inventory can walk a held directory within a budget, and
+  address one byte component of it** (`[os.fs.cursor]`,
+  `[os.fs.component]`, for wolf-std#156). Six new builtins and the marks
+  `budget` and `changed`: `fs_dir_cursor_open`, `fs_dir_cursor_next` and
+  `fs_dir_cursor_close` serve a cursor over an already held parent on
+  the directory stream's own 4096-byte backend. A cursor admits an entry
+  before it copies the name, enforces four caller limits, and at most 64
+  are live. `fs_lstat_component`, `fs_open_component` and
+  `fs_read_link_component` address exactly one raw-byte name relative to
+  the held parent: an open compares the expected device and inode before
+  and after, and a bounded link read never returns a truncated target as
+  complete. A special file raced in after the check may have open side
+  effects before classification rejects it; no mismatched descriptor is
+  returned or read. The prelude gains six functions and two marks; the
+  runtime gains six symbols. The standard library's wrapper is follow-on
+  work in wolf-std#156.
+- **`wolf lsp` finds an imported module's package when its importer is
+  closed** (wolf-lang#1282). A module that other files import, opened by
+  itself, was analysed as its own entry: its sibling imports failed to
+  resolve, and references, definition, hover and rename answered from
+  the file alone (`null` for an enum variant; for a function's rename, an
+  edit at the declaration that left every caller alone). When no open
+  file contains the module, the query now looks on disk: the `.lu` files
+  directly in each directory above the file, outermost first, up to a
+  directory that holds `wolf.pkg` or `.git`, at most 32 files and 8
+  directories. An open buffer's text still wins over the disk's.
+  `prepareRename` and `rename` refuse by name when the file still stands
+  alone with imports it cannot resolve. Diagnostics are unchanged. The
+  disk search's cost was not measured, and the workspace root a client
+  names is not used.
 
 ## 0.2.44 — 2026-12-03
 
