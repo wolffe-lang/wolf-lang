@@ -1,4 +1,4 @@
-//! Exemplar property tests (s01): the pattern every crate follows.
+//! Exemplar property tests: the pattern every crate follows.
 //! Case-count convention: PROPTEST_CASES is small in PR CI, large nightly.
 
 use std::path::{Path, PathBuf};
