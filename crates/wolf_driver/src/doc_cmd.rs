@@ -1,4 +1,4 @@
-//! `wolf doc` — the documentation verb (wolf-lang#79, the name is forever).
+//! `wolf doc` — the documentation verb (`de9ad24`, the name is forever).
 //!
 //! ```text
 //! wolf doc [--private] [--out DIR] [--check] [--open] [--json]
@@ -35,7 +35,7 @@ struct Cli {
     deny_warnings: bool,
     std_root: Option<PathBuf>,
     /// `--std-root` was given AND no entry: document the std tree
-    /// itself, which is wolf-lang#79's proving corpus.
+    /// itself, which is `de9ad24`'s proving corpus.
     doc_std: bool,
 }
 
@@ -215,7 +215,7 @@ pub fn doc(args: &[String]) {
     let mut sm = wolf_span::SourceMap::new();
     let mut sources = Sources::new();
 
-    // `wolf doc --std-root <tree>` with no entry: the stdlib docs, wolf-lang#79's
+    // `wolf doc --std-root <tree>` with no entry: the stdlib docs, `de9ad24`'s
     // proving corpus (stdlib docs are a first-class deliverable).
     if cli.doc_std {
         let root = cli.std_root.clone().expect("--std-root implies a root");
@@ -508,7 +508,7 @@ pub struct DoctestSurface {
     pub std_root: Option<PathBuf>,
 }
 
-/// The doctest surface, for `wolf test` (wolf-lang#79 §1: fences are doctests by
+/// The doctest surface, for `wolf test` (`de9ad24` §1: fences are doctests by
 /// default, and `wolf test` owns running them). Returns the extracted
 /// doctests of the package around `entry`, or a human error.
 pub fn doctests_of(

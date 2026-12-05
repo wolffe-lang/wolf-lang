@@ -27,7 +27,7 @@
 //! programs write to `/dev/tty`, never to standard output (the checked
 //! machine and lupin buffer standard output into their record). lupin
 //! forbids `unsafe` and links no libc: it refuses each wolf-lang#725 call by name
-//! (`[os.term.editor.note]` R6), and each fixture makes an wolf-lang#725 call
+//! (`[os.term.editor.note]` R6), and each fixture makes a wolf-lang#725 call
 //! before it opens the terminal, so the refusal names it. lupin 0.1.51
 //! and 0.1.52 (the 0.2.28 and 0.2.29 pairings) predated the mirror and
 //! answered "does not resolve" for the same names, pinned by version as

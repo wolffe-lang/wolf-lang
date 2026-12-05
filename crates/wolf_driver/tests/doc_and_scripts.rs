@@ -1,4 +1,4 @@
-//! wolf-lang#79 acceptance — `wolf doc`, doctests, and script mode.
+//! `de9ad24` acceptance — `wolf doc`, doctests, and script mode.
 //!
 //! The claims under test, in the contract's order:
 //!
