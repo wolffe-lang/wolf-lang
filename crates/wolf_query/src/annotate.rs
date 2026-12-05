@@ -445,7 +445,7 @@ fn fn_sig_at(tc: &Typecheck, decl: Span) -> Option<&FnSig> {
 }
 
 /// The `///` comment above the item or member whose name token is
-/// `decl` — ONE doc model (wolf-lang#79): what hover and `wolf doc` read.
+/// `decl` — ONE doc model (`de9ad24`): what hover and `wolf doc` read.
 fn doc_at(res: &Resolution, decl: Span) -> Option<String> {
     let unit = res.package.files.iter().find(|u| u.raw.file == decl.file)?;
     let item = item_with_name(&unit.parse.root, decl)?;

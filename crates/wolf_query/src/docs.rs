@@ -1,6 +1,6 @@
-//! The doc-comment model — ONE model, two consumers (wolf-lang#79).
+//! The doc-comment model — ONE model, two consumers (`de9ad24`).
 //!
-//! Hover and `wolf doc` (wolf-lang#79) read doc comments through this
+//! Hover and `wolf doc` (`de9ad24`) read doc comments through this
 //! module and nothing else, so a doc comment can never mean one thing
 //! in an editor and another on a documentation page. The contract:
 //!
