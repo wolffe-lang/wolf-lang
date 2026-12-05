@@ -1,5 +1,5 @@
 //! member: false
-//! s254 (wolf-lang#818) — yew yw02's `clip-pipe-write-blocks` witness
+//! wolf-lang#848 (wolf-lang#818) — yew#7's `clip-pipe-write-blocks` witness
 //! (rg1), written with the calls it lacked. sagitta's clipboard writer
 //! sets `O_NONBLOCK` on the pipe it feeds a tool (`clipboard.c`), so a
 //! tool that never reads costs the editor nothing: here 1 MiB goes to a

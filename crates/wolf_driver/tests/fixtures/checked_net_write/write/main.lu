@@ -1,4 +1,4 @@
-// s245 (wolf-lang#777): s244's witness (kasumi ~/lanes/s244-bigw-witness.lu,
+// wolf-lang#779 (wolf-lang#777): wolf-lang#776's witness (`bigw-witness.lu`,
 // sha256 749a4df3…0b696d), byte for byte below this header until s246:
 // the 8 MiB write is still s244's; the reader now reads to the end and
 // answers once, and the fill below follows the write.

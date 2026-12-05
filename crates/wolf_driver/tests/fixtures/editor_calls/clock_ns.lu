@@ -1,6 +1,6 @@
 //! member: false
-//! s248 (wolf-lang#798, `[os.clock.ns]`) — yw00's G8 witness at
-//! nanoseconds (yew `notes/yw00-evidence/witness/clock-ms.lu`, where 19
+//! wolf-lang#804 (wolf-lang#798, `[os.clock.ns]`) — yew#1's G8 witness at
+//! nanoseconds (yew#1's `clock-ms.lu`, where 19
 //! of 20 rounds of the same work read 0 ms at 0.2.32 and 0.2.33): twenty
 //! rounds of about 100 us of work, each timed by `os_clock_ns`, and no
 //! round reads 0. The clock is the ms clock's, from the same anchor:

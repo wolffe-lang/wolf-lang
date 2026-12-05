@@ -1,4 +1,4 @@
-// wolf-lang#713's witness, verbatim from the issue (px24's waitwolf.lu):
+// wolf-lang#713's witness, verbatim from the issue (pax#31's waitwolf.lu):
 // `loop 0 N` holds 2N+1 tasks parked in net_read, net_accept and a
 // channel recv in one process. parked_tasks.rs builds and runs it.
 
