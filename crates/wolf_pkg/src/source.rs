@@ -20,7 +20,7 @@ pub fn store_dir() -> Result<PathBuf, String> {
     Ok(cache_root()?.join("store"))
 }
 
-/// The one cache root everything lives under (wolf-lang#79's spelled-out
+/// The one cache root everything lives under (`de9ad24`'s spelled-out
 /// layout). `WOLF_CACHE` overrides; otherwise the XDG-respecting user
 /// cache directory:
 ///
@@ -58,7 +58,7 @@ pub fn script_dir(id: &str) -> Result<PathBuf, String> {
 /// `<cache>/scripts/by-path/<hash(path)>` — the pointer from a script's
 /// PATH to the script-id its last resolution used.
 ///
-/// Two clauses of wolf-lang#79 §4 need both keys, and they are not the same key.
+/// Two clauses of `de9ad24` §4 need both keys, and they are not the same key.
 /// "Editing frontmatter changes script-id ⇒ clean re-resolve" means the
 /// resolution directory is keyed on the frontmatter, so a pin is never
 /// edited in place. "`--locked` refuses if the frontmatter drifted from

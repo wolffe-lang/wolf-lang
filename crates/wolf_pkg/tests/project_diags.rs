@@ -111,11 +111,11 @@ fn tampered_store_tree_e1506() {
     insta::assert_snapshot!("e1506_tampered_store", render(&project));
 }
 
-// ----------------------------------------------------------- wolf-lang#79 codes ----
+// ----------------------------------------------------------- `de9ad24` codes ----
 
 #[test]
 fn offline_missing_dependency_is_e1509() {
-    // wolf-lang#79 §5: one actionable error naming the package, the version, and
+    // `de9ad24` §5: one actionable error naming the package, the version, and
     // the command that would fetch it. Fails CLOSED — a package that was
     // never verified cannot be used unverified.
     let dir = tmpdir("e1509_offline");
@@ -134,7 +134,7 @@ fn offline_missing_dependency_is_e1509() {
 
 #[test]
 fn frontmatter_drift_under_locked_is_e1508() {
-    // wolf-lang#79 §4: `--locked` asserts the pin still answers the frontmatter.
+    // `de9ad24` §4: `--locked` asserts the pin still answers the frontmatter.
     // The span is the frontmatter block — the thing that moved.
     let text = "#!/usr/bin/env -S wolf run\n//! pkg {\n//!     edition: \"1\",\n//! }\n\nfn main() -> !int { 0 }\n";
     let mut sm = wolf_span::SourceMap::new();

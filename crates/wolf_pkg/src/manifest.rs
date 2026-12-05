@@ -919,7 +919,7 @@ fn parse_deps(key: &str, v: &Value, diags: &mut Vec<Diagnostic>) -> Vec<Dep> {
 }
 
 /// Schema knobs. There is exactly one, and it exists because a script's
-/// manifest rides in the script (wolf-lang#79): a script's identity is its path,
+/// manifest rides in the script (`de9ad24`): a script's identity is its path,
 /// so it has no `name:` to state, while a package on disk must have one.
 #[derive(Clone, Debug)]
 pub struct ParseOpts {
