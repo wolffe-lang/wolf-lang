@@ -32,7 +32,7 @@
 //!   `fcntl(FD_CLOEXEC)` (no pipe2 there — the `7a77edd` widening
 //!   `[os.signal.platform]` pre-authorized). The module rides the task
 //!   layer's platform gate, which covers both since `7a77edd`; FreeBSD joins
-//!   with s61 (same POSIX shape, or `kqueue` `EVFILT_SIGNAL`).
+//!   later (same POSIX shape, or `kqueue` `EVFILT_SIGNAL`).
 //!   **An inherited mask (wolf-lang#489, wolf-lang#483).** A process inherits
 //!   its signal mask across `fork` and `exec`; a job started from a
 //!   shell that blocks SIGQUIT has it blocked on every thread, and a
@@ -289,7 +289,7 @@ static HUB: OnceLock<Hub> = OnceLock::new();
 /// Serializes the hub's making (wolf-lang#760): two first calls make one hub.
 static HUB_MAKING: Mutex<()> = Mutex::new(());
 
-/// Lazy init (D15 pay-for-what-you-use — a program that never listens
+/// Lazy init (pay-for-what-you-use — a program that never listens
 /// carries no signal pipe and no drain thread): the first call that
 /// needs it builds the hub and the platform's delivery path
 /// ([`sys::init`]) — or answers the host's refusal (wolf-lang#760, wolf-lang#750:
@@ -2232,7 +2232,7 @@ mod sys {
     /// mirrors.
     const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
 
-    // Declared directly (D15: no `windows-sys` in the runtime); both
+    // Declared directly (no `windows-sys` in the runtime); both
     // are kernel32, on every wolf link line.
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -2692,7 +2692,7 @@ pub fn split_write_interest(h: i64) -> (i64, bool) {
 }
 
 /// `os_signal_wait_fds(fds, set, deadline_ms)` (wolf-lang#804, wolf-lang#795,
-/// `[os.signal.wait.fds]`; ruling #93 R2 A): park until a meaning in `set`
+/// `[os.signal.wait.fds]`): park until a meaning in `set`
 /// is delivered — `(-1, m)`, taken off the queue as [`wait`] takes it —
 /// or one of the files `fds` names has something to read — `(i, 0)`, the
 /// lowest such index, nothing read — or `deadline_ms` passes — `(-1, 0)`.
@@ -3689,7 +3689,7 @@ mod tests {
         );
     }
 
-    /// wolf-lang#1011 (wolf-lang#1011's macOS run): the verdict on a parked
+    /// wolf-lang#1011 (its macOS run): the verdict on a parked
     /// wait's wakes. A hosted runner's stall delays one wait now and then:
     /// 1 of 200 over 50 ms in trunk's macOS job of 2026-10-23 (run
     /// 39990785067, before wolf-lang#1011), and again at wolf-lang#1011's labelled head, while

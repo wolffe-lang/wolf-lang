@@ -32,7 +32,7 @@
 //! (windows, stack_win.rs — wolf-lang#218: the reservation is `CreateThread`'s,
 //! the guard walker ntdll's, the overflow reporter a vectored
 //! exception handler; the span is not ours to pool, so idle trim and
-//! the `9c337ba` commit-failure injection are the named s60c delta there).
+//! the `9c337ba` commit-failure injection are named as later work there).
 //!
 //! The pool, like every static here, is **lazily initialized on first
 //! spawn** (Target 1): a wolf binary that never spawns never creates
@@ -53,7 +53,7 @@ use super::scope::{ExitReason, ScopeInner, TaskState};
 /// — ownership of the environment transfers to the task (the region
 /// checker proved the move on the wolf side).
 pub struct SendPtr(pub *mut core::ffi::c_void);
-// SAFETY: ownership transfer is the contract of spawn (D14 `move`).
+// SAFETY: ownership transfer is the contract of spawn (`move`).
 unsafe impl Send for SendPtr {}
 
 /// A task body: a Rust closure (test/scaffolding surface) or a
@@ -260,7 +260,7 @@ thread_local! {
 /// this token instead of returning a value, so NO further user code —
 /// and therefore no `defer` — runs on the killed path (contrast
 /// cancellation, which surfaces as a value and lets ordinary returns
-/// run the defers: `[conc.cancel.defer]` vs `[conc.proc.kill]`, D14's
+/// run the defers: `[conc.cancel.defer]` vs `[conc.proc.kill]`, the
 /// signature distinction). [`run_task`] catches it at the task
 /// boundary and records [`ExitReason::Killed`].
 pub(crate) struct KilledToken;
@@ -300,8 +300,8 @@ pub fn current_scope() -> Option<Arc<ScopeInner>> {
 }
 
 /// Retire the calling thread's running task with `reason` — the
-/// trap-containment path's half of [`run_task`]'s completion (D68,
-/// wolf-lang#204): the task's frames never resume, so its `child_done` must
+/// trap-containment path's half of [`run_task`]'s completion
+/// (wolf-lang#204): the task's frames never resume, so its `child_done` must
 /// come from here for the scope join to quiesce. Idempotent by
 /// construction (the TLS slot is taken); a thread with no running
 /// task (the harness root) is a no-op.
@@ -311,8 +311,8 @@ pub(crate) fn finish_current_task(reason: ExitReason) {
     }
 }
 
-/// Park the calling worker forever after a contained trap (D68,
-/// wolf-lang#204). The frames below this call are compiled wolf frames plus
+/// Park the calling worker forever after a contained trap
+/// (wolf-lang#204). The frames below this call are compiled wolf frames plus
 /// the trap path's own — never unwound (`[abi.native.nounwind]`),
 /// never resumed.
 ///
@@ -433,7 +433,7 @@ fn pool() -> &'static Pool {
     })
 }
 
-/// Spawn a task under `scope` (the ONLY spawn — D16; every caller
+/// Spawn a task under `scope` (the ONLY spawn; every caller
 /// holds a scope). Sub-microsecond path: id + queue push + wake.
 /// The pool's target parallelism — `[conc.task.par.chunk]`'s `W`,
 /// the worker count `par` bounds its chunk count by (wolf-lang#409). One per
@@ -871,7 +871,7 @@ fn run_task(task: Box<Task>) {
                         IN_RUST_TASK.with(|c| c.set(false));
                     }
                 }
-                // D30: a panic becomes an exit reason, never an unwind
+                // A panic becomes an exit reason, never an unwind
                 // across the scheduler. The kill-teardown token is the
                 // one distinguished payload (`[conc.proc.kill]` step 1).
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

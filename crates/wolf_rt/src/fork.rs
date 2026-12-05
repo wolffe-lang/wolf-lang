@@ -56,7 +56,7 @@
 //!    program armed), its first park the readiness set and its thread —
 //!    and a host refusal there is that call's own `io`, as for a runtime
 //!    no start made (wolf-lang#760, wolf-lang#772). A refusal of the hub's pipes ends the
-//!    child — one stderr line and exit 71, ruling #80's start rule at the
+//!    child — one stderr line and exit 71, the start rule at the
 //!    child's start — since there is no caller to answer.
 //!
 //! Threads the runtime did not make (a C library a program imports may
@@ -65,7 +65,7 @@
 
 use crate::os::proc_code;
 
-/// `os_fork() -> (int, int) ! {busy, io, unsupported}` (wolf-lang#803, ruling #90,
+/// `os_fork() -> (int, int) ! {busy, io, unsupported}` (wolf-lang#803,
 /// `[os.proc.fork]`) — code 0 and the pair through `out`: in the parent
 /// the child's process id and its handle in the child table, in the
 /// child `(0, -1)`; else the code: `BUSY` (the rule), `IO` (the host's

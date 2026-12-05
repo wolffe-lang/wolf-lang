@@ -16,8 +16,8 @@
 //! recycle the unix store exists for — a thread-exit artifact — does
 //! not arise), and a retiring extra worker's stack goes back with its
 //! thread. Idle trim (`MEM_DECOMMIT` beneath the parked frame and a
-//! re-armed `PAGE_GUARD`, the `_resetstkoflw` shape) is the s60c
-//! delta; the `9c337ba` chaos hooks' commit-failure injection lands with it.
+//! re-armed `PAGE_GUARD`, the `_resetstkoflw` shape) is later
+//! work; the `9c337ba` chaos hooks' commit-failure injection lands with it.
 //!
 //! **The reporter is a vectored exception handler** — the one place
 //! wolf-lang#207's finding (sited traps are calls, never SEH) does not reach.
@@ -25,11 +25,11 @@
 //! `STATUS_STACK_OVERFLOW` (`0xC00000FD`) on the guard page, and
 //! without a handler the process dies with that status and no words
 //! (the wolf-lang#207 ledger's named gap, measured). The VEH is the
-//! `sigaction(SIGSEGV)` twin: installed at pool init (D15 — a program
+//! `sigaction(SIGSEGV)` twin: installed at pool init (pay-for-what-you-use — a program
 //! that never spawns installs nothing), it matches ONLY that status,
 //! writes the report stack.rs writes — `wolf-rt: stack overflow in
 //! task '<name>'` — and terminates the process with the trap-
-//! discipline exit (134, D70's one number) through `TerminateProcess`,
+//! discipline exit (134, one number on every native host) through `TerminateProcess`,
 //! the `_exit` twin: no DLL detach, no unwinding through wolf frames
 //! (`[abi.native.nounwind]`), no containment. A stack overflow is
 //! process death on every host — `stack-overflow` is not in the closed
@@ -108,7 +108,7 @@ struct ExceptionPointers {
 }
 
 // The five kernel32 entry points this module needs, declared here
-// directly (D15: no `windows-sys` in the runtime — the libc posture,
+// directly (no `windows-sys` in the runtime — the libc posture,
 // raw bindings for exactly the calls we make). kernel32 is on every
 // wolf link line (`rustc --print native-static-libs` names it).
 #[link(name = "kernel32")]

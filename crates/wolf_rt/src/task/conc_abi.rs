@@ -144,8 +144,8 @@ pub unsafe extern "C" fn __wolf_rt_proc_spawn_outcome(
     };
     spawn_proc(&name, move |_| {
         // The copy moves into the proc task with the closure and is
-        // dropped when the body returns — no registry, no global
-        //; the proc frame is the owner.
+        // dropped when the body returns — no registry, no global;
+        // the proc frame is the owner.
         let mut owned = owned;
         let env_ptr: *mut c_void = if owned.is_empty() {
             std::ptr::null_mut()

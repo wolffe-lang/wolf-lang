@@ -4,13 +4,13 @@
 //! composing the task layer (s32 park/blocking-compensation, `b918bad` kill
 //! teardown) with the net syscall floor (net.rs, the `dae8ea0` v0 tier).
 //!
-//! # The model (D16/X6, at this campaign's depth)
+//! # The model (X6, at this campaign's depth)
 //!
 //! A task that must wait for io SUBMITS a wait — an fd interest, a
 //! deadline, or both — and parks in a runtime-owned blocking point
 //! until the reactor delivers the completion. The reactor is one
 //! thread, made by [`start`] or, failing that, by the FIRST submission
-//! (D15: a program that performs no io carries no reactor thread, no
+//! (a program that performs no io carries no reactor thread, no
 //! epoll fd, no timer state — the no_io test family holds it),
 //! multiplexing every pending wait through one `epoll_wait`. Since
 //! wolf-lang#760 (wolf-lang#750, `[os.net.reactor]`) a compiled program that
@@ -25,7 +25,7 @@
 //! deadlines compose), and the kernel-side wait is centralized in the
 //! reactor regardless of how many tasks are parked.
 //!
-//! Tasks still hold their threads while parked (D13 — no green
+//! Tasks still hold their threads while parked (no green
 //! threads; blocking compensation keeps the pool's parallelism
 //! whole). What the reactor changes is WHERE the wait happens and
 //! what can end it: delivery, deadline, or teardown.
@@ -74,7 +74,7 @@
 //! hosts keep v0 blocking net. Every port widens against this
 //! interface, readiness adapted underneath — never the other way
 //! around: kqueue crossed exactly that way at `7a77edd`, `WSAPoll` at wolf-lang#218,
-//! and IOCP (s60c: completion-based, the async-fs and many-socket
+//! and IOCP (completion-based, the async-fs and many-socket
 //! rung) will too.
 //!
 //! # Cancellation
@@ -125,7 +125,7 @@ pub type RawFd = std::os::windows::io::RawSocket;
 ///   docs/platforms.md): the corpus's deadline and readiness rows are
 ///   a handful of sockets per program, where an O(n) rebuild per wake
 ///   is noise; IOCP — completion-based, the only route to async file
-///   io and the many-socket scale story — is s60c's, behind this same
+///   io and the many-socket scale story — is later work, behind this same
 ///   seam.
 #[cfg(target_os = "linux")]
 mod sys {
@@ -502,7 +502,7 @@ mod sys {
     const POLLRDNORM: i16 = 0x0100;
     const POLLWRNORM: i16 = 0x0010;
 
-    // Declared directly (D15: no `windows-sys` in the runtime);
+    // Declared directly (no `windows-sys` in the runtime);
     // ws2_32 is on every wolf link line.
     #[link(name = "ws2_32")]
     unsafe extern "system" {
@@ -829,7 +829,7 @@ pub(crate) mod hook {
 static MAKING: Mutex<()> = Mutex::new(());
 
 /// True once the reactor is up — its set made and its thread running —
-/// the no_io test family's probe (D15: stays false for a program that
+/// the no_io test family's probe (stays false for a program that
 /// performs no io).
 pub fn initialized() -> bool {
     RUNNING.load(SeqCst)
@@ -1026,7 +1026,7 @@ impl Reactor {
 /// `kevent`, behind [`sys::Poller::wait`]) delivering completions and
 /// firing timers. Lives for the process once io has happened (idle
 /// cost: one thread asleep in the kernel, zero when no io ever
-/// happens — D15's lazy contract).
+/// happens — the lazy contract).
 fn reactor_main(r: &'static Reactor) {
     *THREAD.lock().unwrap_or_else(|p| p.into_inner()) = Some(std::thread::current());
     THREAD_STATE.store(THREAD_LOOPING, SeqCst);

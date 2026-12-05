@@ -10,7 +10,7 @@
 //! OS-process backend fits behind the same surface (03 Q1; the COPL
 //! checklist, Armstrong thesis ~L956–976). The registry and the
 //! region-ledger hooks are lazily initialized on the first proc spawn:
-//! a program that never spawns a proc links none of this (D15 — the
+//! a program that never spawns a proc links none of this (pay-for-what-you-use — the
 //! driver's `--gc-sections` test bans the `__wolf_rt_proc_*` symbols
 //! from no-proc binaries).
 //!
@@ -31,7 +31,7 @@
 //! trap is an exit reason, never process death (unless the root
 //! domain: `[conc.proc.root]`).
 //!
-//! The two teardown laws, side by side (D14's signature distinction,
+//! The two teardown laws, side by side (the signature distinction,
 //! litmus-pinned by `corpus/conc/proc_kill_defers.lu` /
 //! `proc_cancel_defers.lu`):
 //!
@@ -50,7 +50,7 @@
 //!
 //! On the crash/normal path the order is deliver-then-free (sprint
 //! Target 5: monitors never observe a freed region's data — reasons
-//! are values and cross-proc data was moved or frozen, D14); on the
+//! are values and cross-proc data was moved or frozen); on the
 //! kill path the order is free-then-deliver, exactly
 //! `[conc.proc.kill]`'s (3)-(4).
 //!
@@ -62,7 +62,7 @@
 //! at the transfer seams — `__wolf_rt_region_transfer` (send side)
 //! detaches from the donor, [`__wolf_rt_region_adopt`] (recv side,
 //! frozen ahead of codegen consumption) attaches to the receiver.
-//! Bulk-free on exit walks the ledger, not the objects (D10 Tier-1
+//! Bulk-free on exit walks the ledger, not the objects (Tier-1
 //! wholesale free). Frozen `imm` data never enters the ledger —
 //! freezing is `c055bf8`'s shared tier; the v0 ledger tracks region arenas
 //! only.
@@ -77,7 +77,7 @@
 //! reason as a value — asymmetric observation, observer outlives
 //! observed (late monitors on an exited proc get the recorded reason
 //! immediately). The **root supervisor's domain is the process**
-//! (`[conc.proc.root]`, D16 escape 2): linking to [`ROOT_DOMAIN`]
+//! (`[conc.proc.root]`): linking to [`ROOT_DOMAIN`]
 //! couples a proc to it, and the root domain's abnormal death runs
 //! the killed-proc sequence for every live proc and terminates the
 //! process with the nonzero, implementation-specified
@@ -137,7 +137,7 @@ pub const ROOT_DEATH_EXIT: i32 = 121;
 
 /// The reserved `error(value)` tag of a trapped/panicked proc task —
 /// a trap becomes an exit reason at the proc boundary, and this is
-/// the value it carries until row payloads land (`dae8ea0`; D30 notes the
+/// the value it carries until row payloads land (`dae8ea0`; the
 /// debug-build return trace joins it there).
 pub const TRAP_ERROR_TAG: i64 = -1;
 
@@ -168,7 +168,7 @@ pub enum ProcExit {
     /// the reason's payload — reasons are values, never unwinding
     /// (`[conc.proc.exit]`). The kind codes are
     /// [`native::trap_code`]'s closed vocabulary (no new trap kind —
-    /// that is D68's point).
+    /// that is the containment's point).
     Fault {
         /// The trap kind code ([`native::trap_code`]).
         kind: i32,
@@ -448,7 +448,7 @@ static LEDGER_HOOKS: native::RegionLedgerHooks = native::RegionLedgerHooks {
 fn registry() -> &'static Mutex<Registry> {
     REGISTRY.get_or_init(|| {
         // First proc: install the region-ledger seam (native.rs calls
-        // through it from now on) — the D15 lazy-init moment — and the
+        // through it from now on) — the lazy-init moment — and the
         // trap-containment seam beside it (wolf-lang#204): from the first
         // proc on, a trap on a task inside a proc dies at the proc
         // boundary instead of taking the process.
@@ -758,7 +758,7 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
     } else {
         // Crash/normal order (sprint Target 5): deliver, then free —
         // a monitor never observes a freed region's data (reasons are
-        // values; cross-proc data moved or froze, D14).
+        // values; cross-proc data moved or froze).
         let (monitors, links) = publish(reason);
         deliver(reason, monitors, &links);
         #[cfg(test)]
@@ -845,7 +845,7 @@ pub(crate) mod exit_seam {
     }
 }
 
-/// Wholesale-free the ledger's regions (D10 Tier-1): the walk is over
+/// Wholesale-free the ledger's regions (Tier-1): the walk is over
 /// the ledger, never the object graph — a cyclic 100 MB region costs
 /// one arena free.
 fn bulk_free(owned: &[usize]) {
@@ -914,7 +914,7 @@ fn kill_mark(p: &Arc<Proc>) {
     p.scope.kill();
 }
 
-/// D68's containment (wolf-lang#204, the [`native::install_trap_containment`]
+/// Trap containment (wolf-lang#204, the [`native::install_trap_containment`]
 /// seam): a trap fired on the calling thread. If the calling task
 /// runs inside a proc, the proc is the failure domain
 /// (`[conc.proc.1]`): record `fault(kind)` — the first decided
@@ -1307,7 +1307,7 @@ pub unsafe extern "C" fn __wolf_rt_region_adopt(
 
 /// One proc's ledger: (region count, total bytes) — the per-proc
 /// resource accounting Erlang never had (thesis ~L7235–7244);
-/// s54's debugger and the `9c337ba` recorder read it here. An exited or
+/// The debugger and the `9c337ba` recorder read it here. An exited or
 /// stale proc reads (0, 0): its ledger was bulk-freed.
 pub fn proc_ledger(proc: u64) -> (u64, u64) {
     let Some(reg) = REGISTRY.get() else {
@@ -1446,7 +1446,7 @@ pub fn supervise(
 // proc lowering will emit calls to these symbols once c05 typing and
 // the conc lowering land; the surface is fixed here first. Stale ids
 // fault cleanly as trap(stale-handle) (X5). A no-proc binary carries
-// none of these symbols (D15 — driver test).
+// none of these symbols (pay-for-what-you-use — driver test).
 
 use core::ffi::c_void;
 
@@ -1460,7 +1460,7 @@ use core::ffi::c_void;
 ///
 /// # Safety
 ///
-/// `entry` must be callable with `env` (which moves — D14); `name`
+/// `entry` must be callable with `env` (which moves); `name`
 /// must address `name_len` readable bytes when non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_proc_spawn(
@@ -1604,7 +1604,7 @@ mod tests {
     }
 
     /// The exit-reason taxonomy, pinned against `[conc.proc.exit]`'s
-    /// s05 enumeration (acceptance: "reason taxonomy snapshot-tested")
+    /// enumeration (acceptance: "reason taxonomy snapshot-tested")
     /// — and the v0 wire packing round-trips, sign included.
     #[test]
     fn exit_reason_taxonomy_and_packing_snapshot() {
@@ -1992,7 +1992,7 @@ mod tests {
         );
     }
 
-    /// D68's whole containment path, rt-level (wolf-lang#204, #187): a proc
+    /// The whole trap-containment path, rt-level (wolf-lang#204, #187): a proc
     /// breaches its region cap — `__wolf_rt_region_alloc` fires
     /// `trap(alloc-contract)` at the site, the containment seam
     /// contains it at the proc boundary, and the monitor reads

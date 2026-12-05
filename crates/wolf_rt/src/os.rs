@@ -1160,7 +1160,7 @@ pub const MAX_INHERIT: usize = 64;
 
 /// wolf-lang#789: the fault signals this process ignores (the stack guard holds
 /// the choice: `task::ignored_sent_faults`); none where the task layer,
-/// and so the guard, is not built (s61's hosts).
+/// and so the guard, is not built (FreeBSD, for now).
 #[cfg(unix)]
 pub(crate) fn ignored_faults() -> [libc::c_int; 2] {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1415,7 +1415,7 @@ pub mod proc_code {
     /// hand descriptors across a spawn (windows at this pin) — refused
     /// BY NAME, declared only by `os_spawn_with`.
     pub const UNSUPPORTED: i64 = 5;
-    /// s215 (`[os.proc.fds]`): a descriptor map that is not one — an
+    /// `[os.proc.fds]`: a descriptor map that is not one — an
     /// odd length, a target outside `0..=MAX_FD_TARGET`, a target named
     /// twice, a source below -1, more than [`super::MAX_FD_PAIRS`]
     /// pairs — decided before any handle is read or child made.
@@ -1550,8 +1550,8 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_with(ep: i64, el: i64, args: i64, in
 }
 
 /// `os_spawn_fds(exe: str, args: List[str], map: List[int]) -> int !
-/// {denied, invalid, io, not_found, unsupported}` (s215,
-/// `[os.proc.fds]`) — the child's handle (>= 0), or `-code`. The map is
+/// {denied, invalid, io, not_found, unsupported}`
+/// (`[os.proc.fds]`) — the child's handle (>= 0), or `-code`. The map is
 /// read in a fixed order, so a caller can tell from the code how far
 /// the call got: its SHAPE first (`invalid`, [`map_of`]), then the HOST
 /// (windows: a non-empty map is `unsupported`), then every SOURCE handle
@@ -1887,7 +1887,7 @@ pub unsafe extern "C" fn __wolf_rt_os_wait_poll(out: i64) -> i64 {
 }
 
 /// `os_wait_status_core(h: int) -> int ! {io}` (wolf-lang#789, wolf-lang#785,
-/// ruling #88 R3 D, `[os.proc.status]`) — `os_wait_status`, with a core
+/// `[os.proc.status]`) — `os_wait_status`, with a core
 /// the host wrote for the child answered as `-(256 + N)`.
 ///
 /// # Safety
@@ -1917,7 +1917,7 @@ pub unsafe extern "C" fn __wolf_rt_os_wait_status_core(h: i64, out: i64) -> i64 
     r
 }
 
-/// `os_wait_poll_core() -> (int, int) ! {io}` (wolf-lang#789, ruling #88 R3 D,
+/// `os_wait_poll_core() -> (int, int) ! {io}` (wolf-lang#789,
 /// `[os.proc.poll]`) — `os_wait_poll`, with an end that dumped core
 /// answered as `-(256 + N)`.
 ///
@@ -2148,8 +2148,8 @@ pub unsafe extern "C" fn __wolf_rt_os_pipe(out: i64) -> i64 {
     0
 }
 
-/// `os_chdir(path) -> () ! {denied, io, not_found}` (s215,
-/// `[os.fs.chdir]`) — the process's working directory becomes `path`,
+/// `os_chdir(path) -> () ! {denied, io, not_found}`
+/// (`[os.fs.chdir]`) — the process's working directory becomes `path`,
 /// resolved against the current one when relative. Codes: 0 ok, 1
 /// `not_found`, 2 `denied`, 3 `io` (a path that names a file, and every
 /// other host failure).
@@ -2703,7 +2703,7 @@ mod tests {
         );
     }
 
-    // ---------------- s215: the child's descriptors ([os.proc.fds]) --
+    // ---------------------- the child's descriptors ([os.proc.fds]) --
 
     /// The map's shape is decided before anything is read: odd, out of
     /// range, repeated, a source below -1 and too many pairs are each
