@@ -1299,3 +1299,83 @@ fn local_function_named_va_start_is_not_a_builtin() {
     let text = dump("fn main() -> int { let va_start = fn() 41; va_start() as int }\n");
     assert!(!text.contains("va.start"), "{text}");
 }
+
+/// The body of function `name` in a canonical dump, its header and
+/// closing brace left out.
+fn fn_body<'a>(out: &'a str, name: &str) -> Vec<&'a str> {
+    let head = format!("fn @{name}(");
+    let mut lines = out.lines();
+    assert!(
+        lines.any(|l| l.contains(&head) && l.ends_with('{')),
+        "no function `{name}` in the dump"
+    );
+    lines.take_while(|l| !l.starts_with('}')).collect()
+}
+
+fn count_loads(body: &[&str]) -> usize {
+    body.iter().filter(|l| l.contains(" = load.")).count()
+}
+
+/// Instructions in a body: its fact and block-label lines left out.
+fn count_insts(body: &[&str]) -> usize {
+    body.iter()
+        .filter(|l| {
+            let t = l.trim_start();
+            !t.starts_with("fact ") && !t.ends_with(':')
+        })
+        .count()
+}
+
+/// wolf-lang#1291: a field read through a `mut` parameter loads that
+/// field, not every field of the parameter, and a field nothing reads
+/// adds nothing to the function that does not read it.
+#[test]
+fn projection_reads_only_its_field() {
+    for (base, plus, name, want) in [
+        (
+            include_str!("fixtures/projection/pick_base/main.lu"),
+            include_str!("fixtures/projection/pick_plus/main.lu"),
+            "pick",
+            1,
+        ),
+        (
+            include_str!("fixtures/projection/wide_base/main.lu"),
+            include_str!("fixtures/projection/wide_plus/main.lu"),
+            "check",
+            3,
+        ),
+    ] {
+        let (base, plus) = (dump(base), dump(plus));
+        let (base, plus) = (fn_body(&base, name), fn_body(&plus, name));
+        let (lb, lp) = (count_loads(&base), count_loads(&plus));
+        eprintln!(
+            "projection wir {name}: loads {lb} / {lp}, instructions {} / {}",
+            count_insts(&base),
+            count_insts(&plus)
+        );
+        assert_eq!((lb, lp), (want, want), "loads in `{name}`");
+        assert_eq!(
+            count_insts(&base),
+            count_insts(&plus),
+            "an unread field grew `{name}`"
+        );
+    }
+}
+
+/// wolf-lang#1291: a field read before an unrelated call loads only that
+/// field there. The by-value read after the call makes its own loads
+/// where it is made, instead of reusing a whole rebuild from before it.
+#[test]
+fn projection_loads_after_the_call() {
+    let out = dump(include_str!("fixtures/projection/shadow/main.lu"));
+    for name in ["early", "nested_early"] {
+        let body = fn_body(&out, name);
+        let call = body
+            .iter()
+            .position(|l| l.contains("call @__wolf_rt_env_args"))
+            .expect("the unrelated call");
+        let before = count_loads(&body[..call]);
+        eprintln!("projection wir {name}: {before} loads before the call");
+        assert_eq!(before, 1, "loads in `{name}` before the call");
+    }
+}

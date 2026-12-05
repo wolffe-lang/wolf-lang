@@ -1,0 +1,258 @@
+// A by-value read of a `mut` parameter, passed to a call, after one
+// field of the same parameter was read. `early` reads the field before
+// an unrelated call and `late` reads it after; the two functions differ
+// only in the order of their first two statements. `nested_early` is
+// `early` over a struct with a nested struct field. Each writes one
+// field after its call, and each order prints the same values.
+
+struct Big {
+    f0: int,
+    f1: int,
+    f2: int,
+    f3: int,
+    f4: int,
+    f5: int,
+    f6: int,
+    f7: int,
+    f8: int,
+    f9: int,
+    f10: int,
+    f11: int,
+    f12: int,
+    f13: int,
+    f14: int,
+    f15: int,
+    f16: int,
+    f17: int,
+    f18: int,
+    f19: int,
+    f20: int,
+    f21: int,
+    f22: int,
+    f23: int,
+    f24: int,
+    f25: int,
+    f26: int,
+    f27: int,
+    f28: int,
+    f29: int,
+    f30: int,
+    f31: int,
+    f32: int,
+    f33: int,
+    f34: int,
+    f35: int,
+    f36: int,
+    f37: int,
+    f38: int,
+    f39: int,
+}
+
+struct Inner {
+    g0: int,
+    g1: int,
+    g2: int,
+    g3: int,
+    g4: int,
+    g5: int,
+    g6: int,
+    g7: int,
+    g8: int,
+    g9: int,
+    g10: int,
+    g11: int,
+    g12: int,
+    g13: int,
+    g14: int,
+    g15: int,
+}
+
+struct Big2 {
+    inner: Inner,
+    f0: int,
+    f1: int,
+    f2: int,
+    f3: int,
+    f4: int,
+    f5: int,
+    f6: int,
+    f7: int,
+    f8: int,
+    f9: int,
+    f10: int,
+    f11: int,
+    f12: int,
+    f13: int,
+    f14: int,
+    f15: int,
+    f16: int,
+    f17: int,
+    f18: int,
+    f19: int,
+    f20: int,
+    f21: int,
+    f22: int,
+    f23: int,
+    f24: int,
+    f25: int,
+    f26: int,
+    f27: int,
+    f28: int,
+    f29: int,
+    f30: int,
+    f31: int,
+    f32: int,
+    f33: int,
+    f34: int,
+    f35: int,
+    f36: int,
+    f37: int,
+    f38: int,
+    f39: int,
+}
+
+#[consttime(public(b))]
+fn total(b: Big) -> int {
+    b.f0 + b.f39
+}
+
+#[consttime(public(b))]
+fn total2(b: Big2) -> int {
+    b.f0 + b.inner.g15
+}
+
+#[consttime(public(b))]
+fn early(mut b: Big) -> int {
+    let x = b.f1
+    let t = env_args().len
+    let r = x + t + total(b)
+    b.f2 = r
+    r
+}
+
+#[consttime(public(b))]
+fn late(mut b: Big) -> int {
+    let t = env_args().len
+    let x = b.f1
+    let r = x + t + total(b)
+    b.f2 = r
+    r
+}
+
+#[consttime(public(b))]
+fn nested_early(mut b: Big2) -> int {
+    let x = b.f1
+    let t = env_args().len
+    let r = x + t + total2(b)
+    b.f2 = r
+    r
+}
+
+fn main() {
+    var b = Big {
+        f0: 0,
+        f1: 1,
+        f2: 2,
+        f3: 3,
+        f4: 4,
+        f5: 5,
+        f6: 6,
+        f7: 7,
+        f8: 8,
+        f9: 9,
+        f10: 10,
+        f11: 11,
+        f12: 12,
+        f13: 13,
+        f14: 14,
+        f15: 15,
+        f16: 16,
+        f17: 17,
+        f18: 18,
+        f19: 19,
+        f20: 20,
+        f21: 21,
+        f22: 22,
+        f23: 23,
+        f24: 24,
+        f25: 25,
+        f26: 26,
+        f27: 27,
+        f28: 28,
+        f29: 29,
+        f30: 30,
+        f31: 31,
+        f32: 32,
+        f33: 33,
+        f34: 34,
+        f35: 35,
+        f36: 36,
+        f37: 37,
+        f38: 38,
+        f39: 39,
+    }
+    var c = Big2 {
+        inner: Inner {
+            g0: 0,
+            g1: 1,
+            g2: 2,
+            g3: 3,
+            g4: 4,
+            g5: 5,
+            g6: 6,
+            g7: 7,
+            g8: 8,
+            g9: 9,
+            g10: 10,
+            g11: 11,
+            g12: 12,
+            g13: 13,
+            g14: 14,
+            g15: 15,
+        },
+        f0: 0,
+        f1: 1,
+        f2: 2,
+        f3: 3,
+        f4: 4,
+        f5: 5,
+        f6: 6,
+        f7: 7,
+        f8: 8,
+        f9: 9,
+        f10: 10,
+        f11: 11,
+        f12: 12,
+        f13: 13,
+        f14: 14,
+        f15: 15,
+        f16: 16,
+        f17: 17,
+        f18: 18,
+        f19: 19,
+        f20: 20,
+        f21: 21,
+        f22: 22,
+        f23: 23,
+        f24: 24,
+        f25: 25,
+        f26: 26,
+        f27: 27,
+        f28: 28,
+        f29: 29,
+        f30: 30,
+        f31: 31,
+        f32: 32,
+        f33: 33,
+        f34: 34,
+        f35: 35,
+        f36: 36,
+        f37: 37,
+        f38: 38,
+        f39: 39,
+    }
+    let e = early(mut b)
+    let l = late(mut b)
+    let n = nested_early(mut c)
+    print("{e} {l} {n} {b.f2} {c.f2}")
+}
