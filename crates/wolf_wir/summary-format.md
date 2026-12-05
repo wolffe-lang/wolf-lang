@@ -1,4 +1,4 @@
-# WIR module summaries — the frozen whole-program format (s43)
+# WIR module summaries — the frozen whole-program format
 
 A **summary** is what the whole-program phase knows about a function
 without loading its body. Summaries are the thin-LTO spine of wolf's
@@ -6,7 +6,7 @@ release tier: they drive codegen clustering, the cross-cluster import
 decision, and the cluster object cache's key. This file is to the
 summary index what `text.md` is to the WIR textual format.
 
-The format is **frozen**. c12 (the resident compiler) and s45 (PGO)
+The format is **frozen**. c12 (the resident compiler) and `9f7bdfe` (PGO)
 key on this text, so the schema below changes only with a bump of
 `wolf_wir::midend::summary::SUMMARY_FORMAT_VERSION`. The version is
 folded into every release-tier cache key, so a bump invalidates
@@ -40,22 +40,22 @@ fn <name> home=<module> size=<insts> blocks=<n> flags=<EMTSRKA|-> \
 | `home` | Defining source module; `root` for the package root, `-` when the producer supplied no home map (fixtures). |
 | `size` | WIR instruction count over the reachable layout — the unit every threshold in `Thresholds` is denominated in. |
 | `blocks` | Reachable block count. |
-| `flags` | Fixed letter order, `-` where absent: `E` exported (D19 C membrane), `M` program entry, `T` effect-token parameters, `S` single-block body, `R` recursive (reaches itself), `K` carries a task seam, `A` address-taken (`func.addr`). |
+| `flags` | Fixed letter order, `-` where absent: `E` exported (the C membrane), `M` program entry, `T` effect-token parameters, `S` single-block body, `R` recursive (reaches itself), `K` carries a task seam, `A` address-taken (`func.addr`). |
 | `hash` | D8 content hash of the NORMALIZED body — equivalence up to local names only (I11). See below. |
 | `facts` | D2 fact digest: counts per kind, in the fixed order region/noalias/range/deref/frozen. |
-| `hot` | Hotness hint. `-` = **unknown** (no profile, or no record for this body) — the default in every build. Otherwise a normalized **0..=1000 rank**. Reserved by s43, filled by s45 **without a format bump**; see below. |
+| `hot` | Hotness hint. `-` = **unknown** (no profile, or no record for this body) — the default in every build. Otherwise a normalized **0..=1000 rank**. Reserved by the first format, filled by `9f7bdfe` **without a format bump**; see below. |
 | `calls` | Outgoing edges to MODULE functions, sorted by callee. External `decl` callees — including every `__wolf_rt_*` seam — are not edges: they are opaque by construction. The three fields after `@` are the deepest loop depth of any site, the site count, and the constant-argument count, i.e. exactly the inputs the inliner's budget consults, so import decisions are makeable from summaries alone. |
-| `ret` / `stores` | v2 (s99): the interprocedural range half — the provable return range (`-` = unbounded) and the store-meet per visible local container allocation site (`a<k>` in RPO discovery order; poisoned or store-free sites are absent). |
-| `refs` | v3 (s117, #136): outgoing `func.addr` REFERENCE edges to module functions, name-sorted and deduped. A reference is reachability the call graph cannot see: task-entry shims and s105 closure/fn-value entries are reached by `func.addr`, not by call, and the release emitter resolves that symbol only inside its own object — so the partitioner fuses referee with referrer unconditionally (exempt from the target-size cap). Kept apart from `calls` because a reference has no call site: nothing here feeds the import ranking or the inline budget. |
-| `impls` | **Reserved (D42). Always `[]` at v1.** See below. |
+| `ret` / `stores` | v2 (`ceca1d1`): the interprocedural range half — the provable return range (`-` = unbounded) and the store-meet per visible local container allocation site (`a<k>` in RPO discovery order; poisoned or store-free sites are absent). |
+| `refs` | v3 (`dde12aa`, #136): outgoing `func.addr` REFERENCE edges to module functions, name-sorted and deduped. A reference is reachability the call graph cannot see: task-entry shims and `fc7fdec`'s closure/fn-value entries are reached by `func.addr`, not by call, and the release emitter resolves that symbol only inside its own object — so the partitioner fuses referee with referrer unconditionally (exempt from the target-size cap). Kept apart from `calls` because a reference has no call site: nothing here feeds the import ranking or the inline budget. |
+| `impls` | **Reserved. Always `[]` at v1.** See below. |
 
-### The `hot` slot, filled (s45)
+### The `hot` slot, filled (`9f7bdfe`)
 
-s43 froze this format with a `ret=`/`stores=` (v2, s99: the interprocedural range half — the provable return range and the store-meet per local container allocation site; `-`/absent when unproven) and `hot=` slot in it so profile data could
-arrive without a bump. s45 fills that slot — **and adds no field beside
+This format was frozen with a `ret=`/`stores=` (v2, `ceca1d1`: the interprocedural range half — the provable return range and the store-meet per local container allocation site; `-`/absent when unproven) and `hot=` slot in it so profile data could
+arrive without a bump. `9f7bdfe` fills that slot — **and adds no field beside
 it**, which is what having reserved it was for. The line shape, field
 order, and `SUMMARY_FORMAT_VERSION` are unchanged; a consumer written
-against s43 reads an s45 index correctly.
+against the frozen format reads a profiled index correctly.
 
 - `hot=-` — **unknown**. No profile was supplied, or the supplied one
   has no record for this body. This is the value in every default
@@ -81,7 +81,7 @@ Consumers: the cluster partition and import ranking
 (`Thresholds::cluster_hot_boost`) and the inliner's budget
 (`Thresholds::hot_rank` / `inline_hot_bonus` / `inline_cold_max`).
 
-### The reserved `impls` slot (D42)
+### The reserved `impls` slot
 
 Per-trait possible-implementation sets — the input a singleton-`dyn`
 devirtualization pass would need. Report 10 ruled that pass **POST-M2
@@ -94,7 +94,7 @@ it is eventually filled:
 impls=[<trait>:<impl>|<impl>|...,<trait>:<impl>,...]
 ```
 
-Nothing in s43 writes it and no pass reads it. It is emitted empty on
+Nothing writes it and no pass reads it. It is emitted empty on
 every line, which is what makes filling it a non-breaking change.
 
 ### The content hash
