@@ -1,4 +1,4 @@
-//! s209 (ruling #36 = A, wolf-lang#574): `[mem.unsafe.raw.4]` on four
+//! wolf-lang#587 (A, wolf-lang#574): `[mem.unsafe.raw.4]` on four
 //! machines — the checked machine, native, release and lupin — over the
 //! corpus rows `corpus/memory/raw_ub_misaligned_*.lu`, their near-miss
 //! twin `raw_aligned_control.lu` and the packed contrast
@@ -26,7 +26,7 @@
 //! repr(c) rows stop earlier, at wolf-interp#188 (no `packed`, no struct
 //! pointee); 0.1.48 (the 0.2.25 pairing, r30) admits `packed` (wolf-interp#199) but
 //! still read a struct element as bytes (wolf-interp#205). 0.1.49 (the
-//! 0.2.26 pairing, r31) carries s213's struct pointee: both rows answer
+//! 0.2.26 pairing, r31) carries `bc173bf`'s struct pointee: both rows answer
 //! the clause and every pin is dropped.
 
 mod lane_exit;
@@ -94,7 +94,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -201,7 +201,7 @@ const fn ub<'a>(row: &'a str, clause: &'a str) -> Want<'a> {
 /// that holds its mirror. Keyed by version AND the commit its release
 /// archive reports, so a development build carrying the mirror (which
 /// still calls itself the last released version) is held to the clause
-/// (r31: s213's struct pointee answers both rows at a dev 0.1.48).
+/// (r31: `bc173bf`'s struct pointee answers both rows at a dev 0.1.48).
 struct Pin<'a> {
     version: &'a str,
     commit: &'a str,
@@ -321,7 +321,7 @@ fn a_misaligned_ordinary_access_is_row_l4() {
     }
 }
 
-/// Every pin dropped at the 0.1.49 pairing (r31): s213's struct pointee
+/// Every pin dropped at the 0.1.49 pairing (r31): `bc173bf`'s struct pointee
 /// (wolf-interp#200) answers both rows wolf-interp#205 held, measured.
 const NO_PIN: &[Pin<'static>] = &[];
 
@@ -339,7 +339,7 @@ fn a_misaligned_repr_c_element_is_row_l4() {
         L4,
         None,
         // lupin's `ub` record carries no diagnostic, as on the other L4
-        // rows (wolf-lang#606); first reached by a lupin with s213's struct
+        // rows (wolf-lang#606); first reached by a lupin with `bc173bf`'s struct
         // pointee (r31).
         L4_LUPIN,
         NO_PIN,

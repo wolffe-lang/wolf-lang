@@ -1,8 +1,8 @@
-//! s252 — the small gaps (wolf-lang#800, #813, #814, #816, #822, #801),
+//! wolf-lang#824 — the small gaps (wolf-lang#800, #813, #814, #816, #822, #801),
 //! every row on every machine, with lupin's column beside it.
 //!
 //! `cargo xtask corpus` runs a `phase: run` row natively and a refusal
-//! row on the default lane; this gate runs each of s252's rows on the
+//! row on the default lane; this gate runs each of wolf-lang#824's rows on the
 //! checked machine, native and release, and asserts one answer. lupin
 //! (the PAIRING sibling) now mirrors these rows from 0.1.56 (wolf-interp#276).
 //! 0.1.54 and 0.1.55 keep their exact pre-mirror verdicts and countdown

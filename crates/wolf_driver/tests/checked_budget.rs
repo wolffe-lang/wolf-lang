@@ -1,10 +1,10 @@
-//! s153 (wolf-lang#308) — the checked tier's resident set is bounded by
+//! wolf-lang#322 (wolf-lang#308) — the checked tier's resident set is bounded by
 //! its budgets (`[exec.checked.budget]`), witnessed on wolf-std#22's
 //! twelve-line reduction at a size that used to cost gibibytes.
 //!
 //! The shape: `rest.bytes()[0]` over a shrinking `rest`. A consumed
 //! `bytes()` is a view (`[mem.str.view]`) and allocates nothing on any
-//! lane, but between s136 and s153 the checked machine charged it zero
+//! lane, but between wolf-lang#236 and wolf-lang#322 the checked machine charged it zero
 //! and STILL materialized a list per call that it never reclaimed —
 //! n + (n-1) + … values retained under a step budget that could not
 //! see them. Measured with `/usr/bin/time -l`, wolf 0.2.10, macOS
@@ -33,7 +33,7 @@
 //! `ru_maxrss` has the harness's high-water floor (#1008): it does not
 //! resolve arbitrary sub-floor growth. These rows guard #308's retained
 //! quadratic byte lists and the doubling budget's GiB-scale runaway,
-//! not small leaks. s276's off-line plant restores the uncharged retained
+//! not small leaks. wolf-lang#1017's off-line plant restores the uncharged retained
 //! byte-view lists, leaving the source and all bounds unchanged.
 //! - unix: `wait4(2)`'s `ru_maxrss` — bytes on
 //!   macOS, kibibytes on linux and the BSDs;
@@ -279,7 +279,7 @@ fn a_str_doubled_by_plus_meets_the_byte_budget_before_the_host_does() {
     // refusing step the machine holds the place and its two operand
     // copies (3 x 128 MiB) plus the previous step's transients — a few
     // hundred MiB, against a tebibyte if nothing stopped it.
-    // Measured 774 MiB on macOS aarch64 (debug) at s153 — six copies
+    // Measured 774 MiB on macOS aarch64 (debug) at wolf-lang#322 — six copies
     // of the admitted 128 MiB, allocator slack included; the ceiling
     // leaves room for a different allocator, not for a different law.
     assert!(

@@ -1,4 +1,4 @@
-//! s187 (wolf-lang#479) — a slice's endpoints run exactly once,
+//! wolf-lang#482 (wolf-lang#479) — a slice's endpoints run exactly once,
 //! wherever the slice stands: bound by `let`, as the base of a member
 //! read (`xs[a()..b()].len`), inside an interpolation hole, as a `read`
 //! argument, as a method receiver, as a `for` iterable, nested under
@@ -13,7 +13,7 @@
 //! times, wolffe-lang/wolf-interp#157; it was pinned by version until
 //! the 0.1.43 pairing, r25, and 0.1.43 runs it once).
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE
 //! lane, which was right before the fix; the defect was the CHECKED
 //! lane's, which no corpus row can see. Every case asserts that the
@@ -47,7 +47,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -130,7 +130,7 @@ fn corpus(name: &str) -> PathBuf {
 /// Every wolfgang lane prints `want`; lupin, when present, prints
 /// `want` too, or — for a version named in `lupin_pre_mirror` — the
 /// measured answer of a known lupin defect, pinned by version so a
-/// newer lupin that still differs reds by name (s180's design).
+/// newer lupin that still differs reds by name (wolf-lang#456's design).
 fn every_lane_says(entry: &Path, want: &str, lupin_pre_mirror: &[(&str, &str)]) {
     let checked = lane(entry, "--checked").expect("the checked lane always runs");
     assert_eq!(

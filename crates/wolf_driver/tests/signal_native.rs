@@ -1,4 +1,4 @@
-//! s114 — signal RECEPTION (#126), cross-lane.
+//! `d99d81a` — signal RECEPTION (#126), cross-lane.
 //!
 //! The os_time_native discipline over the signal surface: the
 //! deterministic sequential loopback (listen→raise→wait) runs on the
@@ -6,10 +6,10 @@
 //! stdout — the checked machine models signals as a pure in-machine
 //! queue, the native lane delivers the real SIGHUP through the reactor's
 //! task layer, and the OUTPUT is causally pinned either way. The
-//! concurrent supervisor shape runs on both since s226 (the checked
+//! concurrent supervisor shape runs on both since wolf-lang#657 (the checked
 //! machine refused `spawn` by name while C1 was deferred).
 //!
-//! Hosts the native tier refuses skip loudly at runtime (the s59
+//! Hosts the native tier refuses skip loudly at runtime (the `7a77edd`
 //! pattern: these tests start passing the moment a gate lifts).
 
 mod lane_exit;
@@ -52,7 +52,7 @@ fn lane(case: &str, src: &str, flag: &str) -> Option<Obs> {
     );
     let rec: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("observation record parses");
-    // s60a: a host without signal delivery (windows until s60b) refuses
+    // wolf-lang#207: a host without signal delivery (windows until wolf-lang#218) refuses
     // by name at codegen — a loud skip, never a verdict.
     if flag == "--native"
         && rec["verdict"] == "unsupported"
@@ -118,7 +118,7 @@ fn main() -> !int {
 }
 
 /// The wws supervisor shape: the native lane delivers the real SIGUSR2
-/// to the parked supervisor, and since s226 the checked machine runs it
+/// to the parked supervisor, and since wolf-lang#657 the checked machine runs it
 /// too — the waiter lets its sibling task run, the sibling's raise
 /// lands in the machine's queue, and the wait takes it
 /// (`[os.signal.checked]`). (Until then it refused `spawn` by name,

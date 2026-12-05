@@ -1,4 +1,4 @@
-//! s251 (wolf-lang#806, #807) — a closure made in one object and
+//! wolf-lang#823 (wolf-lang#806, #807) — a closure made in one object and
 //! called in another, a named function of one file of a module read as
 //! a value in another, and a one-line maker inlined across a cluster
 //! cut: each builds and runs on BOTH tiers under EVERY partition.
@@ -6,14 +6,14 @@
 //! The six rows under `corpus/typecheck/` pin the shapes on every lane
 //! (`release_native.rs` holds the two compiled tiers to one verdict);
 //! this test pins the PARTITIONS, as `proc_cross_module.rs` does for
-//! s134: the release tier under the whole-program phase (clusters —
+//! wolf-lang#221: the release tier under the whole-program phase (clusters —
 //! where dedup merged a record's entry away, rows 1–4, and where the
 //! import decision relocated a maker, row 6) and under
 //! `WOLF_MIDEND=0` (per-module objects — where the synthetic `.fv`
 //! shim rode the root module's object, row 5), and the native tier
 //! (the same per-module objects, no mid-end). Each row's refusal at
 //! 808ce11a is named in its header; `[abi.native.closure.object]` is
-//! the clause. Hosts without a compiling lane skip loudly (the s59
+//! the clause. Hosts without a compiling lane skip loudly (the `7a77edd`
 //! pattern; an ICE or a link error is never a skip, wolf-lang#471).
 
 mod lane_exit;

@@ -1,4 +1,4 @@
-//! s261: invocation names and non-UTF-8 argv on the real native tiers
+//! wolf-lang#904: invocation names and non-UTF-8 argv on the real native tiers
 //! and on the checked machine (conform-run --checked, never wolf run).
 //! Local runs belong inside the lane's own container; CI's runner is
 //! disposable. No signals, process groups or host process table probes.
@@ -453,7 +453,7 @@ mod unix {
     /// aborted in Rust's `env::args` (`called Result::unwrap() on an Err
     /// value: "\xFF"`, SIGABRT) before the program could read a byte
     /// argument. `[os.env.argv]` says what the text reader owes instead,
-    /// and s261 made the runtime do it: the trap by index, exit 134, no
+    /// and wolf-lang#904 made the runtime do it: the trap by index, exit 134, no
     /// Rust panic. Asked here through a terminal, as a user meets it, on
     /// both native tiers; the byte reader beside it keeps the byte.
     #[test]

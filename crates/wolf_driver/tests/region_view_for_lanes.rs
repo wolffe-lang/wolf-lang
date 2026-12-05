@@ -1,8 +1,8 @@
-//! s207 (wolf-lang#540) — a piece bound by a `for` over
+//! wolf-lang#547 (wolf-lang#540) — a piece bound by a `for` over
 //! `words()`/`lines()`/`split()` carries its receiver's sites, so it
 //! cannot outlive the region whose bytes it names.
 //!
-//! `[mem.region.escape]`'s s171 extension says a `[mem.str.view]`
+//! `[mem.region.escape]`'s wolf-lang#422 extension says a `[mem.str.view]`
 //! product carries its receiver's sites and names "the pieces of
 //! `split`/`words`/`lines`". A piece reached by index (`ps[0]`) was
 //! refused; a piece bound by a `for` was not, because the mem tier gave
@@ -15,7 +15,7 @@
 //! The gate also runs wolf-interp#172's 19 view-escape shapes, every one already
 //! E1010, and a legal row whose every line must keep running.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only; this
 //! gate asks checked, native, release and lupin.
 
@@ -55,7 +55,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

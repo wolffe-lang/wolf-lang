@@ -1,4 +1,4 @@
-//! s270: reduced compiler regressions compared against independent answers on
+//! wolf-lang#992: reduced compiler regressions compared against independent answers on
 //! all four machines. A compiler ICE or language refusal is never a skip.
 mod lane_exit;
 
@@ -95,7 +95,7 @@ fn a_mut_list_replaced_by_its_callee_is_the_new_list() {
     four_machines("memory/mut_param_replaced.lu", "6\n");
 }
 
-// s281 (wolf-lang#1043): a bare payload-less variant nested in a payload
+// wolf-lang#1046 (wolf-lang#1043): a bare payload-less variant nested in a payload
 // pattern tests its variant on every machine. The first four rows were red
 // on native and release before the fix (the arm took every value of the
 // outer tag); the last five are controls that were green everywhere.
@@ -169,7 +169,7 @@ fn a_bare_variant_as_a_struct_fields_pattern_tests_the_field() {
     );
 }
 
-// s282: a bare name that spells a variant of an enum in scope, in either
+// wolf-lang#1054: a bare name that spells a variant of an enum in scope, in either
 // letter case, in a binder position, still binds a new name on every machine and warns
 // W0801 at the name. The compiled tiers share the front end, so each reports
 // the same `{code, span}` set; lupin answers the same verdict and output, and

@@ -1,4 +1,4 @@
-//! s178 (wolf-lang#449) — a `mut` argument's claim is exclusive for
+//! wolf-lang#450 (wolf-lang#449) — a `mut` argument's claim is exclusive for
 //! the call's ARGUMENT EVALUATION and for nothing else, and the
 //! checked lane, the native lane and lupin all agree the programs
 //! below run.
@@ -13,21 +13,21 @@
 //! off the pin.
 //!
 //! Why this needs a test of its own rather than the corpus alone
-//! (s171's lesson, wave-45): `cargo xtask corpus` runs every
+//! (wolf-lang#422's lesson, wave-45): `cargo xtask corpus` runs every
 //! `phase: run` entry on the NATIVE lane, and `lane-coverage` counts
 //! which entries the checked lane EXECUTES, not what it answers. The
 //! four corpus files pin the shapes and feed the lupin pairing; THIS
 //! file is what fails if one lane regresses alone.
 //!
 //! And the second half of the file is the part that must never be
-//! deleted to make the first half pass. s168's refusals are REAL —
+//! deleted to make the first half pass. wolf-lang#428's refusals are REAL —
 //! `f(mut xs[0], grow(mut xs))` hands the callee a raw address into a
 //! buffer the nested call may free, and `take2(mut r.a, wipe(mut r))`
 //! loses the callee's write to the writeback. A fix for #449 that
 //! widens into those is a silent wrong answer, not an over-refusal, so
 //! they are asserted here beside the programs that must run, in one
 //! file, on the same lanes. `crates/wolf_driver/tests/
-//! mut_element_place.rs` holds s168's full nine cases; these two are
+//! mut_element_place.rs` holds wolf-lang#428's full nine cases; these two are
 //! the ones #449's fix could plausibly have reached.
 
 mod lane_exit;
@@ -55,7 +55,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -129,7 +129,7 @@ fn lupin_says(entry: &Path) -> Option<Obs> {
 
 fn program(case: &str, src: &str) -> PathBuf {
     // One program per directory: file boundaries create no scopes
-    // (D32), so two `main`s in one directory are E0302.
+    // so two `main`s in one directory are E0302.
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(case);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mkdir");
@@ -186,7 +186,7 @@ fn every_lane_runs(entry: &Path, want: &str) {
 
 /// Both wolfgang lanes REFUSE it with `code`. lupin has no static
 /// tier, so it is not consulted: this is the compile-time half of
-/// `[conf.trap.map]`, and s168's own file already pins the dynamic
+/// `[conf.trap.map]`, and wolf-lang#428's own file already pins the dynamic
 /// side.
 fn both_wolfgang_lanes_reject(entry: &Path, code: &str) {
     let want = format!("fail({code})");
@@ -382,11 +382,11 @@ fn main() -> !int {
     every_lane_runs(&entry, "4\n");
 }
 
-// ------------------------- what must STILL be refused (s168) -------
+// ------------------------- what must STILL be refused (wolf-lang#428) -------
 
-/// s168's element case, unweakened: `grow(mut xs)` is spelled INSIDE
+/// wolf-lang#428's element case, unweakened: `grow(mut xs)` is spelled INSIDE
 /// the argument list of a call already holding `mut xs[0]`, so it is
-/// inside the extent by the rule's own terms. Measured before s168's
+/// inside the extent by the rule's own terms. Measured before wolf-lang#428's
 /// check existed, this printed `1` natively and `6` checked — a silent
 /// wrong answer on both lanes. #449's fix must not reach it.
 #[test]
@@ -419,7 +419,7 @@ fn main() -> !int {
     both_wolfgang_lanes_reject(&entry, "E1002");
 }
 
-/// s168's spilled-prefix case, unweakened, and the one the contract
+/// wolf-lang#428's spilled-prefix case, unweakened, and the one the contract
 /// names by hand: `take2(mut r.a, wipe(mut r))` stays E1002 on both
 /// lanes. Here the loss is quieter than a stale pointer — the callee's
 /// write goes to the writeback and vanishes.

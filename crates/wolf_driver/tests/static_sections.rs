@@ -1,4 +1,4 @@
-//! kw09 (K6 and K11 = A, STATUS #31): module state and linker control in
+//! wolf-lang#576 (K6 and K11 = A, STATUS #31): module state and linker control in
 //! the object — `[mem.static]`, `[abi.link.section]`, `[abi.link.extern]`
 //! and `[abi.link.script]` — on both compiling tiers, hosted and
 //! freestanding.

@@ -6,7 +6,7 @@
 //! lupin already did this; the checked machine ran the right-hand side
 //! first and moved.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE
 //! lane, which was right before the fix; the defect was the CHECKED
 //! lane's order, which no corpus row can see. Every case here asserts
@@ -40,7 +40,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -123,7 +123,7 @@ fn corpus(name: &str) -> PathBuf {
 /// Every wolfgang lane prints `want`; lupin, when present, prints
 /// `want` too, or — for a version named in `lupin_pre_mirror` — the
 /// measured answer of a known lupin defect, pinned by version so a
-/// newer lupin that still differs reds by name (s180's design).
+/// newer lupin that still differs reds by name (wolf-lang#456's design).
 fn every_lane_says(entry: &Path, want: &str, lupin_pre_mirror: &[(&str, &str)]) {
     let checked = lane(entry, "--checked").expect("the checked lane always runs");
     assert_eq!(
@@ -177,7 +177,7 @@ fn every_lane_says(entry: &Path, want: &str, lupin_pre_mirror: &[(&str, &str)]) 
     }
 }
 
-/// s182's control, verbatim: `xs[idx()] = val()` prints `idx val 7`.
+/// wolf-lang#453's control, verbatim: `xs[idx()] = val()` prints `idx val 7`.
 /// Red at trunk a201c518 on the checked lane (`val idx 7`).
 #[test]
 fn a_list_store_evaluates_its_index_before_its_value() {
@@ -209,7 +209,7 @@ fn the_index_runs_first_under_a_field_a_mut_parameter_and_a_growing_value() {
 
 /// Two and three index levels: every operand once, outermost first,
 /// then the value. lupin 0.1.40 and 0.1.41 evaluated each operand but
-/// the last twice in a store (wolf-interp#145, filed by s183) and were
+/// the last twice in a store (wolf-interp#145, filed by wolf-lang#465) and were
 /// pinned here with that answer; 0.1.42 carries wolf-interp#150's fix, so the rows
 /// dropped at its pairing (r24) and every lane gives the one answer.
 #[test]

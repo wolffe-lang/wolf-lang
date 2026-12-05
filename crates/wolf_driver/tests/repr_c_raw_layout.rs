@@ -1,4 +1,4 @@
-//! kw01 (K4, STATUS #31 — wolf-lang#523): a `#[repr(c)]` struct stored
+//! wolf-lang#543 (K4, STATUS #31 — wolf-lang#523): a `#[repr(c)]` struct stored
 //! or loaded through a raw pointer has the C layout, held to a real C
 //! compiler in both directions on both compiling tiers
 //! (`[abi.layout.c]`).
@@ -7,8 +7,8 @@
 //! spill layout (`flat_offsets`): `{u8, u32, u8}` at offsets 0 1 5,
 //! stride 6, where C has 0 4 8, size 12 — a silent wrong answer at the
 //! C membrane on native and release, while the checked machine and
-//! lupin refuse the aggregate store by name. kw00 found it with a
-//! byte dump (`kw00-probes/f4_layout.lu`); this gate asks C itself:
+//! lupin refuse the aggregate store by name. An audit found it with a
+//! byte dump (`f4_layout.lu`); this gate asks C itself:
 //!
 //! 1. **wolf writes, C reads.** A wolf program stores two `C3` values
 //!    through `*C3` and prints the 24 bytes; a C program copies those
@@ -20,7 +20,7 @@
 //!    `*C3`. The fields must be C's values.
 //!
 //! The checked machine and lupin answer `unsupported` for the store,
-//! by name — the posture kw00 set for a whole-aggregate raw access
+//! by name — the posture an audit set for a whole-aggregate raw access
 //! until the checked machine has a byte-level aggregate; the gate
 //! asserts the refusal so a machine that starts guessing goes red.
 //!
@@ -381,7 +381,7 @@ fn a_raw_compound_assignment_applies_its_operator_on_every_lane() {
 }
 
 // ---------------------------------------------------------------------
-// kw08 (K4 — `[abi.layout.packed]`, `[abi.layout.align]`,
+// wolf-lang#573 (K4 — `[abi.layout.packed]`, `[abi.layout.align]`,
 // `[abi.layout.query]`): every packed and aligned layout, held to gcc
 // AND clang in both directions on both compiling tiers, and wolf's
 // comptime `size_of` / `align_of` / `offset_of` held to C's `sizeof` /
@@ -698,7 +698,7 @@ fn c_compilers() -> Vec<String> {
     ccs
 }
 
-/// The kw08 C half compiled by `cc` into its own directory.
+/// The wolf-lang#573 C half compiled by `cc` into its own directory.
 fn kw08_c_program(cc: &str, tag: &str) -> PathBuf {
     let dir = scratch(&format!("kw08-c-{tag}-{}", cc.replace(['/', '\\'], "_")));
     let src = dir.join("shapes.c");

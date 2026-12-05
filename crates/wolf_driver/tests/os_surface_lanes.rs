@@ -1,4 +1,4 @@
-//! s272 (wolf-lang#686, #921, #922, #976, #975) — the OS surface
+//! wolf-lang#1009 and #1023 (wolf-lang#686, #921, #922, #976, #975) — the OS surface
 //! boreutils and yew met: no record of a file system (`df`, `stat -f`),
 //! no change of root (`chroot`), no scheduling priority (`nice`), no
 //! `ONLCR` in the terminal's mode word (yew's REPL), and no read-only
@@ -25,7 +25,7 @@
 //! - LIVE: `ONLCR` on a pseudo-terminal the test opens, started on and
 //!   off (unix); the change of root and the nice value in a throwaway
 //!   `--network none` container (linux), once as a user and once as root
-//!   inside it — s242's engine (`WOLF_JOBWAIT_ENGINE`, else docker then
+//!   inside it — wolf-lang#771's engine (`WOLF_JOBWAIT_ENGINE`, else docker then
 //!   podman; `WOLF_JOBWAIT_IMAGE`, default ubuntu:24.04), and
 //!   `WOLF_JOBWAIT_REQUIRE_CONTAINER=1` (CI's linux job) makes a missing
 //!   engine a failure, never a skip. boreutils' `tools/roottest` is the
@@ -63,15 +63,15 @@ fn report(line: &str) {
 /// (wolf-interp#315): its measured answers are pinned per row (`Lupin`).
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.58", "0.1.59"];
 
-/// r43: the releases that resolve the five names, check their argument
+/// wolf-lang#1067 and #1070: the releases that resolve the five names, check their argument
 /// shapes and then decline each by name (wolf-interp#315 still open),
-/// measured on the 0.1.60 candidate at its release head `17bd522`; r44: and
-/// on the 0.1.61 candidate at `a10cbe5`; r45: and on the 0.1.62 candidate at
+/// measured on the 0.1.60 candidate at its release head `17bd522`; wolf-lang#1097: and
+/// on the 0.1.61 candidate at `a10cbe5`; wolf-lang#1106: and on the 0.1.62 candidate at
 /// `72eff3c`; and on the published 0.1.63 at `2becebc`.
 const DECLINED_LUPIN: &[&str] = &["0.1.60", "0.1.61", "0.1.62", "0.1.63"];
 
 /// The call a declining release names on a row where it is not the row's
-/// own s272 call: `signal_action_rows.lu` reaches `os_signal_ignored`
+/// own wolf-lang#1009 and #1023 call: `signal_action_rows.lu` reaches `os_signal_ignored`
 /// (`[os.signal.ignored]`, which lupin admits no `unsafe` to serve) before
 /// the action query, as measured.
 fn declined_first(name: &str) -> &'static [&'static str] {
@@ -410,7 +410,7 @@ fn the_file_system_record_on_every_host() {
 /// first (`not_found`, 2), macOS asks for the privilege first (`denied`,
 /// 1, measured on the Mac), windows has no root to change; the issue's
 /// witness `os_chroot(".")` is `denied` (1) on both unixes. Red at
-/// `7332772f`: E0301. Since s278 the row holds a missing path to each
+/// `7332772f`: E0301. Since wolf-lang#1035 the row holds a missing path to each
 /// host's side itself (`os_name`), so both unixes read its header and
 /// windows keeps its own `dot` lines.
 #[test]
@@ -462,7 +462,7 @@ fn the_priority_rows_on_every_host() {
 /// TERMINATE by bit and by number the default, KILL and STOP the host's
 /// (linux: the default; Darwin: `io` with EINVAL, 22), nothing moved by a
 /// run of queries, an ignore 1, a listen 2. Red at `7332772f`: E0301.
-/// Since s278 the row holds KILL and STOP to each host's side itself
+/// Since wolf-lang#1035 the row holds KILL and STOP to each host's side itself
 /// (`os_name`), so both unixes read its header; windows stops at `term`.
 #[test]
 fn the_signal_action_rows_on_every_host() {
@@ -508,7 +508,7 @@ fn the_mode_word_carries_onlcr_rows() {
     );
 }
 
-/// #975, R-s272-9: the two fault meanings the runtime's stack guard holds
+/// #975: the two fault meanings the runtime's stack guard holds
 /// a handler for answer the PROGRAM's choice for a sent one on the
 /// compiled tiers (0, 1 after an ignore, 0 after the default), never the
 /// guard's handler (2); the checked machine refuses them by name, the
@@ -991,7 +991,7 @@ fn judge_record(
 /// (`judge_record`) — and the flags word the mount's `ro` and `nosuid`; on
 /// macOS the 1024-blocks, available, iused and ifree `/bin/df -k`
 /// prints, and name max `getconf NAME_MAX`'s. Every machine reads the
-/// same record. The plant (`s272-plant-statfs`: `free` reported as
+/// same record. The plant (`wolf-lang#1009 and #1023-plant-statfs`: `free` reported as
 /// `available`) is red HERE by name on any file system that keeps blocks
 /// back for the super-user (ext4's 5%). Red at `7332772f`: E0301.
 #[test]

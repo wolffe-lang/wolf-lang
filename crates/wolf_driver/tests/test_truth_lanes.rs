@@ -3,7 +3,7 @@
 //!
 //! **#817, the native fallback named and counted.** A `main` test the
 //! checked machine refuses (its 20M-step budget, a construct outside its
-//! surface) runs once natively. Until s250 the row read `ok` and the only
+//! surface) runs once natively. Until wolf-lang#825 the row read `ok` and the only
 //! trace was `detail: "exit(0) [native]"` in `--json`; yew#7 read ten of
 //! twenty files green that the checked machine never finished. The row
 //! now names the refusal (`ok [native: step budget exhausted]`), the
@@ -32,7 +32,7 @@
 //! `wolf`), and the `test_*` fn calling `os_exe()` passed.
 //!
 //! The native rows need the native tier: a host that cannot build it
-//! skips them loudly (the s59 pattern, `lane_exit::environment_refusal`),
+//! skips them loudly (the `7a77edd` pattern, `lane_exit::environment_refusal`),
 //! on both streams, and `WOLF_TEST_NATIVE_REQUIRE=1` (CI's linux and
 //! macOS gauntlets) makes that skip a failure; the checked rows run
 //! everywhere.

@@ -1,16 +1,16 @@
-//! s60b — a stack overflow inside a spawned task reports in wolf's
+//! wolf-lang#218 — a stack overflow inside a spawned task reports in wolf's
 //! voice and exits with the trap-discipline number, on every host the
 //! task layer runs on: the guard-page reporter (a SIGSEGV/SIGBUS
 //! handler on linux/macOS, a vectored exception handler answering
 //! `STATUS_STACK_OVERFLOW` on windows) prints
 //! `wolf-rt: stack overflow in task '<name>'` and exits 134. Before
-//! s60b a windows binary died as `0xC00000FD` with no words — the s60a
+//! wolf-lang#218 a windows binary died as `0xC00000FD` with no words — the wolf-lang#207
 //! ledger's named gap, now a measured claim.
 //!
 //! The overflow is genuine recursion in COMPILED wolf code (no runtime
 //! test hook): a non-tail call that can never return, run inside a
 //! spawned task so the report names it. Hosts the native tier refuses
-//! skip loudly (the s59 pattern).
+//! skip loudly (the `7a77edd` pattern).
 
 mod lane_exit;
 

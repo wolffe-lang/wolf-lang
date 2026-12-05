@@ -1,10 +1,10 @@
-//! s248 (wolf-lang#795; ruling #93 R2 A; yew `docs/MAP.md` §5 G2) — one
+//! wolf-lang#804 (wolf-lang#795; answer R2 A; yew `docs/MAP.md` §5 G2) — one
 //! wait over several descriptors and a signal set with a deadline,
 //! `[os.signal.wait.fds]`, driven through a pseudo-terminal on every
 //! machine: the terminal, a pipe, `RESIZE` and a 25 ms deadline, each
 //! winner seen; the race its registration closes; and its shape rows.
 //!
-//! The harness is `term_editor_lanes.rs`'s (s234): each fixture under
+//! The harness is `term_editor_lanes.rs`'s (wolf-lang#725): each fixture under
 //! `fixtures/editor_wait/` runs as the session leader of a fresh
 //! pseudo-terminal that is its controlling terminal, 24x80, every signal
 //! it could meet at its default and an empty mask; the harness waits for a
@@ -14,7 +14,7 @@
 //! did not start. The program's SigBlk and SigIgn at `ready` are printed
 //! for every row (linux `/proc`; macOS `ps`).
 //!
-//! Red at s248's prediction commit: every fixture is E0301 (the name does
+//! Red at wolf-lang#804's prediction commit: every fixture is E0301 (the name does
 //! not exist), a compile error the gate fails on.
 //!
 //! Machines: the checked machine under `conform-run --checked`, the
@@ -77,16 +77,16 @@ fn sibling_lupin() -> Option<PathBuf> {
 /// The lupin builds that predate the mirror, by version and the commit
 /// their records report: 0.1.54, the 0.2.33 pairing (`0e536e8`), and
 /// 0.1.55, the 0.2.34 pairing (`e642f26`, r39), do not resolve
-/// `os_signal_wait_fds` (measured, s248's §2 and r39; wolf-interp#268).
+/// `os_signal_wait_fds` (measured, wolf-lang#804's §2 and r39; wolf-interp#268).
 const PRE_MIRROR_LUPIN: &[(&str, &str)] = &[("0.1.54", "0e536e8"), ("0.1.55", "e642f26")];
 
 /// Of those, the versions that resolve `os_signal_listen` and refuse it by
 /// name (wolf-interp#264, wolf-interp#259): on a fixture that listens before its first
-/// s248 name they stop at the listen, refused by name, not "does not
+/// wolf-lang#804 name they stop at the listen, refused by name, not "does not
 /// resolve" (0.1.55 on `wait_fds_race.lu`, measured, r39).
 const LISTEN_REFUSED_BY_NAME: &[&str] = &["0.1.55"];
 
-/// r40/r41: published .56 and .57 resolve the wait; both wait fixtures
+/// wolf-lang#897/wolf-lang#973 and #985: published .56 and .57 resolve the wait; both wait fixtures
 /// reach the listen, refused by name. No unlisted build inherits this pin.
 fn listen_before_wait(version: &str, commit: &str) -> bool {
     [
@@ -94,11 +94,11 @@ fn listen_before_wait(version: &str, commit: &str) -> bool {
         ("0.1.57", "fb054c8"),
         ("0.1.58", "6240efe"),
         ("0.1.59", "668fb75"),
-        // r43: the 0.1.60 candidate at its release head refuses the listen the same way.
+        // wolf-lang#1067 and #1070: the 0.1.60 candidate at its release head refuses the listen the same way.
         ("0.1.60", "17bd522"),
-        // r44: so does the 0.1.61 candidate at its release head.
+        // wolf-lang#1097: so does the 0.1.61 candidate at its release head.
         ("0.1.61", "a10cbe5"),
-        // r45: and the 0.1.62 candidate at its release head.
+        // wolf-lang#1106: and the 0.1.62 candidate at its release head.
         ("0.1.62", "72eff3c"),
         // And the published 0.1.63 at its release commit.
         ("0.1.63", "2becebc"),
@@ -278,7 +278,7 @@ impl Tty {
         String::from_utf8_lossy(&self.buf.lock().unwrap()).replace('\r', "")
     }
 
-    /// s248 (#802): the master's bytes as the wire carried them, CRs and
+    /// wolf-lang#804 (#802): the master's bytes as the wire carried them, CRs and
     /// all.
     fn wire(&self) -> Vec<u8> {
         self.buf.lock().unwrap().clone()
@@ -709,7 +709,7 @@ fn no_meaning_raised_beside_the_wait_is_lost() {
         "wait_fds_race.lu",
         120,
         "race rounds=2000 meanings=2000\n",
-        // lupin 0.1.54 does not resolve the listen (s163's measurement);
+        // lupin 0.1.54 does not resolve the listen (wolf-lang#399's measurement);
         // 0.1.55 resolves it and refuses it by name (wolf-interp#264).
         &["os_signal_listen", "os_signal_wait_fds"],
     );
@@ -717,7 +717,7 @@ fn no_meaning_raised_beside_the_wait_is_lost() {
 
 /// #802 (`[os.term.mode]`; yew#6's W1 Enter witness): with `RAW_CR` a typed
 /// CR reads CR (13), without it LF (10); with `STRIP8` a typed 0xC3 reads
-/// 0x43 (67); the two bits read back set (32 + 128). Red at s248's
+/// 0x43 (67); the two bits read back set (32 + 128). Red at wolf-lang#804's
 /// prediction commit and at 0.2.33: bit 5 and bit 7 are `invalid` there
 /// (`[os.term.mode]` had no field for them), so the first set fails.
 #[test]

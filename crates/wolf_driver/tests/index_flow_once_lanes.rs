@@ -1,4 +1,4 @@
-//! s189 (wolf-lang#481) — an index operand that leaves early runs
+//! wolf-lang#493 (wolf-lang#481) — an index operand that leaves early runs
 //! exactly once on every machine, and its flow leaves as it does from
 //! any other operand: a propagating `?` in an index (bound, in a hole,
 //! as an argument, as a member base, under every reader of a place), in
@@ -18,7 +18,7 @@
 //! #162; pinned by version until the 0.1.43 pairing, r25 — 0.1.43 runs
 //! them once).
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE
 //! lane; the defect was the CHECKED lane's, which no corpus row can
 //! see. Every case asserts that the lanes agree AND agree on the right
@@ -51,7 +51,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -134,7 +134,7 @@ fn corpus(name: &str) -> PathBuf {
 /// Every wolfgang lane prints `want`; lupin, when present, prints
 /// `want` too, or — for a version named in `lupin_pre_mirror` — the
 /// measured answer of a known lupin defect, pinned by version so a
-/// newer lupin that still differs reds by name (s180's design).
+/// newer lupin that still differs reds by name (wolf-lang#456's design).
 fn every_lane_says(entry: &Path, want: &str, lupin_pre_mirror: &[(&str, &str)]) {
     let checked = lane(entry, "--checked").expect("the checked lane always runs");
     assert_eq!(
@@ -211,7 +211,7 @@ print\nidx\ncde\n0\nidx\n9\n",
     );
 }
 
-/// `xs[lo()?..hi()].len` (a control: s187 keeps a slice out of the place
+/// `xs[lo()?..hi()].len` (a control: wolf-lang#482 keeps a slice out of the place
 /// lookup, so it was already once) and `g[gi()?][lo()?..hi()]` (red at
 /// trunk on the checked lane: `gi` three times). lupin 0.1.42 pinned
 /// (wolf-interp#157).

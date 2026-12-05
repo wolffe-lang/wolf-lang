@@ -1,4 +1,4 @@
-//! s186 (wolf-lang#476, ruled 2026-09-30: arguments are two-phase,
+//! wolf-lang#485 (wolf-lang#476, ruled 2026-09-30: arguments are two-phase,
 //! `[mem.tier0.excl.4]`). Within one call the arguments evaluate left
 //! to right and a `mut` argument's claim takes effect at call entry, so
 //! a later argument may READ the claimed place — a `Copy` value, an
@@ -6,13 +6,13 @@
 //! the value from before the call; it may not WRITE or MOVE it (E1002
 //! on the checked, native and release lanes).
 //!
-//! Before s186 the reads one level down ran on every wolfgang lane
-//! (the bytes asserted here), a direct `Copy` or member read was E1002
-//! (D39), and the block write ran with a wrong answer: `6` on checked,
+//! Before wolf-lang#485 the reads one level down ran on every wolfgang lane
+//! (the bytes asserted here), a direct `Copy` or member read was E1002,
+//! and the block write ran with a wrong answer: `6` on checked,
 //! `2` on native and release. Each refused row asserts E1002 is its
 //! ONLY diagnostic.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` checks a `fail(..)` entry's phase and runs a
 //! `phase: run` entry on the NATIVE lane only; it cannot see the checked
 //! machine's answer, nor lupin's.
@@ -57,7 +57,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run a native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -257,7 +257,7 @@ fn refused(name: &str) {
 
 // ------------------------------------------------ #476's four shapes --
 
-/// `bump(mut xs[0], total(xs))` — eg02b's find.
+/// `bump(mut xs[0], total(xs))` — wolf-lang#475's find.
 #[test]
 fn a_whole_read_lend_one_call_down_under_an_element_claim_runs() {
     reads_run("mut_claim_nested_read_elem.lu", "4 3\n");
@@ -269,19 +269,19 @@ fn a_whole_read_lend_one_call_down_under_a_whole_claim_runs() {
     reads_run("mut_claim_nested_read_whole.lu", "1 4\n");
 }
 
-/// `bump(mut xs[0], xs.get(1) else 9)` — s185's first.
+/// `bump(mut xs[0], xs.get(1) else 9)` — wolf-lang#478's first.
 #[test]
 fn a_whole_reading_receiver_under_an_element_claim_runs() {
     reads_run("mut_claim_nested_get.lu", "3\n");
 }
 
-/// `grow(mut xs, xs.count())` — s185's second.
+/// `grow(mut xs, xs.count())` — wolf-lang#478's second.
 #[test]
 fn a_header_method_under_a_whole_claim_runs() {
     reads_run("mut_claim_nested_header.lu", "4\n");
 }
 
-// ----------------------------------------- more reads, found by s186 --
+// ----------------------------------------- more reads, found by wolf-lang#485 --
 
 /// `bump(mut xs[0], id(xs[0]))`.
 #[test]
@@ -301,7 +301,7 @@ fn a_whole_map_read_one_call_down_under_its_claim_runs() {
     reads_run("mut_claim_nested_map.lu", "2\n");
 }
 
-/// The direct reads D39 refused (`bump(mut a, a)`, `grow(mut xs,
+/// The direct reads once refused (`bump(mut a, a)`, `grow(mut xs,
 /// xs.len)`), the downstream shapes (interpolation, an operand, a
 /// nested call over the struct) and a sibling-field receiver.
 #[test]

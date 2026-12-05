@@ -1,4 +1,4 @@
-//! wolf-lang#925 (s266): the CPUs a gate pins its programs to.
+//! wolf-lang#925 (wolf-lang#949 and #954): the CPUs a gate pins its programs to.
 //!
 //! The process and signal gates run each program again under `taskset`
 //! on a few CPUs (wolf-lang#570: a sixteen-CPU host hid a pool starvation a
@@ -19,7 +19,7 @@
 //! `/usr/bin`). A request that cannot fit an allocation the operator
 //! NAMED (`WOLF_TEST_CPUS`) fails the test by name; with no allocation
 //! named, a host smaller than the request skips the pinned rows loudly,
-//! as the gates did before (R-s266-4).
+//! as the gates did before.
 //!
 //! Included by path (`mod test_cpus;`) in each gate file under
 //! `crates/wolf_driver/tests/` that pins; `test_cpus_helper.rs` tests it.

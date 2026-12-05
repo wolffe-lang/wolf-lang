@@ -1,14 +1,14 @@
-//! kw07 (K3 = B, STATUS #31): `[mem.unsafe.volatile.2]` proved in the
+//! wolf-lang#564 (K3 = B, STATUS #31): `[mem.unsafe.volatile.2]` proved in the
 //! object. Each `p.read_volatile()` / `p.write_volatile(v)` is exactly
 //! one access of the pointee's width, never elided, split, merged or
 //! reordered against another volatile access — on the native tier
 //! (Cranelift, no mid-end) and the release tier (the WIR mid-end, then
 //! LLVM at `-O2`), for the hosted target and for `x86_64-unknown-none`
-//! (kw04).
+//! (wolf-lang#554).
 //!
 //! The functions are `tests/fixtures/volatile/vol.lu`'s `export fn`s
-//! (kw02: unmangled, kept by `--release`), built beside `main.lu`
-//! (hosted) or `kmain.lu` (freestanding) — D32 makes a directory one
+//! (wolf-lang#549: unmangled, kept by `--release`), built beside `main.lu`
+//! (hosted) or `kmain.lu` (freestanding) — a directory is one
 //! module. For each object the gate disassembles every function and
 //! counts its MEMORY ACCESSES: instructions with a memory operand whose
 //! base register is not `rsp`/`rbp`/`rip` (the frame and the constant
@@ -27,10 +27,10 @@
 //!   has no loop at all and one store — the fold;
 //! - `vr_poll` (`while p.read_volatile() == 0`): a load inside the loop,
 //!   where the release control `ord_r_poll` reads once, before it;
-//! - the device register (kw06, `0xb8000 as *u16`): `vdev_read` one
+//! - the device register (wolf-lang#565, `0xb8000 as *u16`): `vdev_read` one
 //!   2-byte load, `vdev_kick` two stores where the release control
 //!   `ord_dev_kick` has one, `vdev_poll` a load inside the loop — the
-//!   store count kw06's `int_ptr_lanes` leaves unasserted. LLVM spells
+//!   store count wolf-lang#565's `int_ptr_lanes` leaves unasserted. LLVM spells
 //!   the absolute address `ds:0xb8004`; that is an access too.
 //!
 //! The controls make the loop and merge rows mean something: a row is
@@ -241,7 +241,7 @@ impl Insn {
         })
         .next()?;
         // `[base+…]` through a register, or `ds:0xb8000` — an absolute
-        // address (kw06's device register, as LLVM spells it).
+        // address (wolf-lang#565's device register, as LLVM spells it).
         if let Some(r) = rest.strip_prefix('[') {
             let base = r.split([']', '+', '-', '*']).next().unwrap_or("").trim();
             if matches!(base, "rsp" | "rbp" | "rip") || base.is_empty() {
@@ -505,9 +505,9 @@ mod linux_x86_64 {
         }
     }
 
-    /// kw06's device address (`0xb8000 as *u16`, `[mem.prov.device]`):
+    /// wolf-lang#565's device address (`0xb8000 as *u16`, `[mem.prov.device]`):
     /// the same one-access promise through an integer-made pointer —
-    /// the store count kw06's `int_ptr_lanes` leaves to this gate.
+    /// the store count wolf-lang#565's `int_ptr_lanes` leaves to this gate.
     fn device_rows(funcs: &BTreeMap<String, Func>, failures: &mut Vec<String>) {
         assert_accesses(
             funcs,

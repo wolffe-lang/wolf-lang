@@ -1,4 +1,4 @@
-//! s188 (wolf-lang#483) — a program answers the signals it arms even
+//! wolf-lang#489 (wolf-lang#483) — a program answers the signals it arms even
 //! when it inherits them blocked.
 //!
 //! A process inherits its signal mask across `fork` and `exec`. lobo,

@@ -1,4 +1,4 @@
-//! s258 (o1, wolf-lang#879) — a member read and a method call on a `!T`
+//! wolf-lang#880 (o1, wolf-lang#879) — a member read and a method call on a `!T`
 //! are E0409 on every wolfgang machine. `[type.row.operand]`: a `!T` is
 //! two values, never one, and no operator reads it; "a member read
 //! (`r.len`, `r.field`) and a method call (`r.f(…)`) on a `!T` are the
@@ -15,12 +15,12 @@
 //!
 //! lupin 0.1.55 (the 0.2.34 pairing, record commit `e642f26`) predates
 //! the mirror: its run of the two witnesses is pinned by that version
-//! AND commit (s180's design, raw_align_lanes' shape), so a newer lupin
+//! AND commit (wolf-lang#456's design, raw_align_lanes' shape), so a newer lupin
 //! that still runs them reds by name, and a development build carrying
 //! the mirror (which still reports the last released version, at
 //! another commit) is held to the clause. wolf-interp owes the mirror.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only; this
 //! holds the checked machine (`conform-run --checked`) and release to
 //! the same answer, and the three older `row_operand_*` rows to theirs.
@@ -78,7 +78,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane. `None` is the s59 environment skip, named on
+/// One wolfgang lane. `None` is the `7a77edd` environment skip, named on
 /// stderr — never an ICE (lane_exit), never the checked machine.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();

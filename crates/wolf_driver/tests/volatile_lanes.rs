@@ -1,4 +1,4 @@
-//! kw07 (K3 = B, STATUS #31): `[mem.unsafe.volatile]` on four machines —
+//! wolf-lang#564 (K3 = B, STATUS #31): `[mem.unsafe.volatile]` on four machines —
 //! the checked machine, native, release and lupin — over the corpus rows
 //! `corpus/memory/volatile_*.lu`. The compiled tiers' one-access-per-call
 //! promise is `volatile_disasm.rs`'s; these rows are the language's
@@ -85,7 +85,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -344,12 +344,12 @@ fn a_volatile_read_after_free_is_row_p1() {
 /// `[mem.unsafe.volatile.3]`: a misaligned address is row L3, clause
 /// `mem.unsafe.volatile`. The compiled tiers compile and run it (O11:
 /// one aligned access, no check — undefined); `with_addr` lowers there
-/// since kw06 (F9).
+/// since wolf-lang#565 (F9).
 #[test]
 fn a_misaligned_volatile_read_is_row_l3() {
     let l3 = ub("L3", "mem.unsafe.volatile");
     // lupin 0.1.45 stops one call earlier, at `with_addr` (its half is
-    // wolf-interp#184, kw06's); the mirror needs both issues. 0.1.46
+    // wolf-interp#184, wolf-lang#565's); the mirror needs both issues. 0.1.46
     // carries #184's mirror and reaches the volatile call: still
     // `unsupported`, now naming `read_volatile` (#185; ruled at r28).
     every_machine(

@@ -1,4 +1,4 @@
-//! s162 — #146's stale half, from source: the release tier's overlap
+//! wolf-lang#388 — #146's stale half, from source: the release tier's overlap
 //! guard must be built from the len CURRENT at the loop entry.
 //!
 //! `shape` grows `x` by in-place `push` and then writes `x[i]` from
@@ -8,7 +8,7 @@
 //! verifier objects), and an extent built from a stale len passes the
 //! guard on a pair that overlaps.
 //!
-//! s187 (wolf-lang#477): s162's witness no longer compiled. It moved a
+//! wolf-lang#482 (wolf-lang#477): wolf-lang#388's witness no longer compiled. It moved a
 //! `read` parameter (`var x = x0`) and wrote through it, which the
 //! memory checker has refused at `mem` (E1014 ×4, E1002) on every lane
 //! since, so this gate compared `fail(E1014)` with `fail(E1014)` and
@@ -18,7 +18,7 @@
 //! sum before any comparison, so a refusal can never pass as agreement.
 //!
 //! The respelling cannot make the wrong answer visible, and that is why
-//! the second test exists. s162's witness relied on `copy` of a List
+//! the second test exists. wolf-lang#388's witness relied on `copy` of a List
 //! being the operand itself on the native tiers (#384), so the two
 //! lists shared one buffer and the stale guard let the noalias loop run
 //! over it (release `sum 64`, native `sum 72`). #384 is fixed and the
@@ -26,13 +26,13 @@
 //! safe source the pair never overlaps and the fast and slow loops
 //! answer alike whatever the guard says. With #146 planted back
 //! (`overlap_pairs` taking the first len load, `len_is_current`
-//! dropped), the behavioural test stays green — measured, s187. The
+//! dropped), the behavioural test stays green — measured, wolf-lang#482. The
 //! structural test reads the release mid-end's module
 //! (`WOLF_MIDEND_DUMP=1`) and asserts the property #146 broke: every
 //! overlap guard in `@shape` builds its extent from a len load laid out
 //! after the last in-place `push`. That test goes red under the plant.
 //!
-//! Skips follow the s59 posture: environment exit-2 and the release
+//! Skips follow the `7a77edd` posture: environment exit-2 and the release
 //! tier's named host refusal are loud skips, never verdicts; an ICE
 //! fails (wolf-lang#471).
 
@@ -87,7 +87,7 @@ fn main() -> int {\n\
 const WANT: &str = "sum 92\n";
 
 /// A private directory per test (they run in parallel, and one
-/// directory is one module, D32).
+/// directory is one module).
 fn fixture(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("release_overlap_guard")
@@ -246,7 +246,7 @@ fn operands(rhs: &str) -> Vec<&str> {
 /// end `ptr.off %base, %len, 8` from a len laid out AFTER the last
 /// in-place grow (`call @__wolf_rt_list32_push`) — the len current at the
 /// loop, never the load above the first push. Seen red with #146
-/// planted back (s187, wolf-lang#477): the extent read the load in the
+/// planted back (wolf-lang#482, wolf-lang#477): the extent read the load in the
 /// entry block.
 #[test]
 fn the_overlap_guard_extent_reads_the_len_current_at_the_loop() {

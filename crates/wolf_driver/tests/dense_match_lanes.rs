@@ -1,4 +1,4 @@
-//! s268: runtime correctness on all three machines, independent of timing.
+//! wolf-lang#982: runtime correctness on all three machines, independent of timing.
 mod lane_exit;
 use std::process::Command;
 

@@ -1,4 +1,4 @@
-//! s285 (wolf-lang#1058, `[gram.pat.lit]`): a literal pattern takes its
+//! wolf-lang#1071 (wolf-lang#1058, `[gram.pat.lit]`): a literal pattern takes its
 //! scrutinee's type, and one that type cannot hold is E0415 at the
 //! literal on the checked machine, native and release. Before, native and
 //! release wrapped the arm constant into the scrutinee's width and matched

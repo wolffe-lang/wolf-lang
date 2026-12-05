@@ -1,4 +1,4 @@
-//! s289, the diagnostics sweep's third change (wolf-lang#708): the
+//! wolf-lang#1086, #1087 and #1090, the diagnostics sweep's third change (wolf-lang#708): the
 //! prelude's `min` on the checked machine, native and release, and on the
 //! pinned lupin as the fourth machine (the first change's shape,
 //! `diagnostics_sweep_lanes.rs`).

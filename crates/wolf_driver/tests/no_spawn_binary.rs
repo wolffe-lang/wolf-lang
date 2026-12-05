@@ -5,7 +5,7 @@
 //! task layer. (The no-background-threads half is wolf_rt's own
 //! tests/no_spawn.rs, over the lazily-initialized pool.)
 //!
-//! Hosts the native tier refuses skip loudly at runtime (the s59
+//! Hosts the native tier refuses skip loudly at runtime (the `7a77edd`
 //! pattern: these tests start passing the moment a gate lifts).
 
 mod lane_exit;
@@ -71,7 +71,7 @@ fn no_spawn_binary_has_no_scheduler_symbols() {
     let obj = object::File::parse(&*bytes).expect("object parses");
     use object::{Object, ObjectSymbol};
     // Mach-O prefixes every C-level symbol with `_`; strip it so one
-    // banned list serves both formats (s59).
+    // banned list serves both formats (`7a77edd`).
     let strip = |n: &str| -> String {
         if matches!(obj.format(), object::BinaryFormat::MachO) {
             n.strip_prefix('_').unwrap_or(n).to_string()
@@ -91,8 +91,8 @@ fn no_spawn_binary_has_no_scheduler_symbols() {
          would be vacuous"
     );
     // The law: no scheduler surface in a no-spawn binary — and no
-    // proc registry/supervisor surface in a no-proc binary (the s34
-    // half of the same D15 check: a no-spawn program is a fortiori
+    // proc registry/supervisor surface in a no-proc binary (the `b918bad`
+    // half of the same crate-graph check: a no-spawn program is a fortiori
     // no-proc).
     for banned in [
         "__wolf_rt_scope_new",
@@ -109,7 +109,7 @@ fn no_spawn_binary_has_no_scheduler_symbols() {
         "__wolf_rt_proc_cancel",
         "__wolf_rt_proc_owe",
         "__wolf_rt_region_adopt",
-        // The s73 native-lowering additions (conc_abi.rs + the chan/
+        // The `8f49989` native-lowering additions (conc_abi.rs + the chan/
         // sync/select seams): same law — a no-spawn binary links none
         // of them.
         "__wolf_rt_task_killed",

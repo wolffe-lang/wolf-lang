@@ -1,7 +1,7 @@
-//! The two s44 measurement hatches, tested — because a benchmark lane
+//! The two `8e6216b` measurement hatches, tested — because a benchmark lane
 //! built on an env var that silently does nothing is worse than no lane.
 //!
-//! - `WOLF_MIDEND=0` in release skips the s42 mid-end and the s43
+//! - `WOLF_MIDEND=0` in release skips the `c055bf8` mid-end and the
 //!   whole-program phase, so the IR-volume lane (#70 metric 1) has a real
 //!   NAIVE-s41 denominator instead of a guess.
 //! - `WOLF_STRIP_FACTS=1` lowers with every fact channel silenced — the
@@ -34,14 +34,14 @@ fn out_dir() -> PathBuf {
 /// the annotated lane carries the channels the sentinel exists to
 /// price: `noalias` and `dereferenceable` from the param modes,
 /// `!alias.scope` on the element traffic, and `!prof` on the overflow
-/// check that an opaque element operand keeps. s85 is why this is not
+/// check that an opaque element operand keeps. `76820c5` is why this is not
 /// the old constant-bounded counter: once the trip-scaled accumulator
 /// bound landed, the mid-end proved that fixture's every check away
 /// and the "annotated" lane had nothing left to strip — the sentinel
 /// would have been measuring nothing against nothing, which is the one
 /// thing this test exists to refuse.
-/// The header line opts each staged variant out of module formation
-/// (D59): until s243 every `emit` tag landed as a sibling `.lu` in one
+/// The header line opts each staged variant out of module formation:
+/// until wolf-lang#772 every `emit` tag landed as a sibling `.lu` in one
 /// shared directory; each now has a directory of its own ([`stage`]),
 /// and the header stays so no build could form one module with a stray
 /// sibling.
@@ -77,11 +77,11 @@ fn main() -> !int {
 ";
 
 /// Write [`SRC`] as `<tag>.lu` for one build, in a directory of its own:
-/// `<tag>.<k>/`, `k` counted across the process (s243, #765, as s238 did
+/// `<tag>.<k>/`, `k` counted across the process (wolf-lang#772, #765, as wolf-lang#761 did
 /// for #733); the build's outputs go beside it. libtest runs this
 /// file's tests on parallel threads of one process, and a build loads
-/// every `.lu` beside its entry to learn whether it is a module member
-/// (D59): when every tag shared one directory, each build read the
+/// every `.lu` beside its entry to learn whether it is a module member:
+/// when every tag shared one directory, each build read the
 /// sources the other tests were writing. The names repeat from run to
 /// run, so the deletion below only clears a previous process's copy.
 fn stage(tag: &str) -> PathBuf {
@@ -247,7 +247,7 @@ fn a_stripped_build_still_runs_and_still_traps() {
 
 /// #765 (the shape of #733): libtest runs this file's tests on parallel
 /// threads of one process, and a build loads every `.lu` beside its
-/// entry (D59's module formation reads each sibling to learn whether it
+/// entry (module formation reads each sibling to learn whether it
 /// is a member). Two stagings must each be alone in their directory, so
 /// no build reads, or races, a source another test is writing.
 #[test]

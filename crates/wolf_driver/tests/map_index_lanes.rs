@@ -1,4 +1,4 @@
-//! s280 (#1003, #894): runtime indexing, not std.map.get's pairs walk.
+//! wolf-lang#1045 (#1003, #894): runtime indexing, not std.map.get's pairs walk.
 //! Linux-only gates: RLIMIT_AS 3 GiB, 240 s per child, output checked on
 //! every run. A 2x workload may cost at most 2.5x, by the child's own CPU
 //! time and the median of seven interleaved pairs' own ratios, so a busy

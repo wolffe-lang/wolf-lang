@@ -1,4 +1,4 @@
-//! kw02 (wolf-lang#513, #521, #514; STATUS #31 K9(b) = B, #32 R1): the
+//! wolf-lang#549 (wolf-lang#513, #521, #514; STATUS #31 K9(b) = B, #32 R1): the
 //! membrane rows on every machine.
 //!
 //! Measured at trunk 10a16d87 (wolf-lang#549's evidence, `
@@ -73,7 +73,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip (never an ICE).
+/// One wolfgang lane; `None` is the `7a77edd` environment skip (never an ICE).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
     let out = Command::new(wolf())
@@ -284,7 +284,7 @@ fn wolf_reaches_the_c_library_through_hand_declared_externs() {
     );
 }
 
-/// `[abi.c.export]`: kw00's probe — an export called from wolf runs on
+/// `[abi.c.export]`: the audit's probe — an export called from wolf runs on
 /// every machine; the symbol is the gate `c_membrane_link.rs`'s.
 #[test]
 fn an_export_called_from_wolf_runs_everywhere() {

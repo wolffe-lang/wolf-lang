@@ -1,4 +1,4 @@
-//! kw12 (STATUS #31 K8(b), spec/04 `[abi.target.none.alloc]`,
+//! wolf-lang#592 (STATUS #31 K8(b), spec/04 `[abi.target.none.alloc]`,
 //! `[abi.target.none.hooks]`): the allocating constructs on
 //! `x86_64-unknown-none`, against a program-supplied allocator hook,
 //! through the `no_std` runtime archive `libwolf_rt_none.a`.
@@ -57,7 +57,7 @@ fn fixture(dir: &str, name: &str) -> PathBuf {
     p
 }
 
-/// A fresh scratch directory holding `files` (D32: the `.lu` files of a
+/// A fresh scratch directory holding `files` (the `.lu` files of a
 /// directory are one module, so each program gets its own).
 fn staged(case: &str, files: &[&str]) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -382,7 +382,7 @@ hooks frees>0=true frees<allocs=true bad=0\n";
             .unwrap_or_else(|e| panic!("`{name}` is part of this gate's host (no skip): {e}"))
     }
 
-    /// Assemble the boot stub, the hook stub (kw04's) and the arena.
+    /// Assemble the boot stub, the hook stub (wolf-lang#554's) and the arena.
     fn stubs(dir: &Path) -> Vec<PathBuf> {
         let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
         let mut out = Vec::new();

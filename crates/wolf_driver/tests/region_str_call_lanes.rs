@@ -1,12 +1,12 @@
-//! s216 (wolf-lang#618) — a call's `str` result is an allocation in
+//! `647b4d1` (wolf-lang#618) — a call's `str` result is an allocation in
 //! the caller's ambient region, so it cannot outlive the region it was
 //! made in.
 //!
 //! `[mem.region.escape]` names "non-`Copy` call results" as sites, and
-//! s160 added the materializing `str` builtins by name. A call to a
+//! wolf-lang#373 added the materializing `str` builtins by name. A call to a
 //! DECLARED fn returning `str` was neither — `str` is `Copy` — so the
-//! callee's bytes, built in its caller's region (`[mem.region.create.3]`,
-//! D12), left a `region` block with no E1010: the block's value, a
+//! callee's bytes, built in its caller's region (`[mem.region.create.3]`),
+//! left a `region` block with no E1010: the block's value, a
 //! binding outside, an index store through a `mut` parameter (#612's
 //! own witness), a view the callee returned of its argument, and a
 //! builtin container method's element (`xs.last()`). Checked, native
@@ -17,7 +17,7 @@
 //! made outside any region, and a fn whose every result is a literal
 //! (boreutils' `bore.io_error()` shape), whose bytes are static.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only; this
 //! gate asks checked, native, release and lupin.
 
@@ -77,7 +77,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -244,7 +244,7 @@ fn a_call_s_str_held_outside_its_region_is_refused() {
 }
 
 /// #612's own first witness: stored through a `mut` parameter's map,
-/// `copy`d. Red at trunk 85de08ff; admitted by s255
+/// `copy`d. Red at trunk 85de08ff; admitted by wolf-lang#859
 /// (`[mem.region.outer-write]`): the `copy` at the store into the outer
 /// `st` is the materializing copy, made in the map's own region, so the
 /// row runs on checked, native and release and reads its own bytes back.

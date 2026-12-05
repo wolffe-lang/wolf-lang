@@ -1,4 +1,4 @@
-//! wolf-lang#925 (s266): `test_cpus`, the one place a gate's pinned rows
+//! wolf-lang#925 (wolf-lang#949 and #954): `test_cpus`, the one place a gate's pinned rows
 //! get their CPUs. Its parsing and rendering are `taskset -c`'s list
 //! syntax; the allocation is `WOLF_TEST_CPUS` or this process's own.
 

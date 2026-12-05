@@ -1,4 +1,4 @@
-//! s290, the one wait (`[os.ready.wait]`, `[os.ready.set]`,
+//! wolf-lang#1089 and #1102, the one wait (`[os.ready.wait]`, `[os.ready.set]`,
 //! `[os.ready.facts]`, `[os.net.write.some]`, `[os.net.peer.cred]`) — on
 //! the checked machine (`conform-run --json --checked`) and as native and
 //! release binaries, linux also under `taskset` on four CPUs. Each fixture
@@ -406,7 +406,7 @@ const PRE_MIRROR_LUPIN: &[&str] = &["0.1.61"];
 /// the corpus rows, never a wrong answer. A release before its mirror
 /// (`PRE_MIRROR_LUPIN`) refuses them because the names do not resolve; any
 /// other resolves them and is refused at run, by name, at the first wait,
-/// before a line prints (r45: the 0.1.62 candidate at `72eff3c`; and the
+/// before a line prints (wolf-lang#1106: the 0.1.62 candidate at `72eff3c`; and the
 /// published 0.1.63 at `2becebc`).
 #[test]
 fn lupin_refuses_the_one_wait_by_name() {

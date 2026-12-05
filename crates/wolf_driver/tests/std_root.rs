@@ -181,7 +181,7 @@ fn a_std_miss_with_a_root_does_not_name_wolf_std() {
 }
 
 // ---------------------------------------------------------------------
-// Ruling #29 (wolf-lang#415, s204): the default std root is a `std`
+// wolf-lang#415, wolf-lang#647: the default std root is a `std`
 // directory beside the running `wolf` binary — where the release archive
 // stages the pinned wolf-std — and every configured source still
 // overrides it, in this order: `--std-root`, `WOLF_STD`, a `wolf.pkg`
@@ -436,7 +436,7 @@ fn a_miss_against_the_default_does_not_name_wolf_std() {
     assert!(!err.contains("WOLF_STD"), "no root-is-unset note:\n{err}");
 }
 
-/// A freestanding build gets no default (s204's census: the shipped std is
+/// A freestanding build gets no default (wolf-lang#647's census: the shipped std is
 /// the hosted library, and its home modules stopped 27 of pax's 29 kernels):
 /// `--target x86_64-unknown-none` with the std beside the binary is the
 /// stub's E0301, and an explicit root still answers.
@@ -488,7 +488,7 @@ fn a_freestanding_build_reads_no_default() {
 }
 
 // ---------------------------------------------------------------------
-// s235 (wolf-lang#724): `wolf lsp` resolves the std root exactly as
+// wolf-lang#726 (wolf-lang#724): `wolf lsp` resolves the std root exactly as
 // `wolf build` does — the same functions, the same order, the same
 // error. Before it, the server read none of the four sources: every std
 // data-type method was a false E0301 in the editor while the build was
@@ -536,7 +536,7 @@ fn lsp_verdict_with(exe: &Path, entry: &Path, extra: &[&str], env: &[(&str, &str
     }
 }
 
-/// One s235 row: the server answers `want`, and so does the build when
+/// One wolf-lang#726 row: the server answers `want`, and so does the build when
 /// this host runs it (`None` = the build's loud SKIP; the server row
 /// still holds).
 fn expect_lsp(exe: &Path, entry: &Path, extra: &[&str], env: &[(&str, &str)], want: &str) {
@@ -643,7 +643,7 @@ fn lsp_without_a_root_keeps_the_stub() {
 }
 
 /// A manifest whose `target` is freestanding withholds the default from
-/// the server as `default_std_root` withholds it from the build (s204's
+/// the server as `default_std_root` withholds it from the build (wolf-lang#647's
 /// census: the shipped std is the hosted library).
 #[cfg_attr(
     windows,

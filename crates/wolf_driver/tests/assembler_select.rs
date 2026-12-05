@@ -1,4 +1,4 @@
-//! as02a: an explicit assembler is a program path, not a C driver or shell
+//! wolf-lang#957: an explicit assembler is a program path, not a C driver or shell
 //! command. Failures are final. Real-clef rows are strict when
 //! WOLF_TEST_CLEF_REQUIRE=1; ordinary platform runs report their skip loudly.
 use std::path::{Path, PathBuf};
