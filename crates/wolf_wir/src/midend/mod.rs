@@ -8,7 +8,7 @@
 //! optimized, fact-annotated IR (D1/D3); rustc's firehose posture is
 //! the anti-goal, stated as budgets in the sprint contract.
 //!
-//! # The pass manager (target 1, superseding the s24 stub)
+//! # The pass manager (target 1, superseding the first stub)
 //!
 //! Every pass runs under [`optimize_module`]'s manager:
 //! - **In-place mutation, batch repair** (the egg discipline): passes
@@ -23,7 +23,7 @@
 //!   pass; a fact whose operands died with removed code is dropped by
 //!   compaction and audited as value-deleted. A `ValueDeleted` claim
 //!   whose subject survived is rejected as a lie. This supersedes the
-//!   arena-containment check of the s24 `run_pass` stub (arenas are
+//!   arena-containment check of the first `run_pass` stub (arenas are
 //!   append-only, so containment never fired); "the value no longer
 //!   exists" now means "nothing in the reachable layout defines it".
 //! - **Verify-between-passes**: with [`Options::verify_each`] (debug
@@ -241,7 +241,7 @@ pub struct OptStats {
     pub dce_removed: usize,
     pub inlined_calls: usize,
     /// Of those, call sites whose callee lives in ANOTHER source
-    /// module (s43: the whole-program win, counted).
+    /// module (the whole-program win, counted).
     pub cross_module_inlined: usize,
     /// Of those, callees imported across a cluster boundary by the
     /// summary-driven import decision (thin-LTO import semantics).
@@ -726,7 +726,7 @@ fn dead_function_elim(m: &mut Module, stats: &mut OptStats) {
 }
 
 /// Run ONE pass by name — the test/debug surface. Per-pass snapshots
-/// are reviewed artifacts (s01 convention); the pipeline itself uses
+/// are reviewed artifacts (the repository's convention); the pipeline itself uses
 /// the fixed order in [`optimize_module`].
 pub fn run_named_pass(
     m: &mut Module,

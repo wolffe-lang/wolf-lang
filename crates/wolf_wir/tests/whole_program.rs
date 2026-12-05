@@ -1,7 +1,7 @@
-//! s43 evidence: the whole-program phase as a unit.
+//! Evidence for the whole-program phase as a unit.
 //!
 //! - the FROZEN summary format, locked as a reviewed snapshot (c12 and
-//!   `9f7bdfe` key on this text; the `impls=[]` slot is D42's devirt
+//!   `9f7bdfe` key on this text; the `impls=[]` slot is the devirt
 //!   headroom and must keep printing empty),
 //! - D8 dedup: 100 instantiations of one shape emit exactly one body,
 //!   and the normalization hash is equivalence up to local names only
@@ -74,7 +74,7 @@ fn summary_format_is_frozen() {
     let s = summarize(&m, &two_module_homes());
     assert_eq!(s.version, SUMMARY_FORMAT_VERSION);
     let text = s.render();
-    // The reserved slots (D42 devirt headroom, `9f7bdfe` hotness) print and
+    // The reserved slots (devirt headroom, `9f7bdfe` hotness) print and
     // stay empty — that is the whole point of freezing them. v2 (`ceca1d1`)
     // adds `ret=`/`stores=`: unproven renders as `-`/`[]`, and a
     // full-type-bounds range IS unproven (normalized at the source).
@@ -479,7 +479,7 @@ fn task_seam_carriers_are_never_imported() {
 /// `func.addr`, not by call, so pre-fix the partitioner saw no edge
 /// into it and bin-packed the shim away from its spawner — and the
 /// release emitter then refused `func.addr` of a symbol outside its
-/// own object, on a program the debug tier runs. The wsm01 twist this
+/// own object, on a program the debug tier runs. The twist this
 /// fixture pins: the spawner is ALREADY over `cluster_target_size`, so
 /// an ordinary affinity edge would be refused by the size cap — the
 /// reference fuse must be exempt from it.
@@ -533,7 +533,7 @@ fn func_addr_referee_travels_with_its_referrer() {
         "a reference is NOT a call edge (no site for the import \
          ranking or the inline budget): {spawner:?}"
     );
-    // The wsm01 precondition holds: the spawner alone busts the cap,
+    // The precondition holds: the spawner alone busts the cap,
     // so only a cap-exempt fuse can keep the pair together.
     assert!(
         spawner.size > th.cluster_target_size,

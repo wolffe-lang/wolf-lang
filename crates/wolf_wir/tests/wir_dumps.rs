@@ -1,7 +1,7 @@
-//! The hand-written `.wir` fixture corpus (s24 acceptance: ≥10
+//! The hand-written `.wir` fixture corpus (data-model acceptance: ≥10
 //! functions incl. loops, calls, tokens): every fixture parses,
 //! verifies, round-trips to a byte-identical fixpoint, and its
-//! canonical dump is a reviewed snapshot (the s01 "IR dumps" family).
+//! canonical dump is a reviewed snapshot (the "IR dumps" family).
 
 use std::path::PathBuf;
 

@@ -8,7 +8,7 @@
 //! a value knows its def (instruction result or block param) via its
 //! [`ValueData`]. The mutation surface here is deliberately RAW —
 //! append-only plus LIFO rollback ([`Function::mark`] /
-//! [`Function::truncate_to_mark`]); s25's builder (Braun on-the-fly
+//! [`Function::truncate_to_mark`]); the builder (Braun on-the-fly
 //! SSA, peephole-at-construction) wraps it.
 
 use crate::entity::{EntityList, EntityRef, ListPool, Mark, PrimaryMap, entity_id};
@@ -168,8 +168,8 @@ pub enum Aux {
     Jump(BlockCall),
     /// `br` targets (then, else).
     Br(BlockCall, BlockCall),
-    /// `trap` kind — which check this trap reports (s28; `Assert`
-    /// prints as bare `trap`, the pre-s28 form).
+    /// `trap` kind — which check this trap reports (`Assert`
+    /// prints as bare `trap`, the original form).
     Trap(TrapKind),
     /// `data.addr` payload: index into [`Module::data`] (`0a68e8c` — the
     /// str/data story; string literals live in module data).
@@ -267,7 +267,7 @@ pub struct BlockData {
 }
 
 /// A rollback point across all of a function's arenas (LIFO delete;
-/// s25 speculative construction).
+/// speculative construction).
 #[derive(Clone, Copy, Debug)]
 pub struct FuncMark {
     blocks: Mark,
@@ -482,7 +482,7 @@ impl Function {
         self.values[v].ty
     }
 
-    // ---- LIFO delete (truncate-to-mark; Click §5, for s25) -------------
+    // ---- LIFO delete (truncate-to-mark; Click §5, for the builder) -------------
 
     /// Snapshot every arena length.
     pub fn mark(&self) -> FuncMark {
@@ -602,7 +602,7 @@ pub struct Module {
     pub funcs: PrimaryMap<FuncId, Function>,
     /// Module-interned error-tag names: tag id = index + 1
     /// (id 0 is the ok discriminant, never a tag). GLOBAL interning is
-    /// what makes row widening the identity on tag values — D30's
+    /// what makes row widening the identity on tag values — the error model's
     /// "injection re-tagging" costs nothing. Interned in lowering
     /// visit order (deterministic); compiler-internal, so the textual
     /// format carries only the `i64` ids and round-trip does not

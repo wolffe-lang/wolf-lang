@@ -4,7 +4,7 @@
 //! The properties under test are the ones the design commitments cash
 //! out to:
 //!
-//! 1. **The format did not move.** s43 froze the summary schema with a
+//! 1. **The format did not move.** The summary schema was frozen with a
 //!    `hot=` slot in it; `9f7bdfe` fills that slot and adds no field beside
 //!    it, so the line shape, the field order and the version are all
 //!    unchanged.
@@ -103,7 +103,7 @@ fn profile_of(rows: &[(&str, Vec<u64>)]) -> Profile {
 fn the_reserved_slot_fills_without_moving_the_format() {
     let (_, base) = summarized();
     let before = base.render();
-    // Every function prints `hot=-` with no profile — s43's shape.
+    // Every function prints `hot=-` with no profile — the frozen shape.
     for line in before.lines().filter(|l| l.starts_with("fn ")) {
         assert!(line.contains(" hot=- "), "unprofiled: {line}");
     }

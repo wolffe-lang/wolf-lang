@@ -10,7 +10,7 @@
 //! only entry. The analysis therefore keys refinements by
 //! (edge-target block, value) and intersects them along a query
 //! block's dominator chain — the π environment IS the dominator path.
-//! Ranges seed from `iconst` payloads, `range` FACTS (s26's channel:
+//! Ranges seed from `iconst` payloads, `range` FACTS (the lowering's channel:
 //! the input, not a re-derivation — D2), checked-op postconditions,
 //! and induction lower bounds (a header parameter whose back-edge
 //! argument is a positive-step checked increment never descends below
@@ -18,7 +18,7 @@
 //!
 //! # Loop-carried parameters (`76820c5`)
 //!
-//! D44 held X3 on the argument that checked arithmetic's measured cost
+//! The checked-arithmetic decision held X3 on the argument that checked arithmetic's measured cost
 //! was an optimizer gap rather than a semantics problem, and named the
 //! gap: a loop that sums bounded values could not prove its
 //! accumulator safe, because an accumulator is not an induction
@@ -676,7 +676,7 @@ impl<'a> RangeCx<'a> {
         }
     }
 
-    /// The trip-scaled accumulator bound (`76820c5`, D44's first mechanism).
+    /// The trip-scaled accumulator bound (`76820c5`, the first mechanism).
     ///
     /// Every back edge feeds `v ± d` where `d` is bounded but need not
     /// be constant, so after `k` iterations `v = entry + Σ d_i` with
@@ -1454,7 +1454,7 @@ fn eliminate_round(
                     // comparisons in dominated positions will walk.
                     // Keyed on the proof, never the opcode: a user's
                     // `wrapping[T]` op minted the same wrap form and
-                    // proves nothing (the D44-addendum hole; this
+                    // proves nothing (the wrap-form hole; this
                     // records only what `provable` established).
                     record_rewrite_relation(&mut cx, f, inst, b);
                     if count_metrics && in_loop {

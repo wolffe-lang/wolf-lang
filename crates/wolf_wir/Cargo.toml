@@ -7,7 +7,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-# s24 kept wolf_wir on wolf_span alone; s25's builder consumes the
+# wolf_wir began on wolf_span alone; the builder consumes the
 # typed HIR, so wolf_ast/wolf_sema (the input language) join here.
 # The IR data model still re-declares its own vocabulary (facts.rs,
 # types.rs) — sema/mem types cross only inside `lower`, never into the

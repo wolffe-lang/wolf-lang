@@ -141,7 +141,7 @@ pub(crate) fn foreign_roles(f: &Function, view: &ModView) -> HashMap<u32, Foreig
 /// Everything unprovable is `Unknown`: external callees (no body in
 /// the module), `call.ind` (no summary edge by design, `18931bc`), rc
 /// traffic, stores whose chain does not root at an entry param, and
-/// any op this walker has not classified. The D44-addendum rule is
+/// any op this walker has not classified. The rule is
 /// binding — no fact without a proof — so the default is the blocking
 /// answer, and the negative witnesses pin it.
 #[derive(Clone, Debug, PartialEq, Eq)]

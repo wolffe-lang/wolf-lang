@@ -9,8 +9,8 @@
 //! minted without a proof**. Everything here is built so the fast path
 //! exists only where the proof does:
 //!
-//! - the analysis is WHOLE-PROGRAM (the release tier is whole-program,
-//!   s43) and runs on the final bodies of the phase, so what it proves
+//! - the analysis is WHOLE-PROGRAM (the release tier is whole-program)
+//!   and runs on the final bodies of the phase, so what it proves
 //!   is what the backend sees;
 //! - every unprovable shape poisons, at fact-COLLECTION time: a store
 //!   the scan cannot attribute, a container reaching an external
@@ -31,7 +31,7 @@
 //! - a `wrapping[T]` value needs no special kill because the value
 //!   EVALUATOR is honest: a `*.wrap` op whose mathematical range does
 //!   not fit its type evaluates to the full type bounds — the
-//!   D44-second-addendum hole (treating a wrap form as monotone
+//!   wrap-form hole (treating a wrap form as monotone
 //!   "because the pass mints the same opcode for forms it has
 //!   proved") cannot recur, because nothing here reasons from opcode
 //!   identity to a claim the math does not make.
@@ -426,7 +426,7 @@ fn eval_inner(
 /// For a checked op the machine result IS the mathematical one (it
 /// trapped otherwise), so the math range stands. For a wrap op the
 /// math range stands only when it FITS the type — otherwise the
-/// honest answer is the full type bounds (the D44-addendum rule).
+/// honest answer is the full type bounds (no fact without a proof).
 fn fit_or(tb: Option<Rng>, r: Rng, is_wrap: bool) -> Option<Rng> {
     match tb {
         Some((tlo, thi)) => {
