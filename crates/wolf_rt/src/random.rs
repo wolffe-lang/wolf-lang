@@ -1,4 +1,4 @@
-//! The OS random source (s118, wolf-lang#143) — `os_random(n)`.
+//! The OS random source (`54857aa`, wolf-lang#143) — `os_random(n)`.
 //!
 //! One entry, one meaning: fill a buffer with bytes the OPERATING
 //! SYSTEM asserts are unpredictable (its CSPRNG — the same pool that
@@ -25,7 +25,7 @@
 //! - **Windows (tier-1):** `BCryptGenRandom` with
 //!   `BCRYPT_USE_SYSTEM_PREFERRED_RNG` — the documented modern call
 //!   (`RtlGenRandom` is its deprecated alias). Declared directly
-//!   against `bcrypt.dll`; no crate (D15).
+//!   against `bcrypt.dll`; no crate.
 //! - **Anything else:** `fill` answers `false` and the surface traps —
 //!   a NAMED gap, never silence and never a PRNG.
 //!
@@ -34,11 +34,11 @@
 //! so the macOS/Windows arms are compiled and unit-tested by the
 //! host-matrix CI today even though no codegen target reaches them
 //! yet (compiled-program delivery follows the backend port — the
-//! s114 discipline; the gap is the LANE, not this call).
+//! `d99d81a` discipline; the gap is the LANE, not this call).
 //!
 //! # Why failure is a trap and not a row
 //!
-//! Every other os-tier failure is a D30 row because the caller has a
+//! Every other os-tier failure is an error row because the caller has a
 //! legitimate different response to it (retry, report, fall back).
 //! There is no legitimate response to "the OS cannot provide
 //! entropy" that continues toward key generation — a row invites

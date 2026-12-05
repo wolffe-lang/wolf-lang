@@ -1,4 +1,4 @@
-//! The s107 native json runtime — the `json_*` builtin tier's
+//! The `3f4a007` native json runtime — the `json_*` builtin tier's
 //! runtime half (RFC 8259 query kernels; c26's last crossing,
 //! wolf-lang#118).
 //!
@@ -7,7 +7,7 @@
 //! The checked lane's reference implementation is `wolf_mem::json`
 //! (its module doc pins parse, rendering, and error semantics). This
 //! crate may not reach it: the crate graph is locked and wolf_rt
-//! depends on nothing above `wolf_span` (D15) — so this module is the
+//! depends on nothing above `wolf_span` — so this module is the
 //! HAND MIRROR, branch for branch, and the driver's `json_parity`
 //! test pins the two against a shared vector battery, exactly the
 //! `fmtspec` precedent (`wolf_rt::io` mirrors `wolf_sema::fmtspec`;
@@ -15,7 +15,7 @@
 //! in either copy and json_parity is what tells you the other copy
 //! did not move.
 //!
-//! Scope is the query-kernel tier std.x.json wraps (D31): full RFC
+//! Scope is the query-kernel tier std.x.json wraps: full RFC
 //! 8259 parse (every escape, surrogate pairs, explicit [`MAX_DEPTH`]);
 //! dotted-path queries (digit segments index arrays, others key
 //! objects, `""` is the root); a repeated object name last-wins at
@@ -31,7 +31,7 @@
 //! shim family with no process-global state.
 //!
 //! Errors are three honest kinds mapped to codes ([`json_code`]);
-//! lowering turns codes into the declared D30 rows (`parse`,
+//! lowering turns codes into the declared error rows (`parse`,
 //! `missing`, `kind`) — the runtime never sees a tag name.
 
 use crate::str::{ambient_copy, view, write_pair};
@@ -503,10 +503,10 @@ fn quote(s: &str) -> String {
     out
 }
 
-// ------------------------------------------- the s107 shim tier --
+// ------------------------------------------- the `3f4a007` shim tier --
 
 /// Error codes of the json family (lowering maps them to the declared
-/// D30 rows; the runtime never sees a tag name — the fs/net
+/// error rows; the runtime never sees a tag name — the fs/net
 /// discipline).
 pub mod json_code {
     pub const OK: i64 = 0;
@@ -740,7 +740,7 @@ mod tests {
     }
 
     /// Ruling B22 (wolf-lang#124): a repeated name is last-wins, one
-    /// member per name at its first position — the seven s224 rows.
+    /// member per name at its first position — the seven wolf-lang#648 rows.
     #[test]
     fn duplicate_names_are_last_wins() {
         assert_eq!(get(r#"{"a": 1, "a": 2}"#, "a").unwrap(), "2");

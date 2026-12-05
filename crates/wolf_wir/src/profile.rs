@@ -1,14 +1,14 @@
-//! `.wprof` — the wolf-owned profile container (s45 target 2).
+//! `.wprof` — the wolf-owned profile container (`9f7bdfe` target 2).
 //!
 //! A profile is **plain data**: a versioned, line-oriented text file
 //! that records how often each block of each function executed. It is a
 //! build INPUT like any other (D4 reproducibility: same source + same
 //! `.wprof` → byte-identical binary), it is never executable, and it
-//! carries no manifest or registry implications (D33/s51).
+//! carries no manifest or registry implications.
 //!
 //! # Keying: the content hash, and nothing else
 //!
-//! Every record is keyed by the **s43 content hash** of the NORMALIZED
+//! Every record is keyed by the **content hash** of the NORMALIZED
 //! function body ([`crate::midend::dedup::body_hash`]) — never by
 //! symbol name, never by a DefPath, never by a source position. That is
 //! the whole design, and it is confirmed by evidence rather than taste

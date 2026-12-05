@@ -1,4 +1,4 @@
-//! Profile counters and the `.wprof` dump (s45 target 1, the runtime
+//! Profile counters and the `.wprof` dump (`9f7bdfe` target 1, the runtime
 //! half).
 //!
 //! Three shims, present only in `--profile-gen` builds:
@@ -6,7 +6,7 @@
 //! - [`__wolf_rt_prof_init`] — once, at the top of `main`: parse the
 //!   compiler-emitted index blob and allocate the counter array.
 //! - [`__wolf_rt_prof_bump`] — at the head of every block: one relaxed
-//!   atomic increment. **No allocation, no lock, no syscall** (D15
+//!   atomic increment. **No allocation, no lock, no syscall** (pay-for-what-you-use
 //!   discipline): the array exists before the first bump, and a bump
 //!   that somehow arrives before init or past the end is dropped
 //!   rather than growing anything.

@@ -1,10 +1,10 @@
 //! Hand-rolled entity arenas — u32 newtype indices, flat side tables,
 //! packed operand lists. Modeled on `cranelift-entity` (refs/repos/
-//! cranelift) but owned: no cranelift dependency in `wolf_wir` (s24).
+//! cranelift) but owned: no cranelift dependency in `wolf_wir`.
 //!
 //! Everything is index-based: no pointer graphs, no `Rc`, no interior
 //! mutability. All maps support **LIFO delete** (mark, then truncate
-//! back to the mark) — unused by s24 itself but load-bearing for s25's
+//! back to the mark) — unused by the data model but load-bearing for the builder's
 //! speculative construction (Click §5), so it is designed and tested
 //! now.
 
@@ -179,7 +179,7 @@ impl<K: EntityRef, V: Clone> SecondaryMap<K, V> {
 
 /// A packed pool of entity lists: each [`EntityList`] is an
 /// (offset, len) window into one shared `Vec<u32>`. Lists are built
-/// once and never resized — s25's builder constructs operand lists
+/// once and never resized — the builder constructs operand lists
 /// before minting the instruction that owns them.
 #[derive(Clone, Debug, Default)]
 pub struct ListPool<T: EntityRef> {
@@ -232,7 +232,7 @@ impl<T: EntityRef> ListPool<T> {
             .collect()
     }
 
-    /// Overwrite element `i` of a list in place (s42 pass infrastructure:
+    /// Overwrite element `i` of a list in place (`c055bf8` pass infrastructure:
     /// operand rewriting). Lists are interned per instruction/edge and
     /// never shared (only the empty list aliases, and it has no elements
     /// to write), so in-place element writes cannot alias another list.

@@ -1,4 +1,4 @@
-//! Codegen clusters and the import decision (s43 target 4) — wolf's
+//! Codegen clusters and the import decision — wolf's
 //! codegen-units analog, chosen by the compiler and invisible to
 //! users.
 //!
@@ -7,8 +7,8 @@
 //! The deduped call graph is partitioned into clusters that lower and
 //! link in parallel. One constraint, then two forces, in this order:
 //!
-//! 0. **Reference co-residency (s117, #136)** — a `func.addr` referee
-//!    (task-entry shim, s105 closure entry) is fused with its referrer
+//! 0. **Reference co-residency (`dde12aa`, #136)** — a `func.addr` referee
+//!    (task-entry shim, `fc7fdec` closure entry) is fused with its referrer
 //!    unconditionally, before affinity and exempt from the target-size
 //!    cap. This is correctness, not preference: the release emitter
 //!    resolves `func.addr` only inside its own object, and the debug
@@ -21,14 +21,14 @@
 //!    the heaviest edges are the ones the partition must not cut.
 //!
 //!    Without a profile the weight is the static estimate
-//!    `sites × (1 + loop depth)`. With one (s45), an edge into a body
+//!    `sites × (1 + loop depth)`. With one (`9f7bdfe`), an edge into a body
 //!    the profile says is hot is multiplied by
 //!    `Thresholds::cluster_hot_boost` — "hot" being the reserved
 //!    `hot=` slot the summary now carries. An edge whose callee the
 //!    profile does not name is left at its static weight, so a stale
 //!    or partial profile can only ADD information to the partition,
 //!    never subtract it, and an entirely unprofiled build partitions
-//!    exactly as it did before s45.
+//!    exactly as it did before `9f7bdfe`.
 //!
 //!    **A hot cycle stays whole (wolf-lang#1238).** Before affinity, a
 //!    call-graph cycle of at most `Thresholds::cluster_cycle_max` WIR is
@@ -63,23 +63,23 @@
 //! A call whose callee lives in another cluster cannot be inlined
 //! without the body — so the body is IMPORTED into the caller's
 //! cluster: made visible to [`super::inline`], which then applies the
-//! ordinary s42 budget to it. Import candidacy is decided from
+//! ordinary `c055bf8` budget to it. Import candidacy is decided from
 //! SUMMARIES ALONE (no bodies loaded), under a per-cluster
 //! count-fixed budget.
 //!
 //! Refused by construction, whatever the budget says:
 //! - **recursive** callees (the inliner refuses them anyway),
-//! - **multi-block callees with effect-token parameters** (the s42 v0
+//! - **multi-block callees with effect-token parameters** (the `c055bf8` v0
 //!   restriction: the final token version per chain must be
 //!   syntactically evident),
 //! - **task-seam carriers** (`__wolf_rt_scope_*`/`_proc_*`/`_task_*`/
-//!   `_chan_*`/`_select_*`): the s42 conc conservatism restated at the
+//!   `_chan_*`/`_select_*`): the `c055bf8` conc conservatism restated at the
 //!   whole-program layer. A spawn edge is a call and calls are opaque;
 //!   refusing the IMPORT keeps that reasoning inside one cluster
 //!   instead of asking it to hold across a partition it cannot see.
 //!
 //! Every knob here lives in the mid-end's ONE tunable table
-//! ([`Thresholds`], s42 amendment 4) — `cluster_target_size`,
+//! ([`Thresholds`], `c055bf8` amendment 4) — `cluster_target_size`,
 //! `cluster_max`, `import_max`, `import_budget` — never as scattered
 //! constants.
 
@@ -128,12 +128,12 @@ pub fn partition(summary: &ProgramSummary, th: &Thresholds) -> Vec<Cluster> {
         let members: Vec<String> = summary.funcs.iter().map(|f| f.name.clone()).collect();
         return vec![finish("c00", members, Vec::new(), summary)];
     }
-    // ---- 0. reference co-residency (s117, #136) -----------------------
+    // ---- 0. reference co-residency (`dde12aa`, #136) -----------------------
     //
     // A `func.addr` referee must land in its referrer's object: the
     // release emitter resolves the symbol only inside its own subset,
     // so separating them turns a running program into a refusal (task
-    // shims, s105 closure entries — any `func.addr` construct, by
+    // shims, `fc7fdec` closure entries — any `func.addr` construct, by
     // construction). These are CORRECTNESS edges, fused before
     // affinity and WITHOUT the target-size cap: co-residency is
     // required, not preferred, and a group the cap would have refused

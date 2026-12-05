@@ -1,25 +1,25 @@
-//! The s38 io surface: stream-parameterized write shims with
+//! The `5be3dd2` io surface: stream-parameterized write shims with
 //! comptime-compiled format specs.
 //!
 //! `wolf_codegen_clif` emits calls to these names for every print
 //! segment that carries a format spec, every stderr (`eprint`)
 //! segment, and every float segment; the plain stdout no-spec
-//! segments keep the frozen s31 `__wolf_rt_print_*` contract in
+//! segments keep the frozen `0a68e8c` `__wolf_rt_print_*` contract in
 //! [`crate::native`]. Like those, every call flushes — the process
 //! exits through the C entry shim, so no Rust exit hook drains a
 //! buffer.
 //!
 //! # The packed-spec contract
 //!
-//! A format spec is comptime-known (D26): the compiler parses and
+//! A format spec is comptime-known: the compiler parses and
 //! validates it (`wolf_sema::fmtspec`), then passes it here PACKED in
 //! one `i64` immediate — no runtime spec parsing exists anywhere. The
 //! bit layout is mirrored by hand from `wolf_sema::fmtspec` (this
-//! crate may depend on nothing in the compiler, D15); the driver's
+//! crate may depend on nothing in the compiler); the driver's
 //! `fmt_parity` test pins the two against each other, and the
 //! rendering below must stay byte-identical with the checked
 //! executor's (`wolf_sema::fmtspec::apply`) — semantics
-//! member-by-member the wolf-std sc05 reference functions:
+//! member-by-member the wolf-std reference functions:
 //!
 //! ```text
 //! bits  0..8   fill byte (0 = no spec at all; ' ' = default)
@@ -34,7 +34,7 @@
 //! bits 48..52  kind: 0 none, 1 b, 2 o, 3 x, 4 X, 5 e, 6 E, 7 f
 //! ```
 //!
-//! Width is a minimum in BYTES (D25); default alignment left for
+//! Width is a minimum in BYTES; default alignment left for
 //! `str`/`bool`, right for numbers; `^` puts the odd fill byte RIGHT;
 //! `0` pads after the sign; `.N` on a `str` truncates to the largest
 //! code-point boundary at or below `N`; with no `type` an `f64`
@@ -333,7 +333,7 @@ pub fn render_f64_packed(v: f64, packed: i64) -> String {
 
 // ----------------------------------------------------- the shims ------
 
-// ------------------------------------------- line atomicity (D43) ----
+// ------------------------------------------- line atomicity ----
 //
 // One `print` statement lowers to one call per segment, and locking
 // per segment is both wrong and slow: it tears lines under
@@ -342,7 +342,7 @@ pub fn render_f64_packed(v: f64, packed: i64) -> String {
 // statement's segments with `__wolf_rt_print_begin` /
 // `__wolf_rt_print_end`, the segments accumulate in a thread-local
 // buffer, and the stream lock is taken exactly once for the line.
-// This lives in `wolf_rt` so BOTH tiers inherit it (D43).
+// This lives in `wolf_rt` so BOTH tiers inherit it.
 //
 // Depth is counted rather than assumed to be one: nothing at this
 // surface nests a print inside a print's own argument list, but a
@@ -360,7 +360,7 @@ thread_local! {
         const { core::cell::RefCell::new(Line { depth: 0, buf: Vec::new() }) };
 }
 
-/// Open a print statement's line (D43).
+/// Open a print statement's line.
 ///
 /// # Safety
 ///
@@ -499,7 +499,7 @@ pub extern "C" fn __wolf_rt_write_f64(stream: i64, v: f64, spec: i64) {
     write_stream(stream, out.as_bytes());
 }
 
-/// Write a `char` to `stream` under the packed `spec` (s121, D58):
+/// Write a `char` to `stream` under the packed `spec` (`a900b8c`):
 /// the CHARACTER's UTF-8 encoding, never the code-point number. The
 /// scalar arrives widened to `i64` (i32 zero-extended at the call
 /// site); the compiled lanes guarantee a Unicode scalar — anything
@@ -529,7 +529,7 @@ pub extern "C" fn __wolf_rt_write_char(stream: i64, v: i64, spec: i64) {
 mod tests {
     use super::*;
 
-    /// D43: every segment of one statement lands in the line buffer,
+    /// Every segment of one statement lands in the line buffer,
     /// and the stream is touched exactly once, at `end`.
     #[test]
     fn a_print_statement_is_one_buffered_line() {
@@ -564,7 +564,7 @@ mod tests {
     }
 
     /// With no line open, a shim call writes straight through — the
-    /// frozen s31 contract still holds for a bare call.
+    /// frozen `0a68e8c` contract still holds for a bare call.
     #[test]
     fn a_bare_segment_writes_through() {
         LINE.with(|l| {

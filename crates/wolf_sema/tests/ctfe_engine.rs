@@ -2,7 +2,7 @@
 //! boundary (values in, values out — no checker types), memoization,
 //! same-host determinism of content hashes, float canonicalization,
 //! reflection round trips, and the derive-class exemplar whose
-//! generated impl passes ordinary s14 checking.
+//! generated impl passes ordinary trait checking.
 
 use wolf_sema::ctfe::derive::{Provenance, check_generated, derive_eq};
 use wolf_sema::ctfe::{Budget, CtType, Engine, ValId, ValueKind};
@@ -284,7 +284,7 @@ fn implements_answers_true_and_false() {
 fn derive_eq_generated_impl_passes_s14_checking() {
     // The generator consumes semantic values (reflection over `Pt`'s
     // fields) and produces semantic values (an impl definition) — and
-    // the output goes through ordinary s14 conformance checking, clean.
+    // the output goes through ordinary trait conformance checking, clean.
     let src = "\
 trait Eq {\n    fn eq(a: Self, b: Self) -> bool\n}\n\n\
 struct Pt {\n    x: int,\n    y: int,\n}\n\n\
@@ -343,7 +343,7 @@ fn main() -> !int { 0 }\n";
     );
 }
 
-/// s88 (wolf-lang#101, wolf-std F-0077): the engine models no
+/// `ba5dcf8` (wolf-lang#101, wolf-std F-0077): the engine models no
 /// container value, and it now SAYS so. The gap itself stands — a
 /// hash-consed immutable arena has no `List` — but a refusal that
 /// names nothing the author wrote costs a reader a bisect, which is

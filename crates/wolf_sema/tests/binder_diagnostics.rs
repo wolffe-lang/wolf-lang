@@ -1,6 +1,6 @@
 //! Variant names in binder positions (`[gram.pat.binder]`): W0801's binder
 //! half and the `select` arm's E0806, both resolve-rung. One rendered
-//! snapshot per position (the rendering is the reviewed artifact, D22), and
+//! snapshot per position (the rendering is the reviewed artifact), and
 //! structured checks of every fix's edits and applicability, because a
 //! machine-applicable edit is a promise `wolf fix` and the editor keep.
 

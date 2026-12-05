@@ -2,7 +2,7 @@
 //! the capture law (E1101, [conc.task.spawn]), channel sendability
 //! (E1102, [conc.chan.type]), and the `when` nesting ban (E1103,
 //! [conc.when.nonest]) — plus the clean twins that pin what the conc
-//! surface typing accepts. Reviewed artifacts, one per shape (D22).
+//! surface typing accepts. Reviewed artifacts, one per shape.
 
 use wolf_diag::{RenderOptions, Sources};
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
@@ -86,9 +86,9 @@ fn e1101_projection_write() {
     );
 }
 
-/// Two spawns, two E1101s, ONE teach note (s71, #59): the second
+/// Two spawns, two E1101s, ONE teach note (`3d5cee6`, #59): the second
 /// diagnostic keeps its message and labels but the channels lesson
-/// renders once per group — rp01 measured 57 lines for two tasks.
+/// renders once per group — 57 lines were measured for two tasks.
 #[test]
 fn e1101_two_spawns_note_once() {
     snap_one(
@@ -112,7 +112,7 @@ fn e1101_clean_when_guarded() {
     );
 }
 
-/// The lend spelling, receiver position (s74, #71): `(mut xs).push(1)`
+/// The lend spelling, receiver position (`810973c`, #71): `(mut xs).push(1)`
 /// is a write to captured state. It compiled and raced before this
 /// landed — a `List` is handle-backed, so the task's "copy" shares the
 /// parent's allocation. Corpus witness: `conc/capture_mut_lend.lu`.
@@ -126,7 +126,7 @@ fn e1101_mut_lend_receiver() {
     );
 }
 
-/// The lend spelling, argument position (s74, #71): the X1 call-site
+/// The lend spelling, argument position (`810973c`, #71): the X1 call-site
 /// mode `f(mut n)` is the same write, so the law is uniform across the
 /// two places a `mut` window opens. Witness:
 /// `conc/capture_mut_arg.lu`.
@@ -158,7 +158,7 @@ fn e1101_clean_task_local_lend() {
 // ---------------------------------------------------------- E1102 -----
 
 /// A bare `List` cannot cross a channel: none of `Copy`, `imm`,
-/// region, `sync` — the D14-verbs teach ([conc.chan.type]).
+/// region, `sync` — the verbs teach ([conc.chan.type]).
 #[test]
 fn e1102_unsendable_payload() {
     snap_one(
@@ -180,10 +180,10 @@ fn e1102_clean_sendable_payloads() {
     );
 }
 
-/// s143 (wolf-lang#268): `channel[T]` in a SIGNATURE position — a
+/// wolf-lang#272 (wolf-lang#268): `channel[T]` in a SIGNATURE position — a
 /// parameter, a field — is the same `Chan` the expression mints, so a
 /// worker taking its inbox as a parameter drives `for v in ch` and
-/// calls `send`/`recv` on it. Opaque until s143: seven of the book's
+/// calls `send`/`recv` on it. Opaque until wolf-lang#272: seven of the book's
 /// proc programs refused at the `for` with "the iteration protocol"
 /// as the reason, every one a worker with a channel parameter.
 #[test]
@@ -234,7 +234,7 @@ fn e1103_clean_sequential_whens() {
     );
 }
 
-// --------------------------------- the handle types (s170) -----------
+// --------------------------------- the handle types (wolf-lang#430) -----------
 
 /// wolf-lang#316, ruled by B21: `Scope` and `Proc[T]` are prelude type
 /// names with a signature elaboration, so `[conc.task.scope]`'s

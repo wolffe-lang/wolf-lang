@@ -1,19 +1,19 @@
-//! The io reactor (s35; kqueue port s59; WSAPoll port s60b) — one
+//! The io reactor (`bcbae98`; kqueue port `7a77edd`; WSAPoll port wolf-lang#218) — one
 //! lazy readiness set (epoll on linux, kqueue on macOS, a polled
 //! socket list on windows) plus a timer wheel,
-//! composing the task layer (s32 park/blocking-compensation, s34 kill
-//! teardown) with the net syscall floor (net.rs, the s39 v0 tier).
+//! composing the task layer (s32 park/blocking-compensation, `b918bad` kill
+//! teardown) with the net syscall floor (net.rs, the `dae8ea0` v0 tier).
 //!
-//! # The model (D16/X6, at this campaign's depth)
+//! # The model (X6, at this campaign's depth)
 //!
 //! A task that must wait for io SUBMITS a wait — an fd interest, a
 //! deadline, or both — and parks in a runtime-owned blocking point
 //! until the reactor delivers the completion. The reactor is one
 //! thread, made by [`start`] or, failing that, by the FIRST submission
-//! (D15: a program that performs no io carries no reactor thread, no
+//! (a program that performs no io carries no reactor thread, no
 //! epoll fd, no timer state — the no_io test family holds it),
 //! multiplexing every pending wait through one `epoll_wait`. Since
-//! s239 (wolf-lang#750, `[os.net.reactor]`) a compiled program that
+//! wolf-lang#760 (wolf-lang#750, `[os.net.reactor]`) a compiled program that
 //! names a parking net call makes it before `main`
 //! (`__wolf_rt_reactor_start`, from the entry shim), so no park ever
 //! asks the host for a descriptor; a refusal at either point is an
@@ -25,7 +25,7 @@
 //! deadlines compose), and the kernel-side wait is centralized in the
 //! reactor regardless of how many tasks are parked.
 //!
-//! Tasks still hold their threads while parked (D13 — no green
+//! Tasks still hold their threads while parked (no green
 //! threads; blocking compensation keeps the pool's parallelism
 //! whole). What the reactor changes is WHERE the wait happens and
 //! what can end it: delivery, deadline, or teardown.
@@ -35,7 +35,7 @@
 //! Deadlines ride a binary heap keyed by monotonic `Instant`; the
 //! earliest pending deadline bounds `epoll_wait`'s sleep. A fired
 //! deadline resolves its wait as [`IoWait::TimedOut`] and emits the
-//! `timer.fire` seam kind — activated by s33's timeout arms, and per
+//! `timer.fire` seam kind — activated by `f0da6e6`'s timeout arms, and per
 //! `[sched.stable]` this wheel inherits the name (same kind, second
 //! producer). This is what makes the net tier's `timeout` row
 //! REACHABLE: net.rs arms per-socket deadlines through [`wait_fd`]'s
@@ -47,7 +47,7 @@
 //! delivered next, and when. It routes through the one seam as the
 //! `io.arrive` kind, appended to `[sched.point.set]` by this sprint
 //! per `[sched.stable]`'s append rule (the net module's reserved
-//! completion-arrival note, activated). s36's `--chaos`
+//! completion-arrival note, activated). `9c337ba`'s `--chaos`
 //! delay/reorder injection and the simulated reactor plug in at this
 //! seam; nothing in the runtime's io path resolves a wait without
 //! passing through it.
@@ -70,11 +70,11 @@
 //! (`wolf_mem::ubcheck`'s net tier) keeps its v0 blocking-syscall
 //! path: the checked machine is single-stepping a program under a
 //! deterministic budget and owes no scheduling; its io story joins
-//! the simulated reactor in s36, against this module's seam. Other
+//! the simulated reactor in `9c337ba`, against this module's seam. Other
 //! hosts keep v0 blocking net. Every port widens against this
 //! interface, readiness adapted underneath — never the other way
-//! around: kqueue crossed exactly that way at s59, `WSAPoll` at s60b,
-//! and IOCP (s60c: completion-based, the async-fs and many-socket
+//! around: kqueue crossed exactly that way at `7a77edd`, `WSAPoll` at wolf-lang#218,
+//! and IOCP (completion-based, the async-fs and many-socket
 //! rung) will too.
 //!
 //! # Cancellation
@@ -83,9 +83,9 @@
 //! (`[conc.cancel.points]`): a cancelled scope surfaces
 //! [`IoWait::Cancelled`] as a value, and a KILLED proc's task
 //! terminates at the wait by kill teardown (`[conc.proc.kill]`, no
-//! further user code) — a Rust task by the unwind, a compiled one (s260,
+//! further user code) — a Rust task by the unwind, a compiled one (wolf-lang#896,
 //! wolf-lang#683) by the leave at the calling shim's exit
-//! (`task::leave`), which until s260 answered the program the row. The net flavor is kill-only: the net row
+//! (`task::leave`), which until wolf-lang#896 answered the program the row. The net flavor is kill-only: the net row
 //! vocabulary `{refused, timeout, closed, io}` has no cancellation
 //! row — surfacing one is the native lowering's row-ABI work, still
 //! an honest refusal there — so a merely-cancelled net wait keeps
@@ -112,8 +112,8 @@ pub type RawFd = std::os::windows::io::RawSocket;
 /// one wake channel, one blocking wait. Everything above this seam —
 /// the waiter table, the timer wheel, cancellation, the `io.arrive`
 /// schedule point — is shared verbatim across platforms; this is the
-/// WHOLE per-OS surface (the s35 module doc's promised kqueue seam,
-/// cashed at s59; the windows rung at s60b).
+/// WHOLE per-OS surface (the `bcbae98` module doc's promised kqueue seam,
+/// cashed at `7a77edd`; the windows rung at wolf-lang#218).
 ///
 /// - **linux**: epoll (oneshot interests) + an eventfd wake token.
 /// - **macOS**: kqueue (`EV_ONESHOT` interests keyed on (fd, filter))
@@ -121,11 +121,11 @@ pub type RawFd = std::os::windows::io::RawSocket;
 ///     is nothing to drain).
 /// - **windows**: `WSAPoll` over the armed list (rebuilt per wait —
 ///   there is no kernel set) + a self-connected loopback UDP socket as
-///   the wake token. The measured v1 (the s60b decision, stated in
+///   the wake token. The measured v1 (the wolf-lang#218 decision, stated in
 ///   docs/platforms.md): the corpus's deadline and readiness rows are
 ///   a handful of sockets per program, where an O(n) rebuild per wake
 ///   is noise; IOCP — completion-based, the only route to async file
-///   io and the many-socket scale story — is s60c's, behind this same
+///   io and the many-socket scale story — is later work, behind this same
 ///   seam.
 #[cfg(target_os = "linux")]
 mod sys {
@@ -135,7 +135,7 @@ mod sys {
     /// Reserved epoll user-data for the wake eventfd.
     const WAKE_TOKEN: u64 = u64::MAX;
 
-    /// s247 (`[os.proc.fork]`): atomics, because a forked child closes the
+    /// wolf-lang#803 (`[os.proc.fork]`): atomics, because a forked child closes the
     /// pair it inherited — an epoll set is shared across a fork, and the
     /// parent's registrations are in it — and makes its own.
     pub struct Poller {
@@ -144,7 +144,7 @@ mod sys {
     }
 
     impl Poller {
-        /// The set and its wake descriptor, or the host's refusal (s239,
+        /// The set and its wake descriptor, or the host's refusal (wolf-lang#760,
         /// wolf-lang#750: a process at its descriptor limit is answered,
         /// never aborted). Nothing is left open on a refusal.
         pub fn new() -> std::io::Result<Poller> {
@@ -153,7 +153,7 @@ mod sys {
             if epfd < 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            // s245 (wolf-lang#778): the set is made before `main`, so it
+            // wolf-lang#779 (wolf-lang#778): the set is made before `main`, so it
             // must not sit on a standard descriptor the program was
             // started without (each descriptor moved off 0-2).
             let epfd = crate::stdfd::off_std(epfd)?;
@@ -193,7 +193,7 @@ mod sys {
             })
         }
 
-        /// s247: in a forked child, before anything else is opened — close
+        /// wolf-lang#803: in a forked child, before anything else is opened — close
         /// this process's copies of the parent's set (its registrations are
         /// the parent's) and wake descriptor.
         pub fn close_inherited(&self) {
@@ -205,7 +205,7 @@ mod sys {
             }
         }
 
-        /// s247: the child's own set and wake descriptor, at its first wait.
+        /// wolf-lang#803: the child's own set and wake descriptor, at its first wait.
         pub fn remake(&self) -> std::io::Result<()> {
             let fresh = Poller::new()?;
             self.epfd.store(fresh.epfd.load(SeqCst), SeqCst);
@@ -303,7 +303,7 @@ mod sys {
     /// filter namespaces idents separately from fds).
     const WAKE_IDENT: usize = 0;
 
-    /// s247 (`[os.proc.fork]`): an atomic, because a forked child makes its
+    /// wolf-lang#803 (`[os.proc.fork]`): an atomic, because a forked child makes its
     /// own queue — kqueue(2): a queue is not inherited by a child of
     /// `fork`.
     pub struct Poller {
@@ -311,7 +311,7 @@ mod sys {
     }
 
     impl Poller {
-        /// The queue and its wake event, or the host's refusal (s239,
+        /// The queue and its wake event, or the host's refusal (wolf-lang#760,
         /// wolf-lang#750). Nothing is left open on a refusal.
         pub fn new() -> std::io::Result<Poller> {
             // SAFETY: plain kqueue creation; result checked below.
@@ -319,7 +319,7 @@ mod sys {
             if kq < 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            // s245 (wolf-lang#778): off a closed 0-2, as linux's set.
+            // wolf-lang#779 (wolf-lang#778): off a closed 0-2, as linux's set.
             let kq = crate::stdfd::off_std(kq)?;
             // The wake channel: an EV_CLEAR user event — triggering it
             // wakes the wait, retrieval auto-resets it (no drain).
@@ -344,7 +344,7 @@ mod sys {
             })
         }
 
-        /// s247: in a forked child, before anything else is opened — the
+        /// wolf-lang#803: in a forked child, before anything else is opened — the
         /// parent's queue is not this process's (its number is closed here
         /// whatever the host left at it).
         pub fn close_inherited(&self) {
@@ -355,7 +355,7 @@ mod sys {
             }
         }
 
-        /// s247: the child's own queue and wake event, at its first wait.
+        /// wolf-lang#803: the child's own queue and wake event, at its first wait.
         pub fn remake(&self) -> std::io::Result<()> {
             let fresh = Poller::new()?;
             self.kq.store(fresh.kq.load(SeqCst), SeqCst);
@@ -502,7 +502,7 @@ mod sys {
     const POLLRDNORM: i16 = 0x0100;
     const POLLWRNORM: i16 = 0x0010;
 
-    // Declared directly (D15: no `windows-sys` in the runtime);
+    // Declared directly (no `windows-sys` in the runtime);
     // ws2_32 is on every wolf link line.
     #[link(name = "ws2_32")]
     unsafe extern "system" {
@@ -526,7 +526,7 @@ mod sys {
     }
 
     impl Poller {
-        /// The wake socket, or the host's refusal (s239,
+        /// The wake socket, or the host's refusal (wolf-lang#760,
         /// wolf-lang#750); a refused step drops what was made.
         pub fn new() -> std::io::Result<Poller> {
             let wake = UdpSocket::bind("127.0.0.1:0")?;
@@ -549,7 +549,7 @@ mod sys {
         /// The set is ours, not the kernel's, so arming must KICK the
         /// poller: a reactor thread already asleep in `WSAPoll` over
         /// the previous array would never see the new socket (the
-        /// s60b round-1 hang — `net/byte_roundtrip.lu`'s first accept
+        /// wolf-lang#218 round-1 hang — `net/byte_roundtrip.lu`'s first accept
         /// parked forever). epoll/kqueue see a registration through
         /// the kernel set; here the wake datagram is the registration
         /// edge. The datagram outlives the race with a poller between
@@ -661,7 +661,7 @@ pub enum IoWait {
     /// the task terminates instead — callers never see this then).
     Cancelled,
     /// The readiness set does not exist and could not be made: the
-    /// host refused a descriptor or the reactor's thread (s239,
+    /// host refused a descriptor or the reactor's thread (wolf-lang#760,
     /// wolf-lang#750). Carries the host's number (0 when it gave none).
     /// Nothing waited; the next wait asks again. A compiled program
     /// that names a parking call makes the set before `main`
@@ -726,9 +726,9 @@ struct Reactor {
 
 static REACTOR: OnceLock<Reactor> = OnceLock::new();
 /// The reactor thread is running (set once, after a spawn the host
-/// accepted; s247: cleared in a forked child, which makes its own).
+/// accepted; wolf-lang#803: cleared in a forked child, which makes its own).
 static RUNNING: AtomicBool = AtomicBool::new(false);
-/// s247 (ruling #90, `[os.proc.fork]`): the reactor thread's life as the
+/// wolf-lang#803 (`[os.proc.fork]`): the reactor thread's life as the
 /// fork reads it — the hub's drain thread's states: not made; starting;
 /// at its loop, working; in its kernel wait, holding nothing; claimed
 /// there by a fork — and its handle for the fork's unpark.
@@ -741,23 +741,23 @@ const THREAD_WAITING: u8 = 3;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 const THREAD_HELD: u8 = 4;
 static THREAD: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
-/// s247: a forked child closed the set it inherited; its first wait makes
+/// wolf-lang#803: a forked child closed the set it inherited; its first wait makes
 /// its own ([`reactor`]).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 static REMAKE: AtomicBool = AtomicBool::new(false);
 
-/// s247: the reactor thread into its kernel wait (the poller's
+/// wolf-lang#803: the reactor thread into its kernel wait (the poller's
 /// `epoll_wait` or `kevent`), where a fork may claim it.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn enter_kernel_wait() {
     THREAD_STATE.store(THREAD_WAITING, SeqCst);
 }
 
-/// s247: back from the kernel's wait — on, unless a fork claimed the
+/// wolf-lang#803: back from the kernel's wait — on, unless a fork claimed the
 /// thread there; then parked, holding nothing, until the fork releases it.
-/// s284 (wolf-lang#1022): the claim's own answer decides, never a second
+/// wolf-lang#1053 (wolf-lang#1022): the claim's own answer decides, never a second
 /// look — the hub's drain thread's rule (`signal.rs`, `back_from_poll`).
-/// Until s284 a release landing between a failed claim and the second look
+/// Until wolf-lang#1053 a release landing between a failed claim and the second look
 /// sent the thread to work with the state still saying "in its wait", and
 /// the next fork's hold would claim it there.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -778,7 +778,7 @@ fn leave_kernel_wait() {
     }
 }
 
-/// s284 (wolf-lang#1022): the unit rows' stops in the reactor thread's
+/// wolf-lang#1053 (wolf-lang#1022): the unit rows' stops in the reactor thread's
 /// hold protocol, compiled into no runtime a program links — the twin of
 /// the hub's `sys::hook`. Armed, the thread's next failed claim (a fork
 /// held it as it came back from its kernel wait) stops in the gap, and its
@@ -829,7 +829,7 @@ pub(crate) mod hook {
 static MAKING: Mutex<()> = Mutex::new(());
 
 /// True once the reactor is up — its set made and its thread running —
-/// the no_io test family's probe (D15: stays false for a program that
+/// the no_io test family's probe (stays false for a program that
 /// performs no io).
 pub fn initialized() -> bool {
     RUNNING.load(SeqCst)
@@ -837,7 +837,7 @@ pub fn initialized() -> bool {
 
 /// Make the platform poller (epoll or kqueue) with its wake channel,
 /// and the one reactor thread, if they are not made yet — or answer the
-/// host's refusal. Never asserts (s239, wolf-lang#750: until then a
+/// host's refusal. Never asserts (wolf-lang#760, wolf-lang#750: until then a
 /// refused `epoll_create1` was a panic in a function that cannot
 /// unwind, so a process at its descriptor limit ended at its first
 /// park). A refusal leaves nothing half-made that a later call cannot
@@ -854,7 +854,7 @@ fn reactor() -> std::io::Result<&'static Reactor> {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let r = match REACTOR.get() {
         Some(r) => {
-            // s247 (`[os.proc.fork]`): a forked child's own set, at its
+            // wolf-lang#803 (`[os.proc.fork]`): a forked child's own set, at its
             // first wait.
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             if REMAKE.load(SeqCst) {
@@ -892,9 +892,9 @@ fn reactor() -> std::io::Result<&'static Reactor> {
     Ok(r)
 }
 
-// ---- the fork (s247, ruling #90, `[os.proc.fork]`) ------------------------
+// ---- the fork (wolf-lang#803, `[os.proc.fork]`) ------------------------
 
-/// s247: claim the reactor thread for a fork where it holds nothing — in
+/// wolf-lang#803: claim the reactor thread for a fork where it holds nothing — in
 /// its kernel wait — waiting out a start or a moment of work (each bounded:
 /// no wait is pending, since no task is live) first; nothing where there is
 /// no thread. The thread is not woken.
@@ -917,7 +917,7 @@ pub(crate) fn fork_hold() {
     }
 }
 
-/// s247: the parent's side after the fork — the claim ends, and a thread
+/// wolf-lang#803: the parent's side after the fork — the claim ends, and a thread
 /// that came back from its wait meanwhile is unparked.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn fork_release() {
@@ -930,7 +930,7 @@ pub(crate) fn fork_release() {
     }
 }
 
-/// s247: the child's readiness set — the inherited descriptors closed
+/// wolf-lang#803: the child's readiness set — the inherited descriptors closed
 /// (linux shares an epoll set across a fork and its registrations are the
 /// parent's; macOS hands a child no kqueue at all), with signals still
 /// blocked, before anything else is opened. No wait is pending (no task was
@@ -953,7 +953,7 @@ pub(crate) fn fork_child() {
     REMAKE.store(true, SeqCst);
 }
 
-/// Make the reactor now rather than at the first wait (s239,
+/// Make the reactor now rather than at the first wait (wolf-lang#760,
 /// wolf-lang#750, `[os.net.reactor]`): the host's refusal, if any, is
 /// the caller's to report. Idempotent; a second call after success
 /// costs one atomic load.
@@ -1026,7 +1026,7 @@ impl Reactor {
 /// `kevent`, behind [`sys::Poller::wait`]) delivering completions and
 /// firing timers. Lives for the process once io has happened (idle
 /// cost: one thread asleep in the kernel, zero when no io ever
-/// happens — D15's lazy contract).
+/// happens — the lazy contract).
 fn reactor_main(r: &'static Reactor) {
     *THREAD.lock().unwrap_or_else(|p| p.into_inner()) = Some(std::thread::current());
     THREAD_STATE.store(THREAD_LOOPING, SeqCst);
@@ -1055,7 +1055,7 @@ fn reactor_main(r: &'static Reactor) {
 /// Park until the cell resolves; observe cancellation/kill while
 /// parked. The completion's notify ends the wait, and so does a
 /// cancellation anywhere in the process, through the parked registry
-/// (s231, wolf-lang#713: until then every parked wait woke each 5 ms to
+/// (wolf-lang#716, wolf-lang#713: until then every parked wait woke each 5 ms to
 /// poll, ~200 wakeups a second per parked task). A wait with no scope
 /// cannot be cancelled and registers nothing; the det domain keeps the
 /// 5 ms poll its scheduler is driven by.
@@ -1249,7 +1249,7 @@ mod tests {
             // SAFETY: plain pipe creation; checked below. Linux gets
             // the atomic-CLOEXEC pipe2; macOS has no pipe2, so it is
             // `pipe` + two `fcntl(F_SETFD, FD_CLOEXEC)`, signal.rs's
-            // precedent. s137: a test pipe DOES outlive an exec now —
+            // precedent. wolf-lang#240: a test pipe DOES outlive an exec now —
             // `os::tests` spawns children and witnesses that a child
             // holds exactly the descriptors it was handed
             // (`[os.proc.inherit]`), which a non-CLOEXEC pipe read end
@@ -1450,11 +1450,11 @@ mod tests {
         true
     }
 
-    /// s284 (wolf-lang#1022): the reactor thread's twin of the hub's
+    /// wolf-lang#1053 (wolf-lang#1022): the reactor thread's twin of the hub's
     /// claim-gap row (`signal::tests::s284_…`). A fork holds the reactor
     /// thread in its kernel wait, the poller's wake brings it back into the
     /// hold, and the release lands in the gap between its failed claim and
-    /// its next step. Until s284 that step was a second look, which read
+    /// its next step. Until wolf-lang#1053 that step was a second look, which read
     /// the release's WAITING, so the thread went to work (the waiter table
     /// and the timers under the reactor's lock) with the state saying "in
     /// its kernel wait", and the next fork's hold would claim it there. On

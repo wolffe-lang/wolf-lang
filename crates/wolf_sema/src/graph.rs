@@ -1,4 +1,4 @@
-//! The module graph (s12, D32): directory = module.
+//! The module graph: directory = module.
 //!
 //! Every `.lu` file in a directory belongs to one module; file
 //! boundaries are invisible to importers, and the module's path is its
@@ -7,16 +7,16 @@
 //! only when a `use` names them — so unrelated sibling directories cost
 //! nothing and cannot poison a compilation.
 //!
-//! Membership is the default (D59, s124): a plain `.lu` file joins its
+//! Membership is the default (`de9593b`): a plain `.lu` file joins its
 //! directory's module with no marker at all. A file opts *out* by
 //! declaring itself a **standalone entry** — its own compilation root —
 //! with `//! member: false`, with the corpus entry pair (`//! check:` +
 //! `//! phase:`, `[conf.directive.standalone]`), or by announcing
-//! script mode (a `#!` line or `pkg { … }` frontmatter, s53). Excluded
+//! script mode (a `#!` line or `pkg { … }` frontmatter, `de9ad24`). Excluded
 //! files are remembered per module so diagnostics can explain a name
 //! that *would* resolve if the file had joined.
 //!
-//! This pass (pass A of s12's two-pass design) parses each loaded file,
+//! This pass (pass A of the two-pass design) parses each loaded file,
 //! collects the per-module item table (duplicate definitions report
 //! [`wolf_diag::codes::E0302`] here, with both spans), resolves every
 //! file's import prefix to concrete bindings, records the dependency
@@ -49,7 +49,7 @@ pub struct RawFile {
 /// and the in-memory test/LSP form ([`MemoryLoader`]) both implement
 /// this, so resolution and interface emission never touch IO themselves.
 pub trait ModuleLoader {
-    /// Package identity. A stub until the package manager (s51) gives
+    /// Package identity. A stub until the package manager (`9107242`) gives
     /// packages real names.
     fn package_name(&self) -> String {
         "pkg".to_string()
@@ -57,7 +57,7 @@ pub trait ModuleLoader {
 
     /// The module at directory path `path` (`[]` is the package root):
     /// its member files sorted by name, plus any standalone-entry
-    /// files the membership rule excluded (D59). `None` means the
+    /// files the membership rule excluded. `None` means the
     /// loader has no such directory at all; a directory that exists
     /// but contributes no members returns `Some` with empty `files`,
     /// so the caller can say *why* no module formed. Called at most
@@ -95,7 +95,7 @@ pub trait ModuleLoader {
 }
 
 /// Why a file is a *standalone entry* — its own compilation root,
-/// never a member of its directory's module (D59, s124;
+/// never a member of its directory's module (`de9593b`;
 /// `[conf.directive.standalone]`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StandaloneMark {
@@ -105,11 +105,11 @@ pub enum StandaloneMark {
     /// corpus entry pair (`[conf.directive.member]`): a conform-run
     /// case that is its own program.
     DirectivePair,
-    /// The file announces script mode (s53): a leading `#!` line or a
+    /// The file announces script mode (`de9ad24`): a leading `#!` line or a
     /// `pkg { … }` frontmatter block in the `//!` header. A script is a
     /// single-file package; its state never touches its directory.
     Script,
-    /// The file name ends `_test.lu` — the s39 test-discovery pattern.
+    /// The file name ends `_test.lu` — the `dae8ea0` test-discovery pattern.
     /// Each discovered test file is its own program (`wolf test` runs
     /// them one by one), so test files never merge with each other or
     /// with the application module beside them.
@@ -130,17 +130,17 @@ impl StandaloneMark {
     }
 }
 
-/// Module-formation verdict for one file (D59): `None` means the file
+/// Module-formation verdict for one file: `None` means the file
 /// is a member of its directory's module — the default — and
 /// `Some(mark)` names why it is a standalone entry instead.
 ///
 /// An explicit `member:` key always decides. Otherwise a `_test.lu`
 /// name, a script announcement, or the corpus entry pair marks the
 /// file standalone, and everything else — including a file with no
-/// header at all — is a member (directory = module, D32). `name` is
+/// header at all — is a member (directory = module). `name` is
 /// the base file name (`foo_test.lu`), not a path.
 pub fn standalone_mark(name: &str, src: &[u8]) -> Option<StandaloneMark> {
-    // A leading byte order mark is stripped (D74, s136) — the header
+    // A leading byte order mark is stripped (wolf-lang#236) — the header
     // scan starts behind it, as the lexer's does.
     let src = src.strip_prefix(b"\xEF\xBB\xBF".as_slice()).unwrap_or(src);
     let text = String::from_utf8_lossy(src);
@@ -165,7 +165,7 @@ pub fn standalone_mark(name: &str, src: &[u8]) -> Option<StandaloneMark> {
         } else if rest.starts_with("phase:") {
             saw_phase = true;
         } else if rest.starts_with("pkg {") || rest.starts_with("pkg{") {
-            // The script frontmatter's opening line (s53). A cheap
+            // The script frontmatter's opening line (`de9ad24`). A cheap
             // syntactic echo of `wolf_pkg::script::find` — sema cannot
             // depend on wolf_pkg (crate direction), and membership only
             // needs the announcement, not the manifest.
@@ -200,7 +200,7 @@ pub struct LoadedModule {
 /// compilation: the package root is the entry file's directory, the
 /// entry's own directory is the root module, and sibling
 /// subdirectories are child modules. Membership follows
-/// [`standalone_mark`] (D59): every `.lu` file joins its directory's
+/// [`standalone_mark`]: every `.lu` file joins its directory's
 /// module unless it declares itself a standalone entry; the named
 /// entry always joins the root module.
 pub struct DiskLoader<'a> {
@@ -208,10 +208,10 @@ pub struct DiskLoader<'a> {
     entry: Option<PathBuf>,
     sm: &'a mut SourceMap,
     /// The std tree's root directory (F-0001): `use std.X` reads
-    /// `<std_root>/X/` — the tree is the namespace (D32). `None`
+    /// `<std_root>/X/` — the tree is the namespace. `None`
     /// keeps the prelude-stub `std`.
     std_root: Option<PathBuf>,
-    /// Dependency package roots (s51): import alias → package root.
+    /// Dependency package roots (`9107242`): import alias → package root.
     /// `use alias.X` is `<dep_roots[alias]>/X/`.
     dep_roots: std::collections::BTreeMap<String, PathBuf>,
 }
@@ -221,7 +221,7 @@ pub struct DiskLoader<'a> {
 /// — anchors to `./hello.lu`: the package root is then a directory
 /// that can be read, and the entry still equals the path
 /// [`std::fs::read_dir`] hands back for it, so the entry stays the
-/// entry (D59 membership turns on that comparison). Any other path is
+/// entry (membership turns on that comparison). Any other path is
 /// returned unchanged.
 ///
 /// Every verb that interns the entry file itself reads it through this
@@ -254,7 +254,7 @@ impl<'a> DiskLoader<'a> {
     }
 
     /// Whole-directory mode (`wolf interface <dir>`): same membership
-    /// rule (D59), with no named entry.
+    /// rule, with no named entry.
     pub fn from_dir(dir: &Path, sm: &'a mut SourceMap) -> Self {
         DiskLoader {
             root: dir.to_path_buf(),
@@ -272,7 +272,7 @@ impl<'a> DiskLoader<'a> {
         self
     }
 
-    /// Configure dependency package roots (s51): `use alias.X` reads
+    /// Configure dependency package roots (`9107242`): `use alias.X` reads
     /// `<dep_root>/X/`, and `use alias` reads the dep root itself. A
     /// dep tree is a whole package (std's rationale): every `.lu` file
     /// participates, the entry-mode member filter does not apply, and
@@ -296,7 +296,7 @@ impl ModuleLoader for DiskLoader<'_> {
         // interfaces (D7).
         let is_std = self.std_root.is_some() && path.first().is_some_and(|s| s == "std");
         // A dep-alias first segment reads from that package's root
-        // (s51) — same whole-package rules as std, `pkg://` displays.
+        // (`9107242`) — same whole-package rules as std, `pkg://` displays.
         let dep = path
             .first()
             .and_then(|s| self.dep_roots.get(s))
@@ -323,7 +323,7 @@ impl ModuleLoader for DiskLoader<'_> {
         for p in names {
             let src = std::fs::read(&p).ok()?;
             let is_entry = self.entry.as_deref() == Some(p.as_path());
-            // Membership (D59): the named entry always joins its own
+            // Membership: the named entry always joins its own
             // module; a std or dep tree is a whole package (every file
             // participates); otherwise a standalone-entry header opts
             // the file out — remembered, so diagnostics can explain.
@@ -425,7 +425,7 @@ impl ModuleLoader for DiskLoader<'_> {
 /// (Self::add_standalone_file) adds an excluded standalone entry —
 /// so in-memory tests never depend on header sniffing.
 /// One [`MemoryLoader`] file: name, bytes, and whether it is a
-/// standalone entry (excluded from the module, D59).
+/// standalone entry (excluded from the module).
 type MemFile = (String, Vec<u8>, bool);
 
 #[derive(Default)]
@@ -455,7 +455,7 @@ impl MemoryLoader {
             .push((name.to_string(), src.as_bytes().to_vec(), false));
     }
 
-    /// Add one *standalone entry* to the directory at `module` (D59):
+    /// Add one *standalone entry* to the directory at `module`:
     /// the file is excluded from the module — remembered only so the
     /// E0301 machinery can explain a name that would resolve.
     pub fn add_standalone_file(&mut self, module: &[&str], name: &str, src: &str) {
@@ -527,9 +527,9 @@ impl ModuleLoader for MemoryLoader {
     }
 }
 
-/// Package-level aliasing (s51's slot): first import segment → module
+/// Package-level aliasing (`9107242`'s slot): first import segment → module
 /// path it stands for. Empty until the package manager exists; it is an
-/// input parameter so s51 slots in without touching resolution.
+/// input parameter so `9107242` slots in without touching resolution.
 #[derive(Default, Debug, Clone)]
 pub struct AliasTable {
     map: BTreeMap<String, Vec<String>>,
@@ -568,7 +568,7 @@ pub enum ItemKind {
     Let,
     Var,
     /// `error IoErrors = {…}` — an error-set alias
-    /// (`[gram.item.error]`, s158). A module-level name like any
+    /// (`[gram.item.error]`, wolf-lang#357). A module-level name like any
     /// other, and transparent at every use (`[type.err.alias]`).
     Error,
 }
@@ -600,7 +600,7 @@ impl ItemKind {
     }
 }
 
-/// Item visibility (D32): private is the default, `pub` exports from
+/// Item visibility: private is the default, `pub` exports from
 /// the module, `pub(pkg)` shares within the package.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Vis {
@@ -723,8 +723,8 @@ pub struct ModuleData {
     /// Per file (parallel to `files`): the import bindings, in
     /// declaration order.
     pub bindings: Vec<Vec<Binding>>,
-    /// Sibling files a standalone-entry header kept out of this module
-    /// (D59). Never resolved or compiled — parsed lazily, only when an
+    /// Sibling files a standalone-entry header kept out of this module.
+    /// Never resolved or compiled — parsed lazily, only when an
     /// E0301 wants to say a name *would* resolve if the file joined.
     pub excluded: Vec<RawFile>,
 }
@@ -745,7 +745,7 @@ impl ModuleData {
     }
 
     /// Does a standalone file this module *excluded* define `name` at
-    /// the top level? The teachable E0301 (D59): the name would
+    /// the top level? The teachable E0301: the name would
     /// resolve if the file were a member. Parses the excluded sources
     /// lazily — this runs only on a diagnostic's cold path.
     pub fn excluded_definer(&self, name: &str) -> Option<(String, StandaloneMark)> {
@@ -876,7 +876,7 @@ struct ChainEdge {
 }
 
 /// Why a probed module path yielded no module — remembered so the
-/// E0301 can say which situation the user is in (D59, s124).
+/// E0301 can say which situation the user is in (`de9593b`).
 enum MissReason {
     /// The loader has no such directory at all.
     NoDirectory,
@@ -1019,7 +1019,7 @@ impl LoadState<'_> {
         Some(idx)
     }
 
-    /// `[type.method.home]` / `[type.method.root]` (s166): load the
+    /// `[type.method.home]` / `[type.method.root]` (wolf-lang#409): load the
     /// home module of a std data type when some method call in the
     /// package names one of its `pub fn`s that no builtin answers
     /// ([`prelude::HOME_MODULES`]). The module binds no name; the
@@ -1185,7 +1185,7 @@ impl LoadState<'_> {
         if u.segments.is_empty() {
             return Vec::new(); // parse recovery already reported it
         }
-        // Alias table first (s51's slot): remap the first segment.
+        // Alias table first (`9107242`'s slot): remap the first segment.
         let mut segments = u.segments.clone();
         if let Some(mapped) = self.aliases.lookup(&segments[0].0) {
             let span = segments[0].1;
@@ -1339,7 +1339,7 @@ impl LoadState<'_> {
             cands.extend(self.aliases.names().map(str::to_string));
             cands.sort();
             cands.dedup();
-            // Which situation is the user in (D59)? The directory may
+            // Which situation is the user in? The directory may
             // exist and still form no module — say so, instead of
             // sending the reader hunting for a typo.
             let reason = self.misses.get(&texts[..1]);
@@ -1491,7 +1491,7 @@ impl LoadState<'_> {
 /// The rider on every `use std.…` miss that reaches the prelude stub
 /// tables (#251): reaching them AT ALL means no std root is configured
 /// and none sits beside the binary, and that is the one fact the reader
-/// needs and cannot guess. Since ruling #29 a release archive carries
+/// needs and cannot guess. A release archive now carries
 /// wolf-std as `std/` beside `wolf`, so this note now speaks to a build
 /// from source or a binary moved away from its archive.
 fn no_std_root_note(d: Diagnostic) -> Diagnostic {
@@ -1530,7 +1530,7 @@ fn unresolved_import(
     match reason {
         // The directory is there — the user's layout is right, and a
         // typo suggestion would point them the wrong way. Explain why
-        // no module formed and what the next move is (D59).
+        // no module formed and what the next move is.
         Some(MissReason::AllStandalone(files)) => {
             let shown: Vec<String> = files.iter().take(3).map(|f| format!("`{f}`")).collect();
             let listed = if files.len() > shown.len() {
@@ -1572,7 +1572,7 @@ fn unresolved_import(
     d
 }
 
-/// The teachable E0301 rider (D59): when the missing name is defined
+/// The teachable E0301 rider: when the missing name is defined
 /// by a file the module *excluded* — a standalone entry — the message
 /// says so, and names the marker, instead of reading as a typo hunt.
 pub(crate) fn excluded_definer_notes(d: Diagnostic, module: &ModuleData, name: &str) -> Diagnostic {
@@ -1774,7 +1774,7 @@ pub(crate) fn pattern_names(node: &GreenNode, src: &[u8]) -> Vec<(String, Span)>
             | SyntaxKind::StructPat
             | SyntaxKind::FieldPat => {
                 // A PathPat's path is a tag/variant (type-dependent,
-                // s13); only its payload patterns bind. A StructPat's
+                // resolved later); only its payload patterns bind. A StructPat's
                 // path is the type; its FieldPat members bind through
                 // their sub-patterns — the shorthand's own IdentPat,
                 // or the explicit form's pattern (the explicit field

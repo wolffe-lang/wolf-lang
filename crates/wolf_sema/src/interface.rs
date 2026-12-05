@@ -1,4 +1,4 @@
-//! `wolfi` v0 — the binary module interface (s12, the D7 spine).
+//! `wolfi` v0 — the binary module interface (the D7 spine).
 //!
 //! Every later sprint keys off the two hashes minted here: external
 //! dependents invalidate on `export_hash` (the `pub` partition),
@@ -11,9 +11,9 @@
 //! paths with spans stripped, nothing serialized ever passes through
 //! hash-map iteration order, and no absolute path or timestamp exists
 //! anywhere in the format — two builds of the same source on any host
-//! are byte-identical (D33 synergy, CI-checked).
+//! are byte-identical (CI-checked).
 //!
-//! **What the two hashes are over** (ruled at s148, wolf-lang#292):
+//! **What the two hashes are over** (ruled at wolf-lang#296, wolf-lang#292):
 //! the interface's own CONTENT — the edition (the language-surface
 //! revision), the package and module path, the direct deps' export
 //! hashes, and the items, impls, dyn records and trusted roster —
@@ -21,7 +21,7 @@
 //! the file is stamped into the `.wolfi` header and printed by
 //! `wolf interface`, and it is informational: a hash that moved means
 //! "something you can call changed"; a hash that held across a
-//! toolchain bump means your importers cannot tell. Before s148 the
+//! toolchain bump means your importers cannot tell. Before wolf-lang#296 the
 //! release string was hashed into the head of both partitions, so
 //! every patch release moved every module's hashes on packages nobody
 //! edited (the book measured it at 0.2.8 → 0.2.9, §22.2/§25.2). The
@@ -32,11 +32,11 @@
 //! revision to bump — a surface revision, never a release number.
 //!
 //! Interfaces are *outputs* this sprint: [`encode`] produces the
-//! artifact bytes, [`decode`] is the loader API that s31's separate
+//! artifact bytes, [`decode`] is the loader API that `0a68e8c`'s separate
 //! compilation will consume (exercised by round-trip tests today), and
 //! [`pretty`] backs `wolf interface`.
 //!
-//! s14 extends the format with impl rows (headers + associated-type
+//! Traits extend the format with impl rows (headers + associated-type
 //! rewrites, canonical order) and per-trait dyn-safety records (the
 //! dyn-safe method set, canonical order). Both ride in BOTH hash
 //! partitions: coherence makes an impl addition anywhere an
@@ -73,7 +73,7 @@ pub struct IfaceItem {
     pub sig: String,
 }
 
-/// One impl row (s14). Impls have no names and no visibility: every
+/// One impl row. Impls have no names and no visibility: every
 /// impl is interface surface, because coherence makes an impl
 /// addition anywhere an observable change — adding or removing one
 /// moves both hashes; editing member *bodies* moves neither.
@@ -86,7 +86,7 @@ pub struct IfaceImpl {
     pub rewrites: Vec<String>,
 }
 
-/// A trait's recorded dyn-safety (s14, RFC 0255): the verdict plus
+/// A trait's recorded dyn-safety (RFC 0255): the verdict plus
 /// the dyn-safe method set in canonical order (c05 builds witness
 /// tables from exactly this list).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,13 +110,13 @@ pub struct Interface {
     /// Exported items (`pub` and `pub(pkg)`), canonically sorted by
     /// `(kind, name)`. Private items never appear.
     pub items: Vec<IfaceItem>,
-    /// Every impl of the module (s14), canonically sorted; hashed
+    /// Every impl of the module, canonically sorted; hashed
     /// into both partitions.
     pub impls: Vec<IfaceImpl>,
-    /// Dyn-safety records for the module's exported traits (s14),
+    /// Dyn-safety records for the module's exported traits,
     /// sorted by name.
     pub dyns: Vec<IfaceTraitDyn>,
-    /// s22 — the module's `#[trusted]` roster (D11 ring 2): every
+    /// The module's `#[trusted]` roster (unsafe-tier ring 2): every
     /// trusted function with its declared obligation, sorted by name.
     /// **All visibilities appear** — trust is supply-chain surface,
     /// not signature surface — and the roster rides in BOTH hash
@@ -194,8 +194,8 @@ fn build_one(
     write_header(&mut head, pkg, module, &deps);
     // Impls, dyn records, and the trusted roster ride in BOTH
     // partitions: coherence makes an impl addition anywhere an
-    // interface change (s14), and trust marks are supply-chain
-    // surface regardless of visibility (s22, [mem.boundary.trusted]).
+    // interface change, and trust marks are supply-chain
+    // surface regardless of visibility ([mem.boundary.trusted]).
     let mut export_bytes = head.clone();
     write_items(
         &mut export_bytes,
@@ -224,7 +224,7 @@ fn build_one(
     }
 }
 
-/// The module's `#[trusted]` function roster (s22): every trusted fn
+/// The module's `#[trusted]` function roster: every trusted fn
 /// — any visibility — with its declared obligation, sorted by name.
 fn trusted_roster(pkg: &Package, m: usize) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = pkg.tables[m]
@@ -303,7 +303,7 @@ fn render_impls(pkg: &Package, m: usize) -> Vec<IfaceImpl> {
     out
 }
 
-/// Dyn-safety records for the module's exported traits (s14).
+/// Dyn-safety records for the module's exported traits.
 fn render_dyns(
     pkg: &Package,
     m: usize,
@@ -436,7 +436,7 @@ pub fn encode(iface: &Interface) -> Vec<u8> {
 }
 
 /// The loader half of the D7 spine: parse `wolfi` v0 bytes back into an
-/// [`Interface`]. s31's separate compilation consumes this; today the
+/// [`Interface`]. `0a68e8c`'s separate compilation consumes this; today the
 /// round-trip tests do.
 pub fn decode(bytes: &[u8]) -> Result<Interface, String> {
     struct R<'a> {
@@ -726,7 +726,7 @@ impl SigCtx<'_> {
 /// The elaborated signature of one module item — the SAME renderer the
 /// `wolfi` interface and its hashes are built from, exposed so that
 /// documentation quotes the compiler's own answer rather than
-/// re-parsing source (s53: docs cannot lie about types). Private items
+/// re-parsing source (`de9ad24`: docs cannot lie about types). Private items
 /// render too, which interfaces deliberately do not carry: `wolf doc
 /// --private` documents them, and nothing about that reaches a hash.
 pub fn item_signature(pkg: &Package, module: usize, item: &crate::graph::Item) -> String {
@@ -769,7 +769,7 @@ fn render_item_sig(pkg: &Package, module: usize, item: &crate::graph::Item) -> S
                 "var"
             };
             // The binder that declares THIS name (a comma group has
-            // several — D63); fall back to the first.
+            // several); fall back to the first.
             let binders = wolf_ast::binding_binders(node);
             let owner = binders
                 .iter()
@@ -856,13 +856,13 @@ fn render_fn(ctx: &mut SigCtx<'_>, node: &GreenNode) -> String {
     out
 }
 
-/// The fn's derived region scheme (s20 — the scheme-carrying
+/// The fn's derived region scheme (the scheme-carrying
 /// interface). The Cyclone defaults, spelled explicitly and hashed
 /// with the signature: `-` is a Copy-shaped position (no region
 /// content), `ρN` a fresh generalized region per heap-reaching
 /// parameter, `ρN region` a first-class region value (the parameter
-/// *is* its region's handle), and a heap result lands in `ρ_caller`
-/// (D12); a returned region value is callee-created, fresh on the
+/// *is* its region's handle), and a heap result lands in `ρ_caller`;
+/// a returned region value is callee-created, fresh on the
 /// caller's side. Today every scheme IS the default — this makes the
 /// contract an interface artifact, so call-site instantiation errors
 /// have a signature-side fact to cite, and a future annotation
@@ -965,7 +965,7 @@ fn render_ret(ctx: &SigCtx<'_>, ret: RetType<'_>) -> String {
         .unwrap_or_else(|| "<error>".to_string());
     if let Some(row) = ret.error_row() {
         // Canonical tag-set order — sorted by name, `..` last — is
-        // fixed NOW in the interface format (s15): source-order churn
+        // fixed NOW in the interface format: source-order churn
         // inside a row never moves a hash.
         let mut entries: Vec<String> = row
             .entries()
@@ -1131,8 +1131,8 @@ fn render_type(ctx: &SigCtx<'_>, node: &GreenNode) -> String {
                     .map(|a| {
                         if a.kind == SyntaxKind::TypeArgPending {
                             // Expression-shaped const generic: token
-                            // text, whitespace-normalized (D29 defers
-                            // evaluation to s13+).
+                            // text, whitespace-normalized (evaluation is
+                            // deferred to the checker).
                             a.tokens()
                                 .map(|t| ctx.text(t.span))
                                 .collect::<Vec<_>>()
@@ -1281,7 +1281,7 @@ mod tests {
         let ifaces = build_interfaces(&p);
         let root = ifaces.last().expect("root last");
         let go = root.items.iter().find(|i| i.name == "go").expect("go");
-        // s20: heap-reaching signatures carry their derived region
+        // Heap-reaching signatures carry their derived region
         // scheme (the Cyclone defaults, made interface surface).
         assert_eq!(
             go.sig,

@@ -17,7 +17,7 @@
 //!    arise only from repeated addition, never from multiplication,
 //!    so the boundary is syntactic and predictable.
 //!
-//! The comparison runs over the *rendered opaque forms* the s13
+//! The comparison runs over the *rendered opaque forms* the
 //! elaborator interns ([`crate::types::TyKind::Unsupported`], e.g.
 //! `"Buf[N + 1]"`): [`opaque_eq`] splits the head and bracket
 //! arguments textually, then compares argument-wise.

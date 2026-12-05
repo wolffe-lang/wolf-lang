@@ -1,4 +1,4 @@
-//! wolf-lang#570 (s210): workers blocked in runtime-owned waits must not
+//! wolf-lang#570 (wolf-lang#588): workers blocked in runtime-owned waits must not
 //! strand the pool. Its own test binary, so the process-wide pool is
 //! this test's alone.
 //!
@@ -8,7 +8,7 @@
 //! extras idled out, the pool held only blocked workers and no
 //! free one. A task spawned then waited for a worker that never came.
 //! A wolf program met this as procs parked in `net_write` starving the
-//! next proc (lobo#46 and ws49; on 1 cpu one parked proc was enough,
+//! next proc (lobo#46 and lobo#56; on 1 cpu one parked proc was enough,
 //! because each proc then held two workers, proc-main and the reaper task
 //! that waited it out; since wolf-lang#1249 a proc is one task).
 

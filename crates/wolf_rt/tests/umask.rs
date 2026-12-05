@@ -1,4 +1,4 @@
-//! s230 (wolf-lang#704, #346): `os_umask`, and the two creations that
+//! wolf-lang#712 (wolf-lang#704, #346): `os_umask`, and the two creations that
 //! take a mode — `[os.fs.umask]`, `[os.fs.create.mode]`.
 //!
 //! **Why a test binary of its own.** The file mode creation mask is the

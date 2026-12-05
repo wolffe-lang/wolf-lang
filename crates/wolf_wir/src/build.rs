@@ -1,10 +1,10 @@
 //! `FuncBuilder` — Braun on-the-fly SSA construction with
-//! peephole-at-construction (s25, D1).
+//! peephole-at-construction (D1).
 //!
 //! One forward walk builds verified WIR directly: no CFG-then-SSA
 //! staging, no phase that materializes non-SSA IR, no post-construction
 //! cleanup pass — if output looks dirty, the peephole rule set is
-//! incomplete, not the pipeline (s25 non-target).
+//! incomplete, not the pipeline (a stated non-target).
 //!
 //! - **Braun SSA** (ssa-book; Braun et al.): `def_var`/`use_var` over
 //!   numbered variables; a use with no local def recurses into
@@ -23,7 +23,7 @@
 //!   contract), applies the data-driven identity table
 //!   ([`crate::peephole_rules`]), and hash-conses pure ops through a
 //!   scope-stacked GVN table. Any hit rolls the arena back to the mark
-//!   (s24 LIFO delete): speculation is free — no tombstones, no id
+//!   (LIFO delete): speculation is free — no tombstones, no id
 //!   leaks.
 //! - **Effect tokens as Braun variables**: the builder tracks one
 //!   current `mem` token per region and one `io` token as ordinary
@@ -64,19 +64,19 @@ pub struct Stats {
     pub gvn: u64,
     /// Store→load forwards through the token chain.
     pub forward: u64,
-    /// s93 (D8's health metric, s43 T3): monomorphic instantiation
+    /// `525c250` (the code-volume health metric): monomorphic instantiation
     /// requests a call site pushed — every `(callee, substitution)`
     /// demand, before the worklist deduplicates them.
     pub instantiations_seen: u64,
-    /// s93: distinct instantiations the worklist actually lowered. Until
-    /// s94's WIR-level dedup lands, `seen / lowered` measures worklist
+    /// `525c250`: distinct instantiations the worklist actually lowered. Until
+    /// `2c6980a`'s WIR-level dedup lands, `seen / lowered` measures worklist
     /// idempotence only (N sites, one body); it is NOT yet a D8 dedup
     /// ratio, and `bench/gates.json` says so in its own text.
     pub instantiations_lowered: u64,
-    /// s98: vtable demands — every `as dyn` cast site, before
+    /// `de9b737`: vtable demands — every `as dyn` cast site, before
     /// content-interning collapses same-(trait, impl) demands.
     pub vtables_demanded: u64,
-    /// s98: distinct vtables actually emitted into module data. Two
+    /// `de9b737`: distinct vtables actually emitted into module data. Two
     /// casts of one (trait, impl) pair emit ONE table (D8's discipline
     /// applied to the table the way `unique` applies it to bodies).
     pub vtables_unique: u64,
@@ -139,7 +139,7 @@ struct GvnKey {
     ty: u32,
     args: Vec<u32>,
     aux: (u8, u64),
-    /// The call epoch a load through a FOREIGN token was built in (s214,
+    /// The call epoch a load through a FOREIGN token was built in (wolf-lang#607,
     /// wolf-lang#598); 0 for every other op. See [`FuncBuilder::call_epoch`].
     epoch: u32,
 }
@@ -157,7 +157,7 @@ struct BlockInfo {
     preds: Vec<Inst>,
 }
 
-/// The s25 builder. Owns the function under construction and a cursor;
+/// The builder. Owns the function under construction and a cursor;
 /// the module (type interner + signatures) is borrowed for the whole
 /// build.
 pub struct FuncBuilder<'m> {
@@ -177,7 +177,7 @@ pub struct FuncBuilder<'m> {
     /// cascade may remove (caller-created merge params keep their
     /// handles valid).
     braun_params: HashSet<Value>,
-    /// Every value the trivial-φ test has replaced, old → new (s74,
+    /// Every value the trivial-φ test has replaced, old → new (`810973c`,
     /// #66). `replace_value` rewrites the *stored* uses, but a removal's
     /// cascade can remove the very value an outer removal just chose as
     /// its replacement, leaving that outer frame holding a handle to a
@@ -194,14 +194,14 @@ pub struct FuncBuilder<'m> {
     /// from the signature are pre-claimed; `region.new`/`stack.alloc`
     /// mint from here — one token root per region, verified).
     next_region: u32,
-    /// s214 (wolf-lang#598): the regions this function roots with
+    /// wolf-lang#607 (wolf-lang#598): the regions this function roots with
     /// `region.foreign` — module state, `extern "c" let` storage, raw
     /// pointers and container storage. Their tokens are NOT exhaustive
-    /// (memopt's s80 rule): a callee writes the same bytes under a root
+    /// (memopt's `430f5a4` rule): a callee writes the same bytes under a root
     /// of its own while consuming none of this function's tokens, so a
     /// call leaves the token current although the memory changed.
     foreign: HashSet<u32>,
-    /// s214 (wolf-lang#598): how many calls have been appended so far.
+    /// wolf-lang#607 (wolf-lang#598): how many calls have been appended so far.
     /// Construction is a forward walk, so a call between two accesses
     /// on any path from one to the other was appended between them
     /// (a loop's back edge reaches a body only through its header,
@@ -210,7 +210,7 @@ pub struct FuncBuilder<'m> {
     /// store→load forwarding or load GVN — only within the epoch it
     /// was built in: no call in between, so nothing wrote the bytes.
     call_epoch: u32,
-    /// s214: the next call is INERT — it writes no program-visible
+    /// wolf-lang#607: the next call is INERT — it writes no program-visible
     /// memory, so it does not start a new epoch ([`Self::ins_call_inert`]).
     inert_call: bool,
     /// The epoch each foreign-token STORE was built in (the forwarding
@@ -218,7 +218,7 @@ pub struct FuncBuilder<'m> {
     store_epoch: HashMap<Inst, u32>,
     /// The role of each region in [`Self::foreign`].
     foreign_role: HashMap<u32, ForeignRole>,
-    /// s214: entry parameters whose container is FROZEN for the call —
+    /// wolf-lang#607: entry parameters whose container is FROZEN for the call —
     /// a `List` lent to this function (`[mem.tier0.mode.read]`). No
     /// call can write its header or elements while the loan lasts (the
     /// SB "holy grail", §7/O2: a write through any other alias is UB),
@@ -310,7 +310,7 @@ impl<'m> FuncBuilder<'m> {
             );
         }
         let mut f = self.func;
-        // s103: drop the pair constructions nothing reads. The d2
+        // `51f50b5`: drop the pair constructions nothing reads. The d2
         // projection identity (`agg.get(agg.make(v…),k)` → `vk`)
         // leaves the make DEAD whenever every projection folded —
         // which is every store of a fresh struct literal, since
@@ -404,7 +404,7 @@ impl<'m> FuncBuilder<'m> {
     }
 
     /// Set the source span every subsequently appended instruction
-    /// records (s30 debug aux). Lowering calls this once per source
+    /// records (`8a5747d` debug aux). Lowering calls this once per source
     /// statement; everything a statement expands into — checks, defer
     /// re-lowers, `?` branches — inherits its span, so stepping never
     /// lands on a line the user didn't write.
@@ -563,7 +563,7 @@ impl<'m> FuncBuilder<'m> {
     fn try_remove_trivial(&mut self, block: Block, param: Value) -> Value {
         let Some(index) = self.param_index(block, param) else {
             // Already removed by a cascade: hand back what it became,
-            // never the dead handle (s74, #66).
+            // never the dead handle (`810973c`, #66).
             return self.forwarded(param);
         };
         let mut same: Option<Value> = None;
@@ -610,7 +610,7 @@ impl<'m> FuncBuilder<'m> {
         }
         // The cascade above can remove `rep` itself — a sibling
         // parameter that only became trivial because THIS one went away
-        // (s74, #66). Returning the pre-cascade handle hands the caller
+        // (`810973c`, #66). Returning the pre-cascade handle hands the caller
         // a parameter that no longer exists, and `use_var_in` caches it,
         // so the next instruction built takes a phantom operand: the
         // shape that reached the printer as a value it could name and
@@ -690,7 +690,7 @@ impl<'m> FuncBuilder<'m> {
     /// Rewrite every use of `old` to `new`: instruction operands,
     /// branch-edge args, Braun maps, token slots, and GVN entries.
     fn replace_value(&mut self, old: Value, new: Value) {
-        // The forwarding chain (s74, #66): rewriting stored uses is not
+        // The forwarding chain (`810973c`, #66): rewriting stored uses is not
         // enough, because a handle can be live on the Rust call stack of
         // a nested removal. Record the edge so [`Self::forwarded`] can
         // repair such a handle.
@@ -901,7 +901,7 @@ impl<'m> FuncBuilder<'m> {
         );
         // Operands must be LIVE definitions: a parameter handle that a
         // trivial-φ cascade retired is a phantom, and building with it
-        // produces WIR that names a value nothing defines (s74, #66).
+        // produces WIR that names a value nothing defines (`810973c`, #66).
         // The forwarding chain makes that unreachable; this is the
         // assertion that keeps it so.
         debug_assert!(
@@ -941,7 +941,7 @@ impl<'m> FuncBuilder<'m> {
             };
             return InsOut::Vals(vec![out]);
         }
-        // A call may write any foreign storage (s214): what was built
+        // A call may write any foreign storage (wolf-lang#607): what was built
         // before it is no longer reusable after it.
         if op.is_call() && !std::mem::take(&mut self.inert_call) {
             self.call_epoch += 1;
@@ -1033,7 +1033,7 @@ impl<'m> FuncBuilder<'m> {
     /// token chain, never an alias pass).
     ///
     /// A store through a FOREIGN token forwards only if no call was
-    /// built since it (s214, wolf-lang#598): the callee may have
+    /// built since it (wolf-lang#607, wolf-lang#598): the callee may have
     /// written the bytes without consuming the token.
     pub fn ins_load(&mut self, ty: TypeId, addr: Value, region: RegionId) -> Value {
         let tok = self.use_mem(region);
@@ -1052,7 +1052,7 @@ impl<'m> FuncBuilder<'m> {
     }
 
     /// [`Builder::ins_load`] for an address whose guaranteed alignment
-    /// is `align`, below the scalar's natural one (kw08: a field of a
+    /// is `align`, below the scalar's natural one (wolf-lang#573: a field of a
     /// `#[repr(c, packed)]` raw pointee, `[abi.layout.packed]`). The
     /// alignment rides the load as its immediate (`load.T %p, %m, 1`),
     /// and the backends emit an access that does not assume more. No
@@ -1097,7 +1097,7 @@ impl<'m> FuncBuilder<'m> {
         self.def_mem(region, out);
     }
 
-    /// s214: remember the call epoch a foreign-token store was built in
+    /// wolf-lang#607: remember the call epoch a foreign-token store was built in
     /// (`out` is its successor token).
     fn note_store_epoch(&mut self, region: RegionId, out: Value) {
         if self.foreign.contains(&region.as_u32())
@@ -1108,14 +1108,14 @@ impl<'m> FuncBuilder<'m> {
     }
 
     /// `ptr.off base, index, scale`.
-    /// `data.addr @sym` (s31): the address of module data entry `idx`
+    /// `data.addr @sym` (`0a68e8c`): the address of module data entry `idx`
     /// (from [`crate::ir::Module::intern_data`]). Pure; GVN dedups it.
     pub fn ins_data_addr(&mut self, idx: u32) -> Value {
         self.ins(Opcode::DataAddr, &[], &[crate::types::PTR], Aux::Data(idx))
             .one()
     }
 
-    /// `func.addr @f()` (s73): the address of a module function or
+    /// `func.addr @f()` (`8f49989`): the address of a module function or
     /// known symbol as an opaque `ptr` — the compiled task-entry
     /// pointer. Pure; GVN dedups it.
     pub fn ins_func_addr(&mut self, callee: crate::ir::ExtFunc) -> Value {
@@ -1222,7 +1222,7 @@ impl<'m> FuncBuilder<'m> {
     }
 
     /// `%p, %m = stack.alloc size` — one frame slot with its own
-    /// one-slot region (stack provenance; the s19 promotion landing
+    /// one-slot region (stack provenance; the promotion landing
     /// pad). Returns the slot's region and pointer.
     pub fn ins_stack_alloc(&mut self, size_bytes: u64) -> (RegionId, Value) {
         let size = self.iconst(crate::types::I64, size_bytes as i64);
@@ -1241,7 +1241,7 @@ impl<'m> FuncBuilder<'m> {
         (r, vals[0])
     }
 
-    /// `%m: mem.rN = region.foreign ROLE` (s75) — root a region over
+    /// `%m: mem.rN = region.foreign ROLE` (`c7b7f02`) — root a region over
     /// runtime-owned storage of the given [`ForeignRole`]. The root is
     /// PREPENDED to the entry block, so it dominates every access
     /// wherever the first container touch happens to sit, and the
@@ -1250,7 +1250,7 @@ impl<'m> FuncBuilder<'m> {
     /// Callers hold one per role per function ([`crate::lower`]'s
     /// `foreign_regions`): the op emits nothing at either backend, and
     /// the role — not the region id — is what any downstream
-    /// disjointness claim may key on (s80).
+    /// disjointness claim may key on (`430f5a4`).
     pub fn ins_region_foreign(&mut self, role: ForeignRole) -> RegionId {
         let r = self.fresh_region();
         let tok_ty = self.module.types.mem(r);
@@ -1274,14 +1274,14 @@ impl<'m> FuncBuilder<'m> {
         r
     }
 
-    /// s214: `param` (an entry-block parameter) holds a container that
+    /// wolf-lang#607: `param` (an entry-block parameter) holds a container that
     /// is frozen for the whole call — see [`Self::frozen`].
     pub fn freeze_root(&mut self, param: Value) {
         self.frozen.insert(param);
     }
 
-    /// s214: does `addr` lie inside a frozen container? Its chain is
-    /// memopt's s102 discipline (`chain_root`): `ptr.off` hops and the
+    /// wolf-lang#607: does `addr` lie inside a frozen container? Its chain is
+    /// memopt's `a3f537f` discipline (`chain_root`): `ptr.off` hops and the
     /// header→data load (a load through a foreign HEADER token), ending
     /// at a frozen entry parameter. An element load is never a hop — a
     /// container of views could launder a pointer to storage outside
@@ -1316,7 +1316,7 @@ impl<'m> FuncBuilder<'m> {
         false
     }
 
-    // ------------------------------------------- error unions (s27) ----
+    // ------------------------------------------- error unions ----
 
     /// `%e = eu.make.ok %v?` — wrap the ok payload (or nothing, for a
     /// unit ok half) into `eu_ty`.
@@ -1376,7 +1376,7 @@ impl<'m> FuncBuilder<'m> {
         self.ins_call_regions(callee, args, &HashMap::new())
     }
 
-    /// s214: [`Self::ins_call`] for a callee that writes NO memory a
+    /// wolf-lang#607: [`Self::ins_call`] for a callee that writes NO memory a
     /// program can name — it reads only its arguments (and the bytes an
     /// argument pointer addresses), writes only state private to the
     /// runtime, and calls no program code. Such a call does not clobber
@@ -1389,12 +1389,12 @@ impl<'m> FuncBuilder<'m> {
         out
     }
 
-    /// `ins_call` with region-polymorphic binding (s26): a callee sig's
+    /// `ins_call` with region-polymorphic binding: a callee sig's
     /// `mem.rF` token params name FORMAL regions; `formal_regions` maps
     /// each formal (by index) to the caller's ACTUAL region — the
     /// spill-slot or arena the argument pointer lives in. Unbound
     /// formals fall back to the identity (same-numbered caller region:
-    /// the s25 fixture behavior).
+    /// the original fixture behavior).
     pub fn ins_call_regions(
         &mut self,
         callee: ExtFunc,
@@ -1453,7 +1453,7 @@ impl<'m> FuncBuilder<'m> {
         vals[..n_declared].to_vec()
     }
 
-    /// `call.ind %callee(%args…) : sig` (s97, #112): a call through a
+    /// `call.ind %callee(%args…) : sig` (`18931bc`, #112): a call through a
     /// fn VALUE. The sig is by-value and token-free (the verifier
     /// enforces it — fn types carry no modes and no region tokens), so
     /// unlike [`Self::ins_call_regions`] there is no token threading:
@@ -1532,7 +1532,7 @@ impl<'m> FuncBuilder<'m> {
         self.fill(inst, &[]);
     }
 
-    /// `trap` with its kind (s28: which check fired — the identity
+    /// `trap` with its kind (which check fired — the identity
     /// conformance verdicts report). Fills the current block.
     pub fn ins_trap(&mut self, kind: TrapKind) {
         let (inst, _) = self
@@ -1774,7 +1774,7 @@ impl<'m> FuncBuilder<'m> {
         let data = &self.func.insts[inst];
         let args = self.func.vpool.get(data.args);
         // eu.* splits over a locally-built union fold to their
-        // ingredients (s27): `?` on an in-function raise costs nothing.
+        // ingredients: `?` on an in-function raise costs nothing.
         if matches!(data.op, Opcode::EuIsErr | Opcode::EuOk | Opcode::EuErr) {
             if let ValueDef::Result(mi, 0) = self.func.values[args[0]].def {
                 let mop = self.func.insts[mi].op;
@@ -1986,7 +1986,7 @@ impl<'m> FuncBuilder<'m> {
                 return None;
             }
         };
-        // s214 (wolf-lang#598): a load through a foreign token is the
+        // wolf-lang#607 (wolf-lang#598): a load through a foreign token is the
         // same load only within one call epoch — see `call_epoch`.
         let epoch = match data.op {
             Opcode::Load => {

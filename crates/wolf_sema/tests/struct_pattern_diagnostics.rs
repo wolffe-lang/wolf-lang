@@ -1,9 +1,9 @@
 //! Rendered snapshots for `[gram.pat.struct]`'s field-list rules
-//! (s129, #179): E0814 in each of its three directions — a missing
+//! (wolf-lang#186, #179): E0814 in each of its three directions — a missing
 //! field without `..`, a duplicated field, an empty field list — plus
 //! the E0403 unknown-field render in pattern position (the code
 //! member access and struct literals already own) and the clean twin.
-//! Reviewed artifacts, one per shape (D22; the diag-catalog fixture
+//! Reviewed artifacts, one per shape (the diag-catalog fixture
 //! rule).
 
 use wolf_diag::{RenderOptions, Sources};

@@ -1,20 +1,20 @@
-//! Interprocedural range facts (s99): ranges for values a function did
+//! Interprocedural range facts (`ceca1d1`): ranges for values a function did
 //! not compute — a callee's return, a parameter's meet over its call
 //! sites, and a container whose loads inherit what its stores provably
 //! put in.
 //!
-//! # Posture (D44, both addenda)
+//! # Posture (both addenda)
 //!
 //! X3 is locked: checked arithmetic stays, and **no range fact is
 //! minted without a proof**. Everything here is built so the fast path
 //! exists only where the proof does:
 //!
-//! - the analysis is WHOLE-PROGRAM (the release tier is whole-program,
-//!   s43) and runs on the final bodies of the phase, so what it proves
+//! - the analysis is WHOLE-PROGRAM (the release tier is whole-program)
+//!   and runs on the final bodies of the phase, so what it proves
 //!   is what the backend sees;
 //! - every unprovable shape poisons, at fact-COLLECTION time: a store
 //!   the scan cannot attribute, a container reaching an external
-//!   `decl` it does not know, a `call.ind` (s97: an indirect call
+//!   `decl` it does not know, a `call.ind` (`18931bc`: an indirect call
 //!   contributes no summary edge — so here it KILLS), an exported or
 //!   address-taken function's parameters (the C membrane and function
 //!   pointers can deliver anything);
@@ -31,7 +31,7 @@
 //! - a `wrapping[T]` value needs no special kill because the value
 //!   EVALUATOR is honest: a `*.wrap` op whose mathematical range does
 //!   not fit its type evaluates to the full type bounds — the
-//!   D44-second-addendum hole (treating a wrap form as monotone
+//!   wrap-form hole (treating a wrap form as monotone
 //!   "because the pass mints the same opcode for forms it has
 //!   proved") cannot recur, because nothing here reasons from opcode
 //!   identity to a claim the math does not make.
@@ -49,7 +49,7 @@
 //!
 //! # The container channel, concretely
 //!
-//! The lowering gives a `List` one shape (s75/s113): a header pointer
+//! The lowering gives a `List` one shape (`c7b7f02`/`77466a3`): a header pointer
 //! `hdr`; `load.ptr hdr` is the element buffer; `ptr.off hdr, 8|16`
 //! are len/cap; element access is `ptr.off buffer, idx, esize` +
 //! `load`/`store`; growth pushes cross `__wolf_rt_list32_push(hdr,
@@ -305,7 +305,7 @@ fn sat_mul(a: i128, b: i128) -> i128 {
 /// callee → known return range (the bottom-up fixpoint's current
 /// knowledge). Honest by construction: a `wrap` form whose
 /// mathematical range escapes its type evaluates to full type bounds;
-/// block parameters evaluate to type bounds (the s85 in-function
+/// block parameters evaluate to type bounds (the `76820c5` in-function
 /// machinery owns loop-carried precision, not this pass).
 fn eval(
     m: &Module,
@@ -426,7 +426,7 @@ fn eval_inner(
 /// For a checked op the machine result IS the mathematical one (it
 /// trapped otherwise), so the math range stands. For a wrap op the
 /// math range stands only when it FITS the type — otherwise the
-/// honest answer is the full type bounds (the D44-addendum rule).
+/// honest answer is the full type bounds (no fact without a proof).
 fn fit_or(tb: Option<Rng>, r: Rng, is_wrap: bool) -> Option<Rng> {
     match tb {
         Some((tlo, thi)) => {
@@ -563,7 +563,7 @@ fn scan(m: &Module, f: &Function) -> Local {
                             };
                             let x = if k == Some(0) && scale == 1 {
                                 // A zero BYTE offset is the identity —
-                                // the s104 versioner's guarded subject
+                                // the `62da7cf` versioner's guarded subject
                                 // copies are exactly ptr.off(base,0,1),
                                 // and an identity hop must not demote a
                                 // data pointer to an element address
@@ -574,7 +574,7 @@ fn scan(m: &Module, f: &Function) -> Local {
                                 // element access (scale > 1) is still
                                 // an element address — keying on the
                                 // offset alone cost a5's `src[0]` its
-                                // s99 range fact (the load stopped
+                                // `ceca1d1` range fact (the load stopped
                                 // classifying as Elem) and made
                                 // `dst[0] = …` stores unattributable
                                 // (three checked adds back in the hot
@@ -772,7 +772,7 @@ fn scan(m: &Module, f: &Function) -> Local {
                     }
                 }
                 Opcode::CallInd => {
-                    // s97: no summary edge — anything container-linked
+                    // `18931bc`: no summary edge — anything container-linked
                     // through an indirect call dies, loudly.
                     for a in args.iter().copied() {
                         if let Some(r) = reached_root(f, b, ii, a, &o) {

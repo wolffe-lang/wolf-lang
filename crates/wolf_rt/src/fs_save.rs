@@ -1,4 +1,4 @@
-//! s248 (wolf-lang#796, #797; ruling #93; yew `docs/MAP.md` §5 G3, G4):
+//! wolf-lang#804 (wolf-lang#796, #797; yew `docs/MAP.md` §5 G3, G4):
 //! what an editor's save and its workspace ask of the file system — the
 //! two syncs of the atomic save and the canonical path. `[os.fs.sync]`,
 //! `[os.fs.realpath]`.

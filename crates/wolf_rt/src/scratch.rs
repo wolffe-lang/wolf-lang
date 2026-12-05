@@ -1,12 +1,12 @@
-//! s222 (wolf-lang#635): the read family's reusable buffer.
+//! wolf-lang#649 (wolf-lang#635): the read family's reusable buffer.
 //!
 //! Every read shim — `net_read`, `net_read_bytes`, `fs_read`,
 //! `fs_read_chunk`, `fs_read_at` — used to allocate `vec![0u8; max]`
 //! (clamped to 1 MiB), let the kernel overwrite the front of it, copy
 //! the `n` bytes read into the ambient region, and free it: a zeroed
-//! allocation and a free per call for bytes nobody reads. ws54
+//! allocation and a free per call for bytes nobody reads. lobo#63
 //! profiled it on a lobo hand (`alloc_zeroed` under `read_shim`;
-//! s222 found `fs_read_chunk`, lobo's body read, paying the same).
+//! wolf-lang#649 found `fs_read_chunk`, lobo's body read, paying the same).
 //!
 //! Here each thread keeps ONE buffer, zero-filled only when it grows
 //! (so it is always initialized memory and `Read::read` may borrow it
@@ -51,7 +51,7 @@ pub(crate) fn with_read_buf<R>(len: usize, f: impl FnOnce(&mut [u8]) -> R) -> R 
 }
 
 /// Give the calling thread's buffer back to the host — for a thread
-/// that will never read again (s228: a worker parked for good after a
+/// that will never read again (wolf-lang#668: a worker parked for good after a
 /// contained trap, `task::pool`).
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) fn release_thread() {

@@ -1,4 +1,4 @@
-//! Package-level type checking (s13): elaborate signatures once, then
+//! Package-level type checking: elaborate signatures once, then
 //! check every body independently and in parallel.
 //!
 //! Body checking is `(&SigTables, body) → BodyResult` with no shared
@@ -34,7 +34,7 @@ pub struct BodyOutcome {
     pub result: BodyResult,
 }
 
-/// The package-level result of the s13 checker.
+/// The package-level result of the checker.
 #[derive(Debug)]
 pub struct Typecheck {
     pub sigs: SigTables,
@@ -49,7 +49,7 @@ pub struct Typecheck {
     /// Comptime evaluation counters (s16): memo hit rate rides the
     /// D5 bench stream.
     pub ctfe: crate::ctfe::CtfeStats,
-    /// s160 (wolf-lang#355, `[mem.region.proc]`): the package-wide
+    /// wolf-lang#373 (wolf-lang#355, `[mem.region.proc]`): the package-wide
     /// union of every `spawn proc` target, as `(module, item name)`.
     /// `wolf_mem` lowers exactly these bodies with a proc-local
     /// ambient region. The union is over CHECKED bodies only — a body
@@ -57,7 +57,7 @@ pub struct Typecheck {
     /// a passing package wrong because such a package never reaches
     /// the mem rung.
     pub proc_entries: BTreeSet<(usize, String)>,
-    /// kw09 (`[mem.static.3]`): each module `const`/`let`/`var`'s
+    /// wolf-lang#576 (`[mem.static.3]`): each module `const`/`let`/`var`'s
     /// compile-time value, keyed by (module, item name) — what the
     /// checked machine starts module state at, and what both compiling
     /// tiers emit as the item's initial bytes (or inline, for a
@@ -119,7 +119,7 @@ pub fn typecheck_package_with(pkg: &Package, single_thread: bool) -> Typecheck {
             BodyResult::Errors(ds) => diagnostics.extend(ds.iter().cloned()),
             BodyResult::NotYetCheckable(nyc) => not_yet.push(nyc.clone()),
             // Warnings from clean bodies (E0802 et al.) surface too — a
-            // checked body is not a silent one. The s68 typed lint wave
+            // checked body is not a silent one. The `955bb58` typed lint wave
             // (discarded `!T` results, unfitting literal casts, `0.0 -
             // x`) runs over the recorded types here.
             BodyResult::Checked(tb) => {
@@ -136,7 +136,7 @@ pub fn typecheck_package_with(pkg: &Package, single_thread: bool) -> Typecheck {
     let ctfe_pass = crate::ctfe::run_package(pkg, &sigs, &bodies);
     diagnostics.extend(ctfe_pass.diagnostics);
     not_yet.extend(ctfe_pass.not_yet);
-    // The fold reaches the lane (s71): patch each successfully
+    // The fold reaches the lane (`3d5cee6`): patch each successfully
     // evaluated site's value into its body, where both executing
     // lanes read it as an ordinary constant.
     for (oi, span, fold) in ctfe_pass.folds {
@@ -197,7 +197,7 @@ fn collect_bodies(pkg: &Package) -> Vec<BodyRef> {
             }
         }
     }
-    // Impl member bodies (s14) and trait default bodies (s17):
+    // Impl member bodies and trait default bodies:
     // methods and associated-const initializers check like any other
     // body — `Self` is the impl's self type, or the trait's own
     // archetype for a default body.

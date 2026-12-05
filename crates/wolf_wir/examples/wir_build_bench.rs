@@ -1,4 +1,4 @@
-//! The s25 compile-track bench: WIR instructions built per second over
+//! The compile-track bench: WIR instructions built per second over
 //! the corpus, plus the peephole hit-rate counters (the Click §5 claim,
 //! measured — never assumed).
 //!
@@ -32,7 +32,7 @@ fn collect_entries(dir: &Path, out: &mut Vec<PathBuf>) {
             collect_entries(&p, out);
         } else if p.extension().is_some_and(|e| e == "lu")
             // Corpus entries are standalone files (the `check:` +
-            // `phase:` pair, D59); members compile through their entry.
+            // `phase:` pair); members compile through their entry.
             && std::fs::read(&p).is_ok_and(|src| wolf_sema::is_standalone_entry(
                 &p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 &src,
@@ -80,7 +80,7 @@ fn main() {
         }
         inputs.push((res, tc));
     }
-    // Warm-up + counter capture. The unique-instance count (s94, the
+    // Warm-up + counter capture. The unique-instance count (`2c6980a`, the
     // D8 ratio's denominator) hashes post-mid-end, per D8.
     let mut totals = wolf_wir::Stats::default();
     let mut unique_total = 0usize;

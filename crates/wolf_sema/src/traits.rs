@@ -1,9 +1,9 @@
-//! Traits, impls, and coherence (s14, D28).
+//! Traits, impls, and coherence.
 //!
 //! Nominal traits with **isolated member namespaces** (Carbon-style:
 //! two traits may collide on method names; calls are qualified,
 //! `Trait.method(args)` — no global method soup, receiver syntax is
-//! s17). Trait generic parameters are *inputs* (they select the
+//! separate). Trait generic parameters are *inputs* (they select the
 //! impl); associated types and consts are *outputs* (determined by
 //! the impl, never driving input inference — RFC 0195).
 //!
@@ -11,9 +11,9 @@
 //! in the trait's module or the self type's module, nowhere else
 //! (E0504); uncovered impl-header parameters are rejected outright
 //! (E0505); overlap between impls is a hard error found by trial
-//! unification on the s13 snapshot/rollback machinery (E0506), with
+//! unification on the checker's snapshot/rollback machinery (E0506), with
 //! blanket impls checked uniformly — and **no specialization of any
-//! kind** (D28, locked): there is no overlap-ordering machinery here
+//! kind** (locked): there is no overlap-ordering machinery here
 //! and none may be added.
 //!
 //! The sanctioned orphan escape is the **adapter type**:
@@ -56,7 +56,7 @@ pub struct TraitMethod {
     pub sig: FnSig,
     pub has_self: bool,
     /// The trait provides a default body (impls may omit the method;
-    /// default bodies themselves are s17's checking work).
+    /// default bodies themselves are checked separately).
     pub has_default: bool,
     pub name_span: Span,
 }
@@ -130,7 +130,7 @@ pub struct TraitDef {
     pub assoc_types: Vec<AssocTypeDecl>,
     pub assoc_consts: Vec<AssocConstDecl>,
     pub dyn_report: DynReport,
-    /// The alias form (`trait Num = Add + Sub`, s155): a bound list
+    /// The alias form (`trait Num = Add + Sub`, wolf-lang#328): a bound list
     /// with no members. Bounds naming it elaborate as its list
     /// (`Lower::resolve_bounds`), so it is never a trait a type
     /// implements or a bound a type satisfies on its own.
@@ -188,7 +188,7 @@ pub struct ImplDef {
 }
 
 /// Rigid-name → bounds environment of the body being checked (the
-/// archetype facts: everything a generic body may use, D28).
+/// archetype facts: everything a generic body may use).
 pub type Bounds = BTreeMap<String, Vec<BoundRef>>;
 
 // ------------------------------------------------------------- build ----
@@ -431,7 +431,7 @@ fn build_impl(
             (tr, st)
         }
         None => {
-            // Inherent impl: the path is the subject type. s94: the
+            // Inherent impl: the path is the subject type. `2c6980a`: the
             // bracket list after it (`impl[K, V] Pair[K, V]`) is the
             // SUBJECT's argument list — the same direct-child slot a
             // trait impl uses for trait arguments — and an applied
@@ -594,7 +594,7 @@ fn subject_type(
         if let Some(p) = Prim::from_name(n) {
             return lower.table.prim(p);
         }
-        // s213 (wolf-lang#572): the bottom type's name.
+        // `bc173bf` (wolf-lang#572): the bottom type's name.
         if n == "never" {
             return lower.table.never();
         }
@@ -711,7 +711,7 @@ pub(crate) fn mentions_rigid(table: &TypeTable, ty: TyId, name: &str) -> bool {
 }
 
 /// E0506 — overlap is a hard error, found by trial unification of
-/// impl headers (s13 snapshot/rollback). Blanket impls participate
+/// impl headers (snapshot/rollback). Blanket impls participate
 /// uniformly; bounds never disambiguate (no specialization, locked).
 fn check_overlap(lower: &mut Lower<'_>, impls: &[ImplDef]) {
     let mut vars = VarStore::new();
@@ -992,7 +992,7 @@ fn check_method_match(
 /// (reflection-generated) impl and return its diagnostics. The impl
 /// goes through exactly the machinery handwritten impls do
 /// ([`check_conformance`]) — comptime produces concrete code that is
-/// then ordinarily checked (D29). `table` must be the table the
+/// then ordinarily checked. `table` must be the table the
 /// impl's `TyId`s live in.
 pub(crate) fn check_generated_impl(
     pkg: &Package,
@@ -1295,7 +1295,7 @@ pub fn satisfies(
 }
 
 /// Does impl `idx` cover `ty` (self type unifies, own bounds hold)?
-/// The s17 method-resolution trial; caller owns snapshot/rollback.
+/// The method-resolution trial; caller owns snapshot/rollback.
 pub(crate) fn impl_self_matches(
     sigs: &SigTables,
     table: &mut TypeTable,

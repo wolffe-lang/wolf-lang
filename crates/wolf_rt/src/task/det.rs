@@ -1,4 +1,4 @@
-//! The deterministic test scheduler (s36 Phase B) — spec/07's engine.
+//! The deterministic test scheduler (`9c337ba` Phase B) — spec/07's engine.
 //!
 //! # The model
 //!
@@ -869,7 +869,7 @@ mod tests {
 
     /// The bit-62 packed seed (`[sched.seed]`) and its `w1-` token:
     /// pack the recorded decisions, render, parse, replay — identical
-    /// stream. The token is the short form bs07 asked for.
+    /// stream. The token is the requested short form.
     #[test]
     fn packed_token_replays_the_run() {
         let rec = run(Source::Seed(3), || {

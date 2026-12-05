@@ -1,4 +1,4 @@
-//! WIR-level content-hash deduplication (s43 target 3, D8 — the
+//! WIR-level content-hash deduplication (the
 //! volume killer).
 //!
 //! Two bodies that differ in nothing but their local names are ONE
@@ -29,11 +29,11 @@
 //! renaming, exactly as ruled.
 //!
 //! The hash is taken POST-mid-end (D8): instantiations converge only
-//! after s42 has folded their type-dependent differences away.
+//! after `c055bf8` has folded their type-dependent differences away.
 //!
 //! # What is NOT merged
 //!
-//! - **Exported** functions (D19 C membrane): the linker symbol must
+//! - **Exported** functions (the C membrane): the linker symbol must
 //!   exist at its own name.
 //! - **`main`**: the entry shim imports it by name.
 //! - **Address-taken** functions (`func.addr`, i.e. every task entry):
@@ -41,12 +41,12 @@
 //!   pointers. Conservative and cheap — task entries are few.
 //! - **Names a static callable record carries** (`data.funcs`: a
 //!   capture-free closure's entry, a `.fv` shim, a trait table's
-//!   shim; s251, wolf-lang#806). The reference lives in the DATA
+//!   shim; wolf-lang#823, wolf-lang#806). The reference lives in the DATA
 //!   table, not in any callee table, so a merge would leave the record
 //!   naming a body that no longer exists — [`retarget`] rewrites
 //!   callee tables only, and nothing rewrites `data.funcs`. The
-//!   summary has flagged these `A` since s98 on the claim that dedup
-//!   pinned them; until s251 this pass never read the data table, and
+//!   summary has flagged these `A` since `de9b737` on the claim that dedup
+//!   pinned them; until wolf-lang#823 this pass never read the data table, and
 //!   two closures that became one body after the module phase inlined
 //!   their callees merged into the smallest name while the other's
 //!   record still named it (`a vtable slot @main.cls0 outside this
@@ -55,8 +55,8 @@
 //! Survivors keep their name; the merged duplicates' call sites are
 //! retargeted to the representative (direct calls, no PLT-style
 //! indirection). Release-tier debug info is `DwarfFidelity::None`
-//! (s41), so the contract's "alias → DW entries" obligation has no
-//! surface to land on yet — recorded for c09's closeout and s58.
+//! (`c650e73`), so the contract's "alias → DW entries" obligation has no
+//! surface to land on yet — recorded for c09's closeout.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -124,7 +124,7 @@ pub fn dedup(m: &mut Module) -> DedupStats {
             }
         }
     }
-    // s251 (#806): a static callable record's slot pins the same way —
+    // wolf-lang#823 (#806): a static callable record's slot pins the same way —
     // see the module docs. Every table, used or not: a record a dead
     // function built is dropped with it later, and pinning its slot
     // costs one body.
@@ -214,7 +214,7 @@ fn retarget(f: &mut Function, rename: &BTreeMap<String, String>) -> usize {
     sites
 }
 
-/// The D8 health metric's third number (s94): distinct content-hash
+/// The D8 health metric's third number (`2c6980a`): distinct content-hash
 /// classes among the module's monomorphic INSTANCES (`.mono.` bodies),
 /// hashed post-mid-end — call after the pipeline, not before, or the
 /// type-dependent differences have not folded yet. `None` when the

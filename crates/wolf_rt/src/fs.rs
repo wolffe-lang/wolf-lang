@@ -1,5 +1,5 @@
-//! The s40 native fs/io runtime — the s38 builtin family, real
-//! filesystem, D30 rows only.
+//! The `73ea338` native fs/io runtime — the `5be3dd2` builtin family, real
+//! filesystem, error rows only.
 //!
 //! Every entry returns a small ERROR CODE; lowering maps codes to the
 //! module's interned row tags (coarsening undeclared tags to `io`,
@@ -10,7 +10,7 @@
 //!
 //! The fd table answers the checked lane's numbers: sequential, never
 //! reused, and a closed one misses (double close = `io`). A forged or
-//! foreign fd is `io`, never a trap — same as checked. Since s228
+//! foreign fd is `io`, never a trap — same as checked. Since wolf-lang#668
 //! (wolf-lang#661) a closed handle's storage is reused, where the
 //! checked lane's vector still keeps a tombstone
 //! ([`crate::handles`]).
@@ -19,9 +19,9 @@
 //! `fs_read`'s 1 MiB clamp, `read_line`'s `\r` strip, `fs_read_text`'s
 //! UTF-8 gate — parity is by construction.
 //!
-//! # s90 (wolf-lang#51, #52): bytes, directories, modes, atomicity
+//! # `17ba766` (wolf-lang#51, #52): bytes, directories, modes, atomicity
 //!
-//! The s38 nine covered TEXT files and nothing else. The additions
+//! The `5be3dd2` nine covered TEXT files and nothing else. The additions
 //! here are one theme in four parts, and every one of them is
 //! `std::fs` only — no `#[cfg]`, no unixism, nothing that behaves
 //! differently on the other side of a platform boundary. Where a
@@ -33,8 +33,8 @@
 //!   stops reading the file it is appending to. An unknown mode is
 //!   [`fs_code::INVALID`], decided before the filesystem is touched.
 //! - **Bytes.** `read_bytes`/`write_bytes` (whole file) and
-//!   `read_chunk`/`write_chunk` (handle) carry `List[byte]` (s136,
-//!   wolf-lang#231 — `List[int]`, the carrier s77/s81 established,
+//!   `read_chunk`/`write_chunk` (handle) carry `List[byte]` (wolf-lang#236,
+//!   wolf-lang#231 — `List[int]`, the carrier s77/`e794ea7` established,
 //!   before that), minted at exact capacity so a read charges its
 //!   region one header plus the payload. No `utf8` row: a lone
 //!   `0x80` is data, not a decode failure.
@@ -59,9 +59,9 @@ use crate::str::{ambient_copy, view, write_pair, write_word};
 
 /// Error codes of the fs family (lowering maps them to row tags).
 ///
-/// 0–5 are s38's. 6–8 are s90's: `INVALID` is a caller mistake the
+/// 0–5 are `5be3dd2`'s. 6–8 are `17ba766`'s: `INVALID` is a caller mistake the
 /// runtime decides itself (a mode outside [`fs_mode`], a byte list of
-/// the wrong element width — an FFI caller's, since s136 typed the
+/// the wrong element width — an FFI caller's, since wolf-lang#236 typed the
 /// argument `List[byte]`), while `EXISTS` and `CROSS_DEVICE`
 /// come out of `io::ErrorKind` like `NOT_FOUND`/`DENIED` and take the
 /// same checked-parity coarsening: a builtin whose row does not
@@ -76,18 +76,18 @@ pub mod fs_code {
     pub const INVALID: i64 = 6;
     pub const EXISTS: i64 = 7;
     pub const CROSS_DEVICE: i64 = 8;
-    /// s199 (wolf-lang#426, `[os.fs.seek]`): the handle has no offset
+    /// wolf-lang#512 (wolf-lang#426, `[os.fs.seek]`): the handle has no offset
     /// to move or read at — a pipe, a fifo, a socket, a terminal
     /// (`ESPIPE`). A tag of its own because the response differs from
     /// `io`: a program falls back to reading forward.
     pub const UNSEEKABLE: i64 = 9;
-    /// s230 (`[os.fs.mode]`, `[os.fs.symlink]`, `[os.fs.umask]`): the
+    /// wolf-lang#712 (`[os.fs.mode]`, `[os.fs.symlink]`, `[os.fs.umask]`): the
     /// host has no such operation — windows has no permission bits, no
     /// umask and no unprivileged symbolic link. The fs family's first
     /// host refusal BY NAME; only the calls that declare the tag
     /// produce it.
     pub const UNSUPPORTED: i64 = 10;
-    /// s254 (wolf-lang#820, #818; `[os.fs.lock]`, `[os.fs.nonblock]`): the
+    /// wolf-lang#848 (wolf-lang#820, #818; `[os.fs.lock]`, `[os.fs.nonblock]`): the
     /// host would have to wait, and the call does not — another open of
     /// the file holds a conflicting lock, or a non-blocking handle can
     /// take nothing now. Both are the host's `EWOULDBLOCK`/`EAGAIN`; only
@@ -99,9 +99,9 @@ pub mod fs_code {
 /// PORTABLE: every one of these five is an `OpenOptions` combination
 /// with the same meaning on linux, macOS and windows.
 pub mod fs_mode {
-    /// Read-only; a missing file is `not_found` (s38's `fs_open`).
+    /// Read-only; a missing file is `not_found` (`5be3dd2`'s `fs_open`).
     pub const READ: i64 = 0;
-    /// Write-only, created if absent, TRUNCATED if present (s38's
+    /// Write-only, created if absent, TRUNCATED if present (`5be3dd2`'s
     /// `fs_create`).
     pub const WRITE: i64 = 1;
     /// Append-only, created if absent. Every write goes to the end of
@@ -116,7 +116,7 @@ pub mod fs_mode {
     /// promisable on every tier-1 target (`O_CREAT|O_EXCL`,
     /// `CREATE_NEW`) — lock files and unique temp names build on it.
     pub const CREATE_NEW: i64 = 4;
-    /// Read-only, and the OPEN ITSELF may not park (s149,
+    /// Read-only, and the OPEN ITSELF may not park (wolf-lang#306,
     /// wolf-lang#289, `[os.fs.open]`): `O_NONBLOCK` rides the unix
     /// open, so a name that turns out to be a fifo with no writer
     /// answers a HANDLE at once instead of parking the calling hand
@@ -130,7 +130,7 @@ pub mod fs_mode {
     /// this path and serves the mode as [`READ`], by name in the
     /// clause.
     pub const READ_NONBLOCK: i64 = 5;
-    /// s254 (wolf-lang#820, `[os.fs.open.nofollow]`): a FLAG, not a mode —
+    /// wolf-lang#848 (wolf-lang#820, `[os.fs.open.nofollow]`): a FLAG, not a mode —
     /// added to any of the six, it refuses a FINAL symbolic link
     /// (`O_NOFOLLOW`: the host's `ELOOP`, answered `invalid`) where the same
     /// open without it follows the link. A link in a middle component is
@@ -138,7 +138,7 @@ pub mod fs_mode {
     /// is `invalid`. windows has no such open on this path and refuses the
     /// flag `invalid`, by name, before the host is asked.
     pub const NOFOLLOW: i64 = 16;
-    /// s277 (wolf-lang#1032, `[os.fs.open.directory]`): a FLAG beside
+    /// wolf-lang#1034 (wolf-lang#1032, `[os.fs.open.directory]`): a FLAG beside
     /// [`NOFOLLOW`] — the open is of a DIRECTORY or nothing (`O_DIRECTORY`:
     /// any other kind of file is the host's `ENOTDIR`, answered `invalid`,
     /// and a fifo is refused without being opened, so it cannot park). It
@@ -151,10 +151,10 @@ pub mod fs_mode {
 }
 
 /// The open files, by handle. 0, 1 and 2 are never in it: those three
-/// numbers are the process's standard streams (`[os.fs.std]`, s199 —
+/// numbers are the process's standard streams (`[os.fs.std]`, wolf-lang#512 —
 /// wolf-lang#424), so the first open answers 3 and [`std_stream`]
 /// serves 0..2 for the calls that take them. A handle's number is never
-/// reused and a closed one's storage always is (s228, wolf-lang#661 —
+/// reused and a closed one's storage always is (wolf-lang#668, wolf-lang#661 —
 /// [`crate::handles`] has the scheme and the use-after-close argument).
 static FILES: Mutex<Handles<File>> = Mutex::new(Handles::starting_at(FIRST_HANDLE as i64));
 
@@ -172,7 +172,7 @@ pub(crate) fn code_of(e: &std::io::Error) -> i64 {
     }
 }
 
-// ------------- s200: the host's code beside the row (wolf-lang#407) --
+// ------------- wolf-lang#627: the host's code beside the row (wolf-lang#407) --
 //
 // `[os.fs.error]`: a row says WHICH response a failure wants (`io`, …); the
 // host's own number says WHY, for a diagnostic. It travels beside the
@@ -198,12 +198,12 @@ pub fn os_error_clear() {
 
 /// Record the host's number for `e` (0 when `e` carries none — an error
 /// std built itself). The net family records through this too since
-/// s239 (wolf-lang#751).
+/// wolf-lang#760 (wolf-lang#751).
 pub(crate) fn os_error_record(e: &std::io::Error) {
     os_error_set(e.raw_os_error().map_or(0, i64::from));
 }
 
-/// Record `code` as the task's host number (s239: the net family's
+/// Record `code` as the task's host number (wolf-lang#760: the net family's
 /// numbers that do not arrive as an `io::Error`, such as the readiness
 /// set's refusal).
 pub(crate) fn os_error_set(code: i64) {
@@ -259,9 +259,9 @@ fn unix_ms(t: SystemTime) -> Option<i64> {
 
 /// Read a `List[byte]` header as bytes, or `None` when the header's
 /// element width is not one — the caller reports [`fs_code::INVALID`].
-/// Since s136 (wolf-lang#231) the consumers are typed `List[byte]`, so
+/// Since wolf-lang#236 (wolf-lang#231) the consumers are typed `List[byte]`, so
 /// an out-of-range element is unconstructible and the only `invalid` a
-/// direct FFI caller can earn is a list of the wrong width (the s81
+/// direct FFI caller can earn is a list of the wrong width (the `e794ea7`
 /// byte source's refusal, with a write's spelling of the answer:
 /// writing is not decoding, so `utf8` would be a lie).
 ///
@@ -304,7 +304,7 @@ unsafe fn write_text(out: i64, bytes: Vec<u8>) -> i64 {
     unsafe { write_text_from(out, &bytes) }
 }
 
-/// [`write_text`] from a borrowed slice (s222: the read family's bytes
+/// [`write_text`] from a borrowed slice (wolf-lang#649: the read family's bytes
 /// sit in the thread's reusable buffer, not in a `Vec` of their own).
 unsafe fn write_text_from(out: i64, bytes: &[u8]) -> i64 {
     match core::str::from_utf8(bytes) {
@@ -349,10 +349,10 @@ pub unsafe extern "C" fn __wolf_rt_fs_write_text(pp: i64, pl: i64, cp: i64, cl: 
 
 /// The `OpenOptions` of one of [`fs_mode`]'s six modes, or `None` for a
 /// mode outside the set (`invalid`). Shared by the open family and by
-/// `fs_open_perm` (s230, [`crate::fs_change`]), which adds the
-/// creation's permission bits to the same options. s254: the mode may
+/// `fs_open_perm` (wolf-lang#712, [`crate::fs_change`]), which adds the
+/// creation's permission bits to the same options. wolf-lang#848: the mode may
 /// carry [`fs_mode::NOFOLLOW`] (`O_NOFOLLOW` beside the mode's own flags;
-/// windows: `None`, the flag refused by name). s277: and
+/// windows: `None`, the flag refused by name). wolf-lang#1034: and
 /// [`fs_mode::DIRECTORY`] (`O_DIRECTORY`), on the two read modes only
 /// (`None` beside any other; windows: `None`, by name).
 pub(crate) fn open_options(mode: i64) -> Option<std::fs::OpenOptions> {
@@ -389,7 +389,7 @@ pub(crate) fn open_options(mode: i64) -> Option<std::fs::OpenOptions> {
         fs_mode::APPEND => o.append(true).create(true),
         fs_mode::READ_WRITE => o.read(true).write(true).create(true),
         fs_mode::CREATE_NEW => o.read(true).write(true).create_new(true),
-        // s149 (#289): the same read open, carrying `O_NONBLOCK` on
+        // wolf-lang#306 (#289): the same read open, carrying `O_NONBLOCK` on
         // the hosts that have it — one flag on the open the program
         // was going to make anyway, never a second call. windows has
         // no equivalent here and serves the mode as READ.
@@ -413,7 +413,7 @@ pub(crate) fn open_options(mode: i64) -> Option<std::fs::OpenOptions> {
 ///
 /// `fs_open(path)` is mode [`fs_mode::READ`], `fs_create(path)` is
 /// mode [`fs_mode::WRITE`], and `fs_open_mode(path, mode)` passes the
-/// caller's own — s38's two entries are the two modes it happened to
+/// caller's own — `5be3dd2`'s two entries are the two modes it happened to
 /// have, so widening the flag kept every existing call site exact.
 /// A mode outside [`fs_mode`] is `-`[`fs_code::INVALID`], decided
 /// before the filesystem is touched.
@@ -434,10 +434,10 @@ pub unsafe extern "C" fn __wolf_rt_fs_open(pp: i64, pl: i64, mode: i64) -> i64 {
     }
 }
 
-/// The code of a failed open of `mode` (s254, `[os.fs.open.nofollow]`):
+/// The code of a failed open of `mode` (wolf-lang#848, `[os.fs.open.nofollow]`):
 /// under [`fs_mode::NOFOLLOW`] the host's refusal of a final symbolic link
 /// — `ELOOP` (linux, macOS; freebsd's `EMLINK`) — is `invalid`, its number
-/// in `os_error()`; everything else is the family's mapping. s277
+/// in `os_error()`; everything else is the family's mapping. wolf-lang#1034
 /// (`[os.fs.open.directory]`): under [`fs_mode::DIRECTORY`] the host's
 /// refusal of a name that is not a directory (`ENOTDIR`) is `invalid`
 /// too; an open without the bit keeps every answer it had.
@@ -473,14 +473,14 @@ pub(crate) fn open_code(e: &std::io::Error, mode: i64) -> i64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_read(fd: i64, max: i64, out: i64) -> i64 {
     os_error_clear();
-    // s200 (#405, `[os.fs.std]`): 0, 1 and 2 read the descriptor itself.
+    // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 read the descriptor itself.
     if is_std(fd) {
         if max <= 0 {
             let p = ambient_copy(b"");
             unsafe { write_pair(out, p as i64, 0) };
             return fs_code::OK;
         }
-        // s222 (#635): the thread's reusable buffer, not a zeroed one.
+        // wolf-lang#649 (#635): the thread's reusable buffer, not a zeroed one.
         return with_read_buf(clamp(max), |buf| match std_read(fd, buf) {
             None => fs_code::IO,
             Some(Err(e)) => code_of(&e),
@@ -488,7 +488,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_read(fd: i64, max: i64, out: i64) -> i64 {
             Some(Ok(n)) => unsafe { write_text_from(out, &buf[..n]) },
         });
     }
-    // s90: the HANDLE is checked before the size. It used to be the
+    // `17ba766`: the HANDLE is checked before the size. It used to be the
     // other way round here and the other way round again in the
     // checked lane, so `fs_read(closed_fd, 0)` was `ok("")` natively
     // and `io` under the executor — a cross-lane divergence #40 left
@@ -507,7 +507,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_read(fd: i64, max: i64, out: i64) -> i64 {
             .get_mut(fd)
             .expect("the handle was checked above")
             .read(buf);
-        // s222: the table is released before the copy out, as
+        // wolf-lang#649: the table is released before the copy out, as
         // `fs_read_chunk` always did.
         drop(files);
         match r {
@@ -527,7 +527,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_read(fd: i64, max: i64, out: i64) -> i64 {
 pub unsafe extern "C" fn __wolf_rt_fs_write(fd: i64, sp: i64, sl: i64) -> i64 {
     os_error_clear();
     let s = unsafe { view(sp, sl) };
-    // s200 (#405, `[os.fs.std]`): 0, 1 and 2 write the descriptor itself.
+    // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 write the descriptor itself.
     if is_std(fd) {
         return match std_write(fd, s.as_bytes()) {
             None => fs_code::IO,
@@ -558,7 +558,7 @@ pub extern "C" fn __wolf_rt_fs_close(fd: i64) -> i64 {
     drop(files);
     match gone {
         Some(file) => {
-            // s290 (`[os.ready.set]`): the handle leaves every readiness set
+            // wolf-lang#1102 (`[os.ready.set]`): the handle leaves every readiness set
             // while its descriptor is still open.
             crate::ready::forget(crate::ready::Table::Fs, fd);
             drop(file);
@@ -594,10 +594,10 @@ pub unsafe extern "C" fn __wolf_rt_fs_exists(pp: i64, pl: i64) -> i64 {
     i64::from(std::path::Path::new(path).exists())
 }
 
-// ------------------------------------- s90: bytes (wolf-lang#51) --
+// ------------------------------------- `17ba766`: bytes (wolf-lang#51) --
 
 /// `fs_read_bytes(path) -> List[byte] ! {not_found, denied, io}` — the
-/// whole file as bytes (`List[byte]` since s136, wolf-lang#231: one
+/// whole file as bytes (`List[byte]` since wolf-lang#236, wolf-lang#231: one
 /// ledger byte per payload byte). No `utf8` row: bytes are bytes.
 ///
 /// # Safety
@@ -649,7 +649,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_write_bytes(pp: i64, pl: i64, hdr: i64) ->
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_read_chunk(fd: i64, max: i64, out: i64) -> i64 {
     os_error_clear();
-    // s200 (#405, `[os.fs.std]`): 0, 1 and 2 read the descriptor itself,
+    // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 read the descriptor itself,
     // outside the table lock (a pipe parks the read).
     if is_std(fd) {
         if max <= 0 {
@@ -675,7 +675,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_read_chunk(fd: i64, max: i64, out: i64) ->
         unsafe { write_bytes_list(out, b"") };
         return fs_code::OK;
     }
-    // s222 (#635): the thread's reusable buffer, not a zeroed one.
+    // wolf-lang#649 (#635): the thread's reusable buffer, not a zeroed one.
     with_read_buf(clamp(max), |buf| {
         let r = files
             .get_mut(fd)
@@ -697,7 +697,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_read_chunk(fd: i64, max: i64, out: i64) ->
 }
 
 /// `fs_write_chunk(fd, bytes) -> () ! {invalid, io}` — `bytes` a
-/// `List[byte]` (s136).
+/// `List[byte]` (wolf-lang#236).
 ///
 /// # Safety
 ///
@@ -708,7 +708,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_write_chunk(fd: i64, hdr: i64) -> i64 {
     let Some(bytes) = (unsafe { byte_elems(hdr) }) else {
         return fs_code::INVALID;
     };
-    // s200 (#405, `[os.fs.std]`): 0, 1 and 2 write the descriptor itself.
+    // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 write the descriptor itself.
     if is_std(fd) {
         return match std_write(fd, &bytes) {
             None => fs_code::IO,
@@ -726,7 +726,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_write_chunk(fd: i64, hdr: i64) -> i64 {
     }
 }
 
-// ------------------------------- s90: directories (wolf-lang#51) --
+// ------------------------------- `17ba766`: directories (wolf-lang#51) --
 
 /// `fs_read_dir(path) -> List[str] ! {not_found, denied, utf8, io}` —
 /// the directory's ENTRY NAMES (not paths: joining is the caller's,
@@ -833,7 +833,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_remove_dir(pp: i64, pl: i64, all: i64) -> 
     }
 }
 
-// ---------------------------------- s90: metadata (wolf-lang#51) --
+// ---------------------------------- `17ba766`: metadata (wolf-lang#51) --
 
 /// `fs_is_file(path)` (want = 0) / `fs_is_dir(path)` (want = 1) —
 /// 1/0, never a row, following symlinks. TOTAL like `fs_exists`: an
@@ -888,7 +888,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_stat(pp: i64, pl: i64, which: i64, out: i6
     fs_code::OK
 }
 
-// ---------------------- s142: the stat on a handle (wolf-lang#261) --
+// ---------------------- wolf-lang#269: the stat on a handle (wolf-lang#261) --
 
 /// `fs_fstat(fd) -> List[int] ! {not_found, denied, io}` — `[kind,
 /// size, modified_ms]` from ONE `metadata()` on the open handle:
@@ -912,10 +912,10 @@ pub unsafe extern "C" fn __wolf_rt_fs_stat(pp: i64, pl: i64, which: i64, out: i6
 /// a server classifies directories by path there, as it did before.
 /// That difference is `fs_open`'s and is stated, not papered.
 ///
-/// s199 (wolf-lang#424, `[os.fs.std]`): `fd` 0, 1 and 2 are the
+/// wolf-lang#512 (wolf-lang#424, `[os.fs.std]`): `fd` 0, 1 and 2 are the
 /// process's standard streams, so a program can ask what its stdin or
 /// stdout IS — a regular file (`kind` 0, its size), a pipe or a
-/// terminal (`kind` 2). Before s199 those three numbers were indices
+/// terminal (`kind` 2). Before wolf-lang#512 those three numbers were indices
 /// into this table and answered `io` whatever the descriptors were.
 ///
 /// # Safety
@@ -924,7 +924,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_stat(pp: i64, pl: i64, which: i64, out: i6
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_fstat(fd: i64, out: i64) -> i64 {
     os_error_clear();
-    // s199 (#424): 0, 1 and 2 are the standard streams (`[os.fs.std]`).
+    // wolf-lang#512 (#424): 0, 1 and 2 are the standard streams (`[os.fs.std]`).
     // The fd table is released before the list is minted: allocation
     // is the ambient region's business (`fs_read_chunk`'s order).
     let Some((md, disk)) = with_handle(fd, |f| (f.metadata(), is_disk(f))) else {
@@ -957,7 +957,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_fstat(fd: i64, out: i64) -> i64 {
     fs_code::OK
 }
 
-// -------- s218: the full stat record, lstat, readlink, entries --
+// -------- wolf-lang#637: the full stat record, lstat, readlink, entries --
 //
 // wolf-lang#625 and #626 (`[os.fs.stat]`, `[os.fs.readlink]`,
 // `[os.fs.readdir]`): `ls -l` needs what a link IS, not what it points
@@ -1242,7 +1242,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_read_dir_entries(pp: i64, pl: i64, out: i6
     fs_code::OK
 }
 
-// ---------- s199: offsets and the standard streams (#426, #424) --
+// ---------- wolf-lang#512: offsets and the standard streams (#426, #424) --
 
 /// Descriptors 0, 1 and 2 — the standard streams the process was
 /// started with — borrowed as a `File` for one call, never closed.
@@ -1297,7 +1297,7 @@ pub(crate) fn with_handle<R>(fd: i64, f: impl FnOnce(&File) -> R) -> Option<R> {
     Some(f(file))
 }
 
-// ------------- s200: bytes on the standard streams (wolf-lang#405) --
+// ------------- wolf-lang#627: bytes on the standard streams (wolf-lang#405) --
 //
 // `[os.fs.std]`: `fs_read`, `fs_read_chunk`, `fs_write` and
 // `fs_write_chunk` serve 0, 1 and 2 as the descriptors themselves — the
@@ -1555,7 +1555,7 @@ fn read_at(f: &File, buf: &mut [u8], off: u64) -> std::io::Result<usize> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_read_at(fd: i64, off: i64, max: i64, out: i64) -> i64 {
     os_error_clear();
-    // s222 (#635): the thread's reusable buffer, not a zeroed one; the
+    // wolf-lang#649 (#635): the thread's reusable buffer, not a zeroed one; the
     // bytes are copied out after the fd table is released.
     with_read_buf(clamp(max), |buf| {
         let r = with_handle(fd, |f| {
@@ -1588,7 +1588,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_read_at(fd: i64, off: i64, max: i64, out: 
     })
 }
 
-// ------------------------ s200: the kernel-side copy (wolf-lang#417) --
+// ------------------------ wolf-lang#627: the kernel-side copy (wolf-lang#417) --
 //
 // `[os.fs.copy]`: `fs_copy_chunk(src, dst, max) -> int ! {eof, io}` is
 // `fs_read_chunk` then `fs_write_chunk` fused — one transfer of at most
@@ -1636,7 +1636,7 @@ fn copy_side(fd: i64) -> std::io::Result<Option<Side>> {
 /// just below 2 GiB), so a large `max` is never the host's `EINVAL`.
 const COPY_CLAMP: usize = 1 << 30;
 
-/// The read/write loop's buffer: bu01 swept `cat`'s read size and found
+/// The read/write loop's buffer: boreutils#4 swept `cat`'s read size and found
 /// the knee at 256 KiB (wolf-lang#417's body).
 const COPY_BUF_BYTES: usize = 256 << 10;
 
@@ -1662,7 +1662,7 @@ type CopyFail = (std::io::Error, usize);
 /// `d`: the rung every host has. Descriptor 0 reads through std's buffer
 /// once `read_line` has run ([`STDIN_BUFFERED`]).
 ///
-/// s260 (wolf-lang#642, `[os.fs.copy]`, R-s260-1): a write that fails
+/// wolf-lang#896 (wolf-lang#642, `[os.fs.copy]`): a write that fails
 /// after the read has answered bytes writes as many as the sink takes,
 /// then puts the source back by the shortfall (a seek of `-(read -
 /// written)` from its current offset), so the source stands exactly past
@@ -1848,7 +1848,7 @@ fn copy_once(src_fd: i64, dst_fd: i64, s: &File, d: &File, n: usize) -> Result<u
 /// handles first (closed or forged is `io`; 0, 1 and 2 are the standard
 /// streams), then `max` (at or below zero answers 0 without the host),
 /// the 1 GiB clamp, and zero bytes moved at a positive `max` is `eof`.
-/// On `io` (s260, wolf-lang#642) `out` holds the bytes the sink took
+/// On `io` (wolf-lang#896, wolf-lang#642) `out` holds the bytes the sink took
 /// before the failure — 0 unless the read/write rung's write failed part
 /// way — and the source stands exactly past them ([`copy_loop`]).
 ///
@@ -1874,7 +1874,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_copy_chunk(src: i64, dst: i64, max: i64, o
     }
     let n = (max as u64).min(COPY_CLAMP as u64) as usize;
     match copy_once(src, dst, &s, &d, n) {
-        // s260 (#642): the count the sink took rides `out` beside the
+        // wolf-lang#896 (#642): the count the sink took rides `out` beside the
         // `io`; the program reads it as the source offset's advance.
         Err((e, wrote)) => {
             unsafe { write_word(out, wrote as i64) };
@@ -1888,7 +1888,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_copy_chunk(src: i64, dst: i64, max: i64, o
     }
 }
 
-// ------------------------------------ s90: rename (wolf-lang#51) --
+// ------------------------------------ `17ba766`: rename (wolf-lang#51) --
 
 /// `fs_rename(from, to) -> () ! {not_found, denied, cross_device,
 /// exists, io}` — move a file or directory within a filesystem, in
@@ -1953,7 +1953,7 @@ pub unsafe extern "C" fn __wolf_rt_read_line(out: i64) -> i64 {
     os_error_clear();
     let mut line = Vec::new();
     let stdin = std::io::stdin();
-    // s200 (#405): from here on std's buffer may hold bytes past the
+    // wolf-lang#627 (#405): from here on std's buffer may hold bytes past the
     // line, so a byte read of descriptor 0 drains it first.
     STDIN_BUFFERED.store(true, std::sync::atomic::Ordering::Relaxed);
     match stdin.lock().read_until(b'\n', &mut line) {
@@ -1974,9 +1974,9 @@ pub unsafe extern "C" fn __wolf_rt_read_line(out: i64) -> i64 {
     }
 }
 
-// ------------------ s215: the table's half of a child's descriptors --
+// ------------------------ the table's half of a child's descriptors --
 
-/// s215 (`[os.proc.pipe]`): put an already-open `File` in the table
+/// `[os.proc.pipe]`: put an already-open `File` in the table
 /// and answer its handle — the first is 3, as for an open. A pipe's
 /// two ends enter the table this way, so every handle call (`fs_read`,
 /// `fs_write`, the chunks, `fs_fstat`, `fs_close`) serves them.
@@ -1984,7 +1984,7 @@ pub(crate) fn mint_file(f: File) -> i64 {
     FILES.lock().unwrap_or_else(|p| p.into_inner()).insert(f)
 }
 
-/// s215 (`[os.proc.fds]`): a descriptor of this process's own for the
+/// `[os.proc.fds]`: a descriptor of this process's own for the
 /// file `fd` names, held by the caller for as long as a spawn needs
 /// it: a duplicate (close-on-exec, as every runtime descriptor is), so
 /// a handle closed by another task while the child is being made can
@@ -1994,7 +1994,7 @@ pub(crate) fn dup_of(fd: i64) -> Option<File> {
     with_handle(fd, |f| f.try_clone().ok()).flatten()
 }
 
-/// s215 (`[os.fs.isatty]`): whether the file `fd` names is a terminal;
+/// `[os.fs.isatty]`: whether the file `fd` names is a terminal;
 /// `None` is a closed or forged handle (`io`).
 pub(crate) fn is_terminal(fd: i64) -> Option<bool> {
     use std::io::IsTerminal as _;
@@ -2032,7 +2032,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `[os.fs.remove]` (s163, wolf-lang#365): `fs_remove` on a
+    /// `[os.fs.remove]` (wolf-lang#399, wolf-lang#365): `fs_remove` on a
     /// DIRECTORY is refused with a row and removes nothing, and WHICH
     /// row is the host's error kind through `code_of` — pinned here per
     /// host, because the corpus witness (`fs/remove_dir_refused.lu`)
@@ -2097,7 +2097,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // ------------------------------------------------------ s90 --
+    // ------------------------------------------------------ `17ba766` --
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -2153,7 +2153,7 @@ mod tests {
         hdr as i64
     }
 
-    /// A `List[int]` — the WRONG width for a byte consumer (s136): the
+    /// A `List[int]` — the WRONG width for a byte consumer (wolf-lang#236): the
     /// one `invalid` a direct FFI caller can still earn.
     fn int_list(bs: &[i64]) -> i64 {
         let hdr = crate::list::new_list(8);
@@ -2251,7 +2251,7 @@ mod tests {
             assert_eq!(__wolf_rt_fs_read_chunk(fd, 8, o), fs_code::EOF);
             assert_eq!(__wolf_rt_fs_close(fd), fs_code::OK);
             // Not-a-byte-list is `invalid`, on both entry points: since
-            // s136 the consumers take `List[byte]`, so the one shape an
+            // wolf-lang#236 the consumers take `List[byte]`, so the one shape an
             // FFI caller can still get wrong is the element width.
             assert_eq!(
                 __wolf_rt_fs_write_bytes(pp, pl, int_list(&[256])),
@@ -2271,7 +2271,7 @@ mod tests {
             // appended one byte.
             assert_eq!(__wolf_rt_fs_read_bytes(pp, pl, o), fs_code::OK);
             assert_eq!(list_u8(out[0]), vec![0x80, 0, 0xff, 0x41, 0x2e]);
-            // A forged fd is io, never a trap — the s38 rule holds.
+            // A forged fd is io, never a trap — the `5be3dd2` rule holds.
             assert_eq!(__wolf_rt_fs_read_chunk(9999, 8, o), fs_code::IO);
             assert_eq!(
                 __wolf_rt_fs_write_chunk(9999, bytes_list(&[1])),
@@ -2316,7 +2316,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s142 (#261): the stat on an open handle — three words off one
+    /// wolf-lang#269 (#261): the stat on an open handle — three words off one
     /// `metadata()`, agreeing with the path stat; a closed and a
     /// forged handle are `io`; a directory handle is kind 1 where the
     /// host opens directories (unix).
@@ -2361,7 +2361,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s149 (#289, `[os.fs.open]`): mode 5 is mode 0 that cannot
+    /// wolf-lang#306 (#289, `[os.fs.open]`): mode 5 is mode 0 that cannot
     /// park. On a REGULAR file the two are indistinguishable — same
     /// handle, same bytes, same `fs_fstat` — and on a FIFO nobody
     /// writes, mode 5 answers a handle at once where mode 0 would
@@ -2437,9 +2437,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // ----------------------------------------------------- s199 --
+    // ----------------------------------------------------- wolf-lang#512 --
 
-    /// s199 (#426, `[os.fs.seek]`, `[os.fs.tell]`, `[os.fs.read_at]`):
+    /// wolf-lang#512 (#426, `[os.fs.seek]`, `[os.fs.tell]`, `[os.fs.read_at]`):
     /// the offset moved from each end, read back, and left alone by a
     /// positional read; `invalid`, `eof` and `io` where the clauses
     /// put them; the first handle above 2 (`[os.fs.std]`).
@@ -2499,7 +2499,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s199 (#426): a handle with no offset is `unseekable` — a fifo
+    /// wolf-lang#512 (#426): a handle with no offset is `unseekable` — a fifo
     /// here (`ESPIPE`), opened with mode 5 so the open does not park.
     #[cfg(unix)]
     #[test]
@@ -2527,11 +2527,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s199 (#424, `[os.fs.std]`): 0, 1 and 2 are never a file's
+    /// wolf-lang#512 (#424, `[os.fs.std]`): 0, 1 and 2 are never a file's
     /// handle — `fs_close` answers `io` there (the implementation never
     /// closes a standard stream) — and an fs_fstat of each answers
     /// SOMETHING other than the old table miss whenever the test runner
-    /// gave the process that descriptor. Since s200 (#405) `fs_read` and
+    /// gave the process that descriptor. Since wolf-lang#627 (#405) `fs_read` and
     /// `fs_write` SERVE the three (until then they answered `io`): a
     /// read of zero bytes and a write of none answer without touching
     /// the host, whatever the runner wired. What each one IS, and the
@@ -2643,7 +2643,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s200 (#407, `[os.fs.error]`): the host's number for the last
+    /// wolf-lang#627 (#407, `[os.fs.error]`): the host's number for the last
     /// fallible call, 0 after a success and after a failure decided
     /// before the host; the text without std's suffix.
     #[test]
@@ -2686,7 +2686,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s200 (#417, `[os.fs.copy]`): a file copied in chunks arrives
+    /// wolf-lang#627 (#417, `[os.fs.copy]`): a file copied in chunks arrives
     /// whole, both offsets advance, `eof` at the end, `max` 0 is 0, and
     /// a forged handle is `io`.
     #[test]
@@ -2732,7 +2732,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s200 (#417): the rung each pairing settles on, on linux — a file
+    /// wolf-lang#627 (#417): the rung each pairing settles on, on linux — a file
     /// to a file is `copy_file_range` (0), a pipe to a file is `splice`
     /// (2, after both earlier rungs refuse a pipe), and an append handle
     /// refuses all three kernel rungs and lands on the loop (3). The
@@ -2784,7 +2784,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s260 (#642, `[os.fs.copy]`, R-s260-1): a write that fails on the
+    /// wolf-lang#896 (#642, `[os.fs.copy]`): a write that fails on the
     /// read/write rung loses nothing a seekable source can give back. A
     /// handle opened for reading only is a sink every host refuses, and on
     /// linux every kernel rung refuses it first (`EBADF`), so the write
@@ -2839,7 +2839,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s260 (#642): t06's witness at the runtime — a 17-byte file into
+    /// wolf-lang#896 (#642): t06's witness at the runtime — a 17-byte file into
     /// `/dev/full` refuses `copy_file_range`, `sendfile` and `splice` and
     /// fails on the loop's write with `ENOSPC`; the source stays at 0,
     /// and so it does on the second call, which the remembered rung sends
@@ -2874,7 +2874,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s260 (#642): a sink that takes PART of the chunk. A non-blocking
+    /// wolf-lang#896 (#642): a sink that takes PART of the chunk. A non-blocking
     /// pipe with one page free takes 4 KiB of a 10,000-byte chunk and then
     /// answers `EAGAIN`: the call is `io` with the count the sink took in
     /// `out`, and the source stands exactly past that count — put back by
@@ -2923,7 +2923,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s218 (#625, `[os.fs.stat]`): the record of a regular file — 20
+    /// wolf-lang#637 (#625, `[os.fs.stat]`): the record of a regular file — 20
     /// words, the first three `fs_fstat`'s, every unix word answered and
     /// agreeing with std's own metadata; `fs_stat` and `fs_lstat` agree
     /// on a file that is not a link; a missing path is `not_found`.
@@ -2995,7 +2995,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s218 (#625): a link and its target — `fs_lstat` answers the link
+    /// wolf-lang#637 (#625): a link and its target — `fs_lstat` answers the link
     /// (kind 3, its own size: the target's length in bytes), `fs_stat`
     /// the target; a dangling link is `not_found` to `fs_stat` and a
     /// record to `fs_lstat`; `fs_read_link` hands the target's bytes
@@ -3044,7 +3044,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s218 (#626, `[os.fs.readdir]`): the listing is the directory's —
+    /// wolf-lang#637 (#626, `[os.fs.readdir]`): the listing is the directory's —
     /// no `.`/`..`, every entry with its own kind (a link is 3), and the
     /// name's bytes verbatim, a non-UTF-8 name included (linux: macOS
     /// filesystems refuse to create one).
@@ -3093,7 +3093,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// s218: `split_time` is POSIX's timespec — floored seconds and a
+    /// wolf-lang#637: `split_time` is POSIX's timespec — floored seconds and a
     /// nanosecond part in `0..1e9`, before the epoch too.
     #[test]
     fn split_time_is_a_timespec() {

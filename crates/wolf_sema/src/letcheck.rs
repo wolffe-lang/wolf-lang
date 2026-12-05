@@ -1,4 +1,4 @@
-//! E0410 — `let` is immutable — at the RESOLVE rung (s29, closing
+//! E0410 — `let` is immutable — at the RESOLVE rung (`6bfff9a`, closing
 //! DIV-2026-010).
 //!
 //! How a place was *bound* is lexical knowledge: no types are needed to
@@ -171,7 +171,7 @@ impl Walk<'_> {
                     .find(|t| t.kind == SyntaxKind::LetKw)
                     .map(|t| t.span);
                 if let Some(d) = LetDecl::cast(s) {
-                    // Binders in order (D63): each initializer may read
+                    // Binders in order: each initializer may read
                     // the names declared before it.
                     for b in d.binders() {
                         if let Some(init) = b.init {
@@ -221,11 +221,11 @@ impl Walk<'_> {
     }
 
     /// E0410 proper: the place of an assignment must not be a
-    /// `let`-bound name, nor a FIELD of one (s154, wolf-lang#331).
+    /// `let`-bound name, nor a FIELD of one (wolf-lang#338, wolf-lang#331).
     /// Elements and everything reached through an index stay c04's
     /// exclusivity/freeze territory; a field is not, because a field
     /// write is a write to the value the `let` named. Both machines
-    /// ran `let r = Row{…}; r.cents = 5` to completion until s154 —
+    /// ran `let r = Row{…}; r.cents = 5` to completion until wolf-lang#338 —
     /// they agreed, so the differential could not see it — which made
     /// `let` a rule about rebinding rather than about the value, and
     /// left E0410's own note ("`let` names a value once") overstating

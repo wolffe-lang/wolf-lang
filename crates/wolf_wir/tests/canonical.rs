@@ -1,4 +1,4 @@
-//! Canonical numbering (s24 acceptance): the printer numbers blocks in
+//! Canonical numbering (data-model acceptance): the printer numbers blocks in
 //! RPO and values in definition order along it, so the SAME function
 //! built in two different insertion orders dumps byte-identically —
 //! dumps diff cleanly and D8 content-hashing has a stable input.
@@ -64,10 +64,10 @@ fn build(order_flipped: bool) -> (Module, String) {
     (m, text)
 }
 
-/// s75: `region.foreign` is a token root like `region.new`, with no
+/// `c7b7f02`: `region.foreign` is a token root like `region.new`, with no
 /// handle and no free — the frame never owns runtime-owned container
 /// storage, so it can never free it. It round-trips, it verifies, and
-/// loads through its chain are ordinary loads. s80 gave it a ROLE
+/// loads through its chain are ordinary loads. `430f5a4` gave it a ROLE
 /// immediate, which round-trips with it.
 #[test]
 fn region_foreign_roots_a_chain_and_round_trips() {
@@ -84,7 +84,7 @@ fn region_foreign_roots_a_chain_and_round_trips() {
     assert_eq!(wolf_wir::print_module(&m), src, "byte-identical round trip");
 }
 
-/// s80: the role is a CLOSED set — it is the only thing that decides
+/// `430f5a4`: the role is a CLOSED set — it is the only thing that decides
 /// whether two foreign roots may alias, so an unknown one has no answer
 /// to give and the parser refuses it.
 #[test]
@@ -102,7 +102,7 @@ fn region_foreign_rejects_a_role_outside_the_closed_set() {
     );
 }
 
-/// s80: two roots with the same role in one function are LEGAL — that
+/// `430f5a4`: two roots with the same role in one function are LEGAL — that
 /// is exactly what inlining a container-touching callee produces, and
 /// pretending otherwise is what the miscompile rested on. They must
 /// verify; what they must not do is claim disjointness, which is the
@@ -140,7 +140,7 @@ fn region_foreign_cannot_double_root_a_region() {
     );
 }
 
-/// Module data (s31): `data @name = "…"` declarations and `data.addr`
+/// Module data (`0a68e8c`): `data @name = "…"` declarations and `data.addr`
 /// round-trip byte-identically, escapes included, and verify clean.
 #[test]
 fn data_declarations_round_trip() {
@@ -208,7 +208,7 @@ fn insertion_order_does_not_change_the_dump() {
     assert_eq!(wolf_wir::print_module(&re), d1);
 }
 
-/// `frem` (s156, `[type.float.rem]`) — the float opcode added for
+/// `frem` (wolf-lang#350, `[type.float.rem]`) — the float opcode added for
 /// wolf-lang#327. The textual IR is the one half of a new opcode that
 /// fails SILENTLY: a mnemonic missing from the parser's table and an
 /// arity arm that never names it break no build and no lowering, they
@@ -239,7 +239,7 @@ fn frem_survives_the_textual_ir() {
     );
 }
 
-/// kw02 (`[abi.c.export]`, `[abi.c.import]`): an export's result
+/// wolf-lang#549 (`[abi.c.export]`, `[abi.c.import]`): an export's result
 /// widening and a C import's argument widening are canonical text —
 /// they change the code a C caller or callee sees, so print → parse →
 /// print is a fixpoint and the content hash moves with them.
@@ -284,7 +284,7 @@ fn c_membrane_widening_round_trips() {
     );
 }
 
-/// kw08 (`[abi.layout.packed]`): a load or store may state an
+/// wolf-lang#573 (`[abi.layout.packed]`): a load or store may state an
 /// alignment below its type's natural one — a packed field through a
 /// raw pointer. The immediate round-trips byte-identically and
 /// verifies; a plain access prints no immediate.
@@ -305,7 +305,7 @@ fn an_under_aligned_access_round_trips() {
     assert_eq!(wolf_wir::print_module(&m), src, "byte-identical round trip");
 }
 
-/// kw08: the stated alignment is 1, 2 or 4 — never 0, never a natural
+/// wolf-lang#573: the stated alignment is 1, 2 or 4 — never 0, never a natural
 /// alignment (that is the plain access), never a non-power.
 #[test]
 fn an_under_aligned_access_states_a_real_alignment() {

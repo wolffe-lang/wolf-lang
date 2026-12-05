@@ -1,4 +1,4 @@
-//! The peephole mechanism, unit-tested at each gauntlet stage (s25
+//! The peephole mechanism, unit-tested at each gauntlet stage (builder
 //! acceptance): fold (including checked-overflow → trap), the identity
 //! table, GVN hit-and-exact-rollback, GVN misses across non-dominating
 //! scopes, `br const → jmp`, and the token-threaded wins — store→load
@@ -237,7 +237,7 @@ fn redundant_load_elimination_via_gvn_same_token() {
     verify_function(&m, &f).unwrap();
     m.add_func(f);
     // The dump contains exactly ONE load where the source had two —
-    // the redundant-load-elimination snapshot (s25 acceptance).
+    // the redundant-load-elimination snapshot (builder acceptance).
     let dump = wolf_wir::print_module(&m);
     assert_eq!(dump.matches("load").count(), 1, "{dump}");
     insta::assert_snapshot!("redundant_load_elimination", dump);
@@ -300,7 +300,7 @@ fn loop_carried_token_becomes_a_block_param() {
 
 // ------------------------------- a call clobbers foreign storage ----
 //
-// s214 (wolf-lang#598): module state, `extern "c" let` storage and every
+// wolf-lang#607 (wolf-lang#598): module state, `extern "c" let` storage and every
 // raw pointer access ride the function's FOREIGN buffer region, whose
 // token a callee never consumes — it writes the same bytes under a root
 // of its own. So a store or load built before a call is never reused
@@ -541,7 +541,7 @@ fn a_call_in_a_loop_body_clobbers_the_load_after_the_loop() {
     assert_eq!(dump.matches("load.i64").count(), 2, "{dump}");
 }
 
-// ------------------------------------------- the s99-era identities ----
+// ------------------------------------------- the `ceca1d1`-era identities ----
 
 /// `isub.wrap(iadd.chk(x, k), x)` IS `k` — exact because a live
 /// checked-add result holds the mathematical sum (it would have

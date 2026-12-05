@@ -2,7 +2,7 @@
 //! drop them. `run_pass` snapshots the fact table around a pass and
 //! rejects any loss on a still-live value that lacks a justified
 //! invalidation — exercised here with a deliberately lossy no-op pass
-//! (s24 acceptance).
+//! (data-model acceptance).
 
 use wolf_wir::{ErrClass, Invalidation, entity::PrimaryMap, parse_module, run_pass};
 

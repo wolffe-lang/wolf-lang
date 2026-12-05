@@ -1,11 +1,11 @@
 //! The task layer (s32) — scoped spawn onto a work-stealing pool of
 //! plain OS threads with pooled, lazily-committed native stacks.
 //!
-//! # The model (D13, report 03 §"Wolf's answer" made code)
+//! # The model (report 03 §"Wolf's answer" made code)
 //!
 //! Tasks are closures run to completion on worker threads. C calls
 //! are plain calls, the kernel preempts, and nothing leaks by
-//! construction: the ONLY spawn is scoped (D16), and scope exit joins
+//! construction: the ONLY spawn is scoped, and scope exit joins
 //! every child (`[conc.task.join]`). There are no green threads, no
 //! stackless tier, no async/await, and none of the machinery green
 //! threads drag in: the entire Go non-cooperative-preemption apparatus
@@ -15,40 +15,40 @@
 //! work" 1). Stacks never move, so FFI pointers into stack memory are
 //! legal exactly as in C (contrast Go's register-calling and
 //! cgo-pointer rules, `40724-register-calling.md` /
-//! `12416-cgo-pointers.md` — the whole reason D13 rejected green
+//! `12416-cgo-pointers.md` — the whole reason the runtime rejected green
 //! threads).
 //!
 //! Blocking discipline: runtime-owned blocking primitives route
 //! through [`pool::blocking`], which drives blocking compensation
 //! (Target 6). **Raw FFI that blocks is invisible to compensation** —
 //! a C call that sleeps holds its worker and the pool cannot tell;
-//! the stdlib rule (s35/s38) is that all std blocking routes through
+//! the stdlib rule (`bcbae98`/`5be3dd2`) is that all std blocking routes through
 //! runtime-owned primitives, and `[conc.cancel.c]` already promises C
 //! frames are never unwound or interrupted.
 //!
 //! Every scheduling decision routes through the hooks.rs seam
-//! (Target 7; the s36 Phase A doc gates this sprint's merge — see
+//! (Target 7; the `9c337ba` Phase A doc gates this sprint's merge — see
 //! hooks.rs for exactly how much of X12 lands here), and all runtime
 //! nondeterminism draws from the seam's seeded PRNG.
 //!
-//! # The symbol contract (codegen-facing, frozen like s28's)
+//! # The symbol contract (codegen-facing, frozen like the trap contract)
 //!
 //! Compiled wolf code drives the s32 task layer through five entry
-//! points (s33 adds the channel/select family in chan.rs —
+//! points (`f0da6e6` adds the channel/select family in chan.rs —
 //! `__wolf_rt_chan_new/clone/free/send/send_region/recv/close`,
 //! `__wolf_rt_select` — and the `when` family in when.rs —
 //! `__wolf_rt_sync_new/free/payload`,
-//! `__wolf_rt_when_acquire/release`; s34 adds the proc family in
+//! `__wolf_rt_when_acquire/release`; `b918bad` adds the proc family in
 //! proc.rs — `__wolf_rt_proc_spawn/self/monitor/link/kill/cancel`,
 //! `__wolf_rt_region_adopt` — frozen the same way, ahead of
 //! consumption):
 //!
 //! - [`__wolf_rt_scope_new`] — open a scope; the returned handle IS
-//!   the language's scope value (D16: scope handles are values; the
+//!   the language's scope value (scope handles are values; the
 //!   checker keeps them inside their region, the runtime object is
 //!   the capability).
 //! - [`__wolf_rt_scope_spawn`] — schedule `entry(env)` under the
-//!   scope. `env` crosses by `move` (D14): ownership transfers to the
+//!   scope. `env` crosses by `move`: ownership transfers to the
 //!   task; the region checker proved the move statically.
 //! - [`__wolf_rt_scope_join_free`] — scope exit: join all children,
 //!   free the scope, return 0 or the first failure's error tag (the
@@ -58,19 +58,19 @@
 //!   cancel poll (`[conc.cancel.points]`).
 //! - [`__wolf_rt_region_transfer`] — a region value crossing a spawn
 //!   boundary (`sync.transfer`'s runtime half; v0 identity, the seam
-//!   where the checked profile retags and s36 records).
+//!   where the checked profile retags and `9c337ba` records).
 //!
 //! WIR does not lower `scope`/`spawn`/`channel`/`select`/`when` yet
 //! (typecheck refuses all concurrency constructs with the
 //! "concurrency typing (c05)" NotYet, closures included; the conc
 //! corpus tier sits at `phase: resolve`), so nothing emits calls to
 //! any of these symbols yet — the surfaces are frozen here first,
-//! exactly as s28 froze the trap contract before s31 consumed it
+//! exactly as the trap contract was frozen before `0a68e8c` consumed it
 //! fully.
 //!
 //! The pool, proc registry and pooled stack store remain lazy. On
 //! Linux/macOS the guard reporter alone is installed before user main
-//! (s256, [conf.trap.stack]), with one alternate stack when the caller
+//! (wolf-lang#869, [conf.trap.stack]), with one alternate stack when the caller
 //! did not already provide one; it starts no worker or background thread.
 
 mod chan;
@@ -87,7 +87,7 @@ mod scope;
 // The stack plumbing is the ONE per-OS module of the task layer:
 // pooled mmap spans + the SIGSEGV/SIGBUS guard reporter on unix,
 // the kernel's own reserve-and-guard thread stacks + a vectored
-// exception handler on windows (s60b). Same surface either side:
+// exception handler on windows (wolf-lang#218). Same surface either side:
 // `reserve_size`, `set_fault_label`, `install_overflow_handler`.
 #[cfg(unix)]
 mod stack;
@@ -106,7 +106,7 @@ pub use conc_abi::{
     __wolf_rt_task_killed, CANCEL_TAG,
 };
 pub use hooks::{ChanPhase, SchedEvent, SchedRng, kind_code, seed_spec};
-// The reactor (crate::reactor, s35) and signal (s114) compose with
+// The reactor (crate::reactor, `bcbae98`) and signal (`d99d81a`) compose with
 // the task layer through these crate-internal seams: the one
 // sched_point site rule and the kill-teardown discipline hold there
 // too.
@@ -118,12 +118,12 @@ pub(crate) use leave::{leave_if_killed, sleep_unless_killed};
 pub(crate) use parked::{Wake, park_on};
 pub(crate) use pool::compensated;
 pub(crate) use pool::kill_teardown_check;
-// s247 (ruling #90, `[os.proc.fork]`): the fork's rule and its hold.
+// wolf-lang#803 (`[os.proc.fork]`): the fork's rule and its hold.
 #[cfg(unix)]
 pub(crate) use pool::{backoff, fork_child, fork_hold, fork_release, on_worker};
 #[cfg(unix)]
 pub(crate) use scope::live_tasks;
-// s246 (#783, #784): the stack guard's choice for a SENT fault signal.
+// wolf-lang#789 (#783, #784): the stack guard's choice for a SENT fault signal.
 pub use pool::{Body, SendPtr, TaskCtx, blocking, counters, current_scope, initialized};
 pub use proc::{
     __wolf_rt_proc_cancel, __wolf_rt_proc_join, __wolf_rt_proc_kill, __wolf_rt_proc_link,
@@ -135,7 +135,7 @@ pub use proc::{
 pub use scope::{ExitReason, ScopeInner, TaskState, dump};
 #[cfg(unix)]
 pub(crate) use stack::{ignored_sent_faults, note_self_send, reinstall_after_exec, set_sent_fault};
-// s272 (#975): the action query reads the program's choice behind the guard.
+// wolf-lang#1009 (#975): the action query reads the program's choice behind the guard.
 #[cfg(unix)]
 pub(crate) use stack::{guard_holds, sent_fault_ignored};
 pub use when::{
@@ -149,7 +149,7 @@ use std::sync::Arc;
 /// (`[conc.task.join]`), re-raise the first failure
 /// (`[conc.task.fail]`). The Rust scaffolding twin of the compiled
 /// `scope { }` lowering; tests and later crate-internal users
-/// (s33–s35) drive the runtime through it.
+/// (`f0da6e6`–`bcbae98`) drive the runtime through it.
 pub fn scope<R>(name: &str, f: impl FnOnce(&ScopeHandle) -> R) -> Result<R, ExitReason> {
     let inner = ScopeInner::new(name, current_scope().as_ref());
     let handle = ScopeHandle {
@@ -162,7 +162,7 @@ pub fn scope<R>(name: &str, f: impl FnOnce(&ScopeHandle) -> R) -> Result<R, Exit
     }
 }
 
-/// A scope handle — the capability value (D16). `Clone` hands the
+/// A scope handle — the capability value. `Clone` hands the
 /// capability to callees, never lifetime beyond the region (the
 /// checker's law on the wolf side; on the Rust side the `Arc` keeps
 /// the object alive but `scope()` still joins before returning).
@@ -172,19 +172,19 @@ pub struct ScopeHandle {
 }
 
 impl ScopeHandle {
-    /// Spawn a named task into this scope — the only spawn (D16).
+    /// Spawn a named task into this scope — the only spawn.
     pub fn spawn(&self, name: &str, body: impl FnOnce(&TaskCtx) -> ExitReason + Send + 'static) {
         pool::spawn_task(&self.inner, name, Body::Rust(Box::new(body)));
     }
 
-    /// The runtime scope object (s33+ primitives hang off it).
+    /// The runtime scope object (`f0da6e6`+ primitives hang off it).
     pub fn inner(&self) -> &Arc<ScopeInner> {
         &self.inner
     }
 }
 
 /// A runtime-owned gate: tasks block in [`Gate::wait`] until
-/// [`Gate::open`]. Predates the s33 channel layer as the v0 blocking
+/// [`Gate::open`]. Predates the `f0da6e6` channel layer as the v0 blocking
 /// point; kept as the dependency-free primitive the pool/cancellation
 /// tests block through.
 pub struct Gate {
@@ -217,7 +217,7 @@ impl Gate {
     /// cancellation surfaces as a value at the blocking point).
     pub fn wait(&self, ctx: &TaskCtx) -> bool {
         let opened = blocking(|| {
-            // s231: `open` or a cancellation (through the parked
+            // wolf-lang#716: `open` or a cancellation (through the parked
             // registry) ends the wait; no poll timer outside det.
             let poll = hooks::det_in_domain();
             let _parked = (!poll).then(|| parked::park_on(self));
@@ -240,7 +240,7 @@ impl Gate {
             }
         });
         if !opened {
-            // Kill teardown (s34): a killed scope terminates the task
+            // Kill teardown (`b918bad`): a killed scope terminates the task
             // here; a merely-cancelled one sees `false` and runs its
             // defers by ordinary returns.
             pool::kill_teardown_check(&ctx.scope);
@@ -281,14 +281,14 @@ pub unsafe extern "C" fn __wolf_rt_scope_new(name: *const u8, len: i64) -> *mut 
     let name = name_from_raw(name, len);
     let inner = ScopeInner::new(&name, current_scope().as_ref());
     let raw = Arc::into_raw(inner);
-    // s260 (#683): a compiled task that leaves inside the block still
+    // wolf-lang#896 (#683): a compiled task that leaves inside the block still
     // joins it (the runtime does, `leave.rs`).
     leave::scope_opened(raw);
     raw.cast_mut().cast()
 }
 
 /// Spawn `entry(env)` under `scope`. `env` moves: the task owns it
-/// from this call on (D14 `move`; the checker proved the transfer).
+/// from this call on (`move`; the checker proved the transfer).
 /// `entry` returns 0 for normal completion or an error tag
 /// (`[abi.err]` first-register discipline) to fail the scope.
 ///
@@ -335,7 +335,7 @@ unsafe impl Send for ParPtr {}
 /// &out[i]) -> tag`, 0 on success (lowering builds one per call site).
 type ParShim = unsafe extern "C" fn(*mut c_void, *const u8, *mut u8) -> i64;
 
-/// `xs.par(f)` — `[conc.task.par]` (s166, wolf-lang#390). Allocates
+/// `xs.par(f)` — `[conc.task.par]` (wolf-lang#409, wolf-lang#390). Allocates
 /// the `n`-slot result in the CALLER's ambient region, splits `0..n`
 /// into `k = min(n, W)` contiguous chunks whose lengths differ by at
 /// most one (`[conc.task.par.chunk]`), runs each chunk as one task of
@@ -459,7 +459,7 @@ pub unsafe extern "C" fn __wolf_rt_scope_join_free(scope: *mut c_void) -> i64 {
             Some(_) => -1,
         }
     };
-    // s260 (#683): the join is a park (its killed children leave at
+    // wolf-lang#896 (#683): the join is a park (its killed children leave at
     // theirs); a killed task leaves here, never back into the program.
     // SAFETY: called by compiled code directly; `inner` is dropped.
     unsafe { leave::leave_if_killed() };
@@ -487,8 +487,8 @@ pub extern "C" fn __wolf_rt_task_checkpoint() -> i8 {
 /// threads — `sync.transfer`'s runtime half). v0: identity; the
 /// happens-before edge is `[conc.mm.hb.move]`, delivered by the
 /// scheduler's own synchronization. This is the seam where the
-/// checked profile retags the region's granules (quarantine, s54)
-/// and s36 records the ownership transfer.
+/// checked profile retags the region's granules (quarantine)
+/// and `9c337ba` records the ownership transfer.
 ///
 /// # Safety
 ///
@@ -497,7 +497,7 @@ pub extern "C" fn __wolf_rt_task_checkpoint() -> i8 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_region_transfer(handle: *mut c_void) -> *mut c_void {
     hooks::sched_point(SchedEvent::RegionTransfer);
-    // s34 ledger half: ownership leaves the donor proc at the move;
+    // `b918bad` ledger half: ownership leaves the donor proc at the move;
     // the receiver attaches via `__wolf_rt_region_adopt` (in-flight
     // regions belong to the channel — `[conc.chan.move]`).
     proc::region_transferred(handle as usize);
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn __wolf_rt_region_transfer(handle: *mut c_void) -> *mut 
 }
 
 /// Write the structured task dump (Target 8) to stderr: live scopes,
-/// their live tasks, names and states, grouped by scope tree. s54's
+/// their live tasks, names and states, grouped by scope tree. The
 /// debugger pretty-printers call this.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_dump_tasks() {
@@ -591,7 +591,7 @@ mod tests {
 
     /// The exit-reason shape, pinned (acceptance: "snapshot the
     /// exit-reason shape"). Changing this is a reviewed change —
-    /// `Killed` is s34's reviewed extension (the kill-teardown
+    /// `Killed` is `b918bad`'s reviewed extension (the kill-teardown
     /// outcome, `[conc.proc.kill]`).
     #[test]
     fn exit_reason_shape_snapshot() {
@@ -636,7 +636,7 @@ mod tests {
         assert_eq!(r, Err(ExitReason::Error { tag: 1 }));
     }
 
-    /// A panicking Rust task becomes an exit REASON (D30) — no unwind
+    /// A panicking Rust task becomes an exit REASON — no unwind
     /// escapes the scheduler, the scope fails, siblings cancel.
     #[test]
     fn panic_becomes_exit_reason() {
@@ -826,7 +826,7 @@ mod tests {
     }
 }
 
-/// s166 — `__wolf_rt_par32_map` driven through its C surface with a
+/// wolf-lang#409 — `__wolf_rt_par32_map` driven through its C surface with a
 /// Rust shim standing in for the one lowering builds per call site.
 #[cfg(test)]
 mod par_tests {
@@ -920,7 +920,7 @@ pub(crate) fn enter_runtime_thread() {
     stack::enter_thread();
 }
 
-/// s265 (wolf-lang#918): the main thread's guard two ways — the query
+/// wolf-lang#931 (wolf-lang#918): the main thread's guard two ways — the query
 /// the entry uses and `pthread_getattr_np(3)`'s — for the equivalence
 /// test (`tests/main_stack_bounds.rs`). Linux; call it on the main thread.
 #[cfg(target_os = "linux")]
@@ -929,7 +929,7 @@ pub fn main_guard_both() -> (Option<stack::GuardRange>, Option<stack::GuardRange
     stack::main_guard_both()
 }
 
-/// The main thread's registration, before user `main` (s265,
+/// The main thread's registration, before user `main` (wolf-lang#931,
 /// wolf-lang#918: the cheaper bounds query and a process-lifetime
 /// altstack; the same guard, handler and report).
 pub(crate) fn enter_main_thread() {

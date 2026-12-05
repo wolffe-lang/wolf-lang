@@ -1,4 +1,4 @@
-//! The s25 lowering gates over the real corpus:
+//! The lowering gates over the real corpus:
 //!
 //! - **Golden WIR snapshots** for a representative subset (reviewed
 //!   artifacts — the shape of the builder's output is a contract).
@@ -33,7 +33,7 @@ fn collect_entries(dir: &Path, out: &mut Vec<PathBuf>) {
             collect_entries(&p, out);
         } else if p.extension().is_some_and(|e| e == "lu")
             // Corpus entries are standalone files (the `check:` +
-            // `phase:` pair, D59); members compile through their entry.
+            // `phase:` pair); members compile through their entry.
             && std::fs::read(&p).is_ok_and(|src| wolf_sema::is_standalone_entry(
                 &p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 &src,
@@ -44,7 +44,7 @@ fn collect_entries(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// s166: a corpus entry whose directory holds a `std/` tree resolves
+/// wolf-lang#409: a corpus entry whose directory holds a `std/` tree resolves
 /// against it as the std root (`[type.method.root]`) — the fixture the
 /// method-surface witnesses under `corpus/methods/` ship with, the same
 /// rule `cargo xtask corpus` applies with `--std-root`.
@@ -169,10 +169,10 @@ fn golden_resolve_forward() {
     golden("resolve/forward/main.lu");
 }
 
-// ---- the s26 memory-surface goldens (fact-fidelity witnesses) ----
+// ---- the memory-surface goldens (fact-fidelity witnesses) ----
 
 /// The freeze flow: `region(rc)` value form, `in r { }`, `sync.freeze`
-/// with its op-justified `frozen` fact. The s26 demo artifact.
+/// with its op-justified `frozen` fact. The memory lowering's demo artifact.
 #[test]
 fn golden_memory_region_freeze_ok() {
     golden("memory/region_freeze_ok.lu");
@@ -208,7 +208,7 @@ fn golden_memory_checked_unsigned() {
     golden("memory/checked_unsigned.lu");
 }
 
-// ---- the s27 control-surface goldens (the c05 closers) ----
+// ---- the control-surface goldens (the c05 closers) ----
 
 /// The sprint's own witness: `?` ok/err paths with the errdefer chain
 /// on the err edge only, defer LIFO through nested scopes at a
@@ -273,8 +273,8 @@ fn golden_typecheck_receiver_modes() {
     golden("typecheck/receiver_modes.lu");
 }
 
-/// The s18 exclusivity acceptance file: nested `mut` field spills,
-/// view-set receivers, partial moves — all through the s26/s27 spill
+/// The exclusivity acceptance file: nested `mut` field spills,
+/// view-set receivers, partial moves — all through the spill
 /// machinery with `excl.field` noalias facts.
 #[test]
 fn golden_memory_exclusivity() {
@@ -311,7 +311,7 @@ fn golden_conc_select_two_timeouts() {
     golden("conc/select_two_timeouts.lu");
 }
 
-/// s86's shape: a spawn under a loop. The golden is where the capture
+/// `5cb458c`'s shape: a spawn under a loop. The golden is where the capture
 /// record's HOME is visible — a `region.alloc` inside the loop body
 /// off a `region.new` the scope minted, with the matching
 /// `region.free` after `__wolf_rt_scope_join_free` on every exit edge.
@@ -322,7 +322,7 @@ fn golden_conc_spawn_fanout_loop() {
     golden("conc/spawn_fanout_loop.lu");
 }
 
-/// s96's shape: dyn dispatch, both spellings. The golden is where the
+/// `4727bfb`'s shape: dyn dispatch, both spellings. The golden is where the
 /// erased chain is visible — `agg.get.0`/`agg.get.1` splitting the
 /// pair, the slot load off the vtable pointer, and `call.ind` with
 /// the erased signature (ptr receiver first). A direct `call` here

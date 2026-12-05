@@ -1,7 +1,7 @@
 //! Rendered snapshots for the E07xx comptime family — every code ships
 //! with at least one reviewed fixture (`cargo xtask diag-catalog`
 //! enforces the pairing). The sandbox refusals name their category and
-//! reason (D33), the budget faults carry comptime backtraces and
+//! reason, the budget faults carry comptime backtraces and
 //! raise-the-budget fix-its, and the staged-diagnostics snapshot shows
 //! an error inside generated code rendering its generator provenance
 //! chain.
@@ -38,7 +38,7 @@ fn snap_one(name: &str, src: &str) {
 
 // ---------------------------------------------------------- E0701 -----
 
-/// Filesystem reach: refused for confinement, with the s51
+/// Filesystem reach: refused for confinement, with the `9107242`
 /// declared-build-inputs pointer in the explanation.
 #[test]
 fn e0701_sandbox_fs() {
@@ -73,7 +73,7 @@ fn e0701_sandbox_ffi() {
     );
 }
 
-/// Exec reach (s40): child processes / process control — refused for
+/// Exec reach (`73ea338`): child processes / process control — refused for
 /// confinement; `os_exit` would terminate the compiler.
 #[test]
 fn e0701_sandbox_exec() {
@@ -250,7 +250,7 @@ fn main() -> !int { 0 }\n";
         name: "Eq".to_string(),
     };
     // `derive_eq` generates `eq(a, b) -> bool`; this trait wants
-    // `-> int` — ordinary s14 conformance rejects the generated impl.
+    // `-> int` — ordinary trait conformance rejects the generated impl.
     let generated = derive_eq(&tc.sigs, m, "Pt", &tr, &prov).expect("Pt reflects fine");
     let diags = check_generated(&res.package, &tc.sigs, generated, &prov);
     assert!(!diags.is_empty(), "the generated impl must not conform");

@@ -1,4 +1,4 @@
-//! The comptime/CTFE engine (s16, D29/D33).
+//! The comptime/CTFE engine.
 //!
 //! Structure:
 //! - [`value`] — the interned, content-hashable value arena (scalars,
@@ -6,12 +6,12 @@
 //! - [`eval`] — the tree-walking machine over typed HIR: explicit
 //!   value stack + environment frames, memoized per (function,
 //!   argument hash), budgeted (fuel/heap/depth — never disableable);
-//! - [`intrinsics`] — the explicit comptime allowlist and the D33
+//! - [`intrinsics`] — the explicit comptime allowlist and the comptime
 //!   sandbox tables (every ambient surface refused *with its reason*);
 //! - [`norm`] — const-generic ring normalization (the `N+1 ≡ 1+N`
 //!   fix, with the witness line drawn exactly where documented);
 //! - [`derive`] — the reflection derive exemplar whose generated
-//!   impls pass ordinary s14 checking, with staged diagnostics.
+//!   impls pass ordinary trait checking, with staged diagnostics.
 //!
 //! This module also owns the package-level comptime pass
 //! ([`run_package`]): after bodies check, every registered comptime
@@ -48,13 +48,13 @@ pub struct CtfePass {
     /// like a checker refusal.
     pub not_yet: Vec<NotYet>,
     pub stats: CtfeStats,
-    /// The fold table (s71): every successfully evaluated comptime
+    /// The fold table (`3d5cee6`): every successfully evaluated comptime
     /// call site whose value has a runtime shape, as (outcome index,
     /// site span, value). `typecheck` patches these into each body's
     /// [`crate::check::TypedBody::comptime_folds`] so both executing
     /// lanes materialize the fold as an ordinary constant.
     pub folds: Vec<(usize, Span, Fold)>,
-    /// kw09 (`[mem.static.3]`): every module `const`/`let`/`var` whose
+    /// wolf-lang#576 (`[mem.static.3]`): every module `const`/`let`/`var` whose
     /// initializer evaluated to a value with a runtime shape, keyed by
     /// (module, item name). A comptime-known value without one (an
     /// aggregate) is absent: the executing lanes refuse that item by
@@ -62,7 +62,7 @@ pub struct CtfePass {
     pub statics: Vec<((usize, String), Fold)>,
 }
 
-/// A lane-neutral folded comptime constant (s71): the value a comptime
+/// A lane-neutral folded comptime constant (`3d5cee6`): the value a comptime
 /// call site evaluated to, in a shape both executing lanes can emit as
 /// an ordinary constant. Aggregates, types, and functions stay out —
 /// a site folding to one keeps its honest lowering refusal.
@@ -141,7 +141,7 @@ pub fn run_package(pkg: &Package, sigs: &SigTables, outcomes: &[BodyOutcome]) ->
             pass.diagnostics.append(&mut attr_diags);
             match engine.evaluate_site(&o.body, tb, node, site, budget) {
                 Ok(v) => {
-                    // The fold reaches the lane (s71): record the
+                    // The fold reaches the lane (`3d5cee6`): record the
                     // evaluated value so execution sees a constant
                     // where the source spells a comptime call.
                     if let Some(f) = fold_of(&engine.arena, v) {
@@ -161,7 +161,7 @@ pub fn run_package(pkg: &Package, sigs: &SigTables, outcomes: &[BodyOutcome]) ->
             }
         }
     }
-    // kw09 (`[mem.static.3]`): every module initializer evaluates at
+    // wolf-lang#576 (`[mem.static.3]`): every module initializer evaluates at
     // compile time — the value is the image's initial bytes, so module
     // state has no run-time initialization order. A fault is the same
     // E07xx a comptime call site reports; an engine gap stays honest
@@ -169,7 +169,7 @@ pub fn run_package(pkg: &Package, sigs: &SigTables, outcomes: &[BodyOutcome]) ->
     // spoke) and `extern "c" let` (no initializer) are skipped, and so
     // is an initializer whose own comptime call site already faulted:
     // evaluating it again re-reports that one fault (wolf-lang#584,
-    // s210 — 0.2.23 printed every such E07xx twice).
+    // wolf-lang#588 — 0.2.23 printed every such E07xx twice).
     for (oi, o) in outcomes.iter().enumerate() {
         if o.body.member.is_some() || faulted.contains(&oi) {
             continue;
@@ -247,7 +247,7 @@ fn find_call(node: &GreenNode, span: Span) -> Option<&GreenNode> {
 /// The budget of one call site: defaults, overridden by
 /// `#[budget(fuel = …, heap = …, depth = …)]` on the innermost
 /// enclosing statement (or the item), clamped to the hard ceilings —
-/// never disableable (D33). Returns the budget, the fix-it insertion
+/// never disableable. Returns the budget, the fix-it insertion
 /// point for raise-the-budget suggestions, and any E0709 diagnostics.
 fn budget_for(
     pkg: &Package,

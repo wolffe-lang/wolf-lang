@@ -1,5 +1,5 @@
-//! `when (a, b)` whole-set acquisition (s33) — the runtime half of
-//! the language construct (03 Q6; s27's lowering will emit calls to
+//! `when (a, b)` whole-set acquisition (`f0da6e6`) — the runtime half of
+//! the language construct (03 Q6; the lowering will emit calls to
 //! the entry points here).
 //!
 //! # The mechanism (`[conc.when.order]`, the BoC/Verona cown design)
@@ -55,13 +55,13 @@ thread_local! {
     static WHEN_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
-/// The calling thread's `when` depth (s260: a compiled task's entry
+/// The calling thread's `when` depth (wolf-lang#896: a compiled task's entry
 /// records it, [`super::leave`]).
 pub(crate) fn depth() -> u32 {
     WHEN_DEPTH.with(Cell::get)
 }
 
-/// After a compiled task LEFT at a park (s260, `[conc.proc.kill]`): its
+/// After a compiled task LEFT at a park (wolf-lang#896, `[conc.proc.kill]`): its
 /// frames are gone, any set they held stays held (step 1's consequence:
 /// cross-proc state is channels' and supervisors'), and this thread is
 /// about to run other tasks. Put the depth back to the entry's and give
@@ -83,7 +83,7 @@ fn holder_token() -> u64 {
 }
 
 /// Why a whole-set acquisition did not complete. Values, never
-/// unwinds (D30); the C surface maps `SelfAcquire` to
+/// unwinds; the C surface maps `SelfAcquire` to
 /// `trap(deadlock)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhenErr {
@@ -159,7 +159,7 @@ impl SyncCell {
         drop(holder);
         blocking(|| {
             let scope = current_scope();
-            // s231: a release's notify or a cancellation (through the
+            // wolf-lang#716: a release's notify or a cancellation (through the
             // parked registry) ends the wait; no poll timer outside the
             // det domain.
             let poll = super::hooks::det_in_domain();
@@ -251,7 +251,7 @@ pub fn when_acquire(cells: &[&SyncCell]) -> Result<(), WhenErr> {
                 for &j in held.iter().rev() {
                     cells[j].release(me);
                 }
-                // Kill teardown (s34, `[conc.proc.kill]`): with the
+                // Kill teardown (`b918bad`, `[conc.proc.kill]`): with the
                 // prefix released and no locks held, a killed scope's
                 // task terminates here instead of returning the
                 // cancellation value to user code.
@@ -283,10 +283,10 @@ pub fn when_release(cells: &[&SyncCell]) {
 }
 
 /// Run `body` holding the whole set — the Rust scaffolding twin of
-/// the compiled `when (a, b) { }` lowering (tests and s34+ drive the
+/// the compiled `when (a, b) { }` lowering (tests and `b918bad`+ drive the
 /// runtime through it). Panic-safe: a Rust-side panic in the body
 /// releases the set on the way to the task boundary (compiled code
-/// has no unwinding — D30 — so the raw entry points need no guard).
+/// has no unwinding, so the raw entry points need no guard).
 pub fn when<R>(cells: &[&SyncCell], body: impl FnOnce() -> R) -> Result<R, WhenErr> {
     when_acquire(cells)?;
     struct Release<'a, 'c>(&'a [&'c SyncCell]);
@@ -303,7 +303,7 @@ pub fn when<R>(cells: &[&SyncCell], body: impl FnOnce() -> R) -> Result<R, WhenE
 
 // ---- the C entry surface -------------------------------------------------
 //
-// Frozen ahead of consumption (the s32 lesson): s27's `when` lowering
+// Frozen ahead of consumption (the s32 lesson): the `when` lowering
 // emits calls here once c05 typing lands.
 
 /// Create a sync cell guarding `payload`. Returns the cell handle.
@@ -356,7 +356,7 @@ unsafe fn __wolf_rt_when_acquire_parks(cells: *const *mut c_void, n: i64) -> i32
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_when_acquire_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_when_acquire_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -501,8 +501,8 @@ mod tests {
 
     /// The nesting debug-assert (`[conc.when.nonest]`'s
     /// defense-in-depth twin): a hand-written nested acquisition
-    /// fires it. Panics become exit reasons at the task boundary
-    /// (D30), so the scope reports `Panicked`.
+    /// fires it. Panics become exit reasons at the task boundary,
+    /// so the scope reports `Panicked`.
     #[test]
     #[cfg(debug_assertions)]
     fn nested_acquisition_debug_asserts() {

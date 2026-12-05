@@ -1,4 +1,4 @@
-//! The s22 audit surface (D11's greppable rings, I13 precursor):
+//! The audit surface (the unsafe tier's greppable rings, I13 precursor):
 //! per-module unsafety inventory, the `#[trusted]` roster riding the
 //! `wolfi` interface hashes, and the ring-2 manifest rule (E1303 —
 //! an undeclared trusted module is a build error, red-tested here
@@ -112,7 +112,7 @@ fn trusted_roster_rides_both_interface_hashes() {
     assert_ne!(e1, e3, "dropping the mark is an interface change too");
 }
 
-/// kw05 (`[abi.asm.roster]`): the kernel's two hand-declared externs,
+/// wolf-lang#557 (`[abi.asm.roster]`): the kernel's two hand-declared externs,
 /// one on the roster of its listed assembly and one off it.
 const ASM_KERNEL: &str = "extern \"c\" fn kw_outb(port: u16, v: u8)\n\
      extern \"c\" fn kw_missing() -> i64\n\

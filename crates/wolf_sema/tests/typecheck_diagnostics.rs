@@ -4,7 +4,7 @@
 //! confusing-error regression cases from here on: these are mined from
 //! the classics (Elm's if-branch mismatch and argument-vs-return
 //! confusion, Rust's wrong-arg-count and field typos), reviewed as
-//! artifacts (D22).
+//! artifacts.
 
 use wolf_diag::{RenderOptions, Sources, render_human};
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
@@ -49,7 +49,7 @@ fn e0401_if_branch_mismatch() {
     );
 }
 
-/// s135 (D72): `int` -> `byte` without `as` — a literal adopts no
+/// wolf-lang#229: `int` -> `byte` without `as` — a literal adopts no
 /// byte ([type.byte]) and a value never narrows implicitly; the note
 /// names the spelling and what it does (`as byte` keeps the low eight
 /// bits). Both faces: the literal at the binding, and a bound `int`.
@@ -61,7 +61,7 @@ fn e0401_byte_narrowing_teach_note() {
     );
 }
 
-/// s136 (#231): the byte producers speak `List[byte]`, so a `.bytes()`
+/// wolf-lang#236 (#231): the byte producers speak `List[byte]`, so a `.bytes()`
 /// element used as an `int` without `as int` is the mismatch the
 /// blast radius reads — an index, a binding typed `int`, a comparison
 /// against a literal, a literal `match` arm. Every note names `as
@@ -240,7 +240,7 @@ fn e0408_missing_struct_field() {
 
 // ---------------------------------------------------------- E0409 -----
 
-/// D62 (s128): `first + "lf"` on two strs is LEGAL now —
+/// `first + "lf"` on two strs is LEGAL now —
 /// interpolation-append. The `int` mixes keep E0409, each with the
 /// interpolation-hole note and its cost-model neighbor.
 #[test]
@@ -272,9 +272,9 @@ fn str_plus_char_is_append() {
     assert!(out.is_empty(), "str + char is append, not E0409:\n{out}");
 }
 
-/// wolf-lang#297 (s154): `[type.row.operand]` rules ONE code for a
+/// wolf-lang#297 (wolf-lang#338): `[type.row.operand]` rules ONE code for a
 /// `!T` operand on EITHER side — the fact refused is the same wherever
-/// the row sits. Until s154 the numeric and comparison paths fixed the
+/// the row sits. Until wolf-lang#338 the numeric and comparison paths fixed the
 /// family from the left operand and reported a right-hand row as a
 /// mismatch against it (E0401 naming the other side). All four
 /// families answer E0409 at the row now.
@@ -341,13 +341,13 @@ fn e0409_logic_on_numbers() {
     );
 }
 
-// E0410 moved to the RESOLVE rung at s29 (DIV-2026-010): its snapshots
+// E0410 moved to the RESOLVE rung at `6bfff9a` (DIV-2026-010): its snapshots
 // live in `tests/diagnostics.rs` now — binding immutability is lexical
 // knowledge, and the type checker no longer reports it.
 
 // ---------------------------------------------------------- E0411 -----
 
-/// Catalog case (s37): a single `s[^1]` is still character indexing —
+/// Catalog case (`01ab40c`): a single `s[^1]` is still character indexing —
 /// the end-relative *slices* are the honest spelling. (The Python
 /// reflex `s[-1]` is caught one rung earlier, as E0209 with its own
 /// `^n` fix-it.)
@@ -359,8 +359,8 @@ fn e0411_from_end_single_position() {
     );
 }
 
-/// Catalog case (s37): `s[i]` — no character indexing on `str`, by
-/// decision (D25); the note names the honest alternatives.
+/// Catalog case (`01ab40c`): `s[i]` — no character indexing on `str`, by
+/// decision; the note names the honest alternatives.
 #[test]
 fn e0411_char_index_hint() {
     snap_one(
@@ -371,7 +371,7 @@ fn e0411_char_index_hint() {
 
 // ---------------------------------------------------------- E0412 -----
 
-/// Catalog case (s38): a spec character the grammar has no place for —
+/// Catalog case (`5be3dd2`): a spec character the grammar has no place for —
 /// specs are comptime-known, so the error lands at the literal, never
 /// at run time (#28).
 #[test]
@@ -382,7 +382,7 @@ fn e0412_malformed_spec() {
     );
 }
 
-/// Catalog case (s38): the zero FLAG after an explicit alignment —
+/// Catalog case (`5be3dd2`): the zero FLAG after an explicit alignment —
 /// the spec must pick zero-padding OR alignment; the compiler never
 /// picks silently. (`{n:0>8}` is different and legal: fill `0`,
 /// align `>` — the two-character form reads as fill+align.)
@@ -394,7 +394,7 @@ fn e0412_zero_with_align() {
     );
 }
 
-/// Catalog case (s38): the #28-named typo `{x:>>8}` — a doubled
+/// Catalog case (`5be3dd2`): the #28-named typo `{x:>>8}` — a doubled
 /// alignment, not "fill with `>`".
 #[test]
 fn e0412_align_as_fill() {
@@ -406,7 +406,7 @@ fn e0412_align_as_fill() {
 
 // ---------------------------------------------------------- E0413 -----
 
-/// Catalog case (s38): precision on an integer — `.2` means
+/// Catalog case (`5be3dd2`): precision on an integer — `.2` means
 /// digits-after-the-point on a float and a byte cap on a `str`,
 /// nothing on an `int`.
 #[test]
@@ -417,7 +417,7 @@ fn e0413_precision_on_int() {
     );
 }
 
-/// Catalog case (s38): a base kind off integers — `x` renders an
+/// Catalog case (`5be3dd2`): a base kind off integers — `x` renders an
 /// integer in hex; a `str` has no base.
 #[test]
 fn e0413_hex_on_str() {
@@ -493,7 +493,7 @@ fn e0414_non_root_main_is_ordinary() {
 
 // ------------------------------------------- #35 (narrowed): bottom --
 
-/// #35, narrowed (s108): `assert(false)` — the spelled-out literal —
+/// #35, narrowed (`7187c6d`): `assert(false)` — the spelled-out literal —
 /// types as `!` and inhabits the `T` a generic handler's fallback
 /// owes, exactly as return-divergence already did.
 #[test]
@@ -557,7 +557,7 @@ fn e1607_well_formed_stays_clean() {
 
 // ---------------------------------------------------------- E0416 -----
 
-/// #293: the maintainer's chapter-3 table wrote `s[l-1..l] = "{t}"`
+/// #293: a chapter-3 table wrote `s[l-1..l] = "{t}"`
 /// and the compiler answered with conservatism's voice ("cannot
 /// compile this yet … not a bug in your program"). A `str` never
 /// changes (`[mem.str.imm]`) and a slice is a view, so this is a type
@@ -667,7 +667,7 @@ fn closure_return_disagreeing_with_the_tail() {
 
 // ---------------------------------------------------------- E0417 -----
 
-/// s152 (wolf-lang#11/#154, `[mem.map.absent]`): the wordcount idiom's
+/// wolf-lang#324 (wolf-lang#11/#154, `[mem.map.absent]`): the wordcount idiom's
 /// `m[k] += 1`. `m[k]` is `V ! {none}`, so the compound spelling has
 /// no place to update; the note names the two spellings that do the
 /// work (`else` + `=`, std's `tally`). The plain `=` stays legal.
@@ -681,7 +681,7 @@ fn e0417_map_compound_assign() {
 
 // ---------------------------------------------------------- E0418 -----
 
-/// s152 (`[type.map.key]`): a struct key is refused where it is
+/// wolf-lang#324 (`[type.map.key]`): a struct key is refused where it is
 /// spelled — the constructor and the signature position answer word
 /// for word — and a float key names the reason it can never be one.
 #[test]
@@ -710,7 +710,7 @@ fn map_admitted_keys_stay_clean() {
 
 // ---------------------------------------------------------- E0419 -----
 
-/// s158 (`[type.list.lit.empty]`, wolf-lang#154): a bare `let xs = []`
+/// wolf-lang#357 (`[type.list.lit.empty]`, wolf-lang#154): a bare `let xs = []`
 /// is the one position nothing supplies an element type to, and the
 /// message spells the annotation for THIS binding rather than leaving
 /// the reader to compose it.
@@ -752,7 +752,7 @@ fn e0401_list_element_mismatch_blames_the_first_miss() {
 
 // ----------------------------------------------------- range[T] -------
 
-/// s158 (`[type.range]`, wolf-lang#24): `range[int]` and `range[char]`
+/// wolf-lang#357 (`[type.range]`, wolf-lang#24): `range[int]` and `range[char]`
 /// are nameable in every type position, `start`/`end` read the
 /// endpoints, and a range passes, returns and iterates. `for` is
 /// unchanged — a header range still never materializes a value.
@@ -885,7 +885,7 @@ fn e0825_second_start() {
     );
 }
 
-// ------------------------------------------------- s287, E0404 -----
+// ------------------------------------------------- wolf-lang#1079, E0404 -----
 
 /// wolf-lang#1062 (`[type.rec]`): a struct and an enum that hold each other
 /// inline are one E0404, at the first-declared type's member, the cycle

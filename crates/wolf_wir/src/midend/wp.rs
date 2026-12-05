@@ -1,10 +1,10 @@
-//! The whole-program phase (s43): the release build compiles the
+//! The whole-program phase: the release build compiles the
 //! module graph as ONE program.
 //!
 //! Shape — thin-LTO, with wolf's own twist that the duplicate dies
 //! before the cache/backend boundary rather than after:
 //!
-//! 1. **Module phase.** Every function runs the s42 pipeline with the
+//! 1. **Module phase.** Every function runs the `c055bf8` pipeline with the
 //!    inliner's horizon set to its OWN source module. This is what
 //!    makes the whole-program phase's wins measurable instead of
 //!    accidental: whatever crosses a module boundary crosses it under
@@ -15,13 +15,13 @@
 //!    folded away.
 //! 3. **Summaries.** [`super::summary::summarize`] over the deduped
 //!    module: the frozen index the rest of the phase (and c12, and
-//!    s45) reads.
+//!    `9f7bdfe`) reads.
 //! 4. **Clusters + imports.** [`super::cluster`] partitions the
 //!    deduped call graph and decides, from summaries alone, which
 //!    cross-cluster bodies to import.
-//! 5. **Cross-cluster inlining.** The s42 inliner again, per cluster,
+//! 5. **Cross-cluster inlining.** The `c055bf8` inliner again, per cluster,
 //!    with members ∪ imports visible; every function it changes runs
-//!    the rest of the s42 pipeline so the import is cleaned up in
+//!    the rest of the `c055bf8` pipeline so the import is cleaned up in
 //!    place (the imported body's constants fold into the caller).
 //! 6. **DFE, re-summarize, re-key.** Callees left dead by inlining go;
 //!    the surviving bodies are re-summarized and the clusters re-keyed,
@@ -33,7 +33,7 @@
 //! determinism note. The phase is a pure function of the lowered
 //! module plus the home map.
 //!
-//! # Where a profile enters (s45)
+//! # Where a profile enters (`9f7bdfe`)
 //!
 //! At step 3 and again at step 6, and nowhere else. Both are the
 //! points at which a summary index exists, and a summary index is the
@@ -56,7 +56,7 @@
 //! inliner most wants hotness for, are the ones the round does not
 //! change.
 //!
-//! Conc conservatism across the new boundary: s42's passes are
+//! Conc conservatism across the new boundary: `c055bf8`'s passes are
 //! conservative because calls are opaque (nothing sinks, forwards, or
 //! coalesces across a call on the same region chain; a region whose
 //! handle reaches ANY call never promotes), and a spawn edge IS a
@@ -86,13 +86,13 @@ pub struct WholeProgram {
     pub stats: WpStats,
 }
 
-/// Whole-program evidence (the s43 half of the mid-end's counters).
+/// Whole-program evidence (the whole-program half of the mid-end's counters).
 #[derive(Clone, Debug, Default)]
 pub struct WpStats {
-    /// The s42 counters, accumulated over every phase.
+    /// The `c055bf8` counters, accumulated over every phase.
     pub opt: OptStats,
     pub dedup: DedupStats,
-    /// s94: distinct content-hash classes among `.mono.` instances at
+    /// `2c6980a`: distinct content-hash classes among `.mono.` instances at
     /// the dedup point (`None` when the program has no instances) —
     /// `instantiations_seen / lowered / unique` is the D8 ratio.
     pub instantiations_unique: Option<usize>,
@@ -101,16 +101,16 @@ pub struct WpStats {
     pub clusters: usize,
     /// Bodies imported across cluster boundaries (summary-driven).
     pub imports: usize,
-    /// s99: range facts minted from the whole-program analysis, and
+    /// `ceca1d1`: range facts minted from the whole-program analysis, and
     /// the functions re-optimized because of them.
     pub ipr_facts: usize,
     pub ipr_funcs: usize,
     /// The frozen summary index's digest — what the cache keys fold.
     pub summary_digest: String,
     pub summary_version: u32,
-    /// How much of the supplied `.wprof` applied to this build (s45).
+    /// How much of the supplied `.wprof` applied to this build (`9f7bdfe`).
     /// `None` when no profile was supplied — the normal case, and the
-    /// one that must look and behave exactly like s43's.
+    /// one that must look and behave exactly like the pipeline before profiles.
     pub profile: Option<crate::profile::Coverage>,
 }
 
@@ -151,7 +151,7 @@ impl std::fmt::Display for WpStats {
 
 /// Optimize `m` as one program. `homes` maps each function to its
 /// defining source module (see [`Homes`]); an empty map means "one
-/// module", which degenerates to the s42 pipeline plus dedup and a
+/// module", which degenerates to the `c055bf8` pipeline plus dedup and a
 /// single cluster.
 pub fn optimize_whole_program(
     m: &mut Module,
@@ -189,13 +189,13 @@ pub fn optimize_whole_program(
     }
 
     // ---- 2. dedup (D8) -------------------------------------------------
-    // s94: the health metric's third number, measured at the exact
+    // `2c6980a`: the health metric's third number, measured at the exact
     // point D8 names — post module-phase, pre merge — so it is the
     // count the dedup pass itself is about to fold to.
     let instantiations_unique = dedup::instantiations_unique(m);
     let dstats = dedup::dedup(m);
 
-    // ---- 2.5 s99: interprocedural range facts --------------------------
+    // ---- 2.5 `ceca1d1`: interprocedural range facts --------------------------
     // Ranges for values a function did not compute: callee returns,
     // parameter meets, container element loads. Facts mint under
     // `Just::Summary(<digest prefix>)` naming the index the fixpoint
@@ -204,7 +204,7 @@ pub fn optimize_whole_program(
     // eliminator are the clients). Runs BEFORE step 3, so every index
     // this phase publishes — step 3's clustering input and step 6's
     // published one — describes post-fact bodies: one build's profile
-    // (keyed by body hash, s45) then matches the next build's step-3
+    // (keyed by body hash, `9f7bdfe`) then matches the next build's step-3
     // index, and the cluster cache key names what the backend sees.
     // (Placed at 5.5 first; the pgo suite caught the hash split —
     // a profile recorded against the published index stopped
@@ -249,7 +249,7 @@ pub fn optimize_whole_program(
     let mut summary = super::summary::summarize(m, homes);
     // The profile enters here, by content hash. With no profile this is
     // skipped entirely and every `hot=` stays `-`, so everything below
-    // is the s43 pipeline unchanged.
+    // is the unprofiled pipeline unchanged.
     let early_coverage = opts
         .profile
         .as_ref()
@@ -338,7 +338,7 @@ fn hot_map(s: &ProgramSummary) -> Option<std::collections::BTreeMap<String, u32>
 
 /// Per-function block counts for the bodies `profile` matches in `m`,
 /// keyed by FUNCTION NAME and positional over
-/// [`crate::print::block_order`] — the branch-weight channel s41 hands
+/// [`crate::print::block_order`] — the branch-weight channel `c650e73` hands
 /// to LLVM (`!prof`), and the only place the block-level half of a
 /// profile is consumed.
 ///

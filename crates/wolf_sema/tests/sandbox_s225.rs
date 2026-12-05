@@ -1,4 +1,4 @@
-//! s225 (D33; rulings #53/#54's reading): the two builtins' comptime
+//! wolf-lang#651: the two builtins' comptime
 //! sandbox categories, pinned where a corpus row cannot reach one of
 //! them. `os_exec` takes `List` arguments, which the comptime engine
 //! cannot build, so its `exec` refusal is unreachable from a program

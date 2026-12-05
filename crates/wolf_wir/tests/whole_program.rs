@@ -1,7 +1,7 @@
-//! s43 evidence: the whole-program phase as a unit.
+//! Evidence for the whole-program phase as a unit.
 //!
 //! - the FROZEN summary format, locked as a reviewed snapshot (c12 and
-//!   s45 key on this text; the `impls=[]` slot is D42's devirt
+//!   `9f7bdfe` key on this text; the `impls=[]` slot is the devirt
 //!   headroom and must keep printing empty),
 //! - D8 dedup: 100 instantiations of one shape emit exactly one body,
 //!   and the normalization hash is equivalence up to local names only
@@ -74,11 +74,11 @@ fn summary_format_is_frozen() {
     let s = summarize(&m, &two_module_homes());
     assert_eq!(s.version, SUMMARY_FORMAT_VERSION);
     let text = s.render();
-    // The reserved slots (D42 devirt headroom, s45 hotness) print and
-    // stay empty — that is the whole point of freezing them. v2 (s99)
+    // The reserved slots (devirt headroom, `9f7bdfe` hotness) print and
+    // stay empty — that is the whole point of freezing them. v2 (`ceca1d1`)
     // adds `ret=`/`stores=`: unproven renders as `-`/`[]`, and a
     // full-type-bounds range IS unproven (normalized at the source).
-    // v3 (s117) adds `refs=`: `func.addr` reference edges, empty here
+    // v3 (`dde12aa`) adds `refs=`: `func.addr` reference edges, empty here
     // (no function in this fixture takes an address).
     assert!(
         text.contains("impls=[]"),
@@ -363,7 +363,7 @@ fn module_phase_does_not_inline_across_modules() {
 }
 
 /// One module, one cluster: the whole-program phase degenerates to the
-/// s42 pipeline (plus dedup) and still verifies — the fixture/library
+/// `c055bf8` pipeline (plus dedup) and still verifies — the fixture/library
 /// shape every unit test takes.
 #[test]
 fn single_module_degenerates_cleanly() {
@@ -381,7 +381,7 @@ fn single_module_degenerates_cleanly() {
 // ------------------------------------------- conc conservatism ----
 
 /// A task-seam carrier is NEVER imported across a cluster boundary
-/// (s42's conc conservatism, restated at the whole-program layer): a
+/// (`c055bf8`'s conc conservatism, restated at the whole-program layer): a
 /// spawn edge is a call, calls are opaque, and the whole-program phase
 /// does not get to forget that because it drew a partition.
 #[test]
@@ -430,7 +430,7 @@ fn task_seam_carriers_are_never_imported() {
         "a task-seam carrier is never imported: {clusters:?}"
     );
 
-    // s117 (#136): the reference edge is in the summary and the
+    // `dde12aa` (#136): the reference edge is in the summary and the
     // partition honors it — the task entry lands in its spawner's
     // cluster, never in whichever bin was lightest.
     assert_eq!(
@@ -473,13 +473,13 @@ fn task_seam_carriers_are_never_imported() {
     );
 }
 
-// ------------------------------------------- s117: func.addr edges ----
+// ------------------------------------------- `dde12aa`: func.addr edges ----
 
-/// The #136 mechanism, reduced (s117): a task shim is reached by
+/// The #136 mechanism, reduced (`dde12aa`): a task shim is reached by
 /// `func.addr`, not by call, so pre-fix the partitioner saw no edge
 /// into it and bin-packed the shim away from its spawner — and the
 /// release emitter then refused `func.addr` of a symbol outside its
-/// own object, on a program the debug tier runs. The wsm01 twist this
+/// own object, on a program the debug tier runs. The twist this
 /// fixture pins: the spawner is ALREADY over `cluster_target_size`, so
 /// an ordinary affinity edge would be refused by the size cap — the
 /// reference fuse must be exempt from it.
@@ -533,7 +533,7 @@ fn func_addr_referee_travels_with_its_referrer() {
         "a reference is NOT a call edge (no site for the import \
          ranking or the inline budget): {spawner:?}"
     );
-    // The wsm01 precondition holds: the spawner alone busts the cap,
+    // The precondition holds: the spawner alone busts the cap,
     // so only a cap-exempt fuse can keep the pair together.
     assert!(
         spawner.size > th.cluster_target_size,
@@ -566,7 +566,7 @@ fn func_addr_referee_travels_with_its_referrer() {
     );
 }
 
-/// The same class, one constructor over (s105): a closure entry is a
+/// The same class, one constructor over (`fc7fdec`): a closure entry is a
 /// `func.addr` referee exactly like a task shim — no runtime seam in
 /// sight — and rides the same summary edge. The end-to-end pipeline
 /// keeps the pair co-resident and the module verifies.

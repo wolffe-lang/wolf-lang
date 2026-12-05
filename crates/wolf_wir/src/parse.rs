@@ -64,7 +64,7 @@ enum Tok {
     Global(String),
     /// Number lexeme, verbatim (`42`, `-7`, `0x3ff0000000000000`, `1.5`).
     Num(String),
-    /// String-literal bytes, escape-decoded (`data` declarations, s31).
+    /// String-literal bytes, escape-decoded (`data` declarations, `0a68e8c`).
     Str(Vec<u8>),
     LParen,
     RParen,
@@ -264,7 +264,7 @@ fn tokenize(src: &str) -> PResult<Vec<Spanned>> {
                 col += n;
             }
             '%' | '@' => {
-                // Names admit interior dots (`@Counter.bump` — s27
+                // Names admit interior dots (`@Counter.bump` —
                 // method mangling), like dotted idents.
                 let mut j = i + 1;
                 loop {
@@ -539,7 +539,7 @@ struct Parser {
     /// Signatures visible to `call` sites, by name (decls + parsed fns).
     known_sigs: HashMap<String, SigId>,
     fn_names: HashMap<String, ()>,
-    /// kw09: a `section "…"` prefix read ahead of the function header
+    /// wolf-lang#576: a `section "…"` prefix read ahead of the function header
     /// it places (`section ".x" fn @f…`).
     pending_section: Option<String>,
 }
@@ -580,7 +580,7 @@ pub fn parse_module(src: &str) -> Result<Module, ParseError> {
                 p.module.add_decl(name, sig);
                 i = end;
             }
-            // `data @name = "bytes"` — module data (s31).
+            // `data @name = "bytes"` — module data (`0a68e8c`).
             Tok::Ident(kw) if kw == "data" => {
                 let end = line_end(&toks, i);
                 let mut line = Line::new(&toks[i..end]);
@@ -594,7 +594,7 @@ pub fn parse_module(src: &str) -> Result<Module, ParseError> {
                     _ => return line.fail("expected `@name` after `data`"),
                 };
                 line.expect(Tok::Eq)?;
-                // kw09: module state — `= extern`, or `= let|var
+                // wolf-lang#576: module state — `= extern`, or `= let|var
                 // "bytes" align N [section "x"]`.
                 if let Some(Tok::Ident(k)) = line.peek()
                     && matches!(k.as_str(), "let" | "var" | "extern")
@@ -664,8 +664,8 @@ pub fn parse_module(src: &str) -> Result<Module, ParseError> {
                     i = end;
                     continue;
                 }
-                // s98: `data @name = fns [@a, @b]` — a vtable (fn-
-                // pointer slots); otherwise `= "bytes"` (s31 blobs).
+                // `de9b737`: `data @name = fns [@a, @b]` — a vtable (fn-
+                // pointer slots); otherwise `= "bytes"` (`0a68e8c` blobs).
                 let (bytes, funcs) = match line.peek() {
                     Some(Tok::Str(b)) => {
                         let b = b.clone();
@@ -712,7 +712,7 @@ pub fn parse_module(src: &str) -> Result<Module, ParseError> {
                 });
                 i = end;
             }
-            // kw09: `section ".x"` places the function header after it.
+            // wolf-lang#576: `section ".x"` places the function header after it.
             Tok::Ident(kw) if kw == "section" => {
                 let Some((Tok::Str(b), ..)) = toks.get(i + 1) else {
                     let (l, c) = (toks[i].1, toks[i].2);
@@ -724,7 +724,7 @@ pub fn parse_module(src: &str) -> Result<Module, ParseError> {
             Tok::Ident(kw) if kw == "fn" || kw == "consttime" => {
                 i = parse_function(&toks, i, &mut p, None)?;
             }
-            // `export fn @name…` — the C membrane marker (s29); kw02's
+            // `export fn @name…` — the C membrane marker (`6bfff9a`); wolf-lang#549's
             // `export sext fn` / `export zext fn` carry the result's
             // widening.
             Tok::Ident(kw) if kw == "export" => {
@@ -847,7 +847,7 @@ fn parse_type(line: &mut Line, module: &mut Module) -> PResult<TypeId> {
             Ok(module.types.intern(TypeData::Agg(fields)))
         }
         Some(Tok::Ident(name)) if name == "union" => {
-            // `union{A, B, …}` (s257) — the members of one union slot;
+            // `union{A, B, …}` (wolf-lang#870) — the members of one union slot;
             // interned through `union_of`, so order and repeats in the
             // text never make a second type.
             line.next();
@@ -872,7 +872,7 @@ fn parse_type(line: &mut Line, module: &mut Module) -> PResult<TypeId> {
         Some(Tok::Ident(name)) if name == "eu" => {
             // `eu{OK, SLOTS…}` — first position is the ok type
             // (`unit` when the ok half carries no value), the rest
-            // are error-payload slots (s27).
+            // are error-payload slots.
             line.next();
             line.expect(Tok::LBrace)?;
             let ok = match line.peek() {
@@ -1260,7 +1260,7 @@ fn parse_mnemonic(line: &Line, name: &str) -> PResult<Mnemonic> {
             ("store", Opcode::Store),
         ];
         if let Some(&(_, op)) = typed.iter().find(|&&(m, _)| m == prefix) {
-            // s257: a union slot moves as one blob. `load.union` takes
+            // wolf-lang#870: a union slot moves as one blob. `load.union` takes
             // its type from the result annotation and `store.union`
             // from the stored value, since the suffix is one token.
             if suffix == "union" && matches!(op, Opcode::Load | Opcode::Store) {
@@ -1575,7 +1575,7 @@ fn parse_inst(
             if args.len() != 2 {
                 return line.fail("`load` takes a pointer and a mem token");
             }
-            // kw08: an optional trailing immediate is the access's
+            // wolf-lang#573: an optional trailing immediate is the access's
             // guaranteed alignment, below the type's natural one.
             if let Some(Tok::Num(_)) = line.peek() {
                 let lex = line.num()?;
@@ -1647,7 +1647,7 @@ fn parse_inst(
             };
             vec![fty]
         }
-        // `%m: mem.rN = region.foreign ROLE` (s80): no operands, one
+        // `%m: mem.rN = region.foreign ROLE` (`430f5a4`): no operands, one
         // closed-set immediate. The role is REQUIRED — a foreign root
         // without one would be a region whose disjointness nothing can
         // decide.
@@ -1762,7 +1762,7 @@ fn parse_inst(
             let sig_data = &p.module.sigs[sig];
             let mut tys = sig_data.results.clone();
             // Successor-token result types come from the ACTUAL token
-            // arguments (s26 region substitution: a callee's `mem.rF`
+            // arguments (region substitution: a callee's `mem.rF`
             // params are formals bound by the caller's args), so they
             // are read positionally from the argument list.
             for (i, prm) in sig_data.params.iter().enumerate() {
@@ -1778,7 +1778,7 @@ fn parse_inst(
         Opcode::CallInd => {
             // `call.ind %f(%args…) : (…) -> …` — the callee is a VALUE
             // and the sig parses back through the same grammar decls
-            // use, re-interned by content (s97).
+            // use, re-interned by content (`18931bc`).
             let callee_name = line.val_name()?;
             let callee = resolve(line, values, func, &callee_name)?;
             line.expect(Tok::LParen)?;

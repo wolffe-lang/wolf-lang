@@ -1,6 +1,6 @@
-//! s236 (D33; rulings #54, #67 R8 and #74's reasoning; ruling owed R5):
+//! wolf-lang#747:
 //! the comptime sandbox categories of the id and owner calls, which are
-//! also the capabilities s217 charges a package for reaching them.
+//! also the capabilities `0d1180b` charges a package for reaching them.
 //! Reading who the process runs as is process state read and nothing
 //! started — `env`, with `os_pid`. A file's owner is a change to the
 //! filesystem — `fs`, with `fs_set_mode`. Becoming another user is
@@ -30,7 +30,7 @@ fn each_s236_builtin_has_its_category() {
     }
 }
 
-/// Every s236 name is a host builtin with a signature of its arity: the
+/// Every wolf-lang#747 name is a host builtin with a signature of its arity: the
 /// table the spec's host-table block is rendered from knows each one.
 #[test]
 fn each_s236_builtin_has_a_signature() {

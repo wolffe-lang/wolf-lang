@@ -1,6 +1,6 @@
-//! The table behind a family of `int` handles (s228, wolf-lang#661).
+//! The table behind a family of `int` handles (wolf-lang#668, wolf-lang#661).
 //!
-//! `fs_open` and the net calls hand a program an `int`. Until s228 both
+//! `fs_open` and the net calls hand a program an `int`. Until wolf-lang#668 both
 //! tables were a `Vec<Option<T>>` that only ever pushed: the handle was
 //! the index, a close left a `None`, and the vector — 4 bytes a file,
 //! 56 a socket — grew with every open for the life of the process.
@@ -31,11 +31,11 @@
 //! there is nothing to hash: a key's home slot is its low bits, a
 //! lookup is that index and one comparison (the vector's index and its
 //! `None` check, plus the compare), and a close shifts at most the few
-//! entries that had been pushed past their home. Measured (kasumi,
+//! entries that had been pushed past their home. Measured (Linux,
 //! `perf stat -e instructions:u`, release tier): 72 more user
 //! instructions per `fs_open` + `fs_close` than the push-only vector
 //! (345 to 417) and 103 more per socket's life, with no change in
-//! wall time — both cycles are their syscalls. The first cut of s228
+//! wall time — both cycles are their syscalls. The first cut of wolf-lang#668
 //! used the standard hash map with a multiplicative hasher and cost
 //! 140 and 171.
 

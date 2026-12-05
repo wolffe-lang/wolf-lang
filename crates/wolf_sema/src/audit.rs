@@ -1,7 +1,7 @@
-//! The unsafety audit surface (s22 — the I13 precursor `wolf
-//! audit-surface`; `wolf audit` proper is s51).
+//! The unsafety audit surface (the I13 precursor `wolf
+//! audit-surface`; `wolf audit` proper is `9107242`).
 //!
-//! D11's deal is that unsafety is *greppable*: three rings — `unsafe`
+//! The unsafe tier's deal is that unsafety is *greppable*: three rings — `unsafe`
 //! blocks, the `#[trusted]` manifest, inline C/asm — plus exactly two
 //! re-entry doors. This module renders the complete inventory of a
 //! package (diffable, CI-logged, snapshot-tested) and enforces the
@@ -10,9 +10,9 @@
 //! entry (E1303, [mem.boundary.trusted]) — a dependency growing
 //! trusted code is a visible diff event, never a silent one.
 //!
-//! The manifest format here is the s51 **stub**: a `wolf.pkg` line
+//! The manifest format here is the `9107242` **stub**: a `wolf.pkg` line
 //! `trusted = mod_a, mod_b.sub` (repeatable; the package root module
-//! is spelled `root`). s51 owns the real manifest; the roster and the
+//! is spelled `root`). `9107242` owns the real manifest; the roster and the
 //! rule are what this sprint pins.
 
 use wolf_ast::{GreenNode, SyntaxKind};
@@ -136,7 +136,7 @@ pub fn render(surfaces: &[ModuleSurface]) -> String {
     out
 }
 
-/// Parse the `trusted = …` entries of a `wolf.pkg` manifest (the s51
+/// Parse the `trusted = …` entries of a `wolf.pkg` manifest (the `9107242`
 /// stub format). Absent manifest ⇒ empty declaration set.
 pub fn manifest_trusted(manifest: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -215,7 +215,7 @@ pub fn manifest_check(pkg: &Package, manifest: Option<&str>) -> Vec<Diagnostic> 
     diags
 }
 
-/// The assembly roster rule (kw05, `[abi.asm.roster]`): on the
+/// The assembly roster rule (wolf-lang#557, `[abi.asm.roster]`): on the
 /// freestanding target, when the root manifest lists `asm` sources,
 /// every call through a bodyless `extern "c" fn` must reach a routine
 /// one of them makes global (`roster`, the `.globl` names) or one of

@@ -1,4 +1,4 @@
-//! s200 (wolf-lang#411, `[mem.list.bytes]`): the bulk byte scan.
+//! wolf-lang#627 (wolf-lang#411, `[mem.list.bytes]`): the bulk byte scan.
 //!
 //! `bytes_find(xs, b, from) -> int ! {none}` and `bytes_count(xs, b) ->
 //! int` over a `List[byte]`. Counting newlines is the archetypal bulk
@@ -24,7 +24,7 @@
 //! Intrinsics, and not a loop left to the optimiser, because the loop was
 //! tried first: written over 32-byte rows into a `[u8; 32]` accumulator,
 //! LLVM vectorised it ACROSS rows, gathering one byte per row with scalar
-//! loads (s200's first cut: 67.7 ms to count 256 MiB on kasumi, against
+//! loads (wolf-lang#627's first cut: 67.7 ms to count 256 MiB, against
 //! 93.7 ms for the plain wolf loop; `bench/byte-scan/`). The crate tests
 //! hold every path to the scalar definition.
 

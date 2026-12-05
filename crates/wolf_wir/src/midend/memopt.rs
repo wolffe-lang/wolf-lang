@@ -1,4 +1,4 @@
-//! Region-aware memory optimization (s42 target 3 — the moat pass's
+//! Region-aware memory optimization (`c055bf8` target 3 — the moat pass's
 //! analysis half). The AA oracle's strongest answers are STRUCTURAL
 //! here: effect tokens are per-region operands, so a load keyed by its
 //! (token-version, address) pair is redundant exactly when the same
@@ -10,7 +10,7 @@
 //! analysis; most may-alias queries never reach an oracle because the
 //! chains never meet (reports/01 fact 2, mechanized).
 //!
-//! # Where that theorem stops: foreign roots (s80, wolf-lang#83)
+//! # Where that theorem stops: foreign roots (`430f5a4`, wolf-lang#83)
 //!
 //! "No token ⇒ no effect" holds for a region whose ROOT this function
 //! owns or received: `region.new` and `stack.alloc` mint storage
@@ -27,21 +27,21 @@
 //! costs the cross-call CSE for container traffic only; every other
 //! region keeps the full theorem.
 //!
-//! s78 declined the matching LLVM call-site fact for this reason and
-//! recorded the hazard; s80 audited it, found no source-level dynamic
+//! `7935cbd` declined the matching LLVM call-site fact for this reason and
+//! recorded the hazard; `430f5a4` audited it, found no source-level dynamic
 //! witness (see the note in `docs/backlog.md` on what blocks one today,
 //! and why that is a lowering accident rather than a theorem), and
 //! enforces the conservatism here so nothing rests on the accident.
 //!
-//! # The same hole, one door over (s83, wolf-lang#92)
+//! # The same hole, one door over (`0b6c37e`, wolf-lang#92)
 //!
 //! "The runtime owns it" is not the only way memory becomes reachable
 //! without its token. A LOCAL region whose POINTER escaped is reachable
 //! the same way: tokenless runtime seams (`__wolf_rt_print_str`-class)
 //! take raw pointers and can write through them. `dse_dying_regions`
-//! has refused to touch an escaped region since s42;
+//! has refused to touch an escaped region since `c055bf8`;
 //! `rle_and_forward` forwarded across one, which is the identical
-//! hazard class as s80's and was a real gap rather than a tidiness
+//! hazard class as `430f5a4`'s and was a real gap rather than a tidiness
 //! complaint.
 //!
 //! Both rules now key on ONE predicate, [`exhaustive_regions`], stated
@@ -49,7 +49,7 @@
 //! region whose token is not exhaustive, and so does entering a loop
 //! whose body contains a call. `licm` asks the same question, and so —
 //! deliberately — does the LLVM tier's call-site `!noalias` fact, which
-//! is the half of s78's declined fact that has a theorem
+//! is the half of `7935cbd`'s declined fact that has a theorem
 //! (`wolf_wir::midend::exhaustive_regions` is public for exactly that).
 //!
 //! Clients shipped here:
@@ -92,7 +92,7 @@ pub(crate) fn run(
 }
 
 /// The regions this function roots with `region.foreign`, each with
-/// its role (s80). These are the regions whose tokens are NOT
+/// its role (`430f5a4`). These are the regions whose tokens are NOT
 /// exhaustive; every other region's is, so this map is exactly the
 /// scope of both conservatism rules:
 ///
@@ -121,7 +121,7 @@ pub(crate) fn foreign_roles(f: &Function, view: &ModView) -> HashMap<u32, Foreig
     out
 }
 
-/// A function's foreign WRITE SET (s102, the a5 licensor — #91's
+/// A function's foreign WRITE SET (`a3f537f`, the a5 licensor — #91's
 /// signature-propagation absorbed exactly this far): the set of its
 /// entry parameters it may store foreign storage through, or Unknown.
 ///
@@ -139,9 +139,9 @@ pub(crate) fn foreign_roles(f: &Function, view: &ModView) -> HashMap<u32, Foreig
 /// stay Unknown.
 ///
 /// Everything unprovable is `Unknown`: external callees (no body in
-/// the module), `call.ind` (no summary edge by design, s97), rc
+/// the module), `call.ind` (no summary edge by design, `18931bc`), rc
 /// traffic, stores whose chain does not root at an entry param, and
-/// any op this walker has not classified. The D44-addendum rule is
+/// any op this walker has not classified. The rule is
 /// binding — no fact without a proof — so the default is the blocking
 /// answer, and the negative witnesses pin it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,7 +154,7 @@ pub(crate) enum WriteSet {
 }
 
 /// Trace a pointer value to the entry parameter whose object graph it
-/// addresses (the s102 chain discipline above), or `None`.
+/// addresses (the `a3f537f` chain discipline above), or `None`.
 pub(crate) fn chain_root(
     f: &Function,
     view: &ModView,
@@ -354,7 +354,7 @@ fn write_set_of(
 }
 
 /// Which foreign roles a set of blocks can write WITHOUT versioning any
-/// foreign token those blocks carry (s80). A call writes every role (it
+/// foreign token those blocks carry (`430f5a4`). A call writes every role (it
 /// mints its own roots); a store through a foreign token writes that
 /// role for every OTHER root of it. Shared with `licm`, which asks the
 /// same question about a loop body.
@@ -390,7 +390,7 @@ pub(crate) fn blocked_roles<'a>(
 }
 
 /// The regions whose token is EXHAUSTIVE — names every operation that
-/// can reach their storage (s83, wolf-lang#92/#91).
+/// can reach their storage (`0b6c37e`, wolf-lang#92/#91).
 ///
 /// This is the predicate BOTH conservatism rules and the LLVM tier's
 /// call-site `!noalias` fact rest on, so it is stated once, here, and
@@ -399,7 +399,7 @@ pub(crate) fn blocked_roles<'a>(
 /// 1. **This function roots it**, at `region.new` or `stack.alloc`, OR
 ///    it is an entry-parameter region the caller lent. A
 ///    `region.foreign` root is the RUNTIME's and is never exhaustive
-///    (s80): any function may mint its own root over the same bytes.
+///    (`430f5a4`): any function may mint its own root over the same bytes.
 ///    A lent region qualifies only when NO pointer-typed entry
 ///    parameter escapes — the `(ptr, mem.rK)` pairing that says which
 ///    pointer belongs to which lent region is a lowering convention,
@@ -409,8 +409,8 @@ pub(crate) fn blocked_roles<'a>(
 ///    pointers (`__wolf_rt_print_str`-class), so a region whose address
 ///    reached a call, a store value, a return, an aggregate or a block
 ///    argument is reachable WITHOUT its token. `dse` has guarded this
-///    since s42; `rle_and_forward` did not, which is #92 — the same
-///    hazard class as s80's, one door over.
+///    since `c055bf8`; `rle_and_forward` did not, which is #92 — the same
+///    hazard class as `430f5a4`'s, one door over.
 /// 3. **Its handle is used only to allocate and free.** A `region.new`
 ///    handle is not a data pointer, so rule 2's provenance sweep does
 ///    not see it, but handing it to `__wolf_rt_region_ambient_enter`
@@ -420,7 +420,7 @@ pub(crate) fn blocked_roles<'a>(
 ///    disjoint by construction, so this is a belt-and-braces read).
 ///
 /// What it buys: for a region in this set, a call that does not take
-/// its token provably cannot touch its memory. That is the theorem s78
+/// its token provably cannot touch its memory. That is the theorem `7935cbd`
 /// went looking for and could not have for FOREIGN regions; it holds
 /// for these, and only for these.
 pub(crate) fn exhaustive_regions(f: &Function, view: &ModView) -> HashSet<u32> {
@@ -505,7 +505,7 @@ pub(crate) fn exhaustive_regions(f: &Function, view: &ModView) -> HashSet<u32> {
     // Rule 4, spelled out rather than argued: region ids are per
     // function and disjoint by construction, so a foreign root cannot
     // reach the set above — but this predicate is a SOUNDNESS gate for
-    // two passes and a backend fact, and the one thing s80 established
+    // two passes and a backend fact, and the one thing `430f5a4` established
     // is that a foreign root reaching a disjointness claim is how the
     // miscompile happens. Cheap check, no reliance on the argument.
     let foreign = foreign_roles(f, view);
@@ -617,7 +617,7 @@ fn rle_and_forward(
     // The kill below is a LINEAR scan in RPO, and a back edge is not
     // linear: a call in a loop body runs before the header's second
     // visit, so an entry minted in the preheader is stale inside the
-    // loop even though nothing killed it on the way there (s80 —
+    // loop even though nothing killed it on the way there (`430f5a4` —
     // `licm`'s witness caught this in `memopt` first). Entering a loop
     // header therefore kills whatever that loop's body can write
     // without versioning a token; entries minted INSIDE the body are
@@ -709,7 +709,7 @@ fn rle_and_forward(
                     let ty = f.value_ty(v);
                     let m2 = f.vpool.get(f.insts[inst].results)[0];
                     // A store into foreign storage is a write EVERY
-                    // same-role foreign root can see (s80), and the
+                    // same-role foreign root can see (`430f5a4`), and the
                     // other roots' chains do not version against it —
                     // so their entries die here, by hand. For a local
                     // region the version keying below is the whole
@@ -723,17 +723,17 @@ fn rle_and_forward(
                     avail.insert((m2, p, ty), (v, b, Src::Store));
                 }
                 // A call rides over exactly the regions whose token is
-                // EXHAUSTIVE, and no others (s83, #92 — this used to
-                // drop only the FOREIGN entries, which was s80's rule
+                // EXHAUSTIVE, and no others (`0b6c37e`, #92 — this used to
+                // drop only the FOREIGN entries, which was `430f5a4`'s rule
                 // and half the story).
                 //
                 // - foreign regions: never exhaustive. The callee mints
-                //   its own root over the same runtime memory (s80).
+                //   its own root over the same runtime memory (`430f5a4`).
                 // - a local region whose pointer ESCAPED: reachable
                 //   through a raw pointer with no token operand, which
                 //   is how `__wolf_rt_print_str`-class seams work.
                 //   `dse_dying_regions` has refused to touch these
-                //   since s42; this pass forwarded across them, which
+                //   since `c055bf8`; this pass forwarded across them, which
                 //   is the same hazard class one door over (#92).
                 // - everything else: no token, no effect. That is the
                 //   token discipline's whole dividend and it survives
@@ -815,7 +815,7 @@ fn dse_dying_regions(
                         regions.entry(r).or_default().local_root = true;
                     }
                 }
-                // A foreign region's storage OUTLIVES the frame (s75:
+                // A foreign region's storage OUTLIVES the frame (`c7b7f02`:
                 // the runtime owns it), so its stores are observable
                 // exactly like a caller's — an entry root, never dying.
                 Opcode::RegionForeign => {

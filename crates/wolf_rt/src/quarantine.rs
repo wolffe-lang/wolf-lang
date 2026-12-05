@@ -1,13 +1,13 @@
-//! The debug quarantine allocator (s23's specs; the s23-era plan said
+//! The debug quarantine allocator (specified first; the early plan said
 //! "s32" for the real allocation path, but s32's contract is the task
 //! scheduler — the c06 closeout routed the `--checked` runtime hooks,
-//! and with them this allocator's bodies, to s54, which is here).
+//! and with them this allocator's bodies, here).
 //!
-//! # What it is (D21)
+//! # What it is
 //!
 //! A debug/`--checked`-profile allocator for Tiers 1–3 that turns
 //! latent use-after-free into a **deterministic fault**. It is the
-//! runtime twin of s23's miri-lite: the checker treats freed-region
+//! runtime twin of the checker's miri-lite: the checker treats freed-region
 //! memory as poisoned and never reused (its shadow store keeps dead
 //! allocations forever), and this allocator gives compiled `--checked`
 //! builds the same guarantee against real memory.
@@ -23,7 +23,7 @@
 //!
 //! # Two layers that WILL confuse everyone, so: the distinction
 //!
-//! - The **pool's semantic generation** (`[mem.shared.handle.2]`, s21)
+//! - The **pool's semantic generation** (`[mem.shared.handle.2]`)
 //!   is a *language-visible* value: `handle T` carries it, `pool[h]`
 //!   re-validates it, and a stale handle is a **defined trap**
 //!   (`trap(stale-handle)`) in *every* profile — it is part of the
@@ -36,14 +36,14 @@
 //!   `stale-handle`.
 //!
 //! These are distinct layers by design. The semantic generation is
-//! X5; the debug tag is D21.
+//! X5; the debug tag is the checked build's.
 //!
 //! # Status
 //!
 //! The hook signatures are the frozen interface and the bodies are
 //! now real: a granule store over `std::alloc`, a deterministic tag
 //! PRNG, and the FIFO quarantine the budget bounds. `wolf_rt` stays
-//! dependency-thin (D15) — the backing memory is `std::alloc`, there
+//! dependency-thin — the backing memory is `std::alloc`, there
 //! is no new crate. The checker-side equivalent runs in
 //! [`crate::super`]`::ubcheck` (in `wolf_mem`), so the model was
 //! validated before the runtime grew around it (01 Q6).
@@ -51,7 +51,7 @@
 //! ## Seen red before it was trusted
 //!
 //! `crates/wolf_rt/tests/quarantine_alloc.rs` landed one commit
-//! earlier, against a rename and nothing else. Run on kasumi
+//! earlier, against a rename and nothing else. Run on a development host
 //! (linux x86-64) at that commit, with the bodies still
 //! `unimplemented!`:
 //!
@@ -132,7 +132,7 @@ pub enum FaultKind {
 }
 
 /// The runtime hooks a checked build calls. The signatures are the
-/// frozen interface the `--checked` link path binds and s23's fact
+/// frozen interface the `--checked` link path binds and the checker's fact
 /// docs reference; [`QuarantineAllocator`] implements them.
 pub trait QuarantineHooks {
     /// Allocate `size` bytes, returning the base address and its fresh
@@ -158,7 +158,7 @@ pub trait QuarantineHooks {
 
 /// A runtime region identity (the allocator layer's view; distinct
 /// from the checker's region variables and the type-level region
-/// values). s54 assigns these as regions are created.
+/// values). These are assigned as regions are created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegionId(pub u32);
 
@@ -219,7 +219,7 @@ const GRANULE: usize = 16;
 ///
 /// The tag stream is SplitMix64 from a fixed seed, so the same
 /// sequence of calls draws the same tags and reports the same fault
-/// identities run after run — which is what D21's planted-defect
+/// identities run after run — which is what the planted-defect
 /// suite asserts. "Random" here means "unrelated to the address", not
 /// "unpredictable": an attacker is not the threat model, a dangling
 /// pointer is.
@@ -421,7 +421,7 @@ impl QuarantineHooks for QuarantineAllocator {
         }
         match self.granules[i].state {
             GranuleState::Live => self.quarantine_granule(i, Poison::Freed),
-            // A second free of a quarantined granule is the D21 double
+            // A second free of a quarantined granule is the planted-defect double
             // free. It does not fault here — the trait hands back
             // nothing — it upgrades the poison, so the next `check`
             // through any pointer into the span reports it.
@@ -488,7 +488,7 @@ mod tests {
         let a = QuarantineAllocator::new(QuarantineBudget::default());
         assert_eq!(a.budget_bytes, 64 << 20);
         assert_eq!(Tag::UNTAGGED, Tag(0));
-        // The four planted-defect fault identities the D21 acceptance
+        // The four planted-defect fault identities the acceptance
         // suite asserts are stable across runs.
         let kinds = [
             FaultKind::RegionFreed,
@@ -503,7 +503,7 @@ mod tests {
     fn no_hook_is_a_stub_any_more() {
         // The inverse of the test this replaces, and the reason it is
         // written as an assertion rather than deleted: the old
-        // `#[should_panic(expected = "s54")]` would go green again the
+        // `#[should_panic]` on the old message would go green again the
         // moment anyone put the `unimplemented!` back.
         let mut a = QuarantineAllocator::new(QuarantineBudget::default());
         let (addr, tag) = a.alloc(8);

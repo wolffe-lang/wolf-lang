@@ -1,9 +1,9 @@
-//! The s28 native runtime surface — the symbols compiled wolf code
-//! links against. Minimal by law (D15): a trap reporter and the v0
+//! The native runtime surface — the symbols compiled wolf code
+//! links against. Minimal by law: a trap reporter and the v0
 //! bump-region allocator, nothing else. `wolf_codegen_clif` emits
 //! calls to these names; the driver's link step pulls in this crate's
-//! staticlib. s31 grows this into the real runtime model; the SYMBOL
-//! CONTRACT here is what s28 freezes.
+//! staticlib. `0a68e8c` grows this into the real runtime model; the SYMBOL
+//! CONTRACT here is frozen.
 //!
 //! # The trap contract
 //!
@@ -23,12 +23,12 @@
 //! erased at codegen — ordering is the code's; the shims only move
 //! memory. `sync.freeze` is a no-op at runtime in v0 (freezing is a
 //! verifier-enforced capability change, not yet a page-protection
-//! one); `rc.dup`/`rc.drop` will land with the shared tier (s42).
+//! one); `rc.dup`/`rc.drop` will land with the shared tier (`c055bf8`).
 //!
-//! # The ambient region (s76, wolf-lang#81)
+//! # The ambient region (`fa1ede7`, wolf-lang#81)
 //!
 //! `[mem.region.create.3]`: an allocation lands in the AMBIENT region
-//! at its site, and D12 says a callee allocates into its CALLER's
+//! at its site, and a callee allocates into its CALLER's
 //! region by default — so "ambient" is a DYNAMIC property of the call
 //! stack, not a lexical one, exactly as `wolf_mem`'s checker models it
 //! (its own `ambient` stack). The native tier realizes it as one
@@ -54,7 +54,7 @@ use std::io::Write as _;
 /// deterministic, never a real signal — the trap is a reported outcome,
 /// not a crash).
 ///
-/// One number on every native host (D70, s60a): the trap path never
+/// One number on every native host (wolf-lang#207): the trap path never
 /// raises a signal or an exception — codegen's per-site cold block
 /// CALLS [`__wolf_rt_trap_at`], which writes the report and hands the
 /// status to `std::process::exit` (`_exit`/`exit_group` on unix,
@@ -66,7 +66,7 @@ use std::io::Write as _;
 /// at any tier (the release tier declares the same `noreturn` call).
 pub const TRAP_EXIT_CODE: i32 = 134;
 
-/// Trap kind codes — the closed s06 conformance vocabulary, numbered.
+/// Trap kind codes — the closed conformance vocabulary, numbered.
 /// Codegen passes these as immediates; [`trap_kind_name`] spells them.
 pub mod trap_code {
     pub const OVERFLOW: i32 = 1;
@@ -81,7 +81,7 @@ pub mod trap_code {
     pub const RACE: i32 = 10;
     pub const UB: i32 = 11;
     /// `[conc.deadlock.trap]` / `[conc.deadlock.self]` — added to the
-    /// closed `[conf.trap.set]` by the spec/03 amendment (s33: the
+    /// closed `[conf.trap.set]` by the spec/03 amendment (`f0da6e6`: the
     /// `when` runtime's self-acquisition detection fires it).
     pub const DEADLOCK: i32 = 12;
     /// Physical stack exhaustion, uncontained ([conf.trap.stack]).
@@ -111,8 +111,8 @@ pub fn trap_kind_name(code: i32) -> &'static str {
     }
 }
 
-/// Render the trap report (s125). The FIRST line is the machine
-/// contract and stays byte-identical to what it has been since s28 —
+/// Render the trap report (`e561c6f`). The FIRST line is the machine
+/// contract and stays byte-identical to what it has always been —
 /// `wolf-trap: <kind>` with the whole remainder as the kind (both
 /// harness parsers take it that way), so the site goes on its OWN
 /// line:
@@ -133,10 +133,10 @@ fn write_trap_report(w: &mut impl std::io::Write, kind: i32, site: Option<(&str,
     }
 }
 
-/// The proc-containment seam (s132, D68): when procs exist, a trap on
+/// The proc-containment seam (wolf-lang#204): when procs exist, a trap on
 /// a task INSIDE a proc is contained at the proc boundary — the proc
 /// dies with reason `fault(kind)`, the process lives ([conc.proc.1],
-/// [conc.proc.exit]). Same D15 posture as [`RegionLedgerHooks`]: the
+/// [conc.proc.exit]). Same pay-for-what-you-use posture as [`RegionLedgerHooks`]: the
 /// proc registry's lazy init installs the hook, a no-proc binary
 /// links none of the proc layer and pays one null-check on the trap
 /// path (which is already cold and terminal). The hook DIVERGES when
@@ -150,7 +150,7 @@ static TRAP_CONTAIN: std::sync::atomic::AtomicPtr<()> =
 /// Install the trap-containment hook (once, from the proc registry's
 /// lazy init).
 // The proc layer is the only caller, and it rides the task layer's
-// platform gate: a host without it (freebsd until s61) compiles the
+// platform gate: a host without it (freebsd, for now) compiles the
 // seam and never installs a hook — dead by cfg, not by design.
 #[cfg_attr(
     not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
@@ -180,7 +180,7 @@ fn try_contain_trap(kind: i32) {
 /// sites with no source coordinates (synthetic functions, spanless
 /// instructions); user-code sites carry them via [`__wolf_rt_trap_at`].
 /// A trap on a task inside a proc never reaches the report: it is
-/// contained at the proc boundary as reason `fault(kind)` (D68,
+/// contained at the proc boundary as reason `fault(kind)` (see
 /// [`try_contain_trap`]) — the `wolf-trap:` stderr line is the
 /// PROCESS outcome's, and a contained trap is not a process outcome.
 ///
@@ -262,17 +262,17 @@ pub(crate) fn trap_with_message(kind: i32, message: &str) -> ! {
     }
     let _ = err.flush();
     drop(err);
-    // s248 (`[os.term.restore]`): the registered terminal restore, after
+    // wolf-lang#804 (`[os.term.restore]`): the registered terminal restore, after
     // the report, before the process ends.
     crate::term::restore_now();
-    // The fault path dumps too (s45): the counters up to the trap are
+    // The fault path dumps too (`9f7bdfe`): the counters up to the trap are
     // exactly the execution that happened, and a program that traps is
     // the one you most want a profile of. No-op in a normal build.
     crate::prof::dump_on_exit();
     std::process::exit(TRAP_EXIT_CODE)
 }
 
-/// [`__wolf_rt_trap`] with the trap SITE (s125): the first stderr line
+/// [`__wolf_rt_trap`] with the trap SITE (`e561c6f`): the first stderr line
 /// is byte-identical to the site-less form (the harness ABI), and a
 /// second line names where — `  at <file>:<line>:<col>`, 1-based,
 /// pointing at the statement whose check fired (the WIR srcspan the
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn __wolf_rt_trap_at(
     line: i64,
     col: i64,
 ) -> ! {
-    // Containment first (D68): inside a proc the site rides the
+    // Containment first: inside a proc the site rides the
     // reason's fault kind, not stderr — the proc dies, not the
     // process, and the harness line would misreport an outcome.
     let assertion = take_assert_details();
@@ -311,13 +311,13 @@ pub unsafe extern "C" fn __wolf_rt_trap_at(
     }
     let _ = err.flush();
     drop(err);
-    // s248 (`[os.term.restore]`): the restore after the report.
+    // wolf-lang#804 (`[os.term.restore]`): the restore after the report.
     crate::term::restore_now();
     crate::prof::dump_on_exit();
     std::process::exit(TRAP_EXIT_CODE)
 }
 
-/// `main` returned an error value (D30, s29 `[abi.err]`): the
+/// `main` returned an error value (`6bfff9a` `[abi.err]`): the
 /// documented process behavior is `error: <tag name>` on STDOUT
 /// (matching the reference interpreter) and exit 1 — an error return
 /// is a reported outcome, never a trap and never an unwind. The tag's
@@ -346,26 +346,26 @@ pub extern "C" fn __wolf_rt_main_err(tag: i64, len: i64, w0: i64, w1: i64, w2: i
     }
     let _ = out.flush();
     drop(out);
-    // s248 (`[os.term.restore]`): main's error is an exit the runtime owns.
+    // wolf-lang#804 (`[os.term.restore]`): main's error is an exit the runtime owns.
     crate::term::restore_now();
     crate::prof::dump_on_exit();
     std::process::exit(1)
 }
 
 /// The status of a program whose runtime could not start
-/// (`[os.net.reactor]`, s239): 71, `EX_OSERR` in sysexits(3) — "an
+/// (`[os.net.reactor]`, wolf-lang#760): 71, `EX_OSERR` in sysexits(3) — "an
 /// operating system error has been detected", its example a pipe that
 /// cannot be made. Not a trap (no `wolf-trap:` line, never 134): no
 /// line of the program ran.
 pub const START_FAILED_EXIT: i32 = 71;
 
-/// The readiness set, made before `main` (s239, wolf-lang#750,
+/// The readiness set, made before `main` (wolf-lang#760, wolf-lang#750,
 /// `[os.net.reactor]`). The entry shim calls this first in a program
 /// that names a call which can park in the reactor (the net calls that
 /// wait: accept, the reads, the writes); a program that names none never
-/// calls it and carries no set and no reactor thread (D15). When the
+/// calls it and carries no set and no reactor thread. When the
 /// host refuses the set or its thread the program does not start: one
-/// line on stderr, `wolf: …`, and [`START_FAILED_EXIT`]. Until s239 the
+/// line on stderr, `wolf: …`, and [`START_FAILED_EXIT`]. Until wolf-lang#760 the
 /// set was made at the first park and its refusal asserted, so a
 /// process that had used its descriptors up before it first parked
 /// ended there, after its own lines had run (lobo 0.1.2 and 0.1.3,
@@ -384,15 +384,15 @@ pub extern "C" fn __wolf_rt_reactor_start() {
     }
 }
 
-/// The signal hub, made before `main` (s243, wolf-lang#763,
-/// `[os.signal.hub]`, ruling #80's rule). The entry shim calls this in a
+/// The signal hub, made before `main` (wolf-lang#772, wolf-lang#763,
+/// `[os.signal.hub]`). The entry shim calls this in a
 /// program that names a call which makes the hub — `os_signal_listen`,
 /// `os_signal_wait`, `os_signal_wait_fd` — after the readiness set when
 /// both are named; a program that names none never calls it and carries
-/// no signal pipe and no drain thread (D15). When the host refuses the
+/// no signal pipe and no drain thread. When the host refuses the
 /// hub's pipes or its thread the program does not start: one line on
 /// stderr, `wolf: …`, and [`START_FAILED_EXIT`], as for the readiness
-/// set. Until s243 the first `os_signal_listen` or `os_signal_wait` made
+/// set. Until wolf-lang#772 the first `os_signal_listen` or `os_signal_wait` made
 /// it and a refusal there aborted the process (134), after its own lines
 /// had run. Off the signal module's hosts there is no hub to make.
 #[unsafe(no_mangle)]
@@ -409,10 +409,10 @@ pub extern "C" fn __wolf_rt_signal_start() {
     }
 }
 
-/// s246 (wolf-lang#781, `[os.signal.wait.fd]`): the descriptor waits'
+/// wolf-lang#789 (wolf-lang#781, `[os.signal.wait.fd]`): the descriptor waits'
 /// shared wake pipe, made before `main` after the hub in a program that
 /// names `os_signal_wait_fd`, so a wait makes no descriptor while the
-/// program runs (s245 moved one the host put on a closed 0, 1 or 2, but
+/// program runs (wolf-lang#779 moved one the host put on a closed 0, 1 or 2, but
 /// the move came after the `pipe`, and another task's `fs_fstat(1)` saw
 /// the pipe there in between). A refusal is the hub's: one stderr line,
 /// [`START_FAILED_EXIT`].
@@ -430,7 +430,7 @@ pub extern "C" fn __wolf_rt_signal_wait_fd_start() {
     }
 }
 
-// ---- the v0 print path (s31) ---------------------------------------------
+// ---- the v0 print path (`0a68e8c`) ---------------------------------------------
 //
 // `print`/`print_raw` lower to per-segment calls: literal chunks and
 // str values through [`__wolf_rt_print_str`], integer holes through
@@ -482,9 +482,9 @@ pub extern "C" fn __wolf_rt_print_bool(v: i8) {
 
 /// First-chunk size, and the base of the geometric chunk ladder below.
 ///
-/// s76 shrank this from 16 KiB: a region's first chunk is a fixed cost
+/// `fa1ede7` shrank this from 16 KiB: a region's first chunk is a fixed cost
 /// every region pays on its first allocation, and at 16 KiB that cost
-/// dominated the whole point of the thing — once s76 made a scratch
+/// dominated the whole point of the thing — once `fa1ede7` made a scratch
 /// region actually hold its container, `b3_churn` — one region per
 /// request, ~430 bytes of it used — paid a 16 KiB calloc per request
 /// and ran 3x SLOWER than the leaking version it replaced. The ladder
@@ -495,7 +495,7 @@ pub extern "C" fn __wolf_rt_print_bool(v: i8) {
 /// #113 removed the zeroing and the per-cycle heap traffic: chunks are
 /// `MaybeUninit` capacity (a bump allocator never needs zeroed memory)
 /// and retire to a per-thread pool instead of the host allocator — see
-/// [`take_chunk`]/[`retire_chunk`] for where the s76 determinism aid
+/// [`take_chunk`]/[`retire_chunk`] for where the `fa1ede7` determinism aid
 /// (debug builds read a stable 0) now lives.
 const CHUNK_MIN: usize = 1024;
 /// Ceiling of the geometric ladder — past this, chunks stay this size
@@ -517,11 +517,11 @@ fn chunk_size(nth: usize, size: usize) -> usize {
 /// One 16-byte, 16-aligned block of chunk capacity. `Chunk` stores
 /// BLOCKS rather than bytes so the box allocation itself carries a
 /// formal `Layout` alignment of [`ALIGN`] — the base guarantee every
-/// 16-grained grant stands on (s101). Before this type the base was
+/// 16-grained grant stands on (`262fbed`). Before this type the base was
 /// `Box<[MaybeUninit<u8>]>`, formal alignment ONE: the `align 16` the
 /// LLVM tier has claimed on `__wolf_rt_region_alloc` results since
 /// report 10 delta 2 was resting on the host allocator's habit, and
-/// a habit is not a guarantee (the D44-addendum hole class, wearing
+/// a habit is not a guarantee (a known hole class, wearing
 /// an alignment hat).
 #[repr(C, align(16))]
 pub(crate) struct ChunkBlock([core::mem::MaybeUninit<u8>; ALIGN]);
@@ -552,9 +552,9 @@ impl Chunk {
 /// (`wolf_mem::moves`, forward maybe-uninit dataflow), container
 /// access is len-bounded, and ubcheck's L1 tracks per-byte
 /// initialization in its OWN shadow store, never through this memory.
-/// DEBUG builds keep the s76 determinism aid — a latent
+/// DEBUG builds keep the `fa1ede7` determinism aid — a latent
 /// runtime/lowering bug reads a stable 0, not garbage — exactly where
-/// bugs are hunted; the release runtime pays nothing (the D21 posture:
+/// bugs are hunted; the release runtime pays nothing (the debug-quarantine posture:
 /// "release builds get the plain arena/pool paths").
 pub(crate) fn new_chunk(cap: usize) -> Chunk {
     debug_assert_eq!(cap % ALIGN, 0, "chunk capacities are 16-grained");
@@ -616,7 +616,7 @@ thread_local! {
 }
 
 /// Give the calling thread's pooled chunks and region headers back to
-/// the host — for a thread that will never open a region again (s228:
+/// the host — for a thread that will never open a region again (wolf-lang#668:
 /// a worker parked for good after a contained trap, `task::pool`). A
 /// trap that fired inside a pool visit leaves the pool borrowed; then
 /// it stays as it is.
@@ -654,7 +654,7 @@ fn take_chunk(cap: usize) -> Chunk {
                 core::ptr::write_bytes(c.as_mut_ptr().cast::<u8>(), 0, cap);
             }
             // The base guarantee holds for POOLED chunks by the same
-            // type-level fact as fresh ones (s101); the assertion pins
+            // type-level fact as fresh ones (`262fbed`); the assertion pins
             // reuse to it all the same.
             debug_assert_eq!(c.as_mut_ptr().addr() % ALIGN, 0);
             c
@@ -677,13 +677,13 @@ fn retire_chunk_into(p: &mut ChunkPool, c: Chunk) {
     }
 }
 
-/// The proc-ledger seam (s34, sprint Target 2): when procs exist, the
+/// The proc-ledger seam (`b918bad`, sprint Target 2): when procs exist, the
 /// proc layer accounts every region create/free against its owning
 /// proc (count + bytes — the per-proc resource accounting Erlang
 /// never had) and bulk-frees the ledger on proc exit. The seam is a
 /// function-pointer table installed by the proc registry's lazy init:
 /// a binary that never spawns a proc never installs it, keeps zero
-/// static reference from region code into the proc layer (D15 — the
+/// static reference from region code into the proc layer (pay-for-what-you-use — the
 /// `--gc-sections` link drops the registry outright), and pays one
 /// null-check per region create/free.
 pub(crate) struct RegionLedgerHooks {
@@ -717,7 +717,7 @@ fn ledger_hooks() -> Option<&'static RegionLedgerHooks> {
 
 /// A region's current ledger weight in bytes (the proc layer reads it
 /// at ownership-transfer seams — `region_transfer`/`region_adopt`; the
-/// s76 region litmus reads it to attribute a container's storage to the
+/// `fa1ede7` region litmus reads it to attribute a container's storage to the
 /// region that was ambient at its allocation site).
 ///
 /// # Safety
@@ -729,7 +729,7 @@ pub unsafe fn region_bytes(handle: *mut core::ffi::c_void) -> usize {
     r.bytes
 }
 
-/// The `region_bytes(r)` builtin's shim (s131, #187): the region's
+/// The `region_bytes(r)` builtin's shim (wolf-lang#202, #187): the region's
 /// ledger weight, surfaced to wolf code. The number is the exact,
 /// alignment-rounded total ever charged to the region — monotone
 /// within the region's lifetime (a container's growth charges the new
@@ -747,7 +747,7 @@ pub unsafe extern "C" fn __wolf_rt_region_bytes(handle: *mut core::ffi::c_void) 
 }
 
 /// Chunk capacity currently owned by LIVE regions, process-wide — the
-/// runtime's own reclamation accounting (s76 target 3). Maintained at
+/// runtime's own reclamation accounting (`fa1ede7` target 3). Maintained at
 /// CHUNK granularity, so the per-allocation bump path pays nothing: a
 /// counter bump happens only when a region takes a new chunk from the
 /// system allocator and when a region hands its chunks back.
@@ -763,7 +763,7 @@ pub fn live_region_bytes() -> usize {
     LIVE_REGION_BYTES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The `live_region_bytes()` builtin's shim (s131, #187): the
+/// The `live_region_bytes()` builtin's shim (wolf-lang#202, #187): the
 /// process-wide chunk capacity owned by live named regions, surfaced
 /// to wolf code. Chunk-granular by design (the reclamation counter,
 /// not an RSS proxy): it rises when a region takes a chunk, falls
@@ -774,7 +774,7 @@ pub extern "C" fn __wolf_rt_live_region_bytes() -> i64 {
     live_region_bytes() as i64
 }
 
-// ---- the ambient region slot (s76) ---------------------------------------
+// ---- the ambient region slot (`fa1ede7`) ---------------------------------------
 
 thread_local! {
     /// The region an allocation with no explicit target lands in
@@ -838,12 +838,12 @@ pub unsafe extern "C" fn __wolf_rt_region_ambient_leave(prev: *mut core::ffi::c_
     AMBIENT_REGION.with(|c| c.set(prev));
 }
 
-/// s150 (wolf-lang#300): a capturing closure's callable record — the
+/// wolf-lang#315 (wolf-lang#300): a capturing closure's callable record — the
 /// entry word, then its captures copied in (`[abi.native.closure]`) —
 /// lives in the AMBIENT region of the frame that creates it: the
 /// `[mem.region.create.3]` placement every container gets, so the
 /// value outlives its frame exactly as far as any other value built
-/// there (D12: a callee allocates into its caller's region), and a
+/// there (a callee allocates into its caller's region), and a
 /// `region { }` around a closure-building loop bounds the records the
 /// way it bounds a `List`. A null slot is the process root, as for
 /// containers. The record is never freed on its own: it dies with its
@@ -879,7 +879,7 @@ struct Region {
     /// through the proc-ledger seam.
     bytes: usize,
     /// Creation-time byte budget on the LEDGER (`[mem.region.cap.1]`,
-    /// D68/#187): an allocation that would take `bytes` past this
+    /// #187): an allocation that would take `bytes` past this
     /// traps `alloc-contract` at the site. `usize::MAX` = today's
     /// unbounded region (the absent-cap default), so the hot path pays
     /// exactly one always-predictable compare. The cap is charged in
@@ -914,7 +914,7 @@ pub extern "C" fn __wolf_rt_region_new() -> *mut core::ffi::c_void {
 }
 
 /// `region_set_cap` — install the creation-time byte budget
-/// (`[mem.region.cap.1]`, D68/#187). The lowering calls this
+/// (`[mem.region.cap.1]`, #187). The lowering calls this
 /// immediately after [`__wolf_rt_region_new`], before any allocation
 /// can land in the region, so the budget is creation-time in every
 /// observable sense. A negative budget is an allocation-contract
@@ -959,7 +959,7 @@ pub unsafe extern "C" fn __wolf_rt_region_alloc(
     // fits i64 and the add is at most +15.
     let size = ((size as usize) + (ALIGN - 1)) & !(ALIGN - 1);
     let size = size.max(ALIGN);
-    // The cap compare (`[mem.region.cap.1]`, D68 — s131's "one field
+    // The cap compare (`[mem.region.cap.1]`, wolf-lang#202's "one field
     // + one compare"): a charge that would take the LEDGER past the
     // budget is trap(alloc-contract) AT this allocating site. At-cap-
     // exactly is not a breach — the next byte is (`>` against the
@@ -1059,7 +1059,7 @@ pub unsafe extern "C" fn __wolf_rt_region_freeze(_handle: *mut core::ffi::c_void
 /// Runtime startup before user main; no workers or other descriptors are
 /// made. Defined on every host; it registers the main thread only where
 /// `task` and its guard reporter exist (linux, macOS, windows: `lib.rs`'s
-/// gate on `pub mod task`). Since s267 the entry shim calls
+/// gate on `pub mod task`). Since wolf-lang#963 the entry shim calls
 /// [`__wolf_rt_main_start`], which ends here; this symbol stays exported
 /// for objects an older compiler made.
 #[unsafe(no_mangle)]
@@ -1068,9 +1068,9 @@ pub extern "C" fn __wolf_rt_stack_start() {
     crate::task::enter_main_thread();
 }
 
-/// The entry shim's first call (s267, wolf-lang#962, `[abi.target.main]`):
+/// The entry shim's first call (wolf-lang#963, wolf-lang#962, `[abi.target.main]`):
 /// on linux-gnu, glibc's arena limit settled at its test bound, so glibc
-/// never reads the CPU count once threads run (s286, #1051,
+/// never reads the CPU count once threads run (wolf-lang#1077, #1051,
 /// [`crate::arena`]); then the C entry's `(argc, argv, envp)`, recorded for
 /// the argv readers before user `main` runs ([`crate::os`]'s entry record),
 /// then the main thread's start-up ([`__wolf_rt_stack_start`]). One call
@@ -1143,9 +1143,9 @@ mod tests {
         }
     }
 
-    /// s76: the geometric chunk ladder. A small scratch region pays one
+    /// `fa1ede7`: the geometric chunk ladder. A small scratch region pays one
     /// small zeroed chunk (the whole reason `b3_churn` is 1.7x faster
-    /// after s76 than the leaking version before it); a big region still
+    /// after `fa1ede7` than the leaking version before it); a big region still
     /// reaches its size in O(log n) chunks; an oversized ask gets an
     /// exact chunk of its own.
     #[test]
@@ -1169,7 +1169,7 @@ mod tests {
     // here. Its litmus is `tests/region_containers.rs`, one test alone
     // in its own process, where `before == after` is exact.
 
-    /// s101: the base guarantee is the TYPE's, not the allocator's.
+    /// `262fbed`: the base guarantee is the TYPE's, not the allocator's.
     /// Under the old `Box<[MaybeUninit<u8>]>` base (formal Layout
     /// alignment 1) the const half of this test did not exist to
     /// fail, and the runtime half held only by the host allocator's
@@ -1191,7 +1191,7 @@ mod tests {
         assert_eq!(pooled.as_mut_ptr().addr() % ALIGN, 0);
     }
 
-    /// s125: the trap report's two-line contract. The FIRST line is a
+    /// `e561c6f`: the trap report's two-line contract. The FIRST line is a
     /// parsed ABI (both harness drivers `strip_prefix("wolf-trap:")`
     /// and take the whole remainder as the kind) — it must stay
     /// byte-identical whether or not a site rides along; the site is

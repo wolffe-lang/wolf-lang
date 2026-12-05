@@ -2,7 +2,7 @@
 //!
 //! One red test per sink class of `[ct.taint.sink]` — E1601 through
 //! E1606, each with its rendered diagnostic as a reviewed snapshot
-//! (s10 catalog discipline; `cargo xtask diag-catalog` enforces the
+//! (the catalog discipline; `cargo xtask diag-catalog` enforces the
 //! pairing) — plus the green shapes: the honest branch-free kernel,
 //! the `public(…)` exemption, secret-into-secret composition, and the
 //! off-by-default proof (the same violating body without the

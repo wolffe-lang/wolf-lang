@@ -1,4 +1,4 @@
-//! The origin marker scan (s126, D61 — `[gram.attr.index]`).
+//! The origin marker scan (`c1ca543`, `[gram.attr.index]`).
 //!
 //! `#![index(0|1)]` on the file and `#[index(0|1)]` on a statement or
 //! item decide whether subscripts in their lexical scope count from 0
@@ -12,7 +12,7 @@
 //! not the literal `0` or `1` (wrong number, missing, several, the
 //! `index = …` spelling), a node that chose its origin twice, and a
 //! file-wide `#![…]` attribute naming anything but `index` (the inner
-//! form is strict from birth — D61). Misplaced `#![…]` position is the
+//! form is strict from birth). Misplaced `#![…]` position is the
 //! parser's E0211, not ours.
 
 use wolf_ast::{GreenNode, SyntaxKind};

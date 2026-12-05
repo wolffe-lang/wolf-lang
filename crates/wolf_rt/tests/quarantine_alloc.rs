@@ -1,4 +1,4 @@
-//! The debug quarantine allocator's behaviour (D21).
+//! The debug quarantine allocator's behaviour.
 //!
 //! # Seen red before it was trusted
 //!
@@ -150,7 +150,7 @@ fn quarantine_holds_a_freed_granule_until_the_budget_forces_reuse() {
 
 #[test]
 fn the_fault_identity_is_stable_across_runs() {
-    // D21's contract: the planted-defect suite asserts the SAME fault
+    // The contract: the planted-defect suite asserts the SAME fault
     // for the same program, run after run. Two identical allocator
     // lifetimes must agree on tag and verdict.
     let run = || {

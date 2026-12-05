@@ -1,5 +1,5 @@
 //! Value-range analysis on e-SSA/π-node ranges, with the X3 claw-back
-//! clients (s42 target 4 + amendment 3).
+//! clients (`c055bf8` target 4 + amendment 3).
 //!
 //! # The e-SSA/π form, without materialization
 //!
@@ -10,15 +10,15 @@
 //! only entry. The analysis therefore keys refinements by
 //! (edge-target block, value) and intersects them along a query
 //! block's dominator chain — the π environment IS the dominator path.
-//! Ranges seed from `iconst` payloads, `range` FACTS (s26's channel:
+//! Ranges seed from `iconst` payloads, `range` FACTS (the lowering's channel:
 //! the input, not a re-derivation — D2), checked-op postconditions,
 //! and induction lower bounds (a header parameter whose back-edge
 //! argument is a positive-step checked increment never descends below
 //! its entry value).
 //!
-//! # Loop-carried parameters (s85)
+//! # Loop-carried parameters (`76820c5`)
 //!
-//! D44 held X3 on the argument that checked arithmetic's measured cost
+//! The checked-arithmetic decision held X3 on the argument that checked arithmetic's measured cost
 //! was an optimizer gap rather than a semantics problem, and named the
 //! gap: a loop that sums bounded values could not prove its
 //! accumulator safe, because an accumulator is not an induction
@@ -61,7 +61,7 @@
 //! - **Branch folding by ranges**: a `br` whose comparison is decided
 //!   by refined ranges becomes a `jmp` — a bounds check dominated by
 //!   a proving comparison dies here, trap arm and all.
-//! - **Branch folding by RELATION** (s75): intervals cannot prove
+//! - **Branch folding by RELATION** (`c7b7f02`): intervals cannot prove
 //!   `i <u n` from `i <s n`, because the fact is relational and an
 //!   interval domain forgets relations the moment it abstracts. So the
 //!   π seeding keeps the comparison itself alongside the ranges it
@@ -71,8 +71,8 @@
 //!   both operands provably non-negative — and the interval channel
 //!   supplies exactly that non-negativity). This is what discharges
 //!   `l[i]`'s bounds check inside `while i < l.len`, which is the
-//!   shape the container work of s75 made common.
-//! - **Branch folding by relation, AFFINE** (s78, wolf-lang#82's
+//!   shape the container work of `c7b7f02` made common.
+//! - **Branch folding by relation, AFFINE** (`7935cbd`, wolf-lang#82's
 //!   sibling finding): a stencil's guard is `i < len - 1` and its
 //!   indices are `i - 1`, `i`, `i + 1` — every one an affine offset
 //!   away from the pair the guard related, so the same-pair rule
@@ -97,7 +97,7 @@
 //!   copy keeps every check — behavior is identical on both paths,
 //!   only the proven-impossible traps are gone from the hot one.
 //!   Loops containing calls never version (schedule points, spec/07).
-//!   With s85's trip-scaled rule underneath it, this client now fires
+//!   With `76820c5`'s trip-scaled rule underneath it, this client now fires
 //!   for REDUCTIONS as well as scaled indices: `n <= K` above the loop
 //!   bounds the trip count, which bounds the sum. The fast copy is not
 //!   unchecked arithmetic — it is arithmetic whose check was
@@ -140,7 +140,7 @@ pub(crate) fn run(
     run_with_metrics(m, fid, verify_each, th, stats, true)
 }
 
-/// [`run`] as a REVISIT (s102): licm just hoisted something, so a
+/// [`run`] as a REVISIT (`a3f537f`): licm just hoisted something, so a
 /// guard the first visit saw as loop-defined may now be a versioning
 /// candidate. Metrics are NOT recounted — a remaining check re-seen
 /// is not a new check, and the X3 rate's denominator counts each
@@ -206,7 +206,7 @@ struct RangeCx<'a> {
     /// Refinements per single-entry branch target: (block, value) → range.
     pi: HashMap<(Block, Value), Range>,
     /// The RELATION that held on the edge into a single-entry target,
-    /// as `(cc, a, b)` already oriented to the taken edge (s75). The
+    /// as `(cc, a, b)` already oriented to the taken edge (`c7b7f02`). The
     /// interval channel above is a projection of this; keeping the
     /// pair is what lets a later comparison over the same two values
     /// be decided outright.
@@ -214,7 +214,7 @@ struct RangeCx<'a> {
     /// Range per value at its DEF site (memoized; π information from
     /// the def block's dominator chain propagates through arithmetic).
     base: HashMap<Value, Range>,
-    /// Affine decomposition memo (s78): `v == affine[v].0 +
+    /// Affine decomposition memo (`7935cbd`): `v == affine[v].0 +
     /// affine[v].1` as MATHEMATICAL integers on every execution that
     /// reaches v's definition.
     affine: HashMap<Value, (Value, i128)>,
@@ -230,7 +230,7 @@ struct RangeCx<'a> {
     visiting: HashSet<Value>,
     /// Instruction placement (batch-computed; the egg discipline).
     place: HashMap<Inst, Block>,
-    /// Trip-count bounds per loop header (s85), memoized: how many
+    /// Trip-count bounds per loop header (`76820c5`), memoized: how many
     /// times the header's back edges can be traversed.
     trip: HashMap<Block, Option<i128>>,
     /// Recursion guard for the above (a trip query asks for the
@@ -287,7 +287,7 @@ impl<'a> RangeCx<'a> {
         // the seeds, seed π, then drop the derived memos so every
         // client query re-derives against the finished environment.
         // (Without this a trip bound computed mid-seed reads a loop
-        // counter as unbounded and memoizes the answer — s85.)
+        // counter as unbounded and memoizes the answer — `76820c5`.)
         let seeded = cx.base.clone();
         cx.seed_pi(cfg);
         cx.base = seeded;
@@ -389,7 +389,7 @@ impl<'a> RangeCx<'a> {
         // both sides are known non-negative.
         let nonneg = ra.0 >= 0 && rb.0 >= 0;
         // Collected first, applied below: an affine subject refines its
-        // BASE too (s78), and computing the decomposition needs `self`.
+        // BASE too (`7935cbd`), and computing the decomposition needs `self`.
         let mut puts: Vec<(Value, Range)> = Vec::new();
         let mut put = |v: Value, r: Range| puts.push((v, r));
         match cc {
@@ -586,7 +586,7 @@ impl<'a> RangeCx<'a> {
     /// - **monotonicity** — a checked constant-step increment never
     ///   descends below its entry floor, because the descent it would
     ///   need is the wrap a checked op traps on instead;
-    /// - **trip-scaled accumulation** (s85) — a parameter incremented
+    /// - **trip-scaled accumulation** (`76820c5`) — a parameter incremented
     ///   once per iteration by a BOUNDED (not necessarily constant)
     ///   delta cannot travel further than the trip count times that
     ///   delta's extreme. This is the rule a summation needs: `acc =
@@ -676,7 +676,7 @@ impl<'a> RangeCx<'a> {
         }
     }
 
-    /// The trip-scaled accumulator bound (s85, D44's first mechanism).
+    /// The trip-scaled accumulator bound (`76820c5`, the first mechanism).
     ///
     /// Every back edge feeds `v ± d` where `d` is bounded but need not
     /// be constant, so after `k` iterations `v = entry + Σ d_i` with
@@ -778,7 +778,7 @@ impl<'a> RangeCx<'a> {
     }
 
     /// An upper bound on how many times the back edges of the loop
-    /// headed at `h` can be traversed (s85), or `None` when none is
+    /// headed at `h` can be traversed (`76820c5`), or `None` when none is
     /// derivable.
     fn trip_bound(&mut self, h: Block) -> Option<i128> {
         if let Some(&t) = self.trip.get(&h) {
@@ -1076,7 +1076,7 @@ impl<'a> RangeCx<'a> {
     }
 
     /// Is `icmp.cc a, b` decided by a comparison over the SAME pair
-    /// that held on the way into `block` (s75)? Walks the dominator
+    /// that held on the way into `block` (`c7b7f02`)? Walks the dominator
     /// chain, newest first, and stops at the first relation that
     /// decides — a relation that does not decide is no reason to stop
     /// looking at the ones above it.
@@ -1134,7 +1134,7 @@ impl<'a> RangeCx<'a> {
         None
     }
 
-    /// The affine generalization (s78): decide `a cc b` from known
+    /// The affine generalization (`7935cbd`): decide `a cc b` from known
     /// relations over the same pair of affine BASES, by intervals on
     /// the bases' difference.
     ///
@@ -1373,7 +1373,7 @@ fn provable(cx: &mut RangeCx, view: &ModView, f: &Function, inst: Inst, b: Block
     }
 }
 
-/// The relation a just-proven check rewrite establishes (s102): with
+/// The relation a just-proven check rewrite establishes (`a3f537f`): with
 /// no overflow possible, `x + y` is EXACT, so a sign on one operand's
 /// range orders the result against the other operand. Recorded into
 /// the block's relation list — the same store the π machinery feeds —
@@ -1448,13 +1448,13 @@ fn eliminate_round(
                 if ok {
                     rewrites.push(inst);
                     // The proof just made is a RELATION the branch
-                    // folder can spend (s102, d2's skeleton): a
+                    // folder can spend (`a3f537f`, d2's skeleton): a
                     // no-overflow `x + y` with `y >= 0` is EXACTLY
                     // `result >= x` — recorded where later
                     // comparisons in dominated positions will walk.
                     // Keyed on the proof, never the opcode: a user's
                     // `wrapping[T]` op minted the same wrap form and
-                    // proves nothing (the D44-addendum hole; this
+                    // proves nothing (the wrap-form hole; this
                     // records only what `provable` established).
                     record_rewrite_relation(&mut cx, f, inst, b);
                     if count_metrics && in_loop {
@@ -1484,7 +1484,7 @@ fn eliminate_round(
                     // Intervals first (cheap, and they subsume the
                     // relational answer when they can give one), then
                     // the relation over the same pair, then the same
-                    // relation read through affine offsets (s78).
+                    // relation read through affine offsets (`7935cbd`).
                     let decided = by_range
                         .or_else(|| cx.decide_rel(cc, x, y, b))
                         .or_else(|| cx.decide_rel_affine(cc, x, y, b));
@@ -1676,7 +1676,7 @@ fn version_loops(
     twins
 }
 
-/// One buffer pair the overlap guard separates (s104): the loop
+/// One buffer pair the overlap guard separates (`62da7cf`): the loop
 /// writes one container chain and reads another, with each buffer's
 /// header — and therefore its len — loop-invariant at version time.
 struct OverlapPair {
@@ -1688,7 +1688,7 @@ struct OverlapPair {
     read_scale: u64,
 }
 
-/// s104: detect the two-chain read/write shape the overlap guard can
+/// `62da7cf`: detect the two-chain read/write shape the overlap guard can
 /// version. Fail-closed on everything the shape does not pin:
 ///
 /// - every Buffer-role access in the loop must classify as
@@ -1717,7 +1717,7 @@ struct OverlapPair {
 ///   and no path from the load to the end of `ph` crosses an
 ///   instruction that could move a header field — a store under any
 ///   role but Buffer, a call, or any other token-consuming op
-///   ([`header_kill`]). Trunk before s162 took the FIRST such load in
+///   ([`header_kill`]). Trunk before wolf-lang#388 took the FIRST such load in
 ///   layout order. A load inside an earlier loop's branch (#146's
 ///   in-place `push`) broke dominance and ICE'd; a load ABOVE an
 ///   in-place grow dominates, reads the stale len, and an extent built
@@ -2263,7 +2263,7 @@ fn version_one(
         return None;
     }
     let k = best.map(|(k, _)| k);
-    // s104: the overlap plan RIDES a loop the check plans already
+    // `62da7cf`: the overlap plan RIDES a loop the check plans already
     // version — it never versions alone. Detected against the
     // pre-version CFG; the guard blocks join the chain below.
     let overlap = overlap_pairs(f, view, l, ph).unwrap_or_default();
@@ -2505,7 +2505,7 @@ fn version_one(
         );
         chain.push((g1, c1[0]));
     }
-    // Overlap guards (s104): per pair, one block computing
+    // Overlap guards (`62da7cf`): per pair, one block computing
     //   end_w = ptr.off(w, len_w, scale_w); end_r = ptr.off(r, len_r, scale_r)
     //   taken  ⟺  end_w <=u r  ||  end_r <=u w
     // — the ranges the loop's own bounds guards confine every access

@@ -1,4 +1,4 @@
-//! Rendered snapshots for the E05xx trait/generics family (s14) —
+//! Rendered snapshots for the E05xx trait/generics family —
 //! every code ships with at least one reviewed fixture (`cargo xtask
 //! diag-catalog` enforces the pairing). The set doubles as the
 //! golden-rule catalog: definition-site errors with add-this-bound
@@ -50,7 +50,7 @@ fn e0501_add_this_bound() {
 }
 
 /// E0501 — an operator on a bare archetype names the bound to add
-/// (`[type.trait.op]`, s155: `+` is `Add.add` under `T: Add`).
+/// (`[type.trait.op]`, wolf-lang#328: `+` is `Add.add` under `T: Add`).
 #[test]
 fn e0501_operator_capability() {
     snap_one(

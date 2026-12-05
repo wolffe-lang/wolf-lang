@@ -1,5 +1,5 @@
-//! s272 (wolf-lang#686, `[os.fs.statfs]`; ruled yes by the maintainer
-//! 2026-11-01; R-s272-1 to R-s272-4, the recommendations implemented): the
+//! wolf-lang#1009 (wolf-lang#686, `[os.fs.statfs]`; accepted on
+//! 2026-11-01, its recommendations implemented): the
 //! record of the FILE SYSTEM that holds a path — what `df` and `stat -f`
 //! print.
 //!
@@ -43,7 +43,7 @@ pub mod word {
     pub const WORDS: usize = 12;
 }
 
-/// The flags word's bits (R-s272-2): POSIX's two `statvfs` flags, the same
+/// The flags word's bits: POSIX's two `statvfs` flags, the same
 /// on every host.
 pub mod flag {
     /// The file system is mounted read-only (`ST_RDONLY`).
@@ -77,8 +77,8 @@ fn u(v: u64) -> i64 {
 }
 
 /// The two 32-bit halves of a host's file-system id as one word, the
-/// first high — the order GNU `stat -f` prints it in (`%i`, measured on
-/// hasu: halves `318c2f13` and `8f9ecd45` print `318c2f138f9ecd45`).
+/// first high — the order GNU `stat -f` prints it in (`%i`, measured:
+/// halves `318c2f13` and `8f9ecd45` print `318c2f138f9ecd45`).
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn id_of(halves: [i32; 2]) -> i64 {
     u((u64::from(halves[0] as u32) << 32) | u64::from(halves[1] as u32))
@@ -192,7 +192,7 @@ mod sys {
         r.set(word::AVAILABLE, u(s.f_bavail));
         r.set(word::FILES, u(s.f_files));
         r.set(word::FREE_FILES, u(s.f_ffree));
-        // R-s272-3: macOS's statfs carries no name length; POSIX's
+        // macOS's statfs carries no name length; POSIX's
         // pathconf is the second call that does.
         // SAFETY: a NUL-terminated path; a plain query.
         let n = unsafe { libc::pathconf(c.as_ptr(), libc::_PC_NAME_MAX) };
@@ -271,7 +271,7 @@ mod sys {
         ) -> i32;
     }
 
-    /// R-s272-4: the space words from ONE `GetDiskFreeSpaceExW`, in bytes
+    /// The space words from ONE `GetDiskFreeSpaceExW`, in bytes
     /// (fragment size 1); the call takes a directory, so a file's own
     /// directory is asked for it.
     pub fn record(path: &str) -> Result<[i64; word::WORDS], std::io::Error> {
@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(code_of(&e), fs_code::IO);
     }
 
-    /// GNU's order for the id: the first half high (measured on hasu).
+    /// GNU's order for the id: the first half high (as measured).
     #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
     #[test]
     fn the_id_is_gnus_order() {

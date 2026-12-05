@@ -1,4 +1,4 @@
-//! The s40 native `List` runtime — a region-backed growable buffer.
+//! The `73ea338` native `List` runtime — a region-backed growable buffer.
 //!
 //! The value form of a `List[T]` at the native tier is ONE pointer to
 //! a 32-byte header `{data: *mut u8, len: i64, cap: i64, region: *mut
@@ -39,14 +39,14 @@
 //! stays entirely on the caller's own stack slots, and bounds checks
 //! stay where the trap identity lives (lowering emits `trap(bounds)`
 //! from the miss code; `pop`/`get` misses become `{none}` rows there
-//! instead — same runtime entry, two spellings, the D25 posture).
+//! instead — same runtime entry, two spellings).
 //!
-//! # Where a `List` allocates (s76, wolf-lang#81)
+//! # Where a `List` allocates (`fa1ede7`, wolf-lang#81)
 //!
 //! Both the header and the element buffer land in the AMBIENT REGION at
 //! the allocation site — the c08 strbuf rule applied to the container
 //! every program reaches for (`[mem.region.create.3]`). The ambient
-//! region is DYNAMIC (D12: a callee allocates into its CALLER's
+//! region is DYNAMIC (a callee allocates into its CALLER's
 //! region), and [`crate::native::ambient_region`] is the thread's
 //! current answer; a null answer means the process root, which is
 //! exactly `main`'s enclosing region when no `region` block is open.
@@ -100,7 +100,7 @@ pub const DEBUG_LAYOUT: crate::debug_layout::HeaderLayout = {
 
 /// Allocate `size` bytes in `region`, or in the process root when
 /// `region` is null. Shared with the closure-record seam
-/// (`native::__wolf_rt_closure_alloc`, s150).
+/// (`native::__wolf_rt_closure_alloc`, wolf-lang#315).
 pub(crate) fn alloc_in(region: *mut c_void, size: usize) -> *mut u8 {
     if region.is_null() {
         ambient_alloc(size)
@@ -194,7 +194,7 @@ pub(crate) fn push_raw(hdr: *mut ListHdr, elem_ptr: *const u8, elem: usize) {
     }
 }
 
-/// A `List[byte]` minted from a byte slice at EXACT capacity (s136,
+/// A `List[byte]` minted from a byte slice at EXACT capacity (wolf-lang#236,
 /// wolf-lang#231): one 1-byte-element buffer of `bytes.len()`, one
 /// `copy_nonoverlapping`, no growth history. Every byte PRODUCER in
 /// the runtime — `str.bytes()`'s materializing fallback, the fs and
@@ -220,7 +220,7 @@ pub(crate) fn from_bytes(bytes: &[u8]) -> *mut ListHdr {
 }
 
 /// A list of `elem`-byte elements minted from a byte image of its
-/// buffer at exact capacity — `pairs()`'s builder (s152,
+/// buffer at exact capacity — `pairs()`'s builder (wolf-lang#324,
 /// `wolf_rt::map`): the entry buffer copied once, no growth history.
 pub(crate) fn list_from_bytes(elem: usize, bytes: &[u8]) -> *mut ListHdr {
     let hdr = new_list(elem.max(1));
@@ -238,7 +238,7 @@ pub(crate) fn list_from_bytes(elem: usize, bytes: &[u8]) -> *mut ListHdr {
 }
 
 /// The element buffer and length of a list — the `par` seam's read of
-/// its source (s166, `task::__wolf_rt_par32_map`, which is handed the
+/// its source (wolf-lang#409, `task::__wolf_rt_par32_map`, which is handed the
 /// element size).
 pub(crate) fn raw_parts(hdr: *mut ListHdr) -> (*mut u8, usize) {
     // SAFETY: the caller holds a live header from lowering.
@@ -279,7 +279,7 @@ pub(crate) fn push_int(hdr: *mut ListHdr, v: i64) {
 /// list-returning builtin shares (`env_args`, `env_vars`,
 /// `fs_read_dir`).
 ///
-/// s160 (wolf-lang#191): the list's own region, for the reason
+/// wolf-lang#373 (wolf-lang#191): the list's own region, for the reason
 /// `push_raw` gives — a region frees as a unit, so an element's bytes
 /// must not outlive, or be stranded by, the header that views them.
 /// Before this the header and buffer charged `scratch` while every
@@ -314,7 +314,7 @@ pub unsafe extern "C" fn __wolf_rt_list32_push(hdr: i64, elem: i64, elem_ptr: i6
     push_raw(hdr as *mut ListHdr, elem_ptr as *const u8, elem as usize);
 }
 
-/// `reserve(n)` (s255, wolf-lang#844, `[type.list.reserve]`): grow the
+/// `reserve(n)` (wolf-lang#859, wolf-lang#844, `[type.list.reserve]`): grow the
 /// capacity to at least `n` elements, in the list's OWN region (the one
 /// `push_raw`'s growth uses: a region frees as a unit, so the buffer
 /// must not migrate), copying the live prefix once. The length and the
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn __wolf_rt_list32_copy(hdr: i64, elem: i64) -> i64 {
     }
 }
 
-/// `xs[lo..hi]` (s228, wolf-lang#663, `[mem.list.slice]`): a fresh list
+/// `xs[lo..hi]` (wolf-lang#673, wolf-lang#663, `[mem.list.slice]`): a fresh list
 /// in the AMBIENT region holding a byte copy of elements `lo..hi`, at
 /// exact capacity — one allocation and one copy, where lowering used to
 /// call the push entry once per element (1.9 ns a byte: 7.8 µs
@@ -481,7 +481,7 @@ pub unsafe extern "C" fn __wolf_rt_list32_write(
     1
 }
 
-/// An aimed copy into an outer list (s255, `[mem.region.outer-write]`):
+/// An aimed copy into an outer list (wolf-lang#859, `[mem.region.outer-write]`):
 /// the region the list was born in becomes ambient, and the previous
 /// ambient handle is the answer, as [`crate::native::__wolf_rt_region_ambient_enter`]
 /// answers it. Compiled code read the region word itself until the
@@ -520,11 +520,11 @@ pub unsafe extern "C" fn __wolf_rt_list_clear(hdr: i64) {
 }
 
 /// The elements of a `List[int]` as a plain slice, or `None` when the
-/// header is not an 8-byte-element list (s81; by its width class since
+/// header is not an 8-byte-element list (`e794ea7`; by its width class since
 /// wolf-lang#1177).
 ///
 /// A shim that consumes a whole list at once — [`crate::str`]'s byte
-/// source was the first, until s136 moved the byte tier to
+/// source was the first, until wolf-lang#236 moved the byte tier to
 /// [`u8_elems`] — should not pay a `copy_nonoverlapping` per element
 /// through [`__wolf_rt_list32_read`]'s caller slot. The width CHECK is
 /// the point of the `Option`: compiled code cannot reach this with the
@@ -550,7 +550,7 @@ pub(crate) unsafe fn i64_elems<'a>(hdr: i64) -> Option<&'a [i64]> {
     Some(unsafe { core::slice::from_raw_parts(h.data.cast::<i64>(), h.len as usize) })
 }
 
-/// The elements of a `List[byte]` (s136, D72: 1-byte octet elements)
+/// The elements of a `List[byte]` (wolf-lang#236: 1-byte octet elements)
 /// as a plain byte slice — [`i64_elems`]'s posture at the `byte`
 /// width. Every byte CONSUMER in the runtime (`str_from_utf8`, the fs
 /// and net byte writes) reads through here; a header of any other
@@ -574,7 +574,7 @@ pub(crate) unsafe fn u8_elems<'a>(hdr: i64) -> Option<&'a [u8]> {
     Some(unsafe { core::slice::from_raw_parts(h.data, h.len as usize) })
 }
 
-/// The elements of a `List[char]` (s121, D58: 4-byte scalar elements,
+/// The elements of a `List[char]` (`a900b8c`: 4-byte scalar elements,
 /// native-endian) — [`i64_elems`]'s posture at the `char` width. The
 /// buffer's alignment is the allocator's (≥ 8), so the `u32` cast is
 /// always aligned.
@@ -598,7 +598,7 @@ pub(crate) unsafe fn u32_elems<'a>(hdr: i64) -> Option<&'a [u32]> {
 
 /// The elements of a `List[str]` as `{ptr, len}` pairs, or `None` when
 /// the header is not a 16-byte-element list — [`i64_elems`]'s posture
-/// (s81) for the second whole-list consumer, `os_spawn`'s argv (s107):
+/// (`e794ea7`) for the second whole-list consumer, `os_spawn`'s argv (`3f4a007`):
 /// the width CHECK keeps a direct FFI caller's 8-byte elements from
 /// being misread as pointer halves.
 ///
@@ -640,7 +640,7 @@ mod tests {
         );
     }
 
-    /// s75: compiled code addresses `data` and `len` DIRECTLY —
+    /// `c7b7f02`: compiled code addresses `data` and `len` DIRECTLY —
     /// element access is `ptr.off` + `load`, not a shim call — so
     /// these two offsets are part of the runtime ABI, not a private
     /// layout. `wolf_wir::lower`'s `LIST_DATA_OFF` / `LIST_LEN_OFF`
@@ -658,7 +658,7 @@ mod tests {
         assert_eq!((&raw const hdr.data) as usize - base, 0, "LIST_DATA_OFF");
         assert_eq!((&raw const hdr.len) as usize - base, 8, "LIST_LEN_OFF");
         assert_eq!((&raw const hdr.cap) as usize - base, 16, "LIST_CAP_OFF");
-        // wolf-lang#1177 took the element size out: `region` (s76) moved
+        // wolf-lang#1177 took the element size out: `region` (`fa1ede7`) moved
         // from 32 to 24 and is read by the runtime alone (an aimed copy
         // enters it through `__wolf_rt_list32_enter`); a map's stays at 32.
         assert_eq!((&raw const hdr.region) as usize - base, 24, "region");
@@ -727,7 +727,7 @@ mod tests {
         }
     }
 
-    // ------------------------------- s76: where a List allocates ----
+    // ------------------------------- `fa1ede7`: where a List allocates ----
 
     /// Target 1: header AND element buffer land in the region that was
     /// ambient at the allocation site. Asserted with the runtime's own
@@ -756,7 +756,7 @@ mod tests {
         }
     }
 
-    /// No ambient region ⇒ the process root, exactly as before s76: a
+    /// No ambient region ⇒ the process root, exactly as before `fa1ede7`: a
     /// program with no `region` block is unchanged.
     #[test]
     fn no_ambient_region_means_the_process_root() {
@@ -899,13 +899,13 @@ mod tests {
     }
 
     /// Target 4, the `move` half: a region holding a container crosses
-    /// a spawn boundary (s34's transfer/adopt ledger seam) and stays
+    /// a spawn boundary (`b918bad`'s transfer/adopt ledger seam) and stays
     /// usable. Both seams are identity on the handle, which is exactly
     /// why a header's remembered region survives the move — assert it
     /// rather than argue it.
     #[test]
-    // The transfer/adopt pair lives in the task layer (linux at s28,
-    // macOS since s59); the rest of this file is portable everywhere.
+    // The transfer/adopt pair lives in the task layer (linux first,
+    // macOS since `7a77edd`); the rest of this file is portable everywhere.
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     fn a_moved_region_keeps_its_container() {
         let a = crate::native::__wolf_rt_region_new();

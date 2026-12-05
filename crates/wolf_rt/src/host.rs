@@ -1,4 +1,4 @@
-//! s253 (wolf-lang#819, `[os.uname]`): which OS and which architecture
+//! wolf-lang#847 (wolf-lang#819, `[os.uname]`): which OS and which architecture
 //! the program runs on — `os_name() -> str` and `os_arch() -> str`, no
 //! row (ruling asked, `[os.process.calls.note]` R5, the recommendation
 //! implemented).
@@ -210,8 +210,8 @@ mod tests {
     #[test]
     fn the_host_name_is_text_or_the_utf8_code() {
         assert_eq!(
-            host_name_text(b"nomad-1.local".to_vec()),
-            Ok("nomad-1.local".into())
+            host_name_text(b"example-host.local".to_vec()),
+            Ok("example-host.local".into())
         );
         assert_eq!(host_name_text(Vec::new()), Ok(String::new()));
         assert_eq!(

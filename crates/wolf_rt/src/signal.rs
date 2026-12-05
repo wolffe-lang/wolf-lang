@@ -1,4 +1,4 @@
-//! Signal RECEPTION (s114, wolf-lang#126) — the program hears the
+//! Signal RECEPTION (`d99d81a`, wolf-lang#126) — the program hears the
 //! signal, as an EVENT in normal task control flow, never as a callback
 //! running in async-signal-handler context.
 //!
@@ -29,11 +29,11 @@
 //! - **Linux / macOS (here):** `sigaction` trampoline → self-pipe →
 //!   drain thread. Full set. One platform seam: linux creates the pipe
 //!   with `pipe2(O_CLOEXEC)`, macOS with `pipe` + two
-//!   `fcntl(FD_CLOEXEC)` (no pipe2 there — the s59 widening
+//!   `fcntl(FD_CLOEXEC)` (no pipe2 there — the `7a77edd` widening
 //!   `[os.signal.platform]` pre-authorized). The module rides the task
-//!   layer's platform gate, which covers both since s59; FreeBSD joins
-//!   with s61 (same POSIX shape, or `kqueue` `EVFILT_SIGNAL`).
-//!   **An inherited mask (s188, wolf-lang#483).** A process inherits
+//!   layer's platform gate, which covers both since `7a77edd`; FreeBSD joins
+//!   later (same POSIX shape, or `kqueue` `EVFILT_SIGNAL`).
+//!   **An inherited mask (wolf-lang#489, wolf-lang#483).** A process inherits
 //!   its signal mask across `fork` and `exec`; a job started from a
 //!   shell that blocks SIGQUIT has it blocked on every thread, and a
 //!   handler for it never runs (`kill -QUIT` pends forever). Masks are
@@ -46,7 +46,7 @@
 //!   program did not arm. The request rides the self-pipe as a control
 //!   byte (`CTL_UNBLOCK`), because only a thread can change its
 //!   own mask.
-//! - **Windows (s60b):** POSIX signals do not exist; the meaning
+//! - **Windows (wolf-lang#218):** POSIX signals do not exist; the meaning
 //!   abstraction maps to `SetConsoleCtrlHandler` — CTRL_C / CTRL_BREAK
 //!   / CTRL_CLOSE → TERMINATE / QUIT / TERMINATE, exactly the clause's
 //!   table. The console handler is the trampoline's twin with one
@@ -57,8 +57,8 @@
 //!   console's default disposition (FALSE: the process ends, as an
 //!   unhandled SIGTERM would). RELOAD (SIGHUP) and UPGRADE (SIGUSR2)
 //!   have NO Windows analog for EXTERNAL delivery: a NAMED platform gap
-//!   — wws reload/upgrade on Windows uses a control channel (ws04's
-//!   ungated half), not a signal. Self-delivery (`raise`) is a plain
+//!   — wws reload/upgrade on Windows uses a control channel, not a
+//!   signal. Self-delivery (`raise`) is a plain
 //!   in-process enqueue on windows for every meaning — `kill(getpid())`
 //!   has no console twin that would not also hit every process on the
 //!   console (`GenerateConsoleCtrlEvent` is console-wide) — so the
@@ -102,70 +102,70 @@ pub mod meaning {
     pub const QUIT: i64 = 4;
     /// Binary-swap / zero-downtime upgrade (`SIGUSR2`).
     pub const UPGRADE: i64 = 8;
-    /// s219 (wolf-lang#622): the terminal's interrupt character, Ctrl-C
+    /// wolf-lang#636 (wolf-lang#622): the terminal's interrupt character, Ctrl-C
     /// (`SIGINT`).
     pub const INTERRUPT: i64 = 16;
-    /// s219: the terminal's suspend character, Ctrl-Z (`SIGTSTP`).
+    /// wolf-lang#636: the terminal's suspend character, Ctrl-Z (`SIGTSTP`).
     pub const SUSPEND: i64 = 32;
-    /// s219: a background process group read the terminal (`SIGTTIN`).
+    /// wolf-lang#636: a background process group read the terminal (`SIGTTIN`).
     pub const BG_READ: i64 = 64;
-    /// s219: a background process group wrote to, or changed, the
+    /// wolf-lang#636: a background process group wrote to, or changed, the
     /// terminal (`SIGTTOU`).
     pub const BG_WRITE: i64 = 128;
-    /// s219: a child stopped or ended (`SIGCHLD`).
+    /// wolf-lang#636: a child stopped or ended (`SIGCHLD`).
     pub const CHILD: i64 = 256;
-    /// s232 (wolf-lang#679): the user-defined signal wws does not take
+    /// wolf-lang#715 (wolf-lang#679): the user-defined signal wws does not take
     /// (`SIGUSR1`; `SIGUSR2` is `UPGRADE`).
     pub const USER: i64 = 512;
-    /// s232: a timer ran out (`SIGALRM`).
+    /// wolf-lang#715: a timer ran out (`SIGALRM`).
     pub const ALARM: i64 = 1 << 10;
-    /// s232 (wolf-lang#423): a write to a pipe or socket nobody reads
+    /// wolf-lang#715 (wolf-lang#423): a write to a pipe or socket nobody reads
     /// (`SIGPIPE`).
     pub const BROKEN_PIPE: i64 = 1 << 11;
-    /// s232: the process was asked to abort (`SIGABRT`).
+    /// wolf-lang#715: the process was asked to abort (`SIGABRT`).
     pub const ABORT: i64 = 1 << 12;
-    /// s232: the process was continued after a stop (`SIGCONT`).
+    /// wolf-lang#715: the process was continued after a stop (`SIGCONT`).
     pub const CONTINUE: i64 = 1 << 13;
-    /// s232: the terminal's window changed size (`SIGWINCH`).
+    /// wolf-lang#715: the terminal's window changed size (`SIGWINCH`).
     pub const RESIZE: i64 = 1 << 14;
-    /// s232: out-of-band data arrived on a socket (`SIGURG`).
+    /// wolf-lang#715: out-of-band data arrived on a socket (`SIGURG`).
     pub const URGENT: i64 = 1 << 15;
-    /// s232: a virtual (user-time) timer ran out (`SIGVTALRM`).
+    /// wolf-lang#715: a virtual (user-time) timer ran out (`SIGVTALRM`).
     pub const VIRTUAL_ALARM: i64 = 1 << 16;
-    /// s232: a profiling timer ran out (`SIGPROF`).
+    /// wolf-lang#715: a profiling timer ran out (`SIGPROF`).
     pub const PROFILE_ALARM: i64 = 1 << 17;
-    /// s232: the CPU-time limit was passed (`SIGXCPU`).
+    /// wolf-lang#715: the CPU-time limit was passed (`SIGXCPU`).
     pub const CPU_LIMIT: i64 = 1 << 18;
-    /// s232: the file-size limit was passed (`SIGXFSZ`).
+    /// wolf-lang#715: the file-size limit was passed (`SIGXFSZ`).
     pub const FILE_LIMIT: i64 = 1 << 19;
-    /// s232 (wolf-lang#141), SEND only: the end no process can catch
+    /// wolf-lang#715 (wolf-lang#141), SEND only: the end no process can catch
     /// (`SIGKILL`).
     pub const KILL: i64 = 1 << 20;
-    /// s232, SEND only: the stop no process can catch (`SIGSTOP`).
+    /// wolf-lang#715, SEND only: the stop no process can catch (`SIGSTOP`).
     pub const STOP: i64 = 1 << 21;
-    /// s232, SEND only — a fault signal: a handler that returns from a
+    /// wolf-lang#715, SEND only — a fault signal: a handler that returns from a
     /// real fault runs the faulting instruction again, and the runtime's
     /// stack guard owns `SIGSEGV` and `SIGBUS` (`task::stack`).
     pub const SEGMENT_FAULT: i64 = 1 << 22;
-    /// s232, SEND only (fault): `SIGBUS`.
+    /// wolf-lang#715, SEND only (fault): `SIGBUS`.
     pub const BUS_ERROR: i64 = 1 << 23;
-    /// s232, SEND only (fault): `SIGFPE`.
+    /// wolf-lang#715, SEND only (fault): `SIGFPE`.
     pub const ARITHMETIC: i64 = 1 << 24;
-    /// s232, SEND only (fault): `SIGILL`.
+    /// wolf-lang#715, SEND only (fault): `SIGILL`.
     pub const ILLEGAL: i64 = 1 << 25;
-    /// s232, SEND only (fault): `SIGTRAP`.
+    /// wolf-lang#715, SEND only (fault): `SIGTRAP`.
     pub const BREAKPOINT: i64 = 1 << 26;
-    /// s232, SEND only (fault): `SIGSYS`.
+    /// wolf-lang#715, SEND only (fault): `SIGSYS`.
     pub const BAD_SYSCALL: i64 = 1 << 27;
-    /// The s114 four, the meanings windows maps a console event to.
+    /// The `d99d81a` four, the meanings windows maps a console event to.
     pub const V1: i64 = RELOAD | TERMINATE | QUIT | UPGRADE;
     /// Every meaning a program may listen for, ignore, put back to the
     /// default, wait for, poll and raise on itself: the twenty catchable
-    /// signals (s232: bits 0..19).
+    /// signals (wolf-lang#715: bits 0..19).
     pub const LISTENABLE: i64 = (1 << 20) - 1;
     /// Every meaning a program may SEND (`os_signal_send`) and ask the
     /// number of (`os_signal_number`): the twenty, `KILL`, `STOP` and the
-    /// six fault signals (s232: bits 0..27).
+    /// six fault signals (wolf-lang#715: bits 0..27).
     pub const SENDABLE: i64 = (1 << 28) - 1;
 }
 
@@ -177,7 +177,7 @@ pub mod sig_code {
     pub const OK: i64 = 0;
     /// The one checkable failure row (a bad set, an install failure).
     pub const IO: i64 = 1;
-    /// s219: a disposition this host has no analog for (windows), by
+    /// wolf-lang#636: a disposition this host has no analog for (windows), by
     /// name — declared by `os_signal_ignore` and `os_signal_default`.
     pub const UNSUPPORTED: i64 = 2;
 }
@@ -202,7 +202,7 @@ const MEANINGS: [i64; LISTENED_COUNT] = {
     a
 };
 
-/// A set every set-taking call accepts (s232, `[os.signal.set]`'s one
+/// A set every set-taking call accepts (wolf-lang#715, `[os.signal.set]`'s one
 /// shape rule): non-empty, and every bit a listenable meaning.
 #[must_use]
 pub const fn listenable_set(set: i64) -> bool {
@@ -222,7 +222,7 @@ pub const fn one_sendable(m: i64) -> bool {
     m > 0 && m & (m - 1) == 0 && m & !meaning::SENDABLE == 0
 }
 
-/// What a meaning's signal does to this process (s219,
+/// What a meaning's signal does to this process (wolf-lang#636,
 /// `[os.signal.disp]`): the host's default action, nothing, or the
 /// trampoline (listen).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,7 +235,7 @@ pub enum Disp {
 /// meanings awaiting waiters (plus, on unix, the self-pipe's read end
 /// and the control pipe's).
 struct Hub {
-    /// s247 (`[os.proc.fork]`): atomics, because a forked child closes the
+    /// wolf-lang#803 (`[os.proc.fork]`): atomics, because a forked child closes the
     /// ends it inherited (they are the parent's pipes) and puts its own in
     /// their place before `os_fork` returns there.
     #[cfg(unix)]
@@ -252,7 +252,7 @@ struct HubState {
     installed: i64,
     /// Delivered meanings, oldest first (a coalescing edge queue).
     queue: VecDeque<i64>,
-    /// s234 (#719, `[os.signal.wait.fd]`), s246 (#781): the descriptor
+    /// wolf-lang#725 (#719, `[os.signal.wait.fd]`), wolf-lang#789 (#781): the descriptor
     /// waits parked now share ONE wake pipe, made before `main` with the
     /// hub (`__wolf_rt_signal_wait_fd_start`), so no call makes a
     /// descriptor while the program runs. Whoever moves a meaning onto the
@@ -262,15 +262,15 @@ struct HubState {
     /// queue (`wake_unacked` reaches 0), and the last one to look empties
     /// the pipe. A wait blocked in `poll(2)` on its descriptor and the
     /// pipe therefore learns a meaning came, without a timer, and none
-    /// takes another's wake. Until s246 each call made a pipe of its own,
+    /// takes another's wake. Until wolf-lang#789 each call made a pipe of its own,
     /// and its end could sit on a closed 0, 1 or 2 for the moment before
     /// the runtime moved it (measured at 0.2.32: `fs_fstat(1)` on another
-    /// task answered ok 760,739 times in 2 s, kasumi).
+    /// task answered ok 760,739 times in 2 s).
     #[cfg(unix)]
     wake: WakeState,
 }
 
-/// s246 (#781): the shared wake pipe's bookkeeping, under the hub lock.
+/// wolf-lang#789 (#781): the shared wake pipe's bookkeeping, under the hub lock.
 #[cfg(unix)]
 #[derive(Default)]
 struct WakeState {
@@ -286,13 +286,13 @@ struct WakeState {
 }
 
 static HUB: OnceLock<Hub> = OnceLock::new();
-/// Serializes the hub's making (s239): two first calls make one hub.
+/// Serializes the hub's making (wolf-lang#760): two first calls make one hub.
 static HUB_MAKING: Mutex<()> = Mutex::new(());
 
-/// Lazy init (D15 pay-for-what-you-use — a program that never listens
+/// Lazy init (pay-for-what-you-use — a program that never listens
 /// carries no signal pipe and no drain thread): the first call that
 /// needs it builds the hub and the platform's delivery path
-/// ([`sys::init`]) — or answers the host's refusal (s239, wolf-lang#750:
+/// ([`sys::init`]) — or answers the host's refusal (wolf-lang#760, wolf-lang#750:
 /// a pipe or the drain thread the host would not give). Nothing is left
 /// half-made that a later call cannot finish.
 fn try_hub() -> std::io::Result<&'static Hub> {
@@ -325,21 +325,21 @@ fn try_hub() -> std::io::Result<&'static Hub> {
         }
     };
     sys::init(h)?;
-    // s247 (`[os.proc.fork]`): a forked child's first drain thread
-    // unblocks what the program armed; s275: so does the thread made after
+    // wolf-lang#803 (`[os.proc.fork]`): a forked child's first drain thread
+    // unblocks what the program armed; wolf-lang#1011: so does the thread made after
     // one that ended.
     #[cfg(unix)]
     sys::unblock_at_start(h);
     Ok(h)
 }
 
-/// The hub made before `main` (s243, wolf-lang#763, `[os.signal.hub]`):
+/// The hub made before `main` (wolf-lang#772, wolf-lang#763, `[os.signal.hub]`):
 /// the entry shim calls this (through `__wolf_rt_signal_start`) in a
 /// program that names a call which makes the hub — `os_signal_listen`,
 /// `os_signal_wait`, `os_signal_wait_fd` — so none of them asks the host
 /// for a pipe or a thread once the program runs. `Err` is the host's
 /// refusal; nothing is left half-made that a later call cannot finish.
-/// Until s243 the hub was made by the first `listen` or `wait` and its
+/// Until wolf-lang#772 the hub was made by the first `listen` or `wait` and its
 /// refusal panicked (an abort: the entry points cannot unwind), so a
 /// process that had used its descriptors up before it first listened
 /// ended there. A caller that did not start it (no compiled program is
@@ -348,12 +348,12 @@ pub fn start() -> std::io::Result<()> {
     try_hub().map(|_| ())
 }
 
-/// s246 (wolf-lang#781, `[os.signal.wait.fd]`): the shared wake pipe of
+/// wolf-lang#789 (wolf-lang#781, `[os.signal.wait.fd]`): the shared wake pipe of
 /// the descriptor waits, made before `main` (through
 /// `__wolf_rt_signal_wait_fd_start`, after [`start`]) in a program that
 /// names `os_signal_wait_fd`, so no wait makes a descriptor while other
 /// threads run — the window between `pipe` and the move off 0–2 that
-/// s245 left (wolf-lang#781) has no time to happen in. Windows has no
+/// wolf-lang#779 left (wolf-lang#781) has no time to happen in. Windows has no
 /// descriptor wait. `Err` is the host's refusal.
 pub fn start_wait_fd() -> std::io::Result<()> {
     try_hub()?;
@@ -376,7 +376,7 @@ fn deliver(h: &Hub, m: i64) {
 /// nothing to start), `listen_one` (unix: the `sigaction` trampoline
 /// for the meaning's signal; windows: the one console handler), `raise`
 /// (unix: `kill(getpid())`; windows: the in-process enqueue the module
-/// doc explains), `settle`/`drain` (unix: s232's exact poll; windows:
+/// doc explains), `settle`/`drain` (unix: wolf-lang#715's exact poll; windows:
 /// nothing, its handler enqueues under the lock).
 #[cfg(unix)]
 mod sys {
@@ -389,23 +389,23 @@ mod sys {
     /// handler WITHOUT a lock (an atomic load is async-signal-safe; a
     /// mutex is not). `-1` until the hub is initialized. Its bytes are
     /// delivered meanings' INDEXES (`0..LISTENED_COUNT`) and nothing
-    /// else (s232: the unblock requests have a pipe of their own,
+    /// else (wolf-lang#715: the unblock requests have a pipe of their own,
     /// [`CTL_PIPE_W`], because a poll now reads this one too).
     static SELF_PIPE_W: AtomicI32 = AtomicI32::new(-1);
-    /// The control pipe's write end (s232): "drain thread, unblock the
+    /// The control pipe's write end (wolf-lang#715): "drain thread, unblock the
     /// signal of the meaning whose index this byte is" (wolf-lang#483).
     /// Only the drain thread reads it — only a thread can change its
     /// own mask.
     static CTL_PIPE_W: AtomicI32 = AtomicI32::new(-1);
-    /// The drain thread runs (s239: set after a spawn the host
+    /// The drain thread runs (wolf-lang#760: set after a spawn the host
     /// accepted; until then the next call to [`init`] asks again).
     static READER_UP: AtomicBool = AtomicBool::new(false);
 
-    /// s232 (#691): trampolines running now, on any thread. A poll
+    /// wolf-lang#715 (#691): trampolines running now, on any thread. A poll
     /// waits for this to be 0 before it reads the pipe, so a handler
     /// mid-write is not missed.
     static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
-    /// s232 (#691): trampolines completed since the start. A poll lets
+    /// wolf-lang#715 (#691): trampolines completed since the start. A poll lets
     /// pending signals be delivered on its own thread until a round
     /// delivers none ([`settle`]).
     static DELIVERED: AtomicUsize = AtomicUsize::new(0);
@@ -415,11 +415,11 @@ mod sys {
     static UNBLOCKED: Mutex<i64> = Mutex::new(0);
     static UNBLOCKED_CV: Condvar = Condvar::new();
 
-    /// s247 (ruling #90, `[os.proc.fork]`): the drain thread's life, as
+    /// wolf-lang#803 (`[os.proc.fork]`): the drain thread's life, as
     /// the fork reads it — not made; made and not yet at its loop (its
     /// thread's start is running); at its loop, working; in its kernel
     /// wait (`poll`), holding nothing; claimed there by a fork (it does
-    /// not go on past its wait until the fork releases it); ended. s275
+    /// not go on past its wait until the fork releases it); ended. wolf-lang#1011
     /// (wolf-lang#1006): ending — in its exit path ([`reader_gone`]),
     /// where it takes locks, so a fork waits it out as it waits out a
     /// moment of work.
@@ -433,17 +433,17 @@ mod sys {
     const READER_ENDING: u8 = 6;
     /// The drain thread itself, for the fork's unpark.
     static READER: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
-    /// s247: a forked child's drain thread, made at its first wait or
+    /// wolf-lang#803: a forked child's drain thread, made at its first wait or
     /// listen, unblocks the meanings the program armed before it starts
-    /// work (the parent's unblocks were on the parent's thread). s275: and
+    /// work (the parent's unblocks were on the parent's thread). wolf-lang#1011: and
     /// so does a drain thread made after one that ended (what that one
     /// unblocked on itself ended with it).
     static UNBLOCK_AT_START: AtomicBool = AtomicBool::new(false);
 
-    /// s247: the drain thread back from its kernel wait — on, unless a fork
+    /// wolf-lang#803: the drain thread back from its kernel wait — on, unless a fork
     /// claimed it there; then parked, holding nothing, until the fork
-    /// releases it. s284 (wolf-lang#1022): the claim's own answer decides,
-    /// never a second look. Until s284 a claim that found the hold looked at
+    /// releases it. wolf-lang#1053 (wolf-lang#1022): the claim's own answer decides,
+    /// never a second look. Until wolf-lang#1053 a claim that found the hold looked at
     /// the state again and went on unless that look read the hold too, so a
     /// release landing between the two (the next fork's hold is microseconds
     /// behind it) read as "no fork here": the thread went to work with the
@@ -477,10 +477,10 @@ mod sys {
         }
     }
 
-    /// s247: claim the drain thread for a fork where it holds nothing — in
+    /// wolf-lang#803: claim the drain thread for a fork where it holds nothing — in
     /// its kernel wait — waiting out a start or a moment of work (each
     /// bounded) first; nothing where there is no drain thread. The thread is
-    /// not woken: if nothing comes it never knows. s275: a thread in its
+    /// not woken: if nothing comes it never knows. wolf-lang#1011: a thread in its
     /// exit path is waited out too (bounded: it takes three locks no one
     /// holds long).
     pub fn fork_hold() {
@@ -508,7 +508,7 @@ mod sys {
         }
     }
 
-    /// s247: the parent's side — the claim ends, and a drain thread that
+    /// wolf-lang#803: the parent's side — the claim ends, and a drain thread that
     /// came back from its wait meanwhile is unparked.
     pub fn fork_release() {
         if READER_STATE
@@ -525,8 +525,8 @@ mod sys {
         }
     }
 
-    /// s247: after a forked child's [`init`] made its drain thread, the
-    /// armed meanings unblocked on it (once). s275: likewise after the
+    /// wolf-lang#803: after a forked child's [`init`] made its drain thread, the
+    /// armed meanings unblocked on it (once). wolf-lang#1011: likewise after the
     /// [`init`] that made a drain thread again.
     pub fn unblock_at_start(h: &Hub) {
         if UNBLOCK_AT_START.swap(false, Ordering::SeqCst) {
@@ -534,7 +534,7 @@ mod sys {
         }
     }
 
-    /// s247: the child's descriptors — the hub's pipes it inherited are the
+    /// wolf-lang#803: the child's descriptors — the hub's pipes it inherited are the
     /// parent's (a byte its trampoline wrote there would be read by the
     /// parent's drain thread), so each inherited end is closed and new
     /// pipes take their place (off 0–2, as at start), the wake pipe too if
@@ -585,7 +585,7 @@ mod sys {
 
     /// A close-on-exec pipe: linux `pipe2(O_CLOEXEC)`; macOS has no
     /// pipe2, so `pipe` + two `fcntl(F_SETFD, FD_CLOEXEC)` — the exact
-    /// widening `[os.signal.platform]` pre-authorized (s59). The
+    /// widening `[os.signal.platform]` pre-authorized (`7a77edd`). The
     /// set-race window pipe2 closes (a concurrent fork+exec between
     /// pipe and fcntl) does not arise here: the hub initializes once,
     /// under OnceLock, before any wolf code could spawn a process off
@@ -607,7 +607,7 @@ mod sys {
         if rc != 0 {
             return Err(std::io::Error::last_os_error());
         }
-        // s245 (wolf-lang#778): never on a standard descriptor the
+        // wolf-lang#779 (wolf-lang#778): never on a standard descriptor the
         // program was started without — the hub is made before `main`,
         // and a pipe on a closed 1 is a standard output that is open.
         crate::stdfd::pipe_off_std(fds)
@@ -624,7 +624,7 @@ mod sys {
     /// Build the self-pipe and the control pipe; returns their read
     /// ends (the write ends publish through [`SELF_PIPE_W`] and
     /// [`CTL_PIPE_W`]). The self-pipe is nonblocking at BOTH ends: the
-    /// handler must never block, and since s232 a poll reads it too and
+    /// handler must never block, and since wolf-lang#715 a poll reads it too and
     /// must never wait.
     pub fn make_pipes() -> std::io::Result<(RawFd, RawFd)> {
         let sig = cloexec_pipe()?;
@@ -653,7 +653,7 @@ mod sys {
     }
 
     /// Spawn the one drain thread, unless it runs — or answer the
-    /// host's refusal (s239); the hub's making serializes the callers.
+    /// host's refusal (wolf-lang#760); the hub's making serializes the callers.
     pub fn init(h: &'static Hub) -> std::io::Result<()> {
         if !READER_UP.load(Ordering::SeqCst) {
             READER_STATE.store(READER_STARTING, Ordering::SeqCst);
@@ -673,7 +673,7 @@ mod sys {
     }
 
     /// Map a single meaning bit to its platform signal number — the
-    /// whole table, the eight send-only meanings included (s232).
+    /// whole table, the eight send-only meanings included (wolf-lang#715).
     pub fn to_signal(m: i64) -> Option<i32> {
         match m {
             meaning::RELOAD => Some(libc::SIGHUP),
@@ -709,7 +709,7 @@ mod sys {
     }
 
     /// The signal of every meaning in `set`, for a spawn's `defaults`
-    /// (s219): a fixed array the child's hook can walk without
+    /// (wolf-lang#636): a fixed array the child's hook can walk without
     /// allocating; unused slots are 0.
     pub fn signals_of(set: i64) -> [i32; super::LISTENED_COUNT] {
         let mut out = [0i32; super::LISTENED_COUNT];
@@ -752,7 +752,7 @@ mod sys {
     /// The async-signal-safe trampoline: map the signal to its meaning's
     /// index and `write` that byte to the self-pipe. This is the ENTIRE
     /// handler — no allocation, no lock, no wolf code; two atomic
-    /// counters around the write (s232, #691: a poll can tell a handler
+    /// counters around the write (wolf-lang#715, #691: a poll can tell a handler
     /// is mid-write and wait for it), and `errno` kept. A full
     /// (nonblocking) pipe drops the byte, which coalesces rapid
     /// repeats: standard signal semantics (real-time signals / queued
@@ -782,7 +782,7 @@ mod sys {
     /// nonblocking, so this never waits. Every reader of the pipe — the
     /// drain thread and each poll — reads it only here, under the lock,
     /// so the queue keeps the pipe's order and no byte is between the
-    /// pipe and the queue while another reader looks (s232, #691).
+    /// pipe and the queue while another reader looks (wolf-lang#715, #691).
     pub fn drain(h: &Hub, st: &mut HubState) -> bool {
         let mut buf = [0u8; 64];
         let mut moved = false;
@@ -808,7 +808,7 @@ mod sys {
                 }
             }
         }
-        // s242: whoever drains (the drain thread, a poll, a descriptor
+        // wolf-lang#771: whoever drains (the drain thread, a poll, a descriptor
         // wait) wakes every wait, so a meaning another thread's look moved
         // onto the queue is never left unseen.
         if moved {
@@ -818,10 +818,10 @@ mod sys {
     }
 
     /// Wake every wait parked on the hub, under the hub lock the caller
-    /// holds: each `os_signal_wait` on the condvar (s242: it has no timer)
-    /// and, s234 (`[os.signal.wait.fd]`), each descriptor wait, through
-    /// the shared wake pipe (s246, #781: one byte a generation; a full
-    /// pipe already holds a byte, which is all a wake is). s275: a drain
+    /// holds: each `os_signal_wait` on the condvar (wolf-lang#771: it has no timer)
+    /// and, wolf-lang#725 (`[os.signal.wait.fd]`), each descriptor wait, through
+    /// the shared wake pipe (wolf-lang#789, #781: one byte a generation; a full
+    /// pipe already holds a byte, which is all a wake is). wolf-lang#1011: a drain
     /// thread's end wakes them too ([`reader_gone`]).
     fn wake_all(h: &Hub, st: &mut HubState) {
         h.cv.notify_all();
@@ -839,7 +839,7 @@ mod sys {
         }
     }
 
-    /// s246 (#781): the shared wake pipe's ends (read, write), `-1` until
+    /// wolf-lang#789 (#781): the shared wake pipe's ends (read, write), `-1` until
     /// made: before `main` in a program that names `os_signal_wait_fd`
     /// ([`make_wake`], through `__wolf_rt_signal_wait_fd_start`), else by
     /// the first descriptor wait of a runtime nothing started.
@@ -847,7 +847,7 @@ mod sys {
     static WAKE_W: AtomicI32 = AtomicI32::new(-1);
     static WAKE_MAKING: Mutex<()> = Mutex::new(());
 
-    /// s246 (#781): make the shared wake pipe unless it is made — both
+    /// wolf-lang#789 (#781): make the shared wake pipe unless it is made — both
     /// ends nonblocking, close-on-exec and off 0–2 ([`cloexec_pipe`]).
     /// Made before `main`, nothing else runs while its end is on a closed
     /// 0, 1 or 2; `Err` is the host's refusal.
@@ -865,7 +865,7 @@ mod sys {
         Ok(p[0])
     }
 
-    /// s246: a registered wait has looked at the queue at the current
+    /// wolf-lang#789: a registered wait has looked at the queue at the current
     /// generation; the last of a generation's waits empties the pipe and
     /// tells the others, parked in [`wait_fd`]'s condvar wait, to poll.
     fn ack(h: &Hub, st: &mut HubState, seen: &mut u64) {
@@ -885,15 +885,15 @@ mod sys {
         }
     }
 
-    /// s246: a wait leaves the shared pipe's bookkeeping.
+    /// wolf-lang#789: a wait leaves the shared pipe's bookkeeping.
     fn deregister(h: &Hub, st: &mut HubState, seen: &mut u64) {
         ack(h, st, seen);
         st.wake.waiters = st.wake.waiters.saturating_sub(1);
     }
 
-    /// s234 (#719, `[os.signal.wait.fd]`): park until a meaning in
+    /// wolf-lang#725 (#719, `[os.signal.wait.fd]`): park until a meaning in
     /// `want` is queued (answered, taken off the queue) or the file `h`
-    /// names has something to read (0; nothing is read). s248 (#795):
+    /// names has something to read (0; nothing is read). wolf-lang#804 (#795):
     /// the one-descriptor case of [`wait_fds`] with no deadline, its
     /// answers and rows unchanged. Codes are `sig_code`'s, negated.
     pub fn wait_fd(h_fd: i64, want: i64) -> i64 {
@@ -904,14 +904,14 @@ mod sys {
         }
     }
 
-    /// s248 (#795, `[os.signal.wait.fds]`): park until a meaning in
+    /// wolf-lang#804 (#795, `[os.signal.wait.fds]`): park until a meaning in
     /// `want` is queued — `(-1, m)`, taken off the queue — or one of the
     /// files `handles` names has something to read (a byte, the end of
     /// input, a hang-up) — `(i, 0)`, the lowest such index, nothing read
     /// — or `deadline_ms` passes — `(-1, 0)`. A meaning wins when both
     /// are ready. `deadline_ms` 0 looks once and never parks; -1 never
     /// passes. The wait is `poll(2)` on the descriptors (duplicates held
-    /// for the wait) and the shared wake pipe (s246, #781: made before
+    /// for the wait) and the shared wake pipe (wolf-lang#789, #781: made before
     /// `main`, [`make_wake`]), registered in the hub under its lock
     /// BEFORE the queue is looked at for the last time, so a meaning
     /// queued after that look writes the pipe and none is missed. With
@@ -926,7 +926,7 @@ mod sys {
         let mut files = Vec::with_capacity(handles.len());
         let mut write = Vec::with_capacity(handles.len());
         for &h in handles {
-            // s254 (#818, `[os.signal.wait.write]`): bit 62 asks whether the
+            // wolf-lang#848 (#818, `[os.signal.wait.write]`): bit 62 asks whether the
             // handle in the other bits takes a write; a negative element
             // names no handle (`io`, as before).
             let (base, w) = super::split_write_interest(h);
@@ -937,9 +937,9 @@ mod sys {
             write.push(w);
         }
         let fds: Vec<RawFd> = files.iter().map(|f| f.as_raw_fd()).collect();
-        // s239 (wolf-lang#750): a park asks the host for nothing it can
+        // wolf-lang#760 (wolf-lang#750): a park asks the host for nothing it can
         // refuse with an abort — a hub or a wake pipe the host will not
-        // give (a process at its descriptor limit) is `io`. s246: in a
+        // give (a process at its descriptor limit) is `io`. wolf-lang#789: in a
         // compiled program both are made before `main`, so this asks for
         // nothing; only a runtime nothing started makes the pipe here.
         let Ok(h) = super::try_hub() else {
@@ -972,7 +972,7 @@ mod sys {
                     }
                     return Ok((-1, m));
                 }
-                // s248: the deadline 0 — one look at the descriptors and
+                // wolf-lang#804: the deadline 0 — one look at the descriptors and
                 // no park, so no registration (nothing waits for a wake).
                 if left() == Some(Duration::ZERO) && !registered {
                     drop(st);
@@ -993,7 +993,7 @@ mod sys {
                     seen = st.wake.generation;
                     registered = true;
                 }
-                // s275 (wolf-lang#1006): no park without the drain thread,
+                // wolf-lang#1011 (wolf-lang#1006): no park without the drain thread,
                 // the one mover of a signal's byte while this wait sleeps in
                 // its poll. One that ended is made again, once a call (read
                 // under the lock its end clears READER_UP under; registered
@@ -1103,7 +1103,7 @@ mod sys {
         out
     }
 
-    /// s290 (`[os.ready.wait]`, `[os.ready.set]`): the meaning half of the
+    /// wolf-lang#1102 (`[os.ready.wait]`, `[os.ready.set]`): the meaning half of the
     /// one wait, around a `look` the caller owns — `look(wake, timeout_ms)`
     /// parks at most `timeout_ms` (-1: no limit; 0: never) until something
     /// it watches is ready or `wake` (when given) has a byte, and answers
@@ -1213,7 +1213,7 @@ mod sys {
                     seen = st.wake.generation;
                     registered = true;
                 }
-                // s275's rule (`wait_fds`): no park without the drain thread.
+                // wolf-lang#1011's rule (`wait_fds`): no park without the drain thread.
                 if !running() {
                     drop(st);
                     if remade || super::try_hub().is_err() {
@@ -1295,14 +1295,14 @@ mod sys {
         })
     }
 
-    /// s234: wait until one of `fds` has something to read or `wake` has
+    /// wolf-lang#725: wait until one of `fds` has something to read or `wake` has
     /// a byte (or `timeout_ms` passes; -1 never), answering (the lowest
     /// ready index, wake). `poll(2)` first; where the host's poll refuses
     /// a descriptor — macOS answers `POLLNVAL` for a terminal opened by
     /// path (`/dev/tty`), measured black-box, where `select(2)` on the
     /// same descriptor works — `select(2)`, for descriptors under
-    /// `FD_SETSIZE`. `Err` is the `errno`. s248 (#795): over several
-    /// descriptors (it took one). s254 (#818, `[os.signal.wait.write]`):
+    /// `FD_SETSIZE`. `Err` is the `errno`. wolf-lang#804 (#795): over several
+    /// descriptors (it took one). wolf-lang#848 (#818, `[os.signal.wait.write]`):
     /// `write[i]` asks whether `fds[i]` takes a write (`POLLOUT`; select's
     /// write set) instead of whether it has something to read; a reader
     /// gone (`POLLERR`, `POLLHUP`) answers ready, and the write its error.
@@ -1394,7 +1394,7 @@ mod sys {
         }
     }
 
-    /// s232 (#691, `[os.signal.poll]`): before a poll or a wait reads
+    /// wolf-lang#715 (#691, `[os.signal.poll]`): before a poll or a wait reads
     /// the pipe, let every signal of a listened meaning that is still
     /// PENDING for this process be delivered — on this thread, now —
     /// and wait out a trampoline running on another. POSIX
@@ -1477,7 +1477,7 @@ mod sys {
         reader_gone(h);
     }
 
-    /// s275: the one poll(2) failure the host names a moment's shortage
+    /// wolf-lang#1011: the one poll(2) failure the host names a moment's shortage
     /// (the kernel could not allocate its tables): linux's ENOMEM; macOS's
     /// and the BSDs' EAGAIN. Linux's poll never answers EAGAIN — on linux
     /// that errno is a futex's, the very one wolf-lang#1006 read by mistake —
@@ -1487,8 +1487,8 @@ mod sys {
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     const POLL_SHORT: libc::c_int = libc::EAGAIN;
 
-    /// s275 (wolf-lang#1006): the drain thread's end is never silent.
-    /// Until s275 it left READER_UP true, so [`super::try_hub`] never made
+    /// wolf-lang#1011 (wolf-lang#1006): the drain thread's end is never silent.
+    /// Until wolf-lang#1011 it left READER_UP true, so [`super::try_hub`] never made
     /// another, and every later `os_signal_wait` parked for ever (pelt#98).
     /// Now, in order: the state says ending (a fork waits it out, since
     /// this takes locks); what it unblocked on itself is forgotten, and the
@@ -1537,14 +1537,14 @@ mod sys {
         loop {
             fds[0].revents = 0;
             fds[1].revents = 0;
-            // s247 (`[os.proc.fork]`): in the kernel's wait the thread holds
+            // wolf-lang#803 (`[os.proc.fork]`): in the kernel's wait the thread holds
             // nothing, so a fork may claim it there without waking it.
             READER_STATE.store(READER_POLLING, Ordering::SeqCst);
             // SAFETY: two live pollfds; no timeout.
             let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
             #[cfg(test)]
             let n = hook::poll_answer(n);
-            // s275 (wolf-lang#1006): the poll's own errno, read before
+            // wolf-lang#1011 (wolf-lang#1006): the poll's own errno, read before
             // anything else runs. `back_from_poll` can park this thread for
             // a fork's hold, and the park's futex writes errno (EAGAIN when
             // `fork_release`'s unpark lands between std's parker state
@@ -1692,7 +1692,7 @@ mod sys {
         }
     }
 
-    /// Set the meaning's signal to the host default or to ignored (s219,
+    /// Set the meaning's signal to the host default or to ignored (wolf-lang#636,
     /// `[os.signal.disp]`) — `sigaction` with `SIG_DFL`/`SIG_IGN`, so a
     /// child inherits an ignore across `exec` exactly as POSIX says.
     pub fn set_disp(bit: i64, d: super::Disp) -> i64 {
@@ -1715,7 +1715,7 @@ mod sys {
         }
     }
 
-    /// s246 (wolf-lang#783, `[os.signal.disp.one]`): one meaning in the
+    /// wolf-lang#789 (wolf-lang#783, `[os.signal.disp.one]`): one meaning in the
     /// SENDING shape ([`host_signal`]: one bit of the table or `-N`, never
     /// 0) set ignored or back to the default. `KILL` and `STOP`, which no
     /// process can catch or ignore, are `INVALID` with the shape. A
@@ -1725,9 +1725,9 @@ mod sys {
     /// is recorded for a SENT one, and a real fault stays the runtime's
     /// (`task::stack`). Any other signal is `sigaction` with `SIG_IGN` or
     /// `SIG_DFL`, so a child inherits an ignore as POSIX says; the host's
-    /// refusal is `IO`. s253 (wolf-lang#812, `[os.signal.host.reserved]`):
+    /// refusal is `IO`. wolf-lang#847 (wolf-lang#812, `[os.signal.host.reserved]`):
     /// the C library's own numbers ([`reserved`]: glibc's 32 and 33, whose
-    /// `sigaction` refused them as `IO` until s253) are `INVALID`, by name,
+    /// `sigaction` refused them as `IO` until wolf-lang#847) are `INVALID`, by name,
     /// before the host is asked — the same on every C library.
     /// Codes are `os::proc_code`'s.
     pub fn set_disp_one(m: i64, d: super::Disp) -> i64 {
@@ -1764,7 +1764,7 @@ mod sys {
         }
     }
 
-    /// s246 (wolf-lang#784, `[os.signal.exit]`): end THIS process by one
+    /// wolf-lang#789 (wolf-lang#784, `[os.signal.exit]`): end THIS process by one
     /// meaning's signal (the sending shape), as a child's end by it reads
     /// to its parent: the signal set back to the default (the runtime's
     /// stack guard and any listen's trampoline let go of it), unblocked on
@@ -1774,8 +1774,8 @@ mod sys {
     /// nothing; a stop that is continued; a pid namespace's process 1,
     /// which the host does not end by a signal it has no handler for)
     /// exits with 128 + N. Only a shape refusal returns (`INVALID`).
-    /// s253 (wolf-lang#812, `[os.signal.host.reserved]`): the C library's
-    /// own numbers ([`reserved`]) are refused so, by name — until s253
+    /// wolf-lang#847 (wolf-lang#812, `[os.signal.host.reserved]`): the C library's
+    /// own numbers ([`reserved`]) are refused so, by name — until wolf-lang#847
     /// glibc's 32 and 33 never ended the process (its `sigaction` refuses
     /// the default and its `raise` does not deliver them: exit 160 and
     /// 161, measured on both tiers with and without a thread).
@@ -1788,7 +1788,7 @@ mod sys {
             return crate::os::proc_code::INVALID;
         }
         crate::prof::dump_on_exit();
-        // s248 (`[os.term.restore]`): the restore before the raise — the
+        // wolf-lang#804 (`[os.term.restore]`): the restore before the raise — the
         // default ends the process with no runtime code after it.
         crate::term::restore_now();
         // SAFETY: a default disposition, an unblock and a raise of a
@@ -1807,7 +1807,7 @@ mod sys {
         std::process::exit(128 + sig)
     }
 
-    /// s272 (wolf-lang#975, `[os.signal.action.one]`; R-s272-8, R-s272-9):
+    /// wolf-lang#1009 (wolf-lang#975, `[os.signal.action.one]`):
     /// ONE meaning's action, read and never changed — `sigaction` with a
     /// null new action, so no disposition and no mask moves. The meaning
     /// is the SENDING shape ([`host_signal`]: one bit of the table or `-N`,
@@ -1842,7 +1842,7 @@ mod sys {
         })
     }
 
-    /// s232 (#681, `[os.signal.ignored]`): the listenable meanings whose
+    /// wolf-lang#715 (#681, `[os.signal.ignored]`): the listenable meanings whose
     /// signal is ignored now — `sigaction` with a null new action reads
     /// the disposition and changes nothing.
     pub fn ignored() -> i64 {
@@ -1862,14 +1862,14 @@ mod sys {
         out
     }
 
-    /// Send one signal to THIS process. s232 (#691): to the calling
+    /// Send one signal to THIS process. wolf-lang#715 (#691): to the calling
     /// THREAD (`raise(3)`), which POSIX says does not return until the
     /// handler has — so the trampoline has written its byte before
     /// `os_signal_raise` returns, and a poll after it sees the meaning.
     /// (`kill(getpid())`, used before, is process-directed: the host may
     /// hand it to another thread, which runs the trampoline after the
     /// call returns — the measured 2,000 of 2,000.) When this thread
-    /// blocks the signal (an inherited mask, s188) a thread-directed
+    /// blocks the signal (an inherited mask, wolf-lang#489) a thread-directed
     /// signal would pend here forever, so it is sent to the process
     /// instead and reaches the drain thread, which unblocked it. `IO`
     /// for anything but one listenable meaning, or a failed send.
@@ -1891,9 +1891,9 @@ mod sys {
         if rc == 0 { sig_code::OK } else { sig_code::IO }
     }
 
-    /// s241 (#740, `[os.signal.host]`): the host's last signal number.
+    /// wolf-lang#768 (#740, `[os.signal.host]`): the host's last signal number.
     /// linux: the C library's `SIGRTMAX` (64 under glibc and musl,
-    /// measured by s240); macOS: 31 (`NSIG` 32, measured by s240); any
+    /// measured by wolf-lang#759); macOS: 31 (`NSIG` 32, measured by wolf-lang#759); any
     /// other host is not measured, so it answers `unsupported` rather
     /// than guess.
     pub fn last() -> Option<libc::c_int> {
@@ -1911,7 +1911,7 @@ mod sys {
         }
     }
 
-    /// s241 (`[os.signal.host]`): the C library's real-time range, or
+    /// wolf-lang#768 (`[os.signal.host]`): the C library's real-time range, or
     /// (0, 0) on a host with none (macOS). `None` where [`last`] is.
     pub fn realtime() -> Option<(libc::c_int, libc::c_int)> {
         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -1928,12 +1928,12 @@ mod sys {
         }
     }
 
-    /// s241 (#740, `[os.signal.send]`, `[os.signal.host]`): the host
+    /// wolf-lang#768 (#740, `[os.signal.send]`, `[os.signal.host]`): the host
     /// signal a SENDING call's (or `os_signal_text`'s) meaning names —
     /// 0 for the meaning 0 when `zero` allows it, one bit of the table
     /// for its signal, or `-N` for the host's signal `N`, `1 <= N <=`
     /// [`last`]. Anything else is `INVALID`.
-    /// s253 (wolf-lang#812, `[os.signal.host.reserved]`): whether host
+    /// wolf-lang#847 (wolf-lang#812, `[os.signal.host.reserved]`): whether host
     /// signal `sig` is the C library's own — on linux the kernel's
     /// real-time signals from its first, 32, up to the C library's first
     /// (`SIGRTMIN()`, which signal(7) says the library moves past the ones
@@ -1975,7 +1975,7 @@ mod sys {
     }
 
     /// `kill(target, sig)` and the host's answer as an `os::proc_code`
-    /// (s232's map: `ESRCH` not_found, `EPERM` denied, `EINVAL` invalid,
+    /// (wolf-lang#715's map: `ESRCH` not_found, `EPERM` denied, `EINVAL` invalid,
     /// anything else io). The caller has checked the shape.
     fn kill_code(target: libc::pid_t, sig: libc::c_int) -> i64 {
         use crate::os::proc_code;
@@ -1991,8 +1991,8 @@ mod sys {
         }
     }
 
-    /// s232 (#141, `[os.signal.send]`): `kill(pid, sig)` for a pid > 0
-    /// and one meaning (s241: or `-N`, a host number), or signal 0 for
+    /// wolf-lang#715 (#141, `[os.signal.send]`): `kill(pid, sig)` for a pid > 0
+    /// and one meaning (wolf-lang#768: or `-N`, a host number), or signal 0 for
     /// `m == 0` (the existence and permission check). Codes are
     /// `os::proc_code`'s.
     pub fn send(pid: i64, m: i64) -> i64 {
@@ -2004,7 +2004,7 @@ mod sys {
             return proc_code::INVALID;
         }
         match host_signal(m, true) {
-            // s246 (macOS): a fault signal to this process is announced
+            // wolf-lang#789 (macOS): a fault signal to this process is announced
             // first, so the stack guard can tell it from a fault.
             // SAFETY: getpid has no preconditions.
             Ok(sig) if p == unsafe { libc::getpid() } => self_kill(p, sig),
@@ -2013,7 +2013,7 @@ mod sys {
         }
     }
 
-    /// s246: `kill_code` of a target that includes this process, the
+    /// wolf-lang#789: `kill_code` of a target that includes this process, the
     /// fault signals announced to the stack guard first
     /// (`task::note_self_send`) and the note taken back on a refusal.
     fn self_kill(target: libc::pid_t, sig: libc::c_int) -> i64 {
@@ -2028,7 +2028,7 @@ mod sys {
         rc
     }
 
-    /// s241 (#739, `[os.signal.send.group]`): `kill(-pgid, sig)` — every
+    /// wolf-lang#768 (#739, `[os.signal.send.group]`): `kill(-pgid, sig)` — every
     /// member of group `pgid` this process may signal. A `pgid` of 1 or
     /// less is `INVALID` before the host: `kill`'s `-1` is every process
     /// (`[os.signal.send.all]`), not group 1, and 0 is the caller's own
@@ -2042,7 +2042,7 @@ mod sys {
             return proc_code::INVALID;
         }
         match host_signal(m, true) {
-            // s246 (macOS): a send to this process's own group reaches it.
+            // wolf-lang#789 (macOS): a send to this process's own group reaches it.
             // SAFETY: getpgrp has no preconditions.
             Ok(sig) if g == unsafe { libc::getpgrp() } => self_kill(-g, sig),
             Ok(sig) => kill_code(-g, sig),
@@ -2050,7 +2050,7 @@ mod sys {
         }
     }
 
-    /// s241 (#739, `[os.signal.send.all]`): `kill(-1, sig)` — every
+    /// wolf-lang#768 (#739, `[os.signal.send.all]`): `kill(-1, sig)` — every
     /// process this one may signal, itself excepted (the host decides
     /// which; linux also leaves out its namespace's pid 1).
     pub fn send_all(m: i64) -> i64 {
@@ -2060,14 +2060,14 @@ mod sys {
         }
     }
 
-    /// s241 (#741, `[os.signal.text]`): the C library's description of
+    /// wolf-lang#768 (#741, `[os.signal.text]`): the C library's description of
     /// one signal, read in the C locale. `strsignal(3)` translates by the
     /// calling thread's locale (wolf never calls `setlocale`, so the
     /// global one is "C" already); the read sets the C locale on this
     /// thread around the call anyway (`uselocale(3)`), so the words do
     /// not depend on what an embedding process chose. The C library may
     /// answer from a buffer it reuses, so the read is serialized and
-    /// copied out under one lock. s246 (wolf-lang#787): the meaning 0 is
+    /// copied out under one lock. wolf-lang#789 (wolf-lang#787): the meaning 0 is
     /// signal 0, and its words are `strsignal(0)`'s — glibc's `Unknown
     /// signal 0`, the row GNU `kill -t` and `kill -L` print for `EXIT`.
     pub fn text(m: i64) -> Result<String, i64> {
@@ -2106,7 +2106,7 @@ mod sys {
         }
     }
 
-    /// s232 (`[os.signal.number]`): the host's number for one meaning,
+    /// wolf-lang#715 (`[os.signal.number]`): the host's number for one meaning,
     /// or `-INVALID`.
     pub fn number(m: i64) -> i64 {
         if !super::one_sendable(m) {
@@ -2115,11 +2115,11 @@ mod sys {
         to_signal(m).map_or(-crate::os::proc_code::INVALID, i64::from)
     }
 
-    /// s275 (wolf-lang#1006): the unit tests' stand-ins for the drain
+    /// wolf-lang#1011 (wolf-lang#1006): the unit tests' stand-ins for the drain
     /// thread's races, compiled into no runtime a program links. The park
     /// for a fork's hold may leave an errno (the futex's EAGAIN when
     /// `fork_release`'s unpark lands between std's parker state change and
-    /// its `FUTEX_WAIT`, sh34's strace), and the drain thread's next poll
+    /// its `FUTEX_WAIT`, pelt#103's strace), and the drain thread's next poll
     /// may answer a chosen errno (EINTR, a transient failure, a fatal one).
     #[cfg(test)]
     pub(super) mod hook {
@@ -2180,14 +2180,14 @@ mod sys {
             assert_eq!(rc, 0, "pthread_kill on the drain thread");
         }
 
-        /// s284 (wolf-lang#1022): armed, the drain thread's next claim that
+        /// wolf-lang#1053 (wolf-lang#1022): armed, the drain thread's next claim that
         /// fails (a fork holds it as it comes back from its poll) stops
         /// right there, says so, and waits for the row's go: the gap in
         /// which a fork's release can land. Taken once.
         pub static GAP_ARMED: AtomicBool = AtomicBool::new(false);
         pub static IN_GAP: AtomicBool = AtomicBool::new(false);
         pub static GAP_GO: AtomicBool = AtomicBool::new(false);
-        /// s284: armed, the drain thread stops on its way to work (back from
+        /// wolf-lang#1053: armed, the drain thread stops on its way to work (back from
         /// its poll, past the fork's hold), records the state the fork reads
         /// there, says so, and waits for the row's go. Taken once.
         pub static WORK_ARMED: AtomicBool = AtomicBool::new(false);
@@ -2232,7 +2232,7 @@ mod sys {
     /// mirrors.
     const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
 
-    // Declared directly (D15: no `windows-sys` in the runtime); both
+    // Declared directly (no `windows-sys` in the runtime); both
     // are kernel32, on every wolf link line.
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -2293,7 +2293,7 @@ mod sys {
     /// meaning of any kind — RELOAD/UPGRADE included, which only
     /// self-delivery can ever reach here). A failed install is `IO`.
     pub fn listen_one(_h: &Hub, bit: i64) -> Result<(), ()> {
-        // s219: the terminal and child meanings have no console event
+        // wolf-lang#636: the terminal and child meanings have no console event
         // behind them — a listen for one is `io`, by name in the clause
         // (`[os.signal.platform]`).
         if bit & !meaning::V1 != 0 {
@@ -2333,39 +2333,39 @@ mod sys {
         sig_code::OK
     }
 
-    /// s219: no `SIG_IGN`/`SIG_DFL` on windows — every disposition call
+    /// wolf-lang#636: no `SIG_IGN`/`SIG_DFL` on windows — every disposition call
     /// is `unsupported`, by name (`[os.signal.disp]`).
     pub fn set_disp(_bit: i64, _d: super::Disp) -> i64 {
         sig_code::UNSUPPORTED
     }
 
-    /// s232: nothing to settle — the console handler enqueues under the
+    /// wolf-lang#715: nothing to settle — the console handler enqueues under the
     /// hub lock itself, so a delivery is on the queue when it returns.
     pub fn settle(_installed: i64) {}
 
-    /// s232: no self-pipe on windows.
+    /// wolf-lang#715: no self-pipe on windows.
     pub fn drain(_h: &Hub, _st: &mut super::HubState) -> bool {
         false
     }
 
-    /// s234 (`[os.signal.wait.fd]`): no descriptor wait beside the
+    /// wolf-lang#725 (`[os.signal.wait.fd]`): no descriptor wait beside the
     /// console — by name, after the shape.
     pub fn wait_fd(_h_fd: i64, _want: i64) -> i64 {
         -sig_code::UNSUPPORTED
     }
 
-    /// s248 (`[os.signal.wait.fds]`): no descriptor wait beside the
+    /// wolf-lang#804 (`[os.signal.wait.fds]`): no descriptor wait beside the
     /// console — by name, after the shape.
     pub fn wait_fds(_handles: &[i64], _want: i64, _deadline_ms: i64) -> Result<(i64, i64), i64> {
         Err(sig_code::UNSUPPORTED)
     }
 
-    /// s232 (`[os.signal.ignored]`): no dispositions to read — by name.
+    /// wolf-lang#715 (`[os.signal.ignored]`): no dispositions to read — by name.
     pub fn ignored() -> i64 {
         -sig_code::UNSUPPORTED
     }
 
-    /// s232 (`[os.signal.number]`): no signal numbers on windows.
+    /// wolf-lang#715 (`[os.signal.number]`): no signal numbers on windows.
     pub fn number(m: i64) -> i64 {
         use crate::os::proc_code;
         if !super::one_sendable(m) {
@@ -2374,17 +2374,17 @@ mod sys {
         -proc_code::UNSUPPORTED
     }
 
-    /// s241 (`[os.signal.host]`): windows has no signal numbers.
+    /// wolf-lang#768 (`[os.signal.host]`): windows has no signal numbers.
     pub fn last() -> Option<i32> {
         None
     }
 
-    /// s241 (`[os.signal.host]`): no real-time range either.
+    /// wolf-lang#768 (`[os.signal.host]`): no real-time range either.
     pub fn realtime() -> Option<(i32, i32)> {
         None
     }
 
-    /// s241 (`[os.signal.send]`, `[os.signal.host]`): the SHAPE of a
+    /// wolf-lang#768 (`[os.signal.send]`, `[os.signal.host]`): the SHAPE of a
     /// sending call's meaning on a host with no signal numbers — 0 (when
     /// `zero` allows it), one bit of the table, or any `-N` (windows has
     /// no last number to hold `N` to: a host number is past the shape
@@ -2399,7 +2399,7 @@ mod sys {
         }
     }
 
-    /// s232 (`[os.signal.send]`): the console has no signal to send to
+    /// wolf-lang#715 (`[os.signal.send]`): the console has no signal to send to
     /// another process — `unsupported` by name, after the shape.
     pub fn send(pid: i64, m: i64) -> i64 {
         use crate::os::proc_code;
@@ -2412,7 +2412,7 @@ mod sys {
         }
     }
 
-    /// s241 (`[os.signal.send.group]`): no process groups for signals
+    /// wolf-lang#768 (`[os.signal.send.group]`): no process groups for signals
     /// on windows — `unsupported` by name, after the shape.
     pub fn send_group(pgid: i64, m: i64) -> i64 {
         use crate::os::proc_code;
@@ -2425,7 +2425,7 @@ mod sys {
         }
     }
 
-    /// s241 (`[os.signal.send.all]`): `unsupported` after the shape.
+    /// wolf-lang#768 (`[os.signal.send.all]`): `unsupported` after the shape.
     pub fn send_all(m: i64) -> i64 {
         use crate::os::proc_code;
         match host_signal(m, true) {
@@ -2434,14 +2434,14 @@ mod sys {
         }
     }
 
-    /// s241 (`[os.signal.text]`): no signal descriptions on windows —
-    /// `unsupported` after the shape (s246: 0 is in the shape).
+    /// wolf-lang#768 (`[os.signal.text]`): no signal descriptions on windows —
+    /// `unsupported` after the shape (wolf-lang#789: 0 is in the shape).
     pub fn text(m: i64) -> Result<String, i64> {
         host_signal(m, true)?;
         Err(crate::os::proc_code::UNSUPPORTED)
     }
 
-    /// s246 (`[os.signal.disp.one]`): no dispositions on windows —
+    /// wolf-lang#789 (`[os.signal.disp.one]`): no dispositions on windows —
     /// `unsupported` after the shape (0, `KILL` and `STOP` are `invalid`).
     pub fn set_disp_one(m: i64, _d: super::Disp) -> i64 {
         use crate::os::proc_code;
@@ -2454,7 +2454,7 @@ mod sys {
         }
     }
 
-    /// s246 (`[os.signal.exit]`): no signal to end by on windows —
+    /// wolf-lang#789 (`[os.signal.exit]`): no signal to end by on windows —
     /// `unsupported` after the shape.
     pub fn exit_signal(m: i64) -> i64 {
         match host_signal(m, false) {
@@ -2463,7 +2463,7 @@ mod sys {
         }
     }
 
-    /// s272 (`[os.signal.action.one]`): no dispositions to read on windows
+    /// wolf-lang#1009 (`[os.signal.action.one]`): no dispositions to read on windows
     /// — `unsupported` after the shape (0 is `invalid`).
     pub fn action_one(m: i64) -> Result<i64, i64> {
         crate::fs::os_error_clear();
@@ -2475,15 +2475,15 @@ mod sys {
 /// `os_signal_listen(set)` — register interest in a set of meanings,
 /// installing the platform's delivery for each ([`sys::listen_one`]).
 /// Idempotent per meaning. `IO` for a set that is empty or holds a bit
-/// that is not a listenable meaning (s232, #679: before, such a bit was
+/// that is not a listenable meaning (wolf-lang#715, #679: before, such a bit was
 /// dropped and the call answered ok), before anything changes; `IO` if
-/// any install fails, or if the host will not give the hub (s243,
+/// any install fails, or if the host will not give the hub (wolf-lang#772,
 /// #763: a program the entry shim started has it already).
 pub fn listen(mask: i64) -> i64 {
     if !listenable_set(mask) {
         return sig_code::IO;
     }
-    // s243 (#763): a hub the host will not give is `io`, never an abort.
+    // wolf-lang#772 (#763): a hub the host will not give is `io`, never an abort.
     let Ok(h) = try_hub() else {
         return sig_code::IO;
     };
@@ -2504,22 +2504,22 @@ pub fn listen(mask: i64) -> i64 {
     sig_code::OK
 }
 
-// ---- the fork (s247, ruling #90, `[os.proc.fork]`) ------------------------
+// ---- the fork (wolf-lang#803, `[os.proc.fork]`) ------------------------
 
-/// s247: hold the hub's drain thread for a fork (nothing where the hub was
+/// wolf-lang#803: hold the hub's drain thread for a fork (nothing where the hub was
 /// never made).
 #[cfg(unix)]
 pub(crate) fn fork_hold() {
     sys::fork_hold();
 }
 
-/// s247: the parent's side after the fork.
+/// wolf-lang#803: the parent's side after the fork.
 #[cfg(unix)]
 pub(crate) fn fork_release() {
     sys::fork_release();
 }
 
-/// s247: the child's hub — its own pipes in place of the inherited ones,
+/// wolf-lang#803: the child's hub — its own pipes in place of the inherited ones,
 /// with signals still blocked; its drain thread comes at its first wait
 /// or listen. `Ok(false)`: no hub was made, nothing inherited.
 #[cfg(unix)]
@@ -2536,7 +2536,7 @@ fn take(st: &mut HubState, want: i64) -> Option<i64> {
     st.queue.remove(pos)
 }
 
-/// s232 (#691): the meanings installed now, read under the lock.
+/// wolf-lang#715 (#691): the meanings installed now, read under the lock.
 fn installed(h: &Hub) -> i64 {
     h.state.lock().unwrap_or_else(|p| p.into_inner()).installed
 }
@@ -2549,15 +2549,15 @@ fn installed(h: &Hub) -> i64 {
 /// keeps waiting (the net tier's kill-only posture — the `{io}` row
 /// vocabulary has no cancellation row). A set [`listen`] would refuse
 /// is `-IO` (nothing could ever arrive — never a hang), and so is a hub
-/// the host will not give (s243, #763). Its first look
-/// is a poll's (s232, #691): a signal delivered or pending before the
+/// the host will not give (wolf-lang#772, #763). Its first look
+/// is a poll's (wolf-lang#715, #691): a signal delivered or pending before the
 /// call is taken without parking.
 pub fn wait(mask: i64) -> i64 {
     if !listenable_set(mask) {
         return -sig_code::IO;
     }
     let want = mask;
-    // s243 (#763): a hub the host will not give is `io`, never an abort.
+    // wolf-lang#772 (#763): a hub the host will not give is `io`, never an abort.
     let Ok(h) = try_hub() else {
         return -sig_code::IO;
     };
@@ -2581,7 +2581,7 @@ pub fn wait(mask: i64) -> i64 {
                 kill_teardown_check(s);
                 return -sig_code::IO;
             }
-            // s275 (wolf-lang#1006): the drain thread is the one waker of
+            // wolf-lang#1011 (wolf-lang#1006): the drain thread is the one waker of
             // this park, so a wait never parks without it. One that ended
             // (read here, under the lock its end clears READER_UP under) is
             // made again, once a call: gone again, the wait is `io`, as a
@@ -2595,7 +2595,7 @@ pub fn wait(mask: i64) -> i64 {
                 st = h.state.lock().unwrap_or_else(|p| p.into_inner());
                 continue;
             }
-            // s242 (wolf-lang#680, `[os.signal.wait]`): with no scope
+            // wolf-lang#771 (wolf-lang#680, `[os.signal.wait]`): with no scope
             // that can be killed the wait has no timer — an idle wait
             // wakes for nothing (it was a 5 ms tick: about 195 context
             // switches a second, measured at 0.2.30). Whoever moves a
@@ -2614,7 +2614,7 @@ pub fn wait(mask: i64) -> i64 {
     })
 }
 
-/// `os_signal_ignore(set)` / `os_signal_default(set)` (s219,
+/// `os_signal_ignore(set)` / `os_signal_default(set)` (wolf-lang#636,
 /// `[os.signal.disp]`): every meaning in `set` stops being listened and
 /// its signal is ignored, or does what the host does by default. A set
 /// [`listen`] would refuse is `IO` before anything changes; windows is
@@ -2639,11 +2639,11 @@ pub fn set_disposition(mask: i64, d: Disp) -> i64 {
     sig_code::OK
 }
 
-/// `os_signal_poll(set)` (s219, `[os.signal.poll]`): the oldest queued
+/// `os_signal_poll(set)` (wolf-lang#636, `[os.signal.poll]`): the oldest queued
 /// meaning in `set`, taken off the queue, or 0 when none has arrived —
 /// never a wait. A program that never listened has nothing queued (and
 /// no hub is built for the question). A set [`listen`] would refuse is
-/// `-IO`. **Exact since s232 (#691):** it first lets every pending
+/// `-IO`. **Exact since wolf-lang#715 (#691):** it first lets every pending
 /// signal of a listened meaning be delivered on this thread and waits
 /// out a trampoline mid-write ([`sys::settle`]), then reads the
 /// self-pipe itself under the hub lock ([`sys::drain`]) — so a signal
@@ -2662,7 +2662,7 @@ pub fn poll(mask: i64) -> i64 {
     take(&mut st, mask).unwrap_or(0)
 }
 
-/// `os_signal_wait_fd(fd, set)` (s234, wolf-lang#719,
+/// `os_signal_wait_fd(fd, set)` (wolf-lang#725, wolf-lang#719,
 /// `[os.signal.wait.fd]`): park until a meaning in `set` is delivered —
 /// answered and taken off the queue, as [`wait`] does — or the file `fd`
 /// names has something to read (0; nothing is read). A set [`listen`]
@@ -2676,7 +2676,7 @@ pub fn wait_fd(fd: i64, mask: i64) -> i64 {
     sys::wait_fd(fd, mask)
 }
 
-/// s254 (wolf-lang#818, `[os.signal.wait.write]`): bit 62 of an element of
+/// wolf-lang#848 (wolf-lang#818, `[os.signal.wait.write]`): bit 62 of an element of
 /// `os_signal_wait_fds`'s list asks whether the handle in the other bits
 /// TAKES A WRITE (`POLLOUT`) instead of whether it has something to read.
 /// A negative element keeps its sign (no handle: `io`, as before).
@@ -2691,8 +2691,8 @@ pub fn split_write_interest(h: i64) -> (i64, bool) {
     }
 }
 
-/// `os_signal_wait_fds(fds, set, deadline_ms)` (s248, wolf-lang#795,
-/// `[os.signal.wait.fds]`; ruling #93 R2 A): park until a meaning in `set`
+/// `os_signal_wait_fds(fds, set, deadline_ms)` (wolf-lang#804, wolf-lang#795,
+/// `[os.signal.wait.fds]`): park until a meaning in `set`
 /// is delivered — `(-1, m)`, taken off the queue as [`wait`] takes it —
 /// or one of the files `fds` names has something to read — `(i, 0)`, the
 /// lowest such index, nothing read — or `deadline_ms` passes — `(-1, 0)`.
@@ -2719,7 +2719,7 @@ pub fn wait_fds(fds: &[i64], mask: i64, deadline_ms: i64) -> Result<(i64, i64), 
     })
 }
 
-/// s290 (`[os.ready.wait]`, `[os.ready.set]`): the meaning half of the one
+/// wolf-lang#1102 (`[os.ready.wait]`, `[os.ready.set]`): the meaning half of the one
 /// wait around the caller's look ([`sys::wait_looking`]); `want` 0 asks for
 /// no meaning. Unix: the hub's wake pipe.
 #[cfg(unix)]
@@ -2731,7 +2731,7 @@ pub fn wait_looking<T>(
     sys::wait_looking(want, deadline_ms, look)
 }
 
-/// s232 (#681, `[os.signal.ignored]`): the listenable meanings whose
+/// wolf-lang#715 (#681, `[os.signal.ignored]`): the listenable meanings whose
 /// signal is ignored now, or `-UNSUPPORTED` (windows). Read before the
 /// program's first `ignore`, `default` or `listen` of a meaning, it is
 /// the disposition the process started with.
@@ -2739,39 +2739,39 @@ pub fn ignored() -> i64 {
     sys::ignored()
 }
 
-/// s232 (#141, `[os.signal.send]`): one meaning to process `pid`, or
+/// wolf-lang#715 (#141, `[os.signal.send]`): one meaning to process `pid`, or
 /// with `m == 0` the check that one could be sent. `os::proc_code`'s
 /// codes (0 ok, 1 not_found, 2 denied, 5 unsupported, 6 invalid, 4 io).
 pub fn send(pid: i64, m: i64) -> i64 {
     sys::send(pid, m)
 }
 
-/// s232 (`[os.signal.number]`): the host's number for one meaning, or
+/// wolf-lang#715 (`[os.signal.number]`): the host's number for one meaning, or
 /// a negated `os::proc_code` (`-INVALID`, `-UNSUPPORTED`).
 pub fn number(m: i64) -> i64 {
     sys::number(m)
 }
 
-/// s241 (#739, `[os.signal.send.group]`): one meaning (or `-N`) to every
+/// wolf-lang#768 (#739, `[os.signal.send.group]`): one meaning (or `-N`) to every
 /// member of group `pgid` (> 1) this process may signal; `os::proc_code`'s
 /// codes, as [`send`].
 pub fn send_group(pgid: i64, m: i64) -> i64 {
     sys::send_group(pgid, m)
 }
 
-/// s241 (#739, `[os.signal.send.all]`): one meaning (or `-N`) to every
+/// wolf-lang#768 (#739, `[os.signal.send.all]`): one meaning (or `-N`) to every
 /// process this one may signal, itself excepted.
 pub fn send_all(m: i64) -> i64 {
     sys::send_all(m)
 }
 
-/// s241 (#740, `[os.signal.host]`): the host's last signal number, or
+/// wolf-lang#768 (#740, `[os.signal.host]`): the host's last signal number, or
 /// `-UNSUPPORTED`.
 pub fn last() -> i64 {
     sys::last().map_or(-crate::os::proc_code::UNSUPPORTED, i64::from)
 }
 
-/// s241 (`[os.signal.host]`): the C library's real-time range, (0, 0)
+/// wolf-lang#768 (`[os.signal.host]`): the C library's real-time range, (0, 0)
 /// where there is none, or `Err(UNSUPPORTED)`.
 pub fn realtime() -> Result<(i64, i64), i64> {
     sys::realtime()
@@ -2779,27 +2779,27 @@ pub fn realtime() -> Result<(i64, i64), i64> {
         .ok_or(crate::os::proc_code::UNSUPPORTED)
 }
 
-/// s241 (#741, `[os.signal.text]`): the C library's words for one
+/// wolf-lang#768 (#741, `[os.signal.text]`): the C library's words for one
 /// meaning's signal (or `-N`'s), in the C locale; `Err(INVALID)` or
 /// `Err(UNSUPPORTED)`.
 pub fn text(m: i64) -> Result<String, i64> {
     sys::text(m)
 }
 
-/// s246 (#783, `[os.signal.disp.one]`): one meaning in the sending shape
+/// wolf-lang#789 (#783, `[os.signal.disp.one]`): one meaning in the sending shape
 /// — one bit of the table or `-N` — ignored or back to its default;
 /// `os::proc_code`'s codes (0 ok, 6 invalid, 5 unsupported, 4 io).
 pub fn set_disposition_one(m: i64, d: Disp) -> i64 {
     sys::set_disp_one(m, d)
 }
 
-/// s246 (#784, `[os.signal.exit]`): end this process by one meaning's
+/// wolf-lang#789 (#784, `[os.signal.exit]`): end this process by one meaning's
 /// signal; returns only the shape's `INVALID` (or windows' `UNSUPPORTED`).
 pub fn exit_signal(m: i64) -> i64 {
     sys::exit_signal(m)
 }
 
-/// s272 (#975, `[os.signal.action.one]`): one meaning's action in the
+/// wolf-lang#1009 (#975, `[os.signal.action.one]`): one meaning's action in the
 /// sending shape, read and never changed — `Ok(0)` default, `Ok(1)`
 /// ignored, `Ok(2)` another handler; `Err` an `os::proc_code` (6 invalid,
 /// 5 unsupported, 4 io with the host's number in `os_error()`).
@@ -2808,7 +2808,7 @@ pub fn action_one(m: i64) -> Result<i64, i64> {
 }
 
 /// The signal numbers of the meanings in `set`, for a child's hook
-/// (s219's spawn `defaults`); 0 slots are unused. Empty on windows.
+/// (wolf-lang#636's spawn `defaults`); 0 slots are unused. Empty on windows.
 #[cfg(unix)]
 pub fn signals_of(set: i64) -> [i32; LISTENED_COUNT] {
     sys::signals_of(set)
@@ -2840,7 +2840,7 @@ fn __wolf_rt_os_signal_wait_parks(mask: i64) -> i64 {
     wait(mask)
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_os_signal_wait_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_os_signal_wait_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_wait(mask: i64) -> i64 {
@@ -2856,14 +2856,14 @@ pub extern "C" fn __wolf_rt_os_signal_raise(m: i64) -> i64 {
     raise(m)
 }
 
-/// `os_signal_ignore(set: int) -> () ! {io, unsupported}` (s219) — 0 ok,
+/// `os_signal_ignore(set: int) -> () ! {io, unsupported}` (wolf-lang#636) — 0 ok,
 /// 1 io, 2 unsupported.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_ignore(mask: i64) -> i64 {
     set_disposition(mask, Disp::Ignore)
 }
 
-/// `os_signal_default(set: int) -> () ! {io, unsupported}` (s219) — 0
+/// `os_signal_default(set: int) -> () ! {io, unsupported}` (wolf-lang#636) — 0
 /// ok, 1 io, 2 unsupported.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_default(mask: i64) -> i64 {
@@ -2871,21 +2871,21 @@ pub extern "C" fn __wolf_rt_os_signal_default(mask: i64) -> i64 {
 }
 
 /// `os_signal_ignore_one(meaning: int) -> () ! {invalid, io,
-/// unsupported}` (s246) — 0 ok, else an `os::proc_code`.
+/// unsupported}` (wolf-lang#789) — 0 ok, else an `os::proc_code`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_ignore_one(m: i64) -> i64 {
     set_disposition_one(m, Disp::Ignore)
 }
 
 /// `os_signal_default_one(meaning: int) -> () ! {invalid, io,
-/// unsupported}` (s246) — 0 ok, else an `os::proc_code`.
+/// unsupported}` (wolf-lang#789) — 0 ok, else an `os::proc_code`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_default_one(m: i64) -> i64 {
     set_disposition_one(m, Disp::Default)
 }
 
 /// `os_signal_action_one(meaning: int) -> int ! {invalid, io,
-/// unsupported}` (s272) — the action (0, 1 or 2), or the negated
+/// unsupported}` (wolf-lang#1009) — the action (0, 1 or 2), or the negated
 /// `os::proc_code`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_action_one(m: i64) -> i64 {
@@ -2895,7 +2895,7 @@ pub extern "C" fn __wolf_rt_os_signal_action_one(m: i64) -> i64 {
     }
 }
 
-/// `os_exit_signal(meaning: int) -> () ! {invalid, unsupported}` (s246)
+/// `os_exit_signal(meaning: int) -> () ! {invalid, unsupported}` (wolf-lang#789)
 /// — never returns for a meaning in the shape on unix; else an
 /// `os::proc_code`.
 #[unsafe(no_mangle)]
@@ -2903,7 +2903,7 @@ pub extern "C" fn __wolf_rt_os_exit_signal(m: i64) -> i64 {
     exit_signal(m)
 }
 
-/// `os_signal_poll(set: int) -> int ! {io}` (s219) — the meaning taken
+/// `os_signal_poll(set: int) -> int ! {io}` (wolf-lang#636) — the meaning taken
 /// (> 0), 0 for none yet, or `-IO`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_poll(mask: i64) -> i64 {
@@ -2911,13 +2911,13 @@ pub extern "C" fn __wolf_rt_os_signal_poll(mask: i64) -> i64 {
 }
 
 /// `os_signal_wait_fd(fd: int, set: int) -> int ! {io, unsupported}`
-/// (s234) — the meaning taken (> 0), 0 when `fd` has something to read,
+/// (wolf-lang#725) — the meaning taken (> 0), 0 when `fd` has something to read,
 /// or a negated `sig_code`.
 fn __wolf_rt_os_signal_wait_fd_parks(fd: i64, mask: i64) -> i64 {
     wait_fd(fd, mask)
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_os_signal_wait_fd_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_os_signal_wait_fd_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_wait_fd(fd: i64, mask: i64) -> i64 {
@@ -2928,7 +2928,7 @@ pub extern "C" fn __wolf_rt_os_signal_wait_fd(fd: i64, mask: i64) -> i64 {
 }
 
 /// `os_signal_wait_fds(fds: List[int], set: int, deadline_ms: int) ->
-/// (int, int) ! {invalid, io, unsupported}` (s248, wolf-lang#795) — 0 and
+/// (int, int) ! {invalid, io, unsupported}` (wolf-lang#804, wolf-lang#795) — 0 and
 /// the pair (index or -1, meaning or 0) through `out`, or an
 /// `os::proc_code`. The handles are the `List[int]`'s words, read before
 /// the wait.
@@ -2957,7 +2957,7 @@ unsafe fn __wolf_rt_os_signal_wait_fds_parks(
     }
 }
 
-/// The exported shim (s260, #683): [`__wolf_rt_os_signal_wait_fds_parks`], then a killed
+/// The exported shim (wolf-lang#896, #683): [`__wolf_rt_os_signal_wait_fds_parks`], then a killed
 /// compiled task leaves instead of returning into the program.
 ///
 /// # Safety
@@ -2976,7 +2976,7 @@ pub unsafe extern "C" fn __wolf_rt_os_signal_wait_fds(
     r
 }
 
-/// `os_signal_ignored() -> int ! {unsupported}` (s232) — the ignored
+/// `os_signal_ignored() -> int ! {unsupported}` (wolf-lang#715) — the ignored
 /// set (>= 0), or `-UNSUPPORTED` (`sig_code`, 2).
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_ignored() -> i64 {
@@ -2984,21 +2984,21 @@ pub extern "C" fn __wolf_rt_os_signal_ignored() -> i64 {
 }
 
 /// `os_signal_send(pid: int, meaning: int) -> () ! {denied, invalid, io,
-/// not_found, unsupported}` (s232) — 0 ok, else an `os::proc_code`.
+/// not_found, unsupported}` (wolf-lang#715) — 0 ok, else an `os::proc_code`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_send(pid: i64, m: i64) -> i64 {
     send(pid, m)
 }
 
 /// `os_signal_number(meaning: int) -> int ! {invalid, unsupported}`
-/// (s232) — the number (> 0), or a negated `os::proc_code`.
+/// (wolf-lang#715) — the number (> 0), or a negated `os::proc_code`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_number(m: i64) -> i64 {
     number(m)
 }
 
 /// `os_signal_send_group(pgid: int, meaning: int) -> () ! {denied,
-/// invalid, io, not_found, unsupported}` (s241) — 0 ok, else an
+/// invalid, io, not_found, unsupported}` (wolf-lang#768) — 0 ok, else an
 /// `os::proc_code`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_send_group(pgid: i64, m: i64) -> i64 {
@@ -3006,20 +3006,20 @@ pub extern "C" fn __wolf_rt_os_signal_send_group(pgid: i64, m: i64) -> i64 {
 }
 
 /// `os_signal_send_all(meaning: int) -> () ! {denied, invalid, io,
-/// not_found, unsupported}` (s241) — 0 ok, else an `os::proc_code`.
+/// not_found, unsupported}` (wolf-lang#768) — 0 ok, else an `os::proc_code`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_send_all(m: i64) -> i64 {
     send_all(m)
 }
 
-/// `os_signal_last() -> int ! {unsupported}` (s241) — the number (> 0),
+/// `os_signal_last() -> int ! {unsupported}` (wolf-lang#768) — the number (> 0),
 /// or `-UNSUPPORTED` (an `os::proc_code`).
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_os_signal_last() -> i64 {
     last()
 }
 
-/// `os_signal_realtime() -> (int, int) ! {unsupported}` (s241) — 0 and
+/// `os_signal_realtime() -> (int, int) ! {unsupported}` (wolf-lang#768) — 0 and
 /// the pair (first, last) through `out`, or the code.
 ///
 /// # Safety
@@ -3037,7 +3037,7 @@ pub unsafe extern "C" fn __wolf_rt_os_signal_realtime(out: i64) -> i64 {
 }
 
 /// `os_signal_text(meaning: int) -> str ! {invalid, unsupported}`
-/// (s241) — 0 and the text's (pointer, length) through `out`, the bytes
+/// (wolf-lang#768) — 0 and the text's (pointer, length) through `out`, the bytes
 /// in the ambient region, or the code.
 ///
 /// # Safety
@@ -3161,7 +3161,7 @@ mod tests {
         assert_eq!(stream(7), stream(7));
     }
 
-    /// s219: the five new meanings ride the self-pipe by INDEX — BG_WRITE
+    /// wolf-lang#636: the five new meanings ride the self-pipe by INDEX — BG_WRITE
     /// (128, the old control bit) and CHILD (256, past a byte) come back
     /// as themselves, and the trampoline sees SIGINT as INTERRUPT.
     #[cfg(unix)]
@@ -3181,7 +3181,7 @@ mod tests {
         );
     }
 
-    /// s219 (`[os.signal.poll]`): poll never waits — 0 with nothing
+    /// wolf-lang#636 (`[os.signal.poll]`): poll never waits — 0 with nothing
     /// queued, the meaning once one is, then 0 again; the set filters.
     #[cfg(unix)]
     #[test]
@@ -3190,7 +3190,7 @@ mod tests {
         assert_eq!(listen(meaning::SUSPEND | meaning::BG_READ), sig_code::OK);
         assert_eq!(poll(meaning::SUSPEND), 0);
         assert_eq!(raise(meaning::BG_READ), sig_code::OK);
-        // s232 (#691): no sleep — the poll reads the pipe itself.
+        // wolf-lang#715 (#691): no sleep — the poll reads the pipe itself.
         assert_eq!(poll(meaning::BG_READ | meaning::SUSPEND), meaning::BG_READ);
         assert_eq!(poll(meaning::BG_READ), 0);
         assert_eq!(poll(0), -sig_code::IO);
@@ -3200,7 +3200,7 @@ mod tests {
         );
     }
 
-    /// s219 (`[os.signal.disp]`): an ignored INTERRUPT is not delivered
+    /// wolf-lang#636 (`[os.signal.disp]`): an ignored INTERRUPT is not delivered
     /// (the process lives through its own SIGINT and nothing queues), and
     /// a child started now inherits the ignore across exec — SigIgn bit
     /// 1 in its /proc row — while a LISTENED one would come back default.
@@ -3246,8 +3246,8 @@ mod tests {
         );
     }
 
-    /// s219: a disposition call with an empty set, or a bit outside the
-    /// meanings, changes nothing and is `IO` — s232: `USER` (512) is a
+    /// wolf-lang#636: a disposition call with an empty set, or a bit outside the
+    /// meanings, changes nothing and is `IO` — wolf-lang#715: `USER` (512) is a
     /// meaning now; `KILL` (send-only) and a bit past the table are not.
     #[test]
     fn disposition_of_a_bad_set_is_io() {
@@ -3262,7 +3262,7 @@ mod tests {
         assert_eq!(set_disposition(-1, Disp::Ignore), sig_code::IO);
     }
 
-    /// s232 (#679, `[os.signal.set]`): one shape rule for every set —
+    /// wolf-lang#715 (#679, `[os.signal.set]`): one shape rule for every set —
     /// a listen of a set holding a bit that is not a listenable meaning
     /// is `IO` (it answered ok before, the bit dropped), and so are
     /// wait and poll of one; raise takes one listenable meaning.
@@ -3289,7 +3289,7 @@ mod tests {
         assert!(!listenable_set(meaning::SENDABLE));
     }
 
-    /// s232 (#679): the eleven new catchable meanings ride the self-pipe
+    /// wolf-lang#715 (#679): the eleven new catchable meanings ride the self-pipe
     /// by index, and each one's real signal reaches the trampoline.
     #[cfg(unix)]
     #[test]
@@ -3316,7 +3316,7 @@ mod tests {
         assert_eq!(set_disposition(set, Disp::Default), sig_code::OK);
     }
 
-    /// s232 (#691, `[os.signal.poll]`): a poll right after a raise sees
+    /// wolf-lang#715 (#691, `[os.signal.poll]`): a poll right after a raise sees
     /// it — 2,000 rounds of 2,000, where trunk answered 0 in all of them.
     #[cfg(unix)]
     #[test]
@@ -3338,7 +3338,7 @@ mod tests {
         );
     }
 
-    /// s232 (#691): a raise from a thread that blocks the signal still
+    /// wolf-lang#715 (#691): a raise from a thread that blocks the signal still
     /// arrives (it goes to the process, and the drain thread takes it) —
     /// the thread-directed raise is used only where it can be delivered.
     #[cfg(unix)]
@@ -3362,7 +3362,7 @@ mod tests {
         assert_eq!(set_disposition(meaning::ALARM, Disp::Default), sig_code::OK);
     }
 
-    /// s232 (#681, `[os.signal.ignored]`): the read follows the
+    /// wolf-lang#715 (#681, `[os.signal.ignored]`): the read follows the
     /// disposition and changes nothing.
     #[cfg(unix)]
     #[test]
@@ -3383,7 +3383,7 @@ mod tests {
         assert_eq!(ignored() & meaning::USER, 0);
     }
 
-    /// s232 (#141, `[os.signal.send]`): the shape, then the host.
+    /// wolf-lang#715 (#141, `[os.signal.send]`): the shape, then the host.
     #[cfg(unix)]
     #[test]
     fn send_rows() {
@@ -3391,7 +3391,7 @@ mod tests {
         let _g = serial();
         let me = i64::from(std::process::id());
         assert_eq!(send(me, 0), proc_code::OK, "kill -0 of this process");
-        // s241: a negative meaning is a host number now, so the shape
+        // wolf-lang#768: a negative meaning is a host number now, so the shape
         // rows hold `-N` past the host's last (never `-2`, which is
         // SIGINT to this very process).
         let past = -(last() + 1);
@@ -3426,7 +3426,7 @@ mod tests {
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
     }
 
-    /// s241 (#739, `[os.signal.send.group]`, `[os.signal.send.all]`):
+    /// wolf-lang#768 (#739, `[os.signal.send.group]`, `[os.signal.send.all]`):
     /// the shape rows, decided before the host — nothing is sent. Group
     /// 1 and below are `invalid` (`kill`'s -1 is every process, not
     /// group 1). Live sends are witnessed only inside a container
@@ -3459,7 +3459,7 @@ mod tests {
         );
     }
 
-    /// s241 (#762, `[os.term.group]`): the shape rows only — the test
+    /// wolf-lang#768 (#762, `[os.term.group]`): the shape rows only — the test
     /// process is never moved.
     #[cfg(unix)]
     #[test]
@@ -3470,8 +3470,8 @@ mod tests {
         }
     }
 
-    /// s241 (#740, `[os.signal.host]`): the last number, the real-time
-    /// range and how a meaning or `-N` resolves, as s240 measured them.
+    /// wolf-lang#768 (#740, `[os.signal.host]`): the last number, the real-time
+    /// range and how a meaning or `-N` resolves, as wolf-lang#759 measured them.
     #[cfg(unix)]
     #[test]
     fn host_numbers() {
@@ -3501,7 +3501,7 @@ mod tests {
         assert_eq!(sys::host_signal(meaning::KILL, true), Ok(libc::SIGKILL));
     }
 
-    /// s241 (#741, `[os.signal.text]`): the C library's words, as s240's
+    /// wolf-lang#768 (#741, `[os.signal.text]`): the C library's words, as wolf-lang#759's
     /// tables recorded them (docs/s240/ev/*/sigtab-*-C.txt); the shape
     /// rows `invalid`.
     #[cfg(unix)]
@@ -3523,7 +3523,7 @@ mod tests {
         for i in 0..MEANING_COUNT {
             assert!(!text(1 << i).unwrap().is_empty(), "bit {i}");
         }
-        // s246 (#787): signal 0 has words, the C library's.
+        // wolf-lang#789 (#787): signal 0 has words, the C library's.
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         assert_eq!(text(0).unwrap(), "Unknown signal 0");
         let zero = text(0).expect("signal 0's words");
@@ -3534,7 +3534,7 @@ mod tests {
         }
     }
 
-    /// s246 (#783, `[os.signal.disp.one]`): the sending shape's rows —
+    /// wolf-lang#789 (#783, `[os.signal.disp.one]`): the sending shape's rows —
     /// 0, two bits, past the table, a host number past the last, and
     /// `KILL` and `STOP` by bit or by number are `INVALID` and change
     /// nothing; a host number with no meaning is set and read back with
@@ -3592,8 +3592,8 @@ mod tests {
             );
             assert_eq!(disp(rt), libc::SIG_DFL, "and back to the default");
         }
-        // s253 (#812, `[os.signal.host.reserved]`): the C library's numbers
-        // are refused by name, `invalid` (until s253 glibc's `sigaction`
+        // wolf-lang#847 (#812, `[os.signal.host.reserved]`): the C library's numbers
+        // are refused by name, `invalid` (until wolf-lang#847 glibc's `sigaction`
         // refused 32 and 33 as `io`), and so is an end by one.
         #[cfg(target_os = "linux")]
         for n in 32..libc::SIGRTMIN() {
@@ -3621,7 +3621,7 @@ mod tests {
         assert_eq!(disp(libc::SIGUSR1), libc::SIG_DFL);
     }
 
-    /// s232 (`[os.signal.number]`): one meaning's number, the table's
+    /// wolf-lang#715 (`[os.signal.number]`): one meaning's number, the table's
     /// last bit included; anything else `-INVALID`.
     #[cfg(unix)]
     #[test]
@@ -3651,7 +3651,7 @@ mod tests {
         (crate::fs::mint_file(rf), crate::fs::mint_file(wf))
     }
 
-    /// s234 (#719, `[os.signal.wait.fd]`): input waiting answers 0 and
+    /// wolf-lang#725 (#719, `[os.signal.wait.fd]`): input waiting answers 0 and
     /// reads nothing; a meaning already delivered answers the meaning
     /// first, even with input waiting; the shape rule and a forged
     /// handle are `-IO`.
@@ -3689,12 +3689,12 @@ mod tests {
         );
     }
 
-    /// s275 (R-s275-6, wolf-lang#1011's macOS run): the verdict on a parked
+    /// wolf-lang#1011 (its macOS run): the verdict on a parked
     /// wait's wakes. A hosted runner's stall delays one wait now and then:
     /// 1 of 200 over 50 ms in trunk's macOS job of 2026-10-23 (run
-    /// 39990785067, before s275), and again at s275's labelled head, while
-    /// the distribution on nomad is the same at trunk and the head (median
-    /// 2.5 ms, longest 3.4 ms in 4,000 waits each; `notes/s275-evidence/lat/`).
+    /// 39990785067, before wolf-lang#1011), and again at wolf-lang#1011's labelled head, while
+    /// the distribution on a development host is the same at trunk and the head (median
+    /// 2.5 ms, longest 3.4 ms in 4,000 waits each; wolf-lang#1011's notes).
     /// What the row guards — a wake with no timer — moves every wait when it
     /// regresses: a fallback timer puts the median at its period, and a lost
     /// wake parks for ever. So: at most 2 of the waits over 50 ms, none over
@@ -3733,10 +3733,10 @@ mod tests {
         assert!(median < Duration::from_millis(25), "the median: {line}");
     }
 
-    /// s234: a signal sent from another thread while the wait is parked
+    /// wolf-lang#725: a signal sent from another thread while the wait is parked
     /// on an empty descriptor wakes it promptly (no timer: the delivery
     /// path writes the wait's pipe), 200 rounds, judged by
-    /// [`wake_verdict`] (s275, R-s275-6); and end of input (the write end
+    /// [`wake_verdict`] (wolf-lang#1011); and end of input (the write end
     /// closed) answers 0.
     #[cfg(unix)]
     #[test]
@@ -3762,7 +3762,7 @@ mod tests {
         assert_eq!(set_disposition(meaning::USER, Disp::Default), sig_code::OK);
     }
 
-    /// s248 (#795, `[os.signal.wait.fds]`): over two pipes — the
+    /// wolf-lang#804 (#795, `[os.signal.wait.fds]`): over two pipes — the
     /// deadline (-1, 0) after it passed, the poll (deadline 0) at once,
     /// the lowest ready index, the meaning before the input; a deadline
     /// below -1 `invalid`, a bad set and a forged handle `io`.
@@ -3829,7 +3829,7 @@ mod tests {
         );
     }
 
-    /// s254 (#818, `[os.signal.wait.write]`): bit 62 asks for write
+    /// wolf-lang#848 (#818, `[os.signal.wait.write]`): bit 62 asks for write
     /// readiness — an empty pipe's write end answers at once, a full one
     /// (non-blocking, filled to `busy`) waits out the deadline, and a byte
     /// read makes room; the write interest and a read interest in one list
@@ -3884,7 +3884,7 @@ mod tests {
         );
     }
 
-    // ---- s275 (wolf-lang#1006): the drain thread's end -----------------
+    // ---- wolf-lang#1011 (wolf-lang#1006): the drain thread's end -----------------
     //
     // The hub is process-global, and a red row here leaves it with no
     // drain thread for the rest of the binary (every later wait would
@@ -3935,7 +3935,7 @@ mod tests {
     }
 
     /// The row in the parent: its scenario in a child, which must pass. The
-    /// parent holds the signal rows' lock while the child runs (R-s275-7),
+    /// parent holds the signal rows' lock while the child runs,
     /// so the child's start never overlaps another signal row's timing.
     #[cfg(unix)]
     fn s275_row(name: &str, scenario: fn()) {
@@ -3992,10 +3992,10 @@ mod tests {
     /// wolf-lang#1006, the race itself: a fork holds the drain thread in
     /// its poll, a signal interrupts the poll (EINTR), the thread parks for
     /// the hold, and the park leaves an errno before the unpark — EAGAIN,
-    /// the futex's answer sh34's strace caught on linux, then EINVAL, which
+    /// the futex's answer pelt#103's strace caught on linux, then EINVAL, which
     /// no host's poll retries, so the row asks the read's order on every
     /// host whatever the park leaves. The thread must take the poll's own
-    /// errno, go on, and move the signal's byte onto the queue. Until s275
+    /// errno, go on, and move the signal's byte onto the queue. Until wolf-lang#1011
     /// it read the park's errno and ended (pelt#98: every later
     /// `os_signal_wait` parked for ever).
     #[cfg(unix)]
@@ -4042,7 +4042,7 @@ mod tests {
 
     /// A transient poll failure (the host's poll(2) could not allocate:
     /// ENOMEM on linux, EAGAIN on macOS) is not the drain thread's end: it
-    /// goes on and moves the next byte. Until s275 any errno but EINTR
+    /// goes on and moves the next byte. Until wolf-lang#1011 any errno but EINTR
     /// ended it.
     #[cfg(unix)]
     #[test]
@@ -4074,7 +4074,7 @@ mod tests {
     /// A drain thread that ends for good (its poll answers EBADF) is never
     /// silent: a wait parked on the hub's condvar wakes, makes the thread
     /// again, and takes a signal that only the new thread can move (RELOAD
-    /// is blocked on the waiter's thread and on this one). Until s275 the
+    /// is blocked on the waiter's thread and on this one). Until wolf-lang#1011 the
     /// thread left READER_UP true, so nothing made another and the wait
     /// parked for ever.
     #[cfg(unix)]
@@ -4123,9 +4123,9 @@ mod tests {
         });
     }
 
-    /// s284 (wolf-lang#1022), the cause: a fork's release that lands in the
+    /// wolf-lang#1053 (wolf-lang#1022), the cause: a fork's release that lands in the
     /// gap between the drain thread's failed claim (a fork held it as it came
-    /// back from its poll) and its next step. Until s284 that step was a
+    /// back from its poll) and its next step. Until wolf-lang#1053 that step was a
     /// second look at the state: it read the release's POLLING, and the
     /// thread went to work with the state still saying "in its kernel wait",
     /// so the next fork's hold claimed it there and forked while it moved
@@ -4202,7 +4202,7 @@ mod tests {
         );
     }
 
-    /// s272 (#975): the action query's shape rows (0, two bits, past the
+    /// wolf-lang#1009 (#975): the action query's shape rows (0, two bits, past the
     /// table: `invalid`), and KILL's answer — linux reads the default,
     /// Darwin refuses the GET (`io`, EINVAL beside it); nothing moves.
     #[cfg(unix)]

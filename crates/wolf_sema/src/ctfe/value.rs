@@ -40,7 +40,7 @@ impl ValId {
 }
 
 /// A self-contained comptime *type* value — the inhabitants of the
-/// `type` kind (D29). Deliberately independent of [`crate::types`]'s
+/// `type` kind. Deliberately independent of [`crate::types`]'s
 /// interned table: a type value is data, comparable and hashable on
 /// its own, convertible to and from checker types only at the engine
 /// boundary.
@@ -175,22 +175,22 @@ pub enum ValueKind {
         module: u32,
         name: String,
     },
-    /// A type as a value (D29).
+    /// A type as a value.
     Type(CtType),
-    /// A half-open int range `a..b` (s71): the argument shape of the
+    /// A half-open int range `a..b` (`3d5cee6`): the argument shape of the
     /// `str.get` boundary primitive at comptime.
     Range {
         lo: i128,
         hi: i128,
     },
-    /// An error-channel value (s71): the row tag an operation
+    /// An error-channel value (`3d5cee6`): the row tag an operation
     /// answered (`get`'s `none`). Payload-carrying tags stay an
     /// engine gap.
     ErrTag(String),
 }
 
 /// The hash-consing arena with per-value content hashes and a logical
-/// heap gauge (cells) that the D33 heap cap reads.
+/// heap gauge (cells) that the comptime heap cap reads.
 #[derive(Debug, Default)]
 pub struct ValueArena {
     kinds: Vec<ValueKind>,

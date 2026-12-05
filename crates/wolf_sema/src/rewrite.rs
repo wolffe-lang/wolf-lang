@@ -1,4 +1,4 @@
-//! The rewrite-constraint engine (s14, Target 2): associated-type
+//! The rewrite-constraint engine (Target 2): associated-type
 //! equalities as **textual canonicalization to a fixed point** —
 //! Carbon's model (report 02 Done-well #3), adopted because it is
 //! deterministic and terminating *by construction*: no general
@@ -18,7 +18,7 @@
 //! set and demands identical output.
 //!
 //! There is **no surface syntax** for rewrite constraints this sprint
-//! (`where .Item = T` spellings are an s15/s17 spec-amendment
+//! (`where .Item = T` spellings are a spec-amendment
 //! candidate); the engine serves impl-supplied bindings and the
 //! checker's projection normalization only.
 

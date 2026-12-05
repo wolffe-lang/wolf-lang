@@ -1,6 +1,6 @@
-//! s277 (D33; wolf-lang#707, #1029, #1030, #1031, #1033): the comptime
+//! wolf-lang#1034 (wolf-lang#707, #1029, #1030, #1031, #1033): the comptime
 //! sandbox categories of the descriptor walk's calls, which are also the
-//! capabilities s217 charges a package for reaching them (R-s277-10, the
+//! capabilities `0d1180b` charges a package for reaching them (the
 //! recommendation implemented): every one `fs`, with the family.
 
 use wolf_sema::ctfe::SandboxCategory;
@@ -36,7 +36,7 @@ fn each_s277_builtin_is_fs() {
     }
 }
 
-/// Every s277 name is a host builtin with a signature of its arity: the
+/// Every wolf-lang#1034 name is a host builtin with a signature of its arity: the
 /// table the spec's host-table block is rendered from knows each one.
 #[test]
 fn each_s277_builtin_has_a_signature() {

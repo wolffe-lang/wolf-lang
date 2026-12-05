@@ -1,9 +1,9 @@
-//! The `#[allow(…)]` scan (s67 — the warning system's source surface).
+//! The `#[allow(…)]` scan (`5fb500e` — the warning system's source surface).
 //!
 //! `#[allow(w1301)]` is item-granular suppression: a warning whose
 //! primary span falls inside the attributed declaration — body
 //! included — is dropped before any configured level applies. The
-//! attribute rides the ordinary s08 attribute grammar
+//! attribute rides the ordinary attribute grammar
 //! (`[gram.item.attr]`: `allow` with identifier arguments), so no new
 //! syntax exists; this module walks the parse trees of a resolved
 //! package, collects every allow into a [`AllowRegion`] set, and

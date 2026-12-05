@@ -1,4 +1,4 @@
-//! s290 (D33; `[os.proc.session]`, `[os.term.session]`): the comptime
+//! wolf-lang#1089 (`[os.proc.session]`, `[os.term.session]`): the comptime
 //! sandbox categories of the session calls, which are also the
 //! capabilities a package is charged for reaching them.
 
@@ -25,7 +25,7 @@ fn each_s290_builtin_has_its_category() {
     }
 }
 
-/// Every s290 name is a host builtin with a signature of its arity.
+/// Every wolf-lang#1089 name is a host builtin with a signature of its arity.
 #[test]
 fn each_s290_builtin_has_a_signature() {
     let mut table = wolf_sema::TypeTable::new();

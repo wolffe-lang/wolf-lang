@@ -4,7 +4,7 @@
 //!
 //! # The seam contract (and its gate)
 //!
-//! s36 Phase A owns the *design doc* for this seam: the closed event
+//! `9c337ba` Phase A owns the *design doc* for this seam: the closed event
 //! taxonomy, the stable event numbering, the `sched_point(event) ->
 //! Decision` ABI, the recording schema. **That doc gates s32's merge**
 //! (both sprint files say so). What lands here is the s32 half:
@@ -13,17 +13,17 @@
 //!   steal (victim included), join, cancel-check, region transfer —
 //!   already routes through the single [`sched_point`] call;
 //! - the events carry no stable numbering (X12 reserves sched-ev
-//!   numbers for the s36 doc; the enum is layout- and
+//!   numbers for the `9c337ba` doc; the enum is layout- and
 //!   discriminant-unstable on purpose);
 //! - normal builds compile the seam to nothing (`cfg(test)`-gated
 //!   dispatch — the release staticlib contains no hook code at all;
-//!   the s36 doc decides the final cfg-vs-fn-pointer strategy and owns
+//!   the `9c337ba` doc decides the final cfg-vs-fn-pointer strategy and owns
 //!   the zero-cost bench obligation);
 //! - test builds route events to a pluggable observer
-//!   ([`set_test_hook`]) — the embryo of s36 Phase B's pluggable
+//!   ([`set_test_hook`]) — the embryo of `9c337ba` Phase B's pluggable
 //!   scheduler. The observer sees events; it cannot yet *decide*
 //!   (Decision = proceed, always). Widening the return type to the
-//!   doc's `Decision` is the s36 Phase B change, at this one site.
+//!   doc's `Decision` is the `9c337ba` Phase B change, at this one site.
 //!
 //! # The PRNG ownership rule
 //!
@@ -32,7 +32,7 @@
 //! worker from one runtime-owned root seed (`WOLF_SCHED_SEED` if set,
 //! a fixed constant otherwise). No ambient entropy, no `rand()`
 //! anywhere in `wolf_rt`: a seed plus the OS's timing is the complete
-//! description of a schedule, and once s36 virtualizes time the seed
+//! description of a schedule, and once `9c337ba` virtualizes time the seed
 //! alone is.
 
 /// The phase of a blocking channel edge: `Block` when the operation
@@ -50,32 +50,32 @@ pub enum ChanPhase {
     Commit,
 }
 
-/// A schedule-point event — the s32+s33 slice of the spec/07 taxonomy
+/// A schedule-point event — the s32+`f0da6e6` slice of the spec/07 taxonomy
 /// (`[sched.point.set]`).
 ///
-/// Discriminants and layout are UNSTABLE (numbering is s36 Phase B's;
-/// see the module doc). The s33 widening carries exactly the spec/07
+/// Discriminants and layout are UNSTABLE (numbering is `9c337ba` Phase B's;
+/// see the module doc). The `f0da6e6` widening carries exactly the spec/07
 /// kinds: `chan.send`/`chan.recv` ([`SchedEvent::ChanSend`] /
 /// [`SchedEvent::ChanRecv`]), `select.arm` ([`SchedEvent::SelectArm`]),
 /// the appended `acquire` and `chan.close` kinds
 /// ([`SchedEvent::Acquire`] / [`SchedEvent::ChanClose`] — appended to
 /// the doc per `[sched.stable]`'s append rule; `acquire` is
 /// sched-ev/0 kind 5's native twin, `[conc.when.order]`), and the
-/// RESERVED `timer.fire` kind, activated by s33's timeout arms
+/// RESERVED `timer.fire` kind, activated by `f0da6e6`'s timeout arms
 /// (`[sched.stable]`: implementing a reserved kind activates its
-/// name; s35's timer wheel inherits it). The s34 widening appends
+/// name; `bcbae98`'s timer wheel inherits it). The `b918bad` widening appends
 /// the proc kinds per `[sched.stable]`'s append rule: `proc.spawn`,
 /// `proc.kill`, `proc.exit` ([`SchedEvent::ProcSpawn`] /
 /// [`SchedEvent::ProcKill`] / [`SchedEvent::ProcExit`] — sched-ev/0
 /// kind 8's native twin; monitor/link DELIVERIES ride the existing
-/// `chan.send` edges, so delivery order is already recorded). The s35
+/// `chan.send` edges, so delivery order is already recorded). The `bcbae98`
 /// widening appends `io.arrive` ([`SchedEvent::IoArrive`] — the
 /// reactor's completion-arrival decision, appended per
 /// `[sched.stable]`'s append rule: the net module's reserved
 /// "completion-arrival appends its own kind" note, activated) and
 /// gives the activated `timer.fire` kind a second producer, the
 /// reactor's timer wheel (same kind — `[sched.stable]`: the wheel
-/// inherits the name s33 activated).
+/// inherits the name `f0da6e6` activated).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchedEvent {
     /// A task was made runnable under a scope.
@@ -91,7 +91,7 @@ pub enum SchedEvent {
     /// A cancellation poll at a runtime-owned blocking point.
     CancelCheck { scope: u64, cancelled: bool },
     /// A region moved across a spawn/send boundary (`sync.transfer`
-    /// seam; s33's moving sends route through it too).
+    /// seam; `f0da6e6`'s moving sends route through it too).
     RegionTransfer,
     /// kind `chan.send` — a send edge on channel `chan`.
     ChanSend { chan: u64, phase: ChanPhase },
@@ -110,23 +110,23 @@ pub enum SchedEvent {
     /// them into one event carrying the set's ids (sprint inventory's
     /// when-acquire(set)).
     Acquire { obj: u64, idx: u32, set_len: u32 },
-    /// kind `timer.fire` — a timeout arm's deadline fired (s33
-    /// activates the reserved kind; virtual under the s36 test
+    /// kind `timer.fire` — a timeout arm's deadline fired (`f0da6e6`
+    /// activates the reserved kind; virtual under the `9c337ba` test
     /// scheduler, monotonic in production — `[conc.select.timeout]`).
-    /// s35's reactor timer wheel emits the same kind when a parked io
+    /// `bcbae98`'s reactor timer wheel emits the same kind when a parked io
     /// wait's deadline fires (the wheel inherits the name).
     TimerFire,
     /// kind `io.arrive` — a pending io completion was delivered to
-    /// its parked waiter (s35's reactor). WHICH pending completion is
+    /// its parked waiter (`bcbae98`'s reactor). WHICH pending completion is
     /// delivered next, and when, is the interleaving decision — the
-    /// s36 `--chaos` delay/reorder seam; `token` is the reactor's
+    /// `9c337ba` `--chaos` delay/reorder seam; `token` is the reactor's
     /// submission token, the subject id.
     IoArrive { token: u64 },
     /// kind `proc.spawn` — a proc came up under the root supervisor
     /// (`[conc.task.root]`; `proc` is the packed generational id).
     ProcSpawn { proc: u64 },
     /// kind `proc.kill` — kill teardown was requested for `proc`
-    /// (`[conc.proc.kill]` step 1 begins here; the s36 `--chaos`
+    /// (`[conc.proc.kill]` step 1 begins here; the `9c337ba` `--chaos`
     /// kill-injection point).
     ProcKill { proc: u64 },
     /// kind `proc.exit` — `proc`'s exit reason was determined
@@ -138,7 +138,7 @@ pub enum SchedEvent {
 
 /// The one seam. Inlines to nothing outside test builds (`test` or
 /// the `sched-test` feature — the debug-tier runtime's hook switch;
-/// release staticlibs carry no hook code, D15/D5 bench-verified).
+/// release staticlibs carry no hook code, bench-verified).
 #[inline(always)]
 pub fn sched_point(event: SchedEvent) {
     #[cfg(any(test, feature = "sched-test"))]
@@ -150,7 +150,7 @@ pub fn sched_point(event: SchedEvent) {
     let _ = event;
 }
 
-/// `sched-ev/1` kind numbering (s36 Phase B, spec/07 §1.1) —
+/// `sched-ev/1` kind numbering (`9c337ba` Phase B, spec/07 §1.1) —
 /// append-only per `[sched.stable]`: new kinds take the next number,
 /// nothing renumbers. Kind 0 is `pick` (the grant decision itself,
 /// emitted by the det scheduler, not by a seam site).
@@ -203,7 +203,7 @@ pub mod seed_spec {
         Some(v | PACKED_BIT)
     }
 
-    /// Render a packed seed as the short `w1-` token bs07 asked for
+    /// Render a packed seed as the requested short `w1-` token
     /// (19-digit decimal seeds are hostile; 13 base32 digits are not).
     pub fn format_token(seed: u64) -> String {
         let mut v = seed & !PACKED_BIT;
@@ -243,7 +243,7 @@ pub mod seed_spec {
 // The deterministic scheduler's seams, compiled to nothing outside
 // hooked builds so pool/chan call sites stay free of cfg noise. Each
 // shim forwards to `super::det` in test builds and inlines away in
-// release (the D15/D5 zero-cost obligation, bench- and
+// release (the zero-cost obligation, bench- and
 // symbol-verified).
 
 #[inline(always)]
@@ -334,7 +334,7 @@ pub(crate) fn det_poll_tick() {
 
 /// True on a thread inside the det domain, whose scheduler is driven by
 /// parked waiters polling ([`det_poll_tick`]): its waits stay timed.
-/// Everywhere else a parked wait sleeps until an event (s231).
+/// Everywhere else a parked wait sleeps until an event (wolf-lang#716).
 #[inline(always)]
 pub(crate) fn det_in_domain() -> bool {
     #[cfg(any(test, feature = "sched-test"))]
@@ -362,7 +362,7 @@ pub(crate) fn det_poll_period(default: std::time::Duration) -> std::time::Durati
 
 #[cfg(any(test, feature = "sched-test"))]
 pub mod test_hook {
-    //! The pluggable observer for test builds (s36 Phase B's socket).
+    //! The pluggable observer for test builds (`9c337ba` Phase B's socket).
     use super::SchedEvent;
     use std::sync::{Mutex, OnceLock};
 

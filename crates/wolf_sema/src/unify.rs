@@ -1,4 +1,4 @@
-//! The unification engine (s13, Target 3).
+//! The unification engine (Target 3).
 //!
 //! Union-find over existential type variables in a flat arena, with
 //! **levels** carrying the DK ordered-context scope discipline: every
@@ -11,8 +11,8 @@
 //!
 //! Every mutation is logged, so [`VarStore::snapshot`] /
 //! [`VarStore::rollback`] give O(entries-since-snapshot) speculative
-//! checking — built now because s14's blanket-impl matching and s17's
-//! method resolution both need trial unification, and s13 itself uses
+//! checking — built now because blanket-impl matching and
+//! method resolution both need trial unification, and the checker itself uses
 //! it for `!T` ok-injection.
 //!
 //! The occurs check runs on find-resolved forms; an occurs failure
@@ -22,7 +22,7 @@ use wolf_span::Span;
 
 use crate::types::{TyId, TyKind, TypeTable};
 
-/// The closed literal kinds (D27): integer literals are polymorphic
+/// The closed literal kinds: integer literals are polymorphic
 /// over `{integer}`, float literals over `{float}`; `{number}` is the
 /// meet of an operator that accepts either. Checked against context
 /// first; defaulting (`i32`/`f64`) is a *rule* applied at body end,
@@ -33,7 +33,7 @@ pub enum NumKind {
     Num,
     Integer,
     /// A `{integer}`-kind constraint that has been **frozen into a
-    /// value** by a name binding (D54.3, `[type.numlit.value]`). It
+    /// value** by a name binding (`[type.numlit.value]`). It
     /// behaves exactly like `Integer` — defaults to `i32`, adopts any
     /// integer WIDTH from downstream use, renders as `{integer}` — with
     /// one difference: it does NOT cross into a float expectation. The
@@ -163,7 +163,7 @@ impl VarStore {
     /// The root of `v`'s equivalence class (no path compression — the
     /// log stays small and rollback stays trivial; chains are shallow
     /// in practice because roots are chosen by level).
-    /// The union-find root of a variable (s165, #347: an obligation
+    /// The union-find root of a variable (wolf-lang#401, #347: an obligation
     /// recorded on a var that later unified is matched by root).
     pub fn root(&self, v: u32) -> u32 {
         self.find(v)
@@ -186,8 +186,8 @@ impl VarStore {
         self.vars[self.find(v) as usize].kind
     }
 
-    /// Freeze a `{integer}` literal variable into a VALUE (D54.3,
-    /// `[type.numlit.value]`): called when a name binding captures an
+    /// Freeze a `{integer}` literal variable into a VALUE
+    /// (`[type.numlit.value]`): called when a name binding captures an
     /// as-yet-unresolved integer literal, so the value can no longer
     /// adopt a float expectation the way the literal itself could. A
     /// no-op unless the root is a live `Integer` (a `Float`/`Any`/`Num`
@@ -300,13 +300,13 @@ fn kind_admits(table: &TypeTable, kind: NumKind, ty: TyId) -> bool {
     match kind {
         NumKind::Any => true,
         NumKind::Num => matches!(concrete, NumKind::Integer | NumKind::Float),
-        // D54.1 `[type.numlit.adopt]`: an `{integer}`-kind LITERAL
+        // `[type.numlit.adopt]`: an `{integer}`-kind LITERAL
         // satisfies a FLOAT expectation as well as an integer one — `0`
         // is `0.0` where a float is wanted, lossless because a literal
         // carries no computation history. One-directional: a `{float}`
         // literal never satisfies an integer expectation (below).
         NumKind::Integer => matches!(concrete, NumKind::Integer | NumKind::Float),
-        // A FROZEN integer value (D54.3, `[type.numlit.value]`): it may
+        // A FROZEN integer value (`[type.numlit.value]`): it may
         // still resolve its integer WIDTH downstream, but the float
         // crossing is a literal's privilege it has spent — `let n = 0;
         // let x: f64 = n` is refused (E0401), the conversion is spelled.
@@ -387,7 +387,7 @@ fn occurs_adjust(
     }
 }
 
-/// Unify `a` and `b` (equality-only — no subtyping until s15 adds width
+/// Unify `a` and `b` (equality-only — no subtyping here; the row engine adds width
 /// subtyping at call/return boundaries). `<error>` unifies silently
 /// with everything; `Never` (bottom) is compatible with everything.
 pub fn unify(
@@ -444,7 +444,7 @@ pub fn unify(
                 args: xb,
             },
         ) if ma == mb && na == nb && xa.len() == xb.len() => {
-            // s94: an applied nominal unifies argument-wise — `Pair[int, U]`
+            // `2c6980a`: an applied nominal unifies argument-wise — `Pair[int, U]`
             // against `Pair[int, str]` binds `U`. Same-head different-arity
             // falls through to the mismatch report below.
             for (x, y) in xa.iter().zip(xb.iter()) {
@@ -477,14 +477,14 @@ pub fn unify(
             },
         ) if ma == mb && na == nb => Ok(()),
         // Projections are equal textually (after normalization — the
-        // rewrite engine runs before unification; D28: no equality
+        // rewrite engine runs before unification; no equality
         // solver): same associated name, unifiable bases.
         (TyKind::Proj(ba, na), TyKind::Proj(bb, nb)) if na == nb => unify(table, store, ba, bb),
         (TyKind::RegionTy, TyKind::RegionTy)
         | (TyKind::TypeTy, TyKind::TypeTy)
         | (TyKind::TaskScope, TyKind::TaskScope)
         | (TyKind::ExitReason, TyKind::ExitReason) => Ok(()),
-        // s170: two proc handles unify when their completion types do
+        // wolf-lang#430: two proc handles unify when their completion types do
         // — `Proc[int]` is not `Proc[str]`, the whole point of
         // wolf-lang#110's ruled shape.
         (TyKind::Proc(a), TyKind::Proc(b)) => unify(table, store, a, b),
@@ -544,7 +544,7 @@ pub fn unify(
 /// a one-sided remainder must be absorbed by the other side's tail
 /// *variable* (a rigid tail never absorbs — rigids are the caller's
 /// row, not ours to grow). A two-sided remainder would need fresh row
-/// variables on both tails; no s15 surface produces that shape, so it
+/// variables on both tails; no row surface produces that shape, so it
 /// is a mismatch — deliberately, not accidentally.
 fn unify_rows(
     table: &mut TypeTable,
@@ -685,7 +685,7 @@ mod tests {
         let intlit = s.fresh(&mut t, 0, NumKind::Integer, sp());
         let i64_ = t.prim(Prim::I64);
         assert!(unify(&mut t, &mut s, intlit, i64_).is_ok());
-        // D54.1 `[type.numlit.adopt]`: an integer LITERAL satisfies a
+        // `[type.numlit.adopt]`: an integer LITERAL satisfies a
         // float expectation — `0` is `0.0` where an `f64` is wanted.
         let f64_ = t.prim(Prim::F64);
         let intlit2 = s.fresh(&mut t, 0, NumKind::Integer, sp());
@@ -693,7 +693,7 @@ mod tests {
             unify(&mut t, &mut s, intlit2, f64_).is_ok(),
             "an integer literal adopts a float expectation (D54.1)"
         );
-        // D54.3 `[type.numlit.value]`: a FROZEN integer value does not —
+        // `[type.numlit.value]`: a FROZEN integer value does not —
         // `let n = 0; let x: f64 = n` stays refused.
         let intval = s.fresh(&mut t, 0, NumKind::Integer, sp());
         if let TyKind::Var(v) = t.kind(intval) {

@@ -1,4 +1,4 @@
-//! Rendered snapshots for the E06xx error-row family (s15, D30/D22) —
+//! Rendered snapshots for the E06xx error-row family —
 //! every code ships with at least one reviewed fixture (`cargo xtask
 //! diag-catalog` enforces the pairing). The catalog case this family
 //! exists to beat: Koka-style row mismatches that dump both full rows —
@@ -55,7 +55,7 @@ fn e0602_missing_tag_with_fixit() {
     );
 }
 
-/// The catalog degradation case (D22): both rows exceed five tags —
+/// The catalog degradation case: both rows exceed five tags —
 /// the report names the missing tags only, never dumps either row.
 #[test]
 fn e0602_large_rows_render_tags_only() {
@@ -167,7 +167,7 @@ fn e0606_payload_mismatch_on_shared_tag() {
 
 // ---------------------------------------------------------- E0609 -----
 
-/// D51: a nested row flattens, so one tag in two layers with two
+/// A nested row flattens, so one tag in two layers with two
 /// payload shapes cannot collapse — the report names both shapes and
 /// the fix-it names the wrapper-type answer.
 #[test]
@@ -200,7 +200,7 @@ fn e0608_else_on_infallible() {
 
 // ---------------------------------------------------------- E0611 -----
 
-/// s196 (`[type.row.defer]`, wolf-lang#498, ruling #19): a `?` inside a
+/// wolf-lang#509 (`[type.row.defer]`, wolf-lang#498): a `?` inside a
 /// `defer` expression. The primary is the `?`, the secondary the
 /// `defer` keyword, and the note says why and names both fixes.
 #[test]
@@ -225,7 +225,7 @@ fn e0611_try_under_errdefer() {
 
 // ---------------------------------------------------------- E0610 -----
 
-/// s158 (`[type.err.alias.cycle]`, wolf-lang#36): a cycle among
+/// wolf-lang#357 (`[type.err.alias.cycle]`, wolf-lang#36): a cycle among
 /// error-set aliases is E0610, reported ONCE, at the alias that closes
 /// it, with the loop named in full — the sibling of E0503 for trait
 /// aliases and E0513 for associated-type bindings.
@@ -265,7 +265,7 @@ fn error_set_aliases_are_transparent_both_ways() {
     );
 }
 
-// --------------------------------------------- s287, alias rows -----
+// --------------------------------------------- wolf-lang#1079, alias rows -----
 
 /// wolf-lang#1064 (`[type.err.alias.cycle]`): an alias that names itself is
 /// E0610 at its declaration, with no row naming it.

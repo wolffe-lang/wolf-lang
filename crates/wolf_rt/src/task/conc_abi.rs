@@ -1,5 +1,5 @@
-//! The s73 native-lowering ABI shims — the additions compiled wolf
-//! code needs beyond the frozen s32–s34 surfaces, in their own module
+//! The `8f49989` native-lowering ABI shims — the additions compiled wolf
+//! code needs beyond the frozen s32–`b918bad` surfaces, in their own module
 //! (the sprint's footprint rule: new shims land here, the frozen
 //! files stay frozen).
 //!
@@ -27,13 +27,13 @@
 //! cancelled status, and on every error-propagation edge, compiled
 //! code calls [`__wolf_rt_task_killed`] — and when it answers 1,
 //! returns straight out of the frame WITHOUT running `defer`s or
-//! `else` handlers (the no-defer teardown branch codegen owed s34).
-//! What lands vs. what stays refused is the s73 ledger's:
+//! `else` handlers (the no-defer teardown branch codegen owed `b918bad`).
+//! What lands vs. what stays refused is the `8f49989` ledger's:
 //! blocking-point and error-edge teardown land; kill delivery to a
 //! COMPUTE-BOUND native body still awaits the checkpoint story
 //! (`--checked` back-edge polls, c07's recorded refusal).
 //!
-//! s260 (wolf-lang#683): the branch returned ONE frame, so a killed
+//! wolf-lang#896 (wolf-lang#683): the branch returned ONE frame, so a killed
 //! task parked a frame down resumed its caller, and the parks whose
 //! rows have no cancellation (`net_read`'s `io`, a sleep, a join)
 //! answered the program instead. A compiled task is now entered through
@@ -55,7 +55,7 @@ pub const CANCEL_TAG: i64 = -2;
 
 thread_local! {
     /// The value a proc's entry shim hands over just before it returns
-    /// its protocol word (s143, wolf-lang#268): `[conc.proc.exit]`'s
+    /// its protocol word (wolf-lang#272, wolf-lang#268): `[conc.proc.exit]`'s
     /// `normal(value)` for a compiled body whose result is an `int`.
     /// Thread-local and read by [`__wolf_rt_proc_spawn_outcome`] the
     /// instant `entry` returns, with no blocking point between the
@@ -65,7 +65,7 @@ thread_local! {
     static PROC_VALUE: core::cell::Cell<i64> = const { core::cell::Cell::new(0) };
 }
 
-/// The proc body's `int` result (s143, `[conc.proc.exit]`): the entry
+/// The proc body's `int` result (wolf-lang#272, `[conc.proc.exit]`): the entry
 /// shim of a `spawn proc` body calls this before returning 0, and the
 /// monitor's reason carries the value as `normal(value)`. A body whose
 /// result is not an `int` — a `str`, unit — reports `normal(0)`, the
@@ -81,7 +81,7 @@ pub extern "C" fn __wolf_rt_task_value(value: i64) {
 /// The cancel twin is the status value the blocking op already
 /// returned; this only separates kill from polite cancel.
 ///
-/// s260 (#683): a killed compiled task does not come back from the poll
+/// wolf-lang#896 (#683): a killed compiled task does not come back from the poll
 /// at all — it leaves here ([`super::leave`]), so not even the frame's
 /// caller runs on; the 1 is the answer only where no compiled task is
 /// entered on this thread.
@@ -101,10 +101,10 @@ pub extern "C" fn __wolf_rt_task_killed() -> i8 {
 /// Spawn `entry(env)` as a proc under the root supervisor — the
 /// compiled twin of `__wolf_rt_proc_spawn` with the three-outcome
 /// return protocol: `0` → `normal(0)`, [`CANCEL_TAG`] → `cancelled`,
-/// any other value → `error(tag)`. (The frozen s34 entry keeps its
+/// any other value → `error(tag)`. (The frozen `b918bad` entry keeps its
 /// two-outcome contract for the surfaces that froze against it.)
 ///
-/// The env is COPIED here and owned by the proc (s87,
+/// The env is COPIED here and owned by the proc (`626231a`,
 /// `[abi.native.procenv]`). A task's capture record is charged to its
 /// `scope`, which joins before the record dies; a proc has no such
 /// extent — it is a failure domain under the root supervisor and
@@ -144,8 +144,8 @@ pub unsafe extern "C" fn __wolf_rt_proc_spawn_outcome(
     };
     spawn_proc(&name, move |_| {
         // The copy moves into the proc task with the closure and is
-        // dropped when the body returns — no registry, no global
-        // (D15); the proc frame is the owner.
+        // dropped when the body returns — no registry, no global;
+        // the proc frame is the owner.
         let mut owned = owned;
         let env_ptr: *mut c_void = if owned.is_empty() {
             std::ptr::null_mut()
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn __wolf_rt_proc_spawn_outcome(
         let tag = pool::suppress_kill_unwind(|| {
             // SAFETY: caller contract — lowered proc body + the proc's
             // own copy of its env. Entered so that a kill can leave the
-            // body at its park (s260, #683).
+            // body at its park (wolf-lang#896, #683).
             unsafe { super::leave::run_compiled(entry, env_ptr) }
         });
         drop(owned);
@@ -172,11 +172,11 @@ pub unsafe extern "C" fn __wolf_rt_proc_spawn_outcome(
 }
 
 /// Copy a task's capture record into storage its `scope` owns, and
-/// answer the copy (s179, wolf-lang#431, `[conc.task.scope]`).
+/// answer the copy (wolf-lang#451, wolf-lang#431, `[conc.task.scope]`).
 ///
-/// A task's record is charged to its scope, and s86 kept it in the
+/// A task's record is charged to its scope, and `5cb458c` kept it in the
 /// spawning frame on the premise that the scope joins before that
-/// frame dies. A handle passed as a PARAMETER (D16) breaks the
+/// frame dies. A handle passed as a PARAMETER breaks the
 /// premise: the scope joins in the caller, after the callee's frame is
 /// gone, and the task read a dead slot — an address for an `int`, a
 /// deadlock for a channel. Lowering calls this for exactly that spawn
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn __wolf_rt_proc_spawn_outcome(
 /// env; the copy is read here, before this returns, so the caller's
 /// slot may die the instant it has the pointer back. It lives until
 /// the scope's last reference drops — after join, since every child
-/// holds one — which is s87's `[abi.native.procenv]` answer for procs
+/// holds one — which is `626231a`'s `[abi.native.procenv]` answer for procs
 /// with the scope, not the task, as the owner. `env_len == 0` still
 /// answers a live (8-byte) block, so the entry never sees null.
 ///
@@ -258,7 +258,7 @@ mod tests {
         unsafe extern "C" fn cancelled_body(_env: *mut c_void) -> i64 {
             CANCEL_TAG
         }
-        // s143: a body whose `int` result rides the stash reports
+        // wolf-lang#272: a body whose `int` result rides the stash reports
         // `normal(value)`; the stash is consumed, so the next plain
         // body on this thread is back to `normal(0)`.
         unsafe extern "C" fn valued_body(_env: *mut c_void) -> i64 {
@@ -285,7 +285,7 @@ mod tests {
         }
     }
 
-    /// The proc owns its env (s87, `[abi.native.procenv]`): the
+    /// The proc owns its env (`626231a`, `[abi.native.procenv]`): the
     /// spawner's bytes may be overwritten the instant the id is back,
     /// and every proc still reads the values it was spawned with.
     ///
@@ -345,7 +345,7 @@ mod tests {
         }
     }
 
-    /// s179 (wolf-lang#431): a task env copied at the seam is read
+    /// wolf-lang#451 (wolf-lang#431): a task env copied at the seam is read
     /// from the scope's copy, not from the slot it was packed in. The
     /// shape of a handle passed as a parameter: three spawns through
     /// ONE slot, the slot clobbered before any task reads, as a callee

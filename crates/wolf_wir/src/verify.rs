@@ -21,7 +21,7 @@ use crate::print::{Canon, canonicalize, print_function, render_fact, render_inst
 use crate::types::TypeData;
 use std::collections::HashMap;
 
-/// The rejection classes. One red test per class (s24 acceptance).
+/// The rejection classes. One red test per class.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ErrClass {
     /// Missing entry block, empty layout, or a block outside it.
@@ -49,12 +49,12 @@ pub enum ErrClass {
     /// A value use not dominated by its definition.
     Dominance,
     /// An effect token consumed more than once ON ONE PATH (the chain
-    /// is a spine per execution; s27 defer duplication legitimately
+    /// is a spine per execution; defer duplication legitimately
     /// consumes one value on mutually exclusive edges).
     TokenLinearity,
     /// An effect token read (by a load) at a point reachable after its
     /// consumption — use-after-free and stale-token reads are
-    /// STRUCTURAL errors (s26: temporal safety by linearity).
+    /// STRUCTURAL errors (temporal safety by linearity).
     TokenOrder,
     /// A region with two token roots (entry param vs `region.new` /
     /// `stack.alloc`), or a minted region colliding with an existing
@@ -343,7 +343,7 @@ impl<'a> Verifier<'a> {
         self.fail(ErrClass::Type, format!("{}: {msg}", self.at_inst(inst)))
     }
 
-    /// kw08: a load/store's immediate, when present, is a guaranteed
+    /// wolf-lang#573: a load/store's immediate, when present, is a guaranteed
     /// alignment below natural — a power of two from 1 to 4.
     fn check_under_align(&self, inst: Inst, aux: Aux) -> VResult {
         match aux {
@@ -481,7 +481,7 @@ impl<'a> Verifier<'a> {
                 self.same_tys(inst, &[args[0], args[1], results[0]])?;
             }
             Opcode::Band | Opcode::Bor | Opcode::Bxor => {
-                // s104: bool operands are admitted — a bool is an
+                // `62da7cf`: bool operands are admitted — a bool is an
                 // i8-shaped flag (the icmp equality precedent), and
                 // and/or/xor on flags are exactly as meaningful as on
                 // i8. The overlap guard's disjunction is `bor` of two
@@ -571,7 +571,7 @@ impl<'a> Verifier<'a> {
             }
             Opcode::Icmp => {
                 self.expect_counts(inst, 2, 1)?;
-                // s88 (wolf-lang#100): `bool` operands are admitted for
+                // `ba5dcf8` (wolf-lang#100): `bool` operands are admitted for
                 // the EQUALITY conditions only. A `bool` is an i8-shaped
                 // flag with two inhabitants, so `eq`/`ne` are exactly as
                 // meaningful as on `i8`; an ORDER on it would be a claim
@@ -583,7 +583,7 @@ impl<'a> Verifier<'a> {
                 if both_bool && !equality {
                     return Err(self.type_err(inst, "icmp on bool operands must be `eq` or `ne`"));
                 }
-                // s104: pointer operands are admitted for EQUALITY and
+                // `62da7cf`: pointer operands are admitted for EQUALITY and
                 // the UNSIGNED orders — an address ordered as unsigned
                 // is exactly the overlap-guard comparison, while a
                 // signed order on an address would be a claim about a
@@ -634,9 +634,9 @@ impl<'a> Verifier<'a> {
                 // The bool -> int bridge: `zext` from `bool` is the ONE
                 // conversion whose source is not an integer type, and
                 // it is the only way a one-bit value reaches a word
-                // (a channel's `bool` payload on its wire, s39; a
+                // (a channel's `bool` payload on its wire, `dae8ea0`; a
                 // `reuse_port` option crossing to a runtime shim,
-                // s137). It is `zext` alone — sign-extending a truth
+                // wolf-lang#240). It is `zext` alone — sign-extending a truth
                 // value is meaningless, and `itrunc` TO bool is not a
                 // conversion but a compare (`icmp.ne %w, 0`, which is
                 // what the lowering emits coming back).
@@ -668,7 +668,7 @@ impl<'a> Verifier<'a> {
                 }
             }
             Opcode::Sitofp | Opcode::Uitofp => {
-                // int → float (D54.4): integer source, float result.
+                // int → float: integer source, float result.
                 self.expect_counts(inst, 1, 1)?;
                 if types.int_bits(self.f.value_ty(args[0])).is_none() {
                     return Err(self.type_err(inst, "int→float conversion needs an integer source"));
@@ -678,7 +678,7 @@ impl<'a> Verifier<'a> {
                 }
             }
             Opcode::FtosiChk | Opcode::FtouiChk => {
-                // float → int (D54.4): float source, integer result; the
+                // float → int: float source, integer result; the
                 // out-of-range/NaN trap is the backend's, not a typing
                 // rule.
                 self.expect_counts(inst, 1, 1)?;
@@ -690,7 +690,7 @@ impl<'a> Verifier<'a> {
                 }
             }
             Opcode::PtrToInt => {
-                // kw06: `*T as int`, `addr`, `expose` — a pointer in, its
+                // wolf-lang#565: `*T as int`, `addr`, `expose` — a pointer in, its
                 // address out as one machine word.
                 self.expect_counts(inst, 1, 1)?;
                 if self.f.value_ty(args[0]) != crate::types::PTR {
@@ -701,7 +701,7 @@ impl<'a> Verifier<'a> {
                 }
             }
             Opcode::PtrFromInt => {
-                // kw06: `int as *T`, `with_exposed` — an address in, a
+                // wolf-lang#565: `int as *T`, `with_exposed` — an address in, a
                 // pointer with exposed provenance out.
                 self.expect_counts(inst, 1, 1)?;
                 if self.f.value_ty(args[0]) != crate::types::I64 {
@@ -735,7 +735,7 @@ impl<'a> Verifier<'a> {
                     return Err(self.type_err(inst, "load needs a mem token operand"));
                 }
                 let rty = self.f.value_ty(results[0]);
-                // s257: a union slot loads as one blob (`load.union`);
+                // wolf-lang#870: a union slot loads as one blob (`load.union`);
                 // aggregates still load field-wise.
                 if types.is_token(rty) || matches!(types.get(rty), TypeData::Agg(_)) {
                     return Err(self.type_err(inst, "load result must be a scalar or a union"));
@@ -792,7 +792,7 @@ impl<'a> Verifier<'a> {
                     return Err(self.type_err(inst, "agg.get result type mismatch"));
                 }
             }
-            // ---- union slots (s257) -----------------------------------
+            // ---- union slots (wolf-lang#870) -----------------------------------
             Opcode::UnionMake => {
                 self.expect_counts(inst, 1, 1)?;
                 let Some(members) = types.union_members(self.f.value_ty(results[0])) else {
@@ -872,8 +872,8 @@ impl<'a> Verifier<'a> {
                         args.len()
                     )));
                 }
-                // A callee sig's `mem.rF` params name FORMAL regions
-                // (s26): each binds to the caller's actual region,
+                // A callee sig's `mem.rF` params name FORMAL regions:
+                // each binds to the caller's actual region,
                 // CONSISTENTLY — the substitution is checked, and the
                 // successor results must come back under it.
                 let mut subst: HashMap<u32, crate::types::RegionId> = HashMap::new();
@@ -943,7 +943,7 @@ impl<'a> Verifier<'a> {
                 }
             }
             Opcode::CallInd => {
-                // `call` minus the name (s97): operand 0 is the callee
+                // `call` minus the name (`18931bc`): operand 0 is the callee
                 // ptr, the sig rides in Aux::Sig, and the sig is
                 // BY-VALUE TOKEN-FREE — fn types carry no modes and no
                 // region tokens, so there is no formal-region
@@ -1069,7 +1069,7 @@ impl<'a> Verifier<'a> {
             Opcode::Trap => {
                 self.expect_counts(inst, 0, 0)?;
             }
-            // ---- the memory family (s26) ---------------------------
+            // ---- the memory family ---------------------------
             Opcode::RegionNew => {
                 self.expect_counts(inst, 0, 2)?;
                 if self.f.value_ty(results[0]) != crate::types::PTR {
@@ -1174,7 +1174,7 @@ impl<'a> Verifier<'a> {
                         "region.foreign's only result is the foreign region's mem token",
                     ));
                 }
-                // The role immediate is a CLOSED set (s80): it is the
+                // The role immediate is a CLOSED set (`430f5a4`): it is the
                 // only thing that decides whether two foreign roots may
                 // alias, so an unknown one has no answer to give.
                 let Aux::Int(code) = self.f.insts[inst].aux else {
@@ -1190,7 +1190,7 @@ impl<'a> Verifier<'a> {
                     ));
                 }
             }
-            // ---- error unions (s27, D30) ---------------------------
+            // ---- error unions ---------------------------
             Opcode::EuMakeOk => {
                 if results.len() != 1 {
                     return Err(self.type_err(inst, "eu.make.ok produces exactly one result"));
@@ -1402,7 +1402,7 @@ impl<'a> Verifier<'a> {
                         // parameter's removal — the Braun trivial-φ test
                         // drops params, and a use the rewrite missed
                         // would otherwise pass a dominance test against
-                        // a slot nothing occupies any more (s74, #66:
+                        // a slot nothing occupies any more (`810973c`, #66:
                         // exactly that reached the printer, which named
                         // the value and could not define it). So require
                         // the parameter to still BE the block's
@@ -1554,7 +1554,7 @@ impl<'a> Verifier<'a> {
     }
 
     fn check_tokens(&self) -> VResult {
-        // Linearity is PER PATH (s27): a token value may have several
+        // Linearity is PER PATH: a token value may have several
         // consumers when they sit on mutually exclusive CFG paths —
         // defer/errdefer duplication puts the same `region.free` on
         // the normal edge AND the error edge. What stays rejected:
@@ -1807,7 +1807,7 @@ impl<'a> Verifier<'a> {
         v
     }
 
-    /// s104: the shape audit for a guard-justified `noalias` fact —
+    /// `62da7cf`: the shape audit for a guard-justified `noalias` fact —
     /// custody, not proof. The versioner that minted the fact owns the
     /// extent arithmetic (as c04 owns a theorem tag); this check pins
     /// what one function CAN see:
@@ -2207,7 +2207,7 @@ impl<'a> Verifier<'a> {
                     }
                     match fd.just {
                         Just::Theorem(_) => {}
-                        // s99: proved by the whole-program range
+                        // `ceca1d1`: proved by the whole-program range
                         // analysis. One function cannot re-derive a
                         // whole-program proof, so this check is
                         // SHAPE-ONLY here (integer subject, non-empty
@@ -2519,14 +2519,14 @@ impl PassCtx {
         self.invalidated.push((fact, why));
     }
 
-    /// The invalidations a pass recorded (s42: the real pass manager
+    /// The invalidations a pass recorded (`c055bf8`: the real pass manager
     /// audits these against the compacted function).
     pub fn invalidations(&self) -> &[(crate::facts::FactId, Invalidation)] {
         &self.invalidated
     }
 }
 
-/// The s24 pass-manager contract stub (real manager in s42): snapshot
+/// The first pass-manager contract stub (real manager in `c055bf8`): snapshot
 /// the fact table, run the pass, and REJECT if any pre-existing fact
 /// was lost or changed on a still-live value without a justified
 /// invalidation — then re-verify the whole function. This is the

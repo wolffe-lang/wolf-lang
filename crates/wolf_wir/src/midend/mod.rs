@@ -1,4 +1,4 @@
-//! The WIR mid-end (s42, c09): the optimizer that makes the facts pay
+//! The WIR mid-end (`c055bf8`, c09): the optimizer that makes the facts pay
 //! before LLVM ever sees the module — inlining (bottom-up, callee-
 //! simplify-first), rule-table GVN + folding + DCE, region-aware
 //! memory optimization, e-SSA/π-node value-range analysis with
@@ -8,7 +8,7 @@
 //! optimized, fact-annotated IR (D1/D3); rustc's firehose posture is
 //! the anti-goal, stated as budgets in the sprint contract.
 //!
-//! # The pass manager (target 1, superseding the s24 stub)
+//! # The pass manager (target 1, superseding the first stub)
 //!
 //! Every pass runs under [`optimize_module`]'s manager:
 //! - **In-place mutation, batch repair** (the egg discipline): passes
@@ -23,7 +23,7 @@
 //!   pass; a fact whose operands died with removed code is dropped by
 //!   compaction and audited as value-deleted. A `ValueDeleted` claim
 //!   whose subject survived is rejected as a lie. This supersedes the
-//!   arena-containment check of the s24 `run_pass` stub (arenas are
+//!   arena-containment check of the first `run_pass` stub (arenas are
 //!   append-only, so containment never fired); "the value no longer
 //!   exists" now means "nothing in the reachable layout defines it".
 //! - **Verify-between-passes**: with [`Options::verify_each`] (debug
@@ -31,7 +31,7 @@
 //!   re-verifies the whole function; the pipeline always verifies the
 //!   module once at the end regardless.
 //!
-//! # Conc conservatism (s73 seam)
+//! # Conc conservatism (`8f49989` seam)
 //!
 //! Concurrency lowers to `func.addr` + calls into `__wolf_rt_*` task
 //! seams, and every runtime call is a potential schedule point
@@ -69,7 +69,7 @@ pub use rangeopt::HOT_LOOP_NOTE;
 pub use wp::{WholeProgram, WpStats, branch_weights, member_ids, optimize_whole_program, owner};
 
 /// The ONE tunable table (target 2 + amendment 4): every heuristic
-/// threshold the mid-end consults, in one place, adjusted by s44's
+/// threshold the mid-end consults, in one place, adjusted by `8e6216b`'s
 /// iteration loop with benchmark evidence — never scattered constants.
 /// Budgets are ITERATION COUNTS, not wall clock (D4: reproducible).
 #[derive(Clone, Debug)]
@@ -99,10 +99,10 @@ pub struct Thresholds {
     pub version_max_insts: u32,
     /// Loop-versioning: minimum remaining checks to pay for a guard.
     pub version_min_checks: u32,
-    /// Header promotion (s110): minimum in-loop header-cell accesses
+    /// Header promotion (`d27b5c9`): minimum in-loop header-cell accesses
     /// before the loop is worth carrying promoted values for.
     pub hdrprom_min_ops: u32,
-    /// Whole-program (s43): target summed WIR size per codegen
+    /// Whole-program: target summed WIR size per codegen
     /// cluster — the cluster COUNT falls out of it, so this and
     /// `cluster_max` are the whole partition's only inputs besides the
     /// graph itself (D4: no core count, no wall clock).
@@ -124,7 +124,7 @@ pub struct Thresholds {
     /// stays within this slack, so one group's change moves no other
     /// group (wolf-lang#1238).
     pub cluster_slack_pct: u32,
-    // ---- PGO (s45) -----------------------------------------------
+    // ---- PGO (`9f7bdfe`) -----------------------------------------------
     //
     // Three knobs, all in the ONE table with everything else, and all
     // **neutral by default**. That is an evidence-led setting, not
@@ -135,7 +135,7 @@ pub struct Thresholds {
     // the body (D8/s43, locked). So any knob here that changes a body
     // destroys that body's own record: the body the profile described
     // no longer exists, and the block counts that would have become
-    // LLVM branch weights go with it. Measured on the T1 suite at s45:
+    // LLVM branch weights go with it. Measured on the T1 suite at `9f7bdfe`:
     // with `inline_hot_bonus = 64`, `word_count`'s hot 155-instruction
     // `count_words` inlined into `main` and BOTH of the program's
     // records went stale, so a profile that matched 2/2 before the
@@ -145,7 +145,7 @@ pub struct Thresholds {
     // their floors.
     //
     // So at v1 PGO's live channel is the one that does NOT move the
-    // bodies — measured branch weights through s41 — and these three
+    // bodies — measured branch weights through `c650e73` — and these three
     // ship neutral. They are implemented, tested and tunable, because
     // the fix is a keying or edge-counter change rather than a
     // heuristic one, and the closeout should be able to revisit them
@@ -155,7 +155,7 @@ pub struct Thresholds {
     /// workload-independent.
     pub hot_rank: u32,
     /// Extra callee-size budget, in WIR instructions, at a hot callee.
-    /// **0 = neutral (default)**: the inliner takes the s42 decision
+    /// **0 = neutral (default)**: the inliner takes the `c055bf8` decision
     /// verbatim whatever the profile says.
     pub inline_hot_bonus: u32,
     /// Budget REMOVED at a PROVEN-COLD callee (`hot=0`: a record
@@ -204,7 +204,7 @@ pub struct Options {
     pub thresholds: Thresholds,
     /// Verify (and fact-audit) after every pass, not just at the end.
     pub verify_each: bool,
-    /// The profile to consume, if the build was given one (s45,
+    /// The profile to consume, if the build was given one (`9f7bdfe`,
     /// `wolf build --release --profile=<f.wprof>`). **`None` is the
     /// default and the normal case** (D4: PGO is integrated, optional
     /// and NEVER required — a build without a profile is a build, not
@@ -225,7 +225,7 @@ impl Default for Options {
 }
 
 /// Per-run counters — the evidence surface (`WOLF_MIDEND_STATS=1`
-/// prints them; tests gate on them; s44 reads them per commit).
+/// prints them; tests gate on them; `8e6216b` reads them per commit).
 #[derive(Clone, Debug, Default)]
 pub struct OptStats {
     pub funcs: usize,
@@ -241,7 +241,7 @@ pub struct OptStats {
     pub dce_removed: usize,
     pub inlined_calls: usize,
     /// Of those, call sites whose callee lives in ANOTHER source
-    /// module (s43: the whole-program win, counted).
+    /// module (the whole-program win, counted).
     pub cross_module_inlined: usize,
     /// Of those, callees imported across a cluster boundary by the
     /// summary-driven import decision (thin-LTO import semantics).
@@ -257,10 +257,10 @@ pub struct OptStats {
     pub loop_checks_eliminated: usize,
     pub loops_versioned: usize,
     /// Guard-justified noalias facts minted by the overlap plan
-    /// (s104): a versioned loop whose fast path runs under a runtime
+    /// (`62da7cf`): a versioned loop whose fast path runs under a runtime
     /// buffer-disjointness check, with the fact confined to it.
     pub noalias_guards: usize,
-    /// Container bounds guards observed (s75): a `br` whose false arm
+    /// Container bounds guards observed (`c7b7f02`): a `br` whose false arm
     /// is a bare `trap.bounds` block. Counted wherever they appear,
     /// not only in loops — a check outside a loop is still a check.
     pub bounds_checks_seen: usize,
@@ -275,9 +275,9 @@ pub struct OptStats {
     pub loads_hoisted: usize,
     pub invariants_hoisted: usize,
     /// Identical sequential pure loops merged — the second loop's exit
-    /// values become the first's (s102, loop-region CSE).
+    /// values become the first's (`a3f537f`, loop-region CSE).
     pub loops_cse: usize,
-    /// Header regions promoted to loop-carried values (s110): one per
+    /// Header regions promoted to loop-carried values (`d27b5c9`): one per
     /// (loop, region) pair whose whole license held.
     pub headers_promoted: usize,
     /// Header cells those promotions carry (fields, not accesses).
@@ -309,7 +309,7 @@ impl OptStats {
         Some(self.loop_checks_eliminated as f64 / self.loop_checks_seen as f64)
     }
 
-    /// The bounds-check elimination rate (s75). Bounds checks STAY:
+    /// The bounds-check elimination rate (`c7b7f02`). Bounds checks STAY:
     /// this measures how many the analysis could discharge, never how
     /// many were deleted for being inconvenient.
     pub fn bounds_elimination_rate(&self) -> Option<f64> {
@@ -396,14 +396,14 @@ impl std::fmt::Display for OptStats {
 
 /// The regions of `f` whose effect token names EVERY writer of their
 /// storage — the mid-end's own soundness predicate, published so the
-/// BACKENDS can rest on exactly the same theorem the passes do (s83).
+/// BACKENDS can rest on exactly the same theorem the passes do (`0b6c37e`).
 ///
 /// The LLVM tier's call-site `!noalias` fact is the first consumer:
 /// a call that does not take an exhaustive region's token provably
-/// cannot touch its memory, which is the claim s78 declined for want
+/// cannot touch its memory, which is the claim `7935cbd` declined for want
 /// of a theorem. Keeping one definition is the point — an emitter that
 /// re-derived this would be free to drift from the passes, and an
-/// unenforced asymmetry in the fact rig is exactly how s80's miscompile
+/// unenforced asymmetry in the fact rig is exactly how `430f5a4`'s miscompile
 /// happened.
 pub fn exhaustive_regions(m: &Module, f: &crate::ir::Function) -> std::collections::HashSet<u32> {
     let view = ModView {
@@ -605,7 +605,7 @@ fn optimize_one(
     drop(_progress);
     if hoisted {
         // A hoisted invariant is exactly what the versioner asks for
-        // (s102): a bounds guard whose condition licm just moved out
+        // (`a3f537f`): a bounds guard whose condition licm just moved out
         // of the loop is a versioning candidate rangeopt could not
         // see on its first visit — the guard's value was defined
         // in-loop then. One re-visit, only when licm changed
@@ -623,7 +623,7 @@ fn optimize_one(
     // Header promotion after licm: what licm could not hoist (the
     // foreign-token conservatism) is exactly this pass's candidate
     // set, and its preheader loads must not be re-considered by licm
-    // in the same visit (s110).
+    // in the same visit (`d27b5c9`).
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/hdrprom", &progress_function);
     hdrprom::run(m, fid, ve, th, stats)?;
@@ -650,9 +650,9 @@ fn optimize_one(
 /// function's `data.addr` loads. `None` is a module with no root at all
 /// (a library shape), where nothing can be said to be unreached.
 ///
-/// s245 (wolf-lang#778): public so the entry shim decides "the program
+/// wolf-lang#779 (wolf-lang#778): public so the entry shim decides "the program
 /// reaches a call that makes the signal hub (or can park)" by this walk
-/// on every tier. Until s245 the dev tier, which runs no mid-end, read
+/// on every tier. Until wolf-lang#779 the dev tier, which runs no mid-end, read
 /// every function the module held, so a program that imported
 /// `std.signal` and reached no hub call still made the hub before `main`.
 pub fn live_functions(m: &Module) -> Option<std::collections::HashSet<FuncId>> {
@@ -684,7 +684,7 @@ pub fn live_functions(m: &Module) -> Option<std::collections::HashSet<FuncId>> {
                 {
                     work.push(cid);
                 }
-                // s98: a `data.addr` of a vtable keeps every slot shim
+                // `de9b737`: a `data.addr` of a vtable keeps every slot shim
                 // live — the table's slots relocate against them, and a
                 // table a live function loads IS a use of each target
                 // exactly as a `func.addr` would be.
@@ -726,7 +726,7 @@ fn dead_function_elim(m: &mut Module, stats: &mut OptStats) {
 }
 
 /// Run ONE pass by name — the test/debug surface. Per-pass snapshots
-/// are reviewed artifacts (s01 convention); the pipeline itself uses
+/// are reviewed artifacts (the repository's convention); the pipeline itself uses
 /// the fixed order in [`optimize_module`].
 pub fn run_named_pass(
     m: &mut Module,

@@ -1,4 +1,4 @@
-//! The s152 native `Map` runtime — a keyed store over the `List`
+//! The wolf-lang#324 native `Map` runtime — a keyed store over the `List`
 //! buffer discipline (`[type.map]`, `[mem.map.absent]`).
 //!
 //! The value form of a `Map[K, V]` at the native tier is ONE pointer to
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn __wolf_rt_map_pairs(hdr: i64) -> i64 {
     }
 }
 
-/// `m.remove(k)` — erase the key's entry (wolf-lang#344, D50): 1 with
+/// `m.remove(k)` — erase the key's entry (wolf-lang#344): 1 with
 /// the erased value written into the slot's value half, 0 on a miss
 /// (the map unchanged). The entries after it shift down one stride, so
 /// insertion order survives the erase — `pairs()` still reports the

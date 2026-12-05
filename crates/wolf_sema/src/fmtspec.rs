@@ -1,4 +1,4 @@
-//! The format-spec mini-language (s38, D26/X9 — the §7.4 amendment
+//! The format-spec mini-language (`5be3dd2`, X9 — the §7.4 amendment
 //! candidate filed as wolf-lang#28, made executable).
 //!
 //! Grammar, exactly the #28 candidate text:
@@ -21,10 +21,10 @@
 //! the `wolf_rt` shims as an immediate. **No runtime spec parsing
 //! exists anywhere.**
 //!
-//! Semantics (member-by-member the wolf-std sc05 reference functions —
+//! Semantics (member-by-member the wolf-std reference functions —
 //! `std.fmt.pad_left`/`center`/`with_sign`/`to_hex`/…,
 //! `std.fmt.decimal.to_str`/`to_str_fixed`/`to_str_exp`):
-//! - `width` is a minimum in BYTES (D25's currency); a value at least
+//! - `width` is a minimum in BYTES (the one honest currency); a value at least
 //!   that wide is never truncated. Padding `fill` defaults to a space.
 //! - Default alignment: LEFT for `str`/`bool`, RIGHT for numbers.
 //! - `^` centering puts the odd fill byte on the RIGHT
@@ -127,7 +127,7 @@ pub enum SpecError {
     ZeroWithAlign,
     /// `'.'` with no digits after it.
     MissingPrecision,
-    /// A multi-byte fill cannot hit an exact byte width (D25).
+    /// A multi-byte fill cannot hit an exact byte width.
     MultiByteFill(char),
     /// An alignment character used as the fill (`{x:>>8}`) — #28
     /// names this diagnosable: it reads as a typo, never as intent.
@@ -362,7 +362,7 @@ pub fn validate(spec: &FormatSpec, class: HoleClass) -> Result<(), Mismatch> {
 //
 // The native lane carries a spec to the `wolf_rt` write shims as ONE
 // i64 immediate. Layout (LSB up) — `wolf_rt::io` mirrors these
-// constants by hand (it may depend on nothing in the compiler, D15);
+// constants by hand (it may depend on nothing in the compiler);
 // the driver's `fmt_parity` test pins the two against each other:
 //
 //   bits  0..8   fill byte (0 = spec absent entirely; ' ' = default)
@@ -598,7 +598,7 @@ fn render_exp(sign: &str, digits: &str, exponent: i64) -> String {
 }
 
 /// Width/fill/alignment (and the zero-pad path) around a rendered
-/// core. Width counts BYTES (D25).
+/// core. Width counts BYTES.
 fn pad(core: String, v: FmtValue<'_>, spec: &FormatSpec) -> String {
     let width = spec.width.unwrap_or(0) as usize;
     if width <= core.len() {

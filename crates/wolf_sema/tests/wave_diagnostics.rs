@@ -1,5 +1,5 @@
-//! The s68 first wave: one reviewed snapshot per lint (the s10
-//! catalog law, extended to warnings by s67). Every fixture here is
+//! The `955bb58` first wave: one reviewed snapshot per lint (the
+//! catalog law, extended to warnings by `5fb500e`). Every fixture here is
 //! the smallest program its lint's scar describes; the corpus twins
 //! live under `corpus/lints/`.
 
@@ -85,7 +85,7 @@ fn w0305_tag_collides_with_item() {
     );
 }
 
-/// D52 ([gram.expr.tagident]): at a checked position whose expected
+/// The tag rule ([gram.expr.tagident]): at a checked position whose expected
 /// row declares the tag, a local named like it WINS (locals shadow),
 /// and the collision warns at the use — the typing-rung emitter,
 /// beside the wave's declaration-site one above.
@@ -206,7 +206,7 @@ fn w0601_discarded_fallible_result() {
     );
 }
 
-/// `[type.unit.discard]` (s146, wolf-lang#275): a `!()` tail where
+/// `[type.unit.discard]` (wolf-lang#288, wolf-lang#275): a `!()` tail where
 /// `()` is expected — a loop body's, an else-less `if`'s, a unit
 /// function's — is the same discard W0601 warns on one line earlier,
 /// never a mismatch; the label says the block's value is `()`.
@@ -582,7 +582,7 @@ fn package_shape_counterparts_stay_silent() {
     );
 }
 
-/// W0318 (s154, wolf-lang#329): arithmetic in `else` fallback
+/// W0318 (wolf-lang#338, wolf-lang#329): arithmetic in `else` fallback
 /// position. `else` binds loosest, so the default swallows the term
 /// and both readings type-check. Two controls in the same fixture:
 /// the grouped twin, and the two-literal `0 - 1` sentinel that folds

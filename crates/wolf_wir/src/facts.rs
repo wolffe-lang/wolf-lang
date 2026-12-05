@@ -13,13 +13,13 @@
 //! | c04 (wolf_mem)                       | WIR justification tag |
 //! |--------------------------------------|-----------------------|
 //! | exclusivity theorem for `mut` params | `excl.mut`            |
-//! | field-granular disjointness (s18)    | `excl.field`          |
+//! | field-granular disjointness    | `excl.field`          |
 //! | Frozen immutability for `read` params| `frozen.read`         |
 //! | region attribution of allocations    | `region.alloc`        |
 //! | branch-refined index range (bounds)  | `bounds.br`           |
 //! | value derived from a specific op     | `op` / `op %v`        |
 //!
-//! s26 additionally admits OP-derived forms the verifier re-derives
+//! The memory lowering additionally admits OP-derived forms the verifier re-derives
 //! locally: `region`/`deref` citing a `region.alloc`/`stack.alloc`
 //! def, `frozen` citing a `sync.freeze` def, and `range` citing the
 //! subject's own defining op (checked-arith postconditions, X3's
@@ -96,7 +96,7 @@ impl FactKind {
 pub enum Theorem {
     /// Exclusivity of a `mut` parameter (⇒ noalias + deref).
     ExclMut,
-    /// Field-granular disjointness of two derived pointers (s18's
+    /// Field-granular disjointness of two derived pointers (the
     /// place-disjointness theorem; ⇒ noalias).
     ExclField,
     /// Frozen immutability of a `read` parameter (⇒ frozen, noalias, deref).
@@ -140,7 +140,7 @@ pub enum Just {
     /// `: op %v` — implied by the op that defines %v (e.g. a deref
     /// citing its allocation).
     Op(Value),
-    /// `: summary.<16 hex>` — proved by the s99 whole-program range
+    /// `: summary.<16 hex>` — proved by the `ceca1d1` whole-program range
     /// analysis, against the summary index whose digest starts with
     /// these 8 bytes. Per-function verification is SHAPE-ONLY for this
     /// tag (one function cannot see the program); the semantic check
@@ -151,13 +151,13 @@ pub enum Just {
     Summary(u64),
     /// `: guard %v` — proved by a check the PROGRAM executes: %v is
     /// the boolean result of a runtime buffer-overlap test, and the
-    /// fact's subjects are defined only on the taken edge (s104). The
+    /// fact's subjects are defined only on the taken edge (`62da7cf`). The
     /// verifier audits the SHAPE — the guard's operand identity with
     /// the subjects' own base chains, and that the taken edge
     /// dominates both subjects — per the custody model: the versioner
     /// that minted the fact owns the extent arithmetic, exactly as
     /// c04 owns a theorem tag's proof. The guard IS the proof, which
-    /// is what makes this D44-addendum-safe: no range of inputs can
+    /// is what makes this safe by the no-fact-without-a-proof rule: no range of inputs can
     /// make the claim false on the path where it exists.
     Guard(Value),
 }

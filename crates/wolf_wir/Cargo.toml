@@ -7,7 +7,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-# s24 kept wolf_wir on wolf_span alone; s25's builder consumes the
+# wolf_wir began on wolf_span alone; the builder consumes the
 # typed HIR, so wolf_ast/wolf_sema (the input language) join here.
 # The IR data model still re-declares its own vocabulary (facts.rs,
 # types.rs) — sema/mem types cross only inside `lower`, never into the
@@ -15,7 +15,7 @@ rust-version.workspace = true
 wolf_span.workspace = true
 wolf_ast.workspace = true
 wolf_sema.workspace = true
-# s89: the byte-view LEND analysis (`wolf_mem::byteview`) is the memory
+# `17cadba`: the byte-view LEND analysis (`wolf_mem::byteview`) is the memory
 # checker's, and lowering is its second consumer — the same verdict
 # decides the W1004 diagnostic and whether a call site may pass a view
 # instead of a copy. One authority, two readers; the alternative was

@@ -1,6 +1,6 @@
-//! s272 (D33; wolf-lang#686, #921, #922, #975): the comptime sandbox
+//! wolf-lang#1009 (wolf-lang#686, #921, #922, #975): the comptime sandbox
 //! categories of the OS surface's calls, which are also the capabilities
-//! s217 charges a package for reaching them (R-s272-10, the recommendation
+//! `0d1180b` charges a package for reaching them (the recommendation
 //! implemented). `os_term_set_mode` (#976's bit) keeps its own.
 
 use wolf_sema::ctfe::SandboxCategory;
@@ -36,7 +36,7 @@ fn each_s272_builtin_has_its_category() {
     }
 }
 
-/// Every s272 name is a host builtin with a signature of its arity: the
+/// Every wolf-lang#1009 name is a host builtin with a signature of its arity: the
 /// table the spec's host-table block is rendered from knows each one.
 #[test]
 fn each_s272_builtin_has_a_signature() {

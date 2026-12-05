@@ -1,4 +1,4 @@
-//! The D5 compile-time-track bench (s13): bodies-checked-per-second
+//! The D5 compile-time-track bench: bodies-checked-per-second
 //! over the corpus.
 //!
 //! Resolves every corpus entry file once (parsing and resolution are
@@ -27,7 +27,7 @@ fn collect_entries(dir: &Path, out: &mut Vec<PathBuf>) {
             collect_entries(&p, out);
         } else if p.extension().is_some_and(|e| e == "lu")
             // Corpus entries are standalone (the `check:` + `phase:`
-            // pair, D59); member files compile through their entry.
+            // pair); member files compile through their entry.
             && std::fs::read(&p).is_ok_and(|src| wolf_sema::is_standalone_entry(
                 &p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 &src,
@@ -88,7 +88,7 @@ fn main() {
     } else {
         0.0
     };
-    // D9 (s17): single-body re-check latency — the per-body path an
+    // D9: single-body re-check latency — the per-body path an
     // editor edit takes (signatures cached, one body re-checked).
     // Measured on the largest checked body in the corpus.
     let mut best: Option<(usize, wolf_sema::BodyRef)> = None;
