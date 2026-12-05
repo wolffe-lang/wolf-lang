@@ -1,4 +1,4 @@
-//! s225 (`[os.env.unset]`, `[os.proc.exec]`) — the checked machine's
+//! wolf-lang#651 (`[os.env.unset]`, `[os.proc.exec]`) — the checked machine's
 //! halves that run in-process. `env_unset` is a tombstone in the
 //! machine-local overlay: `env_get` answers `missing`, `env_vars` drops
 //! the name — a variable the HOST holds included — and the test

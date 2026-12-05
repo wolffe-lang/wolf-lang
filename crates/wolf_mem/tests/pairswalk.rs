@@ -1,4 +1,4 @@
-//! s273 (wolf-lang#972) — the `pairs()` walk predicate, asserted
+//! wolf-lang#1002 (wolf-lang#972) — the `pairs()` walk predicate, asserted
 //! directly rather than through its two consumers (the checked machine's
 //! `eval_for`, `wolf_wir`'s `lower_for`).
 //!

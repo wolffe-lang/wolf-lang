@@ -1,9 +1,9 @@
-//! The s23 UB-coverage gate: every `[mem.ub]` row this machine can
+//! The UB-coverage gate: every `[mem.ub]` row this machine can
 //! reach (P1–P6, L1, L2, T1) gets a **flag** test (the checker detects
 //! the row) and a **near-miss** test (the closest legal program, which
 //! the checker passes — the SB spurious-UB lesson, enforced as test
 //! discipline). T2 and C1 are not `[mem.ub]` rows here and are asserted
-//! so, never silently absent (a race is the trap kind `race`, s226 —
+//! so, never silently absent (a race is the trap kind `race`, wolf-lang#657 —
 //! `checked_tasks.rs`).
 //!
 //! Each program is unsafe-tier and statically ACCEPTED (the static
@@ -16,7 +16,7 @@ use wolf_diag::{RenderOptions, Sources, render_human};
 use wolf_mem::ubcheck::{self, Budget, UbRow, Verdict};
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
 
-/// Render the E1401 diagnostic for a program's UB finding (the s10
+/// Render the E1401 diagnostic for a program's UB finding (the
 /// reviewed-artifact rule: every diagnostic ships a snapshot fixture).
 /// Panics unless the program reaches a UB verdict.
 fn render_ub(src: &str) -> String {
@@ -511,7 +511,7 @@ fn t1_near_miss_valid_bool_passes() {
 // ---------------------------------------------- out-of-scope rows, stated --
 
 /// T2 (torn writes) has no row in this machine, and C1 (a data race)
-/// is not a `UbRow` either: since s226 the machine runs tasks one at a
+/// is not a `UbRow` either: since wolf-lang#657 the machine runs tasks one at a
 /// time, so no write is ever torn, and a race it detects is the trap
 /// kind `race` (`[conc.mm.race.3]`), never a `[mem.ub]` row. Asserted
 /// structurally (the `UbRow` enum has no T2/C1 constructor) rather than
@@ -544,7 +544,7 @@ fn t2_and_c1_are_out_of_single_threaded_scope() {
     }
 }
 
-// ------------------------------------- s71: the fold reaches the lane --
+// ------------------------------------- `3d5cee6`: the fold reaches the lane --
 
 /// A module holding `comptime fn`s executes on the checked lane, and
 /// each fold's value arrives as an ordinary constant: an int fold, a
@@ -572,9 +572,9 @@ fn comptime_folds_execute_checked() {
     );
 }
 
-// ------------------- s72 posture: the D39/D40 mode-rule shapes ----
+// ------------------- `26fa98e` posture: the mode-rule shapes ----
 //
-// The three s72 shapes are rejected STATICALLY (E1014, E1002's
+// The three `26fa98e` shapes are rejected STATICALLY (E1014, E1002's
 // overlap half, E1013), so the driver's checked lane never executes
 // them; these tests drive the machine directly to pin what it models
 // today — the contract's "verify, don't assume". Verified: this
@@ -592,7 +592,7 @@ fn comptime_folds_execute_checked() {
 // the traps. When this machine grows the claims, these pins fail
 // loudly and move deliberately.
 
-/// Run WITHOUT the static-acceptance gate: the s72 shapes fail the
+/// Run WITHOUT the static-acceptance gate: the `26fa98e` shapes fail the
 /// mem rung by design, and the dynamic machine itself is the subject.
 fn run_past_static(src: &str) -> Verdict {
     let mut ml = MemoryLoader::new("ub");
@@ -610,7 +610,7 @@ fn run_past_static(src: &str) -> Verdict {
 
 #[test]
 fn posture_write_through_read_param_lands_on_the_copy() {
-    // E1014's shape (D39). Dynamically the machine passes `read`
+    // E1014's shape. Dynamically the machine passes `read`
     // structs by value: the callee's write mutates its own copy (the
     // caller never observes it), so the run exits clean — no trap.
     match run_past_static(
@@ -629,7 +629,7 @@ fn posture_write_through_read_param_lands_on_the_copy() {
 
 #[test]
 fn posture_copy_read_after_mut_runs_clean() {
-    // E1002's overlap shape (D39, f(mut a, a.x)). The machine reads
+    // E1002's overlap shape (f(mut a, a.x)). The machine reads
     // `p.x` from the intact allocation while `p` is lent — no claim
     // model, no trap. (lupin 0.1.1 already traps this one; the static
     // rejection is what makes the pair agree under [proto.cmp.rung].)
@@ -670,7 +670,7 @@ fn iterate_then_mutate_agrees_checked() {
 
 #[test]
 fn posture_mutate_while_iterating_walks_the_snapshot() {
-    // E1013's shape (D40, the F-0014 program). The machine clones the
+    // E1013's shape (the F-0014 program). The machine clones the
     // list at loop entry, so the pushes never feed the walk: the loop
     // terminates and the run exits clean — the same loop-entry-copy
     // reading lupin 0.1.1 exhibits, and exactly what [mem.iter.excl]
@@ -691,7 +691,7 @@ fn posture_mutate_while_iterating_walks_the_snapshot() {
     }
 }
 
-// ------------------------- #130: wrapping shifts/bitwise (s111) --
+// ------------------------- #130: wrapping shifts/bitwise (`21b129e`) --
 
 /// The checked tier executes `wrapping[T]` shifts and bitwise mixes
 /// with the native rung's semantics (wolf-lang#130 / F-0091): the
@@ -798,10 +798,10 @@ fn wrapping_narrow_cast_masks_to_width() {
     );
 }
 
-// ------------------------------ #122: rows bind at let (s111) --
+// ------------------------------ #122: rows bind at let (`21b129e`) --
 
-/// A RAW row value at `let` BINDS (D52's declared-row-first reading:
-/// rows are values) — the s108-found divergence where this machine
+/// A RAW row value at `let` BINDS (the declared-row-first reading:
+/// rows are values) — the `7187c6d`-found divergence where this machine
 /// answered `error: none`/exit 1 while native ran the handler.
 #[test]
 fn raw_row_at_let_binds_and_reaches_its_handler() {
@@ -862,7 +862,7 @@ fn qmark_still_propagates_through_let() {
     );
 }
 
-/// The assignment sibling, measured in the same s111 sweep: a raw
+/// The assignment sibling, measured in the same `21b129e` sweep: a raw
 /// row value assigned to a row-typed `var` binds exactly as at
 /// `let`.
 #[test]

@@ -1,14 +1,14 @@
-//! s38 — the io/fs builtin tier under checked execution: stderr
+//! `5be3dd2` — the io/fs builtin tier under checked execution: stderr
 //! writers, the stdin `read_line`, and the `fs_*` family (THE Phase-B
 //! unblock — wolf-std's stdc02 builds `std.fs`/`std.io` over exactly
-//! this surface). Errors are D30 payload rows, never traps: a missing
+//! this surface). Errors are payload rows, never traps: a missing
 //! file is `not_found`, a text-decode failure is `utf8`, an exhausted
 //! stdin is `eof` — each one handleable with `else`/`match`, each one
 //! deterministic.
 //!
 //! Filesystem tests run against real files under a per-test temp
 //! directory (the checked machine performs REAL host operations; only
-//! the comptime sandbox refuses them, D33).
+//! the comptime sandbox refuses them).
 
 use wolf_mem::ubcheck::{self, Budget, Verdict};
 
@@ -174,7 +174,7 @@ fn fs_missing_file_takes_the_else_path() {
          }}\n",
         p = lit(&path)
     );
-    // The error is a VALUE the caller handles — not a trap (D30).
+    // The error is a VALUE the caller handles — not a trap.
     assert_eq!(run(&src).stdout, "fallback\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -192,7 +192,7 @@ fn fs_error_row_propagates_out_of_main() {
         p = lit(&path)
     );
     let out = run(&src);
-    // D30 process behavior: the tag on stdout, exit 1.
+    // The documented process behavior: the tag on stdout, exit 1.
     assert!(matches!(out.verdict, Verdict::Exit(1)), "{:?}", out.verdict);
     assert_eq!(out.stdout, "error: not_found\n");
     let _ = std::fs::remove_dir_all(&dir);
@@ -248,7 +248,7 @@ fn fs_read_at_end_is_the_eof_row() {
     );
     let out = run(&src);
     // The first read drains the file; the second raises `eof`, which
-    // propagates out of `main` as the D30 process outcome.
+    // propagates out of `main` as the documented process outcome.
     assert!(matches!(out.verdict, Verdict::Exit(1)), "{:?}", out.verdict);
     assert_eq!(out.stdout, "x\nerror: eof\n");
     let _ = std::fs::remove_dir_all(&dir);
@@ -312,7 +312,7 @@ fn fs_utf8_failure_is_the_utf8_row() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// ------------------------------------------ s90 (#51/#52): fs v1 --
+// ------------------------------------------ `17ba766` (#51/#52): fs v1 --
 //
 // Bytes, directories, modes, metadata, rename. These run on EVERY
 // tier-1 target (the checked machine is the portable lane), so the
@@ -353,7 +353,7 @@ fn fs_append_mode_does_not_read_the_file() {
 
 /// The six modes, including the two rows only the moded open can
 /// raise: `invalid` (a mode outside the set) and `exists` (mode 4
-/// losing the exclusive-create race). Mode 5 (s149, #289,
+/// losing the exclusive-create race). Mode 5 (wolf-lang#306, #289,
 /// `[os.fs.open]`) is mode 0 that cannot park: on a regular file the
 /// checked machine hands back the same handle and the same bytes as
 /// mode 0, which is exactly the parity claim the clause makes.
@@ -579,7 +579,7 @@ fn fs_dirs_and_metadata_say_what_exists() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// s142 (#261, `[os.fs.fstat]`): the stat on an open handle — kind,
+/// wolf-lang#269 (#261, `[os.fs.fstat]`): the stat on an open handle — kind,
 /// size and mtime from one `metadata()` on the file the program
 /// holds. The relations against the path stats are the pin; a
 /// closed and a forged handle are `io`; a directory handle is `kind`
