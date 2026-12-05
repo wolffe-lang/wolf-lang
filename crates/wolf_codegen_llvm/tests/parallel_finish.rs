@@ -1,4 +1,4 @@
-//! wolf-lang#583 (s210): units finish in parallel in ONE process — the
+//! wolf-lang#583 (wolf-lang#588): units finish in parallel in ONE process — the
 //! driver's `units.par_iter()` (wolf_driver main.rs, the codegen phase)
 //! — so every `finish` must own its scratch directory.
 //!
