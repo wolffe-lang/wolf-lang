@@ -1,12 +1,12 @@
 //! Typed accessors over the green tree. Every accessor returns `Option`
-//! — broken trees are ordinary trees (D22), so any child may be missing
+//! — broken trees are ordinary trees, so any child may be missing
 //! and downstream phases are written against that honesty from day one.
 
 use crate::green::{GreenNode, GreenToken};
 use crate::kind::SyntaxKind;
 use wolf_span::Span;
 
-/// Parameter passing mode (D10 Tier 0). The default `read` mode has no
+/// Parameter passing mode (Tier 0). The default `read` mode has no
 /// keyword — its absence *is* the syntax — so accessors return
 /// `Option<ParamMode>` with `None` meaning `read`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -335,7 +335,7 @@ impl<'a> TraitDecl<'a> {
         self.0.nodes().filter(|n| n.kind.is_item())
     }
 
-    /// The alias form's bound list — `trait Num = Add + Sub` (s155,
+    /// The alias form's bound list — `trait Num = Add + Sub` (wolf-lang#328,
     /// `[type.trait.op]`). `None` for the brace form.
     pub fn alias_bound(self) -> Option<TypeBound<'a>> {
         self.0.nodes().find_map(TypeBound::cast)
@@ -344,7 +344,7 @@ impl<'a> TraitDecl<'a> {
 
 ast_node!(
     /// `error IoErrors = {none, parse, io}` — an error-set alias
-    /// (`[gram.item.error]`, s158 wolf-lang#36). The tags are the
+    /// (`[gram.item.error]`, wolf-lang#36). The tags are the
     /// ordinary `ErrorRow` child; the name is transparent
     /// (`[type.err.alias]`).
     ErrorDecl
@@ -356,7 +356,7 @@ impl<'a> ErrorDecl<'a> {
         self.0.child_token(SyntaxKind::Ident)
     }
 
-    /// The alias's tag set. `None` only on a broken parse (D22).
+    /// The alias's tag set. `None` only on a broken parse.
     pub fn row(self) -> Option<ErrorRow<'a>> {
         self.0.nodes().find_map(ErrorRow::cast)
     }
@@ -403,7 +403,7 @@ common_item_accessors!(VarDecl);
 
 ast_node!(
     /// One `pattern (':' type)? '=' expr` member of a comma-grouped
-    /// `let`/`var` (D63, `[gram.item.let]`). Present only when the
+    /// `let`/`var` (`[gram.item.let]`). Present only when the
     /// declaration carries two or more binders.
     Binder
 );
@@ -427,7 +427,7 @@ impl<'a> Binder<'a> {
 /// One binder of a `let`/`var`, shape-agnostic: `node` is the
 /// `Binder` node when the declaration is a comma group, or the whole
 /// declaration when it is flat. Semantics of a group are the sequence
-/// of single bindings, left to right (D63).
+/// of single bindings, left to right.
 #[derive(Clone, Copy, Debug)]
 pub struct BinderParts<'a> {
     pub node: &'a GreenNode,
@@ -491,7 +491,7 @@ macro_rules! binding_accessors {
                 self.binders().first().and_then(|b| b.init)
             }
 
-            /// Every binder in source order (D63): the single flat
+            /// Every binder in source order: the single flat
             /// binder, or each `Binder` member of a comma group.
             pub fn binders(self) -> Vec<BinderParts<'a>> {
                 binder_parts(self.0)
@@ -503,7 +503,7 @@ macro_rules! binding_accessors {
 binding_accessors!(LetDecl);
 binding_accessors!(VarDecl);
 
-/// kw09 `[abi.link.extern]`: the ABI string of an `extern "…" let`
+/// wolf-lang#576 `[abi.link.extern]`: the ABI string of an `extern "…" let`
 /// (or the `var`/`const` spellings sema refuses) — `None` for an
 /// ordinary binding.
 pub fn binding_extern_abi(node: &GreenNode) -> Option<StringLit<'_>> {
@@ -800,7 +800,7 @@ impl<'a> EnumVariant<'a> {
 }
 
 ast_node!(
-    /// `{ path(payload)?, …, ..? }` — an explicit error row (D30).
+    /// `{ path(payload)?, …, ..? }` — an explicit error row.
     ErrorRow
 );
 
@@ -868,7 +868,7 @@ impl<'a> TypeArgList<'a> {
 }
 
 ast_node!(
-    /// `!T` — error union with inferred row (D30).
+    /// `!T` — error union with inferred row.
     ErrorUnionType
 );
 
@@ -950,7 +950,7 @@ impl<'a> FnType<'a> {
     }
 }
 
-// ----------------------------------------------- statements (s09) --------
+// ----------------------------------------------- statements --------
 
 ast_node!(
     /// `{ stmt* expr? }` — blocks are expressions `[gram.expr.block]`.
@@ -1069,7 +1069,7 @@ impl<'a> AssumeStmt<'a> {
     }
 }
 
-// ---------------------------------------------- expressions (s09) --------
+// ---------------------------------------------- expressions --------
 
 ast_node!(
     /// A single identifier in expression position.
@@ -1147,7 +1147,7 @@ impl<'a> TupleExpr<'a> {
 }
 
 ast_node!(
-    /// `[a, b, c]` — a list literal (`[gram.expr.list]`, s158
+    /// `[a, b, c]` — a list literal (`[gram.expr.list]`, wolf-lang#357
     /// wolf-lang#154). Elements in source order; an empty literal has
     /// none and takes its element type from the context
     /// (`[type.list.lit.empty]`).
@@ -1232,7 +1232,7 @@ impl<'a> RangeExpr<'a> {
 }
 
 ast_node!(
-    /// `^n` end-relative endpoint (D25).
+    /// `^n` end-relative endpoint.
     FromEndExpr
 );
 
@@ -1269,7 +1269,7 @@ impl<'a> CallExpr<'a> {
 }
 
 ast_node!(
-    /// `expr[args]` — indexing *and* generic application (D29).
+    /// `expr[args]` — indexing *and* generic application.
     BracketApply
 );
 
@@ -1363,7 +1363,7 @@ impl<'a> StructLit<'a> {
 ast_node!(
     /// `IDENT (':' expr)?` in a struct literal. The shorthand `x`
     /// carries a single `PathExpr` child naming `x` — the longhand's
-    /// value — so `x` and `x: x` read alike everywhere (s190,
+    /// value — so `x` and `x: x` read alike everywhere (wolf-lang#488,
     /// wolf-lang#486).
     FieldInit
 );
@@ -1389,7 +1389,7 @@ impl<'a> FieldInit<'a> {
 
 ast_node!(
     /// `path '{' field_pat (',' field_pat)* ','? '..'? '}'`
-    /// (`[gram.pat.struct]`, s129 #179).
+    /// (`[gram.pat.struct]`, #179).
     StructPat
 );
 
@@ -1447,7 +1447,7 @@ impl<'a> FieldPat<'a> {
 
 ast_node!(
     /// `literal ('..' | '..=') literal` — a range pattern
-    /// (`[gram.pat.range]`, s147 #287). Both endpoints are `LiteralPat`
+    /// (`[gram.pat.range]`, #287). Both endpoints are `LiteralPat`
     /// children; `..=` includes the high end. A parse-reported open
     /// form (`..hi`) carries one child, which `lo`/`hi` answer as a
     /// missing end.
@@ -1489,7 +1489,7 @@ impl<'a> RangePat<'a> {
 ast_node!(
     /// `if expr 'then'? block (else (if_expr | block))?` — the braced
     /// form — or `if expr then expr (else (if_expr | expr))?`, the bare
-    /// form (`[gram.expr.if]`, s151 wolf-lang#307). Both forms carry
+    /// form (`[gram.expr.if]`, wolf-lang#307). Both forms carry
     /// their branches as [`Block`] nodes: a bare branch is a block with
     /// no brace tokens holding exactly one trailing [`ExprStmt`], so
     /// every tier past the parser reads the two spellings alike
@@ -1657,7 +1657,7 @@ ast_node!(
 );
 
 ast_node!(
-    /// `expr else (block | |pat| body | expr)` — defaulting (D30).
+    /// `expr else (block | |pat| body | expr)` — defaulting.
     ElseExpr
 );
 
@@ -1678,7 +1678,7 @@ impl<'a> ElseExpr<'a> {
 
 ast_node!(
     /// `region name? ('(' cap ')')? (':' strategy)? { … }` — block
-    /// sugar (X4; the cap clause is s132's, `[mem.region.cap.1]`).
+    /// sugar (X4; the cap clause is wolf-lang#204's, `[mem.region.cap.1]`).
     RegionBlock
 );
 
@@ -1703,7 +1703,7 @@ impl<'a> RegionBlock<'a> {
 
 ast_node!(
     /// `region(strategy? cap?)` — first-class value form (X4; the cap
-    /// clause is s132's, `[mem.region.cap.1]`).
+    /// clause is wolf-lang#204's, `[mem.region.cap.1]`).
     RegionValue
 );
 
@@ -1720,7 +1720,7 @@ impl<'a> RegionValue<'a> {
 
 ast_node!(
     /// `cap ':' expr` — a region's creation-time byte budget
-    /// (`[mem.region.cap.1]`, D68/#187).
+    /// (`[mem.region.cap.1]`, #187).
     RegionCap
 );
 
