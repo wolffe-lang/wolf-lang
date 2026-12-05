@@ -1,4 +1,4 @@
-//! The generator as a pure function (wolf-lang#79): a resolved package in, a set
+//! The generator as a pure function (`de9ad24`): a resolved package in, a set
 //! of (path, bytes) pairs out. These tests pin the parts a `--check`
 //! gate depends on — determinism, the JSON schema, the markdown subset,
 //! and the fence-directive language — without a filesystem or a driver.

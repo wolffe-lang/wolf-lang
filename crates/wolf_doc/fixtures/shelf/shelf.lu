@@ -1,6 +1,6 @@
 //! member: true
 //!
-//! A shelf of numbered slots — the wolf-lang#79 documentation fixture.
+//! A shelf of numbered slots — the `de9ad24` documentation fixture.
 //!
 //! This module exists to be *documented*, so it exercises every part of
 //! the doc surface at once: a module `//!` block with prose and a
