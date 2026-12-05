@@ -1,6 +1,6 @@
 //! One test per parser diagnostic code, each pinning the *structured*
 //! diagnostic (code, severity, spans, message, notes) in an insta
-//! snapshot — the s10 catalog's seed.
+//! snapshot — the catalog's seed.
 
 mod util;
 
@@ -49,7 +49,7 @@ fn e0008_keyword_used_as_identifier() {
     );
 }
 
-/// #243 (s138): a keyword where a parameter name goes is ONE report.
+/// #243 (wolf-lang#244): a keyword where a parameter name goes is ONE report.
 /// E0008 names the keyword and consumes it as the name; the type is
 /// demanded only when a `:` says the writer meant a parameter here.
 /// Without one, "expected `:` after the parameter name" one line after
@@ -84,7 +84,7 @@ fn e0008_keyword_parameter_reports_once() {
 
 #[test]
 fn e0201_pattern_separator_fix() {
-    // D67 (#190): the pattern family's required separator, with the
+    // #190: the pattern family's required separator, with the
     // machine-applicable "add the comma" fix — one zero-width
     // insertion flush against the previous member (`x, ..`, never
     // `x ,..`).
@@ -116,9 +116,9 @@ fn e0201_pattern_separator_fix() {
 
 #[test]
 fn e0201_expr_list_separator_fix() {
-    // D69 (s132): the expression-list separators — struct-literal
+    // wolf-lang#204: the expression-list separators — struct-literal
     // fields, closure params, capture names — carry the same
-    // machine-applicable "add the comma" insertion as D67's pattern
+    // machine-applicable "add the comma" insertion as the pattern
     // family: one zero-width edit flush against the previous member.
     let src = "fn f() { let p = Point { x: 1 y: 2 }\n}\n";
     let parse = util::parse(src);
@@ -175,11 +175,11 @@ fn e0201_expected_token() {
     );
 }
 
-/// `[gram.pat.range]` (s147, #287): the open ranges are refused BY
+/// `[gram.pat.range]` (wolf-lang#294 and #295, #287): the open ranges are refused BY
 /// NAME in pattern position — `lo..` at its missing high end, `..hi`
 /// at the operator — each with the note that spells the closed form.
 /// (The book's ch03 papercut was a diagnostic that never said "range".)
-/// s252 (wolf-lang#822, yew's fuzz fork): a header whose `{` waits at
+/// wolf-lang#824 (wolf-lang#822, yew's fuzz fork): a header whose `{` waits at
 /// the start of the next line — C's shape for a multi-line condition —
 /// is E0201 by `[gram.lex.newline]` (the line's last token took a
 /// terminator) and `[gram.fmt.brace]`. The refusal names why, points at
@@ -242,7 +242,7 @@ fn e0201_open_range_patterns() {
     );
 }
 
-/// D63's two refusal teach-notes: one initializer for several names
+/// The binding group's two refusal teach-notes: one initializer for several names
 /// offers both spellings; the Python bare tuple is refused by name.
 #[test]
 fn e0201_binding_group_teach_notes() {
@@ -258,7 +258,7 @@ fn e0201_binding_group_teach_notes() {
     );
     // A group with no initializer anywhere keeps the production's
     // plain letter — no teach-note — said once for the group, with
-    // every other valueless binder a secondary label (s203).
+    // every other valueless binder a secondary label (wolf-lang#546).
     snap(
         "e0201_group_uninitialized",
         "var i, c\n",
@@ -360,7 +360,7 @@ fn e0207_expected_pattern() {
     );
 }
 
-// ---------------------------------------------- spec §9 codes (s09) ------
+// ---------------------------------------------- spec §9 codes ------
 
 #[test]
 fn e0001_leading_operator_continuation() {
@@ -438,11 +438,11 @@ fn e0208_assignment_in_expression() {
     );
 }
 
-// ------------------------------------------------- s10 additions ---------
+// ------------------------------------------------- additions -------------
 
 #[test]
 fn e0209_negative_index() {
-    // The D25 hint: `s[-1]` → "use `s[^1]`", machine-applicable edit.
+    // The negative-index hint: `s[-1]` → "use `s[^1]`", machine-applicable edit.
     let src = "fn f() { let x = s[-1]\n}\n";
     let parse = util::parse(src);
     let d = parse
@@ -465,7 +465,7 @@ fn e0209_negative_index() {
     );
 }
 
-// ------------------------------------------------- s17 additions ---------
+// ------------------------------------------------- more additions --------
 
 #[test]
 fn e0210_moded_receiver_outside_receiver_position() {
@@ -510,7 +510,7 @@ fn e0203_keyword_typo_suggests_fn() {
     snap("e0203_keyword_typo", src, codes::UNEXPECTED_TOPLEVEL);
 }
 
-/// `[gram.expr.if]` (s151, wolf-lang#307): a condition followed by
+/// `[gram.expr.if]` (wolf-lang#317, wolf-lang#307): a condition followed by
 /// neither `{` nor `then` is one E0201 whose note names both spellings;
 /// mixed forms in one `if` and a `let` in a bare branch are refused by
 /// name, with the same note.
@@ -578,10 +578,10 @@ fn a_type_declaration_without_eq_reports_once() {
 /// The contextual `error` item starts a declaration, so recovery must
 /// stop at one — wolf-lang#360's neighbours.
 ///
-/// `error` (s158, `[gram.item.error]`) lexes as an `Ident` and is
+/// `error` (wolf-lang#357, `[gram.item.error]`) lexes as an `Ident` and is
 /// reclassified only in item position. Every `TokenKind::Kw`-only
 /// test of "does a declaration start here?" was blind to it, so the
-/// D22 escapes built on those tests walked straight through the next
+/// containment escapes built on those tests walked straight through the next
 /// declaration and ate it. That is the same shape as wolf-lang#356 in
 /// the semantic-token walk: a contextual keyword added later, and an
 /// older "is this a keyword?" test nobody taught about it.

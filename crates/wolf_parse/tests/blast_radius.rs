@@ -1,4 +1,4 @@
-//! The D22 bet as a machine-checked property: for single-token
+//! The containment bet as a machine-checked property: for single-token
 //! mutations of corpus files, (a) the parser emits at most 3
 //! diagnostics — 5 for *structural* mutations (delimiters unbalanced,
 //! or a declaration keyword inserted/removed), since those shift every
@@ -16,11 +16,11 @@
 //! Mutations are token-level: delete / duplicate / swap-adjacent /
 //! replace-from-pool, applied to the token core spans of the original
 //! source. String-episode tokens are not mutation targets here: their
-//! balance is the *lexer's* recovery domain (fuzzed by the s07 `lex`
+//! balance is the *lexer's* recovery domain (fuzzed by the `lex`
 //! target and the `parse_mutated` target, which mutate freely); this
 //! property pins the parser tier's containment.
 //!
-//! The bounds count WRECK SITES, not diagnostics (ruling #27,
+//! The bounds count WRECK SITES, not diagnostics (decided
 //! wolf-lang#367, 2026-10-02): one mutation that breaks two separate
 //! places is two problems, not a cascade. The rule, exactly
 //! ([`wreck_sites`]): order the added cascade diagnostics by offset;
@@ -221,7 +221,7 @@ fn intact_between(node: &GreenNode, lo: u32, hi: u32) -> Option<&GreenNode> {
     node.nodes().find_map(|n| intact_between(n, lo, hi))
 }
 
-/// Ruling #27's partition (module docs): the added cascade diagnostics,
+/// The wreck-site partition (module docs): the added cascade diagnostics,
 /// ordered by offset, cut wherever an intact construct lies wholly
 /// between the end of the site so far and the next diagnostic.
 fn wreck_sites<'d>(
@@ -802,7 +802,7 @@ fn violations(
     // per unclosed opener, so a storm of them still fails, and
     // nesting depth in the corpus is what sets the number.
     //
-    // Cascade is counted per WRECK SITE (ruling #27, module docs
+    // Cascade is counted per WRECK SITE (module docs
     // and [`wreck_sites`]); boundaries stay per mutation — they
     // are per unclosed opener already.
     let added = added_diagnostics(&s.original.diagnostics, &parse.diagnostics, m);
@@ -947,9 +947,9 @@ fn single_token_mutations_have_bounded_blast_radius() {
 
 /// The budget-1000 sweep's violations, pinned by (file, iteration) so
 /// the PR gauntlet holds them, not only a 1000-budget run nobody
-/// schedules. Before s203 the sweep asserted on its FIRST violation, so
+/// schedules. Before wolf-lang#546 the sweep asserted on its FIRST violation, so
 /// at 1000 it stopped at #367 and never reported these; collecting
-/// every violation found seventeen more (s203's `BLAST_DUMP` run at
+/// every violation found seventeen more (wolf-lang#546's `BLAST_DUMP` run at
 /// `d3648d6a`). Each was a recovery path, fixed in the parser; none
 /// moved a bound. A corpus edit to one of these files re-rolls its
 /// mutations, so a row that stops reproducing its shape is re-derived
@@ -958,7 +958,7 @@ const SWEEP_1000: &[(&str, usize)] = &[
     ("conc/proc_cap_fault_join.lu", 451),
     ("conc/proc_cap_fault_join.lu", 897),
     ("ct/membrane.lu", 909),
-    // s211's budget-1000 sweep at trunk `a3465f87`: `const LIMIT: int
+    // wolf-lang#590's budget-1000 sweep at trunk `a3465f87`: `const LIMIT: int
     // = 5` with its `=` replaced by `{` (two iterations roll the same
     // mutation) let the const's recovery eat the NEXT item's column-0
     // `#[link_section(…)]` under the `{` shield.
@@ -972,11 +972,11 @@ const SWEEP_1000: &[(&str, usize)] = &[
     ("kernels/ct_tag_compare.lu", 789),
     ("memory/recv_claim_arg_closure.lu", 305),
     ("memory/recv_claim_arg_closure.lu", 808),
-    // Rebased onto s202's corpus (trunk `ebba7574`), budget 300 found
+    // Rebased onto wolf-lang#539's corpus (trunk `ebba7574`), budget 300 found
     // one more: `pub struct Ring {` with `{` and `pub` swapped reads the
     // field lines as a stray block's broken statements.
     ("memory/versioned_loop_cross_module/ring/ring.lu", 83),
-    // wolf-lang#589, the nightly's budget-300 red since kw09 added the
+    // wolf-lang#589, the nightly's budget-300 red since wolf-lang#576 added the
     // file: the `1` of `let A: int = B + 1` replaced with `.` let the
     // dangling `.` take the next line's `let` as a member name and
     // swallow `let B: int = A * 2` whole.
@@ -1087,7 +1087,7 @@ fn separator<'t>(
 /// segment (E0008) and the `=>` missing at the `fn` (E0201), at each
 /// line.
 ///
-/// Ruling #27: two separate places, two problems. The tree says they
+/// Counted by wreck site: two separate places, two problems. The tree says they
 /// are separate, which is the rule's whole test: the first arm's body is
 /// the closure `fn() { bump(mut n) }`, read cleanly, and its statement
 /// `bump(mut n)` is an intact construct lying wholly between the two
@@ -1096,7 +1096,7 @@ fn separator<'t>(
 /// The issue read the arm BETWEEN the two as intact, and the arm fold's
 /// reset as the design working; neither held. That arm is the stray `)`
 /// as an arm — an error node whose report the fold swallowed — and the
-/// fold counted its silence as health and reset. s203 resets the fold on
+/// fold counted its silence as health and reset. wolf-lang#546 resets the fold on
 /// a clean arm only, so the second line's missing `=>` folds into the
 /// first's: three diagnostics, still two sites (E0008 and E0201, then
 /// E0008). The rule is load-bearing on the three-line shape below.
@@ -1165,11 +1165,11 @@ fn three_separate_breaks_are_three_sites_not_a_cascade() {
 /// body (E0201), and the body is read as ONE `let` with three valueless
 /// binders, `let x: int, y: int, z: int,`, then the closing `}`.
 ///
-/// Under ruling #27 this is ONE site, and that is the rule having
+/// Counted by wreck site, this is ONE site, and that is the rule having
 /// teeth: nothing between any two of its reports is an intact construct
 /// (binders are not statements, and each one carries a missing
 /// initializer). At trunk it was six against five: one report per
-/// valueless binder (D63's letter), and the `}` reported twice on one
+/// valueless binder (the group rule's letter), and the `}` reported twice on one
 /// token — E0207 for the binder the trailing comma promised, E0203 for
 /// the same `}` as a stray top-level line. The parser now says one
 /// thing per token, and the group's valueless binders once, every one

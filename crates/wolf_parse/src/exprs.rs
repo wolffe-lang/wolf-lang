@@ -1,12 +1,12 @@
-//! The expression & statement grammar (spec/01 §3) — s09 opens the s08
+//! The expression & statement grammar (spec/01 §3) — it opens the declaration
 //! fences. One Pratt climb over §3.2's fifteen-tier table (tightest
 //! first; comparisons and ranges do not chain), blocks as expressions,
-//! `else` as the defaulting operator (D30), `BracketApply` as the single
-//! postfix `[…]` form (D29 — nothing to disambiguate at parse time),
+//! `else` as the defaulting operator, `BracketApply` as the single
+//! postfix `[…]` form (nothing to disambiguate at parse time),
 //! region sugar vs value forms as distinct node kinds (X4), and the
 //! concurrency/unsafe surface (§3.6–§3.8).
 //!
-//! Recovery ladder inside blocks (D22): an expression error syncs to
+//! Recovery ladder inside blocks: an expression error syncs to
 //! end-of-line first, a statement keyword second, `}` third. Expression
 //! holes are `Missing` markers + error nodes; the tree stays complete
 //! and lossless for any input.
@@ -99,7 +99,7 @@ fn can_start_expr(k: TokenKind) -> bool {
         TokenKind::Punct(
             Punct::LParen
             // A `[` in OPERAND position opens a list literal
-            // ([gram.expr.list], s158); the postfix reading needs an
+            // ([gram.expr.list], wolf-lang#357); the postfix reading needs an
             // operand before it and can never reach here.
             | Punct::LBracket
             | Punct::LBrace
@@ -357,7 +357,7 @@ fn block_required(p: &mut Parser<'_>) {
     }
 }
 
-/// s252 (wolf-lang#822, `[gram.lex.newline]`): the header of an `if`,
+/// wolf-lang#824 (wolf-lang#822, `[gram.lex.newline]`): the header of an `if`,
 /// `while`, `for` or `loop` ended at a newline and its `{` waits at the
 /// start of the next line — the shape a multi-line condition in C's
 /// style takes. It is not grammar: the line's last token took a
@@ -406,7 +406,7 @@ fn brace_on_next_line(p: &Parser<'_>, d: wolf_diag::Diagnostic) -> wolf_diag::Di
 // ---------------------------------------------------------- statements --
 
 /// One statement: `attribute* stmt_base` (`[gram.expr.block]`). Nested
-/// item declarations re-enter the s08 item grammar.
+/// item declarations re-enter the item grammar.
 fn stmt(p: &mut Parser<'_>) {
     let m = p.start();
     let mut prefixed = false;
@@ -445,7 +445,7 @@ fn stmt(p: &mut Parser<'_>) {
         TokenKind::Kw(Keyword::Import) => grammar::import_c_item(p, m),
         // `error N = {…}` in a block — `stmt_base` re-enters the item
         // grammar, and `bare_item` names `error_item`
-        // ([gram.item.error], s158), so the block form is the same
+        // ([gram.item.error], wolf-lang#357), so the block form is the same
         // item and not a second production. Contextual as everywhere
         // else: `error` then a NAME then `=`, and nothing shorter.
         TokenKind::Ident if grammar::at_error_item(p) => grammar::error_item(p, m),
@@ -645,7 +645,7 @@ fn expr_bp_inner(p: &mut Parser<'_>, min_bp: u8, ctx: Ctx) -> Option<CompletedMa
                 // declaration (wolf-lang#589: `let A: int = B + .` over
                 // `let B: int = A * 2`). A declaration keyword that leads
                 // its line at or left of the item floor is a sibling of
-                // this item by s203's own test, never its member.
+                // this item by wolf-lang#546's own test, never its member.
                 let steals_item = (p.at_toplevel_decl_start()
                     && p.crosses_line(dot_hi, p.current_span().lo))
                     || p.at_sibling_decl();
@@ -840,7 +840,7 @@ fn range_end_required(p: &mut Parser<'_>, ctx: Ctx) {
     p.missing();
 }
 
-/// `'^' or_expr` — an end-relative endpoint (D25, `r_end`).
+/// `'^' or_expr` — an end-relative endpoint (`r_end`).
 fn from_end(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
     let m = p.start();
     p.bump(); // `^`
@@ -855,7 +855,7 @@ fn from_end(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
     m.complete(p, SyntaxKind::FromEndExpr)
 }
 
-/// The body of a defaulting `else` (D30): `else expr`, `else block`,
+/// The body of a defaulting `else`: `else expr`, `else block`,
 /// or `else |pat| expr-or-block` — expression bodies include jump
 /// expressions (`else |_| return 1`).
 fn else_body(p: &mut Parser<'_>, ctx: Ctx) {
@@ -950,7 +950,7 @@ fn primary(p: &mut Parser<'_>, ctx: Ctx) -> Option<(CompletedMarker, bool)> {
             return Some((cm, true));
         }
         TokenKind::Punct(Punct::LParen) => paren_or_tuple(p, ctx),
-        // `[1, 2, 3]` — a list literal ([gram.expr.list], s158
+        // `[1, 2, 3]` — a list literal ([gram.expr.list], wolf-lang#357
         // wolf-lang#154). Position is the whole difference from the
         // postfix `e[…]`: that arm lives in the climb and precedes an
         // `lhs` that already exists, so a `[` reaching `primary` has
@@ -965,7 +965,7 @@ fn primary(p: &mut Parser<'_>, ctx: Ctx) -> Option<(CompletedMarker, bool)> {
         TokenKind::Punct(Punct::LBrace) if ctx.no_struct_lit => return None,
         TokenKind::Punct(Punct::LBrace) => block(p),
         TokenKind::Punct(Punct::Not | Punct::Minus | Punct::Star) => prefix_expr(p, ctx),
-        // s252 (wolf-lang#800): a `~` the lexer refused (E0107, whose
+        // wolf-lang#824 (wolf-lang#800): a `~` the lexer refused (E0107, whose
         // report offers `!`, wolf's bitwise not) recovers as the prefix
         // operator it stands for — an error node over the operand — so
         // the operand still parses and nothing cascades.
@@ -1035,7 +1035,7 @@ fn primary(p: &mut Parser<'_>, ctx: Ctx) -> Option<(CompletedMarker, bool)> {
             let m = p.start();
             p.bump();
             if p.at(TokenKind::Ident) {
-                p.bump(); // the scope-handle binder (D16)
+                p.bump(); // the scope-handle binder
             }
             block_required(p);
             m.complete(p, SyntaxKind::ScopeExpr)
@@ -1090,7 +1090,7 @@ fn jump_expr(p: &mut Parser<'_>, ctx: Ctx, kind: SyntaxKind) -> CompletedMarker 
 // ------------------------------------------------------ compound forms --
 
 /// `'[' (expr (',' expr)* ','?)? ']'` — a list literal
-/// (`[gram.expr.list]`, s158 wolf-lang#154).
+/// (`[gram.expr.list]`, wolf-lang#154).
 ///
 /// Its own element loop, deliberately, rather than [`arg_list`]: a
 /// list element is a plain expression, so none of the bracket
@@ -1272,7 +1272,7 @@ fn paren_escape(p: &Parser<'_>) -> bool {
 /// The delimited argument list of a call (`(`) or bracket apply (`[`).
 /// `call_arg ::= ('mut' | 'take')? expr`; bracket arguments also admit
 /// the type-only forms (`prefix_type_kw type`, bare `region`) — one
-/// grammar, one node kind, sema sees a single argument list (D29).
+/// grammar, one node kind, sema sees a single argument list.
 fn arg_list(p: &mut Parser<'_>, ctx: Ctx) {
     let m = p.start();
     let opener = p.current_span();
@@ -1347,7 +1347,7 @@ fn arg(p: &mut Parser<'_>, ctx: Ctx, close: Punct) {
             expr_required_ctx(p, ctx);
         }
         // The forms only types can spell (`List[handle Node]`) — the
-        // rest of type syntax IS expression syntax in wolf (D29).
+        // rest of type syntax IS expression syntax in wolf.
         TokenKind::Kw(Keyword::Shared | Keyword::Handle | Keyword::Weak | Keyword::Distinct) => {
             grammar::type_required(p);
         }
@@ -1360,7 +1360,7 @@ fn arg(p: &mut Parser<'_>, ctx: Ctx, close: Punct) {
             grammar::type_required(p);
         }
         _ => {
-            // The D25 hint: a unary-minus integer literal alone in a
+            // The negative-index hint: a unary-minus integer literal alone in a
             // bracket argument is Python-style negative indexing, which
             // wolf spells `^n` (from the end). One report, with the
             // machine-applicable `-` → `^` edit; the expression still
@@ -1425,7 +1425,7 @@ fn struct_lit(p: &mut Parser<'_>, lhs: CompletedMarker, ctx: Ctx) -> CompletedMa
         // Note: no per-field latch reset here — a `{` mistaken for a
         // struct literal chews line-shaped "fields" that alternate
         // between clean and broken; one report covers the wreck.
-        // The separator is REQUIRED between fields (D69, s132):
+        // The separator is REQUIRED between fields (wolf-lang#204):
         // `Point { x: 7 y: 2 }` and its newline-separated spelling
         // both refuse; a terminator run before `}` stays the
         // production's own trailing layout.
@@ -1451,7 +1451,7 @@ fn struct_lit(p: &mut Parser<'_>, lhs: CompletedMarker, ctx: Ctx) -> CompletedMa
 /// The shorthand IS the longhand (`[gram.expr]`: `x` is `x: x`), so it
 /// gets the longhand's shape: the IDENT is wrapped in a `PathExpr`, the
 /// value every consumer reads, exactly as a shorthand `FieldPat` wraps
-/// an `IdentPat`. Before s190 (wolf-lang#486) the shorthand carried a
+/// an `IdentPat`. Before wolf-lang#488 (wolf-lang#486) the shorthand carried a
 /// bare token and no value, and every pass that reads a field's value
 /// read nothing: the move checker recorded no move of `x`, the checked
 /// machine dropped the field, and resolution never saw the name.
@@ -1571,7 +1571,7 @@ fn interp(p: &mut Parser<'_>, ctx: Ctx) {
 
 /// `if expr 'then'? block ('else' (if_expr | block))?` — the braced
 /// form — or `if expr 'then' expr ('else' (if_expr | expr))?`, the
-/// bare form (`[gram.expr.if]`, s151 wolf-lang#307).
+/// bare form (`[gram.expr.if]`, wolf-lang#307).
 ///
 /// `then` is contextual: an `Ident` the lexer never reserves,
 /// reclassified `ThenKw` only here, after a complete condition. It is
@@ -1817,7 +1817,7 @@ fn match_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
         // that is wreckage reports nothing while the fold is on — the
         // stray `)` a broken `s.spawn(…)` arm leaves behind is an error
         // node with its report folded away — and counting its silence as
-        // health un-folded the run on the very next broken arm (s203:
+        // health un-folded the run on the very next broken arm (wolf-lang#546:
         // `grammar/match_arm_at_binding.lu`'s budget-1000 case).
         if p.diags.len() == diags_before && p.damage == damage_before {
             p.arm_error_reported = false;
@@ -1982,7 +1982,7 @@ fn closure(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
         // assignment operator is better described by E0208's site.
         // And a return type with no body after it is a function TYPE
         // written where a value goes (`f(g: fn() -> int)` read as a call
-        // — s203's budget-1000 `recv_claim_arg_closure.lu` case): the
+        // — wolf-lang#546's budget-1000 `recv_claim_arg_closure.lu` case): the
         // report above already said what a function value is.
         if params_ok && !typed && !is_assign_op(p.current()) {
             p.error(codes::EXPECTED_TOKEN, p.here(), "expected the closure body");
@@ -2028,7 +2028,7 @@ fn closure_params(p: &mut Parser<'_>) {
             grammar::type_required(p);
         }
         cp.complete(p, SyntaxKind::Param);
-        // The separator is REQUIRED between parameters (D69, s132):
+        // The separator is REQUIRED between parameters (wolf-lang#204):
         // `fn(a b)` never derived from the production, and lupin
         // refuses it.
         grammar::list_separator(
@@ -2054,8 +2054,8 @@ fn closure_params(p: &mut Parser<'_>) {
 /// (`region name? ('(' cap ')')? (: strategy)? {…}`) and value
 /// (`region '(' (strategy (',' cap)? | cap)? ')'`) forms are distinct
 /// node kinds: the sugar means create + scope + free, the value form
-/// is first-class. The cap clause (`cap ':' expr`, s132 —
-/// `[mem.region.cap.1]`, D68/#187) is a creation-time byte budget; on
+/// is first-class. The cap clause (`cap ':' expr`, wolf-lang#204 —
+/// `[mem.region.cap.1]`, #187) is a creation-time byte budget; on
 /// the sugar form its parenthesis follows the NAME (an anonymous
 /// sugar block takes no cap — `region (cap: N)` is the value form's
 /// spelling by the grammar's own disambiguation, so a budgeted sugar
@@ -2305,7 +2305,7 @@ fn when_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
         let opener = p.current_span();
         // The arity refusal talks about the OPERAND LIST, so it points
         // at the operand list — from `(` to `)` — and not at whatever
-        // token happens to follow it (s157, wolf-lang#157: the caret
+        // token happens to follow it (wolf-lang#358, wolf-lang#157: the caret
         // landed on the block's `{` while the message named operands;
         // lupin has always spanned the list).
         let mut list_span = opener;
@@ -2479,8 +2479,8 @@ fn capture_list(p: &mut Parser<'_>) {
                     || k == TokenKind::Term
             });
         }
-        // The separator is REQUIRED between captured names (D69,
-        // s132): `[a b]` never derived from the production.
+        // The separator is REQUIRED between captured names (
+        // wolf-lang#204): `[a b]` never derived from the production.
         grammar::list_separator(
             p,
             Punct::RBracket,
