@@ -1,4 +1,4 @@
-//! The region, the ambient slot and the allocator hook (kw12,
+//! The region, the ambient slot and the allocator hook (wolf-lang#592,
 //! `[abi.target.none.alloc]`).
 //!
 //! # The hook contract
