@@ -54,12 +54,12 @@ pub enum Mode {
     Read,
     /// `take` — ownership transfers to the callee.
     Take,
-    /// kw02 (`[abi.c.import]`): a plain value the C membrane widens
+    /// wolf-lang#549 (`[abi.c.import]`): a plain value the C membrane widens
     /// to 32 bits SIGNED before the call — C's rule for a narrow
     /// argument (`i8`/`i16`), which clang's callees rely on and the
     /// Apple arm64 ABI requires. Only a `c.*` import carries it.
     Sext,
-    /// kw02: the unsigned twin of [`Mode::Sext`] (`u8`, `u16`, `bool`,
+    /// wolf-lang#549: the unsigned twin of [`Mode::Sext`] (`u8`, `u16`, `bool`,
     /// `byte`): zero-extended to 32 bits before the call.
     Zext,
 }
@@ -171,10 +171,10 @@ pub enum Aux {
     /// `trap` kind — which check this trap reports (s28; `Assert`
     /// prints as bare `trap`, the pre-s28 form).
     Trap(TrapKind),
-    /// `data.addr` payload: index into [`Module::data`] (s31 — the
+    /// `data.addr` payload: index into [`Module::data`] (`0a68e8c` — the
     /// str/data story; string literals live in module data).
     Data(u32),
-    /// `call.ind` payload (s97): the callee's signature. In text the
+    /// `call.ind` payload (`18931bc`): the callee's signature. In text the
     /// sig renders INLINE through `render_sig` — full content, modes
     /// and types, never the raw id — because the D8 hash input is the
     /// printed form and a `sig3` spelling would be its first
@@ -201,11 +201,11 @@ pub struct InstData {
     pub aux: Aux,
 }
 
-/// A source span attached to an instruction (s30): byte offsets into
+/// A source span attached to an instruction (`8a5747d`): byte offsets into
 /// the function's source file ([`Function::src_file`]). Debug aux, NOT
 /// part of the canonical textual format — like fact spans and tag
 /// names, spans do not survive print → parse (the D8 hash input is the
-/// printed form). Dropping them is always sound; line tables (s30
+/// printed form). Dropping them is always sound; line tables (`8a5747d`
 /// DWARF) consume them through the backend's `DebugSink`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SrcSpan {
@@ -224,7 +224,7 @@ pub struct CtContract {
     pub secret_params: Vec<u16>,
 }
 
-/// One named source binding's SSA definition (s30 debug aux): `name`
+/// One named source binding's SSA definition (`8a5747d` debug aux): `name`
 /// currently holds `val`. A name may appear many times — once per
 /// (re)binding or assignment — and one value may carry several names
 /// (GVN dedup). Like [`SrcSpan`]s, these are non-canonical: the
@@ -286,12 +286,12 @@ pub struct FuncMark {
 pub struct Function {
     pub name: String,
     pub sig: SigId,
-    /// C membrane export (s29, D19): the function is defined under the
+    /// C membrane export (`6bfff9a`): the function is defined under the
     /// C convention with an UNMANGLED linker symbol (its WIR name) and
     /// external linkage. Textually `export fn @name…`. Everything else
     /// stays `wolf-abi-3` internal.
     pub export: bool,
-    /// kw02 (`[abi.c.export]`): how an EXPORT widens a narrow integer
+    /// wolf-lang#549 (`[abi.c.export]`): how an EXPORT widens a narrow integer
     /// or `bool` result to 32 bits before it returns — [`Mode::Sext`],
     /// [`Mode::Zext`], or [`Mode::Val`] for none. C's callers on the
     /// Apple arm64 target rely on the callee's extension (clang marks
@@ -307,7 +307,7 @@ pub struct Function {
     /// over marked functions; the mid-end treats them as inlining
     /// boundaries ([ct.attr.barrier]).
     pub consttime: Option<CtContract>,
-    /// kw09 (`[abi.link.section]`): the object section the function's
+    /// wolf-lang#576 (`[abi.link.section]`): the object section the function's
     /// code is placed in, from `#[section(".name")]`; `None` is the
     /// target's text section. Canonical and hash-bearing: textually
     /// `section ".name" fn @name…`.
@@ -327,11 +327,11 @@ pub struct Function {
     /// The one packed pool for every value list in this function
     /// (operands, results, block params, branch args).
     pub vpool: ListPool<Value>,
-    /// s30 debug aux: the source file (a `wolf_span::FileId` index)
+    /// `8a5747d` debug aux: the source file (a `wolf_span::FileId` index)
     /// this function's spans point into. `None` for synthetic
     /// functions (entry shims, hand-built fixtures) — no line table.
     pub src_file: Option<u32>,
-    /// s30 debug aux: the span every subsequently appended instruction
+    /// `8a5747d` debug aux: the span every subsequently appended instruction
     /// records ([`Function::append_inst`] reads it). Lowering sets it
     /// per statement; synthesized code (defer chains, trap checks)
     /// inherits the enclosing statement's span.
@@ -339,7 +339,7 @@ pub struct Function {
     /// Per-instruction source spans, parallel to `insts` (same length
     /// always; rolled back together). Non-canonical (see [`SrcSpan`]).
     srcspans: Vec<Option<SrcSpan>>,
-    /// Named-binding definitions for variable DIEs (s30). Rolled back
+    /// Named-binding definitions for variable DIEs (`8a5747d`). Rolled back
     /// with the value arena; rewritten by the builder's value
     /// replacement. Non-canonical.
     pub debug_vars: Vec<DebugVarData>,
@@ -370,12 +370,12 @@ impl Function {
         }
     }
 
-    /// The source span recorded for `inst`, if any (s30 debug aux).
+    /// The source span recorded for `inst`, if any (`8a5747d` debug aux).
     pub fn srcspan(&self, inst: Inst) -> Option<SrcSpan> {
         self.srcspans.get(inst.index()).copied().flatten()
     }
 
-    /// Record a named binding's current SSA definition (s30 debug
+    /// Record a named binding's current SSA definition (`8a5747d` debug
     /// aux; see [`DebugVarData`]).
     pub fn add_debug_var(&mut self, name: impl Into<String>, val: Value, param: bool) {
         let name = name.into();
@@ -522,7 +522,7 @@ impl Function {
     }
 }
 
-/// One module data declaration (s31): named read-only bytes — string
+/// One module data declaration (`0a68e8c`): named read-only bytes — string
 /// literals and, later, other constant pools. `data.addr` takes the
 /// address; the backend emits the bytes as a local rodata symbol.
 /// Content-interned by [`Module::intern_data`] (names are `str.N` in
@@ -532,13 +532,13 @@ impl Function {
 pub struct DataDecl {
     pub name: String,
     pub bytes: Vec<u8>,
-    /// s98: when non-empty this decl is a VTABLE — pointer-sized slots
+    /// `de9b737`: when non-empty this decl is a VTABLE — pointer-sized slots
     /// each naming a module function, emitted as relocated fn-pointer
     /// data by both backends (`bytes` is empty for these). Printed as
     /// `data @name = fns (@a, @b)`, so the slots ride the D8 hash by
     /// content like everything else.
     pub funcs: Vec<String>,
-    /// kw09 (`[mem.static]`, `[abi.link.extern]`): `Some` when this
+    /// wolf-lang#576 (`[mem.static]`, `[abi.link.extern]`): `Some` when this
     /// declaration is MODULE STATE or a link-time symbol rather than a
     /// literal pool. Its `name` is then the linker symbol itself (no
     /// `_W.` prefix): a module item's mangled name, defined in exactly
@@ -548,7 +548,7 @@ pub struct DataDecl {
     pub stat: Option<StaticData>,
 }
 
-/// Which module-state form a [`DataDecl`] is (kw09).
+/// Which module-state form a [`DataDecl`] is (wolf-lang#576).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StaticKind {
     /// A module `let`: read-only data (`.rodata`).
@@ -569,7 +569,7 @@ impl StaticKind {
     }
 }
 
-/// Module state's link facts (kw09, see [`DataDecl::stat`]).
+/// Module state's link facts (wolf-lang#576, see [`DataDecl::stat`]).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct StaticData {
     pub kind: StaticKind,
@@ -581,7 +581,7 @@ pub struct StaticData {
 
 impl DataDecl {
     /// Module state with a definition (a `let` or a `var`): exactly
-    /// one object of a build defines it (kw09).
+    /// one object of a build defines it (wolf-lang#576).
     pub fn is_defined_static(&self) -> bool {
         self.stat
             .as_ref()
@@ -600,7 +600,7 @@ pub struct Module {
     /// callee any function imports.
     pub decls: Vec<(String, SigId)>,
     pub funcs: PrimaryMap<FuncId, Function>,
-    /// Module-interned error-tag names (s27): tag id = index + 1
+    /// Module-interned error-tag names: tag id = index + 1
     /// (id 0 is the ok discriminant, never a tag). GLOBAL interning is
     /// what makes row widening the identity on tag values — D30's
     /// "injection re-tagging" costs nothing. Interned in lowering
@@ -608,7 +608,7 @@ pub struct Module {
     /// format carries only the `i64` ids and round-trip does not
     /// preserve the names (like fact spans).
     pub tags: Vec<String>,
-    /// Module data declarations (s31): read-only byte blobs referenced
+    /// Module data declarations (`0a68e8c`): read-only byte blobs referenced
     /// by `data.addr`. Content-interned; printed as `data @name = "…"`
     /// lines and round-tripped, so data participates in the D8 hash.
     pub data: Vec<DataDecl>,
@@ -652,7 +652,7 @@ impl Module {
         (self.data.len() - 1) as u32
     }
 
-    /// kw09: declare module state or a link-time symbol under its
+    /// wolf-lang#576: declare module state or a link-time symbol under its
     /// linker `symbol`; one declaration per symbol (two `extern "c"
     /// let` of one name share it). Returns its `Aux::Data` index.
     pub fn intern_static(&mut self, symbol: &str, bytes: Vec<u8>, stat: StaticData) -> u32 {
@@ -672,7 +672,7 @@ impl Module {
         (self.data.len() - 1) as u32
     }
 
-    /// s98: content-intern a vtable — a named table of fn-pointer
+    /// `de9b737`: content-intern a vtable — a named table of fn-pointer
     /// slots. Two demands with the same slot list share ONE table
     /// (D8's discipline applied to data); the name is the FIRST
     /// demand's, so the dump reads `vt.Type.Trait`.

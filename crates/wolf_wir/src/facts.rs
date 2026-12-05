@@ -13,7 +13,7 @@
 //! | c04 (wolf_mem)                       | WIR justification tag |
 //! |--------------------------------------|-----------------------|
 //! | exclusivity theorem for `mut` params | `excl.mut`            |
-//! | field-granular disjointness (s18)    | `excl.field`          |
+//! | field-granular disjointness    | `excl.field`          |
 //! | Frozen immutability for `read` params| `frozen.read`         |
 //! | region attribution of allocations    | `region.alloc`        |
 //! | branch-refined index range (bounds)  | `bounds.br`           |
@@ -140,7 +140,7 @@ pub enum Just {
     /// `: op %v` — implied by the op that defines %v (e.g. a deref
     /// citing its allocation).
     Op(Value),
-    /// `: summary.<16 hex>` — proved by the s99 whole-program range
+    /// `: summary.<16 hex>` — proved by the `ceca1d1` whole-program range
     /// analysis, against the summary index whose digest starts with
     /// these 8 bytes. Per-function verification is SHAPE-ONLY for this
     /// tag (one function cannot see the program); the semantic check
@@ -151,7 +151,7 @@ pub enum Just {
     Summary(u64),
     /// `: guard %v` — proved by a check the PROGRAM executes: %v is
     /// the boolean result of a runtime buffer-overlap test, and the
-    /// fact's subjects are defined only on the taken edge (s104). The
+    /// fact's subjects are defined only on the taken edge (`62da7cf`). The
     /// verifier audits the SHAPE — the guard's operand identity with
     /// the subjects' own base chains, and that the taken edge
     /// dominates both subjects — per the custody model: the versioner

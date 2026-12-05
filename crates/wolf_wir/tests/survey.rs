@@ -20,7 +20,7 @@ use wolf_sema::{AliasTable, DiskLoader, Resolution, resolve_package_with, typech
 
 /// Mirrors `lower_corpus.rs` (integration tests cannot share a
 /// harness module).
-/// s166: a corpus entry whose directory holds a `std/` tree resolves
+/// wolf-lang#409: a corpus entry whose directory holds a `std/` tree resolves
 /// against it as the std root (`[type.method.root]`) — the fixture the
 /// method-surface witnesses under `corpus/methods/` ship with, the same
 /// rule `cargo xtask corpus` applies with `--std-root`.
@@ -132,14 +132,14 @@ fn corpus_root() -> PathBuf {
 /// c21 contracts were written against.
 #[test]
 fn survey_is_a_superset_and_changes_nothing_on_refusing_corpus_files() {
-    // s97 moved `rows/hof_tail.lu` and `rows/inferred_private.lu` to
-    // `lowers` (the indirect call landed), s96 moved
-    // `traits/dyn_ok.lu` (dyn dispatch landed), s105 moved
+    // `18931bc` moved `rows/hof_tail.lu` and `rows/inferred_private.lu` to
+    // `lowers` (the indirect call landed), `4727bfb` moved
+    // `traits/dyn_ok.lu` (dyn dispatch landed), `fc7fdec` moved
     // `memory/prov_holy_grail.lu` (the capture-free closure
-    // lambda-lifts to a fn value), s107 moved `json/rows.lu` (the
-    // json family crossed — c26's last arm), and s150 moved
+    // lambda-lifts to a fn value), `3f4a007` moved `json/rows.lu` (the
+    // json family crossed — c26's last arm), and wolf-lang#315 moved
     // `memory/closure_escape_refused.lu` (a capturing closure is a fn
-    // value, #300), and s173 moved `memory/handle_stale.lu` (the pool
+    // value, #300), and wolf-lang#442 moved `memory/handle_stale.lu` (the pool
     // lowers, so a stale handle is a native `trap(stale-handle)`
     // rather than a refusal) — each replaced by a file still refusing
     // for other reasons, per this assertion's own note.

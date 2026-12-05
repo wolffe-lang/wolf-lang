@@ -1,4 +1,4 @@
-//! `.wprof` — the wolf-owned profile container (s45 target 2).
+//! `.wprof` — the wolf-owned profile container (`9f7bdfe` target 2).
 //!
 //! A profile is **plain data**: a versioned, line-oriented text file
 //! that records how often each block of each function executed. It is a

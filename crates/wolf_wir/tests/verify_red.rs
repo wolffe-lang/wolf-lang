@@ -509,7 +509,7 @@ fn every_rejection_class_is_exercised() {
     assert_eq!(covered.len(), 21);
 }
 
-/// s31: `data.addr` naming a missing data declaration is a Type-class
+/// `0a68e8c`: `data.addr` naming a missing data declaration is a Type-class
 /// rejection. Raw-API only — the parser resolves `@name` against the
 /// declared data, so text can never carry a dangling index.
 #[test]
@@ -528,7 +528,7 @@ fn data_addr_missing_declaration() {
     assert_eq!(err.class, ErrClass::Type, "{}", err.msg);
 }
 
-/// s88 (wolf-lang#100): `icmp` admits `bool` operands for the EQUALITY
+/// `ba5dcf8` (wolf-lang#100): `icmp` admits `bool` operands for the EQUALITY
 /// conditions — a `bool` is an i8-shaped flag with two inhabitants, so
 /// `eq`/`ne` mean exactly what they mean on `i8`.
 #[test]
@@ -569,7 +569,7 @@ fn icmp_mixing_bool_and_int_is_rejected() {
     );
 }
 
-// ---- s104: guard-justified noalias --------------------------------------
+// ---- `62da7cf`: guard-justified noalias --------------------------------------
 
 /// The overlap-guard shape the versioner mints: subjects defined under
 /// the guard's taken edge, ends tied to the subjects' own bases. This
@@ -681,10 +681,10 @@ fn icmp_signed_order_on_pointers_rejected() {
     );
 }
 
-/// s137: the bool -> int bridge. `zext` from `bool` VERIFIES — it is
+/// wolf-lang#240: the bool -> int bridge. `zext` from `bool` VERIFIES — it is
 /// the one conversion whose source is not an integer type, and the
 /// only way a one-bit value reaches a word (a `channel[bool]`'s wire
-/// payload, s39; a `reuse_port` option crossing to a runtime shim,
+/// payload, `dae8ea0`; a `reuse_port` option crossing to a runtime shim,
 /// #234). `sext` from `bool` stays rejected: sign-extending a truth
 /// value is meaningless, and nothing lowers it.
 #[test]
@@ -700,7 +700,7 @@ fn zext_from_bool_is_the_bridge_and_sext_from_bool_is_not() {
     );
 }
 
-/// kw06 (`[mem.prov.expose]`'s lowering sentence): the two bridges
+/// wolf-lang#565 (`[mem.prov.expose]`'s lowering sentence): the two bridges
 /// between a pointer and its address. `ptr.to_int` takes a `ptr` and
 /// yields an `i64`; `ptr.from_int` the reverse. Both verify, print back
 /// byte-identically, and refuse the other's operand type.

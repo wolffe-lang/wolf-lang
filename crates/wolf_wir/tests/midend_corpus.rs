@@ -1,4 +1,4 @@
-//! s42 corpus-level mid-end gates:
+//! `c055bf8` corpus-level mid-end gates:
 //!
 //! - **The elimination-rate acceptance** (X3's empirical defense,
 //!   amendment 3's ≥80% backstop): over the checked-arith kernel tier
@@ -30,7 +30,7 @@ fn corpus_root() -> PathBuf {
     p.canonicalize().unwrap_or(p)
 }
 
-/// s166: a corpus entry whose directory holds a `std/` tree resolves
+/// wolf-lang#409: a corpus entry whose directory holds a `std/` tree resolves
 /// against it as the std root (`[type.method.root]`) — the fixture the
 /// method-surface witnesses under `corpus/methods/` ship with, the same
 /// rule `cargo xtask corpus` applies with `--std-root`.
@@ -83,7 +83,7 @@ fn opts() -> Options {
     }
 }
 
-/// The s42 acceptance gate: ≥80% of hot-loop overflow checks on the
+/// The `c055bf8` acceptance gate: ≥80% of hot-loop overflow checks on the
 /// kernel tier are statically eliminated. Reported, then gated.
 #[test]
 fn kernel_tier_elimination_rate_is_at_least_80_percent() {
@@ -125,7 +125,7 @@ fn kernel_tier_elimination_rate_is_at_least_80_percent() {
     );
 }
 
-/// **Conc conservatism, structurally** (s73 seam, spec/07).
+/// **Conc conservatism, structurally** (`8f49989` seam, spec/07).
 ///
 /// Every `__wolf_rt_*` call is a potential schedule point, and a spawn
 /// edge is a call. Optimizing a spawn/channel/select module must leave
@@ -325,7 +325,7 @@ fn optimized_corpus_stays_canonical() {
     eprintln!("mid-end canonical round-trip: {optimized} corpus module(s)");
     // Report-only corpus-wide evidence (the contract's IR-volume budget
     // is stated against the LLVM instruction count the backend RECEIVES,
-    // which s44's harness measures end to end; this is the WIR-level
+    // which `8e6216b`'s harness measures end to end; this is the WIR-level
     // proxy the mid-end itself can account for, plus the whole-corpus
     // elimination rate beside the kernel tier's gated one).
     eprintln!(
@@ -363,7 +363,7 @@ fn collect_lu(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// s102's loop-region CSE witness, gated so the merge cannot rot:
+/// `a3f537f`'s loop-region CSE witness, gated so the merge cannot rot:
 /// `walk_twice.lu` is e3's shape (a constant-depth recursion the
 /// inliner unrolls into two identical sequential pure loops), and the
 /// pipeline must merge the second onto the first. The exit value is
@@ -380,7 +380,7 @@ fn kernel_walk_twice_merges_its_unrolled_loops() {
     );
 }
 
-/// s104's guarded-noalias witness, gated so the version + fact cannot
+/// `62da7cf`'s guarded-noalias witness, gated so the version + fact cannot
 /// rot: `guarded_stencil.lu` is a2's shape (a stencil reading one
 /// container chain and writing another), and the pipeline must
 /// version its loop on the buffer-overlap guard and mint the
@@ -402,7 +402,7 @@ fn kernel_guarded_stencil_mints_the_overlap_guard() {
     );
 }
 
-/// s110's header-promotion witness, gated so the license cannot rot:
+/// `d27b5c9`'s header-promotion witness, gated so the license cannot rot:
 /// `hot_header.lu` is b3's push-loop shape (a region-scoped List, a
 /// 20-push loop with growth calls, a sum), and the pipeline must
 /// promote the header's data/len/cap to loop-carried values — at
@@ -450,7 +450,7 @@ fn kernel_hot_header_alias_refuses_promotion() {
     );
 }
 
-/// Ten-run determinism on both s110 witnesses: fresh lower + full
+/// Ten-run determinism on both `d27b5c9` witnesses: fresh lower + full
 /// pipeline, ten times each, byte-identical dumps (the promotion
 /// mints params, loads and flushes — every one must land in one
 /// canonical order).

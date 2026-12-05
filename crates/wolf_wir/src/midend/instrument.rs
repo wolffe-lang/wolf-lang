@@ -1,9 +1,9 @@
-//! Profile instrumentation (s45 target 1) — counters at the **WIR
+//! Profile instrumentation (`9f7bdfe` target 1) — counters at the **WIR
 //! level**, on the post-mid-end CFG.
 //!
 //! # Why WIR and not `-fprofile-generate`
 //!
-//! The consumers are wolf's own passes: the s42 inliner and the s43
+//! The consumers are wolf's own passes: the `c055bf8` inliner and the s43
 //! clusterer read hotness, and only the block-placement half ever
 //! reaches LLVM. Counters that lived in LLVM's instrumentation would be
 //! invisible to both, and would not survive a backend swap — D1's
@@ -37,7 +37,7 @@
 //!   error-returning `main`) from its own side, and the dump is
 //!   idempotent, so no path double-writes and no path is missed.
 //!
-//! Instrumented code is ordinary code: it lowers through s41 like
+//! Instrumented code is ordinary code: it lowers through `c650e73` like
 //! anything else, and it changes performance, never behaviour.
 //!
 //! # The stamp
@@ -61,7 +61,7 @@
 //! ```
 //!
 //! It is deliberately the same shape of line-oriented text as the
-//! `.wprof` it helps produce — `wolf_rt` stays dependency-thin (D15),
+//! `.wprof` it helps produce — `wolf_rt` stays dependency-thin,
 //! and "parse four keywords" is the whole of its obligation.
 
 use crate::ir::{Aux, Module, Param};
