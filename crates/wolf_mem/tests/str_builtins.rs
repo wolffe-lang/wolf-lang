@@ -324,7 +324,7 @@ fn words_lines_split_bytes() {
     );
 }
 
-/// wolf-lang#927 (wolf-lang#85): the checked tier modelled two of the seven
+/// `17cadba` (wolf-lang#85): the checked tier modelled two of the seven
 /// byte-view consuming positions — iteration and `.len` — and stopped
 /// at `mem` for the other five, which are exactly the ones an indexed
 /// byte algorithm wants. The gap was never the view: it was the

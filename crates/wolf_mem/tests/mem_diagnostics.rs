@@ -1579,7 +1579,7 @@ fn iterate_then_mutate_stays_silent() {
 
 #[test]
 fn w1004_lent_view_returned() {
-    // wolf-lang#927 (#86): `s.bytes()` in an argument position LENDS the string's
+    // `17cadba` (#86): `s.bytes()` in an argument position LENDS the string's
     // own storage, and a callee that returns the parameter keeps it
     // past the call the lend is scoped to. `5d0d3ac`: the bytes are copied
     // and the program compiles; the diagnostic says the copy happened
