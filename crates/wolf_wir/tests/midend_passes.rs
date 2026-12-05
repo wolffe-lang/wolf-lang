@@ -1,4 +1,4 @@
-//! `c055bf8` mid-end evidence: per-pass WIR snapshots on fixtures (the s01
+//! `c055bf8` mid-end evidence: per-pass WIR snapshots on fixtures (the
 //! review-artifact convention), the two holy-grail witnesses LOCKED as
 //! snapshots (contract acceptance), the amendment passes' positive AND
 //! negative litmuses, and the conc-conservatism structural proof.
@@ -815,7 +815,7 @@ fn rangeopt_versioning_skips_loops_with_calls() {
     assert_eq!(stats.loops_versioned, 0, "calls bar versioning: {stats}");
 }
 
-/// `76820c5`, the trip-scaled accumulator, on the shape D44 named: `acc =
+/// `76820c5`, the trip-scaled accumulator, on the named shape: `acc =
 /// acc + (i & 1023)` over a loop whose bound is a CONSTANT. Nothing
 /// about the accumulator is constant — it is not an induction variable
 /// with a fixed step, which is why every earlier round left its check
@@ -1091,7 +1091,7 @@ fn licm_refuses_the_license_on_a_shared_root() {
 
 /// No exclusivity fact, no license: the same disjoint-looking shape
 /// WITHOUT `excl.mut` on the written param keeps blocking (the
-/// D44-addendum rule — no fact, no proof, no hoist).
+/// standing rule — no fact, no proof, no hoist).
 #[test]
 fn licm_refuses_the_license_without_the_theorem() {
     let src = licensor_src("%1", "fact deref %1 8 : frozen.read");
@@ -1326,7 +1326,7 @@ fn rangeopt_spends_a_proven_check_as_a_relation() {
     );
 }
 
-/// The D44-addendum negative: a USER wrap op minted the same opcode
+/// The wrap-form negative: a USER wrap op minted the same opcode
 /// and proves nothing — the comparison must NOT fold from a wrap form
 /// no check-elimination established.
 #[test]

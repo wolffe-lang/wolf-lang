@@ -3,7 +3,7 @@
 //! verifies, `print → parse → print` is a byte-identical fixpoint, and
 //! the re-parsed module verifies too. Plus parser robustness: random
 //! garbage and mutated canonical text must never panic (the same
-//! surface the s01 fuzz scaffold's `wir_parse` target hammers).
+//! surface the fuzz scaffold's `wir_parse` target hammers).
 
 use wolf_wir::types::{BOOL, I64, PTR};
 use wolf_wir::{

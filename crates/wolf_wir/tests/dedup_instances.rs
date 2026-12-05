@@ -1,4 +1,4 @@
-//! `2c6980a`: the D8 dedup ratio's pin, over the corpus witness the s43
+//! `2c6980a`: the dedup ratio's pin, over the corpus witness the whole-program
 //! contract named — `corpus/generics/hundred_shapes.lu`, one generic
 //! fn, one hundred call sites, one layout. The per-file lowering
 //! ledger says `lowers`; the unique count is a whole-module fact a

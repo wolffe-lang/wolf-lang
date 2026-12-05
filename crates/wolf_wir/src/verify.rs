@@ -21,7 +21,7 @@ use crate::print::{Canon, canonicalize, print_function, render_fact, render_inst
 use crate::types::TypeData;
 use std::collections::HashMap;
 
-/// The rejection classes. One red test per class (s24 acceptance).
+/// The rejection classes. One red test per class.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ErrClass {
     /// Missing entry block, empty layout, or a block outside it.
@@ -49,12 +49,12 @@ pub enum ErrClass {
     /// A value use not dominated by its definition.
     Dominance,
     /// An effect token consumed more than once ON ONE PATH (the chain
-    /// is a spine per execution; s27 defer duplication legitimately
+    /// is a spine per execution; defer duplication legitimately
     /// consumes one value on mutually exclusive edges).
     TokenLinearity,
     /// An effect token read (by a load) at a point reachable after its
     /// consumption — use-after-free and stale-token reads are
-    /// STRUCTURAL errors (s26: temporal safety by linearity).
+    /// STRUCTURAL errors (temporal safety by linearity).
     TokenOrder,
     /// A region with two token roots (entry param vs `region.new` /
     /// `stack.alloc`), or a minted region colliding with an existing
@@ -668,7 +668,7 @@ impl<'a> Verifier<'a> {
                 }
             }
             Opcode::Sitofp | Opcode::Uitofp => {
-                // int → float (D54.4): integer source, float result.
+                // int → float: integer source, float result.
                 self.expect_counts(inst, 1, 1)?;
                 if types.int_bits(self.f.value_ty(args[0])).is_none() {
                     return Err(self.type_err(inst, "int→float conversion needs an integer source"));
@@ -678,7 +678,7 @@ impl<'a> Verifier<'a> {
                 }
             }
             Opcode::FtosiChk | Opcode::FtouiChk => {
-                // float → int (D54.4): float source, integer result; the
+                // float → int: float source, integer result; the
                 // out-of-range/NaN trap is the backend's, not a typing
                 // rule.
                 self.expect_counts(inst, 1, 1)?;
@@ -872,8 +872,8 @@ impl<'a> Verifier<'a> {
                         args.len()
                     )));
                 }
-                // A callee sig's `mem.rF` params name FORMAL regions
-                //: each binds to the caller's actual region,
+                // A callee sig's `mem.rF` params name FORMAL regions:
+                // each binds to the caller's actual region,
                 // CONSISTENTLY — the substitution is checked, and the
                 // successor results must come back under it.
                 let mut subst: HashMap<u32, crate::types::RegionId> = HashMap::new();
@@ -2526,7 +2526,7 @@ impl PassCtx {
     }
 }
 
-/// The s24 pass-manager contract stub (real manager in `c055bf8`): snapshot
+/// The first pass-manager contract stub (real manager in `c055bf8`): snapshot
 /// the fact table, run the pass, and REJECT if any pre-existing fact
 /// was lost or changed on a still-live value without a justified
 /// invalidation — then re-verify the whole function. This is the

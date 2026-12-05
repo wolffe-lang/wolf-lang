@@ -1,6 +1,6 @@
 //! LIFO delete (truncate-to-mark) across a whole function's arenas —
-//! unused by s24 itself, load-bearing for s25's speculative
-//! construction (Click §5), so it is designed and tested NOW (s24
+//! unused by the data model, load-bearing for the builder's speculative
+//! construction (Click §5), so it is designed and tested NOW (data-model
 //! acceptance): build N instructions, mark, build M more (plus a new
 //! block, facts, and an import), roll back, and assert arena lengths
 //! and table state are exactly restored.

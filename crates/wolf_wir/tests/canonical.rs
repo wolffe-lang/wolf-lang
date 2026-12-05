@@ -1,4 +1,4 @@
-//! Canonical numbering (s24 acceptance): the printer numbers blocks in
+//! Canonical numbering (data-model acceptance): the printer numbers blocks in
 //! RPO and values in definition order along it, so the SAME function
 //! built in two different insertion orders dumps byte-identically —
 //! dumps diff cleanly and D8 content-hashing has a stable input.

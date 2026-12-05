@@ -1,10 +1,10 @@
-//! WIR — the mid-level SSA IR that is the product (s24–s27).
+//! WIR — the mid-level SSA IR that is the product.
 //!
-//! s24 ships the data model, the textual format, and the verifier:
+//! The crate ships the data model, the textual format, and the verifier:
 //!
 //! - **Flat arenas** ([`entity`]): u32 newtype indices, all per-entity
 //!   data in side tables, packed operand lists, LIFO delete
-//!   (truncate-to-mark) for s25's speculative construction. No pointer
+//!   (truncate-to-mark) for the builder's speculative construction. No pointer
 //!   graphs, no `Rc`, no interior mutability.
 //! - **Block parameters, not φs** ([`ir`]): blocks declare typed
 //!   parameters, branches pass argument lists, function params are the
@@ -32,7 +32,7 @@
 //!   contract stub: a pass that loses a fact on a live value without a
 //!   justified invalidation fails verify-after-pass.
 //!
-//! s25 adds **construction**:
+//! It adds **construction**:
 //!
 //! - **The builder** ([`build`]): Braun on-the-fly SSA — `def_var`/
 //!   `use_var`, incomplete-block sealing with on-demand block
@@ -49,17 +49,17 @@
 //!   `let`/`var`/assignment, calls, `if`/`while`/`loop` with
 //!   `break`/`continue`, `assert`, casts. Anything beyond the current
 //!   surface refuses with an honest `NotYet` naming its owner (error
-//!   unions/`match`/`for`/`defer`/receivers s27, closures/concurrency
+//!   unions/`match`/`for`/`defer`/receivers the control lowering, closures/concurrency
 //!   c05).
 //!
-//! s26 lowers the MEMORY STORY:
+//! Lowering then covers the MEMORY STORY:
 //!
 //! - **The memory family goes live**: `region.new`/`region.alloc`/
 //!   `region.free` (wholesale free CONSUMES the token — no live token,
 //!   no loads: use-after-free is a verifier structural error),
 //!   `sync.freeze` (the frozen token is never invalidated and never
 //!   consumable), token-threaded `rc.dup`/`rc.drop`, and `stack.alloc`
-//!   (one-slot regions: stack provenance, the s19 promotion landing
+//!   (one-slot regions: stack provenance, the promotion landing
 //!   pad). Only `sync.transfer` and `eu.*` stay reserved.
 //! - **The unsigned decision** (recorded in [`ops`]): one integer type
 //!   per width; the checked family grows `uadd.chk`/`usub.chk`/
@@ -78,9 +78,9 @@
 //!   forgery, deref overclaims, stale-token reads (token order), dual
 //!   token roots, and frozen-token consumption are rejection classes.
 //!
-//! Error-union and control lowering is s27; unsafe-tier WIR ops
+//! Error-union and control lowering came next; unsafe-tier WIR ops
 //! (`ptr.assume_prov`/`assume.noalias`/`prov.retag`) were deferred out
-//! of s26 — recorded in the campaign closeout.
+//! of the memory lowering — recorded in the campaign closeout.
 
 pub mod build;
 pub mod ct;

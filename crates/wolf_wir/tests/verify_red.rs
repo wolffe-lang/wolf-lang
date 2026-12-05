@@ -1,4 +1,4 @@
-//! Verifier negative suite (s24 acceptance: ≥15, one per invariant
+//! Verifier negative suite (data-model acceptance: ≥15, one per invariant
 //! class) — every rejection class has a red test asserting the exact
 //! class, and error messages carry canonical textual coordinates plus
 //! the offending function dumped inline.
@@ -47,7 +47,7 @@ fn terminator_mid_block() {
 
 #[test]
 fn reserved_op_rejected() {
-    // `region.*`/`rc.*` went live in s26; `sync.transfer` holds the
+    // `region.*`/`rc.*` went live with the memory lowering; `sync.transfer` holds the
     // reserved fence until c05.
     expect_reject(
         "fn @f(ptr) {\nb0(%p: ptr):\n  %q: ptr = sync.transfer %p\n  ret\n}\n",
@@ -201,7 +201,7 @@ fn noalias_cannot_be_op_derived() {
     );
 }
 
-// ---- the s26 memory-family negatives -------------------------------
+// ---- the memory-family negatives -------------------------------
 
 #[test]
 fn load_after_region_free() {
@@ -335,7 +335,7 @@ fn conflicting_callee_signatures() {
     assert_eq!(err.class, ErrClass::CallSig);
 }
 
-// ---- the s27 error-union family + per-path token linearity ----
+// ---- the error-union family + per-path token linearity ----
 
 #[test]
 fn eu_make_err_tag_must_be_i64() {
@@ -377,7 +377,7 @@ fn eu_make_ok_payload_type_must_match() {
     );
 }
 
-/// s27 defer duplication: one token value consumed on BOTH arms of a
+/// Defer duplication: one token value consumed on BOTH arms of a
 /// branch is legal — only one arm runs (per-path linearity).
 #[test]
 fn token_consumed_on_disjoint_arms_is_accepted() {

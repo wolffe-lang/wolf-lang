@@ -1,4 +1,4 @@
-//! Codegen clusters and the import decision (s43 target 4) — wolf's
+//! Codegen clusters and the import decision — wolf's
 //! codegen-units analog, chosen by the compiler and invisible to
 //! users.
 //!

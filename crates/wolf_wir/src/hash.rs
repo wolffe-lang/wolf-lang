@@ -1,9 +1,9 @@
 //! Content hashing (D8): a minimal, dependency-free SHA-256
 //! (FIPS 180-4). Wolf stays build-script- and heavy-dependency-free
-//! (D33/D15), and content addressing needs exactly one hash — this is
+//! and content addressing needs exactly one hash — this is
 //! it, and it is the SAME function the driver's `.lu-cache` keys and
 //! the conformance record's `stdout_sha256` use (one implementation,
-//! one authority; s43 moved it here when the whole-program layer
+//! one authority; it moved here when the whole-program layer
 //! started hashing bodies).
 
 /// SHA-256 of `data`, lowercase hex.

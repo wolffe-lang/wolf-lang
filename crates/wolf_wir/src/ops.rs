@@ -1,6 +1,6 @@
 //! The WIR instruction set v0 — enumerated, closed, one line of
 //! semantics per op. This file is the op-semantics reference until the
-//! spec absorbs it (s24 acceptance).
+//! spec absorbs it.
 //!
 //! Design posture:
 //! - X3: checked arithmetic (`*.chk`) traps on overflow in BOTH tiers;
@@ -13,16 +13,16 @@
 //! - The `sync.transfer` mnemonic is RESERVED: it parses and prints
 //!   (so the text format doesn't churn) but the verifier rejects it
 //!   until its semantics land (c05 concurrency). The `region.*`,
-//!   `rc.*`, `sync.freeze`, and `stack.alloc` families are LIVE as of
-//!   s26; the `eu.*` error-union family is LIVE as of s27.
+//!   `rc.*`, `sync.freeze`, and `stack.alloc` families are LIVE with
+//!   the memory lowering; the `eu.*` error-union family with the control lowering.
 //!
-//! # The s27 error-union representation (recorded here, the reference)
+//! # The error-union representation (recorded here, the reference)
 //!
 //! `!T` is a value-pair type (`eu{OK, SLOTS…}`, [`crate::types::
 //! TypeData::Eu`]): an `i64` TAG — `0` is ok, any other value is a
 //! module-interned error-tag id ([`crate::ir::Module::tag_id`];
 //! interning is GLOBAL per module, so row widening at `?` boundaries
-//! is the identity on tag values and D30's "injection re-tagging" is a
+//! is the identity on tag values and the error model's "injection re-tagging" is a
 //! no-op value operation) — plus the ok payload and position-unified
 //! error-payload slots. The pair is built and split ONLY by `eu.*`
 //! value ops; branching on it is an ordinary `br` over `eu.is_err`.
@@ -30,7 +30,7 @@
 //! ordinary control flow, and c06 expands the pair to the two-value
 //! register contract of `[abi.err.repr]`.
 //!
-//! # The s26 unsigned decision (recorded here, the op-set reference)
+//! # The unsigned decision (recorded here, the op-set reference)
 //!
 //! WIR keeps ONE integer type per width (`i8..i64`, bit-typed two's
 //! complement) and grows the checked family with unsigned variants —
@@ -179,7 +179,7 @@ impl TrapKind {
         }
     }
 
-    /// The conformance vocabulary name (s06 closed trap kinds) — what
+    /// The conformance vocabulary name (the closed trap kinds) — what
     /// verdicts spell: `trap(div-zero)`.
     pub fn verdict_name(self) -> &'static str {
         match self {
@@ -195,7 +195,7 @@ impl TrapKind {
 /// Which class of runtime-owned storage a `region.foreign` root names
 /// (`430f5a4`, wolf-lang#83). The set is CLOSED: a role is a disjointness
 /// claim, so adding one asserts a new separation the runtime has to
-/// guarantee. Both current members are backed by D46 — `wolf_rt` always
+/// guarantee. Both current members are backed by a guarantee — `wolf_rt` always
 /// allocates a container's header and its element buffer as separate
 /// objects.
 ///
@@ -337,13 +337,13 @@ pub enum Opcode {
     Zext,
     /// `%r = itrunc.T %a` — truncate integer to the narrower type T.
     Itrunc,
-    /// `%r = sitofp.T %a` — signed integer to float T (D54.4, the free
+    /// `%r = sitofp.T %a` — signed integer to float T (the free
     /// widening direction: `n as f64`; round-to-nearest, no trap).
     Sitofp,
     /// `%r = uitofp.T %a` — unsigned integer to float T (no trap).
     Uitofp,
     /// `%r = ftosi.chk.T %a` — float to signed integer T, truncating
-    /// toward zero (D54.4). TRAPS (`overflow`) if the truncated value
+    /// toward zero. TRAPS (`overflow`) if the truncated value
     /// does not fit T, or if the input is NaN — the `255+1`-on-a-`u8`
     /// event, joining the checked-arith trap family, never C's UB nor a
     /// silent saturating clamp.
@@ -481,7 +481,7 @@ pub enum Opcode {
     ///   name the same class of storage and are NEVER disjoint;
     /// - two foreign roots with DIFFERENT roles are disjoint, because
     ///   the runtime always allocates a container's header and its
-    ///   element buffer as separate objects (D46: a theorem, not a
+    ///   element buffer as separate objects (a theorem, not a
     ///   convenience).
     ///
     /// Consumers that claim disjointness from region identity must
@@ -521,7 +521,7 @@ pub enum Opcode {
     /// RESERVED (c05): `%q = sync.transfer %p` — region transfer to a task.
     SyncTransfer,
 
-    // ---- error unions (D30 — value ops; branching is plain `br`) --
+    // ---- error unions (value ops; branching is plain `br`) --------
     /// `%e: eu{T, …} = eu.make.ok %v?` — wrap a success value (tag 0);
     /// no operand when the ok half is unit.
     EuMakeOk,

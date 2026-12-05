@@ -264,7 +264,7 @@ fn tokenize(src: &str) -> PResult<Vec<Spanned>> {
                 col += n;
             }
             '%' | '@' => {
-                // Names admit interior dots (`@Counter.bump` — s27
+                // Names admit interior dots (`@Counter.bump` —
                 // method mangling), like dotted idents.
                 let mut j = i + 1;
                 loop {
@@ -1762,7 +1762,7 @@ fn parse_inst(
             let sig_data = &p.module.sigs[sig];
             let mut tys = sig_data.results.clone();
             // Successor-token result types come from the ACTUAL token
-            // arguments (s26 region substitution: a callee's `mem.rF`
+            // arguments (region substitution: a callee's `mem.rF`
             // params are formals bound by the caller's args), so they
             // are read positionally from the argument list.
             for (i, prm) in sig_data.params.iter().enumerate() {

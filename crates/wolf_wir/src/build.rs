@@ -4,7 +4,7 @@
 //! One forward walk builds verified WIR directly: no CFG-then-SSA
 //! staging, no phase that materializes non-SSA IR, no post-construction
 //! cleanup pass — if output looks dirty, the peephole rule set is
-//! incomplete, not the pipeline (s25 non-target).
+//! incomplete, not the pipeline (a stated non-target).
 //!
 //! - **Braun SSA** (ssa-book; Braun et al.): `def_var`/`use_var` over
 //!   numbered variables; a use with no local def recurses into
@@ -23,7 +23,7 @@
 //!   contract), applies the data-driven identity table
 //!   ([`crate::peephole_rules`]), and hash-conses pure ops through a
 //!   scope-stacked GVN table. Any hit rolls the arena back to the mark
-//!   (s24 LIFO delete): speculation is free — no tombstones, no id
+//!   (LIFO delete): speculation is free — no tombstones, no id
 //!   leaks.
 //! - **Effect tokens as Braun variables**: the builder tracks one
 //!   current `mem` token per region and one `io` token as ordinary
@@ -64,7 +64,7 @@ pub struct Stats {
     pub gvn: u64,
     /// Store→load forwards through the token chain.
     pub forward: u64,
-    /// `525c250` (D8's health metric, s43 T3): monomorphic instantiation
+    /// `525c250` (the code-volume health metric): monomorphic instantiation
     /// requests a call site pushed — every `(callee, substitution)`
     /// demand, before the worklist deduplicates them.
     pub instantiations_seen: u64,
@@ -157,7 +157,7 @@ struct BlockInfo {
     preds: Vec<Inst>,
 }
 
-/// The s25 builder. Owns the function under construction and a cursor;
+/// The builder. Owns the function under construction and a cursor;
 /// the module (type interner + signatures) is borrowed for the whole
 /// build.
 pub struct FuncBuilder<'m> {
@@ -1222,7 +1222,7 @@ impl<'m> FuncBuilder<'m> {
     }
 
     /// `%p, %m = stack.alloc size` — one frame slot with its own
-    /// one-slot region (stack provenance; the s19 promotion landing
+    /// one-slot region (stack provenance; the promotion landing
     /// pad). Returns the slot's region and pointer.
     pub fn ins_stack_alloc(&mut self, size_bytes: u64) -> (RegionId, Value) {
         let size = self.iconst(crate::types::I64, size_bytes as i64);
@@ -1394,7 +1394,7 @@ impl<'m> FuncBuilder<'m> {
     /// each formal (by index) to the caller's ACTUAL region — the
     /// spill-slot or arena the argument pointer lives in. Unbound
     /// formals fall back to the identity (same-numbered caller region:
-    /// the s25 fixture behavior).
+    /// the original fixture behavior).
     pub fn ins_call_regions(
         &mut self,
         callee: ExtFunc,
@@ -1532,7 +1532,7 @@ impl<'m> FuncBuilder<'m> {
         self.fill(inst, &[]);
     }
 
-    /// `trap` with its kind (s28: which check fired — the identity
+    /// `trap` with its kind (which check fired — the identity
     /// conformance verdicts report). Fills the current block.
     pub fn ins_trap(&mut self, kind: TrapKind) {
         let (inst, _) = self

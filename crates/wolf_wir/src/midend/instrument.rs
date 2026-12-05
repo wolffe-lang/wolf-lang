@@ -3,7 +3,7 @@
 //!
 //! # Why WIR and not `-fprofile-generate`
 //!
-//! The consumers are wolf's own passes: the `c055bf8` inliner and the s43
+//! The consumers are wolf's own passes: the `c055bf8` inliner and the
 //! clusterer read hotness, and only the block-placement half ever
 //! reaches LLVM. Counters that lived in LLVM's instrumentation would be
 //! invisible to both, and would not survive a backend swap — D1's
