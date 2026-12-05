@@ -138,7 +138,7 @@ pub enum SchedEvent {
 
 /// The one seam. Inlines to nothing outside test builds (`test` or
 /// the `sched-test` feature — the debug-tier runtime's hook switch;
-/// release staticlibs carry no hook code, D15/D5 bench-verified).
+/// release staticlibs carry no hook code, bench-verified).
 #[inline(always)]
 pub fn sched_point(event: SchedEvent) {
     #[cfg(any(test, feature = "sched-test"))]
@@ -243,7 +243,7 @@ pub mod seed_spec {
 // The deterministic scheduler's seams, compiled to nothing outside
 // hooked builds so pool/chan call sites stay free of cfg noise. Each
 // shim forwards to `super::det` in test builds and inlines away in
-// release (the D15/D5 zero-cost obligation, bench- and
+// release (the zero-cost obligation, bench- and
 // symbol-verified).
 
 #[inline(always)]

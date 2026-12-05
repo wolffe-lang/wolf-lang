@@ -3,7 +3,7 @@
 //! `scope { spawn f() }`: scope exit joins all children; a scope
 //! cannot be exited while a child runs (`[conc.task.join]`). There is
 //! **no detached spawn anywhere in this crate** — not private, not
-//! "for the stdlib" (D16; the Go/Kotlin leak class is structurally
+//! "for the stdlib" (the Go/Kotlin leak class is structurally
 //! impossible). Scope handles are values: the runtime object here is
 //! the capability the checker (c04) keeps inside its region.
 //!
@@ -17,14 +17,14 @@
 //! runtime-owned blocking points (`[conc.cancel.points]` — here:
 //! join and [`ScopeInner::wait_cancelled`]; `f0da6e6` adds channel ops),
 //! and a cancelled task's own defers run (`[conc.cancel.defer]` —
-//! compiled code's lowering does that by ordinary returns; D14's
+//! compiled code's lowering does that by ordinary returns; the
 //! cancelled-task-defers-run rule is why cancellation surfaces as a
 //! *value* from blocking points, never as a teardown).
 //!
 //! Observability floor (Target 8): every task carries a name
 //! (spawn-site default) and its scope id; scopes register in a global
 //! (lazily created) registry so [`dump`] can emit the structured
-//! scope-tree dump s54's pretty-printers consume.
+//! scope-tree dump the debugger's pretty-printers consume.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
@@ -38,7 +38,7 @@ use super::pool;
 /// change — `b918bad`'s proc exit reasons (`[conc.proc.exit]`) build on it
 /// (`Killed` is that reviewed extension: the kill-teardown outcome of
 /// `[conc.proc.kill]`, distinct from `Cancelled` because the two run
-/// different defer laws — D14's signature distinction).
+/// different defer laws — the signature distinction).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExitReason {
     /// Completed with its value.
@@ -160,7 +160,7 @@ static NEXT_TASK: AtomicU64 = AtomicU64::new(1);
 /// wolf-lang#803 (`[os.proc.fork]`): the tasks live in the whole
 /// process — spawned and not yet done, queued, running or parked — the
 /// count the fork's `busy` rule reads. Every task is a child of a scope
-/// (D16: the only spawn is scoped), so the scope's own bookkeeping keeps
+/// (the only spawn is scoped), so the scope's own bookkeeping keeps
 /// it: up at [`ScopeInner::add_child`], down at [`ScopeInner::child_done`].
 static LIVE_TASKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -183,7 +183,7 @@ pub(crate) fn release_live() {
 }
 
 /// Global scope registry for the dump. Lazily created on first scope
-/// (a binary that never opens a scope never touches it — D15).
+/// (a binary that never opens a scope never touches it).
 static REGISTRY: OnceLock<Mutex<Vec<Weak<ScopeInner>>>> = OnceLock::new();
 
 impl ScopeInner {
@@ -507,7 +507,7 @@ impl ScopeInner {
 /// Run a proc's exit sequence on the thread whose child ended the proc:
 /// a worker after its task's body, or a contained trap's thread before it
 /// parks for good. Neither may unwind (a worker into its scheduler loop,
-/// D30; a trap's thread into compiled frames with no unwind tables), so a
+/// or a trap's thread into compiled frames with no unwind tables), so a
 /// panic in the sequence, which only a runtime bug can raise, ends the
 /// process with one line on standard error.
 fn run_exit_hook(hook: ExitHook, first_fail: Option<ExitReason>) {

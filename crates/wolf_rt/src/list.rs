@@ -39,14 +39,14 @@
 //! stays entirely on the caller's own stack slots, and bounds checks
 //! stay where the trap identity lives (lowering emits `trap(bounds)`
 //! from the miss code; `pop`/`get` misses become `{none}` rows there
-//! instead — same runtime entry, two spellings, the D25 posture).
+//! instead — same runtime entry, two spellings).
 //!
 //! # Where a `List` allocates (`fa1ede7`, wolf-lang#81)
 //!
 //! Both the header and the element buffer land in the AMBIENT REGION at
 //! the allocation site — the c08 strbuf rule applied to the container
 //! every program reaches for (`[mem.region.create.3]`). The ambient
-//! region is DYNAMIC (D12: a callee allocates into its CALLER's
+//! region is DYNAMIC (a callee allocates into its CALLER's
 //! region), and [`crate::native::ambient_region`] is the thread's
 //! current answer; a null answer means the process root, which is
 //! exactly `main`'s enclosing region when no `region` block is open.
@@ -552,7 +552,7 @@ pub(crate) unsafe fn i64_elems<'a>(hdr: i64) -> Option<&'a [i64]> {
     Some(unsafe { core::slice::from_raw_parts(h.data.cast::<i64>(), h.len as usize) })
 }
 
-/// The elements of a `List[byte]` (wolf-lang#236, D72: 1-byte octet elements)
+/// The elements of a `List[byte]` (wolf-lang#236: 1-byte octet elements)
 /// as a plain byte slice — [`i64_elems`]'s posture at the `byte`
 /// width. Every byte CONSUMER in the runtime (`str_from_utf8`, the fs
 /// and net byte writes) reads through here; a header of any other
@@ -576,7 +576,7 @@ pub(crate) unsafe fn u8_elems<'a>(hdr: i64) -> Option<&'a [u8]> {
     Some(unsafe { core::slice::from_raw_parts(h.data, h.len as usize) })
 }
 
-/// The elements of a `List[char]` (`a900b8c`, D58: 4-byte scalar elements,
+/// The elements of a `List[char]` (`a900b8c`: 4-byte scalar elements,
 /// native-endian) — [`i64_elems`]'s posture at the `char` width. The
 /// buffer's alignment is the allocator's (≥ 8), so the `u32` cast is
 /// always aligned.
@@ -906,7 +906,7 @@ mod tests {
     /// why a header's remembered region survives the move — assert it
     /// rather than argue it.
     #[test]
-    // The transfer/adopt pair lives in the task layer (linux at s28,
+    // The transfer/adopt pair lives in the task layer (linux first,
     // macOS since `7a77edd`); the rest of this file is portable everywhere.
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     fn a_moved_region_keeps_its_container() {

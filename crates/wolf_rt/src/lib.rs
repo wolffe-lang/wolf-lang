@@ -102,7 +102,7 @@ pub mod random;
 // `WSAPoll` on windows since wolf-lang#218 — each port promised by the
 // reactor's interface, readiness adapted underneath (`Interest`/
 // `Ready` unchanged). IOCP (the completion-port rung: async fs, the
-// scale story) is s60c's, behind the same seam.
+// scale story) is later work, behind the same seam.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod reactor;
 // `[os.net.resolve]`, `[os.net.connect.addrs]`, `[os.net.io.until]`: the
@@ -129,7 +129,7 @@ pub(crate) mod arena;
 // `[os.signal.platform]`'s pre-authorized widening) and over
 // `SetConsoleCtrlHandler` on windows (wolf-lang#218 — the console-control
 // mapping the same clause spec'd). Rides the task layer's platform
-// gate; BSD delivery widens with s61 (a NAMED stop).
+// gate; BSD delivery widens later (a NAMED stop).
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod signal;
 // wolf-lang#1102, the one wait (`[os.ready.wait]`, `[os.ready.set]`): one wait over
@@ -144,7 +144,7 @@ pub mod str;
 // process group and its mode (canonical, echo, signals, vmin/vtime).
 pub mod term;
 pub mod time;
-// The task layer opened on linux (s28's platform posture), crossed
+// The task layer opened on linux, crossed
 // to macOS at `7a77edd` (the stack plumbing — mmap/madvise/guard-fault
 // reporting — already carried macOS arms, and the pool is POSIX
 // pthreads), and to windows at wolf-lang#218 (Win32 threads on the kernel's

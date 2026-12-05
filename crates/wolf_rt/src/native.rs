@@ -1,9 +1,9 @@
-//! The s28 native runtime surface — the symbols compiled wolf code
+//! The native runtime surface — the symbols compiled wolf code
 //! links against. Minimal by law: a trap reporter and the v0
 //! bump-region allocator, nothing else. `wolf_codegen_clif` emits
 //! calls to these names; the driver's link step pulls in this crate's
 //! staticlib. `0a68e8c` grows this into the real runtime model; the SYMBOL
-//! CONTRACT here is what s28 freezes.
+//! CONTRACT here is frozen.
 //!
 //! # The trap contract
 //!
@@ -28,7 +28,7 @@
 //! # The ambient region (`fa1ede7`, wolf-lang#81)
 //!
 //! `[mem.region.create.3]`: an allocation lands in the AMBIENT region
-//! at its site, and D12 says a callee allocates into its CALLER's
+//! at its site, and a callee allocates into its CALLER's
 //! region by default — so "ambient" is a DYNAMIC property of the call
 //! stack, not a lexical one, exactly as `wolf_mem`'s checker models it
 //! (its own `ambient` stack). The native tier realizes it as one
@@ -66,7 +66,7 @@ use std::io::Write as _;
 /// at any tier (the release tier declares the same `noreturn` call).
 pub const TRAP_EXIT_CODE: i32 = 134;
 
-/// Trap kind codes — the closed s06 conformance vocabulary, numbered.
+/// Trap kind codes — the closed conformance vocabulary, numbered.
 /// Codegen passes these as immediates; [`trap_kind_name`] spells them.
 pub mod trap_code {
     pub const OVERFLOW: i32 = 1;
@@ -112,7 +112,7 @@ pub fn trap_kind_name(code: i32) -> &'static str {
 }
 
 /// Render the trap report (`e561c6f`). The FIRST line is the machine
-/// contract and stays byte-identical to what it has been since s28 —
+/// contract and stays byte-identical to what it has always been —
 /// `wolf-trap: <kind>` with the whole remainder as the kind (both
 /// harness parsers take it that way), so the site goes on its OWN
 /// line:
@@ -136,7 +136,7 @@ fn write_trap_report(w: &mut impl std::io::Write, kind: i32, site: Option<(&str,
 /// The proc-containment seam (wolf-lang#204): when procs exist, a trap on
 /// a task INSIDE a proc is contained at the proc boundary — the proc
 /// dies with reason `fault(kind)`, the process lives ([conc.proc.1],
-/// [conc.proc.exit]). Same D15 posture as [`RegionLedgerHooks`]: the
+/// [conc.proc.exit]). Same pay-for-what-you-use posture as [`RegionLedgerHooks`]: the
 /// proc registry's lazy init installs the hook, a no-proc binary
 /// links none of the proc layer and pays one null-check on the trap
 /// path (which is already cold and terminal). The hook DIVERGES when
@@ -150,7 +150,7 @@ static TRAP_CONTAIN: std::sync::atomic::AtomicPtr<()> =
 /// Install the trap-containment hook (once, from the proc registry's
 /// lazy init).
 // The proc layer is the only caller, and it rides the task layer's
-// platform gate: a host without it (freebsd until s61) compiles the
+// platform gate: a host without it (freebsd, for now) compiles the
 // seam and never installs a hook — dead by cfg, not by design.
 #[cfg_attr(
     not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
@@ -180,7 +180,7 @@ fn try_contain_trap(kind: i32) {
 /// sites with no source coordinates (synthetic functions, spanless
 /// instructions); user-code sites carry them via [`__wolf_rt_trap_at`].
 /// A trap on a task inside a proc never reaches the report: it is
-/// contained at the proc boundary as reason `fault(kind)` (D68,
+/// contained at the proc boundary as reason `fault(kind)` (see
 /// [`try_contain_trap`]) — the `wolf-trap:` stderr line is the
 /// PROCESS outcome's, and a contained trap is not a process outcome.
 ///
@@ -385,7 +385,7 @@ pub extern "C" fn __wolf_rt_reactor_start() {
 }
 
 /// The signal hub, made before `main` (wolf-lang#772, wolf-lang#763,
-/// `[os.signal.hub]`, ruling #80's rule). The entry shim calls this in a
+/// `[os.signal.hub]`). The entry shim calls this in a
 /// program that names a call which makes the hub — `os_signal_listen`,
 /// `os_signal_wait`, `os_signal_wait_fd` — after the readiness set when
 /// both are named; a program that names none never calls it and carries
@@ -521,7 +521,7 @@ fn chunk_size(nth: usize, size: usize) -> usize {
 /// `Box<[MaybeUninit<u8>]>`, formal alignment ONE: the `align 16` the
 /// LLVM tier has claimed on `__wolf_rt_region_alloc` results since
 /// report 10 delta 2 was resting on the host allocator's habit, and
-/// a habit is not a guarantee (the D44-addendum hole class, wearing
+/// a habit is not a guarantee (a known hole class, wearing
 /// an alignment hat).
 #[repr(C, align(16))]
 pub(crate) struct ChunkBlock([core::mem::MaybeUninit<u8>; ALIGN]);
@@ -554,7 +554,7 @@ impl Chunk {
 /// initialization in its OWN shadow store, never through this memory.
 /// DEBUG builds keep the `fa1ede7` determinism aid — a latent
 /// runtime/lowering bug reads a stable 0, not garbage — exactly where
-/// bugs are hunted; the release runtime pays nothing (the D21 posture:
+/// bugs are hunted; the release runtime pays nothing (the debug-quarantine posture:
 /// "release builds get the plain arena/pool paths").
 pub(crate) fn new_chunk(cap: usize) -> Chunk {
     debug_assert_eq!(cap % ALIGN, 0, "chunk capacities are 16-grained");
@@ -683,7 +683,7 @@ fn retire_chunk_into(p: &mut ChunkPool, c: Chunk) {
 /// never had) and bulk-frees the ledger on proc exit. The seam is a
 /// function-pointer table installed by the proc registry's lazy init:
 /// a binary that never spawns a proc never installs it, keeps zero
-/// static reference from region code into the proc layer (D15 — the
+/// static reference from region code into the proc layer (pay-for-what-you-use — the
 /// `--gc-sections` link drops the registry outright), and pays one
 /// null-check per region create/free.
 pub(crate) struct RegionLedgerHooks {
@@ -843,7 +843,7 @@ pub unsafe extern "C" fn __wolf_rt_region_ambient_leave(prev: *mut core::ffi::c_
 /// lives in the AMBIENT region of the frame that creates it: the
 /// `[mem.region.create.3]` placement every container gets, so the
 /// value outlives its frame exactly as far as any other value built
-/// there (D12: a callee allocates into its caller's region), and a
+/// there (a callee allocates into its caller's region), and a
 /// `region { }` around a closure-building loop bounds the records the
 /// way it bounds a `List`. A null slot is the process root, as for
 /// containers. The record is never freed on its own: it dies with its
@@ -879,7 +879,7 @@ struct Region {
     /// through the proc-ledger seam.
     bytes: usize,
     /// Creation-time byte budget on the LEDGER (`[mem.region.cap.1]`,
-    /// D68/#187): an allocation that would take `bytes` past this
+    /// #187): an allocation that would take `bytes` past this
     /// traps `alloc-contract` at the site. `usize::MAX` = today's
     /// unbounded region (the absent-cap default), so the hot path pays
     /// exactly one always-predictable compare. The cap is charged in
@@ -914,7 +914,7 @@ pub extern "C" fn __wolf_rt_region_new() -> *mut core::ffi::c_void {
 }
 
 /// `region_set_cap` — install the creation-time byte budget
-/// (`[mem.region.cap.1]`, D68/#187). The lowering calls this
+/// (`[mem.region.cap.1]`, #187). The lowering calls this
 /// immediately after [`__wolf_rt_region_new`], before any allocation
 /// can land in the region, so the budget is creation-time in every
 /// observable sense. A negative budget is an allocation-contract
@@ -959,7 +959,7 @@ pub unsafe extern "C" fn __wolf_rt_region_alloc(
     // fits i64 and the add is at most +15.
     let size = ((size as usize) + (ALIGN - 1)) & !(ALIGN - 1);
     let size = size.max(ALIGN);
-    // The cap compare (`[mem.region.cap.1]`, D68 — wolf-lang#202's "one field
+    // The cap compare (`[mem.region.cap.1]`, wolf-lang#202's "one field
     // + one compare"): a charge that would take the LEDGER past the
     // budget is trap(alloc-contract) AT this allocating site. At-cap-
     // exactly is not a breach — the next byte is (`>` against the

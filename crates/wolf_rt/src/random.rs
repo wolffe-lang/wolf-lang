@@ -38,7 +38,7 @@
 //!
 //! # Why failure is a trap and not a row
 //!
-//! Every other os-tier failure is a D30 row because the caller has a
+//! Every other os-tier failure is an error row because the caller has a
 //! legitimate different response to it (retry, report, fall back).
 //! There is no legitimate response to "the OS cannot provide
 //! entropy" that continues toward key generation — a row invites

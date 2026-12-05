@@ -15,7 +15,7 @@
 //! validates it (`wolf_sema::fmtspec`), then passes it here PACKED in
 //! one `i64` immediate — no runtime spec parsing exists anywhere. The
 //! bit layout is mirrored by hand from `wolf_sema::fmtspec` (this
-//! crate may depend on nothing in the compiler, D15); the driver's
+//! crate may depend on nothing in the compiler); the driver's
 //! `fmt_parity` test pins the two against each other, and the
 //! rendering below must stay byte-identical with the checked
 //! executor's (`wolf_sema::fmtspec::apply`) — semantics
@@ -529,7 +529,7 @@ pub extern "C" fn __wolf_rt_write_char(stream: i64, v: i64, spec: i64) {
 mod tests {
     use super::*;
 
-    /// D43: every segment of one statement lands in the line buffer,
+    /// Every segment of one statement lands in the line buffer,
     /// and the stream is touched exactly once, at `end`.
     #[test]
     fn a_print_statement_is_one_buffered_line() {

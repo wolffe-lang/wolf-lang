@@ -192,7 +192,7 @@ mod sys {
         r.set(word::AVAILABLE, u(s.f_bavail));
         r.set(word::FILES, u(s.f_files));
         r.set(word::FREE_FILES, u(s.f_ffree));
-        // R-s272-3: macOS's statfs carries no name length; POSIX's
+        // macOS's statfs carries no name length; POSIX's
         // pathconf is the second call that does.
         // SAFETY: a NUL-terminated path; a plain query.
         let n = unsafe { libc::pathconf(c.as_ptr(), libc::_PC_NAME_MAX) };
@@ -271,7 +271,7 @@ mod sys {
         ) -> i32;
     }
 
-    /// R-s272-4: the space words from ONE `GetDiskFreeSpaceExW`, in bytes
+    /// The space words from ONE `GetDiskFreeSpaceExW`, in bytes
     /// (fragment size 1); the call takes a directory, so a file's own
     /// directory is asked for it.
     pub fn record(path: &str) -> Result<[i64; word::WORDS], std::io::Error> {

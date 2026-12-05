@@ -1,5 +1,5 @@
 //! Typed channels and `select` (`f0da6e6`) — the synchronization vocabulary
-//! of the `sync` verb (D13/D14).
+//! of the `sync` verb.
 //!
 //! # The model
 //!
@@ -49,7 +49,7 @@
 //! load-bearing for `--replay=SEED` (`[conc.select.fair]`). A blocked
 //! select registers ONE waiter cell on every arm; exactly-one-commit
 //! is the cell's atomic state machine. Timeout arms need no timer
-//! wheel yet (pay-for-what-you-use, D15: the deadline rides the
+//! wheel yet (pay-for-what-you-use: the deadline rides the
 //! waiter's own timed wait; `bcbae98`'s wheel takes over when I/O arms
 //! land); a fired deadline is a `timer.fire` seam event.
 //!

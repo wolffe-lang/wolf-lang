@@ -21,7 +21,7 @@ sched-test = []
 # Test-harness-only payload event observation; absent from normal runtimes.
 payload-observe = []
 
-# D15: dependency-thin by law — no workspace crates above wolf_span,
+# Dependency-thin by law — no workspace crates above wolf_span,
 # no heavy crates. `libc` is the contract's own "syscalls direct
 # (libc-level)" posture (s32 Target 1): raw bindings only, nothing at
 # runtime beyond the calls we make (mmap/madvise/pthread/sigaction for
@@ -52,7 +52,7 @@ harness = false
 name = "syscall_shape"
 harness = false
 
-# The D15 io twin of no_spawn (`bcbae98`): a no-io program carries no
+# The pay-for-what-you-use io twin of no_spawn (`bcbae98`): a no-io program carries no
 # reactor thread; the assertion counts OS threads, so no libtest.
 [[test]]
 name = "no_io"

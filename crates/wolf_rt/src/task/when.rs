@@ -1,5 +1,5 @@
 //! `when (a, b)` whole-set acquisition (`f0da6e6`) — the runtime half of
-//! the language construct (03 Q6; s27's lowering will emit calls to
+//! the language construct (03 Q6; the lowering will emit calls to
 //! the entry points here).
 //!
 //! # The mechanism (`[conc.when.order]`, the BoC/Verona cown design)
@@ -286,7 +286,7 @@ pub fn when_release(cells: &[&SyncCell]) {
 /// the compiled `when (a, b) { }` lowering (tests and `b918bad`+ drive the
 /// runtime through it). Panic-safe: a Rust-side panic in the body
 /// releases the set on the way to the task boundary (compiled code
-/// has no unwinding — D30 — so the raw entry points need no guard).
+/// has no unwinding, so the raw entry points need no guard).
 pub fn when<R>(cells: &[&SyncCell], body: impl FnOnce() -> R) -> Result<R, WhenErr> {
     when_acquire(cells)?;
     struct Release<'a, 'c>(&'a [&'c SyncCell]);
@@ -303,7 +303,7 @@ pub fn when<R>(cells: &[&SyncCell], body: impl FnOnce() -> R) -> Result<R, WhenE
 
 // ---- the C entry surface -------------------------------------------------
 //
-// Frozen ahead of consumption (the s32 lesson): s27's `when` lowering
+// Frozen ahead of consumption (the s32 lesson): the `when` lowering
 // emits calls here once c05 typing lands.
 
 /// Create a sync cell guarding `payload`. Returns the cell handle.
@@ -501,8 +501,8 @@ mod tests {
 
     /// The nesting debug-assert (`[conc.when.nonest]`'s
     /// defense-in-depth twin): a hand-written nested acquisition
-    /// fires it. Panics become exit reasons at the task boundary
-    ///, so the scope reports `Panicked`.
+    /// fires it. Panics become exit reasons at the task boundary,
+    /// so the scope reports `Panicked`.
     #[test]
     #[cfg(debug_assertions)]
     fn nested_acquisition_debug_asserts() {
