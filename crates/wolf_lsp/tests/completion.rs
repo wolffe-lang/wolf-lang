@@ -1,4 +1,4 @@
-//! Protocol-layer completion tests (s122): the capability is
+//! Protocol-layer completion tests (`e7abf03`): the capability is
 //! advertised with its trigger character, name-position completion
 //! answers keywords + in-scope names with kinds and details, member
 //! position answers from the receiver's type, and — the normal case,
@@ -89,7 +89,7 @@ fn scope_names_and_keywords_complete_with_kinds_and_details() {
 
 /// `.` after a `str` receiver, mid-edit: the buffer does NOT parse
 /// (trailing `s.`), the server repairs and answers the builtin `str`
-/// method surface. Snapshot-reviewed: this list is the s37/s120
+/// method surface. Snapshot-reviewed: this list is the `01ab40c`
 /// method set, and any drift from `wolf_sema::check`'s table must
 /// show up here as a reviewed diff.
 #[test]

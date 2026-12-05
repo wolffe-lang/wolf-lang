@@ -1,4 +1,4 @@
-//! A stand-in std tree for the s235 rows: `std.map`, the home module of
+//! A stand-in std tree for the wolf-lang#726 rows: `std.map`, the home module of
 //! `Map[K, V]`'s methods outside the builtins (`[type.method.home]`).
 
 /// Every key, in the map's iteration order.
