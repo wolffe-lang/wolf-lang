@@ -107,7 +107,7 @@ format spec (`{value:…}`) left open at the end of a line, to a string
 still open when the file ends, and to a bare `{` in a plain string: `{`
 opens an interpolation, so `"hello {world"` is a string whose
 interpolation never closes before its line ends — close it with `}`, or
-write `{{` for a literal brace (the layout-codes rule assigns the bare brace here, one
+write `{{` for a literal brace (D74 assigns the bare brace here, one
 family for everything that fails to close).
 
 `$` escapes nothing: it is an ordinary character, so `${` is a `$`
@@ -121,7 +121,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__grammar__str_bare_br
 ## E0103 — a `\
 
 A multiline string's delimiters stand alone on their lines, opening and
-closing alike (one rule, one code). The content starts on the line
+closing alike (D74: one rule, one code). The content starts on the line
 *after* the opening `"""` — the opener must be the last thing on its
 line (SE-0168 lineage: the layout is part of the literal), because text
 on the opening line has no column to measure the margin against. And
@@ -176,7 +176,7 @@ from another language's syntax, an invisible Unicode character pasted
 from a web page, or a byte-order mark anywhere but the very start of
 the file (a leading BOM is stripped and tolerated — wolf sources are
 BOM-less UTF-8, and an editor that writes one has not made the file
-wrong; a BOM in the middle of a file is a stray character).
+wrong; a BOM in the middle of a file is a stray character, D74).
 Delete the character. A related case is a lone `}` inside a string:
 `}` closes an interpolation there, so a literal closing brace must be
 written `}}` (just as `{{` is a literal `{`). A `~` is C's bitwise
@@ -226,7 +226,7 @@ The workhorse parse error: at this position the grammar required
 something — a name, a `(`, an expression, a line end — and found
 something else. The message names exactly what was expected and the
 label spans what was found instead — the whole offending token, so an
-editor highlights it (at end of file there is no token, and the
+editor highlights it (D71; at end of file there is no token, and the
 label sits on the end). A machine-applicable fix, where one exists,
 carries its own insertion point. The parser then inserts a zero-width
 placeholder and continues, so one miss does not cascade into a
@@ -340,7 +340,7 @@ Fixtures: crates/wolf_parse/tests/snapshots/broken_suite__assign_in_expr.snap, c
 
 Wolf indexes count from the front only; there is no Python-style
 negative indexing, because a silent `-1` wrapping to "last element" is
-a classic off-by-one factory. End-relative positions have their
+a classic off-by-one factory (D25). End-relative positions have their
 own operator: `^n` counts from the end, so `s[^1]` is the last element
 and `s[1..^1]` trims one from each side. Replace the `-` with `^` —
 the suggested edit does exactly that. (If you meant to index with a
@@ -386,7 +386,7 @@ program. If the name lives in another module, add the import: `use
 that_module` at the top of the file, then reach it as
 `that_module.name`.
 
-Modules form from directories: every plain `.lu` file joins
+Modules form from directories (D32/D59): every plain `.lu` file joins
 its directory's module automatically, and a sibling directory with
 plain `.lu` files is importable with `use` — no marker needed. A file
 opts *out* of its module by being a standalone entry: a `//! member:
@@ -408,7 +408,7 @@ answers — the message says so whenever the stub was the one that
 answered.
 
 Names never resolve through types here — a capitalized name used as an
-error-row tag is deferred to the type checker rather than
+error-row tag (D30) is deferred to the type checker rather than
 reported by this pass. The type checker reports it with this same code
 when the name is an enum's VARIANT used as a bare value: `Less` under
 `enum Ordering { Less, … }` is spelled `Ordering.Less` in value position
@@ -443,7 +443,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__comptime__align_of_l
 
 A directory is one module in wolf: every `.lu` file in it contributes
 to a single shared namespace, and each top-level name may be defined
-only once across all of them. The second definition is the
+only once across all of them (D32). The second definition is the
 flagged one; the other definition's location is shown alongside so you
 can pick which to keep. Rename one of them, or delete one — file
 boundaries do not create scopes, so moving a definition to a sibling
@@ -452,7 +452,7 @@ one of them probably belongs in its own subdirectory, which *is* a new
 module — and if the two files are really two separate *programs*
 sharing a directory (scratch work, exercises), mark each with
 `//! member: false`: a standalone entry is its own compilation root
-and never merges with its siblings.
+and never merges with its siblings (D59).
 
 The same rule holds inside one enum or one struct
 (`[gram.item.type.names]`): the variants of an enum have distinct
@@ -467,7 +467,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__resolve__dup_bare__c
 ## E0303 — modules import each other in a cycle
 
 Imports between wolf modules must form a DAG — a module cannot depend
-on itself through any chain of `use` declarations. The message
+on itself through any chain of `use` declarations (D32). The message
 draws the whole cycle (`a → b → a`) and points at every `use` that
 participates, because the fix is rarely at the flagged line alone.
 The standard cure is to extract the pieces both sides need into a
@@ -495,12 +495,12 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__resolve__private__ma
 
 Nothing in this file mentions the imported name, and an unused import
 is a hard error in wolf, not a lint: imports are the bounded, honest
-statement of what a file depends on, and dead ones rot fast.
+statement of what a file depends on, and dead ones rot fast (D32).
 Delete the line — the suggested edit does exactly that, and `wolf fix`
 can apply it unattended. Imports are file-scoped, so a name used only
 in a *sibling* file must be imported there, not here. There is no
 `import _` escape at v1; if you need an import purely for its side
-effects, comptime registration is the sanctioned pattern.
+effects, comptime registration (D29) is the sanctioned pattern.
 
 An operator counts as a mention of its trait: `a == b` is `Eq.eq(a, b)`
 ([type.trait.op]), so `use cmp.Eq` in a file that spells `==` or `!=`
@@ -604,7 +604,7 @@ against, and everything else must flow from a use. A closure bound to
 a plain `let` and never given context is the common case — annotate
 its parameters (`fn(x: int) …`) or pass it directly to the call that
 gives it a type. This is deliberately an error, not a guess: an
-arbitrary default here would change meaning silently.
+arbitrary default here would change meaning silently (D27).
 
 Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__typecheck__ambiguous.snap, crates/wolf_sema/tests/snapshots/typecheck_diagnostics__e0405_cannot_infer.snap
 
@@ -625,7 +625,7 @@ Fixtures: crates/wolf_sema/tests/snapshots/typecheck_diagnostics__e0406_not_call
 
 Items — functions, `const`s, module-level `let`/`var` bindings —
 declare their full signatures in wolf; inference happens only *inside*
-function bodies. This is the separate-compilation firewall: a
+function bodies (D27). This is the separate-compilation firewall: a
 module's interface must be readable from its signatures alone, so an
 item's type may never depend on running inference over its body
 (SE-0244 calls the alternative "a mistake"). The compiler may well
@@ -655,7 +655,7 @@ arithmetic (`+ - * / %`) on numbers, ordering (`< <= > >= <=>`) on
 numbers and on `str` (byte-lexicographic — lupin's byte order, no
 collation), logic (`&& || !`) on `bool` exactly, bitwise and shifts on
 integer types. `+` and `+=` also join a `str` with a `str` or a
-`char`: `s + u` is exactly `"{s}{u}"` and `s + c` is `"{s}{c}"`
+`char` (D62): `s + u` is exactly `"{s}{u}"` and `s + c` is `"{s}{c}"`
 — a `char` is text, appended as its scalar's UTF-8 bytes — a fresh
 `str` per application, interpolation's cost, so `std.strbuf` stays
 the builder for heavy loops. This operand is outside the operator's
@@ -706,7 +706,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__typecheck__else_bind
 ## E0411 — `str` has no character indexing
 
 Strings in wolf are UTF-8 byte slices, and byte offsets are the one
-honest currency: `s.len` counts bytes, `find` returns byte
+honest currency (D25): `s.len` counts bytes, `find` returns byte
 offsets, and slicing (`s[a..b]`) takes byte offsets — checked, so an
 out-of-range offset or one that splits a multi-byte code point is a
 deterministic `bounds` fault, never UB and never a garbled character.
@@ -723,7 +723,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__strings__char_index_
 
 ## E0412 — this format spec is malformed
 
-A format spec (`"{x:spec}"`) is a closed mini-language —
+A format spec (`"{x:spec}"`, D26) is a closed mini-language —
 `[[fill]align][+][0][width][.precision][type]` with alignment `<`/`^`/`>`
 and type one of `b o x X e E f` (`[type.interp.spec]`, #28) — and every
 spec is known at compile time, so a spec the grammar cannot read is an
@@ -732,7 +732,7 @@ shapes: a stray character the grammar has no place for; `.` with no
 precision digits after it; `0` combined with an explicit fill or
 alignment (`{n:0>8}` zero-pads OR right-aligns — the spec must pick
 one, the compiler never picks silently); a multi-byte fill (width
-counts bytes, so the fill must be a single byte); a width or
+counts bytes, D25, so the fill must be a single byte); a width or
 precision beyond the 65535 cap. Note `{n:08}` is well-formed: the `0`
 is the zero-pad flag and `8` the width — zero-padding goes after the
 sign, so `{-42:06}` renders `-00042`.
@@ -741,7 +741,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__strings__format_spec
 
 ## E0413 — the format spec does not fit this value's type
 
-Format specs are typed: each field of the spec mini-language
+Format specs are typed (D26): each field of the spec mini-language
 means something for specific hole types, and a field applied to a type
 it cannot describe is a compile error at the interpolation — never a
 silently ignored spec (the wolf-lang#10 rule) and never a runtime
@@ -770,7 +770,7 @@ be handed an exit status from — `()` (the process exits 0), `int`
 (the value is the exit status), or an error union over either
 (`!int`, `!()`, or an explicit row such as `int ! {none}`): the ok
 value exits as above, an error value prints `error: <tag>` and exits
-1 (the error design's documented process behavior). A `main` returning anything
+1 (D30's documented process behavior). A `main` returning anything
 else — `str`, `bool`, a struct — used to run on the checked rung with
 the value silently dropped and refuse at the native rung, a lane
 divergence with an invented semantics on one side. Which NUMBER each
@@ -819,7 +819,7 @@ or on another lane. Build the new text and assign it to the binding
 instead: slice the pieces out and interpolate them
 (`s = "{head}{bit}{tail}"`), join them with `+`
 (`s = head + bit + tail` — `+` on two `str`s is exactly that
-interpolation), or reach for `std.strbuf` when the loop is hot,
+interpolation, D62), or reach for `std.strbuf` when the loop is hot,
 since each `+` builds a fresh `str` (`[type.str.concat.cost]`). The
 binding must be a `var` for any of those to land (E0410 otherwise).
 
@@ -880,7 +880,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__grammar__list_lit_un
 The golden rule of wolf generics: a generic body is checked once,
 against its declared bounds, and everything the body does with a type
 parameter must be provable from those bounds alone — a call site can
-then never fail inside the callee. This body uses a capability —
+then never fail inside the callee (D28). This body uses a capability —
 a trait method, an associated type or constant, an operator, `==`, a
 call — that no bound on the parameter provides. When a specific trait
 would supply it, the message says which bound to add and where; apply
@@ -932,7 +932,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__rows__negative__erro
 Wolf's coherence rule keeps every `impl Trait for Type` findable and
 unique: the impl must be written in the module that defines the trait
 or in the module that defines the self type — nowhere else (the
-"simple orphan rule"). An impl in a third module could collide
+"simple orphan rule", D28). An impl in a third module could collide
 invisibly with someone else's, and which one wins would depend on who
 happens to be compiled together; wolf refuses instead. Move the impl
 into the trait's module or the type's module. When both are foreign —
@@ -951,7 +951,7 @@ appears nowhere (`impl[T] Show for Point`) is *uncovered*: no use of
 the impl could ever determine what `T` is, so the impl could apply
 infinitely many ways or none. Rust threads this needle with a covering
 rule; wolf v1 simply disallows uncovered parameters outright — simpler
-and more honest. Delete the unused parameter, or make the impl
+and more honest (D28). Delete the unused parameter, or make the impl
 subject actually mention it.
 
 Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__traits__coherence_uncovered.snap, crates/wolf_sema/tests/snapshots/trait_diagnostics__e0505_uncovered.snap
@@ -964,7 +964,7 @@ particular call happened to see. These two impl headers can describe
 the same type (wolf checks by trial unification, so a blanket
 `impl[T] Show for T` overlaps a specific `impl Show for Point` exactly
 like two duplicates would), and wolf has no specialization: there is
-no rule that could pick a winner, deliberately (locked). Delete
+no rule that could pick a winner, deliberately (D28 — locked). Delete
 one impl, or narrow the blanket so the two sets of types are disjoint.
 Overlap is judged on headers alone; bounds on the impls do not
 disambiguate them.
@@ -1037,7 +1037,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__traits__dyn_self_pos
 Wolf generics are rank-1 over *types*, not over type constructors:
 a parameter `T` stands for one complete type, so applying it —
 `T[int]` — asks for higher-kinded polymorphism, which wolf does not
-have and v1 deliberately excludes (the ceilings are spec'd, not
+have and v1 deliberately excludes (D28: the ceilings are spec'd, not
 discovered). The checking cost of higher kinds is a proof search wolf
 refuses to run; "the executed steps are in the source." Take the
 applied type as its own parameter instead: where you wanted
@@ -1051,7 +1051,7 @@ An associated type inside a trait is an *output*: each impl binds it
 to one concrete type. Giving it generic parameters of its own (`type
 Item[X]`) would make it a generic associated type — a family of
 outputs indexed by types — which wolf v1 deliberately does not have
-(no GATs; the ceilings are stated up front, Roc-style, rather
+(D28: no GATs; the ceilings are stated up front, Roc-style, rather
 than discovered at the bottom of an error). Restate the trait so the
 parameter lives on the trait itself or on the method that needs it;
 both of those are plain rank-1 generics and check today.
@@ -1065,8 +1065,8 @@ following the bindings (`type A = Self.B`, `type B = Self.A`) never
 reaches a concrete type. Wolf normalizes associated types by textual
 rewriting to a fixed point, which is deterministic and always
 terminates precisely because cyclic rule sets are rejected here
-instead of being chased forever (Carbon's rewrite-constraint model).
-Bind at least one of the associated types in the cycle to a
+instead of being chased forever (Carbon's rewrite-constraint model,
+D28). Bind at least one of the associated types in the cycle to a
 concrete type and let the others build on it.
 
 Fixtures: crates/wolf_sema/tests/snapshots/trait_diagnostics__e0513_cycle.snap
@@ -1280,7 +1280,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__rows__negative__try_
 
 ## E0701 — comptime code reached for ambient IO
 
-Comptime evaluation is hermetically sandboxed: no filesystem, no
+Comptime evaluation is hermetically sandboxed (D33): no filesystem, no
 network, no environment variables, no clock, no randomness, no FFI —
 the intrinsics available at compile time are an explicit allowlist,
 and nothing ambient is on it. Each refusal names its category and its
@@ -1298,7 +1298,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__comptime__sandbox_ch
 
 Every comptime evaluation runs under an instruction budget, so a
 runaway computation ends in this report instead of a hung build — the
-budget also bounds comptime as an attack surface. The
+budget also bounds comptime as an attack surface (D33). The
 diagnostic carries the comptime call backtrace, so the loop or
 recursion that burned the fuel is visible. If the computation is
 genuinely that large, raise the budget at the call site with
@@ -1311,7 +1311,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__comptime__fuel_loop.
 
 Comptime code allocates values in a compiler-owned arena with a hard
 cap, so evaluation can never exhaust the machine compiling the
-program. Most overruns are unbounded value growth inside a
+program (D33). Most overruns are unbounded value growth inside a
 loop — each iteration building a strictly larger value. The
 diagnostic points at the allocation that crossed the cap with the
 comptime backtrace attached. If the computation legitimately needs
@@ -1325,7 +1325,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__comptime__heap_flood
 
 The comptime evaluator keeps its own explicit call stack, so deep
 recursion is a *resource limit* with a report, never a compiler crash
-. The default depth accommodates ordinary recursive folds; an
+(D33). The default depth accommodates ordinary recursive folds; an
 overflow usually means the recursion is missing its base case — the
 backtrace shows the repeating frame. If the depth is intentional,
 raise it at the call site with `#[budget(depth = N)]`, up to the
@@ -1406,7 +1406,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__comptime__align_of_l
 budgets for one call site. Every budget has a default and a hard
 ceiling, and none can be disabled — a zero value, a value beyond the
 ceiling, or a key that is not a budget is rejected here (the bounded
-evaluation guarantee is part of the comptime sandbox, so there is
+evaluation guarantee is part of the D33 sandbox, so there is
 deliberately no spelling that removes a limit). Use one of `fuel`,
 `heap`, or `depth` with a positive integer at or below the ceiling.
 
@@ -1455,7 +1455,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__lints__match_str_arm
 `recv.method(…)` resolves through the traits in scope, and two or
 more of them declare a method with this name that the receiver's type
 implements — wolf will not pick one by precedence, because trait
-namespaces are isolated by design and a silent winner would
+namespaces are isolated by design (D28) and a silent winner would
 change meaning when imports change. Say which trait you mean with the
 qualified form the suggestion offers: `Trait.method(recv, …)`. The
 qualified call is always available and never ambiguous.
@@ -1516,7 +1516,7 @@ Method calls resolve through the traits *in scope* — defined in this
 module or brought in with `use` — so an implemented method still does
 not resolve when its trait was never imported: visible resolution is
 what keeps a new dependency from silently changing what `.method()`
-means. The suggestion adds the `use` for the one trait that
+means (D28). The suggestion adds the `use` for the one trait that
 declares this method; after that the call resolves normally. The
 qualified form `Trait.method(recv, …)` works too, and needs the same
 import.
@@ -2216,7 +2216,7 @@ Fixtures: crates/wolf_sema/tests/snapshots/ledger_diagnostic__lent_value_refusal
 ## E1101 — a task may not mutate state it captured from the enclosing function
 
 A spawned task's closure captures by value: `Copy` data copies, `imm`
-data shares, and a region must `move` (the task-boundary verbs). What no capture
+data shares, and a region must `move` (D14's verbs). What no capture
 mode provides is a mutable window onto the enclosing function's
 locals — this closure writes to a captured binding, which would be
 exactly the shared-mutable-state shape the memory model exists to
@@ -2247,7 +2247,7 @@ and the receiver takes it on `recv` ([conc.chan.payload]). The payload
 type here is none of those — sending it would either alias one
 mutable value from two tasks or silently copy something whose
 identity matters; a `List` field is the usual reason, since a list is
-region-interior storage. The three task-boundary verbs are the ways out: `move`
+region-interior storage. D14's three verbs are the ways out: `move`
 the data into a region and send the region, `freeze` it into `imm`
 data that shares by reference, or wrap it in a `sync` type such as a
 `Mutex` and share that.
@@ -2440,7 +2440,7 @@ bare capability word, a `[ ]` list, or a nested `{ }` map. This file
 strays from that shape at the reported location. Two deliberate
 restrictions are worth knowing: manifest strings never interpolate
 (`{x}` in a manifest string is an error — a manifest is data, and data
-does not compute), and no key is ever an expression. Fix the
+does not compute, D33), and no key is ever an expression. Fix the
 syntax at the span; the note names what the parser expected.
 
 Fixtures: crates/wolf_pkg/tests/snapshots/manifest_diags__e1501_syntax_error.snap
@@ -2463,7 +2463,7 @@ Fixtures: crates/wolf_pkg/tests/snapshots/manifest_diags__e1502_unknown_key.snap
 
 This manifest carries a key (`build`, `script`, `hooks`, or another
 install-hook spelling) that asks for code to run on the host at build
-or fetch time. Wolf rejects the key unconditionally: it is the locked
+or fetch time. Wolf rejects the key unconditionally: D33 is the locked
 decision that adding a wolf dependency NEVER means arbitrary code runs
 on your machine — no build.rs, no post-install hooks, no Turing-complete
 manifest. This is the supply-chain posture the whole ecosystem leans
@@ -2555,7 +2555,7 @@ Fixtures: crates/wolf_pkg/tests/snapshots/project_diags__e1508_frontmatter_drift
 ## E1509 — a dependency is not in the cache and fetching is off
 
 Resolution is the only phase that may reach the network; a build never
-does. This run needed a dependency the content store does not
+does (D33). This run needed a dependency the content store does not
 hold, while `--offline` (or a build's own no-fetch posture) forbade
 fetching it. The message names the package and the command that would
 fetch it. Nothing is silently skipped, and in particular a package that
@@ -2852,7 +2852,7 @@ Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__lints__pub_undocumen
 
 ## W0314 — this module contains exactly one item
 
-A module is a namespace, a visibility boundary, and a directory
+A module is a namespace, a visibility boundary, and a directory (D32)
 — real structure with a real reading cost. This one holds a single
 item, so the structure is all ceremony: importers write the module's
 name to reach one thing, and the tree grows a directory per function.

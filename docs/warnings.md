@@ -10,7 +10,7 @@ An **error** rejects meaning: the program has none, so an error cannot
 be allowed, denied, or configured away. A **warning** marks a program
 that is legal and inadvisable — every W-code cites a concrete recorded
 hazard or a house idiom rule, never "might be slow someday"
-(spec/01 §9). Warnings are mined from what actually bit people:
+(spec/01 §9; D22). Warnings are mined from what actually bit people:
 each entry's rationale names the wound, and a warning that stops
 earning its keep is deleted rather than ignored. Idiom-arbiter codes
 mechanize the written API conventions — "idiomatic wolf" is
@@ -221,7 +221,7 @@ worth exporting — make it private instead.
 
 ## W0314 — this module contains exactly one item
 
-A module is a namespace, a visibility boundary, and a directory
+A module is a namespace, a visibility boundary, and a directory (D32)
 — real structure with a real reading cost. This one holds a single
 item, so the structure is all ceremony: importers write the module's
 name to reach one thing, and the tree grows a directory per function.
