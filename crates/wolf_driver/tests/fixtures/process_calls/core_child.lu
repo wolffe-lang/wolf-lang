@@ -1,5 +1,5 @@
 //! member: false
-//! s253 (wolf-lang#811, `[os.proc.core]`) — a child by MODE (its first
+//! wolf-lang#847 (wolf-lang#811, `[os.proc.core]`) — a child by MODE (its first
 //! argument, or the file `s253.mode` under `conform-run`, which passes
 //! none):
 //!

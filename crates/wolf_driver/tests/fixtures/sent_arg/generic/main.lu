@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): a generic callee.
+// wolf-lang#697 (wolf-lang#665): a generic callee.
 fn fwd_g[T](ch: channel[T], v: T) {
     ch.send(copy v) else {}
 }

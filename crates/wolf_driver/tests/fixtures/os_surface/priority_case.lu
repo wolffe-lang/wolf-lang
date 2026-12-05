@@ -1,5 +1,5 @@
 //! member: false
-//! s272 (wolf-lang#922, `[os.proc.priority]`) — the nice value, run in a
+//! wolf-lang#1009 and #1023 (wolf-lang#922, `[os.proc.priority]`) — the nice value, run in a
 //! throwaway container once as a user, once as root inside it, and (where
 //! the engine grants it) once as root with the privilege to lower it: the
 //! value it starts with, a raise of two, then a lowering of one, each with

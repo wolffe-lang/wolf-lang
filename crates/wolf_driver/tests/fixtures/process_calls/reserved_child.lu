@@ -1,11 +1,11 @@
 //! member: false
-//! s253 (wolf-lang#812, `[os.signal.host.reserved]`) — a child by MODE
+//! wolf-lang#847 (wolf-lang#812, `[os.signal.host.reserved]`) — a child by MODE
 //! (its first argument):
 //!
 //! - `exitN`: `os_exit_signal(-N)` with no thread of its own; `exitN-task`
 //!   the same after a task (the C library's handler on 33 is installed
 //!   then). At 0.2.34 both exited 128 + N for 32 and 33, the clause's
-//!   end by the signal never kept; at s253 the C library's numbers are
+//!   end by the signal never kept; at wolf-lang#847 the C library's numbers are
 //!   refused by name, `invalid`, and the child exits 3.
 //! - `wait`: writes `ready-wait` and sleeps 3 s with no thread, then exits
 //!   0; `wait-task` the same after a task (`ready-wait-task`). Before it

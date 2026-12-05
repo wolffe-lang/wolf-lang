@@ -1,5 +1,5 @@
 //! member: false
-//! s232 (wolf-lang#141, `[os.signal.send]`; pelt's `kill/c_send`) — a
+//! wolf-lang#715 (wolf-lang#141, `[os.signal.send]`; pelt's `kill/c_send`) — a
 //! signal to a process by its id: `TERMINATE` and `KILL` (send-only) end
 //! a `sleep` child, which reports -15 and -9; 0 asks whether this
 //! process could be signalled; an id no process holds is `not_found`;

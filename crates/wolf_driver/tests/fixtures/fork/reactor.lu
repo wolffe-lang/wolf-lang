@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`) — the readiness set across a fork. The program
+//! wolf-lang#803 (`[os.proc.fork]`) — the readiness set across a fork. The program
 //! names `net_accept`, so its set and reactor thread are made before
 //! `main`. The parent listens, forks, and accepts; the child connects to
 //! the parent's listener, writes `ping`, and parks in ITS reactor for the

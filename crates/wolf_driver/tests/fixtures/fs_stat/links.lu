@@ -1,5 +1,5 @@
 //! member: false
-//! s218 (wolf-lang#625, `[os.fs.stat]`, `[os.fs.readlink]`) — a link
+//! wolf-lang#637 (wolf-lang#625, `[os.fs.stat]`, `[os.fs.readlink]`) — a link
 //! against its target. The gate makes `t/a` (5 bytes), `t/d/`,
 //! `t/ln -> a`, `t/lnd -> d` and `t/dangling -> nope` before the run:
 //! `fs_lstat` answers each link itself (kind 3, its size the target's

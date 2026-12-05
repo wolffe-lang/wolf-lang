@@ -1,5 +1,5 @@
 //! member: false
-//! s225 (`[os.proc.exec]`) — the exec rows that return, with the
+//! wolf-lang#651 (`[os.proc.exec]`) — the exec rows that return, with the
 //! process put back. A missing absolute path and a bare name the handed
 //! PATH cannot find are `not_found`; a file without an execute bit is
 //! `denied`. The last exec maps a file onto descriptor 0 and fails: 0

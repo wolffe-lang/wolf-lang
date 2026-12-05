@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): no argument carries the bytes: the callee builds in its caller's current region and sends.
+// wolf-lang#697 (wolf-lang#665): no argument carries the bytes: the callee builds in its caller's current region and sends.
 fn emit(ch: channel[str], n: int) {
     ch.send("built in pass, {n} uses") else {}
 }

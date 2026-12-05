@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): a method on a struct holding the channel.
+// wolf-lang#697 (wolf-lang#665): a method on a struct holding the channel.
 struct Out {
     ch: channel[str],
     n: int,

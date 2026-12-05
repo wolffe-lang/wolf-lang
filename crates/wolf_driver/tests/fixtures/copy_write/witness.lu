@@ -1,7 +1,7 @@
 //! member: false
 //! The replay of wolf-lang#642,
 //! unchanged: a 17-byte `in.txt` copied onto descriptor 1, which the
-//! harness points at `/dev/full`. Until s260: `copy=-2 os_error=28 (No
+//! harness points at `/dev/full`. Until wolf-lang#896: `copy=-2 os_error=28 (No
 //! space left on device) offset_after=17 left_to_read=0 of 17`.
 
 fn main() -> int {

@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): inside a generic body: a bounded type parameter may hold the channel.
+// wolf-lang#697 (wolf-lang#665): inside a generic body: a bounded type parameter may hold the channel.
 trait Sink {
     fn put(self, s: str)
 }

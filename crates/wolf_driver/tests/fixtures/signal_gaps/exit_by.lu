@@ -1,7 +1,7 @@
 //! member: false
-//! s246 (wolf-lang#784, `[os.signal.exit]`, `[os.signal.disp.one]`) — a
+//! wolf-lang#789 (wolf-lang#784, `[os.signal.exit]`, `[os.signal.disp.one]`) — a
 //! program that ends itself, or is sent, a signal; started by `parent.lu`
-//! with one MODE as its argument (or in the file `s246.mode`). RUN ONLY AS A CHILD OF `parent.lu`,
+//! with one MODE as its argument (or in the file `wolf-lang#789.mode`). RUN ONLY AS A CHILD OF `parent.lu`,
 //! INSIDE A THROWAWAY CONTAINER (linux) OR ON CI'S THROWAWAY RUNNER
 //! (macOS), with `ulimit -c 0` where a core would be a file: every mode
 //! but the shape rows signals this process and nothing else.

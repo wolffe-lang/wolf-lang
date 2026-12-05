@@ -1,5 +1,5 @@
 //! member: false
-//! s232 (wolf-lang#423; boreutils' `tee -p`, pelt's
+//! wolf-lang#715 (wolf-lang#423; boreutils' `tee -p`, pelt's
 //! `signal/c_trap_ignore_pipe`) — a write to a pipe whose reader has
 //! gone. Ignored, `BROKEN_PIPE` leaves the write to answer its `io` row
 //! and the program goes on; listened, the same, and the poll after it

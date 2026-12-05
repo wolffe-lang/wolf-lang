@@ -1,5 +1,5 @@
 //! member: false
-//! s260 (wolf-lang#683, `[conc.proc.kill]` step 1) — a `scope { }`
+//! wolf-lang#896 (wolf-lang#683, `[conc.proc.kill]` step 1) — a `scope { }`
 //! whose task is parked in a receive: the scope's join, then the code
 //! after the block.
 //! The clause: the killed proc runs no further user code, so nothing it

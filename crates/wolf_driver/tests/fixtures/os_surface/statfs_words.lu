@@ -1,5 +1,5 @@
 //! member: false
-//! s272 (wolf-lang#686, `[os.fs.statfs]`) — the twelve words of each path
+//! wolf-lang#1009 and #1023 (wolf-lang#686, `[os.fs.statfs]`) — the twelve words of each path
 //! the file `s272.paths` names (one a line; `conform-run` passes no
 //! arguments), one line a path: `<path>: w0 w1 … w11`, or `<path>: <tag>`
 //! for a refusal. The test reads GNU `stat -f` (linux) or `df -k`

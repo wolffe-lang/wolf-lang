@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`) — the signal hub across a fork. The parent
+//! wolf-lang#803 (`[os.proc.fork]`) — the signal hub across a fork. The parent
 //! listens for TERMINATE, so its hub (two pipes and a drain thread) is
 //! live, and forks twice.
 //!

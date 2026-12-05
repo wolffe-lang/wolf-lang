@@ -1,5 +1,5 @@
 //! member: false
-//! s292 (`[os.term.pty]`) — the program `spawned.lu` starts with
+//! wolf-lang#1091 (`[os.term.pty]`) — the program `spawned.lu` starts with
 //! `os_spawn_session` on a pseudo-terminal's slave, built natively (the
 //! checked machine has no fork, so its child is a compiled program). It
 //! leads a new session with no controlling terminal; it opens the slave by

@@ -1,5 +1,5 @@
 //! member: false
-//! s290 (`[os.net.peer.cred]`) — who is at the other end. A client this
+//! wolf-lang#1089 and #1102 (`[os.net.peer.cred]`) — who is at the other end. A client this
 //! process dialed: the accepted end answers this process's pid and its
 //! effective ids, and so does the dialed end (the listener is this
 //! process too). A listener, a TCP stream and a closed handle are `io`,

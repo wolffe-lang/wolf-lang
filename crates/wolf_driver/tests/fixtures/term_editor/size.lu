@@ -1,7 +1,7 @@
 //! member: false
-//! (The s234 call comes before the terminal is opened, so a machine that
+//! (The wolf-lang#725 call comes before the terminal is opened, so a machine that
 //! refuses it — lupin, by name — refuses it, not the `/dev/tty` open.)
-//! s234 (wolf-lang#719 items 1 and 2; `[os.term.size]`, `RESIZE`,
+//! wolf-lang#725 (wolf-lang#719 items 1 and 2; `[os.term.size]`, `RESIZE`,
 //! `[os.signal.wait.fd]`) — the window's size, and a resize heard while
 //! the program waits on the terminal. The harness sizes the terminal
 //! 24x80 before the start and 30x100 after `ready`; nothing is typed.

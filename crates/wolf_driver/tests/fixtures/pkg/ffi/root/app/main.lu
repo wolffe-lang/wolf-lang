@@ -1,5 +1,5 @@
-/// wolf-lang#619's program (s221): a `caps=[]` package calls C through a
-/// bodyless `extern "c" fn`. Until s221 it built and ran, and `wolf
+/// wolf-lang#619's program (wolf-lang#650): a `caps=[]` package calls C through a
+/// bodyless `extern "c" fn`. Until wolf-lang#650 it built and ran, and `wolf
 /// audit --ci` said `effective: []`.
 extern "c" fn getpid() -> i32
 

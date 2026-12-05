@@ -1,4 +1,4 @@
-// s250 (wolf-lang#810): `--nocapture` shows a test's output AS IT RUNS.
+// wolf-lang#825 (wolf-lang#810): `--nocapture` shows a test's output AS IT RUNS.
 // The test prints a line and then waits for the file `S250_GO` names; the
 // runner makes that file only once it has read the line, so the test
 // passes only when its output reached the reader before it ended. Here

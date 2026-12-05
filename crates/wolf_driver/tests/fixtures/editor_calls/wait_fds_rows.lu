@@ -1,5 +1,5 @@
 //! member: false
-//! s248 (wolf-lang#795, `[os.signal.wait.fds]`) — the rows of the wait
+//! wolf-lang#804 (wolf-lang#795, `[os.signal.wait.fds]`) — the rows of the wait
 //! that need no terminal and wait for nothing, one truth on every host
 //! (windows too: the shape comes before the host). A set the shape rule
 //! refuses (`[os.signal.set]`) is `io` — empty, a send-only meaning, a

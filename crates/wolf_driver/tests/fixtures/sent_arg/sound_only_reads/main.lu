@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): the callee only READS the argument and sends a literal: sound, and refused — the rule reads the signature.
+// wolf-lang#697 (wolf-lang#665): the callee only READS the argument and sends a literal: sound, and refused — the rule reads the signature.
 fn note(ch: channel[str], s: str) {
     print("{s.len}")
     ch.send("noted") else {}

@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): a proc entry hands its PARAMETER to a helper: sound, and refused — the helper may send what it builds in the proc's region.
+// wolf-lang#697 (wolf-lang#665): a proc entry hands its PARAMETER to a helper: sound, and refused — the helper may send what it builds in the proc's region.
 fn fwd(ch: channel[str], s: str) {
     ch.send(s) else {}
 }

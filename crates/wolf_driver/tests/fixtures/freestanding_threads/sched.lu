@@ -1,4 +1,4 @@
-// s223 (wolf-lang#611, `[abi.target.none.ambient]`): a cooperative
+// wolf-lang#646 (wolf-lang#611, `[abi.target.none.ambient]`): a cooperative
 // scheduler for two threads of control over threads.S's switch, and
 // pax#10's witness (pax `kernel/heapthreads`) as its two bodies.
 //

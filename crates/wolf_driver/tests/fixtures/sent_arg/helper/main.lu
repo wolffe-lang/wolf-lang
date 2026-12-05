@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): wolf-lang#665's witness, byte for byte: `fwd` is one line around `ch.send(s)`.
+// wolf-lang#697 (wolf-lang#665): wolf-lang#665's witness, byte for byte: `fwd` is one line around `ch.send(s)`.
 fn fwd(ch: channel[str], s: str) {
     ch.send(s) else {}
 }

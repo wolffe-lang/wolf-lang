@@ -1,5 +1,5 @@
 //! member: false
-//! s277 (wolf-lang#707; `[os.fs.at]`) — a tree deeper than `PATH_MAX` (4096
+//! wolf-lang#1034 (wolf-lang#707; `[os.fs.at]`) — a tree deeper than `PATH_MAX` (4096
 //! bytes on linux, 1024 on macOS): 80 levels of 64-byte names, 5204 bytes of
 //! path, made one level at a time through the handle of the level above,
 //! then a directory made and removed at the bottom by handle, where the

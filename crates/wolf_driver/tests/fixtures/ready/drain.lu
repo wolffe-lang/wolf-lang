@@ -1,5 +1,5 @@
 //! member: false
-//! s290 (`[os.net.write.some]`, `[os.ready.set]`, `[os.fs.nonblock]`) — the
+//! wolf-lang#1089 and #1102 (`[os.net.write.some]`, `[os.ready.set]`, `[os.fs.nonblock]`) — the
 //! write half of a server's loop. A Unix stream is written with
 //! `net_write_some` until it answers `busy` (the host's EAGAIN in
 //! `os_error()`); a write wait on it answers its 25 ms deadline, waited

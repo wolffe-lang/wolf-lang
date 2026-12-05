@@ -1,4 +1,4 @@
-//! s226 witness — `par`'s results move back (ruling #30). Each worker
+//! wolf-lang#657 witness — `par`'s results move back. Each worker
 //! builds strings and lists in its own region; after the join every
 //! result is where the `par` expression lives, in input order, and
 //! readable long after the workers are gone. 1000 elements cross every

@@ -1,5 +1,5 @@
 //! member: false
-//! s215 (`[os.fs.chdir]`, `[os.proc.fds]`) — a child starts in the
+//! `[os.fs.chdir]`, `[os.proc.fds]`: a child starts in the
 //! working directory the program moved to: after `os_chdir`, a plain
 //! `ls` lists the new directory. On the checked machine the directory
 //! is machine-local (it runs inside test hosts that cannot `chdir`), so

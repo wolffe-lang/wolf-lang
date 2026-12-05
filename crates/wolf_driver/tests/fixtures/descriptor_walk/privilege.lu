@@ -1,5 +1,5 @@
 //! member: false
-//! s277 (`[os.fs.at]`, `[os.fs.mode.fd]`) — the privileged forms, run in a
+//! wolf-lang#1034 (`[os.fs.at]`, `[os.fs.mode.fd]`) — the privileged forms, run in a
 //! throwaway container once as a user (4242) and once as root inside it.
 //! The case's script, as the container's root, lays out
 //! `/tmp/s277-priv/`: `rootdir/` (root's, 0755) holding `rootfile` and

@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`) — a forked child in the foreground group writing
+//! wolf-lang#803 (`[os.proc.fork]`) — a forked child in the foreground group writing
 //! to the terminal. Run on a fresh pseudo-terminal as its session's leader
 //! (`script`). The child leads a group of its own (`os_set_pgid(0)`) and
 //! the parent hands it the terminal (`os_term_set_foreground`); the child

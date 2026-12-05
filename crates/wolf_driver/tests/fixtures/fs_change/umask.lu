@@ -1,5 +1,5 @@
 //! member: false
-//! s230 (wolf-lang#704; `[os.fs.umask]`) — the file mode creation mask,
+//! wolf-lang#712 (wolf-lang#704; `[os.fs.umask]`) — the file mode creation mask,
 //! set by the program. `os_umask` answers the mask it replaced; every
 //! creation after it — plain or moded, a file or a directory — loses the
 //! mask's bits; a child inherits the mask (a shell's `umask` builtin and

@@ -1,5 +1,5 @@
 //! member: false
-//! s230 (wolf-lang#700; `[os.fs.times]`) — a link's OWN times. With
+//! wolf-lang#712 (wolf-lang#700; `[os.fs.times]`) — a link's OWN times. With
 //! `follow` false the call sets the times of a final symbolic link
 //! itself (`utimensat`'s `AT_SYMLINK_NOFOLLOW`, what `touch -h` asks
 //! for) and leaves its target's alone; with `follow` true the same path
