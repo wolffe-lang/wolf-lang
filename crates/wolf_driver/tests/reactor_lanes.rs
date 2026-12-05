@@ -58,7 +58,7 @@ const LIMIT: u64 = 32;
 
 /// The lupin releases that predate #751's mirror, each with the commit
 /// its release archive reports. Empty since the 0.2.31 pairing: 0.1.54
-/// (r36) carries it (wolf-interp, #250), measured; 0.1.52 (digest
+/// (r36) carries it (wolf-interp#250), measured; 0.1.52 (digest
 /// f5194b74…, `025428b`) and 0.1.53 (digest 5db55332…, `7896edd`) left
 /// `os_error()` at 0 after the refused accept.
 const PRE_MIRROR_LUPIN: &[(&str, Option<&str>)] = &[];
