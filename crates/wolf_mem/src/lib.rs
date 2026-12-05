@@ -186,7 +186,7 @@ pub fn check_package(pkg: &Package, tc: &Typecheck) -> MemCheck {
     // ([mem.shared.rc.2], E1006) — checked over the signature tables
     // before any body runs.
     shared::check(&tc.sigs, &mut out.diagnostics, &mut out.not_yet);
-    // wolf-lang#927: the byte-view lend verdicts live in `byteview`, and
+    // `17cadba`: the byte-view lend verdicts live in `byteview`, and
     // `wolf_wir::lower` computes them to decide which call sites may
     // pass a view instead of a copy. Since wolf-lang#387 retired W1004
     // that lowering is their ONLY consumer — this pass no longer needs

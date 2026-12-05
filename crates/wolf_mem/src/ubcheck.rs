@@ -764,7 +764,7 @@ struct ReadyEntry {
     key: i64,
 }
 
-/// One open socket in the checked machine's table (wolf-lang#37 and #45 net tier).
+/// One open socket in the checked machine's table (`dae8ea0` net tier).
 #[derive(Debug)]
 enum NetSock {
     Listener(std::net::TcpListener),
@@ -1007,7 +1007,7 @@ impl NetSock {
     }
 }
 
-/// The wolf-lang#37 and #45 net row-tag mapping: `io::ErrorKind` → net row tag. Mirrors
+/// The `dae8ea0` net row-tag mapping: `io::ErrorKind` → net row tag. Mirrors
 /// `wolf_rt::net::err_tag` by hand — wolf_mem and wolf_rt may not see
 /// each other (the locked graph) — and the driver's `net_parity`
 /// test pins the two, exactly the fmt-shim precedent. Public for that
@@ -1604,7 +1604,7 @@ struct Machine<'t> {
     /// only goes up), so a closed one misses and answers `io`.
     cursors: Vec<(i64, checked_cursor::Cursor)>,
     next_cursor: i64,
-    /// Open sockets (wolf-lang#37 and #45 net tier): a separate handle namespace from
+    /// Open sockets (`dae8ea0` net tier): a separate handle namespace from
     /// `files`, same discipline — index = the `int` fd, `None` after
     /// close, forged/foreign fds are the `io` row.
     socks: Vec<Option<NetSock>>,
@@ -2697,7 +2697,7 @@ pub fn run_checked_with_input(
     run_checked_fn(pkg, tc, budget, stdin, "main")
 }
 
-/// The `wolf test` discovery seam (wolf-lang#37 and #45): the entry file's top-level
+/// The `wolf test` discovery seam (`dae8ea0`): the entry file's top-level
 /// `test_*` functions in declaration order, each with its parameter
 /// count (the runner executes zero-parameter tests and reports
 /// parameter-carrying ones as unsupported — never silently skipped).
@@ -2769,7 +2769,7 @@ pub fn has_main(pkg: &Package) -> bool {
 }
 
 /// Execute one named zero-parameter entry function under the UB
-/// machine — the `wolf test` execution seam (wolf-lang#37 and #45). `entry == "main"`
+/// machine — the `wolf test` execution seam (`dae8ea0`). `entry == "main"`
 /// is exactly [`run_checked_with_input`]; any other name must be a
 /// checked, zero-parameter, top-level fn (entry file preferred) or the
 /// run refuses honestly.
@@ -3327,7 +3327,7 @@ impl<'t> Machine<'t> {
 
     /// Find a top-level entry fn by name, preferring the entry file's
     /// (file 0), else any. `"main"` is the classic caller; `wolf test`
-    /// asks for `test_*` names (wolf-lang#37 and #45).
+    /// asks for `test_*` names (`dae8ea0`).
     fn find_entry(&self, entry: &str) -> Option<usize> {
         // Deterministic across runs (F-0048): the entry file's match
         // wins; otherwise the smallest body index does — never
@@ -4798,7 +4798,7 @@ impl<'t> Machine<'t> {
                     let v = self.read_place(&place, e.span)?;
                     return Ok(Flow::Val(v));
                 }
-                // wolf-lang#927 (#85): the receiver is not a place — `s.bytes()[i]`,
+                // `17cadba` (#85): the receiver is not a place — `s.bytes()[i]`,
                 // `mk()[i]`. `place_of` roots an index in a frame local
                 // and a temporary has none, but the ELEMENT read never
                 // needed one: `walk_read` takes a plain value, so the
@@ -9398,14 +9398,14 @@ impl<'t> Machine<'t> {
         Ok(Value::List(id))
     }
 
-    /// The wolf-lang#37 and #45 net builtin tier (checked lane): REAL blocking TCP over
+    /// The `dae8ea0` net builtin tier (checked lane): REAL blocking TCP over
     /// the host's loopback-capable stack, error rows only — `refused`,
     /// `timeout`, `closed` (the peer's finish: the socket `eof`),
     /// `utf8` on text decode, everything else coarsened to `io`. A
     /// forged, foreign, or wrong-kind fd is `io`, never a trap. v0 is
     /// blocking-syscall-shaped: the interpreter thread blocks in the
     /// kernel, so no schedule point exists here (spec/07 untouched);
-    /// the wolf-lang#127 reactor owns the async story and appends its own
+    /// the `bcbae98` reactor owns the async story and appends its own
     /// completion-arrival kind when it lands.
     fn net_builtin(&mut self, name: &str, argv: Vec<Value>, span: Span) -> E<Flow> {
         fn tag(t: &str) -> Flow {
@@ -14341,7 +14341,7 @@ impl<'t> Machine<'t> {
                 }
                 return self.io_fs_builtin(&callee_name, argv, e.span);
             }
-            // The wolf-lang#37 and #45 net builtin tier: same posture as fs — real host
+            // The `dae8ea0` net builtin tier: same posture as fs — real host
             // operations, error rows, comptime is the one refusal site.
             "net_listen" | "net_listen_unix" | "net_connect_unix" | "net_listen_with"
             | "net_adopt_listener" | "net_wait" | "net_port" | "net_accept" | "net_connect"
@@ -15071,7 +15071,7 @@ impl<'t> Machine<'t> {
         // Container/cell builtins by receiver type.
         match recv_ty {
             Some(TyKind::List(_)) => {
-                // wolf-lang#927 (#85): the receiver may be a PLACE or a
+                // `17cadba` (#85): the receiver may be a PLACE or a
                 // TEMPORARY. A place reads without moving (`read_place`
                 // — `xs.len` must not consume `xs`); a temporary is
                 // evaluated on the spot, which is what makes the four

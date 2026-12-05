@@ -1,4 +1,4 @@
-//! The byte-view **lend** (wolf-lang#927, wolf-lang#86) — what a `List[byte]`
+//! The byte-view **lend** (`17cadba`, wolf-lang#86) — what a `List[byte]`
 //! parameter (`List[int]` until wolf-lang#236 moved the byte producers to the
 //! octet type, wolf-lang#231) may do with bytes it was handed as a
 //! view rather than a copy.
