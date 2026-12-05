@@ -11,7 +11,7 @@
 //! kernel that writes `0xb8000` through every spelling builds on both
 //! tiers and, on an x86-64 linux host, runs with the address mapped.
 //!
-//! Measured at trunk 8e36bc1a (kasumi, `~/lanes/kw06/evidence/
+//! Measured at trunk 8e36bc1a (wolf-lang#565's evidence, `
 //! rows-trunk-8e36bc1a.log`): native and release refused every cast
 //! ("raw casts that change the machine shape") and every method ("a
 //! method call without an elaborated impl"); all three wolfgang tiers
@@ -25,7 +25,7 @@
 //! pointer no allocation owns, ran `*p` outside `unsafe`
 //! (wolf-interp#184) and answered `--target` with a usage error and no
 //! record (wolf-interp#182), each pinned by version. 0.1.46 (the 0.2.23
-//! pairing, r28) carries is70's mirror of both and answers the
+//! pairing, r28) carries wolf-interp#189's mirror of both and answers the
 //! compiler's column on every row: the seven pins are dropped.
 
 mod lane_exit;

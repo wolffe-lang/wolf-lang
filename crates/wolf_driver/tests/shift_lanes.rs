@@ -20,7 +20,7 @@
 //! `conform-run`, and the sibling lupin.
 //!
 //! Red at trunk `b407c73b` (wolf 0.2.29's archive measured the same,
-//! `~/lanes/s237/evidence/shift-0.2.29-lupin-0.1.52.tsv` on kasumi):
+//! wolf-lang#748's `shift-0.2.29-lupin-0.1.52.tsv`):
 //! the checked machine refused every program by name ("this operator in
 //! checked execution"); native and release masked the count to the
 //! width and dropped the bits (`255 << 1` at `u8` printed 254, `1 << 8`
@@ -34,7 +34,7 @@
 //! version and release commit, as s180 designed and as `reactor_lanes`
 //! keys its pins: 0.1.52 (`025428b`) and 0.1.53 (`7896edd`) are asserted to
 //! trap, and any other build — a later release, or a build of a branch
-//! that still reports 0.1.53 (wolf-interp is76, the mirror) — is held to
+//! that still reports 0.1.53 (wolf-interp's mirror) — is held to
 //! the rule.
 
 mod lane_exit;
@@ -399,7 +399,7 @@ fn the_rule_is_the_clauses() {
 
 /// lupin releases measured to trap on a count of 128 or more where the
 /// rule answers (the count leaves its 128-bit integer), by version and the
-/// commit each release archive reports. Measured on kasumi on the 0.1.52
+/// commit each release archive reports. Measured on the 0.1.52
 /// archive (sha256 f5194b74…, `025428b`) and on the 0.1.53 archive (sha256
 /// 5db55332…, `7896edd`, wolf 0.2.30's pairing). Any other build is held to
 /// the rule — keyed by commit because a branch build reports the version

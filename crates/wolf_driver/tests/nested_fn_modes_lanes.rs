@@ -18,7 +18,7 @@
 //! family, `typecheck/nested_fn_value.lu`), so the running row is
 //! `unsupported` there; lupin 0.1.42 through 0.1.44 declined a nested fn
 //! with a moded parameter (`unsupported`) and ran the modeless ones.
-//! lupin 0.1.45 (is68, wolf-interp#169; the 0.2.22 pairing, r27) holds a
+//! lupin 0.1.45 (wolf-interp#172, wolf-interp#169; the 0.2.22 pairing, r27) holds a
 //! nested fn to its declared modes as a module fn: the spelled call runs
 //! with the compiler's bytes, the omitted `mut` is E1007, and the
 //! moved-out parameter traps `use-after-move` at the caller's read.

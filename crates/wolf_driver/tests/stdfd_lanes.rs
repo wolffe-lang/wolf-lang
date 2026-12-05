@@ -12,8 +12,8 @@
 //! "names" over every function the module held, so `use std.signal`
 //! alone made the hub there, while the release tier, after its
 //! dead-function walk, made none. boreutils' `cat` and `wc` with `>&-`
-//! went red on the dev tier at 0.2.31 (bu26, boreutils `792ad31`
-//! `notes/bu26/probes/fd1s.lu`, here byte for byte as `stdfd/fd1s.lu`).
+//! went red on the dev tier at 0.2.31 (boreutils#38, boreutils `792ad31`
+//! `fd1s.lu`, here byte for byte as `stdfd/fd1s.lu`).
 //!
 //! Every program runs with 0, 1 and 2 closed in turn: on unix closed in
 //! the child between fork and exec, on windows started with that
@@ -305,7 +305,7 @@ fn every_run(test: &str, names: &[&str], check: impl Fn(&str, &Run, &Run, i32)) 
     }
 }
 
-/// bu26's probe itself, byte for byte. It reports on standard error, so
+/// boreutils#38's probe itself, byte for byte. It reports on standard error, so
 /// the runs with 0 and 1 closed are read: `fs_fstat(1)` answers `io`
 /// with 1 closed and ok otherwise, and on linux no `/proc/self/fd` line
 /// names the closed descriptor. With 2 closed it must still exit 0 (its

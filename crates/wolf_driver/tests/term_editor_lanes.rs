@@ -1,4 +1,4 @@
-//! s234 (wolf-lang#719, W05; pelt's sh11 line editor) — what a line
+//! wolf-lang#725 (wolf-lang#719, W05; pelt#22 line editor) — what a line
 //! editor asks of the terminal, driven through a pseudo-terminal on every
 //! machine. `[os.term.size]`, `[os.term.chars]`, `[os.term.mode]`'s
 //! `FLOW` and `EXTENDED`, `[os.signal.wait.fd]`, and s232's `RESIZE`.
@@ -17,8 +17,8 @@
 //!
 //! Red at trunk `549dea59`: every fixture is E0301 (none of the three
 //! names exists), a compile error the gate fails on. The pelt witnesses
-//! these come from (`notes/sh06-evidence/witness/`,
-//! `notes/sh11-evidence/witness/`) were run at trunk and at the head for
+//! these come from (pelt#8's and
+//! pelt#22's) were run at trunk and at the head for
 //! the PR's evidence.
 //!
 //! Machines: the checked machine under `conform-run --checked`, the

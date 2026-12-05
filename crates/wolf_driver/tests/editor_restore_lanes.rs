@@ -1,6 +1,6 @@
 //! s248 (wolf-lang#794; ruling #93 R1 C; yew `docs/MAP.md` §5 G1) — the
 //! runtime restores the terminal on every exit it owns,
-//! `[os.term.restore]`. yw00's witness (`notes/yw00-evidence/witness/
+//! `[os.term.restore]`. yew#1's witness (`
 //! trap-leaves-raw.lu`: raw mode, then a bounds trap, and the shell's
 //! `stty` after reads `-icanon -echo`) re-run here with
 //! `os_term_restore_at_exit`, and the same under every other way out:
@@ -32,8 +32,8 @@
 //! `taskset` on four CPUs of the allocation (wolf-lang#570).
 //!
 //! Red at s248's prediction commit: E0301 (the name does not exist); at
-//! 0.2.33, yw00's witness and every row without the call leave the
-//! terminal `-icanon -echo` (s248's §2, kasumi `~/lanes/s248/ev/w0/`).
+//! 0.2.33, yew#1's witness and every row without the call leave the
+//! terminal `-icanon -echo` (wolf-lang#804's §2).
 
 #![cfg(unix)]
 

@@ -449,7 +449,7 @@ mod unix {
         }
     }
 
-    /// wolf-lang#923 (scent#8, ct03): on macOS 0.2.35's native process
+    /// wolf-lang#923 (scent#8): on macOS 0.2.35's native process
     /// aborted in Rust's `env::args` (`called Result::unwrap() on an Err
     /// value: "\xFF"`, SIGABRT) before the program could read a byte
     /// argument. `[os.env.argv]` says what the text reader owes instead,

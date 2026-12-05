@@ -19,7 +19,7 @@
 //! the by-path row is that machine's witness).
 //!
 //! lupin 0.1.55 (the 0.2.34 pairing, record commit `e642f26`) loses the
-//! bytes too, measured on kasumi, and so does 0.1.56 (the 0.2.35 pairing,
+//! bytes too, as measured, and so does 0.1.56 (the 0.2.35 pairing,
 //! record commit `28547b4`): each run of the failed-write row is pinned
 //! by version AND commit, so a newer lupin that still loses them
 //! reds by name (wolf-interp owes the mirror). It declines `/dev/full`
@@ -168,7 +168,7 @@ fn corpus(rel: &str) -> PathBuf {
 /// (version, record commit, verdict, stdout).
 type Pin = (&'static str, &'static str, &'static str, &'static str);
 
-/// lupin 0.1.55 and 0.1.56 lose the 17 bytes (kasumi, s260): the source
+/// lupin 0.1.55 and 0.1.56 lose the 17 bytes (wolf-lang#896): the source
 /// stands at 17, the retry is `eof` and `main`'s `?` ends the run with it.
 const FAILED_WRITE_PRE_MIRROR: &[Pin] = &[
     (

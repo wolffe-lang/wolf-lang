@@ -4,7 +4,7 @@
 //! program's switch carries it with `wolf_rt_ambient_get` /
 //! `wolf_rt_ambient_set`.
 //!
-//! The witness is pax's px06 shape (`kernel/heapthreads`) without a
+//! The witness is pax#10's shape (`kernel/heapthreads`) without a
 //! kernel (`fixtures/freestanding_threads/`): one user-space process,
 //! two stacks, a cooperative switch in assembly (`threads.S`), kw12's
 //! bump allocator hook in wolf, and two threads of control, each inside
@@ -29,7 +29,7 @@
 //! `wolf_rt_ambient_get` is called through `extern "c"`, but no assembly
 //! source the manifest lists defines it` (exit 2), and the control with
 //! the two calls removed printed `region ra 0 bytes, region rb 1008
-//! bytes` on both tiers — px06's numbers (kasumi `~/lanes/s223/`).
+//! bytes` on both tiers — pax#10's numbers (wolf-lang#646's evidence).
 //! A toolchain without the x86_64-unknown-none target cannot build the
 //! archive: the rows then SKIP LOUDLY, and fail under
 //! WOLF_RT_NONE_REQUIRE=1, which every CI job sets. A failed build

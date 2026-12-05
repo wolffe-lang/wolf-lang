@@ -15,8 +15,8 @@
 //! own rule (a call kills every non-exhaustive region's availability)
 //! was right and never saw the load.
 //!
-//! Rows, each seen red at 294d626d on kasumi
-//! (`~/lanes/s214/evidence/`, digests in the PR):
+//! Rows, each seen red at 294d626d
+//! (wolf-lang#607's evidence, digests in the PR):
 //!
 //! 1. the issue's witness and a read-call-read (`corpus/memory/
 //!    static_var_call_writes.lu`): native and release printed `0 0 0`;

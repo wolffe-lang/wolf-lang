@@ -6,8 +6,8 @@
 //! lookups) with wolf-std's `map.set`/`map.get` bodies over a local `Eq`.
 //! `get` walks `m.pairs()`, and at trunk `b16353e8` every walk copied the
 //! whole entry buffer into a fresh list in the caller's region, so N gets
-//! kept N² × 24 bytes: 2,356 MB at N = 10,000 on nomad, against 2.2 MB for
-//! the same program in C (`notes/s273-evidence/`). A walk whose body never
+//! kept N² × 24 bytes: 2,356 MB at N = 10,000, against 2.2 MB for
+//! the same program in C (wolf-lang#1002's evidence). A walk whose body never
 //! names the map now reads the map's own entries. The row is the cost of
 //! an entry: what N more entries add to the peak resident set, divided by
 //! N — `wait4(2)`'s `ru_maxrss` (kibibytes on linux, bytes on macOS),

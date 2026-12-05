@@ -1,4 +1,4 @@
-//! s254 (wolf-lang#820, #818; yew yw02 G30, G32) — what an editor's save
+//! wolf-lang#848 (wolf-lang#820, #818; yew#7 G30, G32) — what an editor's save
 //! path, its journal and its clipboard met as prelude absences, as rows on
 //! every machine: `access(2)` (`[os.fs.access]`), the open that does not
 //! follow a final link (`[os.fs.open.nofollow]`), the advisory lock
@@ -866,7 +866,7 @@ forged_wait=unsupported\n";
     );
 }
 
-/// yew yw02's `clip-pipe-write-blocks` (rg1), written with the calls: 1 MiB
+/// yew#7's `clip-pipe-write-blocks` (rg1), written with the calls: 1 MiB
 /// into a pipe nobody reads ends in a deadline, not a park (at 0.2.34 it
 /// exited 124 under `timeout 3`). unix: windows has no non-blocking pipe.
 #[cfg(unix)]

@@ -22,7 +22,7 @@
 //! shorthand (wolffe-lang/wolf-interp#159): its measured answers are
 //! pinned by version below as pre-mirror (s180's design), so a newer
 //! lupin that still differs from its own longhand reds by name. The
-//! pins were dropped at the 0.1.43 pairing (r25): 0.1.43 carries is62's
+//! pins were dropped at the 0.1.43 pairing (r25): 0.1.43 carries wolf-interp#165's
 //! #159 mirror and gives every row its longhand's answer.
 
 mod lane_exit;

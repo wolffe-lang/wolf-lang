@@ -83,8 +83,8 @@ fn a_conform_run_ice_fails() {
     );
 }
 
-/// wolf-lang#620: pkg.rs's diamond read this exact stderr (kasumi, GNU
-/// ld via collect2; hasu's binutils 2.46 prints the same line) as a
+/// wolf-lang#620: pkg.rs's diamond read this exact stderr (GNU
+/// ld via collect2; another host's binutils 2.46 prints the same line) as a
 /// skip. A link error is the compiler's defect, never the host's.
 #[test]
 #[should_panic(expected = "failed to LINK")]

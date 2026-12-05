@@ -10,7 +10,7 @@
 //! call, so the argument's write was overwritten by the stale copy:
 //! `(mut p).set_x({ p.z = 9; p.z })` printed `10 3` where checked
 //! printed `10 9` (trunk `c51a314d` and the 0.2.19 archive alike;
-//! kasumi `~/lanes/s193/evidence/probes-trunk-c51a314d.log`). The
+//! wolf-lang#502's `probes-trunk-c51a314d.log`). The
 //! write-back now carries the view set's fields only, each rebuilt
 //! into the variable's current value (`wolf_wir`'s `WriteBackShape::
 //! View`). An element receiver and a re-lent `mut self` lend an
@@ -25,7 +25,7 @@
 //! lupin's column is wolf-interp's: 0.1.42 writes the receiver back
 //! whole too, on every row here, the element and re-lent forms
 //! included. It is pinned pre-mirror by version with those answers;
-//! any later lupin must give the checked bytes (is62 moves lupin).
+//! any later lupin must give the checked bytes (wolf-interp#165 moves lupin).
 
 mod lane_exit;
 
@@ -191,7 +191,7 @@ fn check(machine: &str, entry: &Path, obs: &Obs, want: Want<'_>) {
 }
 
 /// lupin releases measured before the mirror of wolf-lang#494: 0.1.42.
-/// Emptied at the 0.1.43 pairing (r25): 0.1.43 carries is62's view-set
+/// Emptied at the 0.1.43 pairing (r25): 0.1.43 carries wolf-interp#165's view-set
 /// write-back and gives the checked bytes on every row.
 const PRE_VIEW_LUPIN: &[&str] = &[];
 

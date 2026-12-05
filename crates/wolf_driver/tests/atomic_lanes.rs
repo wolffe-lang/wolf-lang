@@ -8,7 +8,7 @@
 //! orders and pointees it takes, where it needs the ring, and the UB
 //! rows it reaches.
 //!
-//! Measured at trunk a3465f87 (kasumi, `~/lanes/kw11/evidence/
+//! Measured at trunk a3465f87 (wolf-lang#593's evidence, `
 //! rows-trunk-a3465f87.log` 07e83269…): on the three wolfgang machines
 //! every row that spells `fence` was fail(E0301) ("nothing named `fence`
 //! is in scope") and every other row `unsupported` ("this raw-pointer
@@ -22,7 +22,7 @@
 //! is wolf-interp#194). A newer lupin must answer what the clause says.
 //! 0.1.47 (r29) and 0.1.48 (the 0.2.25 pairing, r30; #194 still open)
 //! answered every row as 0.1.46 did, measured. 0.1.49 (the 0.2.26
-//! pairing, r31) carries is74's mirror: the pins are dropped, and on the
+//! pairing, r31) carries wolf-interp#201's mirror: the pins are dropped, and on the
 //! UB rows lupin is held to the verdict, row and clause, its `ub` record
 //! carrying no diagnostic (wolf-lang#606). It still traps `race` on the
 //! plain counter, measured, so that check names 0.1.49 too, and 0.1.50
@@ -225,7 +225,7 @@ struct Pin<'a> {
 /// `Order` mark or `fence` (measured at kw11's head, `rows-*.log`).
 /// 0.1.47 (the 0.2.24 pairing, r29) and 0.1.48 (the 0.2.25 pairing,
 /// r30) answered the same, measured row by row. 0.1.49 (the 0.2.26
-/// pairing, r31) carries is74's mirror (#194): every pin is dropped.
+/// pairing, r31) carries wolf-interp#201's mirror (#194): every pin is dropped.
 const PRE_MIRROR: &[Pin<'static>] = &[];
 
 fn assert_obs(who: &str, row: &str, obs: &Obs, want: Want<'_>) {

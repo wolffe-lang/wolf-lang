@@ -1,7 +1,7 @@
 //! kw02 (wolf-lang#513, #521, #514; STATUS #31 K9(b) = B, #32 R1): the
 //! membrane rows on every machine.
 //!
-//! Measured at trunk 10a16d87 (kasumi, `~/lanes/kw02/evidence/
+//! Measured at trunk 10a16d87 (wolf-lang#549's evidence, `
 //! rows-trunk.log`): `raw_ptr_private_sig` and `raw_ptr_mut_param` were
 //! E1302 on all four machines; `extern_c_outside_unsafe` was
 //! `unsupported` on all four (the compiled tiers refused the call at
@@ -13,7 +13,7 @@
 //!
 //! lupin 0.1.44 (the 0.2.21 pairing) and 0.1.45 (the 0.2.22 pairing,
 //! r27) applied E1302 to every signature and had no C ABI, each parting
-//! pinned by version. 0.1.46 (the 0.2.23 pairing, r28) carries is70's
+//! pinned by version. 0.1.46 (the 0.2.23 pairing, r28) carries wolf-interp#189's
 //! mirror (wolf-interp#181) and answers what the compiler answers on
 //! every row: the four pins are dropped, and lupin is held to its
 //! column like every other machine.

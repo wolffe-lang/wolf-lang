@@ -218,7 +218,7 @@ fn main() -> !int {
     print(\"{d.title}, {d.meta.words} words\")
 ";
 
-/// The maintainer's witness: the book's example plus one line that
+/// The witness: the book's example plus one line that
 /// reads the moved leaf. `corpus/memory/move_field_use_after.lu`.
 #[test]
 fn reading_a_moved_field_is_refused_on_every_lane() {

@@ -1,4 +1,4 @@
-//! s192 (wolf-lang#487, found by is63). A `mut` receiver is the
+//! wolf-lang#495 (wolf-lang#487, found by wolf-interp#161). A `mut` receiver is the
 //! call's first argument (`[mem.tier0.excl.4]`): its own arguments may
 //! READ it and see the value from before the call, but a WRITE, MOVE,
 //! re-claim (`mut`) or lend of it inside them is E1002 on the checked,
@@ -22,10 +22,10 @@
 //!
 //! lupin's column is wolf-interp's. lupin 0.1.42 holds no receiver claim
 //! while the arguments run: it answers `ub(mem.ub)` where its Tree
-//! Borrows model catches the access, and RUNS the rest (measured, kasumi
-//! `~/lanes/s192/evidence/probes-trunk-57805e35.log`). 0.1.42 is pinned
+//! Borrows model catches the access, and RUNS the rest (measured, wolf-lang#495's
+//! `probes-trunk-57805e35.log`). 0.1.42 is pinned
 //! pre-mirror by version with those answers, row by row; any later
-//! lupin must trap `exclusivity` (is62 moves lupin).
+//! lupin must trap `exclusivity` (wolf-interp#165 moves lupin).
 
 mod lane_exit;
 
@@ -191,7 +191,7 @@ fn check(machine: &str, entry: &Path, obs: &Obs, want: Want<'_>) {
 }
 
 /// lupin releases measured before the mirror of wolf-lang#487: 0.1.42.
-/// Emptied at the 0.1.43 pairing (r25): 0.1.43 carries is62's receiver
+/// Emptied at the 0.1.43 pairing (r25): 0.1.43 carries wolf-interp#165's receiver
 /// claim (wolffe-lang/wolf-interp#164) and traps `exclusivity` on every row.
 const PRE_RECEIVER_LUPIN: &[&str] = &[];
 
@@ -334,7 +334,7 @@ fn a_write_of_a_view_set_receivers_field_in_its_argument_is_refused() {
 
 // ------------------------------------------------------ what still runs --
 
-/// Header and whole reads, a block's own local, bu12's sibling-field
+/// Header and whole reads, a block's own local, a sibling-field
 /// read, a sibling-field write, element-receiver reads, a different
 /// literal element written, a write after the call, a view-set field
 /// read. Every machine, every lupin.

@@ -179,7 +179,7 @@ fn every_lane_says(entry: &Path, want: &str, lupin_pre_mirror: &[(&str, &str)]) 
     }
 }
 
-/// is60's c14/c18/c19: `let s = xs[lo()..hi()]` (the control),
+/// wolf-interp#154's c14/c18/c19: `let s = xs[lo()..hi()]` (the control),
 /// `let n = xs[lo()..hi()].len`, and `"{xs[lo()..hi()].len}"`. Red at
 /// trunk c2401f05 on the checked lane (`len` twice, `hole` three times).
 #[test]

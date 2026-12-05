@@ -8,11 +8,11 @@
 //! refused; a piece bound by a `for` was not, because the mem tier gave
 //! the loop binding no sites at all — so `last = w` returned out of the
 //! region printed from freed bytes on checked, native and release, while
-//! lupin at is68 (wolf-interp#126) traps `region-fault`. The loop binding
+//! lupin at wolf-interp#172 (wolf-interp#126) traps `region-fault`. The loop binding
 //! now carries the iterable's sites, less the LIST a view call
 //! allocates (it holds no piece's bytes).
 //!
-//! The gate also runs is68's 19 view-escape shapes, every one already
+//! The gate also runs wolf-interp#172's 19 view-escape shapes, every one already
 //! E1010, and a legal row whose every line must keep running.
 //!
 //! Why a driver test beside the corpus rows (s171's lesson, wave 45):
@@ -137,16 +137,16 @@ fn corpus(rel: &str) -> PathBuf {
     p
 }
 
-/// lupin releases that predate wolf-interp#126 (is68): they run every
-/// view escape to `exit(0)`. is68's own build reported the same
+/// lupin releases that predate wolf-interp#126 (wolf-interp#172): they run every
+/// view escape to `exit(0)`. wolf-interp#172's own build reported the same
 /// version and trapped, so a pinned version may answer either. Emptied
-/// at the 0.1.45 pairing (r27): 0.1.45 carries is68 and traps every one.
+/// at the 0.1.45 pairing (r27): 0.1.45 carries wolf-interp#172 and traps every one.
 const PRE_VIEW_TRAP_LUPIN: &[&str] = &[];
 
 /// lupin releases that run a `return` out of a region block
-/// (wolf-interp#178): is68 included. 0.1.45 (the 0.2.22 pairing, r27)
+/// (wolf-interp#178): wolf-interp#172 included. 0.1.45 (the 0.2.22 pairing, r27)
 /// still ran it. Emptied at the 0.1.46 pairing (r28): 0.1.46 carries
-/// is70's mirror of #178 and traps it.
+/// wolf-interp#189's mirror of #178 and traps it.
 const PRE_RETURN_TRAP_LUPIN: &[&str] = &[];
 
 const RULED_LUPIN: &str = "trap(region-fault)";
@@ -250,7 +250,7 @@ fn a_piece_through_a_place_a_chain_or_a_block_value_is_refused() {
 }
 
 /// `return w` from inside the loop. Red at trunk dfcc2f13; lupin runs
-/// it at 0.1.44 and at is68 (wolf-interp#178).
+/// it at 0.1.44 and at wolf-interp#172 (wolf-interp#178).
 #[test]
 fn a_piece_returned_from_inside_the_loop_is_refused() {
     refused_everywhere(
@@ -314,10 +314,10 @@ fn pieces_whose_bytes_outlive_the_region_still_run() {
     }
 }
 
-/// is68's 19 view-escape shapes (wolf-interp `tests/rulings_is68/
+/// wolf-interp#172's 19 view-escape shapes (wolf-interp `tests/rulings_is68/
 /// v126_*`, the rows that are not `for` pieces or controls), verbatim.
 /// Every one was already E1010 on the three tiers at trunk dfcc2f13;
-/// lupin traps each from is68 on.
+/// lupin traps each from wolf-interp#172 on.
 const IS68_SHAPES: &[(&str, &str)] = &[
     (
         "v126_block_value",

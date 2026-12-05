@@ -3,7 +3,7 @@
 //! code: no `else` arm, no statement after the park, no caller one frame
 //! up; the join answers `killed`.
 //!
-//! Measured at the control, wolf 0.2.34 (`9da7bdc`, kasumi, in an
+//! Measured at the control, wolf 0.2.34 (`9da7bdc`, in an
 //! archlinux container, `docs/s260-the-three-wrong-answers.md`), native
 //! and release alike: the reactor's waits (`net_read`, `net_accept`,
 //! `net_write`) and the signal hub's (`os_signal_wait`,

@@ -7,8 +7,8 @@
 //! compiled tiers keep the natural alignment (O12, which
 //! `raw_align_ir.rs` holds release's IR to) and run it undefined.
 //!
-//! Measured at trunk 8edac3ee = the v0.2.23 archive (kasumi,
-//! `~/lanes/s209/evidence/rows-trunk-archive.log`): every misaligned
+//! Measured at trunk 8edac3ee = the v0.2.23 archive (wolf-lang#587's evidence,
+//! `rows-trunk-archive.log`): every misaligned
 //! row was `exit(0)` on the checked machine, native, release and lupin
 //! 0.1.46 alike — the checked machine defined the access the compiled
 //! tiers assume aligned. A field read through a raw element (`g[0].f`)
@@ -24,7 +24,7 @@
 //! only a `fail` carries one), so lupin is held to the verdict, the row
 //! and the clause, not to the checked machine's E1401. Its packed and
 //! repr(c) rows stop earlier, at wolf-interp#188 (no `packed`, no struct
-//! pointee); 0.1.48 (the 0.2.25 pairing, r30) admits `packed` (is73) but
+//! pointee); 0.1.48 (the 0.2.25 pairing, r30) admits `packed` (wolf-interp#199) but
 //! still read a struct element as bytes (wolf-interp#205). 0.1.49 (the
 //! 0.2.26 pairing, r31) carries s213's struct pointee: both rows answer
 //! the clause and every pin is dropped.
@@ -330,7 +330,7 @@ const NO_PIN: &[Pin<'static>] = &[];
 /// four bytes past an aligned base is L4 at `s[0].b`. lupin 0.1.46 and
 /// 0.1.47 have no struct pointee (a `*Pair` reads as bytes,
 /// wolf-interp#188; measured on 0.1.47 at r29). 0.1.48 (the 0.2.25
-/// pairing, r30) answers the same after is73 closed #188, measured; the
+/// pairing, r30) answers the same after wolf-interp#199 closed #188, measured; the
 /// pin was re-keyed to wolf-interp#205; dropped at 0.1.49 (r31).
 #[test]
 fn a_misaligned_repr_c_element_is_row_l4() {
@@ -364,7 +364,7 @@ fn an_aligned_access_of_every_width_is_defined() {
 /// `u64` field at offset 2 (and 12, in the second element) read
 /// through `g[i].base` is defined on every machine — never L4. lupin
 /// 0.1.46 and 0.1.47 refuse `packed` by name (E0817, wolf-interp#188).
-/// 0.1.48 (the 0.2.25 pairing, r30) admits `packed` (is73, #188 closed)
+/// 0.1.48 (the 0.2.25 pairing, r30) admits `packed` (wolf-interp#199, #188 closed)
 /// and then reads the `*Grid` element as bytes: `unsupported`, "has no
 /// member `limit`", measured. Kept with the verdict changed (ruled at
 /// r30), keyed to wolf-interp#205; dropped at 0.1.49 (r31).

@@ -243,7 +243,7 @@ fn build_status(dir: &Path) -> (i32, String) {
 /// is the whole clause: 1 is what a program that RAN and returned an
 /// error exits with, and the two were indistinguishable at the process
 /// level. wolf-book's runner carried four pin bumps of false-green
-/// `run(exit=1)` fences on exactly this confusion (bs46).
+/// `run(exit=1)` fences on exactly this confusion (wolf-book#51).
 #[test]
 fn a_static_rejection_exits_two_and_never_collides_with_a_run() {
     let bad = fixture("exit-illegal", ILLEGAL);

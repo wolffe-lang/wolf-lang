@@ -209,7 +209,7 @@ fn both_wolfgang_lanes_reject(entry: &Path, code: &str) {
 
 // ------------------------------------------------ what must RUN ----
 
-/// ws37's witness, narrowed twice, moving lobo's pin to 0.2.16.
+/// lobo#27's witness, narrowed twice, moving lobo's pin to 0.2.16.
 /// `corpus/memory/mut_claim_if_else.lu`.
 #[test]
 fn both_arms_of_an_if_else_may_claim_the_same_place() {
@@ -272,7 +272,7 @@ fn main() -> !int {
     every_lane_runs(&entry, "2\n");
 }
 
-/// ws37's second witness: every arm of a `match` claims the place, and
+/// lobo#27's second witness: every arm of a `match` claims the place, and
 /// a later call claims it again. 0.2.16 named the FIRST arm, which is
 /// what pinned the cause to block-index order.
 /// `corpus/memory/mut_claim_match_arms.lu`.
@@ -311,7 +311,7 @@ fn main() -> !int {
     every_lane_runs(&entry, "4\n");
 }
 
-/// bu07's shape — the exit convention's most ordinary one, and the one
+/// boreutils#12's shape — the exit convention's most ordinary one, and the one
 /// that cost boreutils 12 sites: write under a condition, then call
 /// the shared writer. `corpus/memory/mut_claim_cond_write.lu`.
 #[test]

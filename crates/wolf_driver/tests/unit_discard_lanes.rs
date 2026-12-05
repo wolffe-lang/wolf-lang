@@ -144,7 +144,7 @@ fn corpus(rel: &str) -> PathBuf {
 
 /// A lupin answer measured on a release that predates a mirror, pinned
 /// by version so a newer lupin that still differs reds by name (s180's
-/// design). is68's build reports the same version as the archive, so a
+/// design). wolf-interp#172's build reports the same version as the archive, so a
 /// pinned version may also give the ruled answer.
 type Pin = (&'static str, &'static str, &'static str);
 
@@ -219,8 +219,8 @@ fn a_unit_fn_returns_unit_when_its_tail_raises() {
 
 /// A unit `main` whose tail raises exits 0. Red at trunk dfcc2f13:
 /// checked answers `exit(1)`, `hi\nerror: bad`, as lupin 0.1.44 did
-/// (is68 mirrored it, wolf-interp#103). The pin was dropped at the
-/// 0.1.45 pairing (r27): 0.1.45 carries is68 and exits 0.
+/// (wolf-interp#172 mirrored it, wolf-interp#103). The pin was dropped at the
+/// 0.1.45 pairing (r27): 0.1.45 carries wolf-interp#172 and exits 0.
 #[test]
 fn a_unit_main_whose_tail_raises_exits_zero() {
     every_lane_says(
@@ -234,7 +234,7 @@ fn a_unit_main_whose_tail_raises_exits_zero() {
 
 /// An else-less `if`'s value is `()` whether its tail succeeds or
 /// raises. Red at trunk dfcc2f13: checked prints `3 none`. lupin 0.1.44
-/// printed `3 none` and is68's `() none` (wolf-interp#179); 0.1.45 (the
+/// printed `3 none` and wolf-interp#172's `() none` (wolf-interp#179); 0.1.45 (the
 /// 0.2.22 pairing, r27) printed `() none`. The pin was dropped at the
 /// 0.1.46 pairing (r28): 0.1.46 carries s208's mirror and prints `() ()`.
 #[test]
