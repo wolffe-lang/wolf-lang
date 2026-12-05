@@ -119,7 +119,7 @@ fn parity(file: &str, want_verdict: &str, want_stdout: &str) {
     }
 }
 
-/// The wolf-lang#37 and #45 litmus crosses: listen/port/connect/write/accept/read/
+/// The `dae8ea0` litmus crosses: listen/port/connect/write/accept/read/
 /// close agree on all three lanes, byte for byte.
 #[test]
 fn echo_roundtrip_agrees_on_every_lane() {
@@ -134,7 +134,7 @@ fn refused_row_agrees_on_every_lane() {
 }
 
 /// The `7b5897b` timeout witness: `net_deadline` arms the budget and a
-/// read against a silent peer times out — the tag declared at wolf-lang#37 and #45,
+/// read against a silent peer times out — the tag declared at `dae8ea0`,
 /// witnessed on every lane that can express it (#45's builtin half).
 #[test]
 fn read_deadline_timeout_agrees_on_every_lane() {

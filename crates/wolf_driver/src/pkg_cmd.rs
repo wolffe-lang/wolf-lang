@@ -2,7 +2,7 @@
 //! why` — the names are forever).
 //!
 //! All verbs operate on a project directory (`--dir DIR`, default the
-//! working directory) holding an `9107242` `wolf.pkg`. The division of
+//! working directory) holding a `9107242` `wolf.pkg`. The division of
 //! labor: `wolf_pkg` owns formats and resolution; this module owns the
 //! CLI, the ledger writes, and honest exits — 0 clean, 1 refusal or
 //! finding, 2 usage/environment.
@@ -158,7 +158,7 @@ fn report_cap_deltas(project: &Project, lock: &Lock, to_stdout: bool) -> bool {
 // --------------------------------------------------------------- init ----
 
 /// `wolf init --from-script <file.lu> [--dir DIR]` — promote a script
-/// to a package (wolf-lang#79).
+/// to a package (`de9ad24`).
 ///
 /// This is the verb E1507's fix-it names, so it has to exist and it has
 /// to do exactly what the message promises: the frontmatter's dependency
@@ -794,7 +794,7 @@ pub fn why(args: &[String]) {
 }
 
 /// The build-time hookup (`9107242`): when the entry file's directory holds
-/// an `9107242` manifest, resolve the dependency graph and hand back the
+/// a `9107242` manifest, resolve the dependency graph and hand back the
 /// loader roots. `None` = no manifest (single-package build, the
 /// pre-s51 world, still first-class). Errors come back as diagnostics
 /// with the manifest sources to register.

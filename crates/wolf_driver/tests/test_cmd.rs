@@ -1,4 +1,4 @@
-//! wolf-lang#37 and #45 acceptance — `wolf test` end-to-end through the `wolf` binary:
+//! `dae8ea0` acceptance — `wolf test` end-to-end through the `wolf` binary:
 //! discovery (`*_test.lu`, `test_*` fns, black-box `main` fallback),
 //! verdict mapping (assert failure = `trap(assert)`), exit-code
 //! discipline (0 all pass; 1 any failure or unsupported; 2 usage),
@@ -180,7 +180,7 @@ fn compile_error_fails_the_run() {
 }
 
 /// #75, wolf-lang#427: `wolf test` honours `--error-limit`. `build` and `run`
-/// have capped their reports since wolf-lang#75; this surface printed every
+/// have capped their reports since `3b3c521`; this surface printed every
 /// diagnostic a wrecked test module could produce, which is exactly
 /// the terminal-scrolling the cap exists to prevent.
 #[test]

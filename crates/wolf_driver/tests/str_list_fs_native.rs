@@ -623,7 +623,7 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     // ambient-region enter/leave pair; `e794ea7` the validating byte source
     // (`str_from_utf8`, wolf-lang#58); `17ba766` the ten fs entries of
     // #51/#52 plus `os_exe` (#69); `7b5897b` the eight net entries (#118's
-    // first crossing — seven wolf-lang#37 and #45 builtins plus `net_deadline`); `3f4a007`
+    // first crossing — seven `dae8ea0` builtins plus `net_deadline`); `3f4a007`
     // the four json kernels plus the process trio (#118's last
     // crossing — the checked-native builtin split closes); `d99d81a` the
     // three signal-reception entries (#126: listen/wait/raise); `64a38f3`

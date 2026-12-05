@@ -260,7 +260,7 @@ fn main() {
         Some("audit") => pkg_cmd::audit(&args[1..]),
         Some("tree") => pkg_cmd::tree(&args[1..]),
         Some("why") => pkg_cmd::why(&args[1..]),
-        // wolf-lang#79: documentation and the script-mode cache.
+        // `de9ad24`: documentation and the script-mode cache.
         Some("doc") => doc_cmd::doc(&args[1..]),
         Some("cache") => script_cmd::cache(&args[1..]),
         Some("profile") => profile_cmd::profile(&args[1..]),
@@ -1198,7 +1198,7 @@ fn compile_native_inner(
     sources: &mut Sources,
     opts: &BuildOpts,
     // `resolved`: a dependency graph the caller already resolved —
-    // script mode (wolf-lang#79), whose manifest rode in the script's `//!` block
+    // script mode (`de9ad24`), whose manifest rode in the script's `//!` block
     // rather than in a `wolf.pkg` on disk. `None` means "look for a
     // manifest next to the entry", the `9107242` project path.
     resolved: Option<&wolf_pkg::Project>,
@@ -3161,7 +3161,7 @@ struct BuildCli {
     /// Arguments after the file (`wolf run prog.lu -- args…` or just
     /// trailing words): the program's argv.
     prog_args: Vec<std::ffi::OsString>,
-    /// wolf-lang#79 script-mode posture (`--locked`, `--update`, `--offline`,
+    /// `de9ad24` script-mode posture (`--locked`, `--update`, `--offline`,
     /// `--yes`). Ignored by `wolf build` of a non-script.
     script: script_cmd::Posture,
 }
@@ -3624,7 +3624,7 @@ fn run(args: &[String], raw: &[std::ffi::OsString]) {
             }
         }
     }
-    // wolf-lang#79 script mode: a file that announces itself with `#!` or with a
+    // `de9ad24` script mode: a file that announces itself with `#!` or with a
     // `pkg { … }` frontmatter block is a first-class package whose state
     // lives in the cache, never next to the script.
     let text = std::fs::read_to_string(&cli.file).unwrap_or_default();
@@ -3681,7 +3681,7 @@ fn run(args: &[String], raw: &[std::ffi::OsString]) {
     }
 }
 
-/// The script-mode half of `wolf run` (wolf-lang#79). Never returns: a script
+/// The script-mode half of `wolf run` (`de9ad24`). Never returns: a script
 /// either execs its program or exits with a reason.
 ///
 /// The warm path is the point. Second run: read the file, hash it with
@@ -3694,7 +3694,7 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
     let mut sources = Sources::new();
     let mut text = text.to_string();
     let mut script = script_cmd::prepare(&path, &text, cli.script, &mut sm, &mut sources);
-    // The prompt (wolf-lang#79 §3): in SCRIPT mode a missing dependency is a
+    // The prompt (`de9ad24` §3): in SCRIPT mode a missing dependency is a
     // question — project mode keeps the `9107242` error-with-fix-it, and
     // nothing here changes that. Answered once, then re-resolved: the
     // accepted entry is real frontmatter, so the second pass runs the
@@ -3806,7 +3806,7 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
         std::process::exit(2);
     }
     // Artifacts live in the cache, so the script's own directory is
-    // never written to (wolf-lang#79: "no cache writes beyond builds/").
+    // never written to (`de9ad24`: "no cache writes beyond builds/").
     cli.opts.cache_root = Some(script.build_dir.clone());
     let mut sources = Sources::new();
     match compile_native(

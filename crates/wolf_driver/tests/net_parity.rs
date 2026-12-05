@@ -1,4 +1,4 @@
-//! wolf-lang#37 and #45 — the net row-tag mapping pinned across the seam: wolf_rt and
+//! `dae8ea0` — the net row-tag mapping pinned across the seam: wolf_rt and
 //! wolf_mem may not see each other (the locked graph), so each
 //! carries the `io::ErrorKind` → tag table by hand, and THIS test is
 //! the single place that proves they never drift — the `fmt_parity`
