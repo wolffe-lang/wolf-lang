@@ -1,5 +1,5 @@
 //! member: false
-//! s232 (wolf-lang#679; pelt's `pending/trap_ignore_usr1`) — a program
+//! wolf-lang#715 (wolf-lang#679; pelt's `pending/trap_ignore_usr1`) — a program
 //! ignores `USER` and `BROKEN_PIPE`; a child `sh` sends each to it and
 //! ends; the program lives. A child started now inherits both ignores
 //! across exec: a `sh` that sends each to itself survives to exit 0

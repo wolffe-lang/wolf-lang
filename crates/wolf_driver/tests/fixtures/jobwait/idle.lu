@@ -1,5 +1,5 @@
 //! member: false
-//! s242 (wolf-lang#680; `[os.signal.wait]`, `[os.signal.checked]`) — an
+//! wolf-lang#771 (wolf-lang#680; `[os.signal.wait]`, `[os.signal.checked]`) — an
 //! idle shell: parked in `os_signal_wait(CHILD | INTERRUPT)` beside a
 //! job that sleeps. The gate counts this process's context switches,
 //! every thread's, from outside while it is parked (linux,

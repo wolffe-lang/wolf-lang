@@ -1,4 +1,4 @@
-// s229 (wolf-lang#678): a function handed the bytes as a parameter spawns and joins before it returns: sound, and accepted.
+// wolf-lang#697 (wolf-lang#678): a function handed the bytes as a parameter spawns and joins before it returns: sound, and accepted.
 fn child(s: str, n: int) -> int {
     print("child sees: {s}")
     n

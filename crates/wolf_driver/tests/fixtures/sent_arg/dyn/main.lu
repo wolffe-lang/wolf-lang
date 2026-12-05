@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): a `dyn` value hides the channel: an opaque type answers as one that holds it.
+// wolf-lang#697 (wolf-lang#665): a `dyn` value hides the channel: an opaque type answers as one that holds it.
 trait Sink {
     fn put(self, s: str)
 }

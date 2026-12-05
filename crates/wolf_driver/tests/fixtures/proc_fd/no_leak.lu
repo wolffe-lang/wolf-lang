@@ -1,5 +1,5 @@
 //! member: false
-//! s215 (`[os.proc.fds]`, `[os.proc.spawn]`) — no descriptor of this
+//! `[os.proc.fds]`, `[os.proc.spawn]`: no descriptor of this
 //! program leaks into a child it did not map: with a file, a pipe and a
 //! listener open here, the child `ls /dev/fd/` lists its own
 //! descriptors, and `proc_fd_lanes.rs` compares the list with a control

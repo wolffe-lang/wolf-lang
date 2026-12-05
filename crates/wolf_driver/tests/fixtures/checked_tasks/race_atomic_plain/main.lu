@@ -1,4 +1,4 @@
-//! s226 witness — an atomic and a plain access race. One task adds to
+//! wolf-lang#657 witness — an atomic and a plain access race. One task adds to
 //! the word atomically, the other stores to it plainly; two atomic
 //! accesses never race, an atomic and an unordered plain one do
 //! (`[conc.mm.race.1]`): `trap(race)`.

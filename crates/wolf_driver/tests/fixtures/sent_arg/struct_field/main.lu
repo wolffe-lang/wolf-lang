@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): the bytes are reached through a struct argument's field.
+// wolf-lang#697 (wolf-lang#665): the bytes are reached through a struct argument's field.
 struct Doc {
     title: str,
     words: int,

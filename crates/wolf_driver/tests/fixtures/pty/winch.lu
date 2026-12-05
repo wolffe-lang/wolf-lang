@@ -1,5 +1,5 @@
 //! member: false
-//! s292 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`) — native
+//! wolf-lang#1091 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`) — native
 //! and release (the checked machine has no fork): the documented order. The
 //! pair is sized and VINTR set to Ctrl-G before the fork; the child leaves
 //! its session, opens the slave by name (its controlling terminal), listens

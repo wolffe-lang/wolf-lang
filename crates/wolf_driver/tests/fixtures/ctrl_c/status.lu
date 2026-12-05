@@ -1,5 +1,5 @@
 //! member: false
-//! s219 (wolf-lang#622, `[os.proc.job]`, `[os.proc.status]`) — no
+//! wolf-lang#636 (wolf-lang#622, `[os.proc.job]`, `[os.proc.status]`) — no
 //! terminal: a child leads a new process group, a second joins it by the
 //! first's pid, both are killed and their status is -9 (death by signal
 //! 9, never the `signal` row); `false` in a group of its own ends 1; a

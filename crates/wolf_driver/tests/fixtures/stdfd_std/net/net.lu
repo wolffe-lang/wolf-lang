@@ -1,4 +1,4 @@
-//! s245 (wolf-lang#778): the gate's stand-in for wolf-std's `std.net`
+//! wolf-lang#779 (wolf-lang#778): the gate's stand-in for wolf-std's `std.net`
 //! (the bundled std, `d37c911`), cut to the readiness set's shape of #778:
 //! a pure function a program may call, beside a wrapper over a call that
 //! can park, which a program calling only the pure one never reaches.

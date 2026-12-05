@@ -1,4 +1,4 @@
-/// The second fixture package (s51 dogfood): a dependency with a
+/// The second fixture package (`9107242` dogfood): a dependency with a
 /// manifest, consumed by `app` through a `path:` source.
 
 /// Twice the input plus one — dull on purpose; the wiring is the test.

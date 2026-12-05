@@ -1,4 +1,4 @@
-// s244: the deadline still decides beside other tasks. The caller sleeps
+// wolf-lang#776: the deadline still decides beside other tasks. The caller sleeps
 // 300 ms before it dials, so a `0` wait (which asks once and hands
 // nothing on) and a 50 ms wait both answer the empty list, and the
 // unbounded wait answers the door once the caller has run.

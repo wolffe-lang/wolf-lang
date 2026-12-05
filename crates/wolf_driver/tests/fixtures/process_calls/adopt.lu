@@ -1,5 +1,5 @@
 //! member: false
-//! s253 (wolf-lang#815, `[os.proc.adopt]`) — a program started with
+//! wolf-lang#847 (wolf-lang#815, `[os.proc.adopt]`) — a program started with
 //! descriptor 5 open on a file (`5>out`; the test opens it) adopts 5 as an
 //! fs handle, writes `R` through it and closes it; around that, the rows
 //! of every other number. yew's witness wrote to 5 with `fs_write_chunk(5,

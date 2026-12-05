@@ -1,5 +1,5 @@
 //! member: false
-//! s232 (wolf-lang#141, `[os.proc.self]`; pelt's `$$`, `$PPID`,
+//! wolf-lang#715 (wolf-lang#141, `[os.proc.self]`; pelt's `$$`, `$PPID`,
 //! `pending/pid`, `env/c_ppid`) — this process's id and its parent's,
 //! printed for the harness to hold against the process it started and
 //! itself; a child `sh` reports its `$PPID`, which must be this

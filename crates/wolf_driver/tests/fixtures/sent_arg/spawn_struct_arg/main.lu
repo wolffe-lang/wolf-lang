@@ -1,4 +1,4 @@
-// s229 (wolf-lang#678): the bytes are reached through a struct argument of the spawn.
+// wolf-lang#697 (wolf-lang#678): the bytes are reached through a struct argument of the spawn.
 struct Job { path: str, n: int }
 
 fn child(j: Job) -> int {

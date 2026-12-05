@@ -1,5 +1,5 @@
 /// A script's dependency, resolved through the same machinery a
-/// project's dependency is (s53): one resolver, one store, one ledger
+/// project's dependency is (wolf-lang#79): one resolver, one store, one ledger
 /// format, whether the manifest was a file or a doc comment.
 
 /// Twice the input plus one.

@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`; ruling asked: the `busy` rule) — the fork and the
+//! wolf-lang#803 (`[os.proc.fork]`; ruling asked: the `busy` rule) — the fork and the
 //! pool. While a task is parked in a channel receive, a fork from `main`
 //! answers `busy`; from inside a task it is `busy` too. Once the scope has
 //! ended (every task done, the workers idle and held for the fork), it

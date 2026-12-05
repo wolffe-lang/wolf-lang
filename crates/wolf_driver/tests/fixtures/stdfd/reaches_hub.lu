@@ -1,6 +1,6 @@
 //! member: false
-//! s245 (wolf-lang#778): a program that REACHES the calls which make the
-//! signal hub, so every tier makes it before `main` (ruling #80,
+//! wolf-lang#779 (wolf-lang#778): a program that REACHES the calls which make the
+//! signal hub, so every tier makes it before `main` (
 //! `[os.signal.hub]`). Started with a standard descriptor closed, the
 //! hub's pipes must not take it: the closed one stays closed as the
 //! program sees it, and the hub still works at the numbers it got (a

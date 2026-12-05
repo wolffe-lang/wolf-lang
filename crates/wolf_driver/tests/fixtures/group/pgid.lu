@@ -1,5 +1,5 @@
 //! member: false
-//! s241 (wolf-lang#762, #739; `[os.term.group]`, `[os.signal.send.group]`)
+//! wolf-lang#768 (wolf-lang#762, #739; `[os.term.group]`, `[os.signal.send.group]`)
 //! — this process into a group, and `kill 0`. RUN ONLY INSIDE A THROWAWAY
 //! CONTAINER (linux) OR ON CI'S THROWAWAY RUNNER (macOS): it moves
 //! itself between groups and signals its own group, and sends to its own

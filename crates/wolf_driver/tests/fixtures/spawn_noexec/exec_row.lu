@@ -1,5 +1,5 @@
 //! member: false
-//! s260 (wolf-lang#682, `[os.proc.exec]`) — `os_exec` on the `#!`-less
+//! wolf-lang#896 (wolf-lang#682, `[os.proc.exec]`) — `os_exec` on the `#!`-less
 //! file the harness wrote (`noshebang`, which would write `ran-marker`):
 //! `io` with `ENOEXEC` (8) in `os_error()`, the process still this one.
 

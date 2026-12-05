@@ -1,5 +1,5 @@
 #!/usr/bin/env -S wolf run
-//! Twist a number, from a single file (s53).
+//! Twist a number, from a single file (wolf-lang#79).
 //!
 //! The `pkg { … }` literal below is this script's manifest — the same
 //! schema and the same parser as `wolf.pkg`, so the two can never

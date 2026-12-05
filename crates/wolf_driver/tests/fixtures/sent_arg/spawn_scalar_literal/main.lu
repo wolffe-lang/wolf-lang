@@ -1,4 +1,4 @@
-// s229 (wolf-lang#678): a literal and a scalar own no region storage.
+// wolf-lang#697 (wolf-lang#678): a literal and a scalar own no region storage.
 fn child(s: str, n: int) -> int {
     time_sleep_ms(100)
     print("child sees: {s} {n}")

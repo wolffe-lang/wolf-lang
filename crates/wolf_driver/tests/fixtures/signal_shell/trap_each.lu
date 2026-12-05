@@ -1,10 +1,10 @@
 //! member: false
-//! s232 (wolf-lang#679, #423; pelt's `pending/trap_usr1` and the census
+//! wolf-lang#715 (wolf-lang#679, #423; pelt's `pending/trap_usr1` and the census
 //! cases `c_trap_alrm`, `c_trap_pipe`, `c_trap_abrt_number`,
 //! `c_trap_winch_cont`) — a program listens for a meaning, a child `sh`
 //! sends that signal to its parent (this program) and ends, the program
 //! reaps it and polls: the meaning is there, and the program lives. One
-//! round for each of the eleven meanings s232 adds. Red at trunk: the
+//! round for each of the eleven meanings wolf-lang#715 adds. Red at trunk: the
 //! listen of 512 answered ok and installed nothing, so the first child's
 //! `kill -USR1` ended the program by SIGUSR1. Unix only.
 

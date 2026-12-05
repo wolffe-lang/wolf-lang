@@ -1,5 +1,5 @@
 //! member: false
-//! s242 (wolf-lang#680, case 1; `[os.proc.poll]`, `[os.signal.wait]`) —
+//! wolf-lang#771 (wolf-lang#680, case 1; `[os.proc.poll]`, `[os.signal.wait]`) —
 //! a shell's `wait` cut short by a trapped signal. RUN ONLY INSIDE A
 //! THROWAWAY CONTAINER (linux) OR ON CI'S THROWAWAY RUNNER (macOS): a
 //! child it starts sends `TERMINATE` to this program.

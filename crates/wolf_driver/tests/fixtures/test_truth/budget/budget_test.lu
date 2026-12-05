@@ -1,6 +1,6 @@
 // wolf-lang#825 (wolf-lang#817; yew#7 §3): a `main` test past the checked
 // machine's step budget. The checked machine refuses it and `wolf test`
-// runs it natively, where it passes. Until s250 the row read `ok` and the
+// runs it natively, where it passes. Until wolf-lang#825 the row read `ok` and the
 // only trace was `[native]` in `--json`'s detail.
 fn main() -> !int {
     var i = 0

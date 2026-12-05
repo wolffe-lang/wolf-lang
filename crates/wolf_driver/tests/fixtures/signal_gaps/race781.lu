@@ -1,17 +1,17 @@
 //! member: false
-//! s246 (wolf-lang#781, `[os.signal.wait.fd]`) — started with descriptor 1
+//! wolf-lang#789 (wolf-lang#781, `[os.signal.wait.fd]`) — started with descriptor 1
 //! closed and 0 on `/dev/null`: one task waits on descriptor 0 (ready at
 //! once: the end of input) and a signal set, over and over, while main
 //! asks `fs_fstat(1)` over and over, for the same two seconds. Writes
 //! `waits W ready R, fstat(1) asked A, ok K` to argv[0] (R: the waits
-//! that answered 0, the input; every one should). Until s246 each wait made
+//! that answered 0, the input; every one should). Until wolf-lang#789 each wait made
 //! a wake pipe of its own and the host put an end of it on the closed 1
 //! until the runtime moved it, so `fs_fstat(1)` answered ok there: 760,739
 //! of 13,607,478 asks at 0.2.32. Now the pipe is made before
 //! `main`, and K is 0 by construction. At 0.2.38 K was 7 to 27 again on
 //! hosts that give the program 8 or more CPUs: glibc's CPU-count read for
 //! its arena limit opened a file on the closed 1 as the workers started
-//! (#1051). Since s286 the runtime settles that limit before any worker
+//! (#1051). Since wolf-lang#1077 the runtime settles that limit before any worker
 //! runs. Nothing is sent.
 
 fn main() -> int {

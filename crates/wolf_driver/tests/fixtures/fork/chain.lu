@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`) — a fork chain and the wait tables. The parent
+//! wolf-lang#803 (`[os.proc.fork]`) — a fork chain and the wait tables. The parent
 //! spawns a program (handle 0) and then forks (handle 1). In the child the
 //! parent's children are not its own: a wait on either handle is `io`, as
 //! `ECHILD` answers it, and the poll sees no live child. The child forks

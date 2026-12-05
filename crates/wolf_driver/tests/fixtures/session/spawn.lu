@@ -1,5 +1,5 @@
 //! member: false
-//! s290 (`[os.proc.session]`) — RUN ONLY ON A PSEUDO-TERMINAL A TEST
+//! wolf-lang#1089 and #1102 (`[os.proc.session]`) — RUN ONLY ON A PSEUDO-TERMINAL A TEST
 //! OPENED, as its session's leader. The program ignores `QUIT`, then
 //! starts the child named by its first argument (or the file `s290.child`:
 //! the checked machine is handed no arguments here) twice with

@@ -1,5 +1,5 @@
 //! member: false
-//! s230 — the `denied` row of each call that takes a path, with no
+//! wolf-lang#712 — the `denied` row of each call that takes a path, with no
 //! question about who runs the test. The program makes `x/locked`,
 //! takes every permission bit off it, and first asks the host whether
 //! that binds this process (a read of a file inside is `denied`) or not

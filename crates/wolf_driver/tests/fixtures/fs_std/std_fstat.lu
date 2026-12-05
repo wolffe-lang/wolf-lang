@@ -1,7 +1,7 @@
 //! member: false
-//! s199 (wolf-lang#424, `[os.fs.std]`, `[os.fs.fstat]`) — `fs_fstat`
+//! wolf-lang#512 (wolf-lang#424, `[os.fs.std]`, `[os.fs.fstat]`) — `fs_fstat`
 //! on descriptors 0 and 2, and the first handle an open answers. Only
-//! calls that existed before s199, so the same file runs on a compiler
+//! calls that existed before wolf-lang#512, so the same file runs on a compiler
 //! that predates the fix and shows the defect: there 0..2 were indices
 //! into the runtime's own table and every one answered `io`.
 //!

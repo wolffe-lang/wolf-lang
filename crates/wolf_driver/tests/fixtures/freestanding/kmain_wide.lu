@@ -1,6 +1,6 @@
-// kw04: aggregates by value and whole-struct copies — the code where a
+// wolf-lang#554: aggregates by value and whole-struct copies — the code where a
 // hosted release build may reach for SSE moves and a frame may spill
-// (kw00 F10) — on the freestanding target. Nothing here may touch an
+// — on the freestanding target. Nothing here may touch an
 // xmm register or store below %rsp; an aggregate copy may import only
 // the mem functions ([abi.target.none.hooks]).
 struct Wide {

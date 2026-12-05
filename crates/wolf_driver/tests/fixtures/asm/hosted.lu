@@ -1,4 +1,4 @@
-// kw05: a hosted program reaching an assembly routine through a bodyless
+// wolf-lang#557: a hosted program reaching an assembly routine through a bodyless
 // `extern "c" fn` ([abi.asm.link]). The routine is the host's own
 // `seven_*.S`, listed under `asm` in the gate's wolf.pkg; it returns 7.
 extern "c" fn kw_seven() -> i64

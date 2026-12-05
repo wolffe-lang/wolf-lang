@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, unsound, refused): the handle is rebound before the join, so the first proc is never joined.
+// wolf-lang#727 (wolf-lang#678, unsound, refused): the handle is rebound before the join, so the first proc is never joined.
 fn child(s: str, n: int) -> int {
     time_sleep_ms(300)
     print("child sees: {s}")

@@ -1,5 +1,5 @@
 //! member: false
-//! s239 (wolf-lang#750, `[os.net.reactor]`): a program that NAMES a
+//! wolf-lang#760 (wolf-lang#750, `[os.net.reactor]`): a program that NAMES a
 //! call which can park in the reactor (`net_read`) on a branch it never
 //! takes. The entry shim makes the readiness set before `main`; when
 //! the host refuses it, `main` never runs. The gate also counts this

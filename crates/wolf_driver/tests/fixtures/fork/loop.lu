@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`) — the pelt shape, timed: fork, run, wait, N
+//! wolf-lang#803 (`[os.proc.fork]`) — the pelt shape, timed: fork, run, wait, N
 //! times (argv: the shape, N). `exit`: the child ends at once, 0 (dash's
 //! `x=$(true)`: a fork, a built-in in the child, a wait). `exec`: the
 //! child execs `true` found along `/usr/bin:/bin` (dash's `x=$(/bin/true)`;

@@ -1,7 +1,7 @@
 //! member: false
-//! s245 (wolf-lang#778): the readiness set's twin of `reaches_hub.lu`.
+//! wolf-lang#779 (wolf-lang#778): the readiness set's twin of `reaches_hub.lu`.
 //! The program reaches `net_accept` (a call that can park, so every tier
-//! makes the readiness set before `main`, s239 `[os.net.reactor]`) on a
+//! makes the readiness set before `main`, wolf-lang#760 `[os.net.reactor]`) on a
 //! branch it never takes. Started with a standard descriptor closed, the
 //! set's descriptors must not take it. Report lines as
 //! `imports_signal.lu`'s.

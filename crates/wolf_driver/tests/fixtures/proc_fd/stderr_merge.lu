@@ -1,5 +1,5 @@
 //! member: false
-//! s215 (`[os.proc.fds]`; pelt's H2) — `2>&1` onto a pipe: the map
+//! `[os.proc.fds]`; pelt's H2: `2>&1` onto a pipe: the map
 //! names the SAME source for the child's 1 and 2, so what `ls` writes
 //! to its standard error arrives in the pipe this program reads. The
 //! control maps 1 alone: then the complaint goes to the inherited

@@ -1,9 +1,9 @@
 //! member: false
-//! s248 (wolf-lang#794, `[os.term.restore]`) — the rows of the restore's
+//! wolf-lang#804 (wolf-lang#794, `[os.term.restore]`) — the rows of the restore's
 //! registration that need no terminal, one truth on every host: a mode
 //! outside the bits is `invalid` before the handle is read (windows too);
 //! then windows is `unsupported`; then a handle that is closed, forged or
-//! not a terminal is `io` (ruling asked R1: the family's row). s272
+//! not a terminal is `io` (ruling asked R1: the family's row). wolf-lang#1009 and #1023
 //! (wolf-lang#976): bit 24 is `RAW_LF`, a mode bit, so the first bit that
 //! is none is bit 25; and a registration carrying `RAW_LF` on a file is the
 //! family's `io`, no longer the shape's `invalid` (lupin 0.1.58, before its

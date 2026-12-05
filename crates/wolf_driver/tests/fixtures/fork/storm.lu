@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`) — a bounded fork storm. The program forks at
+//! wolf-lang#803 (`[os.proc.fork]`) — a bounded fork storm. The program forks at
 //! most CAP = 64 children (argv[0] may lower it), each parked in a long
 //! sleep, records every handle, then kills each by its recorded process id
 //! (`os_kill`, the table's own) and reaps it. A host refusal before the cap

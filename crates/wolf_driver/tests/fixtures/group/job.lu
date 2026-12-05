@@ -1,5 +1,5 @@
 //! member: false
-//! s241 (wolf-lang#739, #740; `[os.signal.send.group]`, `[os.signal.host]`)
+//! wolf-lang#768 (wolf-lang#739, #740; `[os.signal.send.group]`, `[os.signal.host]`)
 //! — a signal to a process group. RUN ONLY INSIDE A THROWAWAY CONTAINER
 //! (linux) OR ON CI'S THROWAWAY RUNNER (macOS): it signals the groups it
 //! starts, and refuses to send anything to a group it did not start.
@@ -9,7 +9,7 @@
 //! leader ends by -15, and each `sleep` — asked about by its own pid with
 //! a single-process signal 0, an observer that does not go through the
 //! group send — is gone (`not_found`), which it would not be after a
-//! send to the leader alone (s240's witness; and this lane's planted
+//! send to the leader alone (wolf-lang#759's witness; and this lane's planted
 //! break). The group is then gone too. A group whose only member has ended
 //! and is not yet reaped answers as the host does, asked by the member's
 //! parent (this program) and by another process (a shell's `kill -0 -G`);

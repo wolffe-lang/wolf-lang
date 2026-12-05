@@ -1,4 +1,4 @@
-//! s226 witness — self-acquisition through a call. `again` acquires a
+//! wolf-lang#657 witness — self-acquisition through a call. `again` acquires a
 //! mutex its caller already holds: it can never complete, and is
 //! `trap(deadlock)` at once (`[conc.deadlock.self]`; the lexical nest is
 //! E1103). Inside a `when` body the operand's name is its payload, so

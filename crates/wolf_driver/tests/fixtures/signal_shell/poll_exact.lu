@@ -1,5 +1,5 @@
 //! member: false
-//! s232 (wolf-lang#691, `[os.signal.poll]`) — a poll never trails a
+//! wolf-lang#715 (wolf-lang#691, `[os.signal.poll]`) — a poll never trails a
 //! delivery. Two shapes, 2,000 rounds each: a poll straight after a
 //! raise (the issue's program), and the shell's — a child signals this
 //! process and ends, this process reaps it, then polls. Each round that

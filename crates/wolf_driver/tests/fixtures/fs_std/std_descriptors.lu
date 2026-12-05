@@ -1,5 +1,5 @@
 //! member: false
-//! s199 (wolf-lang#424, `[os.fs.std]`) — descriptors 0, 1 and 2 are
+//! wolf-lang#512 (wolf-lang#424, `[os.fs.std]`) — descriptors 0, 1 and 2 are
 //! the process's standard streams for `fs_fstat`, `fs_seek`, `fs_tell`
 //! and `fs_read_at`. Not a corpus row: its answer depends on what the
 //! harness wires to descriptor 0, so `fs_std_lanes.rs` runs it with

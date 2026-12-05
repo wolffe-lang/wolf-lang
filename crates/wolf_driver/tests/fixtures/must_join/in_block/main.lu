@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, unsound, refused): the call sits under in r { } with the bytes built in r.
+// wolf-lang#727 (wolf-lang#678, unsound, refused): the call sits under in r { } with the bytes built in r.
 fn child(s: str, n: int) -> int {
     time_sleep_ms(300)
     print("child sees: {s}")

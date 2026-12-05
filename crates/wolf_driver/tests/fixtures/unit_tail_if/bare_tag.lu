@@ -1,9 +1,9 @@
-// s208 (ruling #34 = A): a bare tag as the then-block's tail of an
+// wolf-lang#559 (A): a bare tag as the then-block's tail of an
 // else-less `if` that ends a fallible function. The then-block is a unit
 // context, so `bad` there is the same construct it is in the statement
 // form (`if c { bad }` followed by more code): the compiler declines it
 // ("an error-row tag outside `!T` context"), and lupin discards it. The
-// spelling that raises is `return bad`. Until s208 this raised on all
+// spelling that raises is `return bad`. Until wolf-lang#559 this raised on all
 // four machines.
 
 fn g(c: bool) -> () ! {bad} {

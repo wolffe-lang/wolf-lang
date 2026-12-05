@@ -1,4 +1,4 @@
-// kw05: kw04's kernel calling one routine the manifest's `asm` sources
+// wolf-lang#557: wolf-lang#554's kernel calling one routine the manifest's `asm` sources
 // do not define (`kw_missing`): on the freestanding target that call is
 // E1306, the roster's refusal ([abi.asm.roster]).
 extern "c" fn kw_outb(port: u16, v: u8)

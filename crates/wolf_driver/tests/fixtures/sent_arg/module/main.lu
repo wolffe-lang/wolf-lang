@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): a callee in another module: the rule reads the signature alone.
+// wolf-lang#697 (wolf-lang#665): a callee in another module: the rule reads the signature alone.
 use sender
 
 fn main() -> int {

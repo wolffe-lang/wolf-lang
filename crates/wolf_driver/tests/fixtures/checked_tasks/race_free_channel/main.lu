@@ -1,4 +1,4 @@
-//! s226 witness — a race-free hand-off. Two tasks write one word; the
+//! wolf-lang#657 witness — a race-free hand-off. Two tasks write one word; the
 //! first writes and then sends, the second receives and then writes, so
 //! `[conc.mm.hb.chan]` orders the two writes (the k-th send
 //! happens-before the k-th receive completes) and the scope's join

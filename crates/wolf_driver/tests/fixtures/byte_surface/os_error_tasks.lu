@@ -1,5 +1,5 @@
 //! member: false
-//! s200 (wolf-lang#407, `[os.fs.error]`): the host's number is the TASK's.
+//! wolf-lang#627 (wolf-lang#407, `[os.fs.error]`): the host's number is the TASK's.
 //! Eight tasks fail fs calls side by side, 300 times each: the even ones
 //! open a path that is not there (the host's `ENOENT`, 2 on every tier-1
 //! host), the odd ones read a forged handle (decided before the host, 0).

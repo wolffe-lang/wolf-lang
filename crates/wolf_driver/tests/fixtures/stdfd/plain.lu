@@ -1,5 +1,5 @@
 //! member: false
-//! s245 (wolf-lang#778): the baseline — no import, nothing reached that
+//! wolf-lang#779 (wolf-lang#778): the baseline — no import, nothing reached that
 //! makes the signal hub or the readiness set. The gate compares the
 //! descriptors the other programs hold at 3 and above (linux's
 //! `/proc/self/fd`) with this program's, run the same way, so a

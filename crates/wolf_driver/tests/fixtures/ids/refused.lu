@@ -1,5 +1,5 @@
 //! member: false
-//! s236 (wolf-lang#742; `[os.proc.ids.set]`) — a drop refused at its
+//! wolf-lang#747 (wolf-lang#742; `[os.proc.ids.set]`) — a drop refused at its
 //! LAST step is put back whole. RUN ONLY AS THE SUPER-USER INSIDE A
 //! THROWAWAY CONTAINER STARTED WITHOUT THE POWER TO CHANGE USER IDS
 //! (`--cap-drop SETUID`): there the groups and the group ids change and

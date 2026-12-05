@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, sound, accepted): lobo's chain — a request region, a serving fn handed the path, run_small's monitor and cls.
+// wolf-lang#727 (wolf-lang#678, sound, accepted): lobo's chain — a request region, a serving fn handed the path, run_small's monitor and cls.
 fn child(s: str, n: int) -> int {
     time_sleep_ms(300)
     print("child sees: {s}")
