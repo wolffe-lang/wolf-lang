@@ -1,5 +1,5 @@
 //! The cancellation architecture, tested at the contract surface
-//! (clause 3, frozen for s57): a write cancels in-flight snapshot
+//! (clause 3, frozen for the daemon): a write cancels in-flight snapshot
 //! reads, blocks until they drop, and the cancelled read surfaces as
 //! `Err(Cancelled)` — never a hang, never a panic escaping the crate.
 //!
