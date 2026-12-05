@@ -36,7 +36,7 @@
 ; the first load across the store (the way s80's witness cashed a false
 ; claim): 2k+1, sum 64.
 ;
-; Measured at s162 on kasumi (clang 22.1.8), trunk 30731a6's versioner:
+; Measured at s162 (clang 22.1.8), trunk 30731a6's versioner:
 ; the guard's write extent is `ptr.off %49, %7, 8` with %7 the b0 load,
 ; the guard passes, and the release build exits 64 at -O2 (72 at -O0,
 ; 72 never-versioned). With the extent built from the current len: 72
