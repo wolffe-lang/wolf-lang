@@ -1,4 +1,4 @@
-//! Targeted unit tests for the s07 contract: f-string modes, dedent,
+//! Targeted unit tests for the contract: f-string modes, dedent,
 //! termination, literal-boundary ambiguities, trivia conventions.
 
 mod util;
@@ -375,7 +375,7 @@ fn term_suppressed_inside_paren_and_bracket_and_interp() {
     assert_eq!(term_count("f(a\n)\n"), 1); // only after `)`
     assert_eq!(term_count("a[1\n]\n"), 1); // only after `]`
     // A multiline string's interpolation may cross a line: only after
-    // StrEnd. (A PLAIN string's may not — D74: the interpolation still
+    // StrEnd. (A PLAIN string's may not — the interpolation still
     // open at the line end is E0102, `diagnostics::e0102_bare_brace_*`.)
     assert_eq!(term_count("\"\"\"\n{a\n}\n\"\"\"\n"), 1);
     let plain = lex("\"{a\n}\"\n");
@@ -470,7 +470,7 @@ fn doc_comment_kinds() {
     );
 }
 
-/// D74 (s136, wolf-lang#230): a byte order mark at byte 0 is trivia —
+/// wolf-lang#236, wolf-lang#230: a byte order mark at byte 0 is trivia —
 /// stripped, never a diagnostic — and the shebang keeps its
 /// first-thing-in-the-file rule behind it. Mid-file the same bytes are
 /// E0107 (`diagnostics::e0107_bom_mid_file`).
@@ -498,7 +498,7 @@ fn bom_at_file_start_is_trivia() {
 
 #[test]
 fn shebang_is_trivia_at_byte_zero_only() {
-    // s53: `wolf run script.lu` lexes an executable file unchanged.
+    // wolf-lang#79: `wolf run script.lu` lexes an executable file unchanged.
     let src = "#!/usr/bin/env -S wolf run\n//! doc\nx\n";
     let lexed = lex(src);
     assert!(!lexed.has_errors(), "{:?}", lexed.diagnostics);
@@ -588,7 +588,7 @@ fn stray_and_invalid_utf8_produce_error_tokens() {
 #[test]
 fn bom_mid_file_is_rejected() {
     // At byte 0 the mark is trivia (`bom_at_file_start_is_trivia`,
-    // D74); anywhere else it is the stray character it always was.
+    // by rule); anywhere else it is the stray character it always was.
     let lexed = util::lex_bytes("let x = 1\n\u{feff}let y = 2\n".as_bytes());
     assert_eq!(lexed.diagnostics[0].code, "E0107");
     assert!(lexed.diagnostics[0].message.contains("byte order mark"));
@@ -608,7 +608,7 @@ fn mismatched_closers_do_not_confuse_the_stack() {
 
 #[test]
 fn char_literal_shapes_lex_clean() {
-    // `[gram.lex.char]` (s121): one scalar between single quotes —
+    // `[gram.lex.char]` (`a900b8c`): one scalar between single quotes —
     // ASCII, multi-byte, the escape set (string set + `\'`), and the
     // code-point spellings.
     for src in [
