@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): a `mut` argument.
+// wolf-lang#697 (wolf-lang#665): a `mut` argument.
 struct Doc {
     title: str,
     words: int,

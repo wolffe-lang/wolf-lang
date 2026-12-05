@@ -1,5 +1,5 @@
 //! member: false
-//! s292 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`) — on
+//! wolf-lang#1091 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`) — on
 //! every machine (no fork): the pair, the slave's name, a second slave
 //! opened by name, the size set on each end read on the other, every RFC
 //! 4254 opcode on the slave (set to a value it does not have, read back,

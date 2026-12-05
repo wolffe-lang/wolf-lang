@@ -1,4 +1,4 @@
-// kw12: the freestanding half of the witness. `report.lu`'s lines,
+// wolf-lang#592: the freestanding half of the witness. `report.lu`'s lines,
 // written byte by byte to the port (`kw_outb`, rt_stub.S), then two
 // lines only a kernel can print: a region's blocks all came back
 // through `wolf_free`, and the hook's books.

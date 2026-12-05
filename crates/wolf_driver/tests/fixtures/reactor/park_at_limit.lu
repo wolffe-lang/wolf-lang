@@ -1,5 +1,5 @@
 //! member: false
-//! s239 (wolf-lang#750, #751): out of descriptors, then a park.
+//! wolf-lang#760 (wolf-lang#750, #751): out of descriptors, then a park.
 //!
 //! The program makes a loopback pair, then opens a file of its own
 //! until the host refuses, and only then parks for the first time: a
@@ -16,7 +16,7 @@
 //! waits out its budget); `park` (the row the first park
 //! answered); `after` (the same once the descriptors are back). Each
 //! with `os_error()` after the call (`[os.fs.error]`, the net family
-//! since s239).
+//! since wolf-lang#760).
 
 fn read_row(fd: int) -> str {
     net_deadline(fd, 50) else |e| {

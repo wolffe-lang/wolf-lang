@@ -1,4 +1,4 @@
-//! s226 witness — the rendezvous back-edge. On an unbuffered channel
+//! wolf-lang#657 witness — the rendezvous back-edge. On an unbuffered channel
 //! "the receive also happens-before the send returns"
 //! (`[conc.mm.hb.chan]`): the receiver writes the word BEFORE it
 //! receives, the sender reads it AFTER its send returned, and only that

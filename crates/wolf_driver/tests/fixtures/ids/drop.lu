@@ -1,5 +1,5 @@
 //! member: false
-//! s236 (wolf-lang#742; `[os.proc.ids.set]`) — the drop. RUN ONLY AS THE
+//! wolf-lang#747 (wolf-lang#742; `[os.proc.ids.set]`) — the drop. RUN ONLY AS THE
 //! SUPER-USER INSIDE A THROWAWAY CONTAINER: this program changes who it
 //! runs as, and refuses to start anywhere it is not uid 0.
 //!

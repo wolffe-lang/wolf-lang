@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, sound, accepted): spawned and joined in each iteration.
+// wolf-lang#727 (wolf-lang#678, sound, accepted): spawned and joined in each iteration.
 fn child(s: str, n: int) -> int {
     print("child sees: {s} {n}")
     n

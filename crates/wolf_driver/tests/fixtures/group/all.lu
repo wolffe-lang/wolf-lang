@@ -1,5 +1,5 @@
 //! member: false
-//! s241 (wolf-lang#739; `[os.signal.send.all]`) — a signal to every
+//! wolf-lang#768 (wolf-lang#739; `[os.signal.send.all]`) — a signal to every
 //! process this one may signal (`kill -1`). RUN ONLY INSIDE A THROWAWAY
 //! CONTAINER with a pid namespace of its own: it signals everything it
 //! may, and refuses to start where its own process id is not a small
@@ -12,8 +12,8 @@
 //! user 1000 beside a process of the super-user's (`S241_ROOTPID`), only
 //! its own children end; the super-user's process lives, a signal 0 to
 //! it is `denied`, and a signal 0 to everything is `ok` (the host found a
-//! process, and may not signal it: s240's measured row). Both kept as the
-//! host answers them (ruling #79 R3). Red at
+//! process, and may not signal it: wolf-lang#759's measured row). Both kept as the
+//! host answers them (answer R3). Red at
 //! 0.2.30: `os_signal_send_all` did not exist (a compile error).
 
 fn tag(e: str) -> str {

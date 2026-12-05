@@ -1,4 +1,4 @@
-// kw10 ([abi.interrupt], K7 = B, STATUS #31): an interrupt enters wolf
+// wolf-lang#578 ([abi.interrupt], K7 = B, STATUS #31): an interrupt enters wolf
 // through an assembly trampoline (isr.S) that builds a `#[repr(c)]`
 // frame and calls `kw_interrupt`, an `export fn` under the C
 // convention, then returns with `iretq`. The IDT is built here, in the

@@ -1,4 +1,4 @@
-// park.lu — the s231 soak (wolf-lang#713): park M tasks in one runtime
+// park.lu — the wolf-lang#716 soak (wolf-lang#713): park M tasks in one runtime
 // wait, hold them there for HOLD ms, then release every one and count
 // the answers. `chan` parks each task in a channel recv, `read` in a
 // net_read on its own accepted connection, `accept` in a net_accept on

@@ -1,5 +1,5 @@
 //! member: false
-//! s200 (wolf-lang#405, #407; `[os.fs.std]`, `[os.fs.error]`):
+//! wolf-lang#627 (wolf-lang#405, #407; `[os.fs.std]`, `[os.fs.error]`):
 //! `cat_bytes.lu`, saying WHY a write failed — the host's number and its
 //! words on stderr, as GNU's `cat: write error: No space left on device`
 //! says it — and exiting 3. A failed read says why and exits 4.

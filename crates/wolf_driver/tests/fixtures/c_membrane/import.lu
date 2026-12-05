@@ -1,5 +1,5 @@
 //! member: false
-//! kw02 (wolf-lang#521, #514): wolf calls C by the C ABI. Each bodyless
+//! wolf-lang#549 (wolf-lang#521, #514): wolf calls C by the C ABI. Each bodyless
 //! `extern "c" fn` is defined in `import_callee.c`, linked beside this
 //! program's objects by `c_membrane_link.rs`; two C callees write
 //! through wolf pointers and wolf reads them back.

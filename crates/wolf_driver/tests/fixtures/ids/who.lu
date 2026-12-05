@@ -1,5 +1,5 @@
 //! member: false
-//! s236 (wolf-lang#633; `[os.proc.ids]`) — who this process runs as, in
+//! wolf-lang#747 (wolf-lang#633; `[os.proc.ids]`) — who this process runs as, in
 //! the host's own numbers: the real and effective user id, the real and
 //! effective group id, and the supplementary groups in the order the
 //! host lists them. The gate holds the first line to `id -ru`, `id -u`,

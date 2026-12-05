@@ -1,4 +1,4 @@
-//! s226 witness — a race-free critical section. Four tasks bump one raw
+//! wolf-lang#657 witness — a race-free critical section. Four tasks bump one raw
 //! word, each inside `when (gate, tally)`: the n-th release
 //! happens-before the n+1-th acquisition (`[conc.mm.hb.mutex]`), so
 //! every access is ordered. `4 4` on every machine.

@@ -1,5 +1,5 @@
 //! member: false
-//! s254 (wolf-lang#818, `[os.fs.nonblock]`, `[os.signal.wait.write]`; yew
+//! wolf-lang#848 (wolf-lang#818, `[os.fs.nonblock]`, `[os.signal.wait.write]`; yew
 //! yew#7 G30) — the pipe a clipboard writer feeds. The write end made
 //! non-blocking, `fs_write_some` takes what the pipe holds (`taken`, the
 //! host's pipe capacity) and then answers `busy` (the host's `EAGAIN` in

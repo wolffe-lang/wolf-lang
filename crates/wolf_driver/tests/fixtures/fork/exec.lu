@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`) — the common shape: fork, then `os_exec` in the
+//! wolf-lang#803 (`[os.proc.fork]`) — the common shape: fork, then `os_exec` in the
 //! child. The program the child becomes keeps the child's process id: the
 //! shell it execs prints `$$` into a pipe the parent reads, and the parent
 //! compares it with the id the fork answered. The map hands the pipe's

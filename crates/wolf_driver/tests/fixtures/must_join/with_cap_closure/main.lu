@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, unsound, refused): wolf-std's with_cap shape — a closure capturing region bytes, run in a proc the timeout arm leaves running.
+// wolf-lang#727 (wolf-lang#678, unsound, refused): wolf-std's with_cap shape — a closure capturing region bytes, run in a proc the timeout arm leaves running.
 fn under(f: fn()) -> int {
     f()
     0

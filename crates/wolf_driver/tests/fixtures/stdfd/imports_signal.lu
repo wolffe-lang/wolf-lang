@@ -1,5 +1,5 @@
 //! member: false
-//! s245 (wolf-lang#778): fd1s.lu's shape — `use std.signal`, one call
+//! wolf-lang#779 (wolf-lang#778): fd1s.lu's shape — `use std.signal`, one call
 //! that makes nothing (`signal.terminate()` is a constant) — reporting
 //! to a FILE, so a run with descriptor 2 closed can still be read. The
 //! program reaches no call that makes the signal hub, so no tier makes

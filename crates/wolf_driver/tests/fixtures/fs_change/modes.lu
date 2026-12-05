@@ -1,5 +1,5 @@
 //! member: false
-//! s230 (wolf-lang#346; `[os.fs.mode]`, `[os.fs.create.mode]`) — modes
+//! wolf-lang#712 (wolf-lang#346; `[os.fs.mode]`, `[os.fs.create.mode]`) — modes
 //! under a KNOWN umask. The gate starts this program with the mask
 //! 0o027 (through `sh`, so the program itself never touches it and
 //! lupin, which has no `os_umask`, runs every row). A plain creation

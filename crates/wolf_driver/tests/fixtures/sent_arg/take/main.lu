@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): a `take` argument.
+// wolf-lang#697 (wolf-lang#665): a `take` argument.
 struct Doc {
     title: str,
     words: int,

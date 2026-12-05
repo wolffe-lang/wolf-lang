@@ -1,5 +1,5 @@
 //! member: false
-//! s242 (wolf-lang#680; `[os.proc.poll]`) — the poll with a live child,
+//! wolf-lang#771 (wolf-lang#680; `[os.proc.poll]`) — the poll with a live child,
 //! on a unix host, nothing signalled: a child that exits 7 is reported
 //! once, `(h, 7)`, and reaped; then `(-1, 0)`. The first poll, before
 //! any child, is `(-1, 0)` on every machine; lupin answers it and

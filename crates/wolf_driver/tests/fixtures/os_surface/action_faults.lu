@@ -1,5 +1,5 @@
 //! member: false
-//! s272 (wolf-lang#975, `[os.signal.action.one]`; R-s272-9) — the two
+//! wolf-lang#1009 and #1023 (wolf-lang#975, `[os.signal.action.one]`) — the two
 //! fault meanings the runtime's stack guard holds a handler for: the query
 //! answers the PROGRAM's choice for a sent one (0 the default it starts
 //! with, 1 after `os_signal_ignore_one`, 0 again after

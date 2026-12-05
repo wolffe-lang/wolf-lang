@@ -1,10 +1,10 @@
 //! member: false
-//! s241 (wolf-lang#740, #741; `[os.signal.host]`, `[os.signal.text]`) —
+//! wolf-lang#768 (wolf-lang#740, #741; `[os.signal.host]`, `[os.signal.text]`) —
 //! the host's signal table, read: its last number, the C library's
 //! real-time range, and the words for every host number 1..last and for
 //! each of the table's 28 meanings, which must be the words of that
 //! meaning's own number. Nothing is sent. The harness holds the numbered
-//! lines to s240's measured tables (glibc and macOS) and runs the program
+//! lines to wolf-lang#759's measured tables (glibc and macOS) and runs the program
 //! again with `LANG` and `LC_ALL` naming a German locale: the words are
 //! the C locale's either way. Red at 0.2.30: none of the three calls
 //! existed (a compile error).

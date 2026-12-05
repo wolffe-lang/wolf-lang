@@ -1,5 +1,5 @@
 //! member: false
-//! s225 (`[os.env.unset]`; pelt's `pending/unset_env`) — a child no
+//! wolf-lang#651 (`[os.env.unset]`; pelt's `pending/unset_env`) — a child no
 //! longer sees a removed variable. Each question is a child `sh` whose
 //! exit status says whether the variable reached it (a lupin child is
 //! null-wired, so a status is what every machine can answer with). One

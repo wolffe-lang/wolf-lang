@@ -1,5 +1,5 @@
 //! member: false
-//! s225 (`[os.proc.exec]`) — the map applied at an exec: this program
+//! wolf-lang#651 (`[os.proc.exec]`) — the map applied at an exec: this program
 //! opens a file and hands it to the new image AS descriptor 5, and
 //! closes descriptor 2 in it with a `-1` entry. The new image reads its
 //! line from 5 and asks whether 2 is open. lupin cannot place a

@@ -1,4 +1,4 @@
-// kw12 (`[abi.target.none.alloc]`): one report, two targets. Every line
+// wolf-lang#592 (`[abi.target.none.alloc]`): one report, two targets. Every line
 // allocates — a `List`, interpolation with format specs, a `Map`, a
 // capturing closure, a `region` — and the same lines are built by the
 // hosted runtime (`host_main.lu`, printed) and by the freestanding

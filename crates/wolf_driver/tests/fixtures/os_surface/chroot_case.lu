@@ -1,5 +1,5 @@
 //! member: false
-//! s272 (wolf-lang#921, `[os.proc.chroot]`) — the change of root, run in a
+//! wolf-lang#1009 and #1023 (wolf-lang#921, `[os.proc.chroot]`) — the change of root, run in a
 //! throwaway container whose working directory holds `jail/s272-marker`,
 //! once as a user and once as root inside the container. Each line is
 //! one answer; after a change that took, `os_chdir("/")` (what coreutils'

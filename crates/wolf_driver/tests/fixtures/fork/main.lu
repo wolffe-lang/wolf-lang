@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (ruling #90, `[os.proc.fork]`) — a fork from `main` with nothing
+//! wolf-lang#803 (`[os.proc.fork]`) — a fork from `main` with nothing
 //! started. The child is a copy of the program at the call: it sees the
 //! parent's value of `me`, its own `os_pid()` and the parent as its
 //! `os_ppid()`, and `(0, -1)` from the call; the parent sees the child's

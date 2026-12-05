@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): the closure handed to a callee that calls it with bytes from a region block of its own.
+// wolf-lang#697 (wolf-lang#665): the closure handed to a callee that calls it with bytes from a region block of its own.
 fn each(f: fn(str), n: int) {
     region inner {
         let t = "built in pass, {n} uses"

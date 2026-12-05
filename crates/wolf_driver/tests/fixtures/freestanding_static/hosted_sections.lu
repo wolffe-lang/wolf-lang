@@ -1,4 +1,4 @@
-// kw09 (`[abi.link.section]`, `[mem.static]`): placement on a hosted
+// wolf-lang#576 (`[abi.link.section]`, `[mem.static]`): placement on a hosted
 // target. `kw_hot` is an export (every tier keeps it) in its own text
 // section; `placed` and `MAGIC` sit in sections of their own; `zero` is
 // `.bss`, `start` is `.data`, `PLAIN` is `.rodata`, and `LIMIT`, a

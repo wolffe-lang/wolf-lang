@@ -1,5 +1,5 @@
 //! member: false
-//! s236 (wolf-lang#701; `[os.fs.owner]`) — changing a file's owner. RUN
+//! wolf-lang#747 (wolf-lang#701; `[os.fs.owner]`) — changing a file's owner. RUN
 //! ONLY AS THE SUPER-USER INSIDE A THROWAWAY CONTAINER, on the
 //! container's own file system (`/tmp/s236-owner`): it changes owners,
 //! and refuses to start anywhere it is not uid 0.

@@ -1,5 +1,5 @@
 //! member: false
-//! s225 (`[os.proc.exec]`; wolf-lang#534) — the image replaced. This
+//! wolf-lang#651 (`[os.proc.exec]`; wolf-lang#534) — the image replaced. This
 //! program opens a file it does not map, prints a line, and execs `sh`
 //! found by its bare name along the PATH it hands over. The new image
 //! reports its pid and then waits on its standard input, which is when

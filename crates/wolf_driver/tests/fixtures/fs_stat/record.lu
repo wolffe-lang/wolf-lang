@@ -1,5 +1,5 @@
 //! member: false
-//! s218 (wolf-lang#625, #536, `[os.fs.stat]`) — the record's words for
+//! wolf-lang#637 (wolf-lang#625, #536, `[os.fs.stat]`) — the record's words for
 //! `t/a` (a regular file whose mtime the gate set to the nanosecond)
 //! and `t/ln` (a link to it, `fs_lstat`): one line each, words 0..19
 //! in order, which the gate compares with `stat(1)` on the host. Unix.

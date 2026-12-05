@@ -1,4 +1,4 @@
-//! A home module for `List`, for the s237 gate: the shape of a std
+//! A home module for `List`, for the wolf-lang#748 gate: the shape of a std
 //! tree's `std.list` (`[type.method.home]`), written for this fixture.
 
 /// Is `pred` true of any element?

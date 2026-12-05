@@ -1,4 +1,4 @@
-// kw04: kmain.lu with one overflowing addition before the loop. The
+// wolf-lang#554: kmain.lu with one overflowing addition before the loop. The
 // operand comes from outside (`kw_big` is rt_stub.S's i64::MAX), so no
 // tier can fold the check away: the trap reaches `wolf_trap` with its
 // site on both tiers, and the stub exits with the site's line.

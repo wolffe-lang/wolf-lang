@@ -1,4 +1,4 @@
-// s244 (wolf-lang#720): the smallest program that hung the checked
+// wolf-lang#776 (wolf-lang#720): the smallest program that hung the checked
 // machine. One caller is spawned; main waits on the listener until it
 // rings. The wait was one poll(2) for the whole deadline on the thread
 // that holds the baton, so the caller never ran and every wait answered

@@ -1,5 +1,5 @@
 //! member: false
-//! s260 (wolf-lang#683, `[conc.proc.kill]` step 1) — a one-arm `select`
+//! wolf-lang#896 (wolf-lang#683, `[conc.proc.kill]` step 1) — a one-arm `select`
 //! one frame down, the same gap. `inner` carries a row: a select with
 //! no timeout arm leaves through it when cancelled ([conc.select.ready]).
 //! The clause: the killed proc runs no further user code, so nothing it

@@ -1,8 +1,8 @@
 //! member: false
-//! s260 (wolf-lang#682) — the plain spawn a hook reaches: a program that
+//! wolf-lang#896 (wolf-lang#682) — the plain spawn a hook reaches: a program that
 //! ignores `BROKEN_PIPE` hands the ignore on to its children
 //! (`[os.signal.disp]`), which installs a `pre_exec` hook on even
-//! `os_spawn`, and until s260 that hook made the spawn `execvp`'s, so
+//! `os_spawn`, and until wolf-lang#896 that hook made the spawn `execvp`'s, so
 //! the `#!`-less `noshebang` RAN under `/bin/sh` (0.2.34).
 
 fn show(what: str, h: int) {

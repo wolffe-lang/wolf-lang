@@ -1,5 +1,5 @@
 //! member: false
-//! s292 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`) — on
+//! wolf-lang#1091 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`) — on
 //! every machine, the checked one included: the documented order with a
 //! spawn in place of the fork. The pair is sized and VINTR set to Ctrl-G
 //! before the child exists; `os_spawn_session` starts the compiled helper

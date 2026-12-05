@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): the call sits under `in st { }`.
+// wolf-lang#697 (wolf-lang#665): the call sits under `in st { }`.
 fn fwd(ch: channel[str], s: str) {
     ch.send(s) else {}
 }

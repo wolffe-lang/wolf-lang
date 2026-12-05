@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): the closure under a second name.
+// wolf-lang#697 (wolf-lang#665): the closure under a second name.
 fn main() -> int {
     let seq0 = 0
     let ch = channel[str](1)

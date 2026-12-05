@@ -1,5 +1,5 @@
 //! member: false
-//! s290 (`[os.ready.wait]`, `[os.ready.set]`) — a meaning never hides the
+//! wolf-lang#1089 and #1102 (`[os.ready.wait]`, `[os.ready.set]`) — a meaning never hides the
 //! entries. A meaning raised before the wait with a pipe ready: one answer
 //! carries both, in both forms. `set` 0 never takes a meaning: the entry is
 //! answered and the meaning stays queued for the poll. With nothing ready,
