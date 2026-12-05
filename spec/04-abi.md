@@ -1,8 +1,8 @@
 # Wolf Language Specification — 04: ABI
 
-Status: normative, v0 (sprint s05). Anchors `[abi.*]`. Implemented by
-s29 (abi-v0), s41 (release tier), s55–s56 (Tier-F); differentially
-fuzzed against platform C compilers by s49. Evidence: reports/06 §5;
+Status: normative, v0. Anchors `[abi.*]`. Implemented by
+`6bfff9a` (abi-v0), `c650e73` (release tier) and the Tier-F work; differentially
+fuzzed against platform C compilers. Evidence: reports/06 §5;
 per-target documents saved in `.docs/refs/articles/` (SysV AMD64 psABI,
 AAPCS64, win64, Apple arm64 deltas).
 
@@ -22,7 +22,7 @@ AAPCS64, win64, Apple arm64 deltas).
   against an older runtime. Stability is a post-1.0 question.
 - `[abi.native.layout]` Layout freedom is the point (T1): outside
   `#[repr(c)]`, field order is unspecified, niches are packed, and
-  **no address identity** exists for value fields (s04 §7/O10). Programs
+  **no address identity** exists for value fields (spec 02 §7/O10). Programs
   observing layout via Tier-3 pointer arithmetic get target- and
   version-specific answers.
 - `[abi.native.niche]` Guaranteed niches (normative, so safe wrappers
@@ -31,7 +31,7 @@ AAPCS64, win64, Apple arm64 deltas).
   payload's size — the null/absent case is the niche. This list may
   grow; it may not shrink.
 - `[abi.native.enum]` **An enum value is its variant tag, then its
-  payload slots** (s27, s257): the tag is one word (the variant's
+  payload slots** (wolf-lang#870): the tag is one word (the variant's
   declaration index; an error row's tag is the module-interned tag id,
   `[abi.err.row]`), and the payloads of every variant unify BY
   POSITION into slots — slot `i` is shared by every variant's `i`-th
@@ -65,7 +65,7 @@ AAPCS64, win64, Apple arm64 deltas).
   backend publishes its contract file; Tier-F is the reference
   implementation.
 - `[abi.native.nounwind]` There is **no runtime unwinding** in wolf code
-  (D30/Perceus precondition, s04 `[mem.shared.drop]`): no unwind tables
+  (the no-unwinding/Perceus precondition, spec 02 `[mem.shared.drop]`): no unwind tables
   in loaded sections, no personality routines and no landing pads.
   Every control transfer is a call, return, branch, or trap. Debug-only
   call-frame information in the non-allocated `.debug_frame` section,
@@ -114,7 +114,7 @@ AAPCS64, win64, Apple arm64 deltas).
   erased shape, and the shim is the table's problem, never the call
   site's. Dispatch is two loads and an indirect call; nothing else is
   promised. Tables are demanded by `as dyn` cast sites
-  (`[mem.dyn.unsize]`, D47): one content-interned table per
+  (`[mem.dyn.unsize]`): one content-interned table per
   (trait, impl) pair, synthesized with its shims when a cast first
   names the pair; the data half is the cast operand's spilled place.
   Same stability status as everything in this section:
@@ -142,7 +142,7 @@ AAPCS64, win64, Apple arm64 deltas).
   captured places is what makes that copy unobservable while the value
   lives. A binding that names a capturing closure keeps the entry
   beside the record, so a call by name skips the load. (Rewritten
-  2026-09-10, s150 — wolf-lang#300: the s105 shape was a two-word pair
+  2026-09-10, wolf-lang#315 — wolf-lang#300: the `fc7fdec` shape was a two-word pair
   that never left its frame, and chapter 4's `adjusted(340, both)` was
   refused for it. The `fn(int) -> int` a callee receives is now the
   same word whether a named function, a capture-free closure or a
@@ -167,7 +167,7 @@ AAPCS64, win64, Apple arm64 deltas).
   captured by a closure, a named function of one file of a module read
   as a value in another file of it, and a one-line maker inlined into
   the entry therefore build and run on the release tier with the native
-  tier's semantics. (Added 2026-10-20, s251 — wolf-lang#806, #807:
+  tier's semantics. (Added 2026-10-20, wolf-lang#823 — wolf-lang#806, #807:
   until then the emitters resolved a record's slot only inside the
   object's own subset and refused `a vtable slot @f outside this
   object's subset` when dedup had merged the entry away, when the
@@ -264,7 +264,7 @@ AAPCS64, win64, Apple arm64 deltas).
   wolf-convention; C function pointers are wolf-lang#520's), a
   `mut`/`take` parameter, and a second function under the same symbol
   (another export, a package-root function, or `main`) are refused by
-  name. Before kw02 (wolf-lang#513) the source spelling reached none of
+  name. Before wolf-lang#549 (wolf-lang#513) the source spelling reached none of
   this: the symbol was mangled under the wolf convention (a
   `#[repr(c)]` struct by value from C segfaulted) and `--release`
   dropped it. Witnesses: `corpus/membrane/export_called.lu`,
@@ -281,7 +281,7 @@ AAPCS64, win64, Apple arm64 deltas).
   keep and clang's callees and the Apple arm64 ABI rely on. The
   program's link supplies `f` (the C library, or an object linked
   beside the wolf objects). The declaration carries the `ffi`
-  capability, as `import c` does (`[pkg.caps]`, ruling #55): a package
+  capability, as `import c` does (`[pkg.caps]`): a package
   that declares one without `capabilities: [ffi]` is E1504, naming the
   declaration and its first call. The checked machine and the reference
   interpreter have no C membrane and refuse the call by name. `import
@@ -300,7 +300,7 @@ AAPCS64, win64, Apple arm64 deltas).
   pointee** — `p[i]` through `p: *T` loads and stores `T`'s fields at
   their C offsets and steps `p` by the C `sizeof`, tail padding
   included, so what C reads is what wolf wrote and the reverse
-  (wolf-lang#523: before kw01 the raw tier wrote a pointee packed,
+  (wolf-lang#523: before wolf-lang#543 the raw tier wrote a pointee packed,
   `{u8, u32, u8}` at offsets 0 1 5 where C has 0 4 8, size 12). The
   raw tier uses this layout for every struct pointee; for a struct
   without `#[repr(c)]` it is a fact of this version, not a promise
@@ -313,7 +313,7 @@ AAPCS64, win64, Apple arm64 deltas).
   until a lane rules it. Witnesses: `memory/raw_repr_c_layout.lu`, and
   `repr_c_raw_layout.rs`, which holds gcc and clang to both directions
   on both compiling tiers.
-- `[abi.layout.packed]` `#[repr(c, packed)]` (K4, kw08) is the C
+- `[abi.layout.packed]` `#[repr(c, packed)]` (K4, wolf-lang#573) is the C
   layout with every field at the next byte: alignment 1, no padding
   anywhere, the size the sum of the fields' — gcc's and clang's
   `__attribute__((packed))`. A packed struct as a field of another
@@ -334,7 +334,7 @@ AAPCS64, win64, Apple arm64 deltas).
   type, so it is a compile error naming the field (E0819); copy the
   field out, lend the copy, write it back. Witnesses:
   `memory/raw_repr_packed_layout.lu`, `memory/packed_field_lend.lu`.
-- `[abi.layout.align]` `#[repr(c, align(N))]` (K4, kw08), `N` a power
+- `[abi.layout.align]` `#[repr(c, align(N))]` (K4, wolf-lang#573), `N` a power
   of two from 1 to 2^28 (gcc's ceiling), is the C layout with the
   struct's alignment raised to at least `N` and its size rounded up to
   that alignment — gcc's and clang's `__attribute__((aligned(N)))`. As
@@ -350,7 +350,7 @@ AAPCS64, win64, Apple arm64 deltas).
   (`[abi.native.layout]`): no address of one exists, so its bytes are
   never observed. Witness: `memory/raw_repr_align_layout.lu`.
 - `[abi.layout.query]` `size_of(T)`, `align_of(T)` and
-  `offset_of(T, field)` (K4, kw08) answer at compile time for every
+  `offset_of(T, field)` (K4, wolf-lang#573) answer at compile time for every
   scalar and every `#[repr(c)]` struct — packed and aligned included —
   from this clause's layout, never codegen's: a scalar is its natural
   size and alignment (a raw pointer field is 8, aligned 8), a struct's
@@ -378,8 +378,8 @@ AAPCS64, win64, Apple arm64 deltas).
   refuse such a parameter or result by name (`unsupported`, the
   construct named), never with a guessed layout.
 - `[abi.c.targets]` Per-target lowering contracts, by name: SysV AMD64
-  classification (linux/freebsd x86-64; the s29 implementation),
-  **Apple-arm64 (macOS aarch64; implemented s59)** — AAPCS64 with the
+  classification (linux/freebsd x86-64; the `6bfff9a` implementation),
+  **Apple-arm64 (macOS aarch64; implemented `7a77edd`)** — AAPCS64 with the
   Apple deltas: 8 GP + 8 FP argument registers; composites ≤ 16 bytes
   whole in GP registers; HFAs (1–4 same-type float members) member-wise
   in FP registers, exempt from the 16-byte cap; larger composites
@@ -387,7 +387,7 @@ AAPCS64, win64, Apple arm64 deltas).
   not drawn from the argument eight; stack arguments packed at natural
   alignment. Register-exhaustion shapes the backend cannot express are
   refused BY SHAPE, loudly — never lowered divergently. **win64
-  (windows x86-64; BRING-UP contract, s60a)** — the MSVC x64
+  (windows x86-64; BRING-UP contract, wolf-lang#207)** — the MSVC x64
   convention for scalars and pointers (four position-indexed
   argument slots RCX/RDX/R8/R9 ⊕ XMM0–XMM3, the caller's 32-byte
   shadow space, both executed by the backend's `WindowsFastcall`);
@@ -396,9 +396,9 @@ AAPCS64, win64, Apple arm64 deltas).
   rules (1/2/4/8-byte composites as their bits in a register, larger
   ones by pointer to a caller-owned copy, returns beyond 8 bytes via
   a hidden pointer). Still a contract to fill: AAPCS64 (linux aarch64
-  — ~80% shared with the Apple plan). The s49 differential against the platform C
+  — ~80% shared with the Apple plan). The differential against the platform C
   compiler is each contract's acceptance test (Apple clang on macOS
-  since s59).
+  since `7a77edd`).
 - `[abi.c.panic]` A wolf fault reaching an `extern "c"` or `export`
   boundary **aborts the process** (after the fault report). There is no
   `c-unwind` at v1; C frames are never unwound (`[conc.cancel.c]`).
@@ -530,7 +530,7 @@ C membranes are extended: `import c` still admits only its modelled set
 - `[abi.callback.reentry]` A wolf function passed to C as a callback
   re-enters the safe-point domain on entry (`[conc.ffi.external]`); its
   ABI is the membrane ABI regardless of how C stored the pointer.
-- `[abi.callback.stash]` C-held pointers obey s04 `[mem.boundary.ffi]`:
+- `[abi.callback.stash]` C-held pointers obey spec 02 `[mem.boundary.ffi]`:
   past a call's return, C may retain only `handle`-backed or pinned
   `#[trusted]`-region pointers. The membrane type checker rejects
   signatures that would smuggle other wolf pointers into retention-shaped
@@ -554,7 +554,7 @@ C membranes are extended: `import c` still admits only its modelled set
   propagation and `else` observation point, into trace storage disjoint
   from the value path. Normative: debug and release differ **only in
   this metadata**, never in control flow or in the §4 value contract.
-- `[abi.err.trap]` Traps (s06 vocabulary) are not errors: they do not
+- `[abi.err.trap]` Traps (spec 06 vocabulary) are not errors: they do not
   use this ABI; they terminate through the fault path
   (`[abi.c.panic]` at boundaries).
 
@@ -606,7 +606,7 @@ C membranes are extended: `import c` still admits only its modelled set
   `[os.signal.wait.fd]`), and then wolf's `main`. On every unix C
   library the argv readers (`[os.env.argv]`) answer from that record:
   a program linked statically against musl reads the arguments a glibc
-  link reads (s267, wolf-lang#962: until then the entry took nothing and
+  link reads (wolf-lang#963, wolf-lang#962: until then the entry took nothing and
   the readers used a capture that glibc's start-up fills and musl's does
   not, so a static musl link read no arguments at all). Windows' readers
   keep the host's own arguments (WTF-8 for the OS's UTF-16). `envp` is
@@ -886,12 +886,12 @@ C membranes are extended: `import c` still admits only its modelled set
 - `[abi.asm.inline]` The `asm { "…", t = inout(reg) x }` block
   (`[gram.expr.unsafe]`): template holes, operand directions, the `reg`
   class and named registers, clobbers and `options(nomem, nostack,
-  noreturn)` are reserved for KWC kw13 (LLVM inline assembly on the
+  noreturn)` are reserved for later work (LLVM inline assembly on the
   release tier, outlined to a generated assembly file on the native tier,
   which has none). **Not yet implemented**: until then every machine
   answers an `asm` block `unsupported` by name, so a block reaches no
   host and charges no capability yet (`[pkg.caps]`; its charge is
-  kw13's to land with it).
+  to land with it).
 
 ## §7 Linker control `[abi.link]`
 
@@ -1013,11 +1013,11 @@ matching musl runtime and sysroot; selection does not substitute either.
   and a `ud2` and a `#GP` with error code 0x1234 (faults) are resumed
   past the instruction, on both tiers, the frame's layout read back
   from `size_of` and `offset_of`; PAX's kernel routes all 32
-  exceptions and its timer this way (wolffe-lang/pax, kw10).
+  exceptions and its timer this way (wolffe-lang/pax, wolf-lang#578).
 
 ---
 
 Cross-references: no-unwinding invariant `[abi.native.nounwind]` ⇄
 `[conc.cancel.defer]` (cancellation uses returns) ⇄ `[conc.proc.kill]`
 (kill uses region frees, not defers) — the three clauses jointly close
-D30's "errors are values" story at the binary level.
+The error design's "errors are values" story at the binary level.

@@ -1,8 +1,8 @@
 # Wolf Language Specification — 03: Concurrency
 
-Status: normative, v0 (sprint s05). Anchors `[conc.*]` are stable. The
-runtime (s32–s36) implements §2–§5; the interpreter (is06) executes them
-and the explorer (is07) enumerates §5's events. Written in the Go memory
+Status: normative, v0. Anchors `[conc.*]` are stable. The
+runtime (s32–`9c337ba`) implements §2–§5; the interpreter (`79ceec6`) executes them
+and the explorer enumerates §5's events. Written in the Go memory
 model document's shape — advice first, formalism beneath — because that
 document's restraint is the correct register for memory models
 (`.docs/refs/specs/go-memory-model.html`;
@@ -17,7 +17,7 @@ core and not a library README).
 
 Safe wolf code cannot data-race: sharing requires `move` (region
 transfer), `freeze` (`imm`), or a `sync` wrapper, and everything else
-does not typecheck (D14). If a program has no `unsafe` and no FFI, every
+does not typecheck. If a program has no `unsafe` and no FFI, every
 execution is sequentially consistent and this section's remainder is not
 needed to reason about it. Stop reading here.
 
@@ -159,7 +159,7 @@ premise by construction.
 ### Races in unsafe/FFI `[conc.mm.race]`
 
 - `[conc.mm.race.1]` A data race on non-atomic memory (reachable only
-  via Tier 3 or FFI) is UB — s04 §7 row **C1**, whose licensing this
+  via Tier 3 or FFI) is UB — spec 02 §7 row **C1**, whose licensing this
   clause completes: sync-free stretches permit store motion, load/store
   combining, and register promotion of memory the model proves
   unshared.
@@ -173,7 +173,7 @@ premise by construction.
 ## §2 Tasks `[conc.task]`
 
 - `[conc.task.scope]` `scope name? { … }` opens a structured-concurrency
-  scope. Scope handles are ordinary values (D16): a function that spawns
+  scope. Scope handles are ordinary values: a function that spawns
   into its caller's scope takes the handle as a parameter — lifetime
   extension is visible at every call site. No detached spawn exists in
   the language or standard library.
@@ -185,11 +185,11 @@ premise by construction.
   and `fn watch(p: Proc[int])` its proc twin. The lowercase `scope`
   and `proc` are the block and spawn KEYWORDS and are not admitted in
   type position; a program that writes one there is E0206, whose help
-  names the capitalised spelling. (Added 2026-09-18, s170 — BACKLOG
+  names the capitalised spelling. (Added 2026-09-18, wolf-lang#430 — BACKLOG
   B21's ruling on wolf-lang#316: prelude names with a signature
   elaboration, not keywords in type position the way `region` is.)
 - `[conc.task.spawn]` `s.spawn(closure)` schedules a task. The closure's
-  captures obey D14: `Copy` values copy; `imm` shares; everything else
+  captures obey the race-freedom rule: `Copy` values copy; `imm` shares; everything else
   must `move` (a captured region transfers). Capturing a `mut` borrow of
   enclosing state is a compile error (E1101) unless the state is a
   `sync` type.
@@ -211,38 +211,38 @@ premise by construction.
   connection holds as many as the host lets it start. The host's thread
   limit is the last word, and a thread it refuses is reported once on
   stderr; a task queued then waits for a parked one to return. (Since
-  s231, wolf-lang#713: compensation used to stop at eight threads a
+  wolf-lang#716, wolf-lang#713: compensation used to stop at eight threads a
   core, and `waitwolf loop 0 N`, which parks 2N + 1 tasks, stopped at
   N = 8 on one cpu, 16 on four and 64 on sixteen.) **The cost, stated**
   (measured, not derived): a parked task costs its thread and no cpu.
   On wolf's native tier on linux x86-64 the thread is about 15 KiB of
   resident memory — the stack pages its frames touch — plus the
-  kernel's own record of a thread (s231's soak, 10,000 tasks parked at
-  once on kasumi: 15.1 KiB a task in a channel `recv`, 19.6 KiB in
+  kernel's own record of a thread (wolf-lang#716's soak, 10,000 tasks parked at
+  once on the 16-cpu Linux host: 15.1 KiB a task in a channel `recv`, 19.6 KiB in
   `net_read`, 15.3 KiB in `net_accept`). A wait parked in the reactor
   (`net_read`, `net_accept`, `net_write`), a channel operation or a
   `when` acquisition sleeps until its completion, its deadline or a
   cancellation, with no system call meanwhile: one task parked 8 s in
   an unbudgeted `net_accept` made 8 `futex` calls in its whole run,
-  against 1,741 before s231, when every parked wait woke each 5 ms to
+  against 1,741 before wolf-lang#716, when every parked wait woke each 5 ms to
   look for a cancellation. **`os_signal_wait` makes none either** since
-  0.2.31 (s242, wolf-lang#680, `[os.signal.wait]`): outside a scope that
+  0.2.31 (wolf-lang#771, wolf-lang#680, `[os.signal.wait]`): outside a scope that
   can be killed it has no timer, and an idle `os_signal_wait(INTERRUPT)`
   made **0** system calls on any of its threads in an 8 s window —
   `futex`, `poll`, `ppoll`, `epoll_wait`, `nanosleep`,
-  `clock_nanosleep` and `read` counted under `strace -f -tt` (s246,
-  wolf-lang#788: wolf 0.2.32 on kasumi, linux 7.2.8, in a container,
+  `clock_nanosleep` and `read` counted under `strace -f -tt` (wolf-lang#789,
+  wolf-lang#788: wolf 0.2.32 on the 16-cpu Linux host, linux 7.2.8, in a container,
   the dev and release tiers on all cpus and under `taskset -c 0-3`,
-  kasumi `~/lanes/s246/ev/idle788-trunk.log`). Inside a scope that can
+  the 16-cpu Linux host `~/lanes/s246/ev/idle788-trunk.log`). Inside a scope that can
   be killed it still looks for a kill every 5 ms. Until 0.2.31 every
   `os_signal_wait` woke on that 5 ms clock: ~196 `futex` calls a
   second, every one an error return, for as long as it stayed parked,
   and a process with two such waits paid two clocks — lobo's four
   measurements on ubuntu-latest (4 vcpus) under `strace -c -f`, 8 s
-  idle windows: ws30 (wolf 0.2.9 and `fc07cc5`, runs 34553773533,
-  34554207566), ws31 (0.2.11, run 34598620069), ws32 (0.2.11, run
+  idle windows: lobo#12 (wolf 0.2.9 and `fc07cc5`, runs 34553773533,
+  34554207566), lobo#13 (0.2.11, run 34598620069), lobo#15 (0.2.11, run
   34603180650, 6,273 calls over four hands, and run 34603229602 for
-  the per-wait increment). (That number was written 2026-09-15 by s163
+  the per-wait increment). (That number was written 2026-09-15 by wolf-lang#399
   — wolf-lang#302 item 2; item 1, whether a deadline-less park can cost
   nothing, is now answered for every wait above, `os_signal_wait`
   included.)
@@ -277,8 +277,8 @@ premise by construction.
   whole expression (`[mem.iter.excl]`), the writes go to pairwise
   disjoint slots, and no slot is read before the scope joins, so no
   execution of the desugar has a data race (`[conc.mm.drf]`).
-  (Completed 2026-09-15 by s166, wolf-lang#390 option 1. The clause was
-  one sentence from s05 to this date; neither machine implemented it,
+  (Completed 2026-09-15 by wolf-lang#409, wolf-lang#390 option 1. The clause was
+  one sentence from v0 to this date; neither machine implemented it,
   and E1101's note stopped recommending it at 0.2.13 because nothing
   did.)
 - `[conc.task.par.order]` **Results are in input order, whatever the
@@ -303,7 +303,7 @@ premise by construction.
   path; a failure costs the cancellation `[conc.cancel]` already
   prices.
 - `[conc.task.par.capture]` **`f` is checked as a spawned closure's
-  body** (`[conc.task.spawn]`, D14): `Copy` captures copy, `imm` and
+  body** (`[conc.task.spawn]`): `Copy` captures copy, `imm` and
   `sync` captures share, a captured `List` or other value is read
   through the shared loan every spawned closure's captures take, and a
   write to captured enclosing state is **E1101**, reported at the
@@ -373,7 +373,7 @@ premise by construction.
   `[conc.cancel.points]` blocking point it entered inside the scope's
   extent is cancelled exactly like a sibling — the scope is the
   cancellation unit, owner included (the Trio posture, adopted
-  2026-08-10 after is06's machine deadlocked `procs.lu`'s second
+  2026-08-10 after `79ceec6`'s machine deadlocked `procs.lu`'s second
   scope without it — finding S-4). The failure still re-raises at the
   scope exit, after the join (`[conc.task.join]`).
 
@@ -386,7 +386,7 @@ premise by construction.
   OS-process backend also satisfies it — nothing may assume shared
   address-space visibility into a proc beyond its channels. "Owning
   its regions" includes the **ambient** one the proc's body allocates
-  into: `[mem.region.proc]` (s160, wolf-lang#355) reads that here, so
+  into: `[mem.region.proc]` (wolf-lang#373, wolf-lang#355) reads that here, so
   a value built inside a proc and sent out of it is E1010, not a
   payload — the shape below rules the send, and that clause rules
   where the bytes live.
@@ -401,8 +401,8 @@ premise by construction.
   `[conf.trap.set]`'s closed vocabulary, so containment adds **no**
   new trap kind). Physical stack exhaustion is the exception:
   `[conf.trap.stack]` ends the process without entering containment,
-  even on a task inside a proc. Reasons are values (D30) — never unwinding.
-  (Amended 2026-09-01, s132 — D68, the ruled fourth shape: the trap
+  even on a task inside a proc. Reasons are values — never unwinding.
+  (Amended 2026-09-01, wolf-lang#204 — the ruled fourth shape: the trap
   fires at its site, the proc is the failure domain that absorbs it.)
   The fault mapping: a contained trap runs the killed-proc sequence
   (`[conc.proc.kill]` — no further user code, regions bulk-free
@@ -452,7 +452,7 @@ premise by construction.
   was reading; native and release printed reused bytes in every run.)
   The row is payload-free at v1: an `error(tag)`'s tag rides the
   monitor channel, and a caller that needs it reads the reason there.
-  (Added 2026-09-18, s170 — BACKLOG B21's ruling on wolf-lang#110: a
+  (Added 2026-09-18, wolf-lang#430 — BACKLOG B21's ruling on wolf-lang#110: a
   typed result the supervisor collects at the join, NOT a channel
   handle as a proc parameter.)
   **What answering late costs.** Because a `Proc[T]` is a copyable id
@@ -473,9 +473,9 @@ premise by construction.
   neither reason to move an argument — a later write by the spawner,
   a free before the proc reads — can arise. One frozen snapshot may
   therefore be handed to any number of procs. (Added 2026-09-18,
-  s170, wolf-lang#312: the mem tier moved it, so the same two calls
+  wolf-lang#430, wolf-lang#312: the mem tier moved it, so the same two calls
   compiled as plain calls and refused as spawns.)
-  (Extended 2026-10-11 by s229 for wolf-lang#678, the spawn twin of
+  (Extended 2026-10-11 by wolf-lang#697 for wolf-lang#678, the spawn twin of
   wolf-lang#665; ruled A (#66), 2026-10-11. **A `spawn proc` argument outlives the
   spawning frame.** "Moved" does not move a `str`: it is `Copy`, the
   proc receives its view, and the bytes stay where they were built. So
@@ -500,7 +500,7 @@ premise by construction.
   may spawn with what it is handed — every callee may, so a signature
   rule would refuse every call that passes region bytes. What decides
   it is whether the proc is joined before the frame returns: a
-  must-join check over the proc handle on every path (s233 adds it,
+  must-join check over the proc handle on every path (wolf-lang#727 adds it,
   below; a killed proc is not yet a finished one, wolf-lang#683, so the
   join and not the kill is the fact to track). Measured before it
   landed: the same census as `[conc.chan.payload]`'s, zero rows moved;
@@ -509,7 +509,7 @@ premise by construction.
   join, and compile unchanged. Witnesses: the gate
   `chan_sent_arg_lanes`'s spawn rows and
   `corpus/conc/chan_sent_arg_spawn.lu`.)
-  (Extended 2026-10-12 by s233 for wolf-lang#678's helper half; ruled
+  (Extended 2026-10-12 by wolf-lang#727 for wolf-lang#678's helper half; ruled
   A (#71), 2026-10-12. **A function that may leave a proc running with its caller's
   bytes is held to the frame rule at every call.** A `spawn proc`
   whose arguments can name a parameter's bytes, or bytes in the
@@ -559,7 +559,7 @@ premise by construction.
   value nothing outlives-checks; a join through a value whose literal
   the dataflow does not carry (a `match` on it, a value computed rather
   than assigned); a handle joined from a list or a struct field; and,
-  still, s229's proc joined inside the block that built its argument.
+  still, wolf-lang#697's proc joined inside the block that built its argument.
   Measured: the downstream census at the memory check (wolf-std,
   boreutils, lobo, pelt, pax, muzzle, the book, lobo's staged tests,
   1,383 records) moved zero rows; lobo compiles unchanged — its
@@ -603,11 +603,11 @@ premise by construction.
   (`[conc.cancel.defer]` — contrast `[conc.proc.kill]`, which skips
   them). A proc that exits because this cancellation reached it exits
   with reason `cancelled`; one that completes its value despite it
-  keeps `normal(value)`. (Appended 2026-08-10: is06 found
+  keeps `normal(value)`. (Appended 2026-08-10: `79ceec6` found
   `[conc.proc.exit]`'s `cancelled` label unreachable from the pinned
   surface — finding S-6; this clause is the delivery mechanism.)
 - `[conc.proc.link.pair]` `a.link(b)` couples two procs symmetrically
-  — the two-proc spelling is06 found missing (finding S-7);
+  — the two-proc spelling `79ceec6` found missing (finding S-7);
   `w.link()` is `w.link(<the calling task's proc>)`. Linking is
   idempotent per pair; delivery is `[conc.proc.2]`'s.
 - `[conc.proc.root]` The **root supervisor's domain is the process**:
@@ -622,14 +622,14 @@ premise by construction.
   `conc/proc_link_root_death.lu`, where wolf's native tier exits 121
   and lupin 0.1.36 exits 1). (Appended 2026-08-10, finding S-7's
   second half: the machine reported the root kill `unsupported`; it is
-  now specified. The spelling sentence, 2026-09-15, s163 —
+  now specified. The spelling sentence, 2026-09-15, wolf-lang#399 —
   wolf-lang#371.)
 
 ### Channels `[conc.chan]`
 
 - `[conc.chan.type]` `channel[T](n)` requires T sendable: `Copy`, `imm`,
   a region value (moved on send), or a `sync` type. Anything else is a
-  compile error (E1102) pointing at D14's three verbs.
+  compile error (E1102) pointing at the three task-boundary verbs.
 - `[conc.chan.payload]` **A payload is any value the type system can
   move, and the channel owns it in flight.** `[conc.chan.type]`'s four
   kinds are payloads; so is a struct, an enum or a tuple whose every
@@ -654,11 +654,11 @@ premise by construction.
   and the receiver empties, one allocation and two copies per message.
   A send that fails (`closed`, `cancelled`) frees its box before it
   answers, and a channel freed while boxes are still in it frees them
-  with itself. (Ruled 2026-09-10, s150 — wolf-lang#268's largest
-  family: the native tier carried one word since s39 and E1102 refused
+  with itself. (Ruled 2026-09-10, wolf-lang#315 — wolf-lang#268's largest
+  family: the native tier carried one word since wolf-lang#37 and E1102 refused
   every aggregate, which held chapter 12 §12.1's `channel[Doc]` on one
   machine. Witness `corpus/conc/chan_struct_payload.lu`.)
-  (Extended 2026-10-11 by s229 for wolf-lang#665; ruled A (#66), 2026-10-11. **What
+  (Extended 2026-10-11 by wolf-lang#697 for wolf-lang#665; ruled A (#66), 2026-10-11. **What
   a call can send, it is taken to send.** The frame rule above was
   demanded at the builtin `send` alone, and a callee handed the channel
   sends too. `fn fwd(ch: channel[str], s: str) { ch.send(s) }` is legal
@@ -760,8 +760,8 @@ premise by construction.
   receiver announces itself before it receives, so its line precedes
   the sender's on both machines, and `channel[int](1)` reverses the
   two. (Ruled 2026-09-11, BACKLOG B24 — wolf-lang#155's ch12 row: the
-  default is specified as rendezvous; written by s163. Appended
-  2026-08-11 as a draft from the bs06 ledger's spec-gap row: the
+  default is specified as rendezvous; written by wolf-lang#399. Appended
+  2026-08-11 as a draft from a ledger's spec-gap row: the
   reference machine defaulted to rendezvous with no clause behind it;
   this clause adopts that behavior as normative rather than repairing
   it. Rationale: rendezvous is the synchronization-first default —
@@ -784,7 +784,7 @@ premise by construction.
   send whose value nobody reads — a loop body, an else-less `if` — is
   `[type.unit.discard]`'s warned discard, never a mismatch; `?` hands
   the failure to the enclosing row, a task's to its scope
-  (`[type.unit.consume]`). (Typed 2026-09-10, wolf-lang#275, s146: the
+  (`[type.unit.consume]`). (Typed 2026-09-10, wolf-lang#275, wolf-lang#288: the
   compiler had `send` as `()` for two releases after this clause said
   otherwise, and the fix waited on `[type.unit]` being written;
   `corpus/conc/chan_send_closed_row.lu` witnesses the send side, the
@@ -859,7 +859,7 @@ premise by construction.
 - `[conc.select.closed]` A **drained-closed** channel makes its
   receive arm **ready** (`[conc.select.ready]`): the arm runs and
   receives the closed error value (`[conc.chan.close]`'s error, an
-  ordinary error value). Go's posture, adopted 2026-08-10 from is06's
+  ordinary error value). Go's posture, adopted 2026-08-10 from `79ceec6`'s
   machine (finding S-8): a `select` that blocked forever on a channel
   that can never deliver would contradict `[conc.chan.close]`'s
   never-a-fault discipline.
@@ -868,7 +868,7 @@ premise by construction.
 
 (Appended 2026-08-10. 03 Q6 decided `when` is a language construct;
 the corpus exercised it with no clauses behind it — finding S-1.
-is06's machine was the first executable evidence; these clauses adopt
+`79ceec6`'s machine was the first executable evidence; these clauses adopt
 its sound choices, per the approximation contract §10.5, and deviate
 only where noted.)
 
@@ -897,7 +897,7 @@ only where noted.)
   is a **compile error (E1103)**. Reaching an acquisition of a sync
   object the task already holds *dynamically* (through a call) can
   never complete and is `trap(deadlock)` — `[conc.deadlock.self]`.
-  (Deviation from the machine, with rationale: is06 trapped `assert`
+  (Deviation from the machine, with rationale: `79ceec6` trapped `assert`
   here only because no fitting kind existed; this amendment adds one,
   and `assert` was recorded as a stopgap, not a choice.)
 
@@ -918,9 +918,9 @@ schedule deadlocks"; `unsupported` was honest and insufficient.)
   demands), reporting the blocked-task roster (names and blocking
   points; contents implementation-specified, existence contract,
   `[conc.task.name]`'s discipline). Detection is **required** in
-  deterministic test modes (record/replay, the is07 explorer) and
+  deterministic test modes (record/replay, the schedule explorer) and
   permitted elsewhere. `trap(deadlock)` is the verdict spelling
-  is07 reports per schedule. The checked tier (`[exec.checked]`) is
+  the explorer reports per schedule. The checked tier (`[exec.checked]`) is
   one of the deterministic modes: its scheduler knows every task's
   state (`[exec.checked.sched]`), so when a task blocks and nothing
   else is ready and no timer is pending, every blocked task is woken
@@ -932,9 +932,9 @@ schedule deadlocks"; `unsupported` was honest and insufficient.)
   ready queue and the timers. A wait the host may still end — a
   socket, a signal — is not a blocking point of this definition and
   is never called a deadlock. The native tier is permitted not to
-  detect it and, at 0.2.14, waits. (s161, wolf-lang#342: the checked
+  detect it and, at 0.2.14, waits. (wolf-lang#394, wolf-lang#342: the checked
   tier served no channel method at all before; lupin 0.1.36 answers
-  the same `trap(deadlock)` on the same four shapes. s226: the tier
+  the same `trap(deadlock)` on the same four shapes. wolf-lang#657: the tier
   ran exactly one task until then and refused `spawn`, `scope`,
   `select` and `when` by name. Witnesses:
   `corpus/conc/chan_root_task.lu` for the operations that complete,
@@ -981,7 +981,7 @@ schedule deadlocks"; `unsupported` was honest and insufficient.)
   (which is a safe-point domain re-entry).
 - `[conc.ffi.kill]` Proc kill with running-external members: region
   bulk-free (step 3 of `[conc.proc.kill]`) **waits out or fences**
-  external frames — memory reachable by C per s04
+  external frames — memory reachable by C per spec 02
   `[mem.boundary.ffi]` (handles / pinned `#[trusted]` regions) is not
   reclaimed while any external frame may hold it.
 
@@ -1010,8 +1010,8 @@ as the things that emit these events.
   events *would* be (no fused fast paths that skip an event point).
 - `[conc.det.flow]` All nondeterminism flows through runtime-owned
   primitives: stdlib concurrency paths may not call clocks, futexes, or
-  OS randomness directly — s32–s36's enforcement hook, checked by
-  review + the is07 explorer (an event the explorer cannot enumerate is
+  OS randomness directly — s32–`9c337ba`'s enforcement hook, checked by
+  review + the schedule explorer (an event the explorer cannot enumerate is
   a spec violation).
 - `[conc.det.seed]` `--schedules=N` explores N seeds; `--replay=SEED`
   regenerates the identical event stream deterministically (the stream
@@ -1021,13 +1021,13 @@ as the things that emit these events.
   (delaying `unpark`s, reordering `io` deliveries, injecting fault
   outcomes at blocking points) — chaos runs are therefore replayable by
   construction.
-- `[conc.det.dpor]` Explorer obligation (is07): reductions (DPOR) must
+- `[conc.det.dpor]` Explorer obligation: reductions (DPOR) must
   preserve recorded-event semantics — two executions identified by the
   reduction must produce identical event streams up to the reduction's
   proven-commutative reorderings.
 
 ---
 
-Cross-references: s04 §7 C1 licensing lives in `[conc.mm.race.1]`.
+Cross-references: spec 02 §7 C1 licensing lives in `[conc.mm.race.1]`.
 Error-value mechanics at boundaries: spec 04 §4. Trap kind `race`:
 `[conc.mm.race.3]`.
