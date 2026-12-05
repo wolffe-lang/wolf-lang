@@ -1,6 +1,6 @@
-# `.wprof` — the wolf profile format (s45)
+# `.wprof` — the wolf profile format
 
-This is the format doc the s45 contract requires: the v1 schema, the
+This is the format doc the PGO work requires: the v1 schema, the
 keying rule, and the **version bump policy**. The implementation is
 `wolf_wir/src/profile.rs` (reader, writer, merger) and
 `wolf_rt/src/prof.rs` (the runtime writer). Both are held to this
@@ -8,7 +8,7 @@ document by tests in the same files.
 
 A `.wprof` is plain data. It is never executable, it is never a package
 artifact, and nothing in the wolf tooling requires one to exist (D4:
-PGO is integrated, optional, and **never required**; D33: no build
+PGO is integrated, optional, and **never required**; no build
 scripts — instrument→run→use is two driver flags and a data file).
 
 ## The v1 schema
@@ -35,7 +35,7 @@ counters and diffs cleanly.
 
 ### `producer`, and the sample-derived headroom
 
-s45's non-targets say: no sampling-based PGO at v1 — instrumentation
+The PGO work's non-targets said: no sampling-based PGO at v1 — instrumentation
 only, *"the `.wprof` container leaves room for a sample-derived producer
 later"*. This line is that room, and report 10 kept it.
 
@@ -50,7 +50,7 @@ skipping the line and reading the counts anyway.
 
 ## Keying: the content hash, and nothing else
 
-A record's key is the **s43 content hash** of the normalized function
+A record's key is the **content hash** of the normalized function
 body (`midend::dedup::body_hash`) — the same hash the frozen summary
 index publishes, the same hash D8 dedup collapses on, the same hash the
 release cluster cache key folds. Never a symbol name, never a DefPath,

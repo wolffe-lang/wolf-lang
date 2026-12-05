@@ -1,7 +1,7 @@
-# WIR textual format (s24)
+# WIR textual format
 
 The textual format is the interchange and test surface for WIR: every
-pass is forever dumpable, `.wir` fixtures are how s25+'s tests are
+pass is forever dumpable, `.wir` fixtures are how tests are
 written, and the canonical form is the input to D8 content hashing.
 The printer (`src/print.rs`) and parser (`src/parse.rs`) live together
 in `wolf_wir`; `print → parse → print` reaches a byte-identical
@@ -49,7 +49,7 @@ bparam   := VALUE ":" type
 inst     := [ results "=" ] op-line
 results  := VALUE [ ":" type ] { "," VALUE [ ":" type ] }
             ; explicit result types are REQUIRED for reserved ops
-            ; (their typing rules land in s26/s27) and otherwise
+            ; (their typing rules land with their lowering) and otherwise
             ; optional (checked against the computed type).
 
 op-line  := "iconst." sty INT | "fconst." fty FLOAT | "bconst" BOOL
@@ -110,7 +110,7 @@ just     := ":" ( "excl.mut" | "frozen.read" | "region.alloc"
   by their headers, facts resolve after the whole body) — canonical
   RPO output always has this shape.
 - **Reserved mnemonics** parse and print today so the format does not
-  churn when s26/s27 land, but the verifier rejects them.
+  churn when their lowering lands, but the verifier rejects them.
 
 ## Canonical form
 
