@@ -52,7 +52,7 @@ by `cargo xtask corpus`, and a directive that lies fails the gate):
 - Diagnostics: 108 error codes and 30 warnings, every one with a
   reviewed snapshot and a `wolf --explain` entry; `wolf fix` applies
   machine-applicable suggestions.
-- Tooling in the one binary (D34): `build`, `run`, `test`, `fmt`,
+- Tooling in the one binary: `build`, `run`, `test`, `fmt`,
   `fix`, `lsp`, `interface`, `audit-surface`, `conform-run`,
   `--explain`.
 
@@ -77,8 +77,8 @@ the spec text, so a grammar change is always a reviewable diff.
 ## Platforms
 
 CI builds and tests linux x86-64/aarch64, macOS aarch64, and windows
-x86-64 (tier 1). No build scripts anywhere in the wolf ecosystem
-(D33); `wolf_rt` stays dependency-thin (D15).
+x86-64 (tier 1). No build scripts anywhere in the wolf ecosystem;
+`wolf_rt` stays dependency-thin.
 
 ## What v0.1.0 is not
 
