@@ -2,7 +2,7 @@
 //!
 //! The compiler never links a C frontend. It spawns a worker and talks
 //! to it over stdio. That process boundary is not an implementation
-//! detail — it is the mechanism that keeps D33 and D17 both true at
+//! detail — it is the mechanism that keeps both rules true at
 //! once (see the crate docs), so the protocol is specified in a form
 //! any language can implement in an afternoon:
 //!

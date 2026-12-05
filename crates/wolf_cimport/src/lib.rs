@@ -1,4 +1,4 @@
-//! `wolf_cimport` — the C header importer **interface** (s46, c10).
+//! `wolf_cimport` — the C header importer **interface** (`71817eb`, c10).
 //!
 //! `import c "stdlib.h"` has to work without wolf becoming a language
 //! whose dependencies run configure scripts on your machine. This crate
@@ -12,7 +12,7 @@
 //! speaks, the [`cache`] keying that makes rebuilds free, the
 //! [`refuse`] vocabulary, and the compiler-side C→wolf [`map`]ping.
 //!
-//! It is **not** a C frontend, and it does not link one. D17's endgame
+//! It is **not** a C frontend, and it does not link one. The endgame
 //! is wolf's own embedded C frontend (campaign c15); the v0 bootstrap
 //! is a libclang-backed worker. Both sit behind [`protocol`], and the
 //! conformance suite runs against the interface rather than the
@@ -21,9 +21,9 @@
 //! mitigation it names is exactly this: test the interface from day
 //! one.
 //!
-//! # The D33 question, answered
+//! # The no-build-scripts question, answered
 //!
-//! D17 names libclang. D33 says **no build scripts, ever**. Taking
+//! The bootstrap is libclang. And **no build scripts, ever**. Taking
 //! libclang the ordinary Rust way — `clang-sys`, which `bindgen` sits
 //! on — means taking a build script whose entire job is to rummage
 //! around the host looking for a shared library. Putting that inside
@@ -68,7 +68,7 @@
 //! dependency that starts refusing more is a visible diff.
 //!
 //! What it deliberately does **not** do is claim that an imported
-//! declaration carries `exec`, `net` or `fs`. The s46 contract does not
+//! declaration carries `exec`, `net` or `fs`. The `71817eb` contract does not
 //! say what a declaration carries, and inferring it from a C name
 //! (`system`, `fork`, `socket`) would be a heuristic dressed as a
 //! guarantee — the same mistake as auto-safe-wrapping, in the security

@@ -789,7 +789,7 @@ mod tests {
         let mut bytes = encode(&a);
         // Smash every byte in turn to a large value and require that
         // decoding either errors or produces something — never hangs
-        // or aborts. (Cheap fuzz; the real fuzzer is s49's.)
+        // or aborts. (Cheap fuzz; the real fuzzer comes later.)
         for i in 0..bytes.len().min(400) {
             let save = bytes[i];
             bytes[i] = 0xff;

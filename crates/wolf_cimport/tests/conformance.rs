@@ -1,4 +1,4 @@
-//! The importer **conformance suite** (s46 Target 1).
+//! The importer **conformance suite** (`71817eb` Target 1).
 //!
 //! A directory of (headers, expected artifact dump) pairs, run against
 //! whichever importer implementations exist. This suite is the reason
