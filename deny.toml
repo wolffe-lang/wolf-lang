@@ -1,5 +1,5 @@
 # cargo-deny configuration (advisories, licenses, duplicate versions).
-# CI runs `cargo deny check` from s02 onward.
+# CI runs `cargo deny check`.
 
 [advisories]
 version = 2
