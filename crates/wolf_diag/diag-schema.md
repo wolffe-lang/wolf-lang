@@ -44,7 +44,7 @@ lands in a sibling file). *Additive within schema version 1* per the
 compatibility contract above — consumers ignore unknown keys, no field
 was removed or re-typed, so `diag_schema` stays `1`.
 
-## Row-diff object (s15, D30)
+## Row-diff object
 
 The structural error-row delta — tags only, never whole rows:
 
@@ -58,7 +58,7 @@ The structural error-row delta — tags only, never whole rows:
 | field   | type          | meaning                                        |
 |---------|---------------|------------------------------------------------|
 | `file`  | int           | file index within the run's source map         |
-| `span`  | `[int, int]`  | byte-exact half-open `[lo, hi)` (s07 contract) |
+| `span`  | `[int, int]`  | byte-exact half-open `[lo, hi)` (the lexer's contract) |
 | `label` | string        | may be empty                                   |
 
 ## Suggestion object
@@ -72,7 +72,7 @@ The structural error-row delta — tags only, never whole rows:
 Edit object: `{"file": int, "span": [lo, hi], "replacement": string}` —
 replace the span's bytes with `replacement` (zero-width span =
 insertion). Only `machine-applicable` suggestions may be applied without
-a human (`wolf fix`, D34; LSP quick-fix, s52).
+a human (`wolf fix`; LSP quick-fix).
 
 ## Example line (wrapped here for readability; emitted as one line)
 

@@ -48,10 +48,10 @@ your own source. Wolf uses both.
    voice.
 
 6. **Code fragments wear backticks.** `fn`, `}}`, `s[^1]` — always.
-   Spec references (`[gram.amb.else]`, D25) may appear in notes, never
+   Spec references (`[gram.amb.else]`) may appear in notes, never
    in the headline.
 
-## Worked examples (calibrated from report 05 §D22)
+## Worked examples (calibrated from report 05)
 
 **1. The generic expect-miss** — say what the construct needed, and
 where.
