@@ -1733,7 +1733,7 @@ impl<'a> Fx<'a> {
             // otherwise; `llvm.trap` (`ud2`) after it, because the
             // program supplies the hook and it must not return. The
             // declaration is deliberately NOT `noreturn`: LLVM deletes
-            // whatever follows a `noreturn` call, `ud2` included (kasumi,
+            // whatever follows a `noreturn` call, `ud2` included (wolf-lang#554's
             // kw04 evidence/gate-wip-w5.log), and the `ud2` is the
             // guarantee when a program's hook does return.
             let hook = wolf_backend::target::TRAP_HOOK;
