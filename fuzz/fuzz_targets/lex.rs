@@ -1,4 +1,4 @@
-//! s07 lexer fuzz target. Lexing is TOTAL: arbitrary bytes in, token
+//! Lexer fuzz target. Lexing is TOTAL: arbitrary bytes in, token
 //! stream + diagnostics out. Asserted invariants (beyond "no panic"):
 //! lossless round-trip, string/interp protocol balance, and the `Eof`
 //! completion marker (mode stack empty at end of input). Seeds live in

@@ -2,7 +2,7 @@
 //! phase: lex
 //! conforms: err.union, err.rows, err.propagate, err.errdefer, err.else
 //!
-//! Error handling (D30): `!T` unions with payload-carrying structural
+//! Error handling: `!T` unions with payload-carrying structural
 //! rows, `?` propagation composing rows by union (no `From` ceremony),
 //! `else |err|` defaulting, `errdefer` for unwind-free cleanup — errors
 //! are values; there is no unwinding anywhere in wolf.

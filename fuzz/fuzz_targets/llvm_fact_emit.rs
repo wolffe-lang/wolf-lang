@@ -1,7 +1,7 @@
-//! s41: the fact-emission structural fuzz target. Seeds drive the
+//! `c650e73`: the fact-emission structural fuzz target. Seeds drive the
 //! scoped-noalias program generator; every program must verify, emit
 //! deterministically on both lanes, keep the stripped lane honest, and
-//! never contain an unwind construct (D30). The full DIFFERENTIAL rig
+//! never contain an unwind construct. The full DIFFERENTIAL rig
 //! (compile at -O0/-O2/-O3 and run) lives in
 //! `wolf_codegen_llvm/tests/fact_fuzz.rs` — clang invocations do not
 //! belong inside a libfuzzer loop; this target covers the emitter's
