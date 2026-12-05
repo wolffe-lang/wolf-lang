@@ -3,7 +3,7 @@
 //! constants a program may call, beside wrappers over the calls that make
 //! the signal hub, which a program calling only a constant never reaches.
 //! The three wrappers' bodies are wolf-std's own, word for word; the doc
-//! lines are shortened. wolf-lang's CI has no wolf-std; on kasumi the
+//! lines are shortened. wolf-lang's CI has no wolf-std; on one host the
 //! gate's programs were also run against the bundled std itself (the
 //! s245 PR's evidence).
 

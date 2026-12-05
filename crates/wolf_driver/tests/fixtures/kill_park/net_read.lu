@@ -1,6 +1,6 @@
 //! member: false
 //! s260 (wolf-lang#683, `[conc.proc.kill]` step 1) — the issue's
-//! witness (lobo's ws58): a proc parked in `net_read` with a 60 s
+//! witness (lobo#73): a proc parked in `net_read` with a 60 s
 //! budget is killed; until s260 it came back on the read's failure arm
 //! and wrote the pipe.
 //! The clause: the killed proc runs no further user code, so nothing it

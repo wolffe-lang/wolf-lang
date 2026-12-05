@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`) — a toy subshell, the shape pelt's sh20 ports.
+//! wolf-lang#803 (`[os.proc.fork]`) — a toy subshell, the shape pelt#50 ports.
 //! The parent traps TERMINATE and INTERRUPT (listens) and ignores QUIT. A
 //! subshell is a fork whose child sets every trap that is not ignored back
 //! to the default (XCU 2.12: "traps that are not being ignored shall be set
