@@ -1,8 +1,8 @@
-//! The package-manager verbs (s51, D34: `add rm update audit tree
+//! The package-manager verbs (`9107242`: `add rm update audit tree
 //! why` — the names are forever).
 //!
 //! All verbs operate on a project directory (`--dir DIR`, default the
-//! working directory) holding an s51 `wolf.pkg`. The division of
+//! working directory) holding an `9107242` `wolf.pkg`. The division of
 //! labor: `wolf_pkg` owns formats and resolution; this module owns the
 //! CLI, the ledger writes, and honest exits — 0 clean, 1 refusal or
 //! finding, 2 usage/environment.
@@ -119,7 +119,7 @@ fn require_manifest(dir: &Path, cmd: &str) -> String {
 /// The capability deltas against the lock, reported.
 ///
 /// `to_stdout` decides the stream, and the rule is which verb's DATA
-/// this is (s157, wolf-lang#157): under `wolf audit` the deltas ARE
+/// this is (wolf-lang#358, wolf-lang#157): under `wolf audit` the deltas ARE
 /// the answer — the whole reason to run the verb — so they go to
 /// stdout with the tree, and `wolf audit | tee report.txt` keeps the
 /// finding. Under `add`/`update` they are a side note beside the
@@ -158,7 +158,7 @@ fn report_cap_deltas(project: &Project, lock: &Lock, to_stdout: bool) -> bool {
 // --------------------------------------------------------------- init ----
 
 /// `wolf init --from-script <file.lu> [--dir DIR]` — promote a script
-/// to a package (s53).
+/// to a package (wolf-lang#79).
 ///
 /// This is the verb E1507's fix-it names, so it has to exist and it has
 /// to do exactly what the message promises: the frontmatter's dependency
@@ -466,7 +466,7 @@ pub fn add(args: &[String]) {
             let caps: Vec<&str> = p.caps.iter().map(|c| c.as_str()).collect();
             // "capabilities: none" reads as a fact about the package;
             // "capabilities []" reads as a rendering accident of an
-            // empty list (s157, wolf-lang#157).
+            // empty list (wolf-lang#358, wolf-lang#157).
             eprintln!(
                 "wolf add: {alias} {} — capabilities: {}{}",
                 p.version,
@@ -596,7 +596,7 @@ pub fn audit(args: &[String]) {
         offline: false,
     };
     let project = resolve_or_die(&dir, &opts, "audit");
-    // s217 (wolf-lang#615): the audit reads the CODE, not only the
+    // `0d1180b` (wolf-lang#615): the audit reads the CODE, not only the
     // manifests — the same derivation the build's E1504 reads, computed
     // here from source, so `--ci` needs no build to have run.
     let derived = derive_uses(&dir, &project);
@@ -650,7 +650,7 @@ pub fn audit(args: &[String]) {
 /// dependency aliases are loader roots — and derive every capability
 /// use from the code ([`cap_uses`]). Nothing is compiled.
 ///
-/// A package root can hold standalone entries (D59: `//! member:
+/// A package root can hold standalone entries (`//! member:
 /// false`, pax's `kmain_*.lu`), each its own build that the directory
 /// view leaves out; when the directory has any, every `.lu` file in it
 /// is also resolved as an entry and the uses are united, so the audit
@@ -700,7 +700,7 @@ fn derive_uses(dir: &Path, project: &Project) -> Result<Vec<wolf_pkg::audit::Cap
             for u in more {
                 // Compared as the reader sees them: a C declaration's
                 // first use carries a span, and each entry's view
-                // numbers its files afresh (s221).
+                // numbers its files afresh (wolf-lang#650).
                 let dup = uses
                     .iter()
                     .any(|v| v.owner == u.owner && v.cap == u.cap && v.what_at() == u.what_at());
@@ -793,8 +793,8 @@ pub fn why(args: &[String]) {
     println!("{}", words.join(" -> "));
 }
 
-/// The build-time hookup (s51): when the entry file's directory holds
-/// an s51 manifest, resolve the dependency graph and hand back the
+/// The build-time hookup (`9107242`): when the entry file's directory holds
+/// an `9107242` manifest, resolve the dependency graph and hand back the
 /// loader roots. `None` = no manifest (single-package build, the
 /// pre-s51 world, still first-class). Errors come back as diagnostics
 /// with the manifest sources to register.
@@ -826,8 +826,8 @@ pub fn capability_diagnostics(project: &Project, res: &wolf_sema::Resolution) ->
     wolf_pkg::audit::capability_check_uses(project, &cap_uses(project, res))
 }
 
-/// The capability a sandbox category carries in a manifest (s217,
-/// wolf-lang#615). The ONE table of host builtins is the D33 sandbox
+/// The capability a sandbox category carries in a manifest (`0d1180b`,
+/// wolf-lang#615). The ONE table of host builtins is the no-build-scripts sandbox
 /// table (`ctfe::intrinsics::host_stub`); this match only names each
 /// category's manifest word, and it is exhaustive on purpose: a new
 /// category cannot land without someone deciding what it costs.
@@ -872,8 +872,8 @@ fn site(pkg: &wolf_sema::Package, fi: usize, span: wolf_span::Span) -> String {
     format!("{}:{line}:{col}", unit.raw.display.replace('\\', "/"))
 }
 
-/// Is module item `item` a C declaration that charges `ffi` (s221,
-/// wolf-lang#619, ruling #55)? A bodyless `extern "c" fn` — a C
+/// Is module item `item` a C declaration that charges `ffi` (wolf-lang#650,
+/// wolf-lang#619)? A bodyless `extern "c" fn` — a C
 /// function wolf calls (`[abi.c.import]`, `sig::Membrane::Import`) — or
 /// an `extern "c" let`, a link-time symbol (`[abi.link.extern]`). An
 /// `extern "c" fn` with a body and an `export fn` are wolf code that C
@@ -915,13 +915,13 @@ type Site = Option<(usize, wolf_span::Span)>;
 /// One module's own reach: the capability, how, and where.
 type OwnReach = (wolf_pkg::manifest::Cap, wolf_pkg::audit::Reach, Site);
 
-/// Every place the resolved build's code reaches a capability (s217,
+/// Every place the resolved build's code reaches a capability (`0d1180b`,
 /// wolf-lang#615) — the derivation both the build's E1504 and
 /// `wolf audit` read, so the two cannot disagree:
 ///
 /// - **imports** the facade rule names (`use std.net`, `import c`),
-///   charged to the importing module's package, as since s51;
-/// - **C declarations** (s221, wolf-lang#619, ruling #55): each
+///   charged to the importing module's package, as since `9107242`;
+/// - **C declarations** (wolf-lang#650, wolf-lang#619): each
 ///   module-level bodyless `extern "c" fn` and `extern "c" let` carries
 ///   `ffi` at its declaration, called or not, as `import c` does at its
 ///   line; the reason names the first place the package's own code uses
@@ -935,7 +935,7 @@ type OwnReach = (wolf_pkg::manifest::Cap, wolf_pkg::audit::Reach, Site);
 /// - **std modules**: a std module owns no capability of its own; what
 ///   its code reaches (its builtins and facade imports, closed over the
 ///   std modules it imports) is charged to the package whose module
-///   imports it. Until s217 std modules fell through to the ROOT
+///   imports it. Until `0d1180b` std modules fell through to the ROOT
 ///   package, so `use std.process` asked the root for `net` (its import)
 ///   and never for `exec` (its `os_spawn`).
 pub fn cap_uses(project: &Project, res: &wolf_sema::Resolution) -> Vec<wolf_pkg::audit::CapUse> {
@@ -1011,7 +1011,7 @@ pub fn cap_uses(project: &Project, res: &wolf_sema::Resolution) -> Vec<wolf_pkg:
                 }
             }
         }
-        // s221 (wolf-lang#619, ruling #55): the module's own C
+        // wolf-lang#650 (wolf-lang#619): the module's own C
         // declarations carry `ffi` at the declaration, as `import c`
         // carries it at its line.
         for item in &pkg.tables[m].items {
@@ -1450,7 +1450,7 @@ mod builtin_cap_tests {
 
     /// The sandbox table decides; this only names the manifest word.
     /// Every capability-carrying family is charged, by its first and
-    /// a later member (s217, wolf-lang#615).
+    /// a later member (`0d1180b`, wolf-lang#615).
     #[test]
     fn each_capability_family_is_charged_from_the_sandbox_table() {
         for (name, cap) in [
@@ -1467,10 +1467,10 @@ mod builtin_cap_tests {
             ("os_spawn", Cap::Exec),
             ("os_exit", Cap::Exec),
             ("os_signal_listen", Cap::Exec),
-            // s225 (#534): the removal charges `env`, the exec `exec`.
+            // wolf-lang#651 (#534): the removal charges `env`, the exec `exec`.
             ("env_unset", Cap::Env),
             ("os_exec", Cap::Exec),
-            // s230 (#346, #698, #699, #700, #702, #704): the seven
+            // wolf-lang#712 (#346, #698, #699, #700, #702, #704): the seven
             // changers charge `fs`, the mask `env`.
             ("fs_set_mode", Cap::Fs),
             ("fs_open_perm", Cap::Fs),
@@ -1480,18 +1480,18 @@ mod builtin_cap_tests {
             ("fs_set_times", Cap::Fs),
             ("fs_truncate", Cap::Fs),
             ("os_umask", Cap::Env),
-            // s232 (#141, #681): the send charges `exec`; this process's
+            // wolf-lang#715 (#141, #681): the send charges `exec`; this process's
             // id, its parent's and the ignored set `env`.
             ("os_signal_send", Cap::Exec),
             ("os_pid", Cap::Env),
             ("os_ppid", Cap::Env),
             ("os_signal_ignored", Cap::Env),
-            // s234 (#719): the descriptor-and-signal wait charges `exec`
+            // wolf-lang#725 (#719): the descriptor-and-signal wait charges `exec`
             // (`os_signal_wait`'s); the size and the characters are `io`,
             // uncharged as `os_term_mode` is (below).
             ("os_signal_wait_fd", Cap::Exec),
-            // s236 (#633, #701, #742): reading who the process runs as
-            // charges `env` (ruling #74's `os_pid`), a file's owner
+            // wolf-lang#747 (#633, #701, #742): reading who the process runs as
+            // charges `env` (as `os_pid` does), a file's owner
             // `fs`, and the drop `exec`.
             ("os_uid", Cap::Env),
             ("os_euid", Cap::Env),
@@ -1501,12 +1501,12 @@ mod builtin_cap_tests {
             ("fs_set_owner", Cap::Fs),
             ("fs_set_owner_fd", Cap::Fs),
             ("os_set_ids", Cap::Exec),
-            // s248 (#796, #797): the syncs and the canonical path read and
+            // wolf-lang#804 (#796, #797): the syncs and the canonical path read and
             // flush the filesystem — `fs`.
             ("fs_sync", Cap::Fs),
             ("fs_sync_dir", Cap::Fs),
             ("fs_realpath", Cap::Fs),
-            // s254 (#820, #818): access, the lock, the handle's record, the
+            // wolf-lang#848 (#820, #818): access, the lock, the handle's record, the
             // fifo, the descriptor's flag and the one write — `fs`.
             ("fs_access", Cap::Fs),
             ("fs_lock", Cap::Fs),
@@ -1515,7 +1515,7 @@ mod builtin_cap_tests {
             ("fs_mkfifo", Cap::Fs),
             ("fs_set_nonblock", Cap::Fs),
             ("fs_write_some", Cap::Fs),
-            // s277 (#707, #1029, #1030, #1031, #1033): the calls relative to
+            // wolf-lang#1034 (#707, #1029, #1030, #1031, #1033): the calls relative to
             // a held directory and the mode on a handle — `fs`.
             ("fs_open_at", Cap::Fs),
             ("fs_stat_at", Cap::Fs),
@@ -1540,23 +1540,23 @@ mod builtin_cap_tests {
             ("fs_lstat_component", Cap::Fs),
             ("fs_open_component", Cap::Fs),
             ("fs_read_link_component", Cap::Fs),
-            // s248 (#795): the wait over several descriptors is signal
+            // wolf-lang#804 (#795): the wait over several descriptors is signal
             // control, `exec` with `os_signal_wait_fd`.
             ("os_signal_wait_fds", Cap::Exec),
-            // s241 (ruling #79 R6): the group and all sends and the move
+            // wolf-lang#768 (answer R6): the group and all sends and the move
             // into a group charge `exec`, with `os_signal_send`.
             ("os_signal_send_group", Cap::Exec),
             ("os_signal_send_all", Cap::Exec),
             ("os_set_pgid", Cap::Exec),
-            // s290: the spawn in a new session and the move
+            // wolf-lang#1089 and #1102: the spawn in a new session and the move
             // into one charge `exec`, with `os_spawn_job` and
             // `os_set_pgid`; the session id `env`, with `os_pgid`.
             ("os_spawn_session", Cap::Exec),
             ("os_setsid", Cap::Exec),
             ("os_sid", Cap::Env),
-            // s292: the pty open charges `exec`, with `os_pipe`.
+            // wolf-lang#1091: the pty open charges `exec`, with `os_pipe`.
             ("os_term_open_pty", Cap::Exec),
-            // s290, the one wait: the waits and the set charge `exec`,
+            // wolf-lang#1089 and #1102, the one wait: the waits and the set charge `exec`,
             // with `os_signal_wait_fds`; the send that counts and the
             // peer's credentials `net`, with the family.
             ("os_wait_ready", Cap::Exec),
@@ -1566,7 +1566,7 @@ mod builtin_cap_tests {
             ("os_ready_close", Cap::Exec),
             ("net_write_some", Cap::Net),
             ("net_peer_cred", Cap::Net),
-            // s242 (#680; ruling owed): the poll of the children reaps as
+            // wolf-lang#771 (#680; ruling owed): the poll of the children reaps as
             // `os_wait_status` does — `exec`.
             ("os_wait_poll", Cap::Exec),
             // wolf-lang#1153: the subreaper attribute and the adopted poll
@@ -1575,20 +1575,20 @@ mod builtin_cap_tests {
             ("os_subreaper", Cap::Exec),
             ("os_wait_adopted_poll", Cap::Exec),
             ("os_wait_status", Cap::Exec),
-            // s246 (#783, #784; ruling asked): one meaning's disposition
+            // wolf-lang#789 (#783, #784; ruling asked): one meaning's disposition
             // and the end by a signal charge `exec`, with the set calls and
             // `os_exit`.
             ("os_signal_ignore_one", Cap::Exec),
             ("os_signal_default_one", Cap::Exec),
             ("os_exit_signal", Cap::Exec),
-            // s246 (ruling #88 R3 D): the core-reporting wait and poll reap
+            // wolf-lang#789 (answer R3 D): the core-reporting wait and poll reap
             // as their siblings do — `exec`.
             ("os_wait_status_core", Cap::Exec),
             ("os_wait_poll_core", Cap::Exec),
-            // s247 (ruling #90; ruling asked): a fork is process control,
+            // wolf-lang#803 (ruling asked): a fork is process control,
             // `exec`, with `os_spawn` and `os_exec`.
             ("os_fork", Cap::Exec),
-            // s253 (#811, #815, #819; ruling asked R6): the OS, the
+            // wolf-lang#847 (#811, #815, #819; ruling asked R6): the OS, the
             // architecture and the core limit are reads of the machine and
             // the process — `env`, with `os_cpus`; the limit's set and the
             // end with no core are process control — `exec`, with
@@ -1601,7 +1601,7 @@ mod builtin_cap_tests {
             ("os_set_core_limit", Cap::Exec),
             ("os_core_off", Cap::Exec),
             ("fs_adopt", Cap::Fs),
-            // s272 (#686, #921, #922, #975; R-s272-10): the file system's
+            // wolf-lang#1009 and #1023 (#686, #921, #922, #975): the file system's
             // record reads the filesystem — `fs`; the change of root and of
             // the nice value are process control — `exec`, with `os_set_ids`
             // and `os_set_core_limit`; the nice value and a meaning's action
@@ -1627,21 +1627,21 @@ mod builtin_cap_tests {
             "read_line",
             "clock_ms",
             "time_sleep_ms",
-            // s248 (#798): the clock at nanoseconds, with the ms clock.
+            // wolf-lang#804 (#798): the clock at nanoseconds, with the ms clock.
             "os_clock_ns",
             "random_seed",
             "os_random",
             "json_get",
             "str_from_utf8",
             "region_bytes",
-            // s234: the terminal's size and characters, `io` as
-            // `os_term_mode` (ruling #53's stdio shelf).
+            // wolf-lang#725: the terminal's size and characters, `io` as
+            // `os_term_mode` (the stdio shelf).
             "os_term_mode",
             "os_term_size",
             "os_term_chars",
-            // s248 (#794): the restore at exit, `io` with the set.
+            // wolf-lang#804 (#794): the restore at exit, `io` with the set.
             "os_term_restore_at_exit",
-            // s292: the name, the size set and the settings, `io` with
+            // wolf-lang#1091: the name, the size set and the settings, `io` with
             // `os_term_set_mode`.
             "os_term_pty_name",
             "os_term_set_size",

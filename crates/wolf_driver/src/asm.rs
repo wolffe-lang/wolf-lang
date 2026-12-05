@@ -1,4 +1,4 @@
-//! Linked assembly (kw05, spec/04 `[abi.asm.link]`, K2 = C): the root
+//! Linked assembly (wolf-lang#557, spec/04 `[abi.asm.link]`, K2 = C): the root
 //! manifest's `asm` sources, read for their roster, assembled for the
 //! build's target, and handed to the link or placed beside the object.
 //!
@@ -8,7 +8,7 @@
 //! (`WOLF_CLANG`, else `clang`) with `--target=x86_64-unknown-none-elf`,
 //! which assembles ELF x86-64 from any host; on a hosted target, the
 //! link's own C driver (`CC`, else `cc`). Nothing is searched for and
-//! nothing runs that the manifest did not name (D33).
+//! nothing runs that the manifest did not name.
 
 use std::path::{Path, PathBuf};
 
