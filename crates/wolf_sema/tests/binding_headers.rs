@@ -68,6 +68,13 @@ fn header_let_field_write() {
 fn header_refutable_pattern() {
     let src = "fn f() { if let 1 = 1; true {} }\n";
     error_at(src, "E0806", src.find("1 =").unwrap());
+    let src = "enum Mode { on, off }\nfn f() { if let Mode.on = Mode.on; true {} }\n";
+    error_at(src, "E0806", src.find("Mode.on =").unwrap());
+    let src = "fn f() { if let 1 | 2 = 1; true {} }\n";
+    error_at(src, "E0806", src.find("1 | 2").unwrap());
+    let src = "fn f() { if let (n, n) = (1, 2); true { let _ = n } }\n";
+    let d = error_at(src, "E0827", src.find(", n)").unwrap() + 2);
+    assert!(!d.secondary.is_empty(), "first binding location: {d:?}");
 }
 
 #[test]
