@@ -190,6 +190,54 @@ fn main() -> !int {
 "#,
         "4:4\n4:4\n",
     );
+    let prefix = "fn next(n: int) -> List[int] { [n] }\nfn main() -> !int { var n = 0; ";
+    let header = format!(
+        "{prefix}while let xs = next({{ n += 1; n }}); xs[0] < 3 {{ print(\"{{xs[0]}}\") }}; 0 }}\n"
+    );
+    let desugared = format!(
+        "{prefix}loop {{ let xs = next({{ n += 1; n }}); if !(xs[0] < 3) {{ break }}; {{ print(\"{{xs[0]}}\") }} }}; 0 }}\n"
+    );
+    let effects = |name: &str, source: &str| {
+        let path = fixture(name, source);
+        let output = path.with_extension("wir");
+        let result = Command::new(env!("CARGO_BIN_EXE_wolf"))
+            .arg("build")
+            .arg(&path)
+            .args(["--emit=wir", "--no-cache", "-o"])
+            .arg(&output)
+            .env("SHELL", "/bin/sh")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let text = std::fs::read_to_string(output).unwrap();
+        let mut counts = std::collections::BTreeMap::<String, usize>::new();
+        for line in text.lines() {
+            let event = if let Some((_, call)) = line.split_once("call @") {
+                Some(format!("call {}", call.split('(').next().unwrap()))
+            } else if line.contains("stack.alloc") {
+                Some("stack.alloc".to_string())
+            } else if line.contains("region.alloc") {
+                Some("region.alloc".to_string())
+            } else if line.starts_with("fn @") {
+                Some("function".to_string())
+            } else {
+                None
+            };
+            if let Some(event) = event {
+                *counts.entry(event).or_default() += 1;
+            }
+        }
+        assert!(!counts.is_empty(), "missing WIR effect census");
+        counts
+    };
+    assert_eq!(
+        effects("header_effects", &header),
+        effects("desugared_effects", &desugared)
+    );
 }
 
 #[test]
