@@ -95,19 +95,51 @@ fn probe(flag: bool) {
     let _ = w.upgrade() else { print("gone"); return }
     print("live")
 }
+fn alive(w: weak Cfg) -> bool {
+    let _ = w.upgrade() else return false
+    true
+}
+fn loop_probe(stop: bool) {
+    var w = { let held = shared (Cfg { n: 0 }); held.downgrade() }
+    var calls = 0
+    while let held = {
+        if calls > 0 { print("prior {alive(w)}") }
+        shared (Cfg { n: calls })
+    }; ({ w = held.downgrade(); calls += 1; calls < 3 }) {
+        if calls == 1 { continue }
+        if stop { break }
+    }
+    let _ = w.upgrade() else { print("loop gone {calls}"); return }
+    print("loop live")
+}
 fn main() -> !int {
     probe(true)
     probe(false)
+    loop_probe(true)
+    loop_probe(false)
     0
 }
 "#,
     );
     let rec = observe(&shared, &["--checked"]);
     assert_eq!(rec["verdict"], "exit(0)", "{rec}");
-    assert_eq!(rec["stdout_inline"], "then\ngone\nelse\ngone\n", "{rec}");
+    assert_eq!(
+        rec["stdout_inline"],
+        "then\ngone\nelse\ngone\nprior false\nloop gone 2\nprior false\nprior false\nloop gone 3\n",
+        "{rec}"
+    );
     runs(
         "header_cleanup_paths",
         r#"
+fn next() -> int ! {missing} { missing }
+fn leave(error: bool) -> int ! {missing} {
+    defer print("function")
+    if let n = { defer print("init"); if error { next()? } else { 7 } }; n > 0 {
+        defer print("body")
+        return n
+    }
+    0
+}
 fn main() -> !int {
     var calls = 0
     while let n = { calls += 1; defer print("init {calls}"); calls }; n < 4 {
@@ -116,10 +148,18 @@ fn main() -> !int {
         if n == 2 { break }
     }
     print("done {calls}")
+    calls = 0
+    while let n = { calls += 1; defer print("test {calls}"); calls }; n < 3 {
+        defer print("turn {n}")
+        if n == 1 { continue }
+    }
+    print("done {calls}")
+    print("{leave(false) else 90}")
+    print("{leave(true) else 90}")
     0
 }
 "#,
-        "init 1\nbody 1\ninit 2\nbody 2\ndone 2\n",
+        "init 1\nbody 1\ninit 2\nbody 2\ndone 2\ntest 1\nturn 1\ntest 2\nturn 2\ntest 3\ndone 3\ninit\nbody\nfunction\n7\ninit\nfunction\n90\n",
     );
 }
 
