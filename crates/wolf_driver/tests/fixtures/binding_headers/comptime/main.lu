@@ -1,0 +1,33 @@
+//! check: run(exit=0, stdout="10:7:10\n")
+//! phase: run
+//! conforms: gram.expr.if.head
+
+comptime fn choose() -> int {
+    let n = 7
+    let answer = if let n = n + 1; n < 0 {
+        n
+    } else if let n = n + 2; n == 10 {
+        n
+    } else {
+        0
+    }
+    answer
+}
+
+comptime fn sum() -> int {
+    var calls = 0
+    var total = 0
+    while var n = { calls += 1; calls }; n < 4 {
+        total += n
+        n = 100
+    }
+    total + calls
+}
+
+fn main() -> !int {
+    const answer = choose()
+    const total = sum()
+    let n = 7
+    print("{answer}:{n}:{total}")
+    0
+}

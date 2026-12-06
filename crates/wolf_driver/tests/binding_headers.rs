@@ -233,6 +233,15 @@ fn main() -> !int {
 }
 
 #[test]
+fn header_comptime() {
+    runs(
+        "header_comptime",
+        include_str!("fixtures/binding_headers/comptime/main.lu"),
+        "10:7:10\n",
+    );
+}
+
+#[test]
 fn guard_then_effects() {
     runs(
         "guard_then_effects",
