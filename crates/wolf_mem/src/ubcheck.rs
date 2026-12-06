@@ -5203,6 +5203,22 @@ impl<'t> Machine<'t> {
 
     fn eval_if(&mut self, e: &'t GreenNode) -> E<Flow> {
         let d = IfExpr::cast(e).expect("kind");
+        let Some(header) = d.header() else {
+            return self.eval_if_inner(e);
+        };
+        self.push_scope();
+        let flow = (|| {
+            for binding in wolf_ast::binding_binders(header) {
+                val!(self.bind_decl(binding.pattern, binding.init));
+            }
+            self.eval_if_inner(e)
+        })()?;
+        self.close_scope(matches!(flow, Flow::Err(..)))?;
+        Ok(flow)
+    }
+
+    fn eval_if_inner(&mut self, e: &'t GreenNode) -> E<Flow> {
+        let d = IfExpr::cast(e).expect("kind");
         let cond = match d.condition() {
             Some(c) => val!(self.eval(c)),
             None => Value::Bool(false),
@@ -5625,6 +5641,43 @@ impl<'t> Machine<'t> {
     }
 
     fn eval_while(&mut self, e: &'t GreenNode) -> E<Flow> {
+        let d = WhileExpr::cast(e).expect("kind");
+        let Some(header) = d.header() else {
+            return self.eval_while_plain(e);
+        };
+        loop {
+            self.tick()?;
+            self.push_scope();
+            let flow = (|| {
+                for binding in wolf_ast::binding_binders(header) {
+                    val!(self.bind_decl(binding.pattern, binding.init));
+                }
+                let cond = match d.condition() {
+                    Some(c) => val!(self.eval(c)),
+                    None => Value::Bool(false),
+                };
+                let Value::Bool(b) = cond else {
+                    return self.refuse("non-boolean condition", e.span);
+                };
+                if !b {
+                    return Ok(Flow::Break);
+                }
+                match d.body() {
+                    Some(body) => self.eval_block(body, false),
+                    None => Ok(Flow::Val(Value::Unit)),
+                }
+            })()?;
+            self.close_scope(matches!(flow, Flow::Err(..)))?;
+            match flow {
+                Flow::Break => break,
+                Flow::Continue | Flow::Val(_) => {}
+                other => return Ok(other),
+            }
+        }
+        Ok(Flow::Val(Value::Unit))
+    }
+
+    fn eval_while_plain(&mut self, e: &'t GreenNode) -> E<Flow> {
         let d = WhileExpr::cast(e).expect("kind");
         loop {
             self.tick()?;

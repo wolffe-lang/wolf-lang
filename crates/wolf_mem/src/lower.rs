@@ -7153,6 +7153,18 @@ impl<'t> Lowerer<'t> {
 
     fn eval_if(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = IfExpr::cast(e).expect("kind");
+        let Some(header) = d.header() else {
+            return self.eval_if_inner(e);
+        };
+        self.push_scope();
+        self.lower_binders(header)?;
+        let out = self.eval_if_inner(e)?;
+        self.close_scope(end_span(e.span))?;
+        Ok(out)
+    }
+
+    fn eval_if_inner(&mut self, e: &'t GreenNode) -> R<Val> {
+        let d = IfExpr::cast(e).expect("kind");
         // s233: a condition the must-join check can read path by path.
         let pj_cond = d.condition().and_then(|c| self.branch_cond(c));
         if let Some(cond) = d.condition() {
@@ -7298,6 +7310,45 @@ impl<'t> Lowerer<'t> {
     }
 
     fn eval_while(&mut self, e: &'t GreenNode) -> R<Val> {
+        let d = WhileExpr::cast(e).expect("kind");
+        let Some(binding) = d.header() else {
+            return self.eval_while_plain(e);
+        };
+        let head = self.new_block();
+        let exit = self.new_block();
+        self.goto(self.cur, head);
+        self.cur = head;
+        self.loops.push(LoopFrame {
+            break_to: exit,
+            continue_to: head,
+            scope_depth: self.scopes.len(),
+        });
+        self.push_scope();
+        self.lower_binders(binding)?;
+        if let Some(cond) = d.condition() {
+            self.eval_value(cond)?;
+        }
+        let body = self.new_block();
+        let failed_test = self.new_block();
+        self.goto(self.cur, body);
+        self.goto(self.cur, failed_test);
+        self.cur = failed_test;
+        // The final false test initialized its own binding too. Emit
+        // that edge's cleanup without removing the body edge's names.
+        self.emit_scope_close(end_span(e.span), false)?;
+        self.goto(self.cur, exit);
+        self.cur = body;
+        if let Some(b) = d.body() {
+            self.walk_block(b, false)?;
+        }
+        self.close_scope(end_span(e.span))?;
+        self.loops.pop();
+        self.goto(self.cur, head);
+        self.cur = exit;
+        Ok(Val::none())
+    }
+
+    fn eval_while_plain(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = WhileExpr::cast(e).expect("kind");
         let head = self.new_block();
         self.goto(self.cur, head);
@@ -9101,6 +9152,14 @@ impl<'t> Lowerer<'t> {
     /// value's last-use free is approximated by its binding scope's
     /// end), and pop it.
     fn close_scope(&mut self, close_span: Span) -> R<()> {
+        let result = self.emit_scope_close(close_span, true);
+        self.scopes.pop();
+        result
+    }
+
+    /// A second exit edge may need the same cleanup while its lexical
+    /// names remain available to lower the other edge.
+    fn emit_scope_close(&mut self, close_span: Span, mark_moved: bool) -> R<()> {
         let depth = self.scopes.len() - 1;
         let result = self.emit_defers(depth, false);
         let (mark, owned): (usize, Vec<LocalId>) = {
@@ -9128,9 +9187,10 @@ impl<'t> Lowerer<'t> {
             });
             // One free per region: a second binding in an outer scope
             // cannot free it again.
-            self.moved_region[rid.0 as usize] = true;
+            if mark_moved {
+                self.moved_region[rid.0 as usize] = true;
+            }
         }
-        self.scopes.pop();
         result
     }
 

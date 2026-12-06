@@ -624,7 +624,9 @@ impl Walk<'_, '_, '_> {
                     Pos::Read
                 };
                 for c in e.nodes() {
-                    if Some(c.span) == cond {
+                    if matches!(c.kind, SyntaxKind::LetDecl | SyntaxKind::VarDecl) {
+                        self.stmt(c, None, Pos::Read);
+                    } else if Some(c.span) == cond {
                         self.expr(c, Pos::Read);
                     } else {
                         self.expr(c, p);
