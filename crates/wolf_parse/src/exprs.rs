@@ -1006,6 +1006,7 @@ fn primary(p: &mut Parser<'_>, ctx: Ctx) -> Option<(CompletedMarker, bool)> {
         TokenKind::Kw(Keyword::While) => {
             let m = p.start();
             p.bump();
+            grammar::binding_header(p);
             condition_required(p, ctx, "the `while` condition");
             block_required(p);
             m.complete(p, SyntaxKind::WhileExpr)
@@ -1595,6 +1596,7 @@ fn interp(p: &mut Parser<'_>, ctx: Ctx) {
 fn if_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
     let m = p.start();
     p.bump(); // if
+    let header = grammar::binding_header(p);
     condition_required(p, ctx, "the `if` condition");
     let then = p.at(TokenKind::Ident) && p.current_text() == b"then";
     if then {
@@ -1617,6 +1619,18 @@ fn if_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
             }
         }
     } else if then {
+        if header {
+            p.push_diag(
+                wolf_diag::Diagnostic::error(
+                    codes::EXPECTED_TOKEN,
+                    p.current_span(),
+                    "a binding header requires braced branches",
+                )
+                .with_note(grammar::BINDING_HEADER_NOTE),
+            );
+        }
+        // Recover a refused header's bare branch through the ordinary
+        // branch parser, keeping its else attached and avoiding cascades.
         // The bare form: `then expr ('else' (if_expr | expr))?`.
         bare_branch(p, ctx, "then");
         if p.at_kw(Keyword::Else) {

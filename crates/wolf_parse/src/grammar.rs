@@ -967,6 +967,49 @@ fn group_report(p: &mut Parser<'_>, kw: Keyword, shapes: &[BinderShape]) {
     }
 }
 
+/// One source-backed declaration in an if/while header. Unlike a statement,
+/// its separator must be a literal semicolon, and comma groups are not legal.
+pub(crate) fn binding_header(p: &mut Parser<'_>) -> bool {
+    let kind = if p.at_kw(Keyword::Let) {
+        SyntaxKind::LetDecl
+    } else if p.at_kw(Keyword::Var) {
+        SyntaxKind::VarDecl
+    } else {
+        return false;
+    };
+    let m = p.start();
+    p.bump();
+    let shape = binder(p, false);
+    if p.at_punct(Punct::Comma) {
+        p.push_diag(
+            wolf_diag::Diagnostic::error(
+                codes::EXPECTED_TOKEN,
+                p.current_span(),
+                "a binding header holds one binder, not a comma group",
+            )
+            .with_note(BINDING_HEADER_NOTE),
+        );
+        p.recover_until(false, |k| k == TokenKind::Term);
+    } else if !(p.at(TokenKind::Term) && p.current_text() == b";") && !shape.reported {
+        p.push_diag(
+            wolf_diag::Diagnostic::error(
+                codes::EXPECTED_TOKEN,
+                p.current_span(),
+                "expected a literal `;` after the header initializer",
+            )
+            .with_note(BINDING_HEADER_NOTE),
+        );
+        p.missing();
+    }
+    if p.at(TokenKind::Term) {
+        p.bump();
+    }
+    m.complete(p, kind);
+    true
+}
+
+pub(crate) const BINDING_HEADER_NOTE: &str = "write `if let name = value; condition { ... }` or `while var name = value; condition { ... }`; a header has one binder and braced branches ([gram.expr.if.head])";
+
 pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: SyntaxKind) {
     p.bump(); // let/var/const
     if kw == Keyword::Const {

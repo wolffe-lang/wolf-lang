@@ -18,7 +18,11 @@ fn fixture(name: &str) -> String {
 
 fn clean(src: &str) -> GreenNode {
     let parsed = util::parse(src);
-    assert!(parsed.diagnostics.is_empty(), "{}", util::render_diags(&parsed));
+    assert!(
+        parsed.diagnostics.is_empty(),
+        "{}",
+        util::render_diags(&parsed)
+    );
     parsed.root
 }
 
@@ -50,12 +54,30 @@ accepted!(
 
 fn refusal(src: &str, site: usize, message: &str) {
     let parsed = util::parse(src);
-    assert_eq!(parsed.diagnostics.len(), 1, "{}", util::render_diags(&parsed));
+    assert_eq!(
+        parsed.diagnostics.len(),
+        1,
+        "{}",
+        util::render_diags(&parsed)
+    );
     let d = &parsed.diagnostics[0];
     assert_eq!(d.code.as_str(), "E0201");
-    assert_eq!(d.span().lo as usize, site, "{}", util::render_diags(&parsed));
-    assert!(d.message.contains(message), "{}", util::render_diags(&parsed));
-    assert!(d.notes.iter().any(|n| n.contains("if let") && n.contains(';')));
+    assert_eq!(
+        d.span().lo as usize,
+        site,
+        "{}",
+        util::render_diags(&parsed)
+    );
+    assert!(
+        d.message.contains(message),
+        "{}",
+        util::render_diags(&parsed)
+    );
+    assert!(
+        d.notes
+            .iter()
+            .any(|n| n.contains("if let") && n.contains(';'))
+    );
 }
 
 #[test]
@@ -81,7 +103,9 @@ fn header_struct_and_handler_init() {
     let src = "fn f() { if let p = Point { x: read() else 0 }; p.x > 0 then { p.x } else { 0 } }\n";
     let root = clean(src);
     let node = first(&root, SyntaxKind::IfExpr).unwrap();
-    let declaration = node.child_node(SyntaxKind::LetDecl).expect("source declaration");
+    let declaration = node
+        .child_node(SyntaxKind::LetDecl)
+        .expect("source declaration");
     assert!(first(declaration, SyntaxKind::StructLit).is_some());
     assert!(first(declaration, SyntaxKind::ElseExpr).is_some());
     let expr = IfExpr::cast(node).unwrap();
@@ -102,7 +126,9 @@ fn header_while_ast_roles() {
 
 #[test]
 fn header_nested_shadow() {
-    clean("fn f() { let x = 1; if let x = x + 1; x > 0 { x } else if let x = x + 2; x > 1 { x } else { x }; x }\n");
+    clean(
+        "fn f() { let x = 1; if let x = x + 1; x > 0 { x } else if let x = x + 2; x > 1 { x } else { x }; x }\n",
+    );
 }
 
 #[test]

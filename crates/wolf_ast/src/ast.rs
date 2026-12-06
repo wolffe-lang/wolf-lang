@@ -1499,6 +1499,14 @@ ast_node!(
 );
 
 impl<'a> IfExpr<'a> {
+    /// The optional scoped declaration preceding the condition. Its initializer
+    /// is evaluated before these names enter the if-chain or iteration scope.
+    pub fn header(self) -> Option<&'a GreenNode> {
+        self.0
+            .nodes()
+            .find(|n| matches!(n.kind, SyntaxKind::LetDecl | SyntaxKind::VarDecl))
+    }
+
     pub fn condition(self) -> Option<&'a GreenNode> {
         first_expr(self.0)
     }
@@ -1591,6 +1599,14 @@ ast_node!(
 );
 
 impl<'a> WhileExpr<'a> {
+    /// The optional scoped declaration preceding the condition. Its initializer
+    /// is evaluated before these names enter the if-chain or iteration scope.
+    pub fn header(self) -> Option<&'a GreenNode> {
+        self.0
+            .nodes()
+            .find(|n| matches!(n.kind, SyntaxKind::LetDecl | SyntaxKind::VarDecl))
+    }
+
     pub fn condition(self) -> Option<&'a GreenNode> {
         self.0
             .nodes()
