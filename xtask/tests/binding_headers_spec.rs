@@ -7,7 +7,8 @@ fn header_spec_contract() {
     let types = std::fs::read_to_string(root.join("spec/10-types.md")).unwrap();
     let memory = std::fs::read_to_string(root.join("spec/02-memory-model.md")).unwrap();
     assert!(types.contains("[type.bool.logic]"));
-    assert!(types.contains("Both operands are statically checked"));
+    let prose = types.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(prose.contains("Both operands are statically checked"));
     assert!(memory.contains("[type.bool.logic]"));
     assert!(!grammar.contains("staged outside the gated"));
     let ebnf = std::fs::read_to_string(root.join("spec/grammar.ebnf")).unwrap();
