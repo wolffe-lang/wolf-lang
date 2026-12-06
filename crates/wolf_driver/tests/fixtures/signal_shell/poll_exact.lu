@@ -1,11 +1,11 @@
 //! member: false
-//! s232 (wolf-lang#691, `[os.signal.poll]`) — a poll never trails a
+//! wolf-lang#715 (wolf-lang#691, `[os.signal.poll]`) — a poll never trails a
 //! delivery. Two shapes, 2,000 rounds each: a poll straight after a
 //! raise (the issue's program), and the shell's — a child signals this
 //! process and ends, this process reaps it, then polls. Each round that
 //! polls 0 is a miss, waited out so the next round starts clean. Red at
 //! trunk: 2,000 of 2,000 raises missed on native and release, and the
-//! reap shape missed a few in 2,000 under `taskset -c 0-3` (kasumi,
+//! reap shape missed a few in 2,000 under `taskset -c 0-3` (a host of
 //! 16 cpus). Unix only.
 
 fn main() -> !int {

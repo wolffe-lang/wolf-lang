@@ -1,5 +1,5 @@
-//! s39 — the net row-tag mapping pinned across the seam: wolf_rt and
-//! wolf_mem may not see each other (the locked graph; D15), so each
+//! `dae8ea0` — the net row-tag mapping pinned across the seam: wolf_rt and
+//! wolf_mem may not see each other (the locked graph), so each
 //! carries the `io::ErrorKind` → tag table by hand, and THIS test is
 //! the single place that proves they never drift — the `fmt_parity`
 //! precedent, applied to sockets.
@@ -40,7 +40,7 @@ fn runtime_and_checked_lane_agree_on_every_tag() {
 
 /// The vocabulary itself is closed: v0 tags are exactly
 /// {refused, timeout, closed, io} — the contract's row classes — plus
-/// the three path rows the unix-domain family declares since s136
+/// the three path rows the unix-domain family declares since wolf-lang#236
 /// (`[os.net.unix]`, #227): `exists`, `not_found`, `denied`. A builtin
 /// that does not declare one folds it to `io` (lowering's tag pairs,
 /// the machine's `coarse`), so the TCP surface's vocabulary is

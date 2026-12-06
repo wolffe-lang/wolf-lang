@@ -1,5 +1,5 @@
 //! member: false
-//! s277 (`[os.fs.at]`, `[os.fs.open.directory]`, `[os.fs.mode.fd]`) — every
+//! wolf-lang#1034 (`[os.fs.at]`, `[os.fs.open.directory]`, `[os.fs.mode.fd]`) — every
 //! refusal of the family by name, unix: one line per row, `row=tag
 //! number=N` with the host's number from `os_error()` (0 where the call
 //! decided before the host). The test holds each line to its host's answer

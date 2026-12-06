@@ -1,4 +1,4 @@
-//! The observation record's file index (`[proto.record.diag]`, s181,
+//! The observation record's file index (`[proto.record.diag]`, wolf-lang#454,
 //! wolf-lang#437).
 //!
 //! A span is a byte range in ONE file. When any diagnostic's span lies

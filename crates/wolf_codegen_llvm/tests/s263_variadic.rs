@@ -1,4 +1,4 @@
-//! s263: SysV variable arguments in both directions, including whole-
+//! wolf-lang#930: SysV variable arguments in both directions, including whole-
 //! aggregate rollback. These are API-level C oracles, not compiler or
 //! libc implementation sources. Execute the witnesses on Linux x86-64.
 

@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, sound, accepted): lobo's daemon_start shape — the helper does not join, and the bytes are built in main's own region, which outlives the proc.
+// wolf-lang#727 (wolf-lang#678, sound, accepted): lobo's daemon_start shape — the helper does not join, and the bytes are built in main's own region, which outlives the proc.
 fn child(s: str, n: int) -> int {
     time_sleep_ms(300)
     print("child sees: {s}")

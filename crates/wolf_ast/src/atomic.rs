@@ -1,4 +1,4 @@
-//! kw11 (`[conc.mm.atomic.order]`, `[conc.mm.atomic.raw]`,
+//! wolf-lang#593 (`[conc.mm.atomic.order]`, `[conc.mm.atomic.raw]`,
 //! `[conc.mm.fence]`, K5 = A): the shape every pass shares.
 //!
 //! An ORDER OPERAND is not an expression: it is one of the five

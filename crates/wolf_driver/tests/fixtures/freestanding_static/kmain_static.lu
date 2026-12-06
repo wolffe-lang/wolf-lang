@@ -1,4 +1,4 @@
-// kw09 (`[mem.static]`, `[abi.link]`): a kernel that keeps module state
+// wolf-lang#576 (`[mem.static]`, `[abi.link]`): a kernel that keeps module state
 // and names link-time symbols. The entry is placed in `.text.boot`, which
 // the gate's linker script puts first in the image; `ticks` is zero
 // (`.bss`), `boots` is not (`.data`); `placed` and `MAGIC` sit in sections

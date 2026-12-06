@@ -1,6 +1,6 @@
-//! Human-renderer snapshots over *real* parser diagnostics — the s10
+//! Human-renderer snapshots over *real* parser diagnostics — the
 //! contract's remaining layout cases: a span inside an f-string
-//! interpolation (byte-exact via the s07 fragment spans), the D25
+//! interpolation (byte-exact via the fragment spans), the
 //! negative-index hint with its edit preview, and the unclosed-
 //! delimiter two-locus shape.
 
@@ -36,7 +36,7 @@ fn span_inside_interpolation() {
     );
 }
 
-/// The D25 hint end to end: `s[-1]` renders prose, note, and the
+/// The negative-index hint end to end: `s[-1]` renders prose, note, and the
 /// `^`-edit preview.
 #[test]
 fn negative_index_hint() {

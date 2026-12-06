@@ -1,4 +1,4 @@
-//! The transparency-log record format (s51 Target 4, X7): designed
+//! The transparency-log record format (`9107242` Target 4, X7): designed
 //! registry-shaped NOW, transported dumbly at v1.
 //!
 //! One append-only line per published `owner/pkg@version`:
@@ -13,7 +13,7 @@
 //! lookup/verify logic serves a statically hosted file today and the
 //! c15 registry later — only the fetch URL scheme changes.
 //!
-//! The Merkle half (s51 Target 4, the Go sumdb design adopted
+//! The Merkle half (`9107242` Target 4, the Go sumdb design adopted
 //! wholesale): the log is an append-only sequence of record lines,
 //! leaf-hashed RFC-6962-style (`H(0x00‖line)`, `H(0x01‖l‖r)`) over
 //! blake3. A **tree head** (`log.head` beside the log file) pins
@@ -26,7 +26,7 @@
 //! keyholders and to pin the FORMAT); an asymmetric scheme is a c15
 //! decision and slots into the same field without a format change.
 //!
-//! OPERATOR NOTE (D48): `b3k:` is a MAC, not a public signature —
+//! OPERATOR NOTE: `b3k:` is a MAC, not a public signature —
 //! anyone holding the verify key can also MINT heads. Hand the key
 //! only to parties you would trust to sign, and do not present a v1
 //! head to third parties as a trust root; public verifiability
@@ -110,7 +110,7 @@ pub fn lookup(log_file: &Path, key: &str) -> Result<Option<LogRecord>, String> {
     Ok(None)
 }
 
-/// Append a record (the maintainer flow behind `wolf publish` v1).
+/// Append a record (the flow behind `wolf publish` v1).
 /// Append-only by contract: re-publishing an existing key is refused —
 /// even the author cannot swap bits under a tag.
 pub fn append(log_file: &Path, rec: &LogRecord) -> Result<(), String> {

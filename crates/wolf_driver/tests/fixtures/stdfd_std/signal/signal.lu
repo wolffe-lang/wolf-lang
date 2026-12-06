@@ -1,11 +1,11 @@
-//! s245 (wolf-lang#778): the gate's stand-in for wolf-std's `std.signal`
+//! wolf-lang#779 (wolf-lang#778): the gate's stand-in for wolf-std's `std.signal`
 //! (the bundled std, `d37c911`), cut to the shape #778 lives in: meaning
 //! constants a program may call, beside wrappers over the calls that make
 //! the signal hub, which a program calling only a constant never reaches.
 //! The three wrappers' bodies are wolf-std's own, word for word; the doc
-//! lines are shortened. wolf-lang's CI has no wolf-std; on kasumi the
+//! lines are shortened. wolf-lang's CI has no wolf-std; on one host the
 //! gate's programs were also run against the bundled std itself (the
-//! s245 PR's evidence).
+//! wolf-lang#779 PR's evidence).
 
 /// Re-read configuration (`SIGHUP`).
 pub fn reload() -> int { 1 }

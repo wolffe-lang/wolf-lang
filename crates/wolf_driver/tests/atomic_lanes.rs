@@ -1,4 +1,4 @@
-//! kw11 (K5 = A, STATUS #31): `[conc.mm.atomic.order]`,
+//! wolf-lang#593 (K5 = A, STATUS #31): `[conc.mm.atomic.order]`,
 //! `[conc.mm.atomic.raw]` and `[conc.mm.fence]` on four machines — the
 //! checked machine, native, release and lupin — over the corpus rows
 //! `corpus/conc/atomic_*.lu`. What each operation compiles to is
@@ -8,7 +8,7 @@
 //! orders and pointees it takes, where it needs the ring, and the UB
 //! rows it reaches.
 //!
-//! Measured at trunk a3465f87 (kasumi, `~/lanes/kw11/evidence/
+//! Measured at trunk a3465f87 (wolf-lang#593's evidence, `
 //! rows-trunk-a3465f87.log` 07e83269…): on the three wolfgang machines
 //! every row that spells `fence` was fail(E0301) ("nothing named `fence`
 //! is in scope") and every other row `unsupported` ("this raw-pointer
@@ -22,7 +22,7 @@
 //! is wolf-interp#194). A newer lupin must answer what the clause says.
 //! 0.1.47 (r29) and 0.1.48 (the 0.2.25 pairing, r30; #194 still open)
 //! answered every row as 0.1.46 did, measured. 0.1.49 (the 0.2.26
-//! pairing, r31) carries is74's mirror: the pins are dropped, and on the
+//! pairing, r31) carries wolf-interp#201's mirror: the pins are dropped, and on the
 //! UB rows lupin is held to the verdict, row and clause, its `ub` record
 //! carrying no diagnostic (wolf-lang#606). It still traps `race` on the
 //! plain counter, measured, so that check names 0.1.49 too, and 0.1.50
@@ -94,7 +94,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -222,10 +222,10 @@ struct Pin<'a> {
 
 /// lupin 0.1.46 (the 0.2.23 pairing) has no atomic surface: every row
 /// is `unsupported`, naming the first spelling it cannot resolve — an
-/// `Order` mark or `fence` (measured at kw11's head, `rows-*.log`).
+/// `Order` mark or `fence` (measured at wolf-lang#593's head, `rows-*.log`).
 /// 0.1.47 (the 0.2.24 pairing, r29) and 0.1.48 (the 0.2.25 pairing,
 /// r30) answered the same, measured row by row. 0.1.49 (the 0.2.26
-/// pairing, r31) carries is74's mirror (#194): every pin is dropped.
+/// pairing, r31) carries wolf-interp#201's mirror (#194): every pin is dropped.
 const PRE_MIRROR: &[Pin<'static>] = &[];
 
 fn assert_obs(who: &str, row: &str, obs: &Obs, want: Want<'_>) {
@@ -391,7 +391,7 @@ fn an_order_the_operation_does_not_admit_is_e1309() {
 }
 
 /// `[conc.mm.atomic.raw.4]`: a misaligned atomic address is row L4
-/// (clause `mem.unsafe.raw.4`, s209's row). The compiled tiers compile
+/// (clause `mem.unsafe.raw.4`, wolf-lang#587's row). The compiled tiers compile
 /// and run it (one aligned instruction, no check — undefined).
 #[test]
 fn a_misaligned_atomic_is_row_l4() {
@@ -416,7 +416,7 @@ fn an_atomic_load_after_free_is_row_p1() {
 /// `[conc.mm.atomic.raw]` under contention: four tasks' `atomic_add`s
 /// and four tasks' CAS loops give exact counts on native and release
 /// (every cpu set is `atomic_witness.rs`'s). The checked machine runs
-/// its eight tasks one at a time (s226, `[exec.checked.task]`; it
+/// its eight tasks one at a time (wolf-lang#657, `[exec.checked.task]`; it
 /// refused the program by name while C1 was deferred) and counts the
 /// same.
 #[test]
@@ -435,7 +435,7 @@ fn the_counter_is_exact_on_the_compiled_tiers() {
 /// compiled tiers compile and run it and nothing is asserted about the
 /// count; lupin may detect the race (`[conc.mm.race.3]`), and 0.1.46,
 /// 0.1.47 and 0.1.48 do (measured at r30; lupin files the row's `pass`
-/// as DIV-2026-028, wolf-lang#603). Since s226 the checked machine
+/// as DIV-2026-028, wolf-lang#603). Since wolf-lang#657 the checked machine
 /// detects it too (`[exec.checked.race]`; the clause and the span are
 /// `checked_tasks_lanes.rs`'s).
 #[test]

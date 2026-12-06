@@ -1,9 +1,9 @@
-//! s41 acceptance — the release tier at exit-parity with the debug
+//! `c650e73` acceptance — the release tier at exit-parity with the debug
 //! tier over the ENTIRE run-phase corpus.
 //!
 //! Every `phase: run` corpus file executes through `conform-run` on
 //! both native lanes — `--native` (wir → Cranelift → cc, the debug
-//! tier) and `--release` (wir → LLVM -O2 → clang, the s41 tier) — and
+//! tier) and `--release` (wir → LLVM -O2 → clang, the `c650e73` tier) — and
 //! must produce the IDENTICAL verdict and stdout hash. This is the
 //! release column of the corpus ledger: checked-lane semantics are
 //! preserved bit-for-bit (X3 is profile-independent — checked
@@ -63,7 +63,7 @@ fn is_run_entry(src: &str) -> bool {
 fn lane(file: &Path, flag: &str) -> Option<(String, String)> {
     let mut cmd = Command::new(wolf());
     cmd.arg("conform-run").arg(file).arg(flag).arg("--json");
-    // s166: the method-surface witnesses carry a fixture std root
+    // wolf-lang#409: the method-surface witnesses carry a fixture std root
     // (`corpus/methods/std`), the rule `cargo xtask corpus` applies.
     if let Some(root) = file.parent().map(|d| d.join("std")).filter(|d| d.is_dir()) {
         cmd.arg("--std-root").arg(root);
@@ -86,7 +86,7 @@ fn lane(file: &Path, flag: &str) -> Option<(String, String)> {
     let rec: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("observation record parses");
     // The release tier refuses this HOST by name (linux/x86-64 +
-    // macOS/aarch64 since s127): a loud skip, not a verdict (s59).
+    // macOS/aarch64 since `63454f6`): a loud skip, not a verdict (`7a77edd`).
     if flag == "--release"
         && rec["verdict"] == "unsupported"
         && String::from_utf8_lossy(&out.stderr).contains("release tier targets linux/x86-64")
@@ -149,7 +149,7 @@ fn release_tier_matches_debug_tier_on_the_corpus() {
         checked += 1;
         // [proto.record.unsupported]'s law applies between tiers too: a
         // named refusal on either side is conservatism, never divergence.
-        // s86 emptied this bucket: the release tier's last standing
+        // `5cb458c` emptied this bucket: the release tier's last standing
         // refusal was `func.addr`, which took every conc program with
         // it, and lowering it left NOTHING here that only one tier can
         // run. The branch stays because the law does, not because it
@@ -172,12 +172,12 @@ fn release_tier_matches_debug_tier_on_the_corpus() {
     // would stay green while comparing nothing. The floor ratchets —
     // raise it when the compared set grows, never lower it to pass.
     let compared = checked - conservatism;
-    // s44 floor 99; s75 ratchets to 102 (the corpus grew, and no
-    // container program turned into a release-lane refusal); s82
+    // `8e6216b` floor 99; `c7b7f02` ratchets to 102 (the corpus grew, and no
+    // container program turned into a release-lane refusal); `f58da21`
     // ratchets to 113 — the corpus grew again, and four `phase: wir`
     // headers that both native tiers had been executing all along were
     // advanced to `phase: run`, which is how they entered this set.
-    // s86 ratchets to 132, which is EVERY run-phase entry: the release
+    // `5cb458c` ratchets to 132, which is EVERY run-phase entry: the release
     // tier's conc refusal is gone, so the compared set and the checked
     // set are now the same set.
     assert!(

@@ -48,7 +48,7 @@ fn check_line(v: &serde_json::Value) {
             e["replacement"].as_str().expect("replacement");
         }
     }
-    // `row_diff` is optional within v1 (added by s15; consumers ignore
+    // `row_diff` is optional within v1 (added later; consumers ignore
     // unknown keys). When present, it is the structural shape.
     if let Some(rd) = v.get("row_diff")
         && !rd.is_null()

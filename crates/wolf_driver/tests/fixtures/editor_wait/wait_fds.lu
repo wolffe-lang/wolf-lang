@@ -1,6 +1,6 @@
 //! member: false
-//! (The s248 call comes before the terminal is opened.)
-//! s248 (wolf-lang#795, `[os.signal.wait.fds]`; ruling #93 R2 A) — one
+//! (The wolf-lang#804 call comes before the terminal is opened.)
+//! wolf-lang#804 (wolf-lang#795, `[os.signal.wait.fds]`; answer R2 A) — one
 //! wait over the terminal, a pipe and `RESIZE` with a deadline, each
 //! winner seen. Canonical input and echo off, VMIN 1. The handles are
 //! `[tty, pipe's read end]`, so a key is index 0 and the pipe index 1.

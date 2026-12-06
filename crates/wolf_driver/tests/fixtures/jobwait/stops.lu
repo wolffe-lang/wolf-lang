@@ -1,5 +1,5 @@
 //! member: false
-//! s242 (wolf-lang#680; `[os.proc.poll]`) — a job stopped, continued and
+//! wolf-lang#771 (wolf-lang#680; `[os.proc.poll]`) — a job stopped, continued and
 //! ended, as a job-control shell sees it. RUN ONLY INSIDE A THROWAWAY
 //! CONTAINER (linux) OR ON CI'S THROWAWAY RUNNER (macOS): it stops,
 //! continues and ends only the jobs it starts.

@@ -1,7 +1,7 @@
-//! s228 — the soak: a million cycles of each thing a server does for
+//! wolf-lang#668 and #673 — the soak: a million cycles of each thing a server does for
 //! ever, and resident memory that stays where it was.
 //!
-//! ws57 (lobo#66) measured what a wolf server still grew by once its
+//! lobo#71 (lobo#66) measured what a wolf server still grew by once its
 //! own retention was gone: 4 bytes per `fs_open`, 56 per socket, 277
 //! per spawned and monitored proc — all in the runtime's tables, none
 //! in any region. wolf-lang#661 and #662 are those three numbers, and
@@ -21,7 +21,7 @@
 //!
 //! # The bounds, stated
 //!
-//! | leg | growth allowed over 900,000 cycles | trunk `a027b643` (hasu) |
+//! | leg | growth allowed over 900,000 cycles | trunk `a027b643` |
 //! |---|---|---|
 //! | files | 1 MiB | 3.4 MiB (3.9 B a cycle) |
 //! | connections | 1 MiB | 96 MiB (112 B a cycle) |

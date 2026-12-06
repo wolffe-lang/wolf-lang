@@ -1,15 +1,15 @@
 //! member: false
-//! s246 (wolf-lang#784, #785; `[os.signal.exit]`, `[os.proc.status]`) —
+//! wolf-lang#789 (wolf-lang#784, #785; `[os.signal.exit]`, `[os.proc.status]`) —
 //! starts `exit_by.lu`'s binary (`s246.child`) once per mode
 //! (`s246.modes`, space-separated, each `mode` or `mode:arg`) and reports
 //! how each child ended, as `os_wait_status` (`s246.how` = `wait`) or
 //! `os_wait_poll` (`poll`) answers it — files in the working directory,
 //! not argv, so every machine under `conform-run` reads the same settings:
 //! `exit N`, or `signal N` with ` core` when the host wrote one
-//! (`-(256 + N)`, s246). RUN ONLY INSIDE A THROWAWAY CONTAINER (linux)
+//! (`-(256 + N)`, wolf-lang#789). RUN ONLY INSIDE A THROWAWAY CONTAINER (linux)
 //! OR ON CI'S THROWAWAY RUNNER (macOS): its children signal themselves.
 
-/// One setting the test wrote beside the program, `s246.<name>` in the
+/// One setting the test wrote beside the program, `wolf-lang#789.<name>` in the
 /// working directory (not the environment: lupin's `conform-run` answers
 /// `missing` for every variable), or "" when there is none.
 fn conf(name: str) -> str {

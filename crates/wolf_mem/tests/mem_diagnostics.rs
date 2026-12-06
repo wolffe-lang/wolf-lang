@@ -1,4 +1,4 @@
-//! Snapshot fixtures for every s18 diagnostic (the s10 reviewed-
+//! Snapshot fixtures for every Tier-0 diagnostic (the reviewed-
 //! artifact rule): E1001 (whole-value and field-granular
 //! use-after-move, use through a pending defer), E1002 (call-surface
 //! exclusivity: prefix overlap, read-while-mut, take-while-mut),
@@ -73,7 +73,7 @@ fn e1001_whole_value_move() {
     );
 }
 
-/// s252 (wolf-lang#822, yew's fuzz fork): `let tb = run.ec.tb` on a
+/// wolf-lang#824 (wolf-lang#822, yew's fuzz fork): `let tb = run.ec.tb` on a
 /// `read` parameter, then a read through `run.ec.tb`. By design
 /// ([mem.tier0.move.1], [mem.tier0.mode.read]): the binding moves the
 /// field out in this frame (a lend; the caller keeps its value), so the
@@ -378,14 +378,14 @@ fn e1009_mut_temporary() {
     );
 }
 
-// ----------------------------------------------------- E1004 (s19) ----
+// ----------------------------------------------------- E1004 ----
 
 #[test]
 fn e1004_param_param_store() {
     // The Cyclone equality-constraint case: storing one parameter's
     // data into another's region. Rare by measurement; no annotation
     // surface exists, so the demand reports with a restructure hint.
-    // s252: `Item` holds a `str` — a scalar-only one names no region
+    // wolf-lang#824: `Item` holds a `str` — a scalar-only one names no region
     // (`[mem.region.scalar]`).
     snap(
         "e1004_params_independent",
@@ -407,7 +407,7 @@ fn e1004_param_param_store() {
 fn e1004_cross_region_store() {
     // Region-local data embedded into a caller-region container: the
     // [mem.region.edge] table's ❌ column, in allocation-site words.
-    // s252: over an `Item` with a `str` field (`[mem.region.scalar]`).
+    // wolf-lang#824: over an `Item` with a `str` field (`[mem.region.scalar]`).
     snap(
         "e1004_cross_region_store",
         "struct Item { value: int, tag: str }\n\
@@ -422,12 +422,12 @@ fn e1004_cross_region_store() {
     );
 }
 
-// ----------------------------------------------------- E1010 (s19) ----
+// ----------------------------------------------------- E1010 ----
 
 #[test]
 fn e1010_region_local_outlives_free() {
     // The sprint's headline error shape: allocated in `tmp`, freed at
-    // the block end, still reachable from `out`. s252: over a
+    // the block end, still reachable from `out`. wolf-lang#824: over a
     // `Node` with a `str` field (`[mem.region.scalar]`).
     snap(
         "e1010_escape_via_binding",
@@ -444,7 +444,7 @@ fn e1010_region_local_outlives_free() {
 
 #[test]
 fn e1010_region_block_value_escapes() {
-    // The block's own value is allocated in the dying region. s252:
+    // The block's own value is allocated in the dying region. wolf-lang#824:
     // over a `Node` with a `str` field (`[mem.region.scalar]`).
     snap(
         "e1010_escape_via_value",
@@ -509,7 +509,7 @@ fn e1014_closure_param_read() {
     );
 }
 
-// ------------------------------------- conforming region shapes (s19) --
+// ------------------------------------- conforming region shapes --
 
 #[test]
 fn clean_region_scratch_and_defaults() {
@@ -558,7 +558,7 @@ fn clean_in_redirect_outlives_scratch() {
     );
 }
 
-// ------------------------------------------ the region checker (s20) --
+// ------------------------------------------ the region checker --
 
 #[test]
 fn e1005_move_while_open() {
@@ -612,7 +612,7 @@ fn e1011_open_child_of_open_owner() {
 #[test]
 fn e1012_write_through_frozen() {
     // `freeze` is deep and permanent: the write reaches data a
-    // freeze promoted ([mem.region.freeze.1]). s252: over a
+    // freeze promoted ([mem.region.freeze.1]). wolf-lang#824: over a
     // `Config` with a `str` field (`[mem.region.scalar]`).
     snap(
         "e1012_write_through_frozen",
@@ -731,7 +731,7 @@ fn clean_iso_edge_then_open_after_close() {
     );
 }
 
-// ------------------------------------------ the shared tier (s21) --
+// ------------------------------------------ the shared tier --
 
 #[test]
 fn e1006_direct_strong_cycle() {
@@ -830,7 +830,7 @@ fn clean_pool_two_phase() {
     );
 }
 
-// ------------------------------------------- the unsafe tier (s22) ----
+// ------------------------------------------- the unsafe tier ----
 
 #[test]
 fn e1301_raw_ops_outside_unsafe() {
@@ -852,7 +852,7 @@ fn e1301_raw_ops_outside_unsafe() {
 
 #[test]
 fn e1301_volatile_outside_unsafe() {
-    // kw07 (`[mem.unsafe.volatile]`): a volatile read or write is an
+    // wolf-lang#564 (`[mem.unsafe.volatile]`): a volatile read or write is an
     // access through the pointer, ring-gated like `p[0]`.
     snap(
         "e1301_volatile_outside",
@@ -868,7 +868,7 @@ fn e1301_volatile_outside_unsafe() {
 
 #[test]
 fn e1301_atomic_outside_unsafe() {
-    // kw11 (`[conc.mm.atomic.raw]`, `[conc.mm.fence]`): an atomic
+    // wolf-lang#593 (`[conc.mm.atomic.raw]`, `[conc.mm.fence]`): an atomic
     // operation is an access through the pointer, ring-gated like `p[0]`;
     // a fence is ring-gated for every order but `seq_cst`.
     snap(
@@ -886,7 +886,7 @@ fn e1301_atomic_outside_unsafe() {
 
 #[test]
 fn e1301_module_var_outside_unsafe() {
-    // kw09 (`[mem.static.2]`, K11 = A): every read and write of a module
+    // wolf-lang#576 (`[mem.static.2]`, K11 = A): every read and write of a module
     // `var` is raw-tier — one E1301 per site; a `let` and a `const` read
     // freely, and a local that shadows the `var` is just a local.
     snap(
@@ -928,7 +928,7 @@ fn e1301_provenance_op_and_cast_outside_unsafe() {
 fn e1302_ptr_in_signature() {
     // [mem.unsafe.scope] / [mem.unsafe.sig]: no `unsafe fn`s — a `*T`
     // parameter or return on a `pub` fn or on a method, or an exported
-    // field, is the boundary error (K9(b) = B, kw02).
+    // field, is the boundary error (K9(b) = B, wolf-lang#549).
     snap(
         "e1302_ptr_in_signature",
         "pub fn peek(p: *u8) -> int { 0 }\n\
@@ -1022,9 +1022,9 @@ fn w1301_unsafe_block_without_safety_comment() {
 
 #[test]
 fn clean_unsafe_tier_surface() {
-    // The whole s22 surface in one conforming shape: ring, C calls,
+    // The whole unsafe-tier surface in one conforming shape: ring, C calls,
     // casts, assume, raw accesses, provenance op, both door operands
-    // — statically silent; every dynamic risk is s23/is04's (P1–P6).
+    // — statically silent; every dynamic risk is the miri-lite's and the oracle's (P1–P6).
     snap(
         "clean_unsafe_surface",
         "import c \"stdlib.h\"\n\
@@ -1052,7 +1052,7 @@ fn clean_unsafe_tier_surface() {
 
 #[test]
 fn w1001_region_never_allocates() {
-    // The s68 free-`region()` smell: nothing is ever built in
+    // The `955bb58` free-`region()` smell: nothing is ever built in
     // `scratch`, its handle never leaves the frame — pure ceremony.
     snap(
         "w1001_region_never_allocates",
@@ -1082,11 +1082,11 @@ fn clean_list_mut_receiver_len_and_index() {
     );
 }
 
-// ---------------------- s72 — the mode rules get their teeth (D39/D40) --
+// ---------------------------- `26fa98e` — the mode rules get their teeth --
 
 #[test]
 fn e1014_write_through_read_param_projection() {
-    // D39, the callee-side half #27 found missing: a `read` parameter
+    // the callee-side half #27 found missing: a `read` parameter
     // is immutable for the whole call, projections included.
     snap(
         "e1014_projected_write",
@@ -1177,7 +1177,7 @@ fn read_param_reads_stay_silent() {
 
 #[test]
 fn clean_copy_read_after_mut_arg() {
-    // D39's refusal, retired by s186 (`[mem.tier0.excl.4]`, ruled
+    // The earlier refusal, retired by wolf-lang#485 (`[mem.tier0.excl.4]`, ruled
     // 2026-09-30): the `Copy` read of `p.x` in the later argument ends
     // before the claim `mut p` takes effect at call entry —
     // f(mut a, a.x) is two-phase, like the receiver's `xs.push(xs.len)`.
@@ -1195,7 +1195,7 @@ fn clean_copy_read_after_mut_arg() {
 
 #[test]
 fn e1002_nested_call_claims_inside_a_mut_arg() {
-    // s168 — a nested CALL that claims the same place inside a later
+    // wolf-lang#428 — a nested CALL that claims the same place inside a later
     // argument conflicts: the callee receives the place exclusively,
     // and a second claim is not a read (`[mem.tier0.excl.4]`). Untested before element lends existed; with them it
     // is the difference between a diagnostic and a dangling write.
@@ -1219,7 +1219,7 @@ fn e1002_nested_call_claims_inside_a_mut_arg() {
 #[test]
 fn e1002_nested_call_claims_a_spilled_bases_prefix() {
     // The same rule over a SPILLED field rather than a container
-    // element. This shape predates s168 and was wrong the other way:
+    // element. This shape predates wolf-lang#428 and was wrong the other way:
     // both lanes accepted it, the writeback restored the stale copy
     // over the nested call's write, and the two lanes printed
     // different numbers with no diagnostic anywhere.
@@ -1244,7 +1244,7 @@ fn e1002_nested_call_claims_a_spilled_bases_prefix() {
 
 #[test]
 fn two_literal_element_lends_stay_silent() {
-    // s168's first leg, per element since eg02 (EGC's EG2): two
+    // wolf-lang#428's first leg, per element since wolf-lang#473 (EGC's EG2): two
     // different literal indices are distinct places
     // (`[mem.model.place.elem]` 1(a)), so two `mut` element claims in
     // one call are disjoint. Through 0.2.18 this was E1002.
@@ -1284,7 +1284,7 @@ fn e1002_a_run_time_index_beside_an_element_lend() {
 
 #[test]
 fn offsets_and_loop_indices_stay_silent_in_one_call() {
-    // EG3 (eg03), `[mem.model.place.elem]` item 4: R1 (`xs[i]` and
+    // EG3 (wolf-lang#491), `[mem.model.place.elem]` item 4: R1 (`xs[i]` and
     // `xs[i + 1]`, `xs[i + 1]` and `xs[i + 2]`) and R2 (a `1..3` index
     // the body never writes against `0`; a `0..2` one against `2`)
     // prove the claims of one call distinct.
@@ -1312,7 +1312,7 @@ fn offsets_and_loop_indices_stay_silent_in_one_call() {
 
 #[test]
 fn e1002_an_index_written_between_the_claims() {
-    // EG3 (eg03): R1 holds only while the call keeps `i` unwritten. A
+    // EG3 (wolf-lang#491): R1 holds only while the call keeps `i` unwritten. A
     // block argument between the claims writes it, so `xs[i]` and
     // `xs[i + 1]` stay one place — and at run time they are one element.
     snap(
@@ -1332,7 +1332,7 @@ fn e1002_an_index_written_between_the_claims() {
 
 #[test]
 fn e1002_a_loop_index_the_body_writes() {
-    // EG3 (eg03): R2 holds only for a loop index the body never
+    // EG3 (wolf-lang#491): R2 holds only for a loop index the body never
     // assigns; `i = 0` puts it back on the literal. The index is copied
     // into a `var` first, because the header's own `i` binds as `let`
     // does (`[gram.pat.let]`) and writing it is E0410 before this check.
@@ -1356,10 +1356,10 @@ fn e1002_a_loop_index_the_body_writes() {
 
 #[test]
 fn a_member_read_under_an_element_claim_stays_silent() {
-    // 1(c) under a claim (eg02b, wolf-lang#472 ruled A): an element and
+    // 1(c) under a claim (wolf-lang#475, wolf-lang#472 ruled A): an element and
     // a member of its container are distinct places whatever the index
     // is, so a member read beside a `mut` element claim — after it
-    // (D39's order-sensitive half), before it, through a run-time
+    // (the order-sensitive half), before it, through a run-time
     // index, one level down, inside a nested call — conflicts with
     // nothing. The whole container against its element still does
     // (the next fixture).
@@ -1407,7 +1407,7 @@ fn e1002_the_whole_container_read_under_an_element_claim() {
 
 #[test]
 fn e1002_a_nested_call_claims_a_run_time_index() {
-    // s168's nested-call leg under item 2: `grow(mut xs[i])` inside the
+    // wolf-lang#428's nested-call leg under item 2: `grow(mut xs[i])` inside the
     // claim on `xs[0]` may reallocate the very element lent.
     snap(
         "e1002_elem_nested_run_time_index",
@@ -1430,7 +1430,7 @@ fn e1002_a_nested_call_claims_a_run_time_index() {
 #[test]
 fn element_claims_per_leg_stay_silent() {
     // EG2 on every claim leg at once, each over two different
-    // literals: D39's read inside a claim, s168's nested call, `mut`
+    // literals: a read inside a claim, wolf-lang#428's nested call, `mut`
     // against `take`, iteration of one element while another changes.
     snap(
         "clean_elem_claims_per_leg",
@@ -1463,7 +1463,7 @@ fn element_claims_per_leg_stay_silent() {
 
 #[test]
 fn nested_call_on_a_disjoint_place_stays_silent() {
-    // The guard on the s168 rule: disjoint bases and disjoint FIELDS
+    // The guard on the wolf-lang#428 rule: disjoint bases and disjoint FIELDS
     // still pass. A rule that rejected these would be a new way to
     // refuse correct programs.
     snap(
@@ -1502,7 +1502,7 @@ fn copy_read_before_mut_stays_silent() {
 
 #[test]
 fn e1013_push_while_iterating() {
-    // D40, the F-0014 acceptance shape (#15): the loop's read claim
+    // the F-0014 acceptance shape (#15): the loop's read claim
     // rejects the push — as E1013 with the collect-then-apply
     // teaching, never the old E1001 reads-as-moves accident.
     snap(
@@ -1579,13 +1579,13 @@ fn iterate_then_mutate_stays_silent() {
 
 #[test]
 fn w1004_lent_view_returned() {
-    // s89 (#86): `s.bytes()` in an argument position LENDS the string's
+    // `17cadba` (#86): `s.bytes()` in an argument position LENDS the string's
     // own storage, and a callee that returns the parameter keeps it
-    // past the call the lend is scoped to. s92: the bytes are copied
+    // past the call the lend is scoped to. `5d0d3ac`: the bytes are copied
     // and the program compiles; the diagnostic says the copy happened
-    // and where the escape is (E1015 refused this through s91). s165
+    // and where the escape is (E1015 refused this through `04daf40`). wolf-lang#401
     // (#366): the callee returning its `read` parameter is E1002 in
-    // its own right now. s167 (#387) retired W1004, so the snapshot
+    // its own right now. wolf-lang#410 (#387) retired W1004, so the snapshot
     // carries the refusal alone and the degraded lend is a silent copy
     // again — which is what it compiled to all along.
     snap(
@@ -1603,7 +1603,7 @@ fn w1004_lent_view_returned() {
 fn w1004_lent_view_relent_into_an_escape() {
     // The escape is transitive: `relay` only passes the view on, and
     // the function it passes it to is the one that keeps it. The
-    // diagnostic names the call site that lent, not the hop. s165
+    // diagnostic names the call site that lent, not the hop. wolf-lang#401
     // (#366): `keep` is E1002; `relay` hands back `keep`'s RESULT, a
     // fresh value, and is not.
     snap(
@@ -1619,7 +1619,7 @@ fn w1004_lent_view_relent_into_an_escape() {
 
 #[test]
 fn e1002_read_param_returned() {
-    // s165 (#366): the plain move-out. The caller keeps `b`, so the
+    // wolf-lang#401 (#366): the plain move-out. The caller keeps `b`, so the
     // returned value would be a second live path to it.
     snap(
         "e1002_read_param_returned",
@@ -1634,7 +1634,7 @@ fn e1002_read_param_returned() {
 
 #[test]
 fn e1002_read_param_carried_out() {
-    // s165 (#366): the value escapes wherever it is carried — a struct
+    // wolf-lang#401 (#366): the value escapes wherever it is carried — a struct
     // literal, a rebinding, an element of a generic list — and the
     // report names the move where the `copy` belongs.
     snap(
@@ -1653,7 +1653,7 @@ fn e1002_read_param_carried_out() {
 
 #[test]
 fn e1014_read_param_through_a_rebinding() {
-    // s165 (#366): a write or a `take` through a binding that holds the
+    // wolf-lang#401 (#366): a write or a `take` through a binding that holds the
     // `read` parameter's value is the write or give-away through the
     // parameter.
     snap(
@@ -1729,7 +1729,7 @@ fn e1014_read_param_pattern_piece() {
 
 #[test]
 fn read_param_moves_that_stay_legal() {
-    // s165 (#366): no alias, or no escape — a struct of scalars, a
+    // wolf-lang#401 (#366): no alias, or no escape — a struct of scalars, a
     // `str`, an `int ! {none}` fallback, a scrutinee piece read in
     // place, a rebinding replaced whole, a `take` parameter, a `copy`,
     // and a cursor around the lent handle written through FIELD steps.
@@ -1790,7 +1790,7 @@ fn a_bound_bytes_list_is_not_a_lend() {
     // The fix ladder: `let` materializes, so the callee that would
     // otherwise force a copy at the lend takes the bound list without
     // a word.
-    // s165 (#366): `keep` hands back `copy bs` — returning the `read`
+    // wolf-lang#401 (#366): `keep` hands back `copy bs` — returning the `read`
     // parameter itself is E1002.
     snap(
         "clean_bound_bytes_list",
@@ -1825,7 +1825,7 @@ fn nested_read_iteration_stays_silent() {
 
 #[test]
 fn e1002_write_under_a_dyn_pair() {
-    // s98 (D47, `[mem.dyn.unsize]`): `d as dyn Draw` in binding
+    // `de9b737` (`[mem.dyn.unsize]`): `d as dyn Draw` in binding
     // position is a SHARED loan of `d`, borrower `o`, scoped by `o`'s
     // liveness (NLL, not lexical). The write to `d` lands while
     // `o.draw()` still needs the pair, so the loan engine refuses it —
@@ -1846,7 +1846,7 @@ fn e1002_write_under_a_dyn_pair() {
 
 #[test]
 fn clean_write_after_a_dyn_pairs_last_use() {
-    // s98's loan is NLL-scoped, not lexical: `o`'s last use passes
+    // `de9b737`'s loan is NLL-scoped, not lexical: `o`'s last use passes
     // BEFORE the write to `d`, so the loan is dead and the write is
     // free (the snapshot pins zero diagnostics). The E1002 twin above
     // is the same program with the write and the use swapped.
@@ -1882,13 +1882,13 @@ fn e1001_tuple_destructure_moves_elements() {
     );
 }
 
-// ------------------------------- built strs are sites (s153, #310) --
+// ------------------------------- built strs are sites (wolf-lang#322, #310) --
 
 #[test]
 fn e1010_region_built_str_is_the_block_value() {
     // wolf-lang#310's shape: `+` inside `scratch` allocates there
     // ([mem.region.escape]); the block's value is the freed bytes.
-    // Through s152 this was silent — `regions` printed from freed
+    // Through wolf-lang#324 this was silent — `regions` printed from freed
     // storage, with a W1001 saying the region never allocates.
     snap(
         "e1010_str_concat_block_value",
@@ -1925,7 +1925,7 @@ fn e1010_region_built_str_by_interpolation_held_outside() {
 
 #[test]
 fn e1010_str_from_a_materializing_builtin() {
-    // s160 (wolf-lang#321, `[mem.region.escape]`): `repeat` builds
+    // wolf-lang#373 (wolf-lang#321, `[mem.region.escape]`): `repeat` builds
     // fresh bytes in the ambient region — a site, exactly as `+` is.
     // `str` is `Copy`, so the call-result rule (non-`Copy` returns
     // only) never saw it.
@@ -1966,7 +1966,7 @@ fn clean_str_from_a_view_builtin_is_no_site() {
 
 #[test]
 fn e1010_str_field_read_out_of_a_region_local_struct() {
-    // s160 (wolf-lang#321): returning `d` was E1010 all along;
+    // wolf-lang#373 (wolf-lang#321): returning `d` was E1010 all along;
     // returning `d.title` was not, because a `Copy` field read flowed
     // no site. Right for an `int`, wrong for a `str` whose bytes live
     // in the parent's region.
@@ -1989,7 +1989,7 @@ fn e1010_str_field_read_out_of_a_region_local_struct() {
 
 #[test]
 fn e1010_str_built_in_a_proc_and_sent() {
-    // s160 (wolf-lang#355, `[mem.region.proc]`): a `spawn proc` entry
+    // wolf-lang#373 (wolf-lang#355, `[mem.region.proc]`): a `spawn proc` entry
     // has no caller region to inherit — `[conc.proc.1]` makes the proc
     // its own failure domain and `[conc.proc.kill]` step 3 bulk-frees
     // its regions at exit — so the interpolation is a site in
@@ -2074,7 +2074,7 @@ fn built_strs_in_the_ambient_region_stay_silent() {
     );
 }
 
-// ------------------------------------------ eg01: element places ----
+// ------------------------------------------ wolf-lang#462: element places ----
 //
 // `[mem.model.place.elem]` for moves: distinct literal indices are
 // distinct places (1(a)/(b)), an element is not its container's header
@@ -2132,7 +2132,7 @@ fn clean_a_store_revives_the_literal_it_names_and_the_whole_revives_all() {
 
 #[test]
 fn e1001_a_whole_move_is_not_revived_by_one_element_store() {
-    // Before eg01 the residue of a whole-container move re-initialized
+    // Before wolf-lang#462 the residue of a whole-container move re-initialized
     // at one element was empty (every element overlapped the collapsed
     // store), so `xs[1]` read the moved list.
     snap(
@@ -2219,9 +2219,9 @@ fn e1001_r3_does_not_carry_across_loop_iterations() {
 
 #[test]
 fn clean_r3_a_str_key_local_revives() {
-    // eg01b: R3 is stated over any `Copy` local (the maintainer's
-    // ruling), so the store through the same unwritten `str` key
-    // revives the value read out of it — eg01 refused this (E1001).
+    // wolf-lang#463: R3 is stated over any `Copy` local (decided
+    // 2026-09-26), so the store through the same unwritten `str` key
+    // revives the value read out of it — wolf-lang#462 refused this (E1001).
     snap(
         "clean_elem_r3_str_key",
         "fn main() -> !int {\n    \
@@ -2239,7 +2239,7 @@ fn clean_r3_a_str_key_local_revives() {
 
 #[test]
 fn e1001_r3_over_a_copy_key_does_not_hold_after_the_key_is_written() {
-    // eg01b's blur twins: a `str`, `char` or `bool` key written between
+    // wolf-lang#463's blur twins: a `str`, `char` or `bool` key written between
     // the read-out and the store blurs `m[k]` exactly as an integer
     // index does — the store may name another key.
     for (name, ty, init, lit, between) in [
@@ -2285,7 +2285,7 @@ fn e1001_r3_over_a_copy_key_does_not_hold_after_the_key_is_written() {
 
 #[test]
 fn clean_r3_a_pool_handle_local_revives() {
-    // eg01b: a handle is a `Copy` value, so `move p[h]` … `p[h] = take
+    // wolf-lang#463: a handle is a `Copy` value, so `move p[h]` … `p[h] = take
     // t` with `h` unwritten revives the element.
     snap(
         "clean_elem_r3_pool_handle",
@@ -2304,10 +2304,10 @@ fn clean_r3_a_pool_handle_local_revives() {
     );
 }
 
-// ------------------------- s184: `mut` parameters at return (#464) ----
+// ------------------------- wolf-lang#467: `mut` parameters at return (#464) ----
 //
 // `[mem.tier0.mode.mut]`: a `mut` parameter is initialized at every
-// return of the callee. Each refused shape compiled before s184, and
+// return of the callee. Each refused shape compiled before wolf-lang#467, and
 // native handed the caller the moved buffer (wolf-lang#464).
 
 #[test]
@@ -2420,7 +2420,7 @@ fn clean_mut_param_stored_back_before_every_return() {
 
 #[test]
 fn header_methods_beside_a_moved_or_claimed_element_stay_silent() {
-    // s185 (wolf-lang#474, wolffe-lang/wolf-interp#149, ruled
+    // wolf-lang#478 (wolf-lang#474, wolffe-lang/wolf-interp#149, ruled
     // 2026-09-30): `len`, `count` and `is_empty` read only a builtin
     // container's header — the place `xs.len` denotes — so after an
     // element moves out (a `List` element, one level down, a `Map`
@@ -2481,11 +2481,11 @@ fn e1001_whole_read_methods_after_a_moved_part() {
     );
 }
 
-// ------------------------------------------ s186: wolf-lang#476 --
+// ------------------------------------------ wolf-lang#485: wolf-lang#476 --
 
 #[test]
 fn e1002_writes_and_moves_inside_a_later_arguments_claim() {
-    // s186 (wolf-lang#476, `[mem.tier0.excl.4]`): arguments are
+    // wolf-lang#485 (wolf-lang#476, `[mem.tier0.excl.4]`): arguments are
     // two-phase, so a later argument may read the claimed place but may
     // not write it (a store, a compound store) or move it. One report
     // per access.
@@ -2520,9 +2520,9 @@ fn e1002_writes_and_moves_inside_a_later_arguments_claim() {
 
 #[test]
 fn clean_two_phase_reads_of_a_claimed_place() {
-    // s186 (ruled 2026-09-30, `[mem.tier0.excl.4]`): every read a later
+    // wolf-lang#485 (ruled 2026-09-30, `[mem.tier0.excl.4]`): every read a later
     // argument makes of the claimed place ends before the claim takes
-    // effect — a direct `Copy` read (D39's E1002 through 0.2.19), a
+    // effect — a direct `Copy` read (E1002 through 0.2.19), a
     // member read, a read lend one call down, a whole-reading receiver,
     // the header under a WHOLE claim, an operand, a `Map`, and string
     // interpolation of a field.
@@ -2604,14 +2604,14 @@ fn clean_disjoint_and_earlier_reads_beside_a_claim() {
     );
 }
 
-// ------------------------------------------ s186: wolf-lang#466 --
+// ------------------------------------------ wolf-lang#485: wolf-lang#466 --
 
 #[test]
 fn nested_fn_parameters_carry_their_modes() {
-    // s186 (wolf-lang#466): a nested fn's `mut` parameter is spelled
+    // wolf-lang#485 (wolf-lang#466): a nested fn's `mut` parameter is spelled
     // `mut` at the call (E1007 when omitted), checked at the nested
     // fn's own return (#464's E1001), and a parameter without a mode
-    // is `read` — E1014 to write, lent when returned (s165's E1002).
+    // is `read` — E1014 to write, lent when returned (wolf-lang#401's E1002).
     snap(
         "nested_fn_parameters_carry_their_modes",
         "fn main() -> !int {\n    \
@@ -2639,11 +2639,11 @@ fn nested_fn_parameters_carry_their_modes() {
     );
 }
 
-// ------------------------------------------ s192: wolf-lang#487 --
+// ------------------------------------------ wolf-lang#495: wolf-lang#487 --
 
 #[test]
 fn e1002_a_mut_receiver_written_moved_or_claimed_in_its_own_arguments() {
-    // s192 (wolf-lang#487, `[mem.tier0.excl.4]`): a `mut` receiver is
+    // wolf-lang#495 (wolf-lang#487, `[mem.tier0.excl.4]`): a `mut` receiver is
     // the call's first argument, so its own arguments may not write it,
     // move it, or claim it again — directly, through an element or a
     // field receiver, through a prefix of the claimed place, or through
@@ -2707,8 +2707,8 @@ fn e1002_a_mut_receiver_written_moved_or_claimed_in_its_own_arguments() {
 
 #[test]
 fn clean_reads_and_disjoint_writes_beside_a_mut_receiver() {
-    // What s192's receiver seeding must leave alone: header and whole
-    // reads, a block writing only its own local, bu12's sibling-field
+    // What wolf-lang#495's receiver seeding must leave alone: header and whole
+    // reads, a block writing only its own local, a sibling-field
     // read (`tr.lu:528`), a sibling-field write, a different literal
     // element written, a write after the call, a view set's other field
     // written, and a closure made and called inside the argument (its
@@ -2761,7 +2761,7 @@ fn clean_reads_and_disjoint_writes_beside_a_mut_receiver() {
     );
 }
 
-// ---- s227 (wolf-lang#660): the kept-argument rule ----
+// ---- wolf-lang#666 (wolf-lang#660): the kept-argument rule ----
 
 #[test]
 fn e1010_a_callee_may_keep_its_argument_in_a_mut_argument() {
@@ -2823,7 +2823,7 @@ fn e1010_a_kept_aggregate_argument_has_no_fix_it() {
 
 #[test]
 fn a_copy_at_a_store_into_an_outer_value_materializes() {
-    // s227's door, admitted by s255 (`[mem.region.outer-write]`): no
+    // wolf-lang#666's door, admitted by wolf-lang#859 (`[mem.region.outer-write]`): no
     // call at all, and `copy d` is written AT A STORE into `o`, declared
     // outside `pass` — so it is the materializing copy, made in the
     // region ambient where `o` was declared (`st`), and its `title`
@@ -2850,7 +2850,7 @@ fn a_copy_at_a_store_into_an_outer_value_materializes() {
 
 #[test]
 fn e1010_a_copy_bound_inside_the_block_still_shares_its_strs() {
-    // s227's rule where s255 leaves it: a `copy` in any position but a
+    // wolf-lang#666's rule where wolf-lang#859 leaves it: a `copy` in any position but a
     // store into an outer value shares the original's `str` bytes.
     // Bound inside `pass` and assigned on to `o` plainly, the copy's
     // title still names bytes in `pass`: E1010 at the block's end,
@@ -2939,7 +2939,7 @@ fn e1010_a_map_store_keeps_its_key() {
     );
 }
 
-// ---- s229 (wolf-lang#665): the sent-argument rule ----
+// ---- wolf-lang#697 (wolf-lang#665): the sent-argument rule ----
 
 #[test]
 fn e1010_a_callee_may_send_its_argument() {
@@ -3279,7 +3279,7 @@ fn main() -> int {
 
 #[test]
 fn e1010_a_helper_that_leaves_a_proc_running_with_its_parameter() {
-    // wolf-lang#678's helper half (s233): `helper` spawns with its
+    // wolf-lang#678's helper half (wolf-lang#727): `helper` spawns with its
     // parameter and returns while the proc runs, so the call is held
     // to the frame rule, and `s`'s bytes die with `pass`.
     snap(
@@ -3309,7 +3309,7 @@ fn main() -> int {
 
 #[test]
 fn e1010_a_helper_that_leaves_a_proc_running_with_its_caller_s_region() {
-    // s233: the bytes are built by the helper, in its caller's region —
+    // wolf-lang#727: the bytes are built by the helper, in its caller's region —
     // here a region block — so the refusal is at the call.
     snap(
         "e1010_must_join_ambient",
@@ -3334,7 +3334,7 @@ fn main() -> int {
 
 #[test]
 fn e1010_no_summary_names_a_closure_or_a_fn_value() {
-    // s233: a closure that leaves a proc running with what can name
+    // wolf-lang#727: a closure that leaves a proc running with what can name
     // bytes is refused at its spawn; a sink taken as a fn value at the
     // value.
     snap(
@@ -3402,7 +3402,7 @@ fn main() -> int {
 
 #[test]
 fn procs_waited_for_on_every_path_stay_silent() {
-    // s233: every path out of each helper waits for its proc — a join,
+    // wolf-lang#727: every path out of each helper waits for its proc — a join,
     // a deferred join, a join through a copy of the handle, an exit
     // from the monitor or `end_body` on the timeout arm read through
     // `cls` (lobo's `budget.run_small`), a bool flag; and helpers whose

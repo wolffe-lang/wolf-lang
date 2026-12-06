@@ -1,4 +1,4 @@
-// s250 (wolf-lang#810): the native half of `--nocapture`'s streaming
+// wolf-lang#825 (wolf-lang#810): the native half of `--nocapture`'s streaming
 // (stream_checked's shape, as a `main`). Its first call is `os_exe()`,
 // which the checked machine refuses under `wolf test`, so it runs
 // natively, its output pumped from the binary's pipes as it arrives.

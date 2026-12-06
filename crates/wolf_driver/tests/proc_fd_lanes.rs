@@ -1,4 +1,4 @@
-//! s215 (pelt's H2) — a child's descriptors, a pipe, the working
+//! pelt's H2: a child's descriptors, a pipe, the working
 //! directory and the terminal question, on every machine.
 //! `[os.proc.fds]`, `[os.proc.pipe]`, `[os.fs.chdir]`, `[os.fs.isatty]`.
 //!
@@ -12,7 +12,7 @@
 //!   and `os/spawn_fds_rows.lu`, which spawn nothing and run on every
 //!   host, under `conform-run` on the checked machine, the native and
 //!   release tiers and lupin (`cargo xtask corpus` runs a row on the
-//!   native lane only — the s171 rule);
+//!   native lane only — the wolf-lang#422 rule);
 //! - the fixtures under `fixtures/proc_fd/`, which start host programs
 //!   (`printf`, `wc`, `ls`, `cat`), so they run on unix only: the
 //!   checked machine and lupin under `conform-run`, the native and
@@ -22,7 +22,7 @@
 //!
 //! lupin 0.1.47 and 0.1.48 predated the mirror (they resolve none of
 //! the four names) and were pinned by version and release commit as
-//! pre-mirror (s180's design); 0.1.49 (the 0.2.26 pairing, r31) carries
+//! pre-mirror (wolf-lang#456's design); 0.1.49 (the 0.2.26 pairing, r31) carries
 //! the mirror. At it, every row agrees except `fd_five`,
 //! which lupin refuses by name (a descriptor above 2 needs `unsafe`,
 //! which lupin forbids).
@@ -134,7 +134,7 @@ fn under_taskset(argv: &[String]) -> Option<(String, Command)> {
 }
 
 /// One wolfgang lane under `conform-run`. `None` is a host that cannot
-/// run that lane (the s59 skip pattern), never a silent pass.
+/// run that lane (the `7a77edd` skip pattern), never a silent pass.
 fn conform(entry: &Path, dir: &Path, flag: &str) -> Option<Obs> {
     let mut cmd = Command::new(wolf());
     cmd.arg("conform-run").arg(entry).arg(flag).arg("--json");

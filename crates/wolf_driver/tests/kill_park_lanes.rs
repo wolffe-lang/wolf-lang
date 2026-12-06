@@ -1,9 +1,9 @@
-//! s260 (wolf-lang#683, `[conc.proc.kill]` step 1) — a killed proc
+//! wolf-lang#896 (wolf-lang#683, `[conc.proc.kill]` step 1) — a killed proc
 //! parked at any of the runtime's parking sites runs no further user
 //! code: no `else` arm, no statement after the park, no caller one frame
 //! up; the join answers `killed`.
 //!
-//! Measured at the control, wolf 0.2.34 (`9da7bdc`, kasumi, in an
+//! Measured at the control, wolf 0.2.34 (`9da7bdc`, in an
 //! archlinux container, `docs/s260-the-three-wrong-answers.md`), native
 //! and release alike: the reactor's waits (`net_read`, `net_accept`,
 //! `net_write`) and the signal hub's (`os_signal_wait`,
@@ -20,8 +20,8 @@
 //! clause forbids should the proc run on, and `join: …; kill prompt|slow`
 //! from `main` (the kill blocks until the proc is gone). `os_wait` is the
 //! site no kill can end — the host's `waitpid` holds the child table —
-//! so its proc leaves when the child does and the kill is `slow`
-//! (R-s260-2); the checked machine and lupin serialize a host wait with
+//! so its proc leaves when the child does and the kill is `slow`;
+//! the checked machine and lupin serialize a host wait with
 //! the program, so their proc ends before the kill (`normal`), which is
 //! their recorded posture, not a defect. Native runs again under
 //! `taskset` on four CPUs of the allocation on linux. Unix only: the `os_wait` row starts the

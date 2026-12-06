@@ -1,4 +1,4 @@
-//! Doctests (s53 §1, D36): "code fences in doc comments are doctests by
+//! Doctests (`de9ad24` §1): "code fences in doc comments are doctests by
 //! default: compiled and run under `wolf test` — the docs cannot rot,
 //! same covenant as the book track."
 //!
@@ -71,7 +71,7 @@ pub fn collect(
 /// Wrap a fence body into a complete program. A fence that declares its
 /// own `main` is taken verbatim; anything else becomes a `main` body.
 fn program(module: &str, code: &str, std_backed: bool) -> String {
-    // Imports are FILE-scoped (D32), so a `use` a fence wrote for
+    // Imports are FILE-scoped, so a `use` a fence wrote for
     // readability has to be hoisted out of the generated `main` — a
     // `use` inside a body does not bind anything.
     let mut imports: Vec<&str> = Vec::new();
@@ -186,7 +186,7 @@ pub fn run(
                 .clone()
                 .or(std_root.map(Path::to_path_buf))
                 // Nothing configured: the std beside the binary
-                // (ruling #29).
+                // (the release archive's pinned copy).
                 .or_else(crate::default_std_root),
         );
     }
@@ -225,7 +225,7 @@ pub fn run(
         if dt.fence.no_run() {
             return Outcome::Pass("compiles (no_run)".to_string());
         }
-        // s250: a doctest is a `wolf test` test — `--nocapture`'s echo
+        // wolf-lang#825: a doctest is a `wolf test` test — `--nocapture`'s echo
         // and the `os_exe()` refusal reach it as they reach a test file.
         return match ubcheck::run_checked_fn_with(
             &res.package,

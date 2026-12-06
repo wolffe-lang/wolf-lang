@@ -1,4 +1,4 @@
-//! s197 (wolf-lang#497, ruling #21) — `match` over a fallible value
+//! wolf-lang#510 (wolf-lang#497) — `match` over a fallible value
 //! (`[type.row.match]`). The scrutinee has type `T ! {row}`; an arm
 //! naming a tag of the row is a row arm, any other pattern is a value
 //! pattern over `T`, `_` covers both halves, and the match must cover
@@ -8,9 +8,9 @@
 //! { none => -1, v => v }` answered -1 on a hit), which is why its
 //! answers were pinned here by version as pre-mirror, never widened.
 //! The pins were dropped at the 0.1.44 pairing (r26): 0.1.44 carries
-//! is67's mirror and takes the ruled arm on every case.
+//! wolf-interp#168's mirror and takes the ruled arm on every case.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE
 //! lane; the checked machine's dispatch (`eval_match`) and the release
 //! tier's lowering are what this gate watches. Every case asserts that
@@ -43,7 +43,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -126,7 +126,7 @@ fn corpus(name: &str) -> PathBuf {
 /// Every wolfgang lane prints `want`; lupin, when present, prints
 /// `want` too, or — for a version named in `lupin_pre_mirror` — the
 /// measured answer of a known lupin defect, pinned by version so a
-/// newer lupin that still differs reds by name (s180's design).
+/// newer lupin that still differs reds by name (wolf-lang#456's design).
 fn every_lane_says(entry: &Path, want: &str, lupin_pre_mirror: &[(&str, &str)]) {
     let checked = lane(entry, "--checked").expect("the checked lane always runs");
     assert_eq!(

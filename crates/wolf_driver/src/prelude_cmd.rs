@@ -1,4 +1,4 @@
-//! `wolf prelude [--json]` (s212; ruling #39 = B, wolf-lang#586,
+//! `wolf prelude [--json]` (wolf-lang#591; answer B on wolf-lang#586,
 //! wolf-lsp#32): every name a program can use without an import, with
 //! its kind and the spec anchor that defines it, plus the builtin marks
 //! (the row tags the host builtin table declares).

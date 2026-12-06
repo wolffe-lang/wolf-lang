@@ -1,18 +1,18 @@
-//! The memory checker (s18–s23) — the language's soul.
+//! The memory checker — the language's soul.
 //!
 //! Contract: Tier-0 MVS exclusivity (loan sets over a checker-internal,
 //! WIR-shaped check CFG — never exported; WIR builds from typed HIR),
-//! region inference and the region checker (D10), Perceus-style `shared`
+//! region inference and the region checker, Perceus-style `shared`
 //! insertion and generational `handle` pools (X5), the unsafe tier with
-//! Tree-Borrows-shaped provenance (D11), and the miri-lite UB checker
-//! (s23). Checker facts flow to WIR as verified fact annotations.
+//! Tree-Borrows-shaped provenance, and the miri-lite UB checker.
+//! Checker facts flow to WIR as verified fact annotations.
 //!
-//! # Implemented today (s18 — Tier-0 exclusivity)
+//! # Implemented today (Tier-0 exclusivity)
 //!
 //! - **The check CFG** ([`cfg`]): per-function basic blocks of effect
 //!   statements over field-granular *places* ([`place`],
 //!   `[mem.model.path.disjoint]`), explicit edges for control flow,
-//!   `?` error edges (D30), and X3 trap edges. Checker-internal by
+//!   `?` error edges, and X3 trap edges. Checker-internal by
 //!   contract; its textual dump is snapshot-pinned.
 //! - **Moves** ([`moves`]): forward maybe-uninitialized dataflow —
 //!   use-after-move / use-of-uninit (E1001) with move-site
@@ -38,18 +38,18 @@
 //!   the Polonius case accepted).
 //! - **Fact export stubs** ([`facts`]): `mut` → noalias +
 //!   dereferenceable, `read` → frozen-for-call, whole-value move
-//!   sites — the s26 schema, snapshot-tested now.
-//! - **Region inference** ([`regions`], s19): every heap allocation
+//!   sites — the schema, snapshot-tested now.
+//! - **Region inference** ([`regions`]): every heap allocation
 //!   (struct literal, constructor, non-`Copy` call result) is
-//!   attributed to the ambient region (`[mem.region.create.3]`, D12)
+//!   attributed to the ambient region (`[mem.region.create.3]`)
 //!   with Cyclone-rule signature defaults — fresh generalized
 //!   parameter regions, results in `ρ_caller`, zero annotations in
 //!   the common shape. Conflicting placement demands are E1004;
 //!   region-local data outliving its region's wholesale free is
 //!   E1010. Escape analysis records stack-promotion facts (regions
 //!   whose create/free pair is frame-local; individual allocations
-//!   that never escape) for c05/s26 — facts only, no codegen.
-//! - **The region checker** ([`lower`]-integrated, s20): `freeze`
+//!   that never escape) for c05 — facts only, no codegen.
+//! - **The region checker** ([`lower`]-integrated): `freeze`
 //!   consumes the affine value and promotes the owned subtree to
 //!   `imm` — writes through any path into frozen data are E1012,
 //!   frozen sites are exempt from co-location (`[mem.region.edge.imm]`)
@@ -63,7 +63,7 @@
 //!   scheme-carrying interface's shape — wolf_sema renders and hashes
 //!   the derived Cyclone scheme into every heap-reaching fn sig).
 //! - **The shared tier** ([`shared`]-module + [`lower`]-integrated,
-//!   s21): strong `shared` edges must form a DAG at the type level —
+//!   the shared tier): strong `shared` edges must form a DAG at the type level —
 //!   a strong cycle (through embeds, `List`/`Pool` elements, tuples,
 //!   rows, or `shared` wrappers) is E1006 at the definition, with the
 //!   `weak`/`handle` rewrite prescribed; `shared` cells are the
@@ -79,9 +79,9 @@
 //!   dynamic half by contract, X5 — no static approximation exists,
 //!   because handles are plain data whose validity is only decided at
 //!   the slot). The prelude containers `List[T]`/`Pool[T]` type as
-//!   sema builtins (enough for the Tier-2 corpus; std proper is s37).
-//! - **The unsafe tier** ([`lower`]-integrated, s22): the floor,
-//!   with rules *simpler* than the safe tier's (D11, the
+//!   sema builtins (enough for the Tier-2 corpus; std proper is `01ab40c`).
+//! - **The unsafe tier** ([`lower`]-integrated): the floor,
+//!   with rules *simpler* than the safe tier's (the
 //!   anti-Stacked-Borrows posture). Typing is permissive — raw
 //!   pointers are inert data, deriving/holding/passing them is free
 //!   (creation is not a use, Tree Borrows) — and each *operation*
@@ -94,20 +94,20 @@
 //!   `[mem.unsafe.scope]`); `assume` operands must be raw pointers
 //!   (E1304); door 1's operands must be `region` + `*T` (E1305, the
 //!   claim itself is the dynamic P6 obligation). Every raw op is
-//!   recorded as an **attribution fact** (see [`facts`]'s s22
-//!   schema) for s23's miri-lite and the is04 oracle — no aliasing
+//!   recorded as an **attribution fact** (see [`facts`]'s unsafe-tier
+//!   schema) for the miri-lite and wolf-interp's oracle — no aliasing
 //!   is assumed, no UB is approximated statically: a file this tier
 //!   accepts may still be `ub(mem.ub)` at run time, by design. The
 //!   `# Safety:` comment lint is W1301 (advisory). The `#[trusted]`
 //!   manifest rule (E1303) lives in `wolf_sema::audit` with `wolf
 //!   audit-surface`.
-//! - **Mode enforcement** ([`lower`]-integrated, s72 — D39/D40, the
+//! - **Mode enforcement** ([`lower`]-integrated, `26fa98e` — the
 //!   last red row of the v0.1.0 audit): writes reaching a `read`
 //!   parameter — projections and `mut`-lends included — are E1014
 //!   (`[mem.tier0.mode.read]`, the callee-side half #27 found
 //!   missing); arguments are two-phase — a later argument may read a
 //!   place an earlier `mut` argument claims (`f(mut a, a.x)`, legal
-//!   since s186's `[mem.tier0.excl.4]`) but not write or move it; and
+//!   since wolf-lang#485's `[mem.tier0.excl.4]`) but not write or move it; and
 //!   `for x in xs` holds a READ
 //!   claim on the iterated place for the loop's extent
 //!   (`[mem.iter.excl]`) — the container never moves (the #15
@@ -155,7 +155,7 @@ pub use facts::FnFacts;
 pub use lower::Lowered;
 pub use regions::RegionSummary;
 
-/// The package-level result of the s18–s19 memory checker.
+/// The package-level result of the memory checker.
 #[derive(Debug, Default)]
 pub struct MemCheck {
     /// E1xxx diagnostics, deterministically sorted. Meaningful for
@@ -165,9 +165,9 @@ pub struct MemCheck {
     pub diagnostics: Vec<Diagnostic>,
     /// Every honest refusal, in body order.
     pub not_yet: Vec<NotYet>,
-    /// Per-function fact summaries (s26's input schema).
+    /// Per-function fact summaries (the optimizer's input schema).
     pub facts: Vec<FnFacts>,
-    /// Per-function region inference records (s19): the reviewable
+    /// Per-function region inference records: the reviewable
     /// dump surface behind `wolf conform-run --dump=regions`.
     pub regions: Vec<RegionSummary>,
 }
@@ -176,25 +176,25 @@ pub struct MemCheck {
 /// [`wolf_sema::typecheck_package`] over the same `pkg`.
 pub fn check_package(pkg: &Package, tc: &Typecheck) -> MemCheck {
     let mut out = MemCheck::default();
-    // s216 (wolf-lang#618): the declared fns whose `str` result is only
+    // `647b4d1` (wolf-lang#618): the declared fns whose `str` result is only
     // ever static bytes — their calls mint no ambient site.
     let statics = strres::static_str_fns(pkg, tc);
-    // s22: unsafety never crosses a signature ([mem.unsafe.scope],
+    // unsafety never crosses a signature ([mem.unsafe.scope],
     // E1302) — checked over the signature tables before any body runs.
     unsafe_sig_check(pkg, &tc.sigs, &mut out.diagnostics);
-    // s21: strong `shared` edges must form a DAG at the type level
+    // strong `shared` edges must form a DAG at the type level
     // ([mem.shared.rc.2], E1006) — checked over the signature tables
     // before any body runs.
     shared::check(&tc.sigs, &mut out.diagnostics, &mut out.not_yet);
-    // s89: the byte-view lend verdicts live in `byteview`, and
+    // `17cadba`: the byte-view lend verdicts live in `byteview`, and
     // `wolf_wir::lower` computes them to decide which call sites may
     // pass a view instead of a copy. Since wolf-lang#387 retired W1004
     // that lowering is their ONLY consumer — this pass no longer needs
     // the table for a diagnostic of its own.
-    // s233 (wolf-lang#678's helper half): every body is lowered before
+    // wolf-lang#727 (wolf-lang#678's helper half): every body is lowered before
     // any is judged, because the must-join check reads the whole
     // package — a call is refused by what its callee leaves running.
-    // s255 (`[mem.region.outer-write]`): and in callee-first order,
+    // wolf-lang#859 (`[mem.region.outer-write]`): and in callee-first order,
     // because a call reads its callee's ambient-clean verdicts.
     let mut lowered_all: Vec<(&wolf_sema::BodyOutcome, Lowered)> = Vec::new();
     for (outcome, lowered) in lower_all(pkg, tc, &statics) {
@@ -228,7 +228,7 @@ pub fn check_package(pkg: &Package, tc: &Typecheck) -> MemCheck {
                     &lowered.regions,
                     &lowered.rc_cells,
                 ));
-                // W1001 (s68) — a region inference proves empty: no
+                // W1001 (`955bb58`) — a region inference proves empty: no
                 // allocation ever lands in it and its handle never
                 // leaves the frame. A body that exposes a region's
                 // base to the raw tier is exempt wholesale: an empty
@@ -310,11 +310,11 @@ pub fn check_cfg(cfg: &cfg::Cfg) -> Vec<Diagnostic> {
 }
 
 /// The check-CFG dumps of every lowerable body, in body order (the
-/// s01 IR-dump snapshot family).
+/// IR-dump snapshot family).
 pub fn dump_package(pkg: &Package, tc: &Typecheck) -> String {
     let mut out = String::new();
     let statics = strres::static_str_fns(pkg, tc);
-    // s255: the same callee-first lowering `check_package` runs, so a
+    // wolf-lang#859: the same callee-first lowering `check_package` runs, so a
     // dump shows the sites the check saw (a clean parameter's call
     // mints none); the output stays in body order.
     for (_, lowered) in lower_all(pkg, tc, &statics) {
@@ -326,7 +326,7 @@ pub fn dump_package(pkg: &Package, tc: &Typecheck) -> String {
     out
 }
 
-/// s255 (`[mem.region.outer-write]`): every `mut` parameter's
+/// wolf-lang#859 (`[mem.region.outer-write]`): every `mut` parameter's
 /// ambient-clean verdict, one line each, in body order — the
 /// `--dump=mut-clean` debug surface a port reads to see at once which
 /// calls a per-turn `region` block will refuse and why:
@@ -401,7 +401,7 @@ pub fn dump_regions_package(pkg: &Package, tc: &Typecheck) -> String {
     out
 }
 
-/// s160 (wolf-lang#355, `[mem.region.proc]`): is this body named by
+/// wolf-lang#373 (wolf-lang#355, `[mem.region.proc]`): is this body named by
 /// some `spawn proc` in the package? Such a body lowers with the
 /// PROC's own root region as its ambient, not its caller's — a proc
 /// is a failure domain owning its regions (`[conc.proc.1]`) and
@@ -419,7 +419,7 @@ fn is_proc_entry(tc: &Typecheck, body: &BodyRef) -> bool {
 
 /// Lower one checked body. `None`: the item has no lowerable body
 /// (extern fn, broken tree).
-/// s255 (wolf-lang#839, #856, `[mem.region.outer-write]`): lower every
+/// wolf-lang#859 (wolf-lang#839, #856, `[mem.region.outer-write]`): lower every
 /// checked body of the package, callee-first, filling the ambient-clean
 /// table as it goes — the answer each `mut` parameter's own lowering
 /// gives, read by every call that passes a `mut` argument.
@@ -695,7 +695,7 @@ fn lower_body(
             let d = wolf_ast::FnDecl::cast(node)?;
             let block = d.body()?;
             let params = fn_params(pkg, sigs, body, outer)?;
-            // s160: the proc's own region is introduced at the
+            // wolf-lang#373: the proc's own region is introduced at the
             // function's NAME — where a reader sees which proc this
             // is, and where lupin's `region-fault` points too.
             let proc_intro = proc_entry.then(|| d.name().map_or(block.syntax().span, |t| t.span));
@@ -704,7 +704,7 @@ fn lower_body(
                 lowerer
                     .lower_fn(&body.name, params, block, proc_intro)
                     .map(|mut l| {
-                        // s233: the must-join check's name for this body.
+                        // wolf-lang#727: the must-join check's name for this body.
                         l.procs.key = key;
                         l.procs.trait_key = trait_method_key(sigs, body, outer);
                         l.procs.name = body.name.clone();
@@ -718,7 +718,7 @@ fn lower_body(
         }
         SyntaxKind::LetDecl | SyntaxKind::VarDecl => {
             // The binder that declares THIS name — a comma group
-            // carries several, each its own body (D63).
+            // carries several, each its own body.
             let src = &pkg.files[body.file].raw.src;
             let binders = wolf_ast::binding_binders(node);
             let owner = binders
@@ -781,7 +781,7 @@ fn fn_params<'a>(
     }
 }
 
-/// s233: for a method of a trait impl, the trait method's NAME span —
+/// wolf-lang#727: for a method of a trait impl, the trait method's NAME span —
 /// what a call dispatched through a bound names as its declaration.
 fn trait_method_key(sigs: &SigTables, body: &BodyRef, outer: Option<&GreenNode>) -> Option<Span> {
     let o = outer?;
@@ -806,7 +806,7 @@ fn text(pkg: &Package, file: usize, span: Span) -> String {
     String::from_utf8_lossy(&src[span.lo as usize..span.hi as usize]).into_owned()
 }
 
-// ------------------------------------- the tier boundary (s22, E1302) ----
+// ------------------------------------- the tier boundary (E1302) ----
 
 /// Does the type mention a raw pointer anywhere (through wrappers,
 /// aggregates, rows, fn types)?
@@ -860,8 +860,8 @@ fn e1302(span: Span, what: &str) -> Diagnostic {
     )
 }
 
-/// The s22 boundary rule ([mem.unsafe.scope]), as K9(b) = B narrowed
-/// it (`[mem.unsafe.sig]`; STATUS #31 and #32 R1, kw02 — wolf-lang#514):
+/// The boundary rule ([mem.unsafe.scope]), as K9(b) = B narrowed
+/// it (`[mem.unsafe.sig]`; STATUS #31 and #32 R1, wolf-lang#549 — wolf-lang#514):
 /// a `*T` may appear in the signature of a **module-private** fn item
 /// (every caller is inside the module, the audit granule) and of a
 /// fn at the **C membrane** (`export fn`, `extern "c" fn`, either

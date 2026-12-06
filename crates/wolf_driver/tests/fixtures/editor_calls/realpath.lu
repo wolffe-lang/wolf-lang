@@ -1,5 +1,5 @@
 //! member: false
-//! s248 (wolf-lang#797, `[os.fs.realpath]`; yew's G4) — the canonical
+//! wolf-lang#804 (wolf-lang#797, `[os.fs.realpath]`; yew's G4) — the canonical
 //! path, as `realpath(3)` resolves it. The program builds its own tree in
 //! its working directory (the test's scratch directory) and prints each
 //! answer RELATIVE to the canonical working directory, so the record is

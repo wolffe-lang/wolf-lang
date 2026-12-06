@@ -1,5 +1,5 @@
 //! member: false
-//! s248 (wolf-lang#796, `[os.fs.sync]`; yew's G3, invariant 1) — the
+//! wolf-lang#804 (wolf-lang#796, `[os.fs.sync]`; yew's G3, invariant 1) — the
 //! atomic save, five calls: the temporary file made EXCLUSIVELY in the
 //! target's directory (`fs_open_perm(tmp, 4, 0o644)`, `exists` if taken),
 //! its bytes written and `fs_sync`ed, `fs_rename`d over `doc.txt`, and

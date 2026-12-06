@@ -1,4 +1,4 @@
-//! s174 — the `Scope`-handle-as-parameter deadlock (wolf-lang#431).
+//! `bb6f015` — the `Scope`-handle-as-parameter deadlock (wolf-lang#431).
 //!
 //! # The prediction, written before the first measurement
 //!
@@ -12,8 +12,8 @@
 //! on all three hosts"). It is `corpus/conc/scope_handle_param.lu` at
 //! `2f8deb7f^`.
 //!
-//! Posture: kasumi, linux x86-64 (CachyOS), `cargo xtask dist` — the
-//! shipping build with the D57 stamp, not a plain `cargo build`.
+//! Posture: a Linux x86-64 host (CachyOS), `cargo xtask dist` — the
+//! shipping build with the stamp, not a plain `cargo build`.
 //! t03's reproduction carried exactly that caveat and this lane's
 //! first act is to discharge it.
 //!
@@ -22,7 +22,7 @@
 //! | P1 | `conform-run --native --json` (Cranelift debug tier) **hangs**: rc 124 under `timeout 60`, 3/3 | any rc 0 |
 //! | P2 | `conform-run --native --release --json` (LLVM tier) **runs**: rc 0, `exit(0)`, stdout `1`, 3/3 | any rc 124 |
 //! | P3 | `conform-run --checked --json` answers `unsupported`, rc 0 | a verdict, or a hang |
-//! | P4 | the dist posture does not change the answer — the D57 stamp caveat is discharged and the hang is in the build that ships | a dist-built native tier running clean 3/3 |
+//! | P4 | the dist posture does not change the answer — the stamp caveat is discharged and the hang is in the build that ships | a dist-built native tier running clean 3/3 |
 //! | P5 | the wait is at the **scope's join** — the `scope work { … }` exit waiting on a child that never reports done — not at `ch.recv()`, not in the parameter's move | a probe printing between the scope block and the `recv` reaches stdout under `timeout` |
 //! | P6 | the mechanism is `task_env_arena` (`crates/wolf_wir/src/lower.rs:5956`) returning `Ok(None)` for any spawn receiver that is not a named `conc_scope` binding of the current function. A `Scope` **parameter** takes exactly that path, so `pack_task_env` puts the capture record in `fan_out`'s own frame and `fan_out` returns before the queued task reads it | a capture-free variant of the witness hanging just the same |
 //!
@@ -37,13 +37,13 @@
 //! against the deepest passing phase: `phase: run` hangs the native
 //! lane, and anything shallower is false on the hosts where the file
 //! does reach `run`. `member: true` collides `main` with every other
-//! `corpus/conc/*.lu` under D59. That is why trunk `2f8deb7f` removed
+//! `corpus/conc/*.lu` by module formation. That is why trunk `2f8deb7f` removed
 //! the file rather than re-homing it, and why the gate lives here.
 //!
 //! # And why the gate is structural rather than behavioural
 //!
-//! **The hang is not reproducible under `cargo test`.** s174 measured
-//! the same fixture on one host (kasumi, linux x86-64) with three
+//! **The hang is not reproducible under `cargo test`.** `bb6f015` measured
+//! the same fixture on one Linux x86-64 host with three
 //! builds of the same commit:
 //!
 //! | build of `wolf` | `conform-run --native` |
@@ -57,7 +57,7 @@
 //! the task reads it — which changes with the runtime's own frame
 //! sizes, and therefore with the profile `libwolf_rt.a` was built in,
 //! and with the host. On linux the debug profile is lucky and the
-//! shipping profile is not; on windows s170 saw it hang under the
+//! shipping profile is not; on windows wolf-lang#430 saw it hang under the
 //! debug profile, which is how wolf-lang#431 was filed at all.
 //!
 //! This has a consequence worth stating plainly: **`xtask
@@ -171,11 +171,11 @@ fn spawn_env_operands(body: &str) -> Vec<String> {
 ///
 /// `pack_task_env` puts the record in a frame slot when the spawn is
 /// straight-line, on a premise written into `crates/wolf_wir/src/
-/// lower.rs` at s86: *"a frame slot when the spawn is straight-line
+/// lower.rs` at `5cb458c`: *"a frame slot when the spawn is straight-line
 /// (the scope joins before the frame dies)"*. That premise holds when
 /// the spawning function is the one that opened the scope. It is false
 /// when the handle arrives as a PARAMETER — `[conc.task.scope]`'s
-/// normative sentence, which s170 (#316) made writable for the first
+/// normative sentence, which wolf-lang#430 (#316) made writable for the first
 /// time — because the scope joins in the caller and the callee has
 /// already returned.
 ///
@@ -368,7 +368,7 @@ fn kill_tree(child: &mut Child) {
 }
 
 /// A lane this HOST does not serve refuses BY NAME and is a loud skip,
-/// not a verdict — the s59 pattern every conc test uses, so this gate
+/// not a verdict — the `7a77edd` pattern every conc test uses, so this gate
 /// starts passing the moment a port lands rather than needing an edit.
 /// A skip is only ever read off a record that ARRIVED: a lane that hung
 /// is a failure whatever its stderr would have said.
@@ -387,7 +387,7 @@ fn refused_by_name(b: &Bounded) -> bool {
 /// reference machine pinned.
 ///
 /// A lane that never returns is named here with the seconds it burned
-/// instead of taking the whole job down with it — before s170's
+/// instead of taking the whole job down with it — before wolf-lang#430's
 /// per-observation kill this program consumed an entire windows CI job
 /// and left a 24-minute gap in the log with no file name in it.
 ///
@@ -406,7 +406,7 @@ fn every_lane_bounds_a_scope_handle_passed_as_a_parameter() {
     // (lane, flags, expected verdict, expected stdout_inline)
     let lanes: [(&str, &[&str], &str, Option<&str>); 4] = [
         ("default", &[], "pass", None),
-        // s226: the checked machine runs tasks (it answered
+        // wolf-lang#657: the checked machine runs tasks (it answered
         // `unsupported`, C1 deferred, when P3 was measured).
         ("checked", &["--checked"], "exit(0)", Some("1\n")),
         ("native", &["--native"], "exit(0)", Some("1\n")),

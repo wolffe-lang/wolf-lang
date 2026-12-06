@@ -1,5 +1,5 @@
 //! member: false
-//! s254 (wolf-lang#820, `[os.fs.open.nofollow]`; yew yw02 G32) — bit 16 of
+//! wolf-lang#848 (wolf-lang#820, `[os.fs.open.nofollow]`; yew#7 G32) — bit 16 of
 //! the open mode, `O_NOFOLLOW`: a FINAL symbolic link is refused, `invalid`
 //! (the host's `ELOOP`, its number in `os_error()`), where the same open
 //! without the bit follows it; a link in a middle component is followed

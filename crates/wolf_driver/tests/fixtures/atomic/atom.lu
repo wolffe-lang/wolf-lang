@@ -1,6 +1,6 @@
-// kw11 (`[conc.mm.atomic.raw.3]`, `[conc.mm.fence]`): the disassembly
+// wolf-lang#593 (`[conc.mm.atomic.raw.3]`, `[conc.mm.fence]`): the disassembly
 // gate's functions, generated (one per row). Every function is an
-// `export fn` (kw02): an unmangled global that `--release` keeps, so
+// `export fn` (wolf-lang#549): an unmangled global that `--release` keeps, so
 // `atomic_disasm.rs` finds each by name and reads its instructions.
 // `a_<op>_<T>_<order>` is one atomic operation through the pointer
 // argument; `f_<order>` one fence; `spin_*` the scheduler's two loops

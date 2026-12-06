@@ -1,4 +1,4 @@
-//! A home module for `Map`, for the s237 gate.
+//! A home module for `Map`, for the wolf-lang#748 gate.
 
 /// Every key, in the map's own order.
 pub fn keys[K, V](m: Map[K, V]) -> List[K] {

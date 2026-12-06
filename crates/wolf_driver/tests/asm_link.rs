@@ -1,10 +1,10 @@
-//! kw05 (STATUS #31, K2 = C: linked assembly now, inline `asm` later):
+//! wolf-lang#557 (STATUS #31, K2 = C: linked assembly now, inline `asm` later):
 //! assembly sources listed in `wolf.pkg` (`[abi.asm]`, `[abi.asm.link]`,
 //! `[abi.asm.roster]`, `[abi.asm.machines]`).
 //!
 //! Rows, each built from a scratch package the test writes:
 //!
-//! 1. the freestanding kernel (kw04's `kmain.lu`) with `asm:
+//! 1. the freestanding kernel (wolf-lang#554's `kmain.lu`) with `asm:
 //!    ["rt_stub.S"]`, built `--target x86_64-unknown-none --emit=obj -o
 //!    K.o` on both tiers, leaves `K.asm-rt_stub.o` beside `K.o`: an ELF
 //!    x86-64 object defining the stub's three routines;
@@ -23,8 +23,8 @@
 //!
 //! At trunk a2e16bf8 every row was red: `asm` was `error[E1502]: unknown
 //! manifest key` (exit 2) on every build, and the checked machine said
-//! `a call into C through a hand-declared extern "c" fn` (kasumi
-//! `~/lanes/kw05/evidence/`). A failed build FAILS here, whatever its
+//! `a call into C through a hand-declared extern "c" fn` (wolf-lang#557's
+//! evidence). A failed build FAILS here, whatever its
 //! exit status: `wolf build` exits 2 on a compile error as well as on a
 //! tool error, and a gate that reads 2 as a skip passes vacuously
 //! (wolf-lang#550). There is no skip in this file. Rows that assemble
@@ -70,7 +70,7 @@ fn package(case: &str, files: &[(&str, &str, &str)], manifest: &str) -> PathBuf 
 }
 
 /// Every package here calls its listed assembly through a bodyless
-/// `extern "c" fn`, which carries the `ffi` capability (s221, ruling #55,
+/// `extern "c" fn`, which carries the `ffi` capability (wolf-lang#650,
 /// `[pkg.caps]`), so the manifest declares it.
 fn manifest(asm: &str) -> String {
     format!(

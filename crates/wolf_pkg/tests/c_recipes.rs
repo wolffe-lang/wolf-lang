@@ -1,6 +1,6 @@
-//! The declarative C recipe in `wolf.pkg` (s46, c10).
+//! The declarative C recipe in `wolf.pkg` (`71817eb`, c10).
 //!
-//! This is where D33 meets C interop. Every other ecosystem answers
+//! This is where the no-build-scripts rule meets C interop. Every other ecosystem answers
 //! "where is this library's header?" by running something; wolf answers
 //! it by reading a declaration. These tests pin that the declaration is
 //! expressive enough to be useful, and that every way of smuggling an
@@ -70,7 +70,7 @@ fn a_full_recipe_parses() {
     );
 }
 
-/// D33's whole point, at the C seam: a recipe cannot ask for a program
+/// The no-build-scripts rule's whole point, at the C seam: a recipe cannot ask for a program
 /// to run, however it is spelled.
 #[test]
 fn recipe_keys_that_run_programs_are_refused() {
@@ -93,7 +93,7 @@ fn recipe_keys_that_run_programs_are_refused() {
     }
 }
 
-/// The manifest-wide D33 gate still applies inside a recipe.
+/// The manifest-wide no-build-scripts gate still applies inside a recipe.
 #[test]
 fn a_build_hook_inside_a_recipe_is_still_refused() {
     let (m, diags) = parse(&format!(

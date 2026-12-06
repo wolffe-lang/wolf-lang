@@ -1,10 +1,10 @@
-//! s181 (wolf-lang#437): the observation record names the FILE a
+//! wolf-lang#454 (wolf-lang#437): the observation record names the FILE a
 //! diagnostic's span lies in, and the checked lane, the native lane and
 //! lupin agree on the span and on the file.
 //!
 //! `[proto.record.diag]` carries `{code, span, severity}` with byte
 //! offsets. In a package of several files those offsets alone do not
-//! say which file they index, so before s181 a span from a sibling
+//! say which file they index, so before wolf-lang#454 a span from a sibling
 //! module read as a range in the entry file: the witness's duplicate
 //! `area` is at `[245, 249]` of `geometry/shapes.lu`, and bytes
 //! `[245, 249]` of `main.lu` are `s.lu`, inside a doc comment.
@@ -41,7 +41,7 @@ fn witness() -> PathBuf {
 }
 
 /// One wolfgang record. `None` means the host cannot run the native
-/// lane (the s59 skip pattern), never a silent pass.
+/// lane (the `7a77edd` skip pattern), never a silent pass.
 fn record_in(cwd: Option<&Path>, entry: &Path, flag: &str) -> Option<serde_json::Value> {
     let mut cmd = Command::new(wolf());
     cmd.arg("conform-run").arg(entry).arg(flag).arg("--json");

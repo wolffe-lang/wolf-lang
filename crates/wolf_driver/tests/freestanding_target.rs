@@ -1,11 +1,11 @@
-//! kw04 (STATUS #31: K1, K8(a), K10): `wolf build --target
+//! wolf-lang#554 (STATUS #31: K1, K8(a), K10): `wolf build --target
 //! x86_64-unknown-none --emit=obj` on both compiling tiers
 //! (`[abi.target]`, `[abi.target.none]`, `[abi.target.entry]`,
 //! `[abi.target.none.hooks]`, `[abi.target.none.alloc]`,
 //! `[abi.target.none.codegen]`).
 //!
-//! The gate is M-KW's step 2 (kw00 report §3e) on three kernels under
-//! `fixtures/freestanding/`: `kmain.lu` (M-KW's kernel, kw03's
+//! The gate is M-KW's step 2 on three kernels under
+//! `fixtures/freestanding/`: `kmain.lu` (M-KW's kernel, wolf-lang#552's
 //! `b as int as u8` included), `kmain_trap.lu` (one overflowing
 //! addition of a value from outside) and `kmain_wide.lu` (aggregates by
 //! value). On each object, native and release:
@@ -25,8 +25,8 @@
 //!    site and exits with the site's line.
 //!
 //! At trunk a2cb316a every row was red: `--target` was `unknown flag`
-//! (exit 2) on both tiers, so no object existed (kasumi,
-//! `~/lanes/kw04/evidence/`). A failed build FAILS here, whatever its
+//! (exit 2) on both tiers, so no object existed (wolf-lang#554's
+//! evidence). A failed build FAILS here, whatever its
 //! exit status — `wolf build` exits 2 on a compile error too, and a gate
 //! that reads 2 as a host skip passes vacuously (wolf-lang#550). There
 //! is no skip in this file: steps 3–5 need an x86-64 linux host's
@@ -65,7 +65,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// Copy a fixture into its own scratch directory (D32: every `.lu` in a
+/// Copy a fixture into its own scratch directory (every `.lu` in a
 /// directory is one module, so each kernel builds alone).
 fn staged(case: &str, name: &str) -> PathBuf {
     let dir = scratch(case);
@@ -217,7 +217,7 @@ fn the_hosted_runtime_defines_the_trap_hook() {
          unsafe {\n        wolf_trap(1, 0, 0, 0, 0)\n    }\n    0\n}\n",
     )
     .expect("write");
-    // The release tier does not open on windows (s127's host gate).
+    // The release tier does not open on windows (`63454f6`'s host gate).
     let lanes: &[&str] = if cfg!(windows) {
         &["--native"]
     } else {
@@ -241,15 +241,15 @@ fn the_hosted_runtime_defines_the_trap_hook() {
 /// `[abi.target.none]`: every construct that needs the hosted runtime,
 /// every allocating construct the freestanding runtime does not carry,
 /// and every float is refused BY NAME at the construct, on both tiers,
-/// before any backend runs. (kw12 moved `List`, `Map`, interpolation, a
+/// before any backend runs. (wolf-lang#592 moved `List`, `Map`, interpolation, a
 /// capturing closure and `region` to compiled: `freestanding_alloc.rs`.)
 #[test]
 fn hosted_allocating_and_float_constructs_are_refused_by_name() {
     // (case, a helper item or "", the body of `fn work() -> int` that
     // `export fn kmain` returns, the name the refusal carries, the
     // reason class). Each program builds on the hosted target (a
-    // `main` added) and imports the runtime there (kasumi, kw04
-    // evidence/snippets-trunk.log); here it must be refused instead.
+    // `main` added) and imports the runtime there (wolf-lang#554's
+    // evidence, `snippets-trunk.log`); here it must be refused instead.
     let same = "fn same(a: str, b: str) -> bool {\n    a == b\n}\n\n";
     let rows: &[(&str, &str, &str, &str, &str)] = &[
         (
@@ -301,7 +301,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`spawn`",
             "hosted runtime",
         ),
-        // kw12: no scheduler in the freestanding runtime — a proc stays
+        // wolf-lang#592: no scheduler in the freestanding runtime — a proc stays
         // refused by name, as `spawn` does.
         (
             "proc",
@@ -310,7 +310,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`spawn proc`",
             "hosted runtime",
         ),
-        // s199's positional I/O (#426): host builtins like any other.
+        // wolf-lang#512's positional I/O (#426): host builtins like any other.
         (
             "fs_seek",
             "",
@@ -332,7 +332,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`fs_read_at`",
             "hosted runtime",
         ),
-        // s200 (#417, #407): the fused copy and the task's host code —
+        // wolf-lang#627 (#417, #407): the fused copy and the task's host code —
         // hosted runtime, each by its own name (the byte scan needs a
         // `List`, which the target refuses first; target.rs's unit test
         // names `bytes_find`).
@@ -344,7 +344,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "hosted runtime",
         ),
         ("os_error", "", "os_error()", "`os_error`", "hosted runtime"),
-        // s230 (#346, #698, #699, #700, #702, #704): the calls that
+        // wolf-lang#712 (#346, #698, #699, #700, #702, #704): the calls that
         // change a file, and the mask — each a runtime symbol named for
         // its builtin, so each is refused by that name.
         (
@@ -396,7 +396,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`fs_truncate`",
             "hosted runtime",
         ),
-        // s248 (#796, #797): the syncs and the canonical path.
+        // wolf-lang#804 (#796, #797): the syncs and the canonical path.
         (
             "fs_sync",
             "",
@@ -418,7 +418,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`fs_realpath`",
             "hosted runtime",
         ),
-        // s254 (#820, #818): access, the lock, the handle's record, the
+        // wolf-lang#848 (#820, #818): access, the lock, the handle's record, the
         // fifo, the descriptor's flag and the one write.
         (
             "fs_access",
@@ -476,7 +476,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_umask`",
             "hosted runtime",
         ),
-        // s232 (#679, #681, #691, #141): the shell's signal and process
+        // wolf-lang#715 (#679, #681, #691, #141): the shell's signal and process
         // calls — each a runtime symbol named for its builtin, so each is
         // refused by that name.
         (
@@ -508,7 +508,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_ppid`",
             "hosted runtime",
         ),
-        // s234 (#719): the line editor's terminal calls — each a runtime
+        // wolf-lang#725 (#719): the line editor's terminal calls — each a runtime
         // symbol named for its builtin, so each is refused by that name.
         (
             "os_term_size",
@@ -531,7 +531,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_signal_wait_fd`",
             "hosted runtime",
         ),
-        // s248 (#794): the terminal restore at exit.
+        // wolf-lang#804 (#794): the terminal restore at exit.
         (
             "os_term_restore_at_exit",
             "",
@@ -539,7 +539,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_term_restore_at_exit`",
             "hosted runtime",
         ),
-        // s248 (#795): the wait over several descriptors.
+        // wolf-lang#804 (#795): the wait over several descriptors.
         (
             "os_signal_wait_fds",
             "",
@@ -547,7 +547,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_signal_wait_fds`",
             "hosted runtime",
         ),
-        // s236 (#633, #701, #742): who the process runs as, the drop and
+        // wolf-lang#747 (#633, #701, #742): who the process runs as, the drop and
         // a file's owner — each a runtime symbol named for its builtin,
         // so each is refused by that name.
         (
@@ -606,7 +606,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`fs_set_owner_fd`",
             "hosted runtime",
         ),
-        // s241 (#739, #740, #741, #762): the group and all sends, the move
+        // wolf-lang#768 (#739, #740, #741, #762): the group and all sends, the move
         // into a group, the host's last number, its real-time range and a
         // signal's words — each a runtime symbol named for its builtin.
         (
@@ -651,7 +651,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_signal_text`",
             "hosted runtime",
         ),
-        // s246 (#783, #784): one meaning's disposition, the end by a signal.
+        // wolf-lang#789 (#783, #784): one meaning's disposition, the end by a signal.
         (
             "os_signal_ignore_one",
             "",
@@ -673,7 +673,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_exit_signal`",
             "hosted runtime",
         ),
-        // s246 (ruling #88 R3 D): the wait and the poll that report a core.
+        // wolf-lang#789 (answer R3 D): the wait and the poll that report a core.
         (
             "os_wait_status_core",
             "",
@@ -688,7 +688,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_wait_poll_core`",
             "hosted runtime",
         ),
-        // s248 (#798): the clock at nanoseconds, a hosted runtime symbol.
+        // wolf-lang#804 (#798): the clock at nanoseconds, a hosted runtime symbol.
         (
             "os_clock_ns",
             "",
@@ -696,7 +696,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_clock_ns`",
             "hosted runtime",
         ),
-        // s253 (#819, #811, #815): the host's words, the core limit, its
+        // wolf-lang#847 (#819, #811, #815): the host's words, the core limit, its
         // set, the end with no core, the adoption — each a hosted symbol.
         (
             "os_name",
@@ -748,7 +748,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`fs_adopt`",
             "hosted runtime",
         ),
-        // s277 (#707, #1029, #1030, #1031, #1033): the calls relative to a
+        // wolf-lang#1034 (#707, #1029, #1030, #1031, #1033): the calls relative to a
         // held directory and the mode on a handle — each a hosted symbol.
         (
             "fs_open_at",
@@ -908,7 +908,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`fs_read_link_component`",
             "hosted runtime",
         ),
-        // s272 (#686, #921, #922, #975): the file system's record, the root,
+        // wolf-lang#1009 and #1023 (#686, #921, #922, #975): the file system's record, the root,
         // the nice value and its set, a meaning's action — each a hosted
         // symbol.
         (
@@ -946,7 +946,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_signal_action_one`",
             "hosted runtime",
         ),
-        // s290: `[os.proc.session]`, `[os.term.session]` — the spawn in a
+        // wolf-lang#1089 and #1102: `[os.proc.session]`, `[os.term.session]` — the spawn in a
         // new session, this process into one, and its id.
         (
             "os_spawn_session",
@@ -969,7 +969,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_sid`",
             "hosted runtime",
         ),
-        // s292: `[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`.
+        // wolf-lang#1091: `[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`.
         (
             "os_term_open_pty",
             "",
@@ -1005,7 +1005,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_term_set_attr`",
             "hosted runtime",
         ),
-        // s290, the one wait: `[os.ready.wait]`, `[os.ready.set]`,
+        // wolf-lang#1089 and #1102, the one wait: `[os.ready.wait]`, `[os.ready.set]`,
         // `[os.net.write.some]`, `[os.net.peer.cred]`.
         (
             "os_wait_ready",
@@ -1056,7 +1056,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`net_peer_cred`",
             "hosted runtime",
         ),
-        // s242 (#680): the poll of the children.
+        // wolf-lang#771 (#680): the poll of the children.
         (
             "os_wait_poll",
             "",
@@ -1064,7 +1064,7 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_wait_poll`",
             "hosted runtime",
         ),
-        // s247 (ruling #90): the fork.
+        // wolf-lang#803: the fork.
         (
             "os_fork",
             "",

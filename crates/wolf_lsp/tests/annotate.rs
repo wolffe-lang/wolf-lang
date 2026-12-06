@@ -1,4 +1,4 @@
-//! Protocol-layer tests for the annotating rungs (s134):
+//! Protocol-layer tests for the annotating rungs (wolf-lang#221):
 //! `textDocument/signatureHelp`, `textDocument/semanticTokens/full` and
 //! `/range`, `textDocument/inlayHint` — advertised, answered from the
 //! binding table and the checker's call/local records, shaped per the
@@ -368,7 +368,7 @@ fn render(text: &str, toks: &[(u64, u64, u64, u64, u64)]) -> Vec<String> {
 ///
 /// `is_keyword_kind` in the semantic-token walk carried its own
 /// `AsKw..=WhileKw` range with `SelfKw` special-cased past the end, so
-/// `ThenKw` — a kind declared after `SelfKw` by s151 — matched neither
+/// `ThenKw` — a kind declared after `SelfKw` by wolf-lang#317 — matched neither
 /// that test nor the `Ident` test under it, and `classify_token`
 /// returned `None`. The editor rendered `if c then a else b` with `if`
 /// and `else` coloured and `then` as plain text.
@@ -455,12 +455,12 @@ fn the_contextual_then_is_a_keyword_and_the_whole_stream_is_pinned() {
 }
 
 /// The same hole, one kind over, and nobody had measured it:
-/// `ErrorKw` — the contextual `error` of an error-set alias, s158's
+/// `ErrorKw` — the contextual `error` of an error-set alias, wolf-lang#357's
 /// `[gram.item.error]` — was declared right after `ThenKw` and fell
 /// through the same two tests, so `error IoErrors = {none, parse}`
 /// opened with a word the server classified as nothing at all.
 ///
-/// s158 did think about this item's tokens: it taught the walk that
+/// wolf-lang#357 did think about this item's tokens: it taught the walk that
 /// the alias NAME highlights as a `type`. The keyword introducing it
 /// was still a hole, because a lookup-by-position assertion for the
 /// name passes either way.

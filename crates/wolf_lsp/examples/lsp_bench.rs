@@ -1,4 +1,4 @@
-//! Per-request-kind LSP latency, in the s01 bench JSONL shape
+//! Per-request-kind LSP latency, in the bench JSONL shape
 //! (`{bench, track, lang, metric, value, unit, commit, config}`,
 //! `track: "lsp"`). Report-only (report 09 L4): v0 runs the
 //! non-resident compiler per request batch; these numbers become a CI
@@ -120,14 +120,14 @@ fn main() {
                 "context": { "diagnostics": [] },
             }),
         ),
-        // s122: name-position completion (warm memoized analysis —
+        // `e7abf03`: name-position completion (warm memoized analysis —
         // the common keystroke path once diagnostics have run).
         (
             "completion",
             "textDocument/completion",
             json!({ "textDocument": doc, "position": { "line": 18, "character": 7 } }),
         ),
-        // s133: the navigation trio on a local's USE (`total`, the
+        // wolf-lang#210: the navigation trio on a local's USE (`total`, the
         // wordcount map) — a binding-table lookup on the memoized
         // analysis; rename walks every file's table for the edit set.
         (
@@ -180,7 +180,7 @@ fn main() {
         }
     }
 
-    // s122: member-position completion under mid-edit conditions —
+    // `e7abf03`: member-position completion under mid-edit conditions —
     // each run sends a didChange (a broken `total.` inserted in
     // `main`) and then completes after the dot, so the sample carries
     // the full keystroke path: overlay write + repaired-text ladder.

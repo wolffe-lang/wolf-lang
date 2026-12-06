@@ -1,4 +1,4 @@
-//! s214 (wolf-lang#600, P0): a branch on the top half of a logical shift
+//! wolf-lang#607 (wolf-lang#600, P0): a branch on the top half of a logical shift
 //! is kept. rangeopt bounded `x >> s` by the width's SIGNED maximum
 //! shifted, `(2^(bits-1) - 1) >> s`, where a logical shift reads its
 //! operand as unsigned bits and reaches `(2^bits - 1) >> s`; release
@@ -6,13 +6,13 @@
 //! == 1`, `a >> 39 == 33554304`, a byte's `>> 4 == 15`). Native runs no
 //! mid-end and was right; so were the checked machine and lupin.
 //!
-//! Rows, each seen red at 294d626d on kasumi (`~/lanes/s214/evidence/`):
+//! Rows, each seen red at 294d626d (wolf-lang#607's evidence):
 //!
 //! 1. `corpus/kernels/lshr_top_bits.lu` — `wrapping[u64]` and
 //!    `wrapping[u8]`, four machines: release printed `... 0` for `31`;
 //! 2. `corpus/memory/raw_lshr_top_bits.lu` — plain `u64`/`u8` out of a
 //!    C allocation: release `0` for `31`. The checked machine refused a
-//!    shift on a non-wrapping integer by name until s237 (wolf-lang#736)
+//!    shift on a non-wrapping integer by name until wolf-lang#748 (wolf-lang#736)
 //!    gave it `[type.int.shift]`; it prints the row with the others now
 //!    (`shift_lanes.rs` is that clause's own gate);
 //! 3. the issue's hosted witness (`fixtures/shr_range/`, an opaque value
@@ -93,7 +93,7 @@ fn rt_staticlib() -> PathBuf {
     rt
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -237,7 +237,7 @@ fn a_branch_on_the_top_half_of_a_wrapping_shift_is_kept() {
     );
 }
 
-/// Row 2: plain `u64` and `u8`, all four machines since s237
+/// Row 2: plain `u64` and `u8`, all four machines since wolf-lang#748
 /// (`[type.int.shift]`: `>>` on a plain integer is the value's floor).
 #[test]
 fn a_branch_on_the_top_half_of_a_u64_shift_is_kept() {
@@ -253,7 +253,7 @@ fn the_issues_witness_takes_both_branches_on_both_tiers() {
         std::fs::copy(fixture(name), dir.join(name)).expect("copy the witness");
     }
     // The witness reads its value through a bodyless `extern "c" fn`,
-    // which carries `ffi` (s221, ruling #55, `[pkg.caps]`).
+    // which carries `ffi` (wolf-lang#650, `[pkg.caps]`).
     std::fs::write(
         dir.join("wolf.pkg"),
         "pkg {\n    name: \"shr-range\"\n    version: \"0.0.1\"\n    asm: [\"rd.S\"]\n    capabilities: [ffi]\n}\n",

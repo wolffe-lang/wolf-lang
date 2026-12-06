@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, unsound, refused): a trait method that leaves a proc running, called through a generic bound.
+// wolf-lang#727 (wolf-lang#678, unsound, refused): a trait method that leaves a proc running, called through a generic bound.
 fn child(s: str, n: int) -> int {
     time_sleep_ms(300)
     print("child sees: {s}")

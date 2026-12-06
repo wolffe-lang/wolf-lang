@@ -8,7 +8,7 @@
 //! while its end was clamped to the window, and `hi - lo` underflowed a
 //! `usize`. `str::repeat` then asked for near-`usize::MAX` bytes and
 //! aborted the process at exit 101 with an empty stdout. Downstream that
-//! reads as a clean file: wolf-std's sc35 lost a refusing row past two
+//! reads as a clean file: wolf-std once lost a refusing row past two
 //! full-tree scans that way, both grepping for `^error[`, neither
 //! getting one.
 //!

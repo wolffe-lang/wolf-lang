@@ -1,4 +1,4 @@
-// s223 (wolf-lang#611): px06's witness with a switch that carries the
+// wolf-lang#646 (wolf-lang#611): pax#10's witness with a switch that carries the
 // runtime's ambient slot per thread (`wolf_rt_ambient_get` /
 // `wolf_rt_ambient_set`). Prints
 //

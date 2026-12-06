@@ -1,4 +1,4 @@
-// s223, from kw12's freestanding_alloc/hooks.lu (`[abi.target.none.hooks]`):
+// wolf-lang#646, from wolf-lang#592's freestanding_alloc/hooks.lu (`[abi.target.none.hooks]`):
 // the program-supplied allocator pair, in wolf. A bump allocator over
 // threads.S's 1 MiB `kw_heap` that never
 // reuses memory; `wolf_free` only keeps the books, so the kernel can say

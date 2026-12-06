@@ -1,11 +1,11 @@
-//! Typed-body → check-CFG lowering (s18).
+//! Typed-body → check-CFG lowering.
 //!
 //! The walker consumes sema's typed HIR surface — the AST plus
 //! [`TypedBody`]'s side tables (`locals` for binding types, `calls`
 //! for every resolved call's declared mode surface) — and produces the
 //! effect CFG of [`crate::cfg`]. Everything it cannot lower soundly
 //! refuses with an honest [`NotYet`], never a guess: regions are
-//! s19–s20, `shared`/`handle` are s21, the unsafe tier is s22,
+//! the region checker's, `shared`/`handle` the shared tier's, the unsafe tier its own,
 //! closures/concurrency are c05.
 //!
 //! Context-free rules are checked *during* lowering, because they need
@@ -42,7 +42,7 @@ use crate::regions::{Binding, RegionSummary, RegionTable, Unify};
 
 type R<T> = Result<T, NotYet>;
 
-/// A value's region provenance, threaded through evaluation (s19):
+/// A value's region provenance, threaded through evaluation:
 /// which allocation sites the value may contain (a may-set — never
 /// strong-updated, so joins are unions and the analysis stays sound
 /// over branches), and which first-class region it denotes, when one
@@ -51,7 +51,7 @@ type R<T> = Result<T, NotYet>;
 pub(crate) struct Val {
     /// Sorted, deduped site ids.
     sites: Vec<SiteId>,
-    /// s227 (wolf-lang#660): sites this value only SHARES BYTES with —
+    /// wolf-lang#666 (wolf-lang#660): sites this value only SHARES BYTES with —
     /// a `str` a callee may have kept in it, the strings an aggregate
     /// `copy` still names. The value is not placed there and embeds
     /// nothing placed there, so no store demands co-location with one
@@ -65,25 +65,25 @@ pub(crate) struct Val {
     region: Option<RegionId>,
     /// The span that produced the first site (diagnostic anchor).
     origin: Option<Span>,
-    /// s20: fields of this value that hold a region value with known
+    /// fields of this value that hold a region value with known
     /// identity (`Holder { child: move c }` records `("child", c)`),
     /// so `in h.child { }` can resolve the iso edge it opens through.
     region_fields: Vec<(String, RegionId)>,
-    /// s98 (D47): this value BORROWS the named places. A dyn pair's
+    /// `de9b737`: this value BORROWS the named places. A dyn pair's
     /// data half borrows its cast operand's place (one entry); a
-    /// capturing closure's env borrows every captured place (s105 —
+    /// capturing closure's env borrows every captured place (`fc7fdec` —
     /// the same design, plural). Set only on the producing
     /// expression's own value; the borrow is claimed where the value
     /// lands — a binding grows shared loans, a call argument joins
     /// the read surface, anything else refuses by name at body end.
     borrowed: Vec<PlaceId>,
-    /// s165 (wolf-lang#366, `[mem.tier0.mode.read]`): this value IS a
+    /// wolf-lang#401 (wolf-lang#366, `[mem.tier0.mode.read]`): this value IS a
     /// `read` parameter's value, reached by a move rather than a copy —
     /// `(parameter local, the move's span)`, one entry per parameter.
     /// The caller still holds it, so it is a second live path to the
     /// caller's value; where it may go is [`Lower::refuse_lent_escape`].
     lent: Vec<(u32, Span)>,
-    /// s229 (wolf-lang#665): this value is, or holds, a closure that
+    /// wolf-lang#697 (wolf-lang#665): this value is, or holds, a closure that
     /// CAPTURED a channel able to carry bytes — the captured binding's
     /// name. A fn value's type says nothing of its captures, so the
     /// fact rides the value: into a binding ([`Lowerer::senders`]), a
@@ -94,7 +94,7 @@ pub(crate) struct Val {
     /// wolf-lang#1115 (`[mem.region.escape]`): where the ERROR PAYLOAD
     /// this row value may carry lives — never the ok value's sites,
     /// which `sites` keeps as before. A callee builds its error where
-    /// its caller allocates (D12, `[mem.region.create.3]`), so a call
+    /// its caller allocates (`[mem.region.create.3]`), so a call
     /// whose row carries a payload with bytes records the region ambient
     /// at the call; a payload may also share an argument's bytes, or (in
     /// the body that raises it) a payload expression's own. Read only
@@ -193,7 +193,7 @@ impl Val {
 }
 
 /// Does this signature-table type mention a generic parameter
-/// anywhere (s94)? Fields that do — beyond the bare-parameter case —
+/// anywhere (`2c6980a`)? Fields that do — beyond the bare-parameter case —
 /// need substitution this module's immutable view cannot intern, so
 /// their struct answers opaquely and the walk refuses by name.
 fn mentions_rigid(table: &TypeTable, ty: TyId) -> bool {
@@ -245,8 +245,8 @@ impl<'a> Ty<'a> {
 /// Is the type `Copy` — implicit copy on what would otherwise move
 /// (`[mem.tier0.move.3]`, POD-shaped only)? The set mirrors the
 /// reference interpreter's dynamic judgement exactly: scalars, `str`
-/// (immutable views, D25), ranges, fn values, `handle`, raw pointers.
-/// Aggregates — structs, enums, tuples, rows — are not. s252
+/// (immutable views), ranges, fn values, `handle`, raw pointers.
+/// Aggregates — structs, enums, tuples, rows — are not. wolf-lang#824
 /// (wolf-lang#813): a nominal adapter (`type ByteOff = distinct int`)
 /// is `Copy` when its base is a `Copy` scalar ([`copy_scalar`]); `sigs`
 /// resolves the adapter's recorded base.
@@ -262,7 +262,7 @@ fn is_copy(sigs: &SigTables, t: Ty<'_>, depth: u32) -> bool {
         | TyKind::Handle(_)
         | TyKind::Ptr(_)
         | TyKind::TypeTy => true,
-        // s73 — the conc capability handles: a channel/scope/sync
+        // `8f49989` — the conc capability handles: a channel/scope/sync
         // value copied to another task crosses as a new reference to
         // the SHARED runtime object (the interior is runtime-
         // synchronized); proc ids and exit reasons are plain words
@@ -285,11 +285,11 @@ fn is_copy(sigs: &SigTables, t: Ty<'_>, depth: u32) -> bool {
     }
 }
 
-/// s252 (wolf-lang#813, `[mem.tier0.move.3]`): is the type a `Copy`
+/// wolf-lang#824 (wolf-lang#813, `[mem.tier0.move.3]`): is the type a `Copy`
 /// SCALAR — an integer type, `wrapping[T]`, a float, `bool`, `char`,
 /// `byte`, or an adapter of one (inline `distinct T` or a nominal
 /// `type X = distinct T`, resolved through its recorded base)? This is
-/// what makes an adapter `Copy`: layout identity (D28) carries the
+/// what makes an adapter `Copy`: layout identity carries the
 /// base's copy semantics. A `str` is `Copy` but is no scalar here: a
 /// `str` read carries its bytes' sites only where the place is typed
 /// `str` (`is_str_expr`), so an adapter of `str` keeps moving rather
@@ -358,7 +358,7 @@ fn result_is_copy(sigs: &SigTables, t: Ty<'_>) -> bool {
             .all(|(_, payload)| payload.iter().all(|&p| is_copy(sigs, at(p), 0)))
 }
 
-/// s207 (wolf-lang#540): may a value of this type name bytes some
+/// wolf-lang#547 (wolf-lang#540): may a value of this type name bytes some
 /// allocation owns — the question a `for` binding's sites answer. A
 /// scalar names none (an `int` drawn from a region pins nothing, the
 /// rule that keeps a `Copy` field read site-free); a `str` names its
@@ -381,18 +381,18 @@ fn may_name_bytes(t: Ty<'_>) -> bool {
 }
 
 /// One lowered body: the CFG, the context-free diagnostics found on
-/// the way, and the region inference record (s19).
+/// the way, and the region inference record.
 pub struct Lowered {
     pub cfg: Cfg,
     pub diags: Vec<Diagnostic>,
     pub regions: RegionSummary,
-    /// s21 — `shared`/`weak` cell allocation sites with the static
+    /// `shared`/`weak` cell allocation sites with the static
     /// atomicity bit (true = a freeze/transfer point reaches the
     /// cell; every other cell is provably thread-exclusive).
     pub rc_cells: Vec<(SiteId, bool)>,
-    /// s233 (wolf-lang#678): the must-join check's record of this body.
+    /// wolf-lang#727 (wolf-lang#678): the must-join check's record of this body.
     pub(crate) procs: crate::procjoin::BodyProcs,
-    /// s255 (wolf-lang#839, #856, `[mem.region.outer-write]`): each
+    /// wolf-lang#859 (wolf-lang#839, #856, `[mem.region.outer-write]`): each
     /// `mut` parameter of this body, by declared index (the receiver is
     /// 0), with its AMBIENT-CLEAN verdict — `Ok(())` when nothing the
     /// callee builds in its caller's region can be reached from the
@@ -405,14 +405,14 @@ pub struct Lowered {
     pub(crate) payload_out: PayloadOut,
 }
 
-/// s255 (`[mem.region.outer-write]`): the package's ambient-clean
+/// wolf-lang#859 (`[mem.region.outer-write]`): the package's ambient-clean
 /// table — `(the callee's name span, the parameter's declared index)`
 /// → `Ok(())` clean, `Err(span)` the callee's first keeping store. A
 /// pair absent from the table is not clean (a callee outside the
 /// build, a fn value, a trait method, a body that did not lower).
 pub(crate) type MutClean = HashMap<(Span, u32), Result<(), Span>>;
 
-/// s255: what a call site records about a `mut` argument it had to
+/// wolf-lang#859: what a call site records about a `mut` argument it had to
 /// pin because the callee's parameter is not ambient-clean — read at
 /// the region's close so E1010 names the callee's own store.
 #[derive(Clone)]
@@ -422,7 +422,7 @@ struct UncleanCall {
     at: Span,
 }
 
-/// s227 (wolf-lang#660, `[mem.region.escape]`): one argument of a
+/// wolf-lang#666 (wolf-lang#660, `[mem.region.escape]`): one argument of a
 /// call (the receiver included), as the kept-argument rule reads it.
 struct ArgFlow<'t> {
     /// The argument expression.
@@ -444,18 +444,18 @@ struct ArgFlow<'t> {
     is_recv: bool,
     /// The `mut` places this argument lends, each with its type.
     muts: Vec<(PlaceId, Option<Ty<'t>>)>,
-    /// s229 (wolf-lang#665): the callee can SEND through this argument
+    /// wolf-lang#697 (wolf-lang#665): the callee can SEND through this argument
     /// — its type reaches a channel whose payload can name bytes a
     /// region owns ([`Lowerer::reaches_byte_channel`]).
     sink: bool,
-    /// s229: the argument IS such a channel (the diagnostic's wording).
+    /// wolf-lang#697: the argument IS such a channel (the diagnostic's wording).
     sink_direct: bool,
-    /// s229: it is a closure (or a `dyn` pair) whose CAPTURES reach
+    /// wolf-lang#697: it is a closure (or a `dyn` pair) whose CAPTURES reach
     /// such a channel; the text is the first such capture's name.
     sink_capture: Option<String>,
 }
 
-/// s227 (#660): why a binding holds a site — an argument the callee
+/// wolf-lang#666 (#660): why a binding holds a site — an argument the callee
 /// may have kept in a `mut` argument. What E1010 names at the close.
 #[derive(Clone)]
 struct KeptFlow {
@@ -472,7 +472,7 @@ struct KeptFlow {
     rebuild: bool,
 }
 
-/// s229 (wolf-lang#665): the way a callee may SEND what it is handed —
+/// wolf-lang#697 (wolf-lang#665): the way a callee may SEND what it is handed —
 /// the argument (or receiver) that reaches a channel, or the capture
 /// of the closure being called. What E1010 names beside the payload.
 #[derive(Clone)]
@@ -516,7 +516,7 @@ impl SentFlow {
 
 struct Scope<'t> {
     names: Vec<(String, LocalId)>,
-    /// Scope-exit obligations in declaration order: `defer`s and s21
+    /// Scope-exit obligations in declaration order: `defer`s and shared-tier
     /// RC drops interleave in ONE LIFO sequence ([mem.shared.drop.1]
     /// — a destructor-carrying value has an implicit use at scope
     /// exit, LIFO with `defer`/`errdefer`).
@@ -531,7 +531,7 @@ struct Scope<'t> {
 enum Cleanup<'t> {
     /// `defer` / `errdefer` (bool = errdefer).
     Defer(&'t GreenNode, bool),
-    /// s21: a `shared`/`weak`-typed local's recorded RC drop
+    /// a `shared`/`weak`-typed local's recorded RC drop
     /// (drop-if-live; the c05 lowering owns the real decrement).
     DropLocal(LocalId),
 }
@@ -543,7 +543,7 @@ struct LoopFrame {
 }
 
 pub(crate) struct Lowerer<'t> {
-    /// s216 (wolf-lang#618): the NAME spans of the declared fns whose
+    /// `647b4d1` (wolf-lang#618): the NAME spans of the declared fns whose
     /// `str` result is only ever static bytes (`crate::strres`): a call
     /// to one mints no ambient site.
     static_strs: Option<&'t std::collections::HashSet<Span>>,
@@ -585,7 +585,7 @@ pub(crate) struct Lowerer<'t> {
     diags: Vec<Diagnostic>,
 
     // ------------------------------------------ region inference ----
-    /// Region variables + unification state (s19).
+    /// Region variables + unification state.
     rt: RegionTable,
     /// The ambient-region stack: `[0]` is the caller (or static, for
     /// item initializers); `region name {` / `in r {` push.
@@ -597,34 +597,34 @@ pub(crate) struct Lowerer<'t> {
     /// May-hold: root local -> the sites its value may contain, each
     /// with the span where it flowed in (diagnostic anchor).
     holds: BTreeMap<u32, BTreeMap<SiteId, Span>>,
-    /// s227 (wolf-lang#660): may-share — root local -> the sites its
+    /// wolf-lang#666 (wolf-lang#660): may-share — root local -> the sites its
     /// value shares bytes with and is not placed in (`Val::views`),
     /// each with the span where the bytes flowed in. Read by the
     /// escape rules only.
     shares: BTreeMap<u32, BTreeMap<SiteId, Span>>,
-    /// s227 (wolf-lang#660): the value of the index expression of the
+    /// wolf-lang#666 (wolf-lang#660): the value of the index expression of the
     /// container place `as_place` resolved last (its outermost
     /// bracket) — a `Map` store keeps its key.
     last_index: Val,
-    /// s227 (wolf-lang#660): `(root local, site)` pairs that entered
+    /// wolf-lang#666 (wolf-lang#660): `(root local, site)` pairs that entered
     /// `shares` because a callee may have kept another argument there.
     kept: BTreeMap<(u32, SiteId), KeptFlow>,
-    /// s229 (wolf-lang#665): root local -> the captured binding's
+    /// wolf-lang#697 (wolf-lang#665): root local -> the captured binding's
     /// name, for a binding that is or holds a closure which captured a
     /// channel able to carry bytes (`Val::sends`).
     senders: BTreeMap<u32, String>,
-    /// s229: `Val::sends` of the argument `lower_arg` lowered last.
+    /// wolf-lang#697: `Val::sends` of the argument `lower_arg` lowered last.
     /// Cleared before each argument.
     arg_sends: Option<String>,
-    /// s207 (wolf-lang#540): the LIST a `split`/`words`/`lines` call
+    /// wolf-lang#547 (wolf-lang#540): the LIST a `split`/`words`/`lines` call
     /// allocates. Its pieces are subslices of the receiver, so a piece
     /// bound by a `for` carries the receiver's sites and never this one
     /// ("the LIST is, never the strings inside it").
     view_lists: BTreeSet<SiteId>,
-    /// s165 (#366): the non-`Copy` `read` parameters — the values this
+    /// wolf-lang#401 (#366): the non-`Copy` `read` parameters — the values this
     /// frame was lent and the caller kept.
     lent_params: BTreeSet<u32>,
-    /// s165 (#366): may-hold for lent values — root local -> the `read`
+    /// wolf-lang#401 (#366): may-hold for lent values — root local -> the `read`
     /// parameters whose value it may hold, each with the move's span.
     /// Monotone like `holds`: a whole reassignment does not clear it,
     /// so a rebinding that is later replaced and then escapes is a
@@ -643,7 +643,7 @@ pub(crate) struct Lowerer<'t> {
     payload_table: Option<&'t PayloadTable>,
     /// The body's own exit block, to tell its exits from a closure's.
     fn_exit: Option<BlockId>,
-    /// s165 (#366): `(parameter, escape span)` pairs already reported.
+    /// wolf-lang#401 (#366): `(parameter, escape span)` pairs already reported.
     lent_escapes: std::collections::HashSet<(u32, Span)>,
     /// Region-typed locals with statically-known identity (`None`:
     /// bound on conflicting paths — `in` on it refuses).
@@ -654,8 +654,8 @@ pub(crate) struct Lowerer<'t> {
     /// Per region: an escape/placement error involved it (no
     /// promotion).
     tainted_region: Vec<bool>,
-    /// s105: the region's handle was LENT to a callee (passed as an
-    /// argument or receiver). A callee may allocate through it (D12's
+    /// `fc7fdec`: the region's handle was LENT to a callee (passed as an
+    /// argument or receiver). A callee may allocate through it (the
     /// ambient law), so promotion's "nothing ever lands here and the
     /// handle never leaves the frame" proof no longer holds — the
     /// region keeps its runtime create/free and W1001 stays quiet.
@@ -664,8 +664,8 @@ pub(crate) struct Lowerer<'t> {
     promoted: Vec<RegionId>,
     /// #192 — regions that were AMBIENT over at least one call. The
     /// callee's own allocations land in its caller's region, which is
-    /// this frame's ambient at the call site ([mem.region.create.3],
-    /// D12), and none of them is a site this frame can see. Recorded
+    /// this frame's ambient at the call site ([mem.region.create.3]),
+    /// and none of them is a site this frame can see. Recorded
     /// so W1001 cannot call such a region empty; the promotion fact
     /// itself is untouched, because this says nothing new about the
     /// create/free pair's locality.
@@ -679,14 +679,14 @@ pub(crate) struct Lowerer<'t> {
     /// `ρ_static`, once demanded (fn bodies; item initializers use it
     /// as their ambient).
     static_region: Option<RegionId>,
-    /// s160 (wolf-lang#355, `[mem.region.proc]`): this body is a
+    /// wolf-lang#373 (wolf-lang#355, `[mem.region.proc]`): this body is a
     /// `spawn proc` entry, and this is the region its allocations
     /// land in — the PROC's own root, frame-local to the proc and
     /// bulk-freed by `[conc.proc.kill]` step 3, not the spawner's
     /// caller region. `None` for every ordinary body.
     proc_region: Option<RegionId>,
 
-    // ------------------------------------------ region checker (s20) ----
+    // ------------------------------------------ region checker ----
     /// The open set as a stack of (region, open-site) pairs — every
     /// `region name {` / `in r {` entry, popped at its exit. The
     /// ambient stack minus the caller/static base. Openness is
@@ -710,7 +710,7 @@ pub(crate) struct Lowerer<'t> {
     /// `let h = Holder { child: move c }`).
     region_field: HashMap<(u32, String), RegionId>,
 
-    // ------------------------------------------ the shared tier (s21) ----
+    // ------------------------------------------ the shared tier ----
     /// Allocation sites owned by a `shared` cell (the cell itself and
     /// the payload it captured): RC frees them, not a region, so every
     /// region demand exempts them exactly like `imm` data — the
@@ -720,25 +720,25 @@ pub(crate) struct Lowerer<'t> {
     /// results), in mint order — the fact record's spine.
     rc_cells: Vec<SiteId>,
 
-    // ------------------------------------- iteration claims (s72, D40) ----
+    // ------------------------------------- iteration claims (`26fa98e`) ----
     /// The places the enclosing `for` loops iterate, innermost last —
     /// each holds a read claim for its loop's extent
     /// (`[mem.iter.excl]`); mut uses of a conflicting path inside are
     /// E1013 at their emission sites.
     iter_claims: Vec<(PlaceId, Span)>,
 
-    // ------------------------------------------ the unsafe tier (s22) ----
+    // ------------------------------------------ the unsafe tier ----
     /// `unsafe { }` nesting depth: the ring the raw-tier operations
     /// demand (E1301 outside; `[mem.unsafe.scope]`).
     unsafe_depth: usize,
-    /// kw09: module-`var` sites already reported E1301 (by span), so a
+    /// wolf-lang#576: module-`var` sites already reported E1301 (by span), so a
     /// place resolved twice reports once.
     static_sites: std::collections::HashSet<(u32, u32)>,
     /// span → (source ty, target ty, kind), from [`TypedBody::casts`]
     /// — raw pointer bridges gate on the ring and emit expose facts.
     casts: HashMap<Span, (TyId, TyId, CastKind)>,
 
-    // -------------------------------------------- dyn pairs (s98, D47) ----
+    // -------------------------------------------- dyn pairs (`de9b737`) ----
     /// First-class loans this body created (dyn casts claimed by a
     /// binding); the NLL engine ([`crate::loans`]) scopes them by the
     /// borrower's liveness.
@@ -750,10 +750,10 @@ pub(crate) struct Lowerer<'t> {
     /// cannot be seen. The bool: the entry is a closure (it names its
     /// own refusal).
     unclaimed_pairs: Vec<(Span, bool)>,
-    /// wolf-lang#466 (s186): each nested fn's exit block and parameter
+    /// wolf-lang#466 (wolf-lang#485): each nested fn's exit block and parameter
     /// locals, for the at-return check (`Cfg::nested_exits`).
     nested_exits: Vec<(BlockId, Vec<u32>)>,
-    /// s186 (#476): closure bodies being walked. A closure body is
+    /// wolf-lang#485 (#476): closure bodies being walked. A closure body is
     /// lowered inline, but it does not RUN where it is written, so an
     /// access inside one is not inside a call argument's claim extent
     /// (the capture, which is, is its own `Read` at the closure).
@@ -762,63 +762,63 @@ pub(crate) struct Lowerer<'t> {
     /// (block, index) — what [`Self::check_nested_claims_after_mut`]'s
     /// access scan skips.
     deferred_stmts: std::collections::HashSet<(usize, usize)>,
-    /// s192 (wolf-lang#487): the spans of `mut` receivers, which seed a
+    /// wolf-lang#495 (wolf-lang#487): the spans of `mut` receivers, which seed a
     /// call's claim list as its first argument — so a report names the
     /// receiver as such.
     receiver_claims: std::collections::HashSet<Span>,
-    /// EG3's R2 (eg03): `for` indices over literal bounds that their
+    /// EG3's R2 (wolf-lang#491): `for` indices over literal bounds that their
     /// body never writes (`Cfg::induction`).
     induction: HashMap<u32, (u128, u128)>,
 
-    // ---------------------------------------- the must-join check (s233) --
-    /// s233 (wolf-lang#678): what this body tells [`crate::procjoin`] —
+    // ---------------------------------------- the must-join check (wolf-lang#727) --
+    /// wolf-lang#727 (wolf-lang#678): what this body tells [`crate::procjoin`] —
     /// its spawns, the handle events, its calls of declared fns.
     procs: crate::procjoin::BodyProcs,
-    /// s233: a parameter's pseudo-site -> the parameter's declared
+    /// wolf-lang#727: a parameter's pseudo-site -> the parameter's declared
     /// index (the receiver is 0), for both kinds.
     param_index: HashMap<SiteId, u32>,
-    /// s233: each non-`Copy` parameter's generalized region, with the
+    /// wolf-lang#727: each non-`Copy` parameter's generalized region, with the
     /// parameter's declared index.
     param_regions: Vec<(RegionId, u32)>,
-    /// s255: a fn value stored through a `mut` parameter, by its root
+    /// wolf-lang#859: a fn value stored through a `mut` parameter, by its root
     /// local — a closure borrows its captures and names bytes this
     /// frame cannot see, so the store keeps the parameter unclean
     /// whatever its sites say (`region_kept_arg_closure.lu`).
     param_fn_store: BTreeMap<u32, Span>,
-    /// s233: the obligation the last `spawn proc` lowered raised.
+    /// wolf-lang#727: the obligation the last `spawn proc` lowered raised.
     last_spawn: Option<u32>,
 
-    // ------------------------------ the outer write (s255) ----
-    /// s255 (`[mem.region.outer-write]`): per local, `ambient.len()` at
+    // ------------------------------ the outer write (wolf-lang#859) ----
+    /// wolf-lang#859 (`[mem.region.outer-write]`): per local, `ambient.len()` at
     /// its declaration — the region that was ambient where the binding
     /// was declared is `ambient[depth - 1]`, and a store into the local
     /// from a deeper ambient (a `region` or `in` block opened since) is
     /// a write into an OUTER value.
     local_depth: Vec<usize>,
-    /// s255: the region the next `copy e` evaluated lands in, when the
+    /// wolf-lang#859: the region the next `copy e` evaluated lands in, when the
     /// copy is written at a store into an outer value (a materializing
     /// copy into the outer value's region). Set by the store around its
     /// right-hand side (and around a `Map` store's key), taken by
     /// `eval_prefix`'s `copy` arm, cleared after.
     copy_target: Option<RegionId>,
-    /// s255: the package's ambient-clean table (`[`MutClean`]`).
+    /// wolf-lang#859: the package's ambient-clean table (`[`MutClean`]`).
     mut_clean: Option<&'t MutClean>,
-    /// s255: the `mut` parameters of this body — `(local, declared
+    /// wolf-lang#859: the `mut` parameters of this body — `(local, declared
     /// index)` — whose verdict `finish` computes. A move out of such a
     /// parameter (`take`, `move`, a binding that moves a field out)
-    /// needs no rule of its own: the move checker's exit rule (s184,
+    /// needs no rule of its own: the move checker's exit rule (wolf-lang#467,
     /// `[mem.tier0.mode.mut]`) makes every moved-out part re-initialized
     /// before the return, and that store carries whatever the alias
     /// gathered meanwhile.
     param_locals: Vec<(u32, u32)>,
-    /// s255: the call sites whose `mut` argument gained the call's
+    /// wolf-lang#859: the call sites whose `mut` argument gained the call's
     /// site because the callee's parameter is not ambient-clean —
     /// keyed by that site, for E1010 at the region's close.
     call_unclean: HashMap<SiteId, UncleanCall>,
 }
 
 /// Where the statement stream stood before one call argument lowered
-/// — the bound on that argument's claim extent (s168, s178/#449).
+/// — the bound on that argument's claim extent (wolf-lang#428, s178/#449).
 ///
 /// `block`/`stmt` is the cursor itself; `blocks` is how many blocks
 /// existed, which is the only way to tell a block the argument minted
@@ -876,7 +876,7 @@ impl<'t> Lowerer<'t> {
             param_mode: None,
         });
         self.tys.push(ty);
-        // s255: the ambient depth at the declaration — the region that
+        // wolf-lang#859: the ambient depth at the declaration — the region that
         // was ambient here is the binding's own ([mem.region.outer-write]).
         self.local_depth.push(self.ambient.len());
         if let Some(scope) = self.scopes.last_mut() {
@@ -939,7 +939,7 @@ impl<'t> Lowerer<'t> {
         self.alloc_site_in(ty, kind, span, region)
     }
 
-    /// s255 (`[mem.region.outer-write]`): an allocation attributed to a
+    /// wolf-lang#859 (`[mem.region.outer-write]`): an allocation attributed to a
     /// NAMED region rather than the ambient one — a container's growth
     /// (the region its header remembers) and the materializing copy a
     /// store into an outer value makes (the outer value's region).
@@ -964,9 +964,9 @@ impl<'t> Lowerer<'t> {
         id
     }
 
-    // ---------------------------------- the outer write (s255) ----
+    // ---------------------------------- the outer write (wolf-lang#859) ----
 
-    /// s255: the root local of a place expression, read off the syntax
+    /// wolf-lang#859: the root local of a place expression, read off the syntax
     /// alone (a path, a member chain, an index chain, parentheses) —
     /// before the place is interned, so a store can aim its right-hand
     /// side's `copy` without evaluating the place first.
@@ -983,12 +983,12 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s255: is this local a `mut` parameter of the body?
+    /// wolf-lang#859: is this local a `mut` parameter of the body?
     fn is_mut_param(&self, l: u32) -> bool {
         self.locals[l as usize].param_mode == Some(Some(ParamMode::Mut))
     }
 
-    /// s255 (`[mem.region.outer-write]`): is a store into a place rooted
+    /// wolf-lang#859 (`[mem.region.outer-write]`): is a store into a place rooted
     /// at `l` a write into an OUTER value — a `mut` parameter's place
     /// (the caller's, whatever block is open), or a binding declared
     /// before a `region`/`in` block that is open now?
@@ -996,7 +996,7 @@ impl<'t> Lowerer<'t> {
         self.is_mut_param(l) || self.ambient.len() > self.local_depth[l as usize]
     }
 
-    /// s255: does a value of this type have a container's own region —
+    /// wolf-lang#859: does a value of this type have a container's own region —
     /// a `List` or a `Map` (an adapter of one included), whose header
     /// remembers where its storage lives?
     fn is_container_ty(&self, t: Ty<'t>, depth: u32) -> bool {
@@ -1026,7 +1026,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s255 (`[mem.region.outer-write]`): the OUTER value's region for a
+    /// wolf-lang#859 (`[mem.region.outer-write]`): the OUTER value's region for a
     /// store into a place rooted at `l`. A container store — a `push`,
     /// an index or `Map` store, a `List`/`Map` field or binding replaced
     /// (`container` true) — lands in the container's own region: the
@@ -1047,10 +1047,10 @@ impl<'t> Lowerer<'t> {
         self.ambient[depth - 1]
     }
 
-    /// s255: aim the next `copy e` the right-hand side of a store into
+    /// wolf-lang#859: aim the next `copy e` the right-hand side of a store into
     /// an outer value evaluates — `None` when the store is not an outer
     /// write, or the value is written without `copy` (today's rules).
-    /// s255: is this expression `copy e` (and not `copy region { }`)?
+    /// wolf-lang#859: is this expression `copy e` (and not `copy region { }`)?
     fn is_copy_prefix(&self, v: &'t GreenNode) -> bool {
         v.kind == SyntaxKind::PrefixExpr
             && PrefixExpr::cast(v).is_some_and(|p| {
@@ -1087,7 +1087,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s105: a region binding's handle crossing a call boundary — see
+    /// `fc7fdec`: a region binding's handle crossing a call boundary — see
     /// `lent_region`.
     fn mark_region_lent(&mut self, place: PlaceId) {
         let pl = self.places.get(place);
@@ -1119,7 +1119,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s227 (#660): the sites a place's value only shares bytes with
+    /// wolf-lang#666 (#660): the sites a place's value only shares bytes with
     /// (keyed by the root local, as `sites_of_place` is).
     fn views_of_place(&self, place: PlaceId) -> Vec<SiteId> {
         match self.places.get(place).base {
@@ -1175,7 +1175,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s98: claim a produced dyn pair — its cast span leaves the
+    /// `de9b737`: claim a produced dyn pair — its cast span leaves the
     /// unclaimed list because the borrow found a home (a binding's
     /// loan or a call's read surface).
     fn claim_dyn(&mut self, val: &Val) {
@@ -1210,18 +1210,18 @@ impl<'t> Lowerer<'t> {
                 entry.entry(p).or_insert(sp);
             }
         }
-        // s229 (#665): a closure that captured a channel is still one
+        // wolf-lang#697 (#665): a closure that captured a channel is still one
         // under a second name, or inside an aggregate bound here.
         if let Some(name) = &val.sends
             && self.tys[local as usize].is_none_or(|t| self.may_lend_bytes(t, 0))
         {
             self.senders.entry(local).or_insert_with(|| name.clone());
         }
-        // s227 (#660): the bytes the value shares ride into the
+        // wolf-lang#666 (#660): the bytes the value shares ride into the
         // binding beside the sites it holds — unless the binding's
         // type can name no bytes at all (an `int` read out of a list
         // that shares a string's bytes shares nothing).
-        // s252 (`[mem.region.scalar]`): a binding of a scalar-only type
+        // wolf-lang#824 (`[mem.region.scalar]`): a binding of a scalar-only type
         // holds its own words — a `for` binding of a `List[P]` element,
         // a match binding, a `mut` argument's writeback — and nothing of
         // a region.
@@ -1306,7 +1306,7 @@ impl<'t> Lowerer<'t> {
 
     /// The shared fix-ladder note (Target 6): allocation-site
     /// vocabulary, never lifetimes or internal variable names.
-    /// s160 (`[mem.region.proc]`): is this the proc-entry body's own
+    /// wolf-lang#373 (`[mem.region.proc]`): is this the proc-entry body's own
     /// root region? The fix ladder differs — a proc has no enclosing
     /// block to widen and no longer-lived region of its own to aim at.
     fn is_proc_region(&mut self, r: RegionId) -> bool {
@@ -1349,10 +1349,10 @@ impl<'t> Lowerer<'t> {
 
     /// An embedding store: moving a value into an aggregate demands
     /// co-location — wolf has no safe cross-region references outside
-    /// `iso`/`imm` (which are s20), so the `[mem.region.edge]` table's
+    /// `iso`/`imm` (the region checker's), so the `[mem.region.edge]` table's
     /// ❌ column reports here as E1004.
     /// `lend` is the container-element store (`m[k] = v`, `xs[i] = v`
-    /// — `[mem.region.edge]`, s156, wolf-lang#333): the regions still
+    /// — `[mem.region.edge]`, wolf-lang#350, wolf-lang#333): the regions still
     /// unify, so the placement is inferred rather than annotation-free
     /// by accident, but two independent PARAMETER regions merging is
     /// not reported. See [`Lower::flow_store`] for why.
@@ -1374,7 +1374,7 @@ impl<'t> Lowerer<'t> {
                 continue;
             }
             // Tier-2 `shared` cells are the sanctioned cross-region
-            // edge (s21, X5: never dangles) — no co-location demand.
+            // edge (X5: never dangles) — no co-location demand.
             if self.shared_site.contains(&s) {
                 continue;
             }
@@ -1456,7 +1456,7 @@ impl<'t> Lowerer<'t> {
     /// value): its region must outlive the caller — `ρ_static` always
     /// does, flexible parameter regions join `ρ_caller` (the default
     /// effect), and a frame-local region is an escape (E1010).
-    /// s150 (#300, `[type.fn.value]`): a capturing closure LEAVING its
+    /// wolf-lang#315 (#300, `[type.fn.value]`): a capturing closure LEAVING its
     /// body — returned from the function, or the tail of an enclosing
     /// closure — is claimed by that exit: its captures were copied
     /// when the record was built and the record lives in the caller's
@@ -1489,7 +1489,7 @@ impl<'t> Lowerer<'t> {
         self.demand_outlives_frame_how(val, span, "returned");
     }
 
-    /// s150 (`[conc.chan.payload]`): a value SENT through a channel
+    /// wolf-lang#315 (`[conc.chan.payload]`): a value SENT through a channel
     /// leaves the frame the way a returned one does — a `str` view
     /// crosses by reference, so its bytes must outlive the sender.
     fn demand_sent_outlives_frame(&mut self, val: &Val, span: Span) {
@@ -1502,7 +1502,7 @@ impl<'t> Lowerer<'t> {
         self.refuse_sending_closure_leaving(val, span, how);
         self.claim_closure_leaving(val, span);
         let reader = if how == "sent" { "receiver" } else { "caller" };
-        // s227 (#660): the bytes the value shares must outlive the
+        // wolf-lang#666 (#660): the bytes the value shares must outlive the
         // frame too; only a frame-local region can fail that, and a
         // shared site takes part in no unification or promotion fact.
         let all: Vec<(SiteId, bool)> = val
@@ -1532,7 +1532,7 @@ impl<'t> Lowerer<'t> {
                 continue;
             }
             // A `shared` cell outlives any frame while a strong count
-            // holds it (s21: RC frees it, never a region).
+            // holds it (RC frees it, never a region).
             if self.shared_site.contains(&s) {
                 self.mark_escape(s, how);
                 continue;
@@ -1726,7 +1726,7 @@ impl<'t> Lowerer<'t> {
             .chain(val.views.iter().map(|&s| (s, true)))
             .collect();
         for (s, shared) in all {
-            // s227 (#660): shared bytes in a region that does not
+            // wolf-lang#666 (#660): shared bytes in a region that does not
             // outlive every call are the same escape; anything else
             // about a shared site is not this store's business.
             if shared
@@ -1745,7 +1745,7 @@ impl<'t> Lowerer<'t> {
                 self.mark_escape(s, "module state");
                 continue;
             }
-            // `shared` cells: RC-owned, storable anywhere (s21).
+            // `shared` cells: RC-owned, storable anywhere.
             if self.shared_site.contains(&s) {
                 self.mark_escape(s, "module state");
                 continue;
@@ -1799,7 +1799,7 @@ impl<'t> Lowerer<'t> {
         // The block's own value escaping the dying region.
         let mut kept = Vec::new();
         for &s in &val.sites.clone() {
-            // s21: shared cells survive their creation region — RC
+            // shared cells survive their creation region — RC
             // owns them (X5: `shared` never dangles).
             if self.shared_site.contains(&s) {
                 kept.push(s);
@@ -1821,7 +1821,7 @@ impl<'t> Lowerer<'t> {
             }
         }
         val.sites = kept;
-        // s227 (#660): bytes the block's value shares with the dying
+        // wolf-lang#666 (#660): bytes the block's value shares with the dying
         // region are the same escape.
         let mut kept_views = Vec::new();
         for &s in &val.views.clone() {
@@ -1851,12 +1851,12 @@ impl<'t> Lowerer<'t> {
             .filter(|(l, _)| (**l as usize) < outer_mark)
             .flat_map(|(&l, m)| m.iter().map(move |(&s, &sp)| (l, s, sp)))
             .collect();
-        // s227: the bindings reported here — one report per binding at
+        // wolf-lang#666: the bindings reported here — one report per binding at
         // one close is enough (the shared-bytes sweep below skips them).
         let mut reported: BTreeSet<u32> = BTreeSet::new();
         for (l, s, sp) in entries {
             if self.shared_site.contains(&s) {
-                continue; // s21: RC-owned, outlives the region freely
+                continue; // RC-owned, outlives the region freely
             }
             if self.rt.same(self.sites[s.0 as usize].region, rid) && !self.already_conflicted(s) {
                 let name = self.locals[l as usize].name.clone();
@@ -1864,7 +1864,7 @@ impl<'t> Lowerer<'t> {
                 reported.insert(l);
             }
         }
-        // s227 (#660): and bindings that outlive it sharing its bytes —
+        // wolf-lang#666 (#660): and bindings that outlive it sharing its bytes —
         // an argument a callee may have kept, a copy's strings.
         let shared: Vec<(u32, SiteId, Span)> = self
             .shares
@@ -1914,7 +1914,7 @@ impl<'t> Lowerer<'t> {
         self.mark_escape(site, "outlives its region");
         let region = self.show_region(rid);
         let alloc = self.sites[site.0 as usize].span;
-        // s227 (wolf-lang#660): the site reached the binding through a
+        // wolf-lang#666 (wolf-lang#660): the site reached the binding through a
         // call that may have kept one argument in another — name both
         // arguments and the callee, at the argument.
         if let (Some(name), Some(k)) = (&binding, &kept) {
@@ -1968,7 +1968,7 @@ impl<'t> Lowerer<'t> {
                     Applicability::Maybe,
                 ));
             }
-            // s255 (`[mem.region.outer-write]`): a builtin container
+            // wolf-lang#859 (`[mem.region.outer-write]`): a builtin container
             // store into a value outside the block has a one-word
             // repair — `copy` at the store, materialized in the
             // container's own region.
@@ -2007,7 +2007,7 @@ impl<'t> Lowerer<'t> {
             close_span,
             "the region is freed here — everything in it is freed wholesale, as one unit",
         );
-        // s255 (`[mem.region.outer-write]`, R1): the site is a call
+        // wolf-lang#859 (`[mem.region.outer-write]`, R1): the site is a call
         // whose `mut` argument was pinned because the callee's
         // parameter is not ambient-clean — name the callee's own store.
         if let Some(u) = self.call_unclean.get(&site).cloned() {
@@ -2049,7 +2049,7 @@ impl<'t> Lowerer<'t> {
         self.diags.push(d);
     }
 
-    // ------------------------------------------ region checker (s20) ----
+    // ------------------------------------------ region checker ----
 
     /// The iso parent of a region, unification-aware (`region_parent`
     /// keys are raw indices; rigid regions never merge, but lookups
@@ -2253,13 +2253,13 @@ impl<'t> Lowerer<'t> {
         );
     }
 
-    /// A write reaching a `read`-mode parameter — E1014 (s72, D39:
+    /// A write reaching a `read`-mode parameter — E1014 (`26fa98e`:
     /// `[mem.tier0.mode.read]` — immutable for the whole call, and the
     /// immutability is deep, so projections count and so does lending
     /// the binding `mut` onward). The caller-side half of the mode
     /// rules always held; this is the callee's.
     ///
-    /// s157 (#60) added the move-out sibling: spelling `take` on a
+    /// wolf-lang#358 (#60) added the move-out sibling: spelling `take` on a
     /// `read` parameter at a call site hands the caller's value away,
     /// which is the same immutability the clause spells and a worse
     /// outcome than a write — the value the caller kept is gone.
@@ -2298,7 +2298,7 @@ impl<'t> Lowerer<'t> {
         );
     }
 
-    /// s165 (wolf-lang#366): the `read` parameters whose value this
+    /// wolf-lang#401 (wolf-lang#366): the `read` parameters whose value this
     /// place carries when it is used in value position — the parameter
     /// itself, or a binding a lent value was moved into. A `Copy` place
     /// carries none: its use is a copy, an independent value.
@@ -2326,7 +2326,7 @@ impl<'t> Lowerer<'t> {
             .unwrap_or_default()
     }
 
-    /// s165 (wolf-lang#366): can a value of this type reach storage a
+    /// wolf-lang#401 (wolf-lang#366): can a value of this type reach storage a
     /// second path would share — a `List`, `Map` or `Pool`, directly or
     /// through a field, payload, tuple element or row? An unknown type
     /// (a type parameter, a projection, anything this view cannot
@@ -2406,11 +2406,11 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s227 (wolf-lang#660, `[mem.region.escape]`): can a value of this
+    /// wolf-lang#666 (wolf-lang#660, `[mem.region.escape]`): can a value of this
     /// type name bytes a region owns that a callee holding it by ANY
     /// mode can go on naming after the call — bytes a read can share?
-    /// A `str` can (its view is `Copy`, and `copy s` shares the bytes,
-    /// ruling #35); so can a fn value (a closure's captures) and
+    /// A `str` can (its view is `Copy`, and `copy s` shares the bytes);
+    /// so can a fn value (a closure's captures) and
     /// anything opaque (a type parameter, a trait object). A container
     /// or an aggregate can exactly when a part of it can. A scalar, a
     /// handle, a raw pointer (the raw tier answers for itself,
@@ -2498,7 +2498,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s255 (`[mem.region.outer-write]`): does a value of this type carry
+    /// wolf-lang#859 (`[mem.region.outer-write]`): does a value of this type carry
     /// a fn value — a closure, whose captures this frame cannot see (it
     /// borrows them, `[type.fn.value]`), or a named fn read as a value?
     /// Such a value stored through a `mut` parameter keeps the parameter
@@ -2533,7 +2533,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s270b (wolf-lang#948): does a COPY of a value of this type
+    /// wolf-lang#998 (wolf-lang#948): does a COPY of a value of this type
     /// allocate — does it reach a `List`, a `Map`, a `Pool` or a cell
     /// (or a type this frame cannot see through: a parameter, an
     /// unresolved type)? The mirror of `wolf_wir`'s `copy_reaches_heap`,
@@ -2604,7 +2604,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s252 (wolf-lang#816, #801, #822, `[mem.region.scalar]`): does a
+    /// wolf-lang#824 (wolf-lang#816, #801, #822, `[mem.region.scalar]`): does a
     /// value of this type reach no storage at all — a scalar (every
     /// integer type, `wrapping[T]`, the floats, `bool`, `char`, `byte`),
     /// unit, an adapter of one, or a tuple, struct, enum or row all of
@@ -2669,7 +2669,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s252 (`[mem.region.scalar]`): a value of a scalar-only type
+    /// wolf-lang#824 (`[mem.region.scalar]`): a value of a scalar-only type
     /// carries no site and shares no bytes, whatever its expression
     /// passed through — the one rule behind the struct literal, the
     /// call result, the element read and the `copy` below. Only the
@@ -2686,14 +2686,14 @@ impl<'t> Lowerer<'t> {
         v
     }
 
-    /// s227 (wolf-lang#660, `[mem.tier0.move.3]`): a `copy` of a
+    /// wolf-lang#666 (wolf-lang#660, `[mem.tier0.move.3]`): a `copy` of a
     /// non-`Copy` value is a fresh allocation in the ambient region,
     /// and "a `str`'s bytes are immutable and the copy shares them" —
     /// at every depth. So the copy of a struct, list or map that
     /// reaches a `str` (or a fn value, or an opaque part) still names
     /// the bytes the original names: it SHARES the original's sites
     /// (`Val::views` — it is placed in the ambient region alone); a
-    /// parameter's pseudo-site does not ride (s207).
+    /// parameter's pseudo-site does not ride (wolf-lang#547).
     /// A value that reaches no shareable bytes — a `List[int]`, a
     /// struct of scalars — is independent, as before. Until this pin
     /// `in st { out = copy d }` handed `out` a `str` field in the
@@ -2720,7 +2720,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s227: the type of an argument expression — sema's record, or the
+    /// wolf-lang#666: the type of an argument expression — sema's record, or the
     /// binding's own type for a bare local (sema types a `mut` place
     /// through `place_type` and records nothing under its span).
     fn value_ty(&self, e: &'t GreenNode) -> Option<Ty<'t>> {
@@ -2738,9 +2738,9 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s227: the sites a closure-holding argument's captures name. A
+    /// wolf-lang#666: the sites a closure-holding argument's captures name. A
     /// closure's own value carries no site (its captures are borrowed
-    /// places, s105), so a callee that keeps the fn value keeps a path
+    /// places, `fc7fdec`), so a callee that keeps the fn value keeps a path
     /// to every captured place's bytes.
     fn captured_sites(&self, e: &'t GreenNode, val: Option<&Val>) -> Vec<SiteId> {
         let mut out: Vec<SiteId> = Vec::new();
@@ -2772,7 +2772,7 @@ impl<'t> Lowerer<'t> {
         out
     }
 
-    /// s229 (wolf-lang#665, `[conc.chan.payload]`): can a callee that
+    /// wolf-lang#697 (wolf-lang#665, `[conc.chan.payload]`): can a callee that
     /// holds a value of this type SEND bytes through it — does the type
     /// reach a `channel[T]` whose payload can name bytes a region owns
     /// ([`Self::may_lend_bytes`]: a `str`, or a struct, tuple or enum
@@ -2915,7 +2915,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s229 (#665): does this captured place hand a closure a channel
+    /// wolf-lang#697 (#665): does this captured place hand a closure a channel
     /// that can carry bytes — by its own type, or because it is itself
     /// a closure that captured one ([`Self::senders`])? Answers with
     /// the binding's name (what the diagnostic says was captured).
@@ -2932,7 +2932,7 @@ impl<'t> Lowerer<'t> {
         None
     }
 
-    /// s229 (wolf-lang#678, `[conc.proc.arg]`): **a `spawn proc`
+    /// wolf-lang#697 (wolf-lang#678, `[conc.proc.arg]`): **a `spawn proc`
     /// argument outlives the spawning frame.** The proc is a domain
     /// that outlives its spawner by design, and a `str` crosses as its
     /// view (it is `Copy`: the "move" shares the bytes), so an argument
@@ -3039,7 +3039,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s233 (wolf-lang#678): whose bytes these sites are, as the
+    /// wolf-lang#727 (wolf-lang#678): whose bytes these sites are, as the
     /// must-join check reads them — a parameter's (by its pseudo-site,
     /// or a site placed in its region), the caller's region's, or a
     /// frame-local region's (the first such is the refusal's anchor).
@@ -3097,7 +3097,7 @@ impl<'t> Lowerer<'t> {
         (marks, hit)
     }
 
-    /// s233: the must-join check's record of the call's ambient region
+    /// wolf-lang#727: the must-join check's record of the call's ambient region
     /// — the caller's (a mark), a frame-local one (a refusal's anchor),
     /// or static (nothing).
     fn proc_ambient(&mut self, at: Span) -> (bool, Option<crate::procjoin::Hit>) {
@@ -3123,7 +3123,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s233: the NAME span and the text of the declared fn this path
+    /// wolf-lang#727: the NAME span and the text of the declared fn this path
     /// (`f`, or `m.f` through another module) names, when it names one
     /// and no local shadows it.
     fn fn_item_named(&self, e: &'t GreenNode) -> Option<(Span, String)> {
@@ -3164,7 +3164,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s233: the parameter pseudo-sites a path names directly. A fn
+    /// wolf-lang#727: the parameter pseudo-sites a path names directly. A fn
     /// value read out of its binding is a `Copy` word that carries no
     /// view, so a parameter of fn type handed on is found by name.
     fn param_bytes_named(&self, e: &'t GreenNode) -> Vec<SiteId> {
@@ -3182,7 +3182,7 @@ impl<'t> Lowerer<'t> {
             .unwrap_or_default()
     }
 
-    /// s233: is this argument a literal (or a scalar) — bytes nothing
+    /// wolf-lang#727: is this argument a literal (or a scalar) — bytes nothing
     /// can free? Used where no pseudo-site can answer (a closure's
     /// parameters carry none).
     fn is_literal_arg(&self, e: &'t GreenNode) -> bool {
@@ -3201,7 +3201,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s233: where an event lands in the statement stream — after
+    /// wolf-lang#727: where an event lands in the statement stream — after
     /// every statement the current block holds so far.
     fn proc_event(&mut self, ev: crate::procjoin::Ev) {
         let b = self.cur.0;
@@ -3210,7 +3210,7 @@ impl<'t> Lowerer<'t> {
         self.procs.events.push((b, i, frame, ev));
     }
 
-    /// s233: the local a path expression names, if any.
+    /// wolf-lang#727: the local a path expression names, if any.
     fn path_local(&self, e: &'t GreenNode) -> Option<u32> {
         let inner = match ParenExpr::cast(e) {
             Some(p) => p.expr().unwrap_or(e),
@@ -3223,13 +3223,13 @@ impl<'t> Lowerer<'t> {
         self.lookup(&self.text(t.span)).map(|l| l.0)
     }
 
-    /// s233: inside a closure or a nested fn — a frame no summary
+    /// wolf-lang#727: inside a closure or a nested fn — a frame no summary
     /// names.
     fn in_inner_frame(&self) -> bool {
         self.exit != BlockId(1)
     }
 
-    /// s233: record what a binding or an assignment tells the
+    /// wolf-lang#727: record what a binding or an assignment tells the
     /// must-join check about `local`: it holds a spawned proc's handle,
     /// a copy of another local's handle or monitor, or a literal.
     fn proc_bind(&mut self, local: u32, init: &'t GreenNode, spawned: Option<u32>) {
@@ -3271,7 +3271,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s233: an integer or `bool` literal's value (`-n` included).
+    /// wolf-lang#727: an integer or `bool` literal's value (`-n` included).
     fn literal_int(&self, e: &'t GreenNode) -> Option<i128> {
         match e.kind {
             SyntaxKind::LiteralExpr => {
@@ -3294,7 +3294,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s233: an `if` condition the must-join check can read: `x <cmp>
+    /// wolf-lang#727: an `if` condition the must-join check can read: `x <cmp>
     /// lit`, `lit <cmp> x`, `x` or `!x` for a `bool` local `x`.
     fn branch_cond(&self, e: &'t GreenNode) -> Option<(u32, crate::procjoin::Cmp, i128)> {
         use crate::procjoin::Cmp;
@@ -3346,7 +3346,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s229 (#665): find how this call's callee may send — a channel
+    /// wolf-lang#697 (#665): find how this call's callee may send — a channel
     /// it is handed, the captures of a closure it is handed, the
     /// captures of the closure being called — and apply the rule
     /// ([`Self::demand_sent_through_call`]). `in_caller_region` is
@@ -3391,25 +3391,25 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s229 (wolf-lang#665, `[mem.region.escape]`, `[conc.chan.payload]`):
+    /// wolf-lang#697 (wolf-lang#665, `[mem.region.escape]`, `[conc.chan.payload]`):
     /// **what a call can send, it is taken to send.** A payload leaves
     /// the sending frame, so it must outlive it ("sent on a channel" is
     /// an arm of `[mem.region.escape]`), and the builtin `send` demands
     /// exactly that. A callee handed the channel sends too, and is
     /// refused nowhere: in the callee the payload is a parameter, whose
     /// bytes outlive the callee's frame, or a value it built in ITS
-    /// caller's current region (D12), which the callee cannot name. So
+    /// caller's current region, which the callee cannot name. So
     /// at a call whose callee is handed a channel that can carry bytes
     /// — through an argument, the receiver, or the captures of the
     /// closure being called (`sink`) — every argument that can name
     /// bytes a region owns is demanded as a sent payload is, and so is
     /// the call's own site in the current region (what the callee may
-    /// build here and send). Read off the SIGNATURE, as s227's
+    /// build here and send). Read off the SIGNATURE, as wolf-lang#666's
     /// kept-argument rule is: a fn in another package, a generic and a
     /// trait method answer alike, and a callee that only reads is
     /// refused with one that sends.
     ///
-    /// A channel is not a `mut` argument that shares bytes (s227): a
+    /// A channel is not a `mut` argument that shares bytes (wolf-lang#666): a
     /// handle is a word that copies anywhere, a channel is never freed
     /// and has no region, so there is no binding whose lifetime bounds
     /// the receiver's. The frame is the only bound there is — the one
@@ -3464,7 +3464,7 @@ impl<'t> Lowerer<'t> {
             return;
         }
         // What the callee builds, it builds in this frame's current
-        // region (D12) — and may send. Nothing here names those bytes,
+        // region — and may send. Nothing here names those bytes,
         // so the region itself must outlive the frame.
         let ambient = self.ambient();
         let Some(Binding::Local(rid)) = self.rt.binding(ambient) else {
@@ -3514,7 +3514,7 @@ impl<'t> Lowerer<'t> {
         self.diags.push(d);
     }
 
-    /// s229 (#665): a closure that captured a channel carrying bytes
+    /// wolf-lang#697 (#665): a closure that captured a channel carrying bytes
     /// is handed to a callee. The callee may call it with anything —
     /// bytes it built in a region block of its OWN, which no call site
     /// can see (`fn each(f: fn(str)) { region r { let t = …; f(t) } }`)
@@ -3549,7 +3549,7 @@ impl<'t> Lowerer<'t> {
         self.diags.push(d);
     }
 
-    /// s229 (#665): a closure that captured a channel carrying bytes
+    /// wolf-lang#697 (#665): a closure that captured a channel carrying bytes
     /// leaves the frame that made it — returned, sent, stored into
     /// module state. From there it is a fn value whose type says
     /// nothing of the channel, called by code no check here can see.
@@ -3578,7 +3578,7 @@ impl<'t> Lowerer<'t> {
         self.diags.push(d);
     }
 
-    /// s229 (#665): E1010 at an argument a callee may send.
+    /// wolf-lang#697 (#665): E1010 at an argument a callee may send.
     fn report_sent_argument(
         &mut self,
         a: &ArgFlow<'t>,
@@ -3659,7 +3659,7 @@ impl<'t> Lowerer<'t> {
         self.diags.push(d);
     }
 
-    /// s229 (#665): the note both sent-through-a-call diagnostics end on.
+    /// wolf-lang#697 (#665): the note both sent-through-a-call diagnostics end on.
     fn sent_through_note(is_proc: bool) -> &'static str {
         if is_proc {
             "a call may send what it is handed: a callee given a channel can send any other \
@@ -3679,7 +3679,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s227 (wolf-lang#660, `[mem.region.escape]`): **what a call can
+    /// wolf-lang#666 (wolf-lang#660, `[mem.region.escape]`): **what a call can
     /// keep, it is taken to keep.** A callee may store one argument's
     /// bytes into another: `l.last = copy s` shares `s`'s bytes (ruling
     /// #35) and `(mut xs).push(s)` lends them (`[mem.region.edge.elem]`),
@@ -3710,7 +3710,7 @@ impl<'t> Lowerer<'t> {
         let ambient = self.ambient();
         for (ti, t) in flows.iter().enumerate() {
             for &(place, pty) in &t.muts {
-                // s252 (`[mem.region.scalar]`): nor can a scalar-only one.
+                // wolf-lang#824 (`[mem.region.scalar]`): nor can a scalar-only one.
                 if self.places.is_copy(place) || pty.is_some_and(|t| self.scalar_only(t, 0)) {
                     continue;
                 }
@@ -3736,11 +3736,11 @@ impl<'t> Lowerer<'t> {
                         }
                         entry.insert(s, a.span);
                         // A parameter's pseudo-site rides for the
-                        // ambient-clean verdict alone (s255: `(mut
+                        // ambient-clean verdict alone (wolf-lang#859: `(mut
                         // ds).push(take d)` makes `ds` another
                         // parameter's keeper, which the verdict must
                         // see); its bytes outlive this frame and
-                        // escape no region in it (s207's rule for
+                        // escape no region in it (wolf-lang#547's rule for
                         // `copy`), so it is never a kept flow to
                         // report.
                         if self.sites[s.0 as usize].kind.is_param() {
@@ -3793,7 +3793,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s165 (wolf-lang#366): E1014 through a rebinding. `var c = b` on
+    /// wolf-lang#401 (wolf-lang#366): E1014 through a rebinding. `var c = b` on
     /// a `read` parameter `b` moves nothing the caller gave up — `c` is
     /// the caller's value under a second name — so a write or a `take`
     /// through `c` is the write or the give-away E1014 already refuses
@@ -3892,7 +3892,7 @@ impl<'t> Lowerer<'t> {
         );
     }
 
-    /// s165 (wolf-lang#366, `[mem.tier0.mode.read]`,
+    /// wolf-lang#401 (wolf-lang#366, `[mem.tier0.mode.read]`,
     /// `[mem.tier0.excl.1]`): a lent value leaving the activation —
     /// returned, sent, stored into module state or into a `mut`
     /// parameter, or handed to a `take` callee as part of a
@@ -3949,7 +3949,7 @@ impl<'t> Lowerer<'t> {
     }
 
     /// `take` spelled on a `read` parameter at a call site — E1014's
-    /// move-out sibling (s157, wolf-lang#60). `[mem.tier0.mode.read]`
+    /// move-out sibling (wolf-lang#358, wolf-lang#60). `[mem.tier0.mode.read]`
     /// says a mode-less parameter is the caller's value, immutable
     /// for the whole call and still the caller's after it; handing it
     /// to a `take` callee ends that value where the caller cannot see
@@ -3964,7 +3964,7 @@ impl<'t> Lowerer<'t> {
     }
 
     /// A mutating use of a place the enclosing `for` iterates — E1013
-    /// (s72, D40: `[mem.iter.excl]` — the loop holds a read claim on
+    /// (`26fa98e`: `[mem.iter.excl]` — the loop holds a read claim on
     /// its container for the loop's whole extent). Returns whether it
     /// reported, so moves can recover as reads instead of cascading
     /// into the old E1001 reads-as-moves accident (#15).
@@ -4010,7 +4010,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// EG3 (eg03): every local a statement emitted since `from` may
+    /// EG3 (wolf-lang#491): every local a statement emitted since `from` may
     /// write — an `Init`, `Mutate` or `Move` of a place based on it, or
     /// a nested call's `mut`/`take` lend of one. Closure bodies are
     /// counted too (they do not run here, but counting them only
@@ -4052,13 +4052,13 @@ impl<'t> Lowerer<'t> {
         out
     }
 
-    /// s168 — the check that decides whether lending a container
+    /// wolf-lang#428 — the check that decides whether lending a container
     /// ELEMENT is sound.
     ///
     /// A `mut` argument is exclusive for the WHOLE call, and the rest
     /// of the argument list is evaluated inside that claim.
     ///
-    /// s178 (#449) — and the extent is the argument evaluation and
+    /// wolf-lang#450 (#449) — and the extent is the argument evaluation and
     /// NOTHING ELSE. `[mem.tier0.excl.1]` reads "at every program
     /// point", so a claim an `if` or `match` arm made is not live at
     /// the join and a call after the join does not conflict with it.
@@ -4084,7 +4084,7 @@ impl<'t> Lowerer<'t> {
     /// spilled field (`f(mut r.a, g(mut r))`) loses the callee's write
     /// to the writeback instead, which is wrong more quietly still.
     ///
-    /// s186 (wolf-lang#476, ruled 2026-09-30 as "two-phase reads",
+    /// wolf-lang#485 (wolf-lang#476, ruled 2026-09-30 as "two-phase reads",
     /// `[mem.tier0.excl.4]`) — a later argument may READ the claimed
     /// place (the claim takes effect at call entry, and every such
     /// read ends before it), but a WRITE or a MOVE of it inside a later
@@ -4095,7 +4095,7 @@ impl<'t> Lowerer<'t> {
     /// OWN top-level place and what it put on the call surface are
     /// [`crate::excl`]'s.
     ///
-    /// s192 (wolf-lang#487) — `arg_muts` includes a `mut` receiver's
+    /// wolf-lang#495 (wolf-lang#487) — `arg_muts` includes a `mut` receiver's
     /// claims, because the receiver is the first argument:
     /// `(mut xs).push({ xs = [9]; 5 })` is the twin of the block write
     /// above and printed `1 9` on every lane through 0.2.19.
@@ -4111,7 +4111,7 @@ impl<'t> Lowerer<'t> {
         let mut hits: Vec<(PlaceId, Span, PlaceId, Span, &'static str)> = Vec::new();
         let mut accesses: Vec<(PlaceId, Span, &'static str)> = Vec::new();
         for (bi, block) in self.blocks.iter().enumerate() {
-            // s178 (#449): the extent is what THIS argument emitted,
+            // wolf-lang#450 (#449): the extent is what THIS argument emitted,
             // and nothing else. A block that already existed when the
             // mark was taken cannot hold a statement this argument
             // emitted — except the mark's own block, from the mark's
@@ -4232,7 +4232,7 @@ impl<'t> Lowerer<'t> {
             TyKind::Nominal { module, name, args } => {
                 match self.sigs.get(*module as usize, name)? {
                     ItemSig::Struct(ss) => {
-                        // s94: an applied generic struct's fields answer
+                        // `2c6980a`: an applied generic struct's fields answer
                         // with the ARGUMENT type where the declaration
                         // wrote the bare parameter (`v: T` under `Box[
                         // List[int]]` is the List — region content the
@@ -4288,7 +4288,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s213 (wolf-lang#579): `base.member` where `base` names an
+    /// `bc173bf` (wolf-lang#579): `base.member` where `base` names an
     /// imported module (no local shadows it) and `member` one of its
     /// module items — the (module, item) pair.
     fn qualified_item(
@@ -4312,7 +4312,7 @@ impl<'t> Lowerer<'t> {
     }
 
     /// A module item's place: `name` in `module` (this module's bare
-    /// name, or the module a qualified `m.X` names — s213).
+    /// name, or the module a qualified `m.X` names — `bc173bf`).
     fn global_place(
         &mut self,
         module: usize,
@@ -4322,7 +4322,7 @@ impl<'t> Lowerer<'t> {
         let Some(ItemSig::Global(g)) = self.sigs.get(module, &name) else {
             return None;
         };
-        // kw09 (`[mem.static.2]`, K11 = A): every read and
+        // wolf-lang#576 (`[mem.static.2]`, K11 = A): every read and
         // write of a module `var` is raw-tier — it is
         // shared by every task, and the safe tier's
         // data-race freedom does not reach it. One report
@@ -4392,7 +4392,7 @@ impl<'t> Lowerer<'t> {
                 let m = MemberExpr::cast(e)?;
                 let base = m.base()?;
                 let member = m.member()?;
-                // s213 (wolf-lang#579): `m.X`, another module's item read
+                // `bc173bf` (wolf-lang#579): `m.X`, another module's item read
                 // through its module's name, is that item's place — the
                 // ring a `var` needs and exclusivity reach it as they
                 // reach the bare name in its own module.
@@ -4434,13 +4434,13 @@ impl<'t> Lowerer<'t> {
                 let copy = field_ty.map(|t| is_copy(self.sigs, t, 0)).unwrap_or(false);
                 Some((self.places.intern(place, copy), field_ty))
             }
-            // s21 — container element access: `pool[h]` / `xs[i]`.
+            // container element access: `pool[h]` / `xs[i]`.
             // The container is the place base ([mem.shared.handle.3]);
             // every element is one `Opaque` place. Index operands
             // evaluate here (left-to-right law) and the access emits
             // its check: a generational `handle-check` on pools (trap
             // `stale-handle`, X5) or a bounds `checked-op` on lists
-            // (trap `bounds`, D25). A refusal inside the index returns
+            // (trap `bounds`). A refusal inside the index returns
             // `None`; the caller's value fallback re-raises it.
             SyntaxKind::BracketApply => {
                 let b = wolf_ast::BracketApply::cast(e)?;
@@ -4451,9 +4451,9 @@ impl<'t> Lowerer<'t> {
                     container,
                     Some(TyKind::Pool(_) | TyKind::List(_) | TyKind::Map(..))
                 ) {
-                    return None; // not a container place (s17 surface)
+                    return None; // not a container place (sema's surface)
                 }
-                // s227 (#660): the index's own value is kept for the
+                // wolf-lang#666 (#660): the index's own value is kept for the
                 // one position that KEEPS it — a `Map` store's key
                 // (`lower_assign`).
                 let mut index = Val::none();
@@ -4476,13 +4476,13 @@ impl<'t> Lowerer<'t> {
                     proj,
                 };
                 let elem_ty = self.expr_ty(e.span);
-                // s152: `m[k]` READS as `V ! {none}` — a fresh value
+                // wolf-lang#324: `m[k]` READS as `V ! {none}` — a fresh value
                 // answered by the lookup, so the place copies exactly
                 // when `V` does (an `int`-valued map is read twice
                 // without a move); the union wrapper is the row, not
                 // storage.
                 //
-                // s157 (#313): every container reads its element type
+                // wolf-lang#358 (#313): every container reads its element type
                 // off the CONTAINER, never off the access's own span.
                 // An access in TARGET position (`xs[i] = v`) is a
                 // place, not a typed expression, so sema records
@@ -4523,7 +4523,7 @@ impl<'t> Lowerer<'t> {
                         });
                         self.blocks[self.cur.0 as usize].trap = true;
                     }
-                    // s152 (`[mem.map.absent]`): a `Map` index never
+                    // wolf-lang#324 (`[mem.map.absent]`): a `Map` index never
                     // traps — an absent key is the `none` row on the
                     // read and an insert on the write.
                     Some(TyKind::Map(..)) => {}
@@ -4604,11 +4604,11 @@ impl<'t> Lowerer<'t> {
     /// `char` literal on a `Map` keyed by that type) is a `Lit`, by
     /// value; a plain local of any `Copy` type — an integer index, a
     /// `str`/`char`/`bool` key, a `Pool` handle — is a `Sym` (R3's
-    /// spelling, eg01b: the maintainer's ruling widened R1/R3 from
+    /// spelling, wolf-lang#463: R1/R3 were widened on 2026-09-26 from
     /// integer locals to `Copy` ones); everything else — an
     /// expression, an escaped or interpolated string, a signed literal,
     /// a local whose type is not `Copy` — is `Opaque`, one place with
-    /// every index (item 2, the default). EG3 (eg03): on a `List`, a
+    /// every index (item 2, the default). EG3 (wolf-lang#491): on a `List`, a
     /// plain `int` local plus a positive integer literal (`xs[i + 1]`)
     /// is an `Off`, R1's spelling; any other sum, a difference, a zero
     /// offset and a parenthesized index stay `Opaque`.
@@ -4640,7 +4640,7 @@ impl<'t> Lowerer<'t> {
                 _ => Proj::Opaque,
             };
         }
-        // EG3's R1 spelling (eg03): `i + k` on a `List`, `i` a plain
+        // EG3's R1 spelling (wolf-lang#491): `i + k` on a `List`, `i` a plain
         // `int` local, `k` a positive integer literal. Whether `i` keeps
         // its value between two uses is the call surface's question
         // (`CallSurface::unstable`), not this one.
@@ -4725,7 +4725,7 @@ impl<'t> Lowerer<'t> {
 
     fn emit_move(&mut self, place: PlaceId, span: Span) {
         self.check_view(place, span);
-        // Module-level state is never move-tracked (s18): a global
+        // Module-level state is never move-tracked: a global
         // read in value position is a read.
         if matches!(self.places.get(place).base, Base::Global(..)) {
             self.push(Stmt::Read { place, span });
@@ -4740,7 +4740,7 @@ impl<'t> Lowerer<'t> {
         }
         // Moving a region value whole: affine transfer — its free is
         // no longer this frame's ([mem.region.freeze.2]). Moving it
-        // while its window is open is E1005 (s20,
+        // while its window is open is E1005 (
         // [mem.region.freeze.3]): the open pins the handle.
         if self.places.get(place).proj.is_empty()
             && let Base::Local(l) = self.places.get(place).base
@@ -4756,8 +4756,8 @@ impl<'t> Lowerer<'t> {
         self.check_view(place, span);
         // A whole-place (re)binding replaces the value; a projected
         // init writes *into* the value — frozen data rejects the
-        // latter (s20, [mem.region.freeze.1]). A `read` parameter
-        // rejects both (s72, D39: the binding holds the caller's
+        // latter ([mem.region.freeze.1]). A `read` parameter
+        // rejects both (`26fa98e`: the binding holds the caller's
         // value for the whole call).
         let projected = !self.places.get(place).proj.is_empty();
         if projected {
@@ -4795,14 +4795,14 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    // ------------------------------------------- the unsafe tier (s22) ----
+    // ------------------------------------------- the unsafe tier ----
 
     fn in_unsafe(&self) -> bool {
         self.unsafe_depth > 0
     }
 
     /// E1301 — the missing-ring error. States the ring, never
-    /// moralizes: the raw tier is simpler, not scarier (D11).
+    /// moralizes: the raw tier is simpler, not scarier.
     fn require_unsafe(&mut self, what: &str, span: Span) {
         if self.in_unsafe() {
             return;
@@ -4863,7 +4863,7 @@ impl<'t> Lowerer<'t> {
 
     /// `assume noalias p, q` ([mem.unsafe.raw.2]): operands must be
     /// raw pointers (E1304) inside the ring (E1301); the fact licenses
-    /// O5 and its violation is P5 — checked dynamically by s23/is04,
+    /// O5 and its violation is P5 — checked dynamically by the miri-lite and the oracle,
     /// never approximated here.
     fn lower_assume(&mut self, stmt: &'t GreenNode) -> R<()> {
         self.require_unsafe("`assume noalias`", stmt.span);
@@ -4907,7 +4907,7 @@ impl<'t> Lowerer<'t> {
     }
 
     /// `borrow r from p` — re-entry door 1 ([mem.unsafe.door]).
-    /// Static requirements, checked locally (D11: each op's rule is
+    /// Static requirements, checked locally (each op's rule is
     /// short and local): the ring (E1301), a `region` left operand and
     /// a `*T` right operand (E1305). The claim itself — p addresses
     /// r's live allocation, correctly typed — is the P6 obligation,
@@ -4975,7 +4975,7 @@ impl<'t> Lowerer<'t> {
 
     /// A raw-pointer element access `p[i]` ([mem.unsafe.raw.1]):
     /// C-shaped, no bounds, no validity — statically only the ring is
-    /// required; the access is recorded for s23/is04 attribution
+    /// required; the access is recorded for the miri-lite's and the oracle's attribution
     /// (P1/P3/P4/L1/L2, writes additionally P2/T2).
     fn raw_index(&mut self, e: &'t GreenNode, write: bool) -> R<()> {
         let verb = if write {
@@ -5013,7 +5013,7 @@ impl<'t> Lowerer<'t> {
         Ok(())
     }
 
-    /// kw06: prefix `*p` — `p[0]` spelled as a dereference
+    /// wolf-lang#565: prefix `*p` — `p[0]` spelled as a dereference
     /// ([mem.unsafe.raw.1]). The same ring requirement and the same
     /// attribution statement as `raw_index`; the pointer's own read is
     /// a separate statement when it is a place.
@@ -5041,7 +5041,7 @@ impl<'t> Lowerer<'t> {
         Ok(())
     }
 
-    /// s213 (wolf-lang#577): the raw element a field path is rooted at
+    /// `bc173bf` (wolf-lang#577): the raw element a field path is rooted at
     /// — `p[i]` through a raw pointer, or `*p` (through parens) — when
     /// `e` is `root.f`, `root.f.g`, ….
     fn raw_field_root(&self, e: &'t GreenNode) -> Option<&'t GreenNode> {
@@ -5114,7 +5114,7 @@ impl<'t> Lowerer<'t> {
                         break;
                     }
                 }
-                // s21: the recorded RC drop, LIFO with the defers
+                // the recorded RC drop, LIFO with the defers
                 // ([mem.shared.drop.1]); drop-if-live semantics, so a
                 // moved-away local's drop never re-fires. The
                 // declaration span is the anchor.
@@ -5140,8 +5140,8 @@ impl<'t> Lowerer<'t> {
     /// Evaluate an expression for its value: a place moves (or
     /// copies); everything else recurses structurally in evaluation
     /// order (`[mem.model.order]`). Returns the value's region
-    /// provenance (s19).
-    /// An expression's value and its region provenance. s252
+    /// provenance.
+    /// An expression's value and its region provenance. wolf-lang#824
     /// (`[mem.region.scalar]`): a scalar-only value carries none, so the
     /// rule is applied once here, over every form below.
     fn eval_value(&mut self, e: &'t GreenNode) -> R<Val> {
@@ -5153,7 +5153,7 @@ impl<'t> Lowerer<'t> {
         match e.kind {
             SyntaxKind::LiteralExpr => Ok(Val::none()),
             SyntaxKind::PathExpr | SyntaxKind::MemberExpr | SyntaxKind::BracketApply => {
-                // s22: `p[i]` through a raw pointer is a raw-tier
+                // `p[i]` through a raw pointer is a raw-tier
                 // access, not a container place.
                 if self.is_raw_index(e) {
                     self.raw_index(e, false)?;
@@ -5203,12 +5203,12 @@ impl<'t> Lowerer<'t> {
                     // A `Copy` use duplicates a region-free scalar:
                     // no site flows (this is what keeps a Copy field
                     // read from pinning its parent's region).
-                    // s153 (#310): a `str` is `Copy` — its two-word
+                    // wolf-lang#322 (#310): a `str` is `Copy` — its two-word
                     // view copies — but the BYTES it views live where
                     // they were built, so a `str` read carries the
                     // place's sites (`[mem.region.escape]`: a
                     // region-built `str` leaving its frame is E1010).
-                    // s160 (#321) extended this from whole-local reads
+                    // wolf-lang#373 (#321) extended this from whole-local reads
                     // to PROJECTED ones: `d.title` out of a
                     // region-local `Doc` returned `regions` from freed
                     // bytes, because a `Copy` field read flowed no
@@ -5222,7 +5222,7 @@ impl<'t> Lowerer<'t> {
                     // never unsound, and `copy` is the first rung.
                     let str_view = self.is_str_expr(e.span);
                     let mut val = if self.places.is_copy(place) && !str_view {
-                        // s229 (#665): a fn value is a word, but a
+                        // wolf-lang#697 (#665): a fn value is a word, but a
                         // closure that captured a channel is still one
                         // when it is read out of its binding.
                         let mut v = Val::none();
@@ -5251,7 +5251,7 @@ impl<'t> Lowerer<'t> {
                 {
                     return self.eval_value(base);
                 }
-                // s21: a bracket access that did not resolve to a
+                // a bracket access that did not resolve to a
                 // container place (temporary receiver, or a refusal
                 // inside the index that `as_place` could not carry) —
                 // re-evaluate the constituents so the refusal
@@ -5273,7 +5273,7 @@ impl<'t> Lowerer<'t> {
                     }
                     return Ok(val);
                 }
-                // s233 (wolf-lang#678): a declared fn named as a value.
+                // wolf-lang#727 (wolf-lang#678): a declared fn named as a value.
                 // If it may leave a proc running with what it is handed,
                 // no call through the value can be asked.
                 if let Some((key, name)) = self.fn_item_named(e) {
@@ -5295,7 +5295,7 @@ impl<'t> Lowerer<'t> {
                         }
                     }
                 }
-                // s153 (#310, `[mem.region.escape]`): a hole makes this
+                // wolf-lang#322 (#310, `[mem.region.escape]`): a hole makes this
                 // a BUILT str — `+` is defined as `"{s}{u}"`
                 // (`[type.str.concat]`), so the two are one allocation
                 // site in the ambient region. A plain literal's bytes
@@ -5329,7 +5329,7 @@ impl<'t> Lowerer<'t> {
             SyntaxKind::BinExpr => self.eval_bin(e),
             SyntaxKind::CastExpr => {
                 let inner = CastExpr::cast(e).and_then(|c| c.expr());
-                // s98 (D47) — a dyn cast: the pair's data half
+                // `de9b737` — a dyn cast: the pair's data half
                 // borrows the operand PLACE. Deriving the pair READS
                 // the place (never moves it — same Tree Borrows rule
                 // as the raw bridge below); the borrow is claimed
@@ -5345,7 +5345,7 @@ impl<'t> Lowerer<'t> {
                         // Sema admits only place-shaped operands
                         // (E0810); a shape its syntax passes and this
                         // checker cannot name is the conservative
-                        // reading's residue, recorded for D47.
+                        // reading's residue, recorded for later.
                         return Err(NotYet {
                             construct: "a dyn cast of a place this checker cannot name (D47's conservative reading)",
                             span: e.span,
@@ -5357,7 +5357,7 @@ impl<'t> Lowerer<'t> {
                     self.unclaimed_pairs.push((e.span, false));
                     return Ok(val);
                 }
-                // s22 — a raw pointer bridge ([mem.prov.expose]):
+                // a raw pointer bridge ([mem.prov.expose]):
                 // ring-gated; the operand is *read*, never moved —
                 // deriving a pointer is not a use (Tree Borrows), and
                 // `r as *u8` must leave the region value live.
@@ -5391,7 +5391,7 @@ impl<'t> Lowerer<'t> {
                 }
             }
             SyntaxKind::RangeExpr => {
-                // s37: `^n` endpoints (D25 end-relative slicing) read
+                // `01ab40c`: `^n` endpoints (end-relative slicing) read
                 // their inner offset expression; the marker itself has
                 // no place effects.
                 for end in RangeExpr::cast(e).expect("kind").endpoints() {
@@ -5421,7 +5421,7 @@ impl<'t> Lowerer<'t> {
                 self.demand_payload_outlives_frame(&val, e.span, "propagated");
                 // The ok edge carries no error.
                 val.payload.clear();
-                // `?` is a branch (D30): the error edge leaves the
+                // `?` is a branch: the error edge leaves the
                 // function, running errdefers + defers (LIFO).
                 let err = self.new_block();
                 let ok = self.new_block();
@@ -5437,7 +5437,7 @@ impl<'t> Lowerer<'t> {
                 Ok(val)
             }
             SyntaxKind::CallExpr => self.eval_call(e),
-            // `[a, b, c]` (s158, `[type.list.lit.value]`): the value is
+            // `[a, b, c]` (wolf-lang#357, `[type.list.lit.value]`): the value is
             // a FRESH `List[T]` allocated into the ambient region
             // ([mem.region.create.3]) with the elements stored into
             // it — exactly what `List[T]()` plus a `push` per element
@@ -5552,7 +5552,7 @@ impl<'t> Lowerer<'t> {
             SyntaxKind::RegionValue => self.eval_region_value(e),
             SyntaxKind::InBlock => self.eval_in_block(e),
             SyntaxKind::FreezeExpr => self.eval_freeze(e),
-            // s22 — ring 1: the block's value crosses back into the
+            // ring 1: the block's value crosses back into the
             // safe tier, where every safe-tier invariant re-applies
             // (the re-entry contract: what comes out is an ordinary,
             // fully-typed value — doors and handle checks vouched for
@@ -5574,13 +5574,13 @@ impl<'t> Lowerer<'t> {
                 });
                 Ok(val)
             }
-            // Inline C and asm have no pinned semantics (c10: s48/s50)
+            // Inline C and asm have no pinned semantics (c10)
             // — only the rule that they are unsafe-tier.
             SyntaxKind::InlineC | SyntaxKind::AsmExpr => Err(NotYet {
                 construct: "inline C / asm (unsafe tier)",
                 span: e.span,
             }),
-            // s73 — the conc surface. The single-threaded check CFG
+            // `8f49989` — the conc surface. The single-threaded check CFG
             // models each construct conservatively: task closures run
             // "once, here" (captures are by-copy reads per S-10;
             // E1101 already rejected cross-task mutation), select
@@ -5606,7 +5606,7 @@ impl<'t> Lowerer<'t> {
     /// opened; the ambient is untouched until `in` (X4).
     fn eval_region_value(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = RegionValue::cast(e).expect("kind");
-        // The cap budget (s132, [mem.region.cap.1]) evaluates at
+        // The cap budget (wolf-lang#204, [mem.region.cap.1]) evaluates at
         // creation: an int expr — walked for the move/loan facts it
         // may carry, placeless for this tier.
         if let Some(cap) = d.cap()
@@ -5633,11 +5633,11 @@ impl<'t> Lowerer<'t> {
     /// free (`[mem.region.create.1]`): the block body runs with the
     /// region ambient; the exit frees it wholesale (unless the affine
     /// value was moved away — then the free is no longer ours, and
-    /// s20 owns the rest of that story).
+    /// the region checker owns the rest of that story).
     fn eval_region_block(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = RegionBlock::cast(e).expect("kind");
         // The cap budget evaluates at creation, OUTSIDE the region's
-        // scope and ambient (s132, [mem.region.cap.1]).
+        // scope and ambient (wolf-lang#204, [mem.region.cap.1]).
         if let Some(cap) = d.cap()
             && let Some(v) = cap.value()
         {
@@ -5661,7 +5661,7 @@ impl<'t> Lowerer<'t> {
         self.push_scope();
         if let Some(t) = name_tok {
             // The sugar name is an affine region-typed binding,
-            // usable by `in name { }` (and, illegally until s20's
+            // usable by `in name { }` (and, illegally until the region checker's
             // E1005, by `move`).
             let ty = self.local_tys.get(&t.span).map(|&id| Ty {
                 table: &self.tb.table,
@@ -5704,7 +5704,7 @@ impl<'t> Lowerer<'t> {
     /// (`[mem.region.create.3]`). Re-entering an already-open region
     /// is idempotent — openness is depth-counted
     /// (`[mem.region.open.1]`). Not a free: no escape sweep here.
-    /// Since s20, `r` may also be a one-step field path (`in h.child`)
+    /// Since the region checker, `r` may also be a one-step field path (`in h.child`)
     /// — opening a region through the iso edge that stashes it; the
     /// antichain check (`[mem.region.multiopen]`) decides whether the
     /// open is legal, and a frozen region refuses to open at all.
@@ -5787,7 +5787,7 @@ impl<'t> Lowerer<'t> {
         Ok(val)
     }
 
-    /// `freeze r` / `freeze region { … }` — promotion to `imm` (s20,
+    /// `freeze r` / `freeze region { … }` — promotion to `imm` (
     /// `[mem.region.freeze.1]`): consumes the affine region value (a
     /// move — E1005 fires at the chokepoint if the window is open,
     /// `[mem.region.freeze.3]`), then relabels the whole owned
@@ -5876,7 +5876,7 @@ impl<'t> Lowerer<'t> {
         Ok(val)
     }
 
-    /// `copy region name? { … }` (s216, `[mem.region.copyout]`,
+    /// `copy region name? { … }` (`647b4d1`, `[mem.region.copyout]`,
     /// wolf-lang#612): the block runs with its region ambient exactly as
     /// `region { … }` does, and at the closing brace its VALUE is
     /// deep-copied into the region that was ambient at the block's
@@ -5969,7 +5969,7 @@ impl<'t> Lowerer<'t> {
         Ok(out)
     }
 
-    /// s216 (`[mem.region.copyout]`): the first part of a type that
+    /// `647b4d1` (`[mem.region.copyout]`): the first part of a type that
     /// `copy region { … }` cannot copy out of its region — `None` when
     /// the whole value can be made independent (scalars, `str`, ranges,
     /// handles, `List`, `Map`, structs, tuples, enums, error rows and
@@ -5980,7 +5980,7 @@ impl<'t> Lowerer<'t> {
         self.copy_out_refusal_in(t, depth, &mut Vec::new(), false)
     }
 
-    /// s255 (`[mem.region.outer-write]`): the same question for the
+    /// wolf-lang#859 (`[mem.region.outer-write]`): the same question for the
     /// materializing copy a store into an outer value makes, where a
     /// TYPE PARAMETER is admitted: this tier lowers a generic body once
     /// with its parameters rigid (std's `map.set` is `m[k] = copy v`
@@ -6106,7 +6106,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s216: E1010 for a `copy region { … }` whose value's type has a
+    /// `647b4d1`: E1010 for a `copy region { … }` whose value's type has a
     /// part the copy cannot make independent of the dying region.
     fn refuse_copy_out(&mut self, rid: RegionId, what: &str, copy_span: Span, close_span: Span) {
         self.conflicted = true;
@@ -6164,25 +6164,25 @@ impl<'t> Lowerer<'t> {
             return Ok(Val::none());
         };
         match d.op().map(|t| t.kind) {
-            // kw06: `*p` reads through a raw pointer.
+            // wolf-lang#565: `*p` reads through a raw pointer.
             Some(SyntaxKind::Star) => {
                 self.raw_deref(e, false)?;
                 Ok(Val::none())
             }
-            // s155 (`[type.trait.op]`): `-x` on a user type or a type
+            // wolf-lang#328 (`[type.trait.op]`): `-x` on a user type or a type
             // parameter is `Neg.neg(x)` — a read argument, a call
             // result.
             Some(SyntaxKind::Minus) if self.op_dispatches(e.span) => {
                 self.eval_op_dispatch(e, [Some(operand), None])
             }
-            // s216 (`[mem.region.copyout]`, wolf-lang#612): `copy
+            // `647b4d1` (`[mem.region.copyout]`, wolf-lang#612): `copy
             // region { … }` — the block's value leaves as a copy made
             // in the enclosing region before the free.
             Some(SyntaxKind::CopyKw) if operand.kind == SyntaxKind::RegionBlock => {
                 self.eval_copied_block(operand, e.span)
             }
             Some(SyntaxKind::CopyKw) => {
-                // s255 (`[mem.region.outer-write]`): `copy e` written at
+                // wolf-lang#859 (`[mem.region.outer-write]`): `copy e` written at
                 // a store into an OUTER value — a `mut` parameter's
                 // place, or a binding outside an enclosing `region`/`in`
                 // block — is the MATERIALIZING copy `copy region { }`
@@ -6192,7 +6192,7 @@ impl<'t> Lowerer<'t> {
                 // there, every `List`/`Map` gets a fresh buffer there.
                 // So the copy is a fresh site in that region and shares
                 // no byte with anything — not the operand's `str`s
-                // (ruling #35's sharing copy is the one for every other
+                // (the sharing copy is the one for every other
                 // position), not the block's. A value a copy cannot make
                 // independent (a region value, a fn value, a cell, a
                 // handle, a type parameter) is refused by name, as
@@ -6263,7 +6263,7 @@ impl<'t> Lowerer<'t> {
                         self.ride_shared_bytes(place, ty, &mut out);
                         return Ok(out);
                     }
-                    // s207 (wolf-lang#540): "a `str`'s bytes are
+                    // wolf-lang#547 (wolf-lang#540): "a `str`'s bytes are
                     // immutable and the copy shares them"
                     // (`[mem.tier0.move.3]`) — native and release lower
                     // `copy s` as `s`, and lupin answers the same — so
@@ -6273,7 +6273,7 @@ impl<'t> Lowerer<'t> {
                     // outlive this frame, so they can never escape a
                     // region in it, and E1004's fix-it ("`copy` the
                     // value into its container's region") keeps the
-                    // meaning it had. Until s207 the copy carried no
+                    // meaning it had. Until wolf-lang#547 the copy carried no
                     // site at all, so `region scratch { let s = "re" +
                     // "gions"; let t = copy s; t }` printed from freed
                     // bytes on all three tiers while lupin traps
@@ -6294,13 +6294,13 @@ impl<'t> Lowerer<'t> {
                     }
                     Ok(Val::none())
                 } else {
-                    // s252 (wolf-lang#816, `[mem.tier0.move.3]`): `copy e`
+                    // wolf-lang#824 (wolf-lang#816, `[mem.tier0.move.3]`): `copy e`
                     // of a non-place — a call result, a block — is the
                     // same duplicate as a place's: the lowering deep-copies
                     // it into the ambient region (wolf_wir's
                     // `deep_copy_in`), so it is a fresh allocation there
                     // and shares only the `str` bytes it reaches, never
-                    // the operand's placement. Before s252 the operand's
+                    // the operand's placement. Before wolf-lang#824 the operand's
                     // sites passed through, so `m.s = copy g(mut t)` was
                     // E1004 "from `t`'s region" — the store E1004's own
                     // note says `copy` repairs.
@@ -6312,7 +6312,7 @@ impl<'t> Lowerer<'t> {
                     if is_copy(self.sigs, t, 0) {
                         // A `Copy` value is its own copy; a `str` shares
                         // its bytes and carries their sites, a
-                        // parameter's pseudo-site excepted (s207).
+                        // parameter's pseudo-site excepted (wolf-lang#547).
                         let mut v = inner;
                         v.sites
                             .retain(|s| !self.sites[s.0 as usize].kind.is_param());
@@ -6356,7 +6356,7 @@ impl<'t> Lowerer<'t> {
                     // `trap(use-after-move)` at the read
                     // (`[mem.tier0.move.2]`).
                     //
-                    // The leaf the maintainer moved in wolf-book ch07
+                    // The leaf moved in wolf-book ch07
                     // §7.2 is a `str`, and `str` is `Copy`
                     // (`is_copy`, above), so `use_value` lowered the
                     // whole expression as a read: no `Stmt::Move` was
@@ -6409,7 +6409,7 @@ impl<'t> Lowerer<'t> {
     }
 
     // ------------------------------------------- the conc surface ----
-    // (s73 — see the dispatch comment: single-threaded conservative
+    // (`8f49989` — see the dispatch comment: single-threaded conservative
     // models; the cross-task laws are typing's and the runtime's.)
 
     /// Declare + init one binder at `span`, typed from sema's locals.
@@ -6452,7 +6452,7 @@ impl<'t> Lowerer<'t> {
     /// A closure: the body models as "runs once, here" — captured
     /// reads are reads, closure locals live in their own scope. The
     /// closure VALUE carries no sites, but it BORROWS every captured
-    /// place (s105 — the s98 pair design, plural): sema's capture
+    /// place (`fc7fdec` — the `de9b737` pair design, plural): sema's capture
     /// record names them, each becomes a shared borrow claimed where
     /// the value lands (a spawn argument's call surface, a binding's
     /// scoped loans), and writes under a live closure refuse through
@@ -6522,7 +6522,7 @@ impl<'t> Lowerer<'t> {
             Some(b) => self.eval_value(b)?,
             None => Val::none(),
         };
-        // s150 (#300): the tail leaves the closure — a capturing
+        // wolf-lang#315 (#300): the tail leaves the closure — a capturing
         // closure produced there (`fn(f, g) fn(x) f(g(x))`) is claimed
         // by that exit, its captured values demanded to outlive the
         // frame, exactly as a function's return claims one.
@@ -6536,7 +6536,7 @@ impl<'t> Lowerer<'t> {
         if borrowed.is_empty() {
             return Ok(Val::none());
         }
-        // s229 (wolf-lang#665): a closure that captured a channel able
+        // wolf-lang#697 (wolf-lang#665): a closure that captured a channel able
         // to carry bytes sends what it is called with, and what it
         // builds wherever it is called.
         let sends = borrowed
@@ -6601,7 +6601,7 @@ impl<'t> Lowerer<'t> {
             let arm_block = self.new_block();
             self.goto(fan, arm_block);
             self.cur = arm_block;
-            // s233 (wolf-lang#678): an arm that receives from a local
+            // wolf-lang#727 (wolf-lang#678): an arm that receives from a local
             // receives an exit when that local is a proc's monitor —
             // the proc is gone ([conc.proc.kill] step 4 delivers after
             // its regions are freed).
@@ -6680,7 +6680,7 @@ impl<'t> Lowerer<'t> {
     /// frame, so they are not lent for a call's extent the way
     /// `f(args)`'s are.
     ///
-    /// s170 (wolf-lang#312): but a FROZEN argument is shared, not
+    /// wolf-lang#430 (wolf-lang#312): but a FROZEN argument is shared, not
     /// moved. `[mem.region.freeze.1]` makes frozen data immutable
     /// forever and shareable across threads, and `[conc.chan.imm]`
     /// says `imm` data crosses by reference with no move — so the
@@ -6699,7 +6699,7 @@ impl<'t> Lowerer<'t> {
     /// what makes `[abi.native.procenv]`'s per-proc copy honest.
     fn eval_spawn(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = wolf_ast::SpawnExpr::cast(e).expect("kind");
-        // s229 (wolf-lang#678, the spawn twin of #665): the arguments
+        // wolf-lang#697 (wolf-lang#678, the spawn twin of #665): the arguments
         // as the frame rule reads them — a proc outlives the frame
         // that spawned it, with whatever it was handed.
         let mut flows: Vec<ArgFlow<'t>> = Vec::new();
@@ -6745,7 +6745,7 @@ impl<'t> Lowerer<'t> {
         Ok(Val::none())
     }
 
-    /// s233 (wolf-lang#678's helper half, `[conc.proc.arg]`): what this
+    /// wolf-lang#727 (wolf-lang#678's helper half, `[conc.proc.arg]`): what this
     /// spawn tells the must-join check. Arguments that can name a
     /// parameter's bytes or the caller region's raise an obligation the
     /// frame must meet before it returns; in a closure or a nested fn,
@@ -6845,7 +6845,7 @@ impl<'t> Lowerer<'t> {
                 Ok(Val::none())
             }
             _ => {
-                // s155 (`[type.trait.op]`): an operator carrying a
+                // wolf-lang#328 (`[type.trait.op]`): an operator carrying a
                 // dispatch record is a trait call — its operands are
                 // read arguments (lent for the call, never moved), and
                 // a non-`Copy` answer is a call result of its own.
@@ -6872,12 +6872,12 @@ impl<'t> Lowerer<'t> {
                     self.push(Stmt::CheckedOp { span: e.span });
                     self.blocks[self.cur.0 as usize].trap = true;
                 }
-                // s153 (wolf-lang#310, `[mem.region.escape]`): `+` on
+                // wolf-lang#322 (wolf-lang#310, `[mem.region.escape]`): `+` on
                 // `str` operands builds a fresh `str`
                 // (`[type.str.concat]`) — an allocation in the ambient
                 // region at the site of the `+`, never in an operand's.
                 // The operands' own sites do not flow: their bytes
-                // were COPIED into the new allocation. Before s153 the
+                // were COPIED into the new allocation. Before wolf-lang#322 the
                 // result was a site-free copy view, so a `str` built
                 // by `+` inside `region scratch { }` and returned (or
                 // sent) read freed bytes with no diagnostic.
@@ -6891,7 +6891,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s160 (wolf-lang#321, `[mem.region.escape]`): does this call
+    /// wolf-lang#373 (wolf-lang#321, `[mem.region.escape]`): does this call
     /// MATERIALIZE a `str` — build a genuinely new byte sequence —
     /// rather than answer a view of its receiver?
     ///
@@ -6947,7 +6947,7 @@ impl<'t> Lowerer<'t> {
         self.is_str_expr(recv.span)
     }
 
-    /// s171 (wolf-lang#392, `[mem.str.view]`): does this call answer a
+    /// wolf-lang#422 (wolf-lang#392, `[mem.str.view]`): does this call answer a
     /// VIEW of a `str` receiver — a subslice of the receiver's own
     /// storage — rather than build fresh bytes?
     ///
@@ -7020,7 +7020,7 @@ impl<'t> Lowerer<'t> {
     }
 
     /// Is the expression at `span` typed `str`, or `str` behind an
-    /// error row (s160)? A raising producer's result is the same
+    /// error row (wolf-lang#373)? A raising producer's result is the same
     /// materialization whether or not the row is still on it.
     fn is_str_or_str_row(&self, span: Span) -> bool {
         let Some(t) = self.expr_ty(span) else {
@@ -7035,7 +7035,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s216 (wolf-lang#618): the receiver's type of a method call
+    /// `647b4d1` (wolf-lang#618): the receiver's type of a method call
     /// spelled `recv.m(…)` / `(mut recv).m(…)`.
     fn expr_ty_of_receiver(&self, d: &CallExpr<'t>) -> Option<Ty<'_>> {
         let base = MemberExpr::cast(d.callee()?)?.base()?;
@@ -7046,7 +7046,7 @@ impl<'t> Lowerer<'t> {
         self.expr_ty(recv.span)
     }
 
-    /// s216 (wolf-lang#618): is this method call one of the builtin
+    /// `647b4d1` (wolf-lang#618): is this method call one of the builtin
     /// surfaces — a receiver whose type sema dispatches to its own
     /// tables (`[type.str]`, the prelude containers and cells, the
     /// conc handles, the raw pointer), never to a declared method?
@@ -7071,7 +7071,7 @@ impl<'t> Lowerer<'t> {
         })
     }
 
-    /// s216 (wolf-lang#618): a call to a host builtin by its prelude
+    /// `647b4d1` (wolf-lang#618): a call to a host builtin by its prelude
     /// name — no declaration (sema records none for the prelude), no
     /// receiver, and no local binding of that name in the way. A host
     /// builtin's `str` lives in the process root arena or in static
@@ -7093,7 +7093,7 @@ impl<'t> Lowerer<'t> {
         self.lookup(&name).is_none() && wolf_sema::prelude::in_prelude(&name)
     }
 
-    /// Is the expression at `span` typed `str` (s153)?
+    /// Is the expression at `span` typed `str` (wolf-lang#322)?
     fn is_str_expr(&self, span: Span) -> bool {
         self.expr_ty(span)
             .is_some_and(|t| matches!(t.kind(), TyKind::Prim(Prim::Str)))
@@ -7153,7 +7153,7 @@ impl<'t> Lowerer<'t> {
 
     fn eval_if(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = IfExpr::cast(e).expect("kind");
-        // s233: a condition the must-join check can read path by path.
+        // wolf-lang#727: a condition the must-join check can read path by path.
         let pj_cond = d.condition().and_then(|c| self.branch_cond(c));
         if let Some(cond) = d.condition() {
             self.eval_value(cond)?;
@@ -7227,7 +7227,7 @@ impl<'t> Lowerer<'t> {
         };
         let scrut_val = scrut_place.map(|(p, sp)| {
             let mut v = self.val_of_place(p, sp);
-            // s165 (#366): a non-`Copy` binding moves its piece out
+            // wolf-lang#401 (#366): a non-`Copy` binding moves its piece out
             // of the scrutinee below — out of the caller's value, when
             // the scrutinee is a `read` parameter.
             v.lent = self.lent_of_place(p, sp);
@@ -7280,7 +7280,7 @@ impl<'t> Lowerer<'t> {
                 }
             }
             if let Some(guard) = arm.guard() {
-                // The guard node wraps its condition expression (s27:
+                // The guard node wraps its condition expression (once,
                 // feeding the wrapper to the walker refused honestly —
                 // now the condition itself evaluates).
                 if let Some(cond) = guard.nodes().find(|n| wolf_ast::is_expr_kind(n.kind)) {
@@ -7326,7 +7326,7 @@ impl<'t> Lowerer<'t> {
 
     fn eval_for(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = ForExpr::cast(e).expect("kind");
-        // s72, D40 ([mem.iter.excl]): iterating a place is a READ
+        // `26fa98e` ([mem.iter.excl]): iterating a place is a READ
         // with a claim held for the loop's extent — never a move. The
         // container stays live behind the walk and after it (the
         // E1001 reads-as-moves accident of #15 died here by ruling);
@@ -7335,7 +7335,7 @@ impl<'t> Lowerer<'t> {
         // is copied at loop entry and carries no claim — the same
         // instant-read model as `Copy` call arguments.
         let mut claimed = false;
-        // EG3's R2 (eg03): `LO..HI` / `LO..=HI` with integer-literal
+        // EG3's R2 (wolf-lang#491): `LO..HI` / `LO..=HI` with integer-literal
         // bounds, as the half-open range of values the index takes.
         let literal_range = d.iterable().and_then(|it| {
             let r = RangeExpr::cast(it)?;
@@ -7357,18 +7357,18 @@ impl<'t> Lowerer<'t> {
                 },
             ))
         });
-        // s207 (wolf-lang#540, `[mem.region.escape]`): the sites an
+        // wolf-lang#547 (wolf-lang#540, `[mem.region.escape]`): the sites an
         // element may name. A `for` binding is read out of its
         // iterable exactly as `xs[i]` is, so it carries what `xs[i]`
         // carries — the place's sites, or the value's — and a piece of
-        // `split`/`words`/`lines` carries its receiver's. Until s207
+        // `split`/`words`/`lines` carries its receiver's. Until wolf-lang#547
         // the binding carried nothing, so `for w in s.words() { last =
         // w }` handed `last` out of the region with no diagnostic while
         // `s.split(",")[0]` was E1010.
         let mut elem_sites: Vec<SiteId> = Vec::new();
-        // s227 (#660): and the bytes the iterable shares.
+        // wolf-lang#666 (#660): and the bytes the iterable shares.
         let mut elem_views: Vec<SiteId> = Vec::new();
-        // s229 (#665): an element of a list of sending closures is one.
+        // wolf-lang#697 (#665): an element of a list of sending closures is one.
         let mut elem_sends: Option<String> = None;
         if let Some(iter) = d.iterable() {
             match self.as_place(iter) {
@@ -7538,7 +7538,7 @@ impl<'t> Lowerer<'t> {
     fn eval_call(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = CallExpr::cast(e).expect("kind");
         let cs = self.calls.get(&e.span).copied();
-        // EG3 (eg03): the statement stream before the callee, receiver
+        // EG3 (wolf-lang#491): the statement stream before the callee, receiver
         // and arguments lower — what they write is `unstable`.
         let call_mark = self.mark();
         let mut surface = CallSurface {
@@ -7554,13 +7554,13 @@ impl<'t> Lowerer<'t> {
             c_call: cs.map(|c| c.c_call).unwrap_or(false),
             unstable: Vec::new(),
         };
-        // s22: a call through the `import c` namespace is unsafe-tier
-        // (D11) — the ring is required, and the call is always emitted
+        // a call through the `import c` namespace is unsafe-tier
+        // — the ring is required, and the call is always emitted
         // as the FFI attribution point ([mem.boundary.ffi]).
         if surface.c_call {
             self.require_unsafe(&format!("the C call `{}`", surface.callee), e.span);
         }
-        // kw11 (`[conc.mm.fence]`): the ambient `fence(o)` — sema
+        // wolf-lang#593 (`[conc.mm.fence]`): the ambient `fence(o)` — sema
         // recorded no call surface for it, exactly where the name is
         // the builtin's. Every order but `seq_cst` is raw-tier (E1301:
         // a weaker fence is reasoned about only beside raw accesses);
@@ -7589,50 +7589,50 @@ impl<'t> Lowerer<'t> {
         // Sites whose data the callee receives by `take`/`mut`: it
         // may embed them in the result (the conservative carry).
         let mut carry: Vec<SiteId> = Vec::new();
-        // s171 (#392): the receiver's own sites, kept apart from
+        // wolf-lang#422 (#392): the receiver's own sites, kept apart from
         // `carry` because a `[mem.str.view]` product subslices the
         // RECEIVER and never an argument — `s.strip_prefix(p)` views
         // `s`, so `p`'s sites must not attach to the result.
         let mut recv_sites: Vec<SiteId> = Vec::new();
-        // s216 (wolf-lang#618): the sites a `read` argument names, for
+        // `647b4d1` (wolf-lang#618): the sites a `read` argument names, for
         // a call whose `str` result may be a view of an argument's
         // bytes (see `declared_str` below). Kept apart from `carry`,
         // which feeds every non-`Copy` result as before.
         let mut read_sites: Vec<SiteId> = Vec::new();
-        // s227 (wolf-lang#660): every argument as the kept-argument
+        // wolf-lang#666 (wolf-lang#660): every argument as the kept-argument
         // rule reads it ([`Self::flow_kept_arguments`]).
         let mut flows: Vec<ArgFlow<'t>> = Vec::new();
-        // s227: the bytes each argument's value shares (`Val::views`),
+        // wolf-lang#666: the bytes each argument's value shares (`Val::views`),
         // in argument order.
         let mut arg_views: Vec<SiteId> = Vec::new();
         // The receiver, when the resolved callee takes `self` and the
         // call site spells `recv.method(…)`.
         let mut receiver_done = false;
-        // kw11: the argument slots that are order operands (marks,
+        // wolf-lang#593: the argument slots that are order operands (marks,
         // never evaluated) when this is an atomic operation on `*T`.
         let mut atomic_orders: &[usize] = &[];
-        // s150 (`[conc.chan.payload]`): `ch.send(v)` — the payload
+        // wolf-lang#315 (`[conc.chan.payload]`): `ch.send(v)` — the payload
         // leaves this frame for a receiver, so it is demanded to
         // outlive the frame exactly as a returned value is.
         let mut chan_send = false;
-        // s233 (wolf-lang#678): the call as the must-join check reads
+        // wolf-lang#727 (wolf-lang#678): the call as the must-join check reads
         // it — each argument's marks, the handles it is handed, and a
         // join or an exit received through the receiver.
         let mut pj_args: Vec<crate::procjoin::ArgEdge> = Vec::new();
         let mut pj_vias: Vec<(u32, u32)> = Vec::new();
         let mut pj_recv: Option<crate::procjoin::Ev> = None;
-        // s233: how many of `arg_views` are the receiver's.
+        // wolf-lang#727: how many of `arg_views` are the receiver's.
         let mut recv_views = 0usize;
-        // s255 (`[mem.region.outer-write]`): the root local of a `mut`
+        // wolf-lang#859 (`[mem.region.outer-write]`): the root local of a `mut`
         // `List`/`Map` receiver — its growth, and a `copy` pushed into
         // it, land in the container's own region.
         let mut recv_container_root: Option<u32> = None;
-        // s270b (wolf-lang#948, `[mem.region.outer-write]`): a builtin
+        // wolf-lang#998 (wolf-lang#948, `[mem.region.outer-write]`): a builtin
         // store's PLAIN element whose copy reaches the heap — the value
         // wolf-lang#385 copies into the container, in the AMBIENT region
         // (`deep_copy_in`, `__wolf_rt_list32_copy`): its span and type.
         let mut stored_copy: Option<(Span, String)> = None;
-        // s255: each `mut` argument's place with the callee's declared
+        // wolf-lang#859: each `mut` argument's place with the callee's declared
         // index for it (the receiver is 0), for the ambient-clean table.
         let mut mut_arg_index: Vec<(PlaceId, u32)> = Vec::new();
         if let Some(cs) = cs
@@ -7663,10 +7663,10 @@ impl<'t> Lowerer<'t> {
                     &mut arg_views,
                 )?;
                 recv_views = arg_views.len();
-                // s227 (#660): the receiver is the call's first
+                // wolf-lang#666 (#660): the receiver is the call's first
                 // argument in the kept-argument rule too.
                 let ty = self.value_ty(recv_expr);
-                // s255: a `mut` receiver is parameter 0; a `mut`
+                // wolf-lang#859: a `mut` receiver is parameter 0; a `mut`
                 // container receiver's root is where its growth lands.
                 if selfp.mode == Some(ParamMode::Mut)
                     && let Some(&(place, _)) = surface.mut_args.first()
@@ -7698,7 +7698,7 @@ impl<'t> Lowerer<'t> {
                         None => None,
                     },
                 });
-                // s233: the receiver is parameter 0.
+                // wolf-lang#727: the receiver is parameter 0.
                 if let Some(f) = flows.last() {
                     let fsites = f.sites.clone();
                     let (fspan, flends) = (f.span, f.lends);
@@ -7727,7 +7727,7 @@ impl<'t> Lowerer<'t> {
                     }
                 }
             }
-            // s21: `clone()` on a `shared` receiver is the recorded
+            // `clone()` on a `shared` receiver is the recorded
             // dup — Perceus inserts RC ops at genuine fan-out only,
             // and explicit clones are exactly that set today.
             if cs.callee == "clone"
@@ -7746,7 +7746,7 @@ impl<'t> Lowerer<'t> {
                     span: e.span,
                 });
             }
-            // s22: strict-provenance ops on a raw-pointer receiver
+            // strict-provenance ops on a raw-pointer receiver
             // (RFC 3559's shape) — ring-gated derivations, recorded
             // for attribution; deriving is never an access
             // (creation-is-not-a-use). `is_null` is a plain compare
@@ -7778,7 +7778,7 @@ impl<'t> Lowerer<'t> {
                     span: e.span,
                 });
             }
-            // kw07 (`[mem.unsafe.volatile]`): a volatile read or write
+            // wolf-lang#564 (`[mem.unsafe.volatile]`): a volatile read or write
             // is an ACCESS through the pointer — ring-gated like `p[i]`
             // and recorded as the same raw access, so the dynamic rows
             // (P1–P4, L1, L2, and L3 for a misaligned address) are
@@ -7804,7 +7804,7 @@ impl<'t> Lowerer<'t> {
                     self.push(Stmt::RawRead { ptr, span: e.span });
                 }
             }
-            // kw11 (`[conc.mm.atomic.raw]`): an atomic operation is an
+            // wolf-lang#593 (`[conc.mm.atomic.raw]`): an atomic operation is an
             // ACCESS through the pointer — ring-gated like `p[i]` and
             // recorded as the raw read and/or write it is, so the
             // dynamic rows (P1–P4, L1, L2, and L4 for a misaligned
@@ -7829,7 +7829,7 @@ impl<'t> Lowerer<'t> {
             }
             receiver_done = true;
         }
-        // A constructor's callee is a type head (`Node`, or the s21
+        // A constructor's callee is a type head (`Node`, or the shared-tier
         // `List[handle Node]` bracket form), not a value — nothing to
         // evaluate.
         let is_ctor = cs.map(|c| c.ctor).unwrap_or(false);
@@ -7857,12 +7857,12 @@ impl<'t> Lowerer<'t> {
                         })
                 });
         let mut tag_payload: Vec<SiteId> = Vec::new();
-        // s229 (#665): the called closure's capture that reaches a
+        // wolf-lang#697 (#665): the called closure's capture that reaches a
         // channel carrying bytes, when there is one.
         let mut callee_sink: Option<SentFlow> = None;
-        // s229: the arguments of a call with no resolved signature (a
+        // wolf-lang#697: the arguments of a call with no resolved signature (a
         // closure called through its binding), as the sent-argument
-        // rule reads them. Kept apart from `flows`, which feeds s227's
+        // rule reads them. Kept apart from `flows`, which feeds wolf-lang#666's
         // rule for declared callees.
         let mut loose: Vec<ArgFlow<'t>> = Vec::new();
         if !receiver_done
@@ -7871,7 +7871,7 @@ impl<'t> Lowerer<'t> {
         {
             // Callee expressions with effects: a fn-typed place is
             // read; a member path's base may be one.
-            // s229 (wolf-lang#665): a called closure sends through
+            // wolf-lang#697 (wolf-lang#665): a called closure sends through
             // what it CAPTURED (`Val::sends`).
             let sends = match callee.kind {
                 SyntaxKind::PathExpr | SyntaxKind::MemberExpr => match self.as_place(callee) {
@@ -7896,11 +7896,11 @@ impl<'t> Lowerer<'t> {
         let mut ctor_parts: Vec<(Val, Span)> = Vec::new();
         // Spelled `mut` arguments seen so far, in evaluation order —
         // the claims a later argument may read but not write, move or
-        // claim again (s168, s186's `[mem.tier0.excl.4]`). s192
+        // claim again (wolf-lang#428, wolf-lang#485's `[mem.tier0.excl.4]`). wolf-lang#495
         // (wolf-lang#487): a `mut` receiver is the call's first
         // argument, so its claims (the view set's fields, when it
         // names one) seed the list. Nothing else has reached the
-        // surface's `mut` list yet. Before s192 the receiver stayed
+        // surface's `mut` list yet. Before wolf-lang#495 the receiver stayed
         // out, and `(mut xs).push({ xs = [9]; 5 })` ran and lost the
         // push on every lane.
         let mut arg_muts: Vec<(PlaceId, Span)> = surface.mut_args.clone();
@@ -7929,7 +7929,7 @@ impl<'t> Lowerer<'t> {
                         arg_views.len(),
                     );
                     self.arg_sends = None;
-                    // s255 (`[mem.region.outer-write]`): a `copy` pushed
+                    // wolf-lang#859 (`[mem.region.outer-write]`): a `copy` pushed
                     // into an outer container is aimed at the
                     // container's own region.
                     let mut materialized = false;
@@ -7957,15 +7957,15 @@ impl<'t> Lowerer<'t> {
                     self.copy_target = None;
                     lowered?;
                     let arg_sends = self.arg_sends.take();
-                    // s255: this argument's `mut` places, by the
+                    // wolf-lang#859: this argument's `mut` places, by the
                     // callee's declared index.
                     for &(p, _) in &surface.mut_args[before.2..] {
                         mut_arg_index.push((p, (i + offset) as u32));
                     }
-                    // s227 (#660): what this argument put on the
+                    // wolf-lang#666 (#660): what this argument put on the
                     // call, by itself.
                     let ty = self.value_ty(v);
-                    // s270b (wolf-lang#948): a builtin store's element
+                    // wolf-lang#998 (wolf-lang#948): a builtin store's element
                     // passed PLAINLY is copied into the container
                     // (wolf-lang#385), and the lowering makes that copy
                     // in the AMBIENT region (`deep_copy_in`) — never the
@@ -7973,7 +7973,7 @@ impl<'t> Lowerer<'t> {
                     // `take` moves the value itself (its own sites ride
                     // below, as an owned argument's) and a `copy` aimed at
                     // an outer container is made in that container's region
-                    // (s255); neither makes this second copy.
+                    // (wolf-lang#859); neither makes this second copy.
                     if param.store
                         && site_mode != Some(ParamMode::Take)
                         && !materialized
@@ -7984,7 +7984,7 @@ impl<'t> Lowerer<'t> {
                             .unwrap_or_else(|| "?".to_string());
                         stored_copy = Some((v.span, rendered));
                     }
-                    // s252 (`[mem.region.scalar]`): a scalar-only
+                    // wolf-lang#824 (`[mem.region.scalar]`): a scalar-only
                     // argument names nothing — not a parameter's
                     // pseudo-site either — for the result or another
                     // argument to carry.
@@ -8013,7 +8013,7 @@ impl<'t> Lowerer<'t> {
                         sink_direct: ty.is_some_and(|t| matches!(t.kind(), TyKind::Chan(_))),
                         sink_capture: arg_sends,
                     });
-                    // s233: what this argument hands a callee that may
+                    // wolf-lang#727: what this argument hands a callee that may
                     // leave a proc running with it.
                     let pidx = (i + offset) as u32;
                     if ty.is_none_or(|t| self.may_lend_bytes(t, 0)) {
@@ -8065,7 +8065,7 @@ impl<'t> Lowerer<'t> {
                             tag_payload.extend(av.views.iter().copied());
                         }
                     }
-                    // s229 (#665): a closure that captured a channel is
+                    // wolf-lang#697 (#665): a closure that captured a channel is
                     // being called — its arguments are what it may send.
                     if callee_sink.is_some() {
                         let ty = self.value_ty(v);
@@ -8099,7 +8099,7 @@ impl<'t> Lowerer<'t> {
                 self.check_view(place, span);
             }
         }
-        // -------------------------------- region attribution (s19) --
+        // -------------------------------- region attribution --
         // Enum construction is an allocation site like a struct
         // literal; payloads must be co-located.
         if cs.map(|c| c.ctor).unwrap_or(false) {
@@ -8124,7 +8124,7 @@ impl<'t> Lowerer<'t> {
         // A real call: the callee's default scheme (Cyclone rules)
         // says its result — and anything it keeps — lands in *its*
         // caller's region, which is this function's ambient at the
-        // call site ([mem.region.create.3], D12). A non-`Copy` result
+        // call site ([mem.region.create.3]). A non-`Copy` result
         // is therefore an ambient allocation here; `mut` arguments
         // may legally be replaced with fresh ambient allocations, so
         // they gain the call site too.
@@ -8140,7 +8140,7 @@ impl<'t> Lowerer<'t> {
             table: &self.tb.table,
             id,
         });
-        // A region return counts behind an error row too (s73:
+        // A region return counts behind an error row too (`8f49989`:
         // `ch.recv()` on a `channel[region]` is `region ! {closed,
         // cancelled}` — the ok half is the fresh region identity).
         let ret_region = match ret_ty.map(|t| t.kind().clone()) {
@@ -8156,7 +8156,7 @@ impl<'t> Lowerer<'t> {
             && ret_ty
                 .map(|t| !result_is_copy(self.sigs, t))
                 .unwrap_or(false);
-        // s252 (#801, `[mem.region.scalar]`): a `mut` argument of a
+        // wolf-lang#824 (#801, `[mem.region.scalar]`): a `mut` argument of a
         // scalar-only type can hold nothing the callee builds — the
         // callee may replace its words, never with storage.
         let scalar_muts: BTreeSet<PlaceId> = flows
@@ -8165,7 +8165,7 @@ impl<'t> Lowerer<'t> {
             .filter(|(_, ty)| ty.is_some_and(|t| self.scalar_only(t, 0)))
             .map(|(p, _)| *p)
             .collect();
-        // s255 (`[mem.region.outer-write]`): a `mut` argument to a
+        // wolf-lang#859 (`[mem.region.outer-write]`): a `mut` argument to a
         // parameter the callee's own lowering proved AMBIENT-CLEAN gains
         // nothing from the call — nothing the callee builds in this
         // ambient can be reached from it afterwards — so it is neither
@@ -8197,7 +8197,7 @@ impl<'t> Lowerer<'t> {
                 !self.places.is_copy(*p) && !scalar_muts.contains(p) && !clean_places.contains(p)
             })
             .collect();
-        // s255: a builtin container method's receiver grows in the
+        // wolf-lang#859: a builtin container method's receiver grows in the
         // container's own region (the one its header remembers), never
         // in the block open at the call: the site that stands for the
         // growth is attributed there.
@@ -8214,16 +8214,16 @@ impl<'t> Lowerer<'t> {
             surface.unstable = self.locals_written_since(call_mark);
             self.push(Stmt::Call(surface));
         }
-        // s160 (wolf-lang#321): a `str`-producing builtin that
+        // wolf-lang#373 (wolf-lang#321): a `str`-producing builtin that
         // materializes is an allocation in the ambient region, the
-        // same site `+` mints (s153, #310) — `ret_heap` never saw it,
+        // same site `+` mints (wolf-lang#322, #310) — `ret_heap` never saw it,
         // because `str` is `Copy`.
         let str_site = self.is_materializing_str_call(e);
-        // s216 (wolf-lang#618, `[mem.region.escape]`): a call to a
+        // `647b4d1` (wolf-lang#618, `[mem.region.escape]`): a call to a
         // DECLARED callee — a module or std fn, an impl method, a fn
         // value, a nested fn — whose result is a `str` (or a `str`
         // behind a row). The callee builds in ITS caller's region,
-        // which is this frame's ambient at the call (D12,
+        // which is this frame's ambient at the call (
         // `[mem.region.create.3]`), so a built result is an ambient
         // allocation here exactly as a non-`Copy` result is; and its
         // result may instead be a view of bytes an argument or the
@@ -8260,7 +8260,7 @@ impl<'t> Lowerer<'t> {
                 Some(r) => self.alloc_site_in(ty, SiteKind::CallResult, e.span, r),
                 None => self.alloc_site(ty, SiteKind::CallResult, e.span),
             };
-            // s255: what E1010 at the region's close says of this site.
+            // wolf-lang#859: what E1010 at the region's close says of this site.
             for &(p, idx, at) in &unclean_at {
                 if mut_targets.contains(&p)
                     && let Some(cs) = cs
@@ -8276,7 +8276,7 @@ impl<'t> Lowerer<'t> {
             if ret_heap && self.is_str_view_call(e) {
                 self.view_lists.insert(site);
             }
-            // s21: a call handing back a `shared`/`weak` cell
+            // a call handing back a `shared`/`weak` cell
             // (`clone`, `downgrade`) — the result is RC-owned, not
             // region-owned.
             if matches!(
@@ -8298,11 +8298,11 @@ impl<'t> Lowerer<'t> {
                         }
                     }
                 }
-                // s216 (#618): what a declared `str` result may view —
+                // `647b4d1` (#618): what a declared `str` result may view —
                 // a `take`/`mut` argument's data, a `read` argument's,
                 // the receiver's. A parameter's pseudo-site does not
                 // ride: its bytes outlive this frame and escape no
-                // region in it (s207's rule for `copy`).
+                // region in it (wolf-lang#547's rule for `copy`).
                 if declared_str {
                     let viewed: Vec<SiteId> = carry
                         .iter()
@@ -8318,8 +8318,8 @@ impl<'t> Lowerer<'t> {
                     }
                 }
             }
-            // s270b (wolf-lang#948, `[mem.region.outer-write]`): the site
-            // above stands for the GROWTH, which s255 rightly put in the
+            // wolf-lang#998 (wolf-lang#948, `[mem.region.outer-write]`): the site
+            // above stands for the GROWTH, which wolf-lang#859 rightly put in the
             // container's own region; the element a plain store copies
             // in is a second allocation, made where the copy is made —
             // the ambient region (wolf-lang#385, `deep_copy_in`). Without
@@ -8351,7 +8351,7 @@ impl<'t> Lowerer<'t> {
                 }
             }
         }
-        // s227 (wolf-lang#660, `[mem.region.escape]`): what the callee
+        // wolf-lang#666 (wolf-lang#660, `[mem.region.escape]`): what the callee
         // may keep of one argument in another, and in a non-`Copy`
         // result. A builtin method keeps exactly its `store`
         // parameter, and its result is drawn from its receiver.
@@ -8368,7 +8368,7 @@ impl<'t> Lowerer<'t> {
         let result_shares = (ret_heap && ret_ty.map(|t| self.may_lend_bytes(t, 0)).unwrap_or(true))
             || declared_str
             || (builtin_method && !str_site && self.is_str_or_str_row(e.span));
-        // s233: the call, for the must-join check — a declared callee's
+        // wolf-lang#727: the call, for the must-join check — a declared callee's
         // (never a builtin method's or the C membrane's); then what it
         // did to a handle: joined it, received its exit, or handed it on.
         if let Some(key) = cs.and_then(|c| c.decl_span)
@@ -8398,7 +8398,7 @@ impl<'t> Lowerer<'t> {
         if builtin_method && let Some(ev) = pj_recv.take() {
             self.proc_event(ev);
         }
-        // s255: a clean parameter keeps no other argument's bytes either.
+        // wolf-lang#859: a clean parameter keeps no other argument's bytes either.
         if !clean_places.is_empty() {
             for f in &mut flows {
                 f.muts.retain(|(p, _)| !clean_places.contains(p));
@@ -8419,7 +8419,7 @@ impl<'t> Lowerer<'t> {
         // where this call's error payload lives. A raised tag's payload
         // is its operands' bytes. A call to a fn or fn value whose row
         // carries a payload with bytes gets them where its callee builds
-        // (this frame's ambient region, D12) and from what its arguments
+        // (this frame's ambient region) and from what its arguments
         // name, as far as the callee's own lowering says
         // ([`PayloadOut`]); a callee nobody summarized is assumed to do
         // both. Builtins, host stubs and the C membrane raise payload-free
@@ -8462,7 +8462,7 @@ impl<'t> Lowerer<'t> {
                 }
             }
         }
-        // s229 (wolf-lang#665, `[mem.region.escape]`,
+        // wolf-lang#697 (wolf-lang#665, `[mem.region.escape]`,
         // `[conc.chan.payload]`): what the callee may SEND of what it is
         // handed. A builtin method sends nothing but `send`'s own
         // payload, demanded where it was lowered; a `scope`'s `spawn`
@@ -8489,7 +8489,7 @@ impl<'t> Lowerer<'t> {
             flows.extend(loose);
             self.demand_sent_by_callee(&flows, callee_sink.as_ref(), &callee, e.span, true);
         }
-        // s171 (wolf-lang#392, `[mem.region.escape]`): a
+        // wolf-lang#422 (wolf-lang#392, `[mem.region.escape]`): a
         // `[mem.str.view]` product is a subslice of the receiver's own
         // storage, so its bytes live exactly where the receiver's do
         // and it carries the RECEIVER's sites. Allocating nothing and
@@ -8502,7 +8502,7 @@ impl<'t> Lowerer<'t> {
         // region had already freed — while `s` itself leaving was
         // E1010. The same bytes, one word narrower, and only one of
         // those two answers can be right.
-        // s216 (#618): a builtin container method answering a `str`
+        // `647b4d1` (#618): a builtin container method answering a `str`
         // (`xs.get(i)`, `m.get(k)`, `xs.pop()`, `xs.last()`) hands back
         // an ELEMENT, whose bytes live where the container's elements
         // do — what `xs[i]` carries as a place read, the call carries
@@ -8523,7 +8523,7 @@ impl<'t> Lowerer<'t> {
                     out.sites.insert(i, s);
                 }
             }
-            // s233: a view of a parameter's `str` still names that
+            // wolf-lang#727: a view of a parameter's `str` still names that
             // parameter's bytes — the pseudo-site rides as a view, the
             // one place it is read.
             for &s in &arg_views[..recv_views.min(arg_views.len())] {
@@ -8538,7 +8538,7 @@ impl<'t> Lowerer<'t> {
             }
         }
         if ret_region {
-            // A call returning a region value (s20, the
+            // A call returning a region value (the
             // scheme-carrying interface's shape): the callee hands
             // over a region it created — a fresh, distinct identity
             // on this side, whose affine value is the unique handle.
@@ -8578,7 +8578,7 @@ impl<'t> Lowerer<'t> {
             None => {
                 // `read self`: immutably lent for the call.
                 if let Some((place, ty)) = self.as_place(recv) {
-                    // s185 (wolf-lang#474, wolffe-lang/wolf-interp#149,
+                    // wolf-lang#478 (wolf-lang#474, wolffe-lang/wolf-interp#149,
                     // ruled 2026-09-30): a header method reads the
                     // header, never an element, so the read — and the
                     // call surface's `read` entry, which the moves pass
@@ -8593,7 +8593,7 @@ impl<'t> Lowerer<'t> {
                         .unwrap_or(place);
                     self.emit_read(read_at, recv_span);
                     self.mark_region_lent(place);
-                    // s171 (#392): the receiver's OWN sites, recorded
+                    // wolf-lang#422 (#392): the receiver's OWN sites, recorded
                     // for a `[mem.str.view]` product that subslices
                     // its storage. Deliberately not `escape_to_callee`
                     // — taking a view of a value does not make it
@@ -8610,7 +8610,7 @@ impl<'t> Lowerer<'t> {
                     // A temporary receiver — `("a" + "b").trim()` —
                     // carries the sites of the value it was built from.
                     recv_sites.extend(rv.sites.iter().copied());
-                    // s98: `(p as dyn T).m()` — the receiver pair's
+                    // `de9b737`: `(p as dyn T).m()` — the receiver pair's
                     // borrow is call-extent, same as an argument.
                     if !rv.borrowed.is_empty() {
                         for &b in &rv.borrowed {
@@ -8680,7 +8680,7 @@ impl<'t> Lowerer<'t> {
         Ok(())
     }
 
-    /// `[mem.model.place.elem]` 1(c)'s header reads (s185, the
+    /// `[mem.model.place.elem]` 1(c)'s header reads (wolf-lang#478, the
     /// maintainer's ruling of 2026-09-30 on wolf-lang#474 and
     /// wolffe-lang/wolf-interp#149): `len`, `count` and `is_empty` on a
     /// builtin `List`, `Map` or `Pool` read only the container's header.
@@ -8738,7 +8738,7 @@ impl<'t> Lowerer<'t> {
         if site_mode != param.mode && !store_take {
             self.mode_mismatch(cs, param, arg, v, site_mode, param.mode);
         }
-        // s168: everything this argument emits happens inside any
+        // wolf-lang#428: everything this argument emits happens inside any
         // `mut` claim an EARLIER argument of the same call already
         // spelled, so mark the statement stream here and check what
         // lands after it.
@@ -8746,7 +8746,7 @@ impl<'t> Lowerer<'t> {
         // Only claims spelled by EARLIER arguments: an argument is
         // never checked against its own.
         let prior_muts: Vec<(PlaceId, Span)> = arg_muts.clone();
-        // s186 (#476): the argument's own top-level place, whose access
+        // wolf-lang#485 (#476): the argument's own top-level place, whose access
         // the call surface answers (`excl`); the nested scan skips it.
         let mut own: Option<Span> = None;
         let surface_mark = (surface.read_args.len(), surface.take_args.len());
@@ -8770,10 +8770,10 @@ impl<'t> Lowerer<'t> {
                     self.mark_region_lent(place);
                     read_sites.extend(self.sites_of_place(place).into_iter().map(|(s, _)| s));
                     arg_views.extend(self.views_of_place(place));
-                    // s227 (#660): a bound closure names its captures'
+                    // wolf-lang#666 (#660): a bound closure names its captures'
                     // bytes.
                     read_sites.extend(self.captured_sites(v, None));
-                    // s229 (#665): and may send through them.
+                    // wolf-lang#697 (#665): and may send through them.
                     self.arg_sends = self.val_of_place(place, v.span).sends;
                     if sent {
                         let mut pv = self.val_of_place(place, v.span);
@@ -8784,9 +8784,9 @@ impl<'t> Lowerer<'t> {
                         // Non-`Copy` read arguments are lent for the
                         // whole call — a lend INTO the call, which
                         // `excl` refuses beside an overlapping `mut`.
-                        // `Copy` ones were copied at evaluation: s186
+                        // `Copy` ones were copied at evaluation: wolf-lang#485
                         // (ruled 2026-09-30, `[mem.tier0.excl.4]`)
-                        // retires D39's refusal of that read after an
+                        // retires the earlier refusal of that read after an
                         // earlier `mut` argument (`f(mut a, a.x)`) —
                         // a claim takes effect at call entry, after
                         // the read has ended, as the receiver's
@@ -8797,15 +8797,15 @@ impl<'t> Lowerer<'t> {
                     let av = self.eval_value(v)?;
                     read_sites.extend(av.sites.iter().copied());
                     arg_views.extend(av.views.iter().copied());
-                    // s227 (#660): a closure argument names its
+                    // wolf-lang#666 (#660): a closure argument names its
                     // captures' bytes.
                     read_sites.extend(self.captured_sites(v, Some(&av)));
-                    // s229 (#665): and may send through them.
+                    // wolf-lang#697 (#665): and may send through them.
                     self.arg_sends = av.sends.clone();
                     if sent {
                         self.demand_sent_outlives_frame(&av, v.span);
                     }
-                    // s98: a dyn cast in argument position — the
+                    // `de9b737`: a dyn cast in argument position — the
                     // pair's borrow is call-extent: the place joins
                     // the read surface (immutably lent for the call)
                     // and dies with it.
@@ -8849,7 +8849,7 @@ impl<'t> Lowerer<'t> {
                 } else {
                     // Consuming a temporary is fine — it never had
                     // another owner — unless it carries a lent value
-                    // (s165, #366): then the callee would own the
+                    // (wolf-lang#401, #366): then the callee would own the
                     // caller's value.
                     let val = self.eval_value(v)?;
                     arg_views.extend(val.views.iter().copied());
@@ -9029,11 +9029,11 @@ impl<'t> Lowerer<'t> {
                 // closure's body is. The NAME binds as an initialized
                 // Copy local (a fn value is one code pointer).
                 //
-                // wolf-lang#466 (s186): the parameters carry their
+                // wolf-lang#466 (wolf-lang#485): the parameters carry their
                 // declared modes, as a module fn's do (`lower_fn`): a
                 // `read` one is E1014 to write and lent when it can
-                // reach shared storage (s165), and a `mut` one must be
-                // initialized at every return of the NESTED fn (s184),
+                // reach shared storage (wolf-lang#401), and a `mut` one must be
+                // initialized at every return of the NESTED fn (wolf-lang#467),
                 // checked at its own exit (`Cfg::nested_exits`).
                 SyntaxKind::FnDecl => {
                     let d = wolf_ast::FnDecl::cast(stmt).expect("kind");
@@ -9066,7 +9066,7 @@ impl<'t> Lowerer<'t> {
                     }
                     if let Some(b) = d.body() {
                         // The tail is the nested fn's result: a lent
-                        // `read` parameter leaving through it is s165's
+                        // `read` parameter leaving through it is wolf-lang#401's
                         // E1002, as at a module fn's tail.
                         let tail = self.walk_block(b, true)?;
                         let at = tail.origin.unwrap_or_else(|| end_span(b.syntax().span));
@@ -9097,7 +9097,7 @@ impl<'t> Lowerer<'t> {
     }
 
     /// Emit the scope's own defers (normal path, LIFO), free the
-    /// first-class regions whose values die with it (s19: a region
+    /// first-class regions whose values die with it (a region
     /// value's last-use free is approximated by its binding scope's
     /// end), and pop it.
     fn close_scope(&mut self, close_span: Span) -> R<()> {
@@ -9145,7 +9145,7 @@ impl<'t> Lowerer<'t> {
                 id,
             });
             let local = self.declare(&name, span, ty);
-            // s21: a `shared`/`weak` local carries an RC drop
+            // a `shared`/`weak` local carries an RC drop
             // obligation at its scope's exit, LIFO with the defers
             // ([mem.shared.drop.1]).
             if matches!(
@@ -9168,12 +9168,12 @@ impl<'t> Lowerer<'t> {
                 // destructuring conservatively gives every binding
                 // the whole set).
                 self.hold(local.0, val, span);
-                // s98 (D47): the pair's data half borrows its place —
+                // `de9b737`: the pair's data half borrows its place —
                 // a SHARED loan, borrower = this binding. The NLL
                 // engine scopes it by the binding's liveness and
                 // refuses writes/moves of the place while the pair is
                 // needed. A copy of the binding does not extend the
-                // loan (recorded for a D47 addendum); the region story
+                // loan (recorded for a later addendum); the region story
                 // rides the held sites regardless.
                 if single && !val.borrowed.is_empty() {
                     for &borrowed in &val.borrowed {
@@ -9200,7 +9200,7 @@ impl<'t> Lowerer<'t> {
                 }
                 if single {
                     // `let h = Holder { child: move c }`: the field
-                    // path `h.child` keeps the region identity (s20 —
+                    // path `h.child` keeps the region identity (
                     // `in h.child { }` opens through the iso edge).
                     for (f, r) in &val.region_fields {
                         self.region_field.insert((local.0, f.clone()), *r);
@@ -9221,7 +9221,7 @@ impl<'t> Lowerer<'t> {
     }
 
     /// Every binder of a `let`/`var`, in source order — a comma group
-    /// is the sequence of single bindings (D63).
+    /// is the sequence of single bindings.
     fn lower_binders(&mut self, stmt: &'t GreenNode) -> R<()> {
         for b in wolf_ast::binding_binders(stmt) {
             // s128 (#173): a tuple pattern over a PLACE initializer
@@ -9236,7 +9236,7 @@ impl<'t> Lowerer<'t> {
                 self.bind_tuple_from_place(pat, place, ty, init.span);
                 continue;
             }
-            // s129 (#179): a struct pattern over a PLACE initializer —
+            // wolf-lang#186 (#179): a struct pattern over a PLACE initializer —
             // the s128 tuple discipline generalized to NAMED fields
             // (`Proj::Field(name)`): each named field moves (or
             // copies) out of its own sub-place; omission and `..`
@@ -9258,7 +9258,7 @@ impl<'t> Lowerer<'t> {
             let spawned = self.last_spawn.take();
             if let Some(pat) = b.pattern {
                 self.bind_pattern_inits(pat, has_init, &val);
-                // s233: a single name bound to a handle, a monitor or a
+                // wolf-lang#727: a single name bound to a handle, a monitor or a
                 // literal is something the must-join check follows.
                 let mut binds = Vec::new();
                 collect_binding_spans(pat, &mut binds);
@@ -9350,7 +9350,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// `let Point { x, .. } = p` where `p` names a place (s129,
+    /// `let Point { x, .. } = p` where `p` names a place (wolf-lang#186,
     /// #179): [`Self::bind_tuple_from_place`]'s discipline over NAMED
     /// fields. When the struct's declaration is resolvable, EVERY
     /// declared field's place is interned first (the move analysis
@@ -9468,7 +9468,7 @@ impl<'t> Lowerer<'t> {
         self.last_spawn = None;
         self.lower_assign_inner(stmt)?;
         let spawned = self.last_spawn.take();
-        // s233: `x = <handle | monitor | literal>` to a whole local is
+        // wolf-lang#727: `x = <handle | monitor | literal>` to a whole local is
         // something the must-join check follows (the assignment's own
         // write already made it forget what `x` held).
         let d = AssignStmt::cast(stmt).expect("kind");
@@ -9488,7 +9488,7 @@ impl<'t> Lowerer<'t> {
         let elem_store = d.op().map(|t| t.kind) == Some(SyntaxKind::Eq)
             && d.place()
                 .is_some_and(|p| p.kind == SyntaxKind::BracketApply && !self.is_raw_index(p));
-        // s255 (`[mem.region.outer-write]`): a `copy` on the right of a
+        // wolf-lang#859 (`[mem.region.outer-write]`): a `copy` on the right of a
         // store into an outer value is aimed at that value's region.
         if let Some(p) = d.place() {
             self.aim_copy(p, d.value());
@@ -9502,7 +9502,7 @@ impl<'t> Lowerer<'t> {
         let Some(place_expr) = d.place() else {
             return Ok(());
         };
-        // s255: a `Map` store keeps its key (s227), so `m[copy k] = v`
+        // wolf-lang#859: a `Map` store keeps its key (wolf-lang#666), so `m[copy k] = v`
         // into an outer map materializes the key in the map's region.
         if place_expr.kind == SyntaxKind::BracketApply
             && !self.is_raw_index(place_expr)
@@ -9515,9 +9515,9 @@ impl<'t> Lowerer<'t> {
         {
             self.aim_copy(place_expr, Some(key));
         }
-        // s22: `p[i] = v` / `p[i] op= v` through a raw pointer is a
+        // `p[i] = v` / `p[i] op= v` through a raw pointer is a
         // raw-tier write (compound also reads), not a place effect;
-        // kw06: so is `*p = v` / `*p op= v`.
+        // wolf-lang#565: so is `*p = v` / `*p op= v`.
         if self.is_raw_deref(place_expr) {
             if d.op().map(|t| t.kind != SyntaxKind::Eq).unwrap_or(false) {
                 self.raw_deref(place_expr, false)?;
@@ -9532,7 +9532,7 @@ impl<'t> Lowerer<'t> {
             self.raw_index(place_expr, true)?;
             return Ok(());
         }
-        // s213 (wolf-lang#577): `p[i].f = v` / `(*p).f = v` (nested
+        // `bc173bf` (wolf-lang#577): `p[i].f = v` / `(*p).f = v` (nested
         // field paths too) — a raw-tier write of the element's bytes at
         // the field (`[mem.unsafe.raw.1]`): the ring, the pointer's and
         // the index's reads, and the attribution statement, exactly as
@@ -9561,7 +9561,7 @@ impl<'t> Lowerer<'t> {
                 span: place_expr.span,
             });
         };
-        // s255 (`[mem.region.outer-write]`): a fn value stored through a
+        // wolf-lang#859 (`[mem.region.outer-write]`): a fn value stored through a
         // `mut` parameter keeps it unclean by type (see `reaches_fn`).
         if let Base::Local(l) = self.places.get(place).base
             && self.locals[l as usize].param_mode == Some(Some(ParamMode::Mut))
@@ -9570,7 +9570,7 @@ impl<'t> Lowerer<'t> {
         {
             self.param_fn_store.entry(l).or_insert(place_expr.span);
         }
-        // s227 (wolf-lang#660's door, `[mem.region.escape]`): a store
+        // wolf-lang#666 (wolf-lang#660's door, `[mem.region.escape]`): a store
         // through a `Map` index may INSERT, and the map keeps the key —
         // a `str` key's bytes are shared, never copied. So the map
         // shares the key's bytes, exactly as a callee's `mut` map
@@ -9611,7 +9611,7 @@ impl<'t> Lowerer<'t> {
                 self.push(Stmt::CheckedOp { span: stmt.span });
                 self.blocks[self.cur.0 as usize].trap = true;
             }
-            // s153 (#310, `[mem.region.escape]`): `s += u` on a `str`
+            // wolf-lang#322 (#310, `[mem.region.escape]`): `s += u` on a `str`
             // is `s = s + u` (`[type.str.concat]`) — a fresh allocation
             // in the ambient region that lands in the place exactly as
             // the `=` form's value does.
@@ -9670,7 +9670,7 @@ impl<'t> Lowerer<'t> {
             return self.eval_value(v);
         }
         self.emit_read(place, v.span);
-        // s255 (`[mem.region.scalar]`): the copy a plain index store makes
+        // wolf-lang#859 (`[mem.region.scalar]`): the copy a plain index store makes
         // of a scalar-only value — a struct of scalars, yew's `Cell`,
         // `Timer`, `Sel` — is its own inline words: no allocation, no
         // site, no region named. Before this it minted the same ambient
@@ -9688,13 +9688,13 @@ impl<'t> Lowerer<'t> {
         Ok(out)
     }
 
-    /// The region flow of a store (s19): the value's sites land in the
+    /// The region flow of a store: the value's sites land in the
     /// place — held by the local, co-located with the container it is
     /// embedded in, or demanded `ρ_static` for module state. Shared by
-    /// `=` and, since s153 (#310), by `+=` on a `str`, whose fresh
+    /// `=` and, since wolf-lang#322 (#310), by `+=` on a `str`, whose fresh
     /// allocation lands exactly as an assigned one would.
     fn flow_store(&mut self, place: PlaceId, place_expr: &'t GreenNode, val: &Val) {
-        // s165 (#366): a `mut` parameter is the caller's place — a lent
+        // wolf-lang#401 (#366): a `mut` parameter is the caller's place — a lent
         // value stored anywhere in it outlives the call.
         if let Base::Local(l) = self.places.get(place).base
             && self.locals[l as usize].param_mode == Some(Some(wolf_ast::ParamMode::Mut))
@@ -9706,7 +9706,7 @@ impl<'t> Lowerer<'t> {
                 &format!("stored into the `mut` parameter `{pname}`"),
             );
         }
-        // ------------------------------- region flow (s19) ------
+        // ------------------------------- region flow ------
         match self.places.get(place).base.clone() {
             Base::Local(l) => {
                 let whole = self.places.get(place).proj.is_empty();
@@ -9732,7 +9732,7 @@ impl<'t> Lowerer<'t> {
                     if let Some(&(c, _)) = containers.first() {
                         let target = self.sites[c.0 as usize].region;
                         let cspan = self.sites[c.0 as usize].span;
-                        // `[mem.region.edge]` (s156, wolf-lang#333): a
+                        // `[mem.region.edge]` (wolf-lang#350, wolf-lang#333): a
                         // store THROUGH a container index lends the
                         // value, the way the builtin container methods
                         // already do. `fn set_g[K, V](mut m: Map[K, V],
@@ -9759,7 +9759,7 @@ impl<'t> Lowerer<'t> {
                         // The debt this defers is a signature surface
                         // for declaring two parameters share a region,
                         // which the E1004 note has named as planned
-                        // since s19 and which would let BOTH forms say
+                        // since region inference and which would let BOTH forms say
                         // what they mean.
                         let lend = self
                             .places
@@ -9769,7 +9769,7 @@ impl<'t> Lowerer<'t> {
                             .is_some_and(Proj::is_index);
                         let before = self.diags.len();
                         self.demand_store(val, target, Some(cspan), place_expr.span, lend);
-                        // s255 (`[mem.region.outer-write]`): the store
+                        // wolf-lang#859 (`[mem.region.outer-write]`): the store
                         // refused is into a value outside an open block
                         // — name the one-word repair the clause admits.
                         if self.diags.len() > before
@@ -9835,7 +9835,7 @@ fn collect_binding_spans(pat: &GreenNode, out: &mut Vec<Span>) {
 impl<'t> Lowerer<'t> {
     // -------------------------------------------------- entry points --
 
-    /// s216 (wolf-lang#618): see [`Lowerer::static_strs`].
+    /// `647b4d1` (wolf-lang#618): see [`Lowerer::static_strs`].
     pub(crate) fn with_static_strs(mut self, set: &'t std::collections::HashSet<Span>) -> Self {
         self.static_strs = Some(set);
         self
@@ -9949,7 +9949,7 @@ impl<'t> Lowerer<'t> {
         self
     }
 
-    /// s255 (`[mem.region.outer-write]`): the package's ambient-clean
+    /// wolf-lang#859 (`[mem.region.outer-write]`): the package's ambient-clean
     /// table, consulted at every call that passes a `mut` argument.
     pub(crate) fn with_mut_clean(mut self, table: &'t MutClean) -> Self {
         self.mut_clean = Some(table);
@@ -9959,7 +9959,7 @@ impl<'t> Lowerer<'t> {
     /// Lower a function body. `params` come from the elaborated
     /// signature (modes and view sets included).
     ///
-    /// `proc_entry` (s160, wolf-lang#355, `[mem.region.proc]`): this
+    /// `proc_entry` (wolf-lang#373, wolf-lang#355, `[mem.region.proc]`): this
     /// function is named by a `spawn proc` somewhere in the package.
     /// `[mem.region.create.3]`'s default — "the caller's current
     /// region" — has no caller to name here: `spawn proc` starts a
@@ -9982,7 +9982,7 @@ impl<'t> Lowerer<'t> {
         proc_entry: Option<Span>,
     ) -> R<Lowered> {
         // The implicit caller-region parameter: the ambient default
-        // (D12, [mem.region.create.3]).
+        // ([mem.region.create.3]).
         let caller = self.new_region(
             "caller",
             RegionKind::Caller,
@@ -10007,7 +10007,7 @@ impl<'t> Lowerer<'t> {
             {
                 self.view = Some((local, view.clone(), p.span));
             }
-            // s255 (`[mem.region.outer-write]`): every `mut` parameter
+            // wolf-lang#859 (`[mem.region.outer-write]`): every `mut` parameter
             // gets an ambient-clean verdict at `finish`.
             if p.mode == Some(ParamMode::Mut) {
                 self.param_locals.push((local.0, pi));
@@ -10021,7 +10021,7 @@ impl<'t> Lowerer<'t> {
                     self.region_local.insert(local.0, Some(rid));
                 }
                 _ if !is_copy(self.sigs, ty, 0) => {
-                    // s165 (#366): a non-`Copy` `read` parameter is a
+                    // wolf-lang#401 (#366): a non-`Copy` `read` parameter is a
                     // lent value. `shared`/`weak` cells are the
                     // sanctioned alias (RC-owned, [mem.shared]) and
                     // are not.
@@ -10043,7 +10043,7 @@ impl<'t> Lowerer<'t> {
                     self.param_index.insert(sid, pi);
                     self.param_regions.push((rid, pi));
                 }
-                // s233 (wolf-lang#678): a `Copy` parameter that can
+                // wolf-lang#727 (wolf-lang#678): a `Copy` parameter that can
                 // name bytes — a `str`, a fn value — carries a
                 // pseudo-site too, as a VIEW in the caller's region:
                 // invisible to every placement and escape rule (a view
@@ -10113,7 +10113,7 @@ impl<'t> Lowerer<'t> {
         Ok(self.finish(name))
     }
 
-    /// s98 (D47's conservative reading): a dyn pair may land in a
+    /// `de9b737` (the conservative reading): a dyn pair may land in a
     /// binding (a scoped loan) or a call's argument/receiver surface
     /// (a call-extent lend) — nowhere else, because nowhere else can
     /// this checker SEE the borrow. A pair left unclaimed flowed into
@@ -10135,7 +10135,7 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// s255 (`[mem.region.outer-write]`): the ambient-clean verdict of
+    /// wolf-lang#859 (`[mem.region.outer-write]`): the ambient-clean verdict of
     /// each `mut` parameter, read off this body's own lowering. A
     /// parameter is clean when, over the whole body, its root never
     /// held or shared a site outside ITS OWN region — the generalized
@@ -10144,7 +10144,7 @@ impl<'t> Lowerer<'t> {
     /// sites and the static region's. Everything else is the caller's
     /// and the callee cannot know it outlives the parameter: the body's
     /// ambient (the caller's region, where every temporary the callee
-    /// builds lands, D12; the proc's own for a `spawn proc` entry),
+    /// builds lands; the proc's own for a `spawn proc` entry),
     /// another parameter's bytes or region (a `take` argument pushed, a
     /// `str` or fn-value argument stored: `region_kept_arg_take`,
     /// `region_kept_arg_closure` — the first verdict read only the
@@ -10206,7 +10206,7 @@ impl<'t> Lowerer<'t> {
     fn finish(self, name: &str) -> Lowered {
         let _ = (self.pkg, self.file);
         let mut_clean = self.mut_clean_verdicts(name);
-        // s21: the static atomicity bit — non-atomic unless a freeze
+        // the static atomicity bit — non-atomic unless a freeze
         // (the one statically-visible sharing point checkable today;
         // cross-thread transfer refuses until c05/c07) reaches the
         // cell. Thread-exclusivity is structural, never a runtime
@@ -10267,7 +10267,7 @@ fn int_literal_value(t: &str) -> Option<u128> {
     u128::from_str_radix(body, radix).ok()
 }
 
-/// s192 (wolf-lang#487): the secondary label on the claim a nested
+/// wolf-lang#495 (wolf-lang#487): the secondary label on the claim a nested
 /// access meets — a `mut` receiver is named as one.
 fn claimed_here(a: &str, receiver: bool) -> String {
     if receiver {
@@ -10277,7 +10277,7 @@ fn claimed_here(a: &str, receiver: bool) -> String {
     }
 }
 
-/// s192 (wolf-lang#487): the sentence a receiver's report adds.
+/// wolf-lang#495 (wolf-lang#487): the sentence a receiver's report adds.
 fn receiver_is_first(receiver: bool) -> &'static str {
     if receiver {
         " A `mut` receiver is the call's first argument."
@@ -10287,9 +10287,9 @@ fn receiver_is_first(receiver: bool) -> &'static str {
 }
 
 /// The claim note for two paths that conflict only through an index
-/// step (`[mem.model.place.elem]`, eg02): a run-time index against any
+/// step (`[mem.model.place.elem]`, wolf-lang#473): a run-time index against any
 /// other index (item 2). A member of the container never reaches here:
-/// 1(c) holds under a claim too (eg02b).
+/// 1(c) holds under a claim too (wolf-lang#475).
 pub(crate) fn elements_one_place(a: &str, b: &str) -> String {
     format!(
         "`{a}` and `{b}` may be one element: an index that is not a literal is one place \

@@ -1,6 +1,6 @@
 //! Declaration-structure snapshots for EVERY corpus file (item kinds +
-//! names + spans, bodies as `BlockPending`) — the s08 counterpart of the
-//! s07 token-stream suite. Every file also passes the tree verifier.
+//! names + spans, bodies as `BlockPending`) — the counterpart of the
+//! token-stream suite. Every file also passes the tree verifier.
 
 use std::path::{Path, PathBuf};
 

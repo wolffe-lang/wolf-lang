@@ -1,4 +1,4 @@
-//! The navigation queries at the contract level (s133): definition,
+//! The navigation queries at the contract level (wolf-lang#210): definition,
 //! references and rename over a real two-file package, answered from
 //! the binding table — locals, parameters, items across files through
 //! `use`, fields through `.`, enum variants in value and pattern

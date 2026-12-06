@@ -1,4 +1,4 @@
-//! `wolf c-import` end to end (s46, c10).
+//! `wolf c-import` end to end (`71817eb`, c10).
 //!
 //! Drives the real binary against the real worker process, because the
 //! thing under test *is* the process boundary: the compiler locates an

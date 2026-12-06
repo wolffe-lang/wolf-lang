@@ -321,7 +321,7 @@ fn generic_struct_and_enum() {
 
 // ----------------------------------------------------------- trait/impl --
 
-/// The alias form (s155, `[type.trait.op]`): `trait Num = Add + Sub`
+/// The alias form (wolf-lang#328, `[type.trait.op]`): `trait Num = Add + Sub`
 /// is a `TraitDecl` with a `TypeBound` and no members; the brace form
 /// has members and no bound.
 #[test]
@@ -411,7 +411,7 @@ fn bindings_let_var_const() {
 
 #[test]
 fn struct_patterns() {
-    // `[gram.pat.struct]` (s129, #179): shorthand, explicit + nested,
+    // `[gram.pat.struct]` (wolf-lang#186, #179): shorthand, explicit + nested,
     // `..` rest, dotted path, `@`-binding over a struct pattern.
     let src = "let Point { x, y } = p\nlet Point { x: a, .. } = p\nlet geo.Point { x } = q\nlet Seg { a: Point { x, .. }, b: _ } = s\nlet whole @ Point { x, .. } = p\n";
     let root = clean(src);
@@ -485,7 +485,7 @@ fn struct_pattern_rest_must_be_last() {
 
 #[test]
 fn pattern_separators_are_required() {
-    // D67 (#190): the production is the law — the comma separates
+    // #190: the production is the law — the comma separates
     // members throughout the family, `..` included. Each lax spelling
     // is E0201; the recovery keeps every member in the tree (as-if-
     // comma), so one deleted comma costs exactly one report.
@@ -520,7 +520,7 @@ fn pattern_separators_are_required() {
             p.diagnostics.first().map(|d| d.code)
         );
     }
-    // One deleted comma, one report (the D22 budget's shape).
+    // One deleted comma, one report (the containment budget's shape).
     let p = util::parse("let Point { x y, z } = p\n");
     assert_eq!(
         p.diagnostics.len(),
@@ -531,7 +531,7 @@ fn pattern_separators_are_required() {
 
 #[test]
 fn expr_list_separators_are_required() {
-    // D69 (s132, D67's precedent made family-wide): the struct
+    // wolf-lang#204 (the pattern rule made family-wide): the struct
     // LITERAL, closure-parameter, and capture-list loops tighten to
     // their productions — the comma separates members; a newline is
     // layout, never a separator. Each lax spelling is E0201; the
@@ -611,7 +611,7 @@ fn expr_list_separators_are_required() {
             p.diagnostics.first().map(|d| d.code)
         );
     }
-    // One deleted comma, one report (the D22 budget's shape) — and
+    // One deleted comma, one report (the containment budget's shape) — and
     // the latch holds per list.
     let p = util::parse(
         "let p = Point { x: 1 y: 2, z: 3 }
@@ -657,7 +657,7 @@ fn binding_patterns() {
 
 #[test]
 fn binding_comma_group() {
-    // D63: several complete binders under one keyword, each with its
+    // several complete binders under one keyword, each with its
     // own pattern, optional type, and initializer.
     let src = "var i = 0, c = 1\nlet a: int = 1, (x, y) = pair, b = a\n";
     let root = clean(src);
@@ -748,7 +748,7 @@ fn bodies_are_parsed_and_lossless() {
         text(src, body.syntax().span),
         "{\n    let s = \"nested {interp} stuff\"\n    if x { y() } else { z() }\n}"
     );
-    // s09 opened the fences: the body has real statement structure.
+    // The fences are open: the body has real statement structure.
     assert_eq!(body.statements().count(), 2);
 }
 
@@ -785,7 +785,7 @@ fn total_on_nasty_inputs() {
 
 // -------------------------------------------------------- error sets --
 
-/// s158 (`[gram.item.error]`, wolf-lang#36): `error N = {…}` is an
+/// wolf-lang#357 (`[gram.item.error]`, wolf-lang#36): `error N = {…}` is an
 /// `ErrorDecl` whose row is the ordinary `ErrorRow` child — the same
 /// node a `! {…}` tail builds, which is what lets composition reuse
 /// `[gram.type.row.flatten]` with no production of its own.
@@ -875,7 +875,7 @@ fn error_set_alias_parses_in_a_block_too() {
     assert_eq!(found, 1);
 }
 
-/// s203: recovery stops at a declaration that begins a line at the item
+/// wolf-lang#546: recovery stops at a declaration that begins a line at the item
 /// floor (`Parser::at_sibling_decl`), but a CLEAN program that continues
 /// a type onto such a line is untouched — `fn (` begins a function type,
 /// never an item, and a path continued past a line-ending `.` still

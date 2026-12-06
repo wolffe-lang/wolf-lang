@@ -1,5 +1,5 @@
 //! member: false
-//! s218 (wolf-lang#626, `[os.fs.readdir]`) — `t/` in the host's own
+//! wolf-lang#637 (wolf-lang#626, `[os.fs.readdir]`) — `t/` in the host's own
 //! order with each entry's kind (a link is 3, never its target's), and,
 //! where the gate could make one (linux), `u/` holding a name that is
 //! not UTF-8: listed whole, its bytes in hex, where `fs_read_dir` fails

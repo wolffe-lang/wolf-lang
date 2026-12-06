@@ -1,4 +1,4 @@
-// kw12 (`[abi.target.none.hooks]`, K8(b)): the program-supplied allocator
+// wolf-lang#592 (`[abi.target.none.hooks]`, K8(b)): the program-supplied allocator
 // pair, in wolf. A bump allocator over `heap.S`'s 1 MiB block that never
 // reuses memory; `wolf_free` only keeps the books, so the kernel can say
 // whether the runtime handed back every block it took for a region.

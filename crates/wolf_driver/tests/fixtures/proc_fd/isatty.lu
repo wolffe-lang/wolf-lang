@@ -1,5 +1,5 @@
 //! member: false
-//! s215 (`[os.fs.isatty]`; pelt's H2) — whether descriptors 0 and 2 and
+//! `[os.fs.isatty]`; pelt's H2: whether descriptors 0 and 2 and
 //! a pipe end are terminals. `proc_fd_lanes.rs` runs it twice: with 0
 //! the null device and 2 a pipe (every answer false), and under
 //! `script(1)`, where 0 and 2 are the pseudo-terminal script made

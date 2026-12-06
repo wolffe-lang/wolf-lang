@@ -1,11 +1,11 @@
-//! s180 (wolf-lang#438, ruled "align" 2026-09-24) — the index store
+//! wolf-lang#456 (wolf-lang#438, ruled "align" 2026-09-24) — the index store
 //! follows `push` (`[mem.region.edge.elem]`): a plain `xs[i] = v` /
 //! `m[k] = v` COPIES a non-`Copy` value, `xs[i] = take v` MOVES it
 //! (`[gram.expr.assign]` admits `take` there and nowhere else in an
 //! assignment), and a `read` `v` stored plainly is not a lend — while
 //! `m[k] = take v` on one is E1014.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE
 //! lane only, and `lane-coverage` counts what the checked lane
 //! EXECUTES, not what it answers. The defect a copy exists to prevent
@@ -14,11 +14,11 @@
 //! on both wolfgang lanes at v0.2.14, `[mem.region.edge.elem]`). Every
 //! case asserts the lanes agree AND agree on the ruled answer.
 //!
-//! lupin is the third machine and the ruling's mirror is is55's, not
+//! lupin is the third machine and the ruling's mirror is wolf-interp#139's, not
 //! this lane's. lupin 0.1.38 (the PAIRING stamp when this landed)
 //! predates it, so for that exact version each case asserts the answer
-//! 0.1.38 was MEASURED to give (s182's `expected.toml` `[trunk]` tables,
-//! re-measured by s180 on kasumi); any other version must give the
+//! 0.1.38 was MEASURED to give (wolf-lang#453's `expected.toml` `[trunk]` tables,
+//! re-measured by wolf-lang#456); any other version must give the
 //! RULED answer. A pin bump that carries lupin forward without the
 //! mirror goes red here by name, which is the point.
 
@@ -31,8 +31,8 @@ fn wolf() -> &'static str {
     env!("CARGO_BIN_EXE_wolf")
 }
 
-/// The lupin releases that predate the #438 mirror (is55). lupin 0.1.39
-/// shipped before is55's mirror (wolf-interp#139), so it answers as
+/// The lupin releases that predate the #438 mirror (wolf-interp#139). lupin 0.1.39
+/// shipped before that mirror (wolf-interp#139), so it answers as
 /// 0.1.38 does; the first release carrying the mirror leaves this set
 /// and must give the RULED answer below.
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.38", "0.1.39"];
@@ -62,7 +62,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run a native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -193,7 +193,7 @@ fn check(machine: &str, entry: &Path, obs: &Obs, want: Want<'_>) {
 
 /// Every wolfgang lane answers `wolfgang`; lupin answers `pre` at a
 /// PRE_MIRROR_LUPIN version and `ruled` at any other (`None`: the ruling leaves
-/// lupin's answer to is55 beyond "it parses").
+/// lupin's answer to wolf-interp#139 beyond "it parses").
 fn every_lane(name: &str, wolfgang: Want<'_>, pre: Want<'_>, ruled: Option<Want<'_>>) {
     let entry = corpus(name);
     let checked = lane(&entry, "--checked").expect("the checked lane always runs");
@@ -227,7 +227,7 @@ fn every_lane(name: &str, wolfgang: Want<'_>, pre: Want<'_>, ruled: Option<Want<
 }
 
 /// `outs[0] = xs` then `(mut xs).push(4)`: the store copied, so `xs`
-/// is live and grows alone. Before s180: E1001 on both wolfgang lanes.
+/// is live and grows alone. Before wolf-lang#456: E1001 on both wolfgang lanes.
 #[test]
 fn a_plain_list_store_copies_and_the_binding_stays_live() {
     let want = runs("outs0=1 xs=2\n");
@@ -239,7 +239,7 @@ fn a_plain_list_store_copies_and_the_binding_stays_live() {
     );
 }
 
-/// `m["k"] = xs` — the `Map` twin. Before s180: E1001 on both wolfgang
+/// `m["k"] = xs` — the `Map` twin. Before wolf-lang#456: E1001 on both wolfgang
 /// lanes.
 #[test]
 fn a_plain_map_store_copies_and_the_binding_stays_live() {
@@ -254,14 +254,14 @@ fn a_plain_map_store_copies_and_the_binding_stays_live() {
 
 /// `fn set_g[K, V](mut m: Map[K, V], k: K, v: V) { m[k] = v }` — a
 /// plain store of a `read` parameter is a copy, not a lend. Before
-/// s180: E1002 on both wolfgang lanes; lupin 0.1.38 already ran it.
+/// wolf-lang#456: E1002 on both wolfgang lanes; lupin 0.1.38 already ran it.
 #[test]
 fn a_read_parameter_stored_plainly_is_copied_not_lent() {
     let want = runs("m0=1 xs=2\n");
     every_lane("index_store_read_param.lu", want, want, Some(want));
 }
 
-/// `outs[0] = take xs` moves; the later push is E1001. Before s180:
+/// `outs[0] = take xs` moves; the later push is E1001. Before wolf-lang#456:
 /// E0201 on all three machines (the grammar had no slot).
 #[test]
 fn a_take_list_store_moves() {

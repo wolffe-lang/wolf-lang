@@ -1,4 +1,4 @@
-//! `wolf.pkg` — the declarative package manifest (s51, D33).
+//! `wolf.pkg` — the declarative package manifest (`9107242`).
 //!
 //! One `pkg { }` block of `key: value` data in wolf's literal syntax,
 //! lexed by the compiler's own lexer (the manifest never grows a
@@ -6,9 +6,9 @@
 //! construction: values are strings, integers, bools, bare capability
 //! words, lists, and maps — there is no expression form, no
 //! interpolation, and any key that spells a build-time script hook is
-//! refused at parse time with E1503 (D33: **no build scripts, ever**).
+//! refused at parse time with E1503 (**no build scripts, ever**).
 //!
-//! The line-based s22 stub (`trusted = a, b` / `lints.deny = …`) is a
+//! The line-based stub (`trusted = a, b` / `lints.deny = …`) is a
 //! different, older surface; [`is_manifest`] tells the two apart so
 //! stub files keep working where they already do.
 
@@ -114,7 +114,7 @@ pub struct Manifest {
     pub caps: Vec<Cap>,
     pub caps_span: Option<Span>,
     /// `c: { name: { headers: [...] } }` — the declarative C recipes
-    /// (s46, c10). D33's answer to header location: the manifest says
+    /// (`71817eb`, c10). The no-build-scripts answer to header location: the manifest says
     /// where, and nothing is executed to find out.
     pub c: Vec<Recipe>,
     pub c_span: Option<Span>,
@@ -135,11 +135,11 @@ pub struct Manifest {
     /// exclusion is a hard refusal naming the excluder; MVS-side
     /// skip-and-pick-next arrives with the registry transport (c15).
     pub exclude: Vec<Excluded>,
-    /// `target: "x86_64-unknown-none"` (kw04, spec/04 `[abi.target]`):
+    /// `target: "x86_64-unknown-none"` (wolf-lang#554, spec/04 `[abi.target]`):
     /// the build's target, as `--target` names it (the flag wins). The
     /// driver validates the triple; the manifest only carries it.
     pub target: Option<(String, Span)>,
-    /// `asm: ["boot/io.S"]` (kw05, spec/04 `[abi.asm.link]`, K2 = C):
+    /// `asm: ["boot/io.S"]` (wolf-lang#557, spec/04 `[abi.asm.link]`, K2 = C):
     /// assembly sources the driver assembles for the build's target,
     /// each path relative to the manifest's directory, with its span.
     /// Read from the ROOT manifest only: an assembly source is not part
@@ -159,7 +159,7 @@ pub struct Excluded {
 }
 
 /// Keys that ask for code to run on the host at build/fetch time.
-/// Refused unconditionally, at any nesting depth (E1503, D33).
+/// Refused unconditionally, at any nesting depth (E1503).
 const FORBIDDEN_KEYS: &[&str] = &[
     "build",
     "build_rs",
@@ -178,7 +178,7 @@ const FORBIDDEN_KEYS: &[&str] = &[
     "post_build",
 ];
 
-/// Is this text an s51 `pkg { }` manifest (as opposed to the s22
+/// Is this text a `pkg { }` manifest (as opposed to the
 /// line-based stub, or prose)? Cheap and syntactic: the first
 /// non-comment, non-blank line starts with `pkg` followed by `{`.
 pub fn is_manifest(text: &str) -> bool {
@@ -294,7 +294,7 @@ impl<'a> Parser<'a> {
         );
     }
 
-    /// The D33 gate: a key spelling a build-time hook fails the parse
+    /// The no-build-scripts gate: a key spelling a build-time hook fails the parse
     /// with its own code and rationale — refused, not ignored.
     fn check_forbidden_key(&mut self, key: &str, span: Span) -> bool {
         if !FORBIDDEN_KEYS.contains(&key) {
@@ -631,9 +631,9 @@ fn expect_str(key: &str, v: &Value, diags: &mut Vec<Diagnostic>) -> Option<(Stri
     }
 }
 
-/// Parse the `c: { }` block — the declarative C recipes (s46, c10).
+/// Parse the `c: { }` block — the declarative C recipes (`71817eb`, c10).
 ///
-/// This is D33's answer to "where is `stdlib.h`?". Every other
+/// This is the no-build-scripts answer to "where is `stdlib.h`?". Every other
 /// language's answer is *run something and ask*: a configure script,
 /// `pkg-config`, a `build.rs` that shells out. Wolf declares it here
 /// and the compiler resolves it, so adding a C dependency still never
@@ -670,7 +670,7 @@ fn parse_c_recipes(v: &Value, diags: &mut Vec<Diagnostic>) -> Vec<Recipe> {
         let mut span = e.key_span;
         for f in fields {
             span = f.key_span;
-            // The recipe's own D33 gate. The manifest-wide check
+            // The recipe's own no-build-scripts gate. The manifest-wide check
             // already refuses `build`/`script`/`hook`; a recipe adds
             // the C-flavoured ways to ask for the same thing.
             if wolf_cimport::recipe::FORBIDDEN_RECIPE_KEYS.contains(&f.key.as_str()) {
@@ -919,7 +919,7 @@ fn parse_deps(key: &str, v: &Value, diags: &mut Vec<Diagnostic>) -> Vec<Dep> {
 }
 
 /// Schema knobs. There is exactly one, and it exists because a script's
-/// manifest rides in the script (s53): a script's identity is its path,
+/// manifest rides in the script (`de9ad24`): a script's identity is its path,
 /// so it has no `name:` to state, while a package on disk must have one.
 #[derive(Clone, Debug)]
 pub struct ParseOpts {
@@ -1136,7 +1136,7 @@ pub fn parse_opts(
             // Parsed-and-carried schema surface: stable shape now,
             // semantics with their own campaigns (features/c: c10,
             // paths: the ledger filter, min_age: RFC 3923 cooldown,
-            // lints/trusted: bridge to the s22/s67 stubs).
+            // lints/trusted: bridge to the `5fb500e` stubs).
             "c" => {
                 m.c = parse_c_recipes(&e.value, &mut diags);
                 m.c_span = Some(e.value.span());

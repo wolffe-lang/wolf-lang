@@ -1,6 +1,6 @@
 //! member: false
-//! s243 (wolf-lang#763): the signal hub at the descriptor limit. The
-//! hub is two pipes and a drain thread; until s243 the first
+//! wolf-lang#772 (wolf-lang#763): the signal hub at the descriptor limit. The
+//! hub is two pipes and a drain thread; until wolf-lang#772 the first
 //! `os_signal_listen` or `os_signal_wait` made it and ASSERTED that the
 //! host gave it, so a process that had used its descriptors up first
 //! ended there. Now a program that names a call which makes the hub has

@@ -1,4 +1,4 @@
-//! The assembly roster (kw05, spec/04 `[abi.asm.roster]`): the routines
+//! The assembly roster (wolf-lang#557, spec/04 `[abi.asm.roster]`): the routines
 //! a root manifest's `asm` sources define, read from their text.
 //!
 //! A listed source is audited like `#[trusted]` code: what wolf may call

@@ -1,4 +1,4 @@
-//! The server with a std (s235, wolf-lang#724): a host built with roots
+//! The server with a std (wolf-lang#726, wolf-lang#724): a host built with roots
 //! resolves `std` the way `wolf build` does, so a std data type's
 //! home-module methods (`[type.method.home]`) are not E0301, and hover,
 //! definition and member completion answer on them. The fixture std

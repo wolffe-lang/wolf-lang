@@ -1,4 +1,4 @@
-//! X4 canonicalization fixtures (s11 Target 4).
+//! X4 canonicalization fixtures.
 //!
 //! The sugar-preference rewrite fires exactly when it is provable from
 //! syntax alone: a single `let r = region(…)` immediately followed by

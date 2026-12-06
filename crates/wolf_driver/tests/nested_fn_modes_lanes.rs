@@ -1,14 +1,14 @@
-//! s186 (wolf-lang#466) — a nested named fn's parameters carry their
+//! wolf-lang#485 (wolf-lang#466) — a nested named fn's parameters carry their
 //! declared modes, as a module fn's do. The call site spells `mut` and
 //! `take` (X1): spelled, the call runs on the native tiers with the
 //! callee's writes reaching the caller; omitted, it is E1007. The
 //! memory checker holds the nested body to its modes: a `mut` parameter
 //! left moved-out at the NESTED fn's return is E1001 (#464's rule), a
 //! write through a `read` parameter is E1014, and a `read` parameter
-//! returned is s165's E1002. A moded nested fn used as a VALUE is
+//! returned is wolf-lang#401's E1002. A moded nested fn used as a VALUE is
 //! refused by name (a fn type carries no modes).
 //!
-//! Before s186 a spelled `mut`/`take` was E1007 on every lane, an
+//! Before wolf-lang#485 a spelled `mut`/`take` was E1007 on every lane, an
 //! omitted `mut` ran (`2` on native and release — the callee grew the
 //! caller's list through a `read` argument), and the `read`-parameter
 //! write and return ran with the write reaching the caller (`2`,
@@ -18,7 +18,7 @@
 //! family, `typecheck/nested_fn_value.lu`), so the running row is
 //! `unsupported` there; lupin 0.1.42 through 0.1.44 declined a nested fn
 //! with a moded parameter (`unsupported`) and ran the modeless ones.
-//! lupin 0.1.45 (is68, wolf-interp#169; the 0.2.22 pairing, r27) holds a
+//! lupin 0.1.45 (wolf-interp#172, wolf-interp#169; the 0.2.22 pairing, r27) holds a
 //! nested fn to its declared modes as a module fn: the spelled call runs
 //! with the compiler's bytes, the omitted `mut` is E1007, and the
 //! moved-out parameter traps `use-after-move` at the caller's read.
@@ -57,7 +57,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run a native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

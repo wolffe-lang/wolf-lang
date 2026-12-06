@@ -1,8 +1,8 @@
-//! s43 acceptance at the driver: the release tier compiles the module
+//! Whole-program acceptance at the driver: the release tier compiles the module
 //! graph as ONE program, in clusters, with a content-keyed object
 //! cache — and D7's rebuild semantics survive it.
 //!
-//! Over the same 3-module fixture the s31 incremental suite uses
+//! Over the same 3-module fixture the `0a68e8c` incremental suite uses
 //! (root → alpha → beta):
 //! 1. **Granularity, both tiers**: the debug tier still splits per
 //!    SOURCE MODULE (`root`/`alpha`/`beta` — D7 untouched, the dev
@@ -10,7 +10,7 @@
 //!    compiler-chosen and invisible in the source.
 //! 2. **Cluster cache**: a warm release rebuild reuses; a semantic
 //!    edit recompiles, and the miss reason names the summary/cluster
-//!    component (the s43 key half). An edit that leaves the OPTIMIZED
+//!    component (the key half). An edit that leaves the OPTIMIZED
 //!    WIR identical legitimately reuses — that is D8 content
 //!    addressing doing its job, not a stale hit.
 //! 3. **Stale objects are unaddressable**: object names embed the key
@@ -88,7 +88,7 @@ fn build(dir: &Path, out: &str, extra: &[&str]) -> Option<Vec<(String, String)>>
         }
         _ if stderr.contains("release tier targets linux/x86-64") => {
             // The tier's named host refusal (linux/x86-64 +
-            // macOS/aarch64 since s127) — a loud skip (s59).
+            // macOS/aarch64 since `63454f6`) — a loud skip (`7a77edd`).
             eprintln!("SKIP: the release tier refuses this host");
             return None;
         }
@@ -167,7 +167,7 @@ fn release_clusters_and_the_coarse_cache() {
     assert_eq!(stale.len(), cold.len(), "one live object per cluster");
 
     // Semantic edit: the cluster recompiles, and the miss reason names
-    // the responsible key component. Since s125 the cluster's `src`
+    // the responsible key component. Since `e561c6f` the cluster's `src`
     // component carries the site tables (path + line starts) of every
     // file the cluster lowers — the span-key staleness fix — so an
     // edit INSIDE the cluster is attributed to `source changed` (src
@@ -221,7 +221,7 @@ fn release_builds_are_reproducible() {
     let dir = fixture("wp_reproducible");
     // Same basename (`prog`) in sibling directories: the Mach-O linker
     // signature folds the output basename in as the code-signing
-    // identifier (s59; incremental.rs pins the same property), so
+    // identifier (`7a77edd`; incremental.rs pins the same property), so
     // differently named outputs could never be bit-identical on macOS
     // however deterministic the build.
     for (a, b) in [("r1", "r2"), ("r3", "r4")] {
@@ -279,7 +279,7 @@ fn codegen_report_dumps_the_frozen_summary() {
         return;
     }
     if stderr.contains("release tier targets linux/x86-64") {
-        // The tier's named host refusal — a loud skip (s59).
+        // The tier's named host refusal — a loud skip (`7a77edd`).
         eprintln!("SKIP: the release tier refuses this host");
         return;
     }

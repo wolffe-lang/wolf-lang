@@ -1,5 +1,5 @@
-// kw04: M-KW's kernel (kw00 §3e step 1), cast and all (`b as int as
-// u8` is kw03's range-checked narrowing). `kw_outb` stands for
+// wolf-lang#554: M-KW's kernel (step 1), cast and all (`b as int as
+// u8` is wolf-lang#552's range-checked narrowing). `kw_outb` stands for
 // `pax_outb`: the gate's port write (rt_stub.S writes the byte to
 // stdout, user space having no port I/O); the boot stub (start.S) exits
 // with `kmain`'s result where M-KW calls `pax_exit`.

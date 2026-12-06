@@ -1,5 +1,5 @@
 //! member: false
-//! s215 (`[os.proc.fds]`, `[os.proc.pipe]`; pelt's H2) — a two-stage
+//! `[os.proc.fds]`, `[os.proc.pipe]`; pelt's H2: a two-stage
 //! pipeline built from argv alone, the shape a shell writes as
 //! `printf 'a\nb\nc\n' | wc -l`: one pipe between the stages, a second
 //! one this program reads the last stage's output from. The parent

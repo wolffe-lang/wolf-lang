@@ -1,4 +1,4 @@
-//! s207 (wolf-lang#541) — a row nobody consumes is discarded on every
+//! wolf-lang#547 (wolf-lang#541) — a row nobody consumes is discarded on every
 //! machine. `[type.unit.discard]`: "A `!T` tail in a unit context is a
 //! discard, warned (W0601), never a mismatch. The value's row is lost —
 //! and, when T is not `()`, the value with it"; W0601 says the same of
@@ -11,16 +11,16 @@
 //! operand of a `return` in one" — also stopped native and release with
 //! an internal error; it lowers as the discard now.
 //!
-//! s208 (ruling #34 = A, #541 part 2): an else-less `if` that is itself
+//! wolf-lang#559 (A, #541 part 2): an else-less `if` that is itself
 //! the tail of a fallible fn is the same unit context — its then-block's
-//! raise is discarded, warned, on every machine. Until s208 all four
+//! raise is discarded, warned, on every machine. Until wolf-lang#559 all four
 //! handed the raise to the caller with no W0601 (and, for an else-if
 //! chain, native and release discarded while checked and lupin raised).
 //! lupin 0.1.45 answered the old way; its mirror is wolf-interp
 //! `8d820316` (#186, for #179), which lupin 0.1.46 (the 0.2.23 pairing,
 //! r28) carries, so the version pins are dropped.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only, and
 //! native was right; the defect was on the checked lane.
 
@@ -60,7 +60,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -143,8 +143,8 @@ fn corpus(rel: &str) -> PathBuf {
 }
 
 /// A lupin answer measured on a release that predates a mirror, pinned
-/// by version so a newer lupin that still differs reds by name (s180's
-/// design). is68's build reports the same version as the archive, so a
+/// by version so a newer lupin that still differs reds by name (wolf-lang#456's
+/// design). wolf-interp#172's build reports the same version as the archive, so a
 /// pinned version may also give the ruled answer.
 type Pin = (&'static str, &'static str, &'static str);
 
@@ -219,8 +219,8 @@ fn a_unit_fn_returns_unit_when_its_tail_raises() {
 
 /// A unit `main` whose tail raises exits 0. Red at trunk dfcc2f13:
 /// checked answers `exit(1)`, `hi\nerror: bad`, as lupin 0.1.44 did
-/// (is68 mirrored it, wolf-interp#103). The pin was dropped at the
-/// 0.1.45 pairing (r27): 0.1.45 carries is68 and exits 0.
+/// (wolf-interp#172 mirrored it, wolf-interp#103). The pin was dropped at the
+/// 0.1.45 pairing (r27): 0.1.45 carries wolf-interp#172 and exits 0.
 #[test]
 fn a_unit_main_whose_tail_raises_exits_zero() {
     every_lane_says(
@@ -234,9 +234,9 @@ fn a_unit_main_whose_tail_raises_exits_zero() {
 
 /// An else-less `if`'s value is `()` whether its tail succeeds or
 /// raises. Red at trunk dfcc2f13: checked prints `3 none`. lupin 0.1.44
-/// printed `3 none` and is68's `() none` (wolf-interp#179); 0.1.45 (the
+/// printed `3 none` and wolf-interp#172's `() none` (wolf-interp#179); 0.1.45 (the
 /// 0.2.22 pairing, r27) printed `() none`. The pin was dropped at the
-/// 0.1.46 pairing (r28): 0.1.46 carries s208's mirror and prints `() ()`.
+/// 0.1.46 pairing (r28): 0.1.46 carries wolf-lang#559's mirror and prints `() ()`.
 #[test]
 fn an_else_less_if_is_unit_valued_whatever_its_tail() {
     every_lane_says(
@@ -289,12 +289,12 @@ fn a_propagated_row_still_leaves() {
     );
 }
 
-// lupin's mirror of ruling #34 is wolf-interp `8d820316` (#186, for
+// lupin's mirror of that rule is wolf-interp `8d820316` (#186, for
 // wolf-interp#179). 0.1.45 predated it and handed the raise on, pinned
-// here as `LUPIN_179` by s208; the pin dropped at the 0.1.46 pairing
+// here as `LUPIN_179` by wolf-lang#559; the pin dropped at the 0.1.46 pairing
 // (r28), which carries the mirror. Every test takes the ruled answer.
 
-/// Ruling #34 = A: an else-less `if` at a fallible fn's tail discards
+/// Answer A: an else-less `if` at a fallible fn's tail discards
 /// its then-block's raise, warned. The plain tail, a method, a nested
 /// else-less `if`. Red at trunk 8e36bc1a: every lane answers `a true` …
 /// `d true` and none warns.
@@ -325,7 +325,7 @@ fn a_fallible_fns_tail_chain_discards() {
 
 /// The closure form: a closure checked against `fn(bool) -> () ! {bad}`
 /// ending in an else-less `if`. The checked machine executes closures
-/// since s226 (`unsupported` before) and discards as the compiled tiers
+/// since wolf-lang#657 (`unsupported` before) and discards as the compiled tiers
 /// do. Red at trunk 8e36bc1a: native and release answer `run true`,
 /// unwarned.
 #[test]

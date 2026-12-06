@@ -1,4 +1,4 @@
-//! s254 (wolf-lang#820, #818; yew yw02 G30, G32) — what an editor's save
+//! wolf-lang#848 (wolf-lang#820, #818; yew#7 G30, G32) — what an editor's save
 //! path, its journal and its clipboard met as prelude absences, as rows on
 //! every machine: `access(2)` (`[os.fs.access]`), the open that does not
 //! follow a final link (`[os.fs.open.nofollow]`), the advisory lock
@@ -25,7 +25,7 @@
 //! nothing can park. lupin runs on the host: 0.1.55, the pairing,
 //! resolves none of the names, so it parks on nothing.
 //!
-//! **Red at s254's gate commit**: every fixture is E0301 (the names do not
+//! **Red at wolf-lang#848's gate commit**: every fixture is E0301 (the names do not
 //! exist; the no-follow bit is `invalid` and the write bit `io` at 0.2.34,
 //! which `nofollow_rows.lu` and `nonblock_rows.lu` would also read red), a
 //! compile error the build step fails on, never a skip.
@@ -48,11 +48,11 @@ fn report(line: &str) {
     let _ = err.flush();
 }
 
-/// The lupin releases that predate every s254 name: 0.1.55 is the 0.2.34
+/// The lupin releases that predate every wolf-lang#848 name: 0.1.55 is the 0.2.34
 /// pairing. A newer lupin is held to the compiler's answer.
-// r40: every s254 refusal re-measured on the published 0.1.56 archive.
-// r41: the published .57 retains these measured pre-mirror answers.
-// r41 resume: published .58 re-measured the same named gaps.
+// wolf-lang#897: every wolf-lang#848 refusal re-measured on the published 0.1.56 archive.
+// wolf-lang#973 and #985: the published .57 retains these measured pre-mirror answers.
+// wolf-lang#973 and #985 resume: published .58 re-measured the same named gaps.
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.55", "0.1.56", "0.1.57", "0.1.58"];
 
 #[derive(Debug)]
@@ -205,7 +205,7 @@ fn lupin_or_skip() -> Option<PathBuf> {
 /// lupin 0.1.55 stops at one of `calls`, which it does not resolve; a newer
 /// lupin is held to the compiler's answer. No `calls` is the no-follow
 /// bit's case: 0.1.55 resolves `fs_open_mode` and refuses the bit as a mode
-/// outside its set (`invalid`, measured at s254's prediction commit), so it
+/// outside its set (`invalid`, measured at wolf-lang#848's prediction commit), so it
 /// runs the program and its first row reads `invalid`.
 fn measured_pre_mirror(version: &str, name: &str, calls: &[&str]) -> bool {
     let measured: &[(&str, &[&str])] = match version {
@@ -222,7 +222,7 @@ fn measured_pre_mirror(version: &str, name: &str, calls: &[&str]) -> bool {
             .any(|&(row, pinned)| row == name && pinned == calls)
 }
 
-/// Published 0.1.59 mirrors only `fs_access` of s254's names
+/// Published 0.1.59 mirrors only `fs_access` of wolf-lang#848's names
 /// (wolf-interp#278); each of these cells is its measured answer. The four
 /// container rows were measured in CI, where an engine exists.
 const MEASURED_059: &[(&str, &[&str])] = &[
@@ -234,7 +234,7 @@ const MEASURED_059: &[(&str, &[&str])] = &[
     ("clip_write.lu", CLIP_CALLS),
 ];
 
-/// r43: the 0.1.60 candidate at its release head `17bd522` mirrors the
+/// wolf-lang#1067 and #1070: the 0.1.60 candidate at its release head `17bd522` mirrors the
 /// no-follow composition and the full held-file record (wolf-interp#333), so
 /// those two rows are held to the compiler; the four container rows still
 /// answer "does not resolve" at `fs_lock`, `fs_mkfifo` and
@@ -247,7 +247,7 @@ const MEASURED_060: &[(&str, &[&str])] = &[
     ("clip_write.lu", CLIP_CALLS),
 ];
 
-/// r44: published 0.1.61 at its release commit `a10cbe5` answers the four
+/// wolf-lang#1097: published 0.1.61 at its release commit `a10cbe5` answers the four
 /// container rows exactly as 0.1.60 does, "does not resolve" at `fs_lock`,
 /// `fs_mkfifo` and `fs_set_nonblock` (wolf-interp#278 still open), measured
 /// directly on their fixtures. The release-tier run 42951594980 was the
@@ -255,7 +255,7 @@ const MEASURED_060: &[(&str, &[&str])] = &[
 /// engine skips them, and a skip measures nothing.
 const MEASURED_061: &[(&str, &[&str])] = MEASURED_060;
 
-/// r45: the 0.1.62 candidate at its release head `72eff3c` answers the four
+/// wolf-lang#1106: the 0.1.62 candidate at its release head `72eff3c` answers the four
 /// container rows as 0.1.61 does, "does not resolve" at `fs_lock`,
 /// `fs_mkfifo` and `fs_set_nonblock` (wolf-interp#278 still open), measured
 /// directly on their fixtures; its mirror adds only the seven one-wait names.
@@ -274,7 +274,7 @@ const FIFO_CALLS: &[&str] = &["fs_mkfifo", "fs_fstat_record"];
 const NONBLOCK_CALLS: &[&str] = &["fs_set_nonblock", "fs_write_some", "os_signal_wait_fds"];
 const CLIP_CALLS: &[&str] = &["fs_set_nonblock", "fs_write_some"];
 
-// r42: the four container cells were first measured by the release-tier CI
+// wolf-lang#1048: the four container cells were first measured by the release-tier CI
 // run at 5121efc2 (published 0.1.59 answers `fs_lock`, `fs_mkfifo` and
 // `fs_set_nonblock` do not resolve); the local rig has no engine and skips
 // them, which the earlier measurement read as a pass.
@@ -297,8 +297,8 @@ fn published_059_keeps_the_six_measured_fs_gap_cells() {
         assert!(!measured_pre_mirror("0.1.59+dev", name, calls), "{name}");
         assert!(!measured_pre_mirror("0.1.64", name, calls), "{name}");
     }
-    // r43: 0.1.60 keeps exactly the four container cells; r44: so does 0.1.61;
-    // r45: and 0.1.62; and the published 0.1.63.
+    // wolf-lang#1067 and #1070: 0.1.60 keeps exactly the four container cells; wolf-lang#1097: so does 0.1.61;
+    // wolf-lang#1106: and 0.1.62; and the published 0.1.63.
     for version in ["0.1.60", "0.1.61", "0.1.62", "0.1.63"] {
         for (name, calls) in [
             ("lock_rows.lu", LOCK_CALLS),
@@ -866,7 +866,7 @@ forged_wait=unsupported\n";
     );
 }
 
-/// yew yw02's `clip-pipe-write-blocks` (rg1), written with the calls: 1 MiB
+/// yew#7's `clip-pipe-write-blocks` (rg1), written with the calls: 1 MiB
 /// into a pipe nobody reads ends in a deadline, not a park (at 0.2.34 it
 /// exited 124 under `timeout 3`). unix: windows has no non-blocking pipe.
 #[cfg(unix)]

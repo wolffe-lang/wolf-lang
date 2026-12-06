@@ -1,4 +1,4 @@
-//! s248 (wolf-lang#796, #797, #798; ruling #93; yew `docs/MAP.md` §5 G3,
+//! wolf-lang#804 (wolf-lang#796, #797, #798; yew `docs/MAP.md` §5 G3,
 //! G4, G8) — what the editor asks of the runtime that needs no terminal:
 //! a clock at nanoseconds (`[os.clock.ns]`), the canonical path
 //! (`[os.fs.realpath]`), and the atomic save's syncs (`[os.fs.sync]`).
@@ -12,8 +12,8 @@
 //! boundary, which is a process ending, not a signal.
 //!
 //! **lupin 0.1.54** (the 0.2.33 pairing) and **0.1.55** (the 0.2.34
-//! pairing, r39) predate every s248 name: each is "does not resolve",
-//! pinned here by version exactly as measured (s248's §2; r39 on the
+//! pairing, r39) predate every wolf-lang#804 name: each is "does not resolve",
+//! pinned here by version exactly as measured (wolf-lang#804's §2; r39 on the
 //! published 0.1.55 archive); a newer lupin is held to the mirror
 //! (wolf-interp#268).
 
@@ -36,11 +36,11 @@ fn report(line: &str) {
     let _ = err.flush();
 }
 
-/// The lupin releases that predate every s248 name: 0.1.54, the pairing
+/// The lupin releases that predate every wolf-lang#804 name: 0.1.54, the pairing
 /// at this lane, and 0.1.55, the 0.2.34 pairing (r39, wolf-interp#268).
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.54", "0.1.55"];
 
-/// s272 (wolf-lang#976): the lupin releases that mirror s248's restore but
+/// wolf-lang#1009 and #1023 (wolf-lang#976): the lupin releases that mirror wolf-lang#804's restore but
 /// predate `RAW_LF` (bit 24 of the mode word). Their own shape refuses the
 /// bit by name, so `restore_rows.lu`'s `lf=` line is `invalid` there,
 /// measured on published 0.1.58 and 0.1.59. The mirror is wolf-interp#315; a lupin
@@ -182,11 +182,11 @@ fn realpath_served_tree_boundary(version: &str, commit: &str) -> bool {
         ("0.1.57", "fb054c8"),
         ("0.1.58", "6240efe"),
         ("0.1.59", "668fb75"),
-        // r43: the 0.1.60 candidate at its release head declines `/tmp` the same way.
+        // wolf-lang#1067 and #1070: the 0.1.60 candidate at its release head declines `/tmp` the same way.
         ("0.1.60", "17bd522"),
-        // r44: so does the 0.1.61 candidate at its release head.
+        // wolf-lang#1097: so does the 0.1.61 candidate at its release head.
         ("0.1.61", "a10cbe5"),
-        // r45: and the 0.1.62 candidate at its release head.
+        // wolf-lang#1106: and the 0.1.62 candidate at its release head.
         ("0.1.62", "72eff3c"),
         // And the published 0.1.63 at its release commit.
         ("0.1.63", "2becebc"),
@@ -223,7 +223,7 @@ fn only_measured_realpath_boundaries_are_pinned() {
 }
 
 /// lupin 0.1.54 and 0.1.55 stop at one of `calls`, which they do not
-/// resolve (the first s248 name each meets); a newer lupin is held to the
+/// resolve (the first wolf-lang#804 name each meets); a newer lupin is held to the
 /// compiler's answer.
 fn judge_lupin(obs: &Obs, name: &str, want: &str, calls: &[&str]) {
     eprintln!(
@@ -248,7 +248,7 @@ fn judge_lupin(obs: &Obs, name: &str, want: &str, calls: &[&str]) {
             obs.version, obs.reason
         ));
     } else if name == "restore_rows.lu" && PRE_RAW_LF_LUPIN.contains(&obs.version.as_str()) {
-        // s272 (#976, wolf-interp#315): every row the compiler's, but `lf=`,
+        // wolf-lang#1009 and #1023 (#976, wolf-interp#315): every row the compiler's, but `lf=`,
         // which this lupin's older shape refuses (`invalid`, before the host).
         let pre = want
             .replace(" lf=io", " lf=invalid")
@@ -265,7 +265,7 @@ fn judge_lupin(obs: &Obs, name: &str, want: &str, calls: &[&str]) {
             obs.stdout.trim_end()
         ));
     } else if name == "realpath.lu" && realpath_served_tree_boundary(&obs.version, &obs.commit) {
-        // is79 serves canonicalization only inside its tree. This fixture
+        // wolf-interp#276 serves canonicalization only inside its tree. This fixture
         // deliberately asks for /tmp too; do not call that an absent name.
         assert_eq!(
             (obs.verdict.as_str(), obs.stdout.as_str()),
@@ -385,9 +385,9 @@ fn every_lane(entry: &Path, dir: &Path, call: &[&str], check: &dyn Fn(&str, &str
 // ------------------------------------------------------------ #798 --
 
 /// #798 (`[os.clock.ns]`): twenty rounds of about 100 us of work, each
-/// timed in nanoseconds, none 0 — yw00's witness read 19 of 20 rounds as
-/// 0 ms at 0.2.32 (and 19, 20, 20 at 0.2.33, s248's §2). And the clock is
-/// the ms clock's. Red at s248's prediction commit: E0301, the name does
+/// timed in nanoseconds, none 0 — yew#1's witness read 19 of 20 rounds as
+/// 0 ms at 0.2.32 (and 19, 20, 20 at 0.2.33, wolf-lang#804's §2). And the clock is
+/// the ms clock's. Red at wolf-lang#804's prediction commit: E0301, the name does
 /// not exist.
 #[test]
 fn twenty_rounds_of_100_us_are_never_zero_ns() {
@@ -412,7 +412,7 @@ fn twenty_rounds_of_100_us_are_never_zero_ns() {
 /// after the link: `rp/l1/..` is `rp/a`), a dangling link and a missing
 /// name (`not_found`), a loop and a name under a file (`io`). Every row is
 /// relative to the canonical working directory, so the record is one on
-/// every unix host. Red at s248's prediction commit: E0301.
+/// every unix host. Red at wolf-lang#804's prediction commit: E0301.
 #[test]
 fn the_canonical_path_on_every_machine() {
     let dir = scratch("realpath");
@@ -451,7 +451,7 @@ link_dot_dot=rp/a\ndangling=not_found\nloop=io\n"
 /// working directory ok, of a missing name `not_found`, of a file
 /// `invalid` (windows: `unsupported` by name for every argument); and the
 /// exclusive create the save starts with answers `exists` for a taken
-/// name. Red at s248's prediction commit: E0301.
+/// name. Red at wolf-lang#804's prediction commit: E0301.
 #[test]
 fn the_sync_rows_on_every_machine() {
     let dir = scratch("sync_rows");
@@ -552,7 +552,7 @@ fn read_log(path: &Path) -> Vec<Boundary> {
 /// it. Ended at boundary N, `doc.txt` holds the old bytes when N is at or
 /// before the rename and the new ones after it — whole, never a mix and
 /// never neither. On every machine (the checked machine is the `wolf`
-/// process under `conform-run`, its own calls the shim's). Red at s248's
+/// process under `conform-run`, its own calls the shim's). Red at wolf-lang#804's
 /// prediction commit: E0301; with `fs_sync` made a no-op, the order is
 /// red (no sync of the temporary file).
 #[cfg(unix)]
@@ -726,7 +726,7 @@ fn the_restore_rows_on_every_machine() {
         &dir,
         &["os_term_restore_at_exit"],
         &|lane, stdout| {
-            // s272 (#976): bit 24 is RAW_LF, so the undefined bit is 25, and
+            // wolf-lang#1009 and #1023 (#976): bit 24 is RAW_LF, so the undefined bit is 25, and
             // RAW_LF on a file is the family's `io` (windows `unsupported`).
             // lupin 0.1.58 and 0.1.59 answer `lf=invalid` until their mirror
             // (wolf-interp#315): `PRE_RAW_LF_LUPIN`.

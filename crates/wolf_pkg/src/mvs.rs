@@ -1,4 +1,4 @@
-//! Minimal version selection, verbatim from vgo (s51 Target 2;
+//! Minimal version selection, verbatim from vgo (`9107242` Target 2;
 //! reports/07 §Done well #1).
 //!
 //! Deps state *minimums*; the build uses the max of the minimums

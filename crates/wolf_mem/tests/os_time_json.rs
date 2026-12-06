@@ -1,8 +1,8 @@
-//! s40 — the os/env, time, and json builtin tiers under checked
+//! `73ea338` — the os/env, time, and json builtin tiers under checked
 //! execution (the c08 capstone surface; wolf-std's std.os/std.env/
 //! std.process/std.time/std.x.json build over exactly this).
 //!
-//! Errors are D30 rows throughout: an absent variable is `missing`,
+//! Errors are rows throughout: an absent variable is `missing`,
 //! an unspawnable program is `not_found`, a signal-killed child is
 //! `signal`, malformed json is `parse` — each handleable with
 //! `else`/`?`, never a trap. `env_set` writes the machine-local
@@ -352,7 +352,7 @@ fn json_escapes_decode() {
 
 // ------------------------------------------------------------ os_random --
 //
-// The OS random source (s118, #143). NOTE the property being asserted:
+// The OS random source (`54857aa`, #143). NOTE the property being asserted:
 // two draws DIFFER — the weakest honest property a unit test can
 // assert about an entropy source without becoming a statistical
 // instrument (which a unit test must not be; a flaky distribution

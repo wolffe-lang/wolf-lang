@@ -1,4 +1,4 @@
-//! s45 acceptance at the driver: the PGO round trip, the
+//! `9f7bdfe` acceptance at the driver: the PGO round trip, the
 //! never-required posture, stale tolerance, and D7's behaviour when a
 //! profile is the input that changed.
 //!
@@ -143,7 +143,7 @@ fn build(dir: &Path, out: &str, extra: &[&str]) -> Option<String> {
         }
         _ if stderr.contains("release tier targets linux/x86-64") => {
             // The tier's named host refusal (linux/x86-64 +
-            // macOS/aarch64 since s127) — a loud skip (s59).
+            // macOS/aarch64 since `63454f6`) — a loud skip (`7a77edd`).
             eprintln!("SKIP: the release tier refuses this host");
             None
         }
@@ -208,7 +208,7 @@ fn the_round_trip_produces_a_profile_that_applies() {
         stderr.contains("profile: ") && stderr.contains("100.0%"),
         "the whole profile applied:\n{stderr}"
     );
-    // The reserved slot is filled — s43 left it for exactly this.
+    // The reserved slot is filled — the whole-program phase left it for exactly this.
     let hot: Vec<&str> = stderr
         .lines()
         .filter(|l| l.starts_with("fn "))
@@ -246,7 +246,7 @@ fn measured_branch_weights_reach_the_llvm_ir() {
     // arcs and error arcs, report 10 delta 3), and they are the fixed
     // 1-vs-2000 shape.
     // The filter matches the METADATA spelling `!"branch_weights"`, not
-    // the bare word: the s125 site-path globals embed this fixture's
+    // the bare word: the `e561c6f` site-path globals embed this fixture's
     // absolute path, and its directory name contains `branch_weights`.
     build(&dir, "plain.ll", &["--emit=llvm-ir"]).expect("built once already");
     let plain = std::fs::read_to_string(dir.join("plain.ll")).expect("ir");
@@ -305,7 +305,7 @@ fn no_profile_is_a_normal_build_and_a_stale_one_is_the_same_binary() {
     let dir = fixture("pgo_never_required", MAIN);
     // Byte-identity compares SAME-NAMED outputs in sibling directories:
     // Mach-O's linker signature folds the output basename in as the
-    // code-signing identifier (s59; incremental.rs pins the same
+    // code-signing identifier (`7a77edd`; incremental.rs pins the same
     // property), so differently named outputs could never be
     // bit-identical on macOS however deterministic the build.
     for sub in ["plain", "stale"] {
@@ -543,7 +543,7 @@ fn a_profile_is_an_input_and_keys_the_rebuild() {
 
     // Cold with the profile, then warm with the same profile. Same
     // basename in sibling directories: the Mach-O code-signing
-    // identifier is the output basename (s59; see incremental.rs).
+    // identifier is the output basename (`7a77edd`; see incremental.rs).
     for sub in ["a", "b"] {
         std::fs::create_dir_all(dir.join(sub)).expect("mkdir");
     }

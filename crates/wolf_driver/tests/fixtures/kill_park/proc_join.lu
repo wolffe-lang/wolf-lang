@@ -1,6 +1,6 @@
 //! member: false
-//! s260 (wolf-lang#683, `[conc.proc.kill]` step 1) — `o.join()` of a
-//! proc that ends after 1.5 s: until s260 the joiner's monitor wait
+//! wolf-lang#896 (wolf-lang#683, `[conc.proc.kill]` step 1) — `o.join()` of a
+//! proc that ends after 1.5 s: until wolf-lang#896 the joiner's monitor wait
 //! answered `cancelled` to its `else`.
 //! The clause: the killed proc runs no further user code, so nothing it
 //! would print after the park appears; the join answers `killed`.

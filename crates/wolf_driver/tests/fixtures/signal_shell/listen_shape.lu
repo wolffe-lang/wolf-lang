@@ -1,5 +1,5 @@
 //! member: false
-//! s232 (wolf-lang#679's smaller finding, `[os.signal.set]`) — a listen
+//! wolf-lang#715 (wolf-lang#679's smaller finding, `[os.signal.set]`) — a listen
 //! of a set holding a bit that is not a listenable meaning is `io` and
 //! arms nothing: `KILL` (send-only), a bit past the table, every bit.
 //! 512 is `USER`, a meaning, and its listen is ok. Red at trunk: the

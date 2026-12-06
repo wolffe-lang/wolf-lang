@@ -1,7 +1,7 @@
-// kw10 witness: the trampolines and the IDT's storage are assembly
+// wolf-lang#578 witness: the trampolines and the IDT's storage are assembly
 // listed here ([abi.asm.link]); boot.S is the consuming build's and is
 // not listed (K6(b)). Its `extern "c"` declarations carry `ffi`
-// (s221, ruling #55, [pkg.caps]).
+// (wolf-lang#650, [pkg.caps]).
 pkg {
     name: "kw10/interrupt"
     version: "0.0.1"

@@ -1,4 +1,4 @@
-//! s99 acceptance at the driver: interprocedural range facts mint only
+//! `ceca1d1` acceptance at the driver: interprocedural range facts mint only
 //! where the proof exists, and every kill in the contract's list is a
 //! pinned refusal.
 //!
@@ -7,7 +7,7 @@
 //! undischarged one keeps it. Each witness is a whole program on the
 //! a2/stencil shape — `fill(mut out, src)` sums src's elements into
 //! out — because a `mut List` param carries a memory token and a
-//! multi-block token-param callee never inlines (the s42 v0 rule), so
+//! multi-block token-param callee never inlines (the `c055bf8` v0 rule), so
 //! the channel under test is genuinely interprocedural. A read-only
 //! callee would inline and the intraprocedural half would silently
 //! take over (measured while writing this file: `total(xs)` with no
@@ -56,7 +56,7 @@ fn release_ir(dir: &Path) -> Option<String> {
     }
     if String::from_utf8_lossy(&st.stderr).contains("release tier targets linux/x86-64") {
         // The tier's own named host refusal (linux/x86-64 +
-        // macOS/aarch64 since s127) — a loud skip, never a verdict (s59).
+        // macOS/aarch64 since `63454f6`) — a loud skip, never a verdict (`7a77edd`).
         eprintln!("SKIP: the release tier refuses this host");
         return None;
     }
@@ -174,7 +174,7 @@ fn an_unbounded_push_keeps_the_checks() {
 
 #[test]
 fn a_wrapping_value_among_the_pushes_keeps_the_checks() {
-    // The D44-addendum witness: a wrap-typed value's range is its type
+    // The witness: a wrap-typed value's range is its type
     // bounds and nothing narrower, at every entry into the channel.
     let dir = case(
         "s99_wrap",
@@ -216,7 +216,7 @@ fn the_same_list_as_both_params_cannot_be_spelled() {
     );
 }
 
-/// The C membrane's kill, re-witnessed after kw02. s99 wrote it as a
+/// The C membrane's kill, re-witnessed after wolf-lang#549. `ceca1d1` wrote it as a
 /// `List` reaching `export fn poke(xs: List[int])`; that program cannot
 /// be built any more — `[abi.c.types]` refuses a container at the
 /// membrane by name (a `List` is not a C type) — so the escape it
@@ -270,7 +270,7 @@ fn an_exports_parameter_stays_unknown_to_the_range_channel() {
 
 #[test]
 fn a_list_crossing_a_fn_value_is_poisoned() {
-    // s97: `call.ind` contributes no summary edge — so it kills.
+    // `18931bc`: `call.ind` contributes no summary edge — so it kills.
     let dir = case(
         "s99_callind",
         &program(

@@ -1,9 +1,9 @@
 //! member: false
-//! s273 (wolf-lang#972) — the issue's program, its shape kept, with
+//! wolf-lang#1002 (wolf-lang#972) — the issue's program, its shape kept, with
 //! wolf-std's `map.set` and `map.get` bodies over a local `Eq` (std.cmp's
 //! shape, as `corpus/memory/map_std_keys.lu` spells it), so the gate
 //! needs no std: `main N` makes N inserts of "0#key{i}" and N lookups of
-//! a freshly built key, and prints the hits. Until s273 each `get` copied
+//! a freshly built key, and prints the hits. Until wolf-lang#1002 each `get` copied
 //! the whole entry buffer into a fresh list (`pairs()`) in the caller's
 //! region — the process root here — so N gets kept N² × 24 bytes.
 

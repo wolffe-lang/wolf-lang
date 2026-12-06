@@ -1,4 +1,4 @@
-//! s273 (wolf-lang#972, #943) — the two memory blowups, as rows on every
+//! wolf-lang#1002 (wolf-lang#972, #943) — the two memory blowups, as rows on every
 //! machine the gauntlet runs.
 //!
 //! **#972, the resident set.** `fixtures/map_pairs_walk/main.lu` is the
@@ -6,15 +6,15 @@
 //! lookups) with wolf-std's `map.set`/`map.get` bodies over a local `Eq`.
 //! `get` walks `m.pairs()`, and at trunk `b16353e8` every walk copied the
 //! whole entry buffer into a fresh list in the caller's region, so N gets
-//! kept N² × 24 bytes: 2,356 MB at N = 10,000 on nomad, against 2.2 MB for
-//! the same program in C (`notes/s273-evidence/`). A walk whose body never
+//! kept N² × 24 bytes: 2,356 MB at N = 10,000, against 2.2 MB for
+//! the same program in C (wolf-lang#1002's evidence). A walk whose body never
 //! names the map now reads the map's own entries. The row is the cost of
 //! an entry: what N more entries add to the peak resident set, divided by
 //! N — `wait4(2)`'s `ru_maxrss` (kibibytes on linux, bytes on macOS),
 //! never a ledger. On Linux the reading has the harness's high-water
 //! floor (#1008), so it cannot resolve arbitrary sub-floor growth. The
 //! regression guarded here is the retained N² entry snapshots, not a
-//! small linear leak; s276's off-line plant materializes `pairs()` per get.
+//! small linear leak; wolf-lang#1017's off-line plant materializes `pairs()` per get.
 //! The bound is 1 KiB an entry natively (≈ 90 B measured after, ≈ 140 KB at
 //! N = 2,000 before) and 16 KiB on the checked machine (its `Value`s and
 //! the compiler beside them; ≈ 400 KB before), with the peak itself under
@@ -22,13 +22,13 @@
 //! asked there).
 //!
 //! **The corpus rows on every machine.** `cargo xtask corpus` runs a
-//! `phase: run` row natively; this gate runs s273's three rows on the
+//! `phase: run` row natively; this gate runs wolf-lang#1002's three rows on the
 //! checked machine, native and release, and asserts one answer:
 //! `map_pairs_walk_view.lu` (the walk charges nothing), `_snapshot.lu`
 //! (a body that writes the map still sees the walk's snapshot) and
 //! `list_reset_reuse_ledger.lu` (#943: a reset and refilled list does not
 //! grow its region; the checked machine charged every refill until
-//! s273). lupin's column: 0.1.58 answers the first two as the compilers
+//! wolf-lang#1002). lupin's column: 0.1.58 answers the first two as the compilers
 //! do and charges the refill as the checked machine did (wolf-interp
 //! owes the mirror); an unlisted release must mirror. Beside them,
 //! `fixtures/reuse_ledger/main.lu` holds #943's neighbours (`clear` and
@@ -316,9 +316,9 @@ fn lupin_says(entry: &Path) -> Option<Obs> {
 /// charge a refilled slot twice (measured: 0.1.58 prints `8 false true`
 /// on `list_reset_reuse_ledger.lu`). An unlisted release must mirror.
 fn refill_before_mirror(version: &str, commit: &str) -> bool {
-    // r43: the 0.1.60 candidate at its release head keeps the forward pin
-    // (`8 false true`, wolf-interp's retirement-checked witness); r44: so
-    // does the 0.1.61 candidate at its release head; r45: and the 0.1.62
+    // wolf-lang#1067 and #1070: the 0.1.60 candidate at its release head keeps the forward pin
+    // (`8 false true`, wolf-interp's retirement-checked witness); wolf-lang#1097: so
+    // does the 0.1.61 candidate at its release head; wolf-lang#1106: and the 0.1.62
     // candidate at its release head; and the published 0.1.63 at its release
     // commit.
     [

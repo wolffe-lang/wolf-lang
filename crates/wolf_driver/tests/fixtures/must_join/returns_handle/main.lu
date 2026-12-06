@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, unsound, refused): the helper returns the handle; the caller joins after the region closed.
+// wolf-lang#727 (wolf-lang#678, unsound, refused): the helper returns the handle; the caller joins after the region closed.
 fn child(s: str, n: int) -> int {
     time_sleep_ms(300)
     print("child sees: {s}")

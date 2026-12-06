@@ -1,10 +1,10 @@
-//! s190 (wolf-lang#486) — the struct field shorthand is the longhand.
+//! wolf-lang#488 (wolf-lang#486) — the struct field shorthand is the longhand.
 //! `[gram.expr]`: `Point { x }` binds the field from the identifier, so
 //! `W { xs }` is `W { xs: xs }`, and `[mem.tier0.move.1]` moves a
 //! non-`Copy` value on initialization. The shorthand therefore moves
 //! `xs`, and a later use is E1001, on every machine.
 //!
-//! Before s190 the shorthand carried a bare identifier token and no
+//! Before wolf-lang#488 the shorthand carried a bare identifier token and no
 //! value node, so every pass that reads a field's value read nothing:
 //! the move checker saw no move (wolf 0.2.19 printed `2 2` on native
 //! and release, two names on one buffer), the checked machine dropped
@@ -17,12 +17,12 @@
 //! lanes and on lupin, and asserts: the twins agree on every lane
 //! (verdict, diagnostic codes, stdout), and the wolfgang lanes give the
 //! ruled answer. Equality alone would pass when both spellings are
-//! wrong together (s171's lesson, wave 45); the ruled answer alone
+//! wrong together (wolf-lang#422's lesson, wave 45); the ruled answer alone
 //! would not say the spellings agree. lupin 0.1.42 copies through the
 //! shorthand (wolffe-lang/wolf-interp#159): its measured answers are
-//! pinned by version below as pre-mirror (s180's design), so a newer
+//! pinned by version below as pre-mirror (wolf-lang#456's design), so a newer
 //! lupin that still differs from its own longhand reds by name. The
-//! pins were dropped at the 0.1.43 pairing (r25): 0.1.43 carries is62's
+//! pins were dropped at the 0.1.43 pairing (r25): 0.1.43 carries wolf-interp#165's
 //! #159 mirror and gives every row its longhand's answer.
 
 mod lane_exit;
@@ -69,7 +69,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -344,7 +344,7 @@ fn a_nested_literal_without_a_later_use_runs() {
     );
 }
 
-/// `return W { xs }` moves a `mut` parameter out (s184). Red at trunk:
+/// `return W { xs }` moves a `mut` parameter out (wolf-lang#467). Red at trunk:
 /// W1002 and `2 2` on native and release.
 #[test]
 fn a_returned_shorthand_moves_a_mut_parameter_out() {

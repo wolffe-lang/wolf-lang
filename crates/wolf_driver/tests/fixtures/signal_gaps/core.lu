@@ -1,17 +1,17 @@
 //! member: false
-//! s246 (wolf-lang#785, ruling #88 R3 D; `[os.proc.status]`,
+//! wolf-lang#789 (wolf-lang#785, answer R3 D; `[os.proc.status]`,
 //! `[os.proc.poll]`) — a child that dumps core, `sh -c 'kill -s SEGV $$'`,
 //! and one ended by `TERM`, which dumps none, each reported twice: by the
 //! released calls, `os_wait_status` (`s246.how`, a file in the working
 //! directory, `wait`) or `os_wait_poll` (`poll`), which answer `-N`
 //! whether or not the host wrote a core — as released, so a program that
-//! compares with `-N` reads every host alike — and by their s246
+//! compares with `-N` reads every host alike — and by their wolf-lang#789
 //! siblings, `os_wait_status_core` or `os_wait_poll_core`, which answer
 //! `-(256 + N)` when it did. RUN ONLY INSIDE A THROWAWAY CONTAINER whose
 //! working directory is the test's own, with `ulimit -c` set by the test:
 //! a core is a file there (two a run, one per SEGV child).
 
-/// One setting the test wrote beside the program, `s246.<name>` in the
+/// One setting the test wrote beside the program, `wolf-lang#789.<name>` in the
 /// working directory (not the environment: lupin's `conform-run` answers
 /// `missing` for every variable), or "" when there is none.
 fn conf(name: str) -> str {

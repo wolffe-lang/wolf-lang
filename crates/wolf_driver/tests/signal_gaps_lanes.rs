@@ -1,4 +1,4 @@
-//! s246 (wolf-lang#781, #783, #784, #785, #787) — the signal gaps 0.2.32
+//! wolf-lang#789 (wolf-lang#781, #783, #784, #785, #787) — the signal gaps 0.2.32
 //! left: a descriptor wait that made a descriptor while the program ran,
 //! no way to ignore a send-only meaning or a host number, no way to end
 //! by a fault signal, no core in a child's status, and no words for
@@ -22,7 +22,7 @@
 //! - ON A UNIX HOST: the descriptor wait beside `fs_fstat(1)` with 1
 //!   closed (`race781.lu`) — nothing is sent.
 //! - ON A LINUX-GNU HOST: which thread reads the CPU count for glibc's
-//!   arena limit, under `strace -f` (`sleepers1051.lu`, s286, #1051) —
+//!   arena limit, under `strace -f` (`sleepers1051.lu`, wolf-lang#1077, #1051) —
 //!   nothing is sent.
 //! - LIVE: a group send of a fault the sender ignores (`group_fault.lu`),
 //!   a program that ends itself by a signal or is sent one
@@ -39,16 +39,16 @@
 //! **Cores.** A core is written only where the container's working
 //! directory is, the test's own scratch directory, and removed there. A
 //! host whose `kernel.core_pattern` pipes cores to a program (systemd's
-//! `systemd-coredump` on kasumi and hasu) would write the cores-on row's
+//! `systemd-coredump` on two Linux hosts) would write the cores-on row's
 //! core OUTSIDE it, so that row SKIPs there, by name; such a host pipes a
 //! core even under `ulimit -c 0` (core(5): RLIMIT_CORE is not read for a
-//! pipe; measured on kasumi, s246, `(core dumped)` with `ulimit -c 0`,
+//! pipe; measured in wolf-lang#789, `(core dumped)` with `ulimit -c 0`,
 //! and the handler stored nothing), so the cores-off row expects one
 //! there. CI's linux job sets a file pattern, `core.%p`, on its throwaway
 //! runner and **`WOLF_CORE_REQUIRE=1` makes the cores-on row's skip a
 //! failure**.
 //!
-//! **The engine.** `WOLF_JOBWAIT_ENGINE` names it (s242's), otherwise the
+//! **The engine.** `WOLF_JOBWAIT_ENGINE` names it (wolf-lang#771's), otherwise the
 //! first of `docker` and `podman` that answers; `WOLF_JOBWAIT_IMAGE` the
 //! image (default `docker.io/library/ubuntu:24.04`). Where no engine runs
 //! it the container witnesses SKIP, loudly and by name — and
@@ -82,7 +82,7 @@ fn report(line: &str) {
 }
 
 /// The pairing at this lane, which predates the mirror of every answer
-/// s246 adds (each pinned below by what it was measured to say).
+/// wolf-lang#789 adds (each pinned below by what it was measured to say).
 const PRE_MIRROR_LUPIN: &str = "0.1.54";
 
 #[derive(Debug)]
@@ -243,7 +243,7 @@ enum Lupin<'a> {
     Refuses(&'a str),
     /// 0.1.54 exits 0 with this stdout; a newer lupin refuses by name.
     AnswersThenRefuses(&'a str, &'a str),
-    /// lupin's poll (ruling #84 R9): it refuses by name while a child is
+    /// lupin's poll (answer R9): it refuses by name while a child is
     /// live, and answers once the child it asks of has ended — which a
     /// poll loop meets depends on timing, so either is held: 0.1.54's
     /// answer is this stdout (a newer lupin's the compiler's), its
@@ -393,7 +393,7 @@ fn strsignal_zero() -> String {
 
 /// #787: `os_signal_text(0)` is the C library's `strsignal(0)` — glibc's
 /// `Unknown signal 0`, what GNU 9.11's `kill -t 0` and `kill -L` print for
-/// row 0 (`EXIT`), measured on kasumi (s246) — and `unsupported` on
+/// row 0 (`EXIT`), measured in wolf-lang#789 — and `unsupported` on
 /// windows. Red at 0.2.32: `text_zero=invalid` on every machine.
 #[test]
 fn signal_zero_has_words_on_every_host() {
@@ -470,12 +470,12 @@ fn run_with_one_closed(exe: &Path, out: &Path, pin: Option<&test_cpus::Pin>) -> 
 /// `os_signal_wait_fd(0, INTERRUPT)` on one task (descriptor 0 at its
 /// end, so each wait answers 0 at once) beside `fs_fstat(1)` on main,
 /// both tiers, all cpus and under `taskset` on four CPUs of the allocation. Red at 0.2.32:
-/// `fs_fstat(1)` answered ok 760,739 times of 13,607,478 (kasumi), the
+/// `fs_fstat(1)` answered ok 760,739 times of 13,607,478, the
 /// wake pipe each wait made sitting on the closed 1 until the runtime
 /// moved it. Red again at 0.2.38 on hosts that give the program 8 or more
 /// CPUs (#1051, `ok` 7 to 27 in one window per run): glibc's CPU-count
 /// read for its arena limit, on a starting worker, was the descriptor on
-/// the closed 1. s286 settles the limit before any worker runs
+/// the closed 1. wolf-lang#1077 settles the limit before any worker runs
 /// (`glibc_reads_the_cpu_count_only_before_any_worker_runs`).
 #[cfg(unix)]
 #[test]
@@ -659,7 +659,7 @@ impl CpuReads {
     }
 }
 
-/// #1051 (s286): glibc reads the CPU count only where no other thread runs
+/// #1051 (wolf-lang#1077): glibc reads the CPU count only where no other thread runs
 /// the program. A program holding more threads than glibc's arena test
 /// bound (`sleepers1051.lu`: twelve tasks asleep, on any number of CPUs)
 /// made glibc open `/sys/devices/system/cpu/online` on a pool worker while
@@ -864,7 +864,7 @@ impl Live {
         }
     }
 
-    /// Write each `(name, value)` as `s246.<name>` in `sub` of the test's
+    /// Write each `(name, value)` as `wolf-lang#789.<name>` in `sub` of the test's
     /// directory ("" for itself), where the fixtures read their settings.
     fn conf(&self, sub: &str, conf: &[(&str, &str)]) {
         let d = self.dir.join(sub);
@@ -1061,7 +1061,7 @@ fn a_group_send_of_a_fault_the_sender_ignores() {
 
 /// What `parent.lu` prints for each of `exit_by.lu`'s modes on this host.
 /// Its waits are the released `os_wait_status` and `os_wait_poll`, which
-/// answer `-N` whether or not the host wrote a core (ruling #88 R3 D), so
+/// answer `-N` whether or not the host wrote a core (answer R3 D), so
 /// a SEGV is `signal 11` on every host, a pipe pattern's included.
 #[cfg(unix)]
 fn exit_by_want() -> (String, String) {
@@ -1189,7 +1189,7 @@ fn a_program_ends_itself_by_a_signal() {
     );
 }
 
-/// #785 (ruling #88 R3 D): a child that dumps core reads `-N` from the
+/// #785 (answer R3 D): a child that dumps core reads `-N` from the
 /// released `os_wait_status` and `os_wait_poll`, as it always did, and
 /// `-(256 + N)` from their siblings `os_wait_status_core` and
 /// `os_wait_poll_core`; one that dumps none (`TERM`) `-N` from all four —
@@ -1270,8 +1270,8 @@ fn a_core_rides_the_status() {
                             &Lupin::Unresolved("os_wait_status_core"),
                         );
                     } else {
-                        // lupin's poll refuses while a child is live (R9 of
-                        // ruling #84) and 0.1.54 does not resolve the
+                        // lupin's poll refuses while a child is live (answer
+                        // R9) and 0.1.54 does not resolve the
                         // sibling: which it meets first is timing.
                         judge_lupin(
                             &obs,

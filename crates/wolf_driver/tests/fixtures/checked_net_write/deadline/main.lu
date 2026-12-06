@@ -1,4 +1,4 @@
-// s245 (wolf-lang#777): an armed deadline still ends a write nobody
+// wolf-lang#779 (wolf-lang#777): an armed deadline still ends a write nobody
 // reads. The peer is accepted by a spawned task that sleeps and never
 // reads, so the socket's buffers fill; main writes 1 MiB at a time until
 // a write fails, and its write deadline (300 ms) answers that write's

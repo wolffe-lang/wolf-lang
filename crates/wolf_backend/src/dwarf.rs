@@ -10,15 +10,15 @@
 //!
 //! Coverage (DWARF 4 containers, DWARF 5 section 5 type constructs):
 //! - **Line tables**: one sequence per function, statement-grain rows
-//!   from WIR spans (byte-exact s07 chain), `is_stmt` on every row,
+//!   from WIR spans (the byte-exact span chain), `is_stmt` on every row,
 //!   `prologue_end` on the first — breakpoints land after frame setup.
 //! - **Subprogram DIEs**: name (the WIR name — `main`, `geometry.area`;
 //!   `break main` works by DW_AT_name),
 //!   low/high pc, decl file/line, frame base = the frame pointer.
 //! - **Variables**: typed scalar and aggregate params and lets as
 //!   `DW_TAG_formal_parameter`/`DW_TAG_variable` with whole-function
-//!   `DW_OP_fbreg` locations (the s28 forced-spill decision; no
-//!   live-range fidelity until s58's Tier-F).
+//!   `DW_OP_fbreg` locations (the forced-spill decision; no
+//!   live-range fidelity until Tier-F).
 //! - **Types**: source scalars, structures, tuples, string/header views, typed
 //!   pointers/references, enumerations and discriminated variant parts.
 //! - **Frames**: explicit `-g` emits nonallocated `.debug_frame` only, from
@@ -26,7 +26,7 @@
 //!   leave named coverage gaps; runtime unwinding is never enabled.
 //!
 //! Language code: `DW_LANG_C11`, deliberately NOT the contract's
-//! `DW_LANG_lo_user` — a recorded s30 delta: gdb refuses to consume
+//! `DW_LANG_lo_user` — a recorded `8a5747d` delta: gdb refuses to consume
 //! subprogram/variable DIEs from a CU whose language it cannot map
 //! (tested against gdb 17: `print x` and `break main` both dead under
 //! `lo_user`, alive under C11). C-family semantics are exactly what
@@ -74,7 +74,7 @@ pub struct SourceFile {
 }
 
 impl SourceFile {
-    /// 1-based (line, column) of a byte offset. Public since s125: the
+    /// 1-based (line, column) of a byte offset. Public since `e561c6f`: the
     /// trap-site rendering (`__wolf_rt_trap_at`'s immediates) resolves
     /// through the same table the line program does, so the site a
     /// trap names and the line a debugger shows can never disagree.
@@ -101,7 +101,7 @@ struct FnRec {
     id: FuncId,
     name: String,
     /// The mangled linker symbol. NOT emitted as DW_AT_linkage_name at
-    /// v0 (see the subprogram builder) — kept so s54's demangler story
+    /// v0 (see the subprogram builder) — kept so a later demangler story
     /// can flip it on without reshaping the sink.
     #[allow(dead_code)]
     symbol: String,
@@ -347,7 +347,7 @@ impl DwarfBuilder {
                 // to demangle `_W…$hash` yet — `break main` must find
                 // the wolf `main` by its source name. The mangled
                 // symbol still lives in the ELF symtab; a wolf
-                // demangler + linkage names return together (s54).
+                // demangler + linkage names return together.
                 die.set(
                     constants::DW_AT_low_pc,
                     AttributeValue::Address(Address::Symbol {

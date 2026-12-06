@@ -1,4 +1,4 @@
-//! The navigation queries (s133): definition, references, rename.
+//! The navigation queries (wolf-lang#210): definition, references, rename.
 //!
 //! Every answer comes from the binding table — the lexical half the
 //! resolver kept ([`wolf_sema::Resolution::refs`]: every name it
@@ -17,8 +17,8 @@
 //! both halves of the table share: a use in one file and a
 //! declaration in another meet on that span (`FileId` included), so
 //! cross-file navigation is a lookup, not a search. The rest have no
-//! declaration to reach: a package module is a directory (D32), a
-//! prelude name is ambient (D31), a builtin type is the compiler's,
+//! declaration to reach: a package module is a directory, a
+//! prelude name is ambient, a builtin type is the compiler's,
 //! std stubs and `import c` symbols live outside the package.
 //!
 //! # Rename's refusal set (the contract's letter)
@@ -28,7 +28,7 @@
 //! (`self` and `Self` included), a builtin type, a prelude name, a
 //! std stub or `import c` symbol (cross-package), or a module (a
 //! directory rename is not a text edit); and when the new name is not
-//! an identifier or is a keyword. The D59 `//!` header carries no
+//! an identifier or is a keyword. The `//!` header carries no
 //! identifier (`member: true` / `member: false` is a boolean), so no
 //! rename ever touches a `//!` line — stated here so the question the
 //! contract asks has its answer in one place.
@@ -51,9 +51,9 @@ use crate::queries::{DefResult, PackageAnalysis, file_index};
 pub enum Symbol {
     /// Declared in this package: the declaration's name token.
     Decl(Span),
-    /// A package module — a directory (D32), not a token.
+    /// A package module — a directory, not a token.
     Module(usize),
-    /// An ambient prelude name (D31).
+    /// An ambient prelude name.
     Prelude(String),
     /// A builtin type name.
     BuiltinType(String),
@@ -95,7 +95,7 @@ pub enum RenameOutcome {
 // --------------------------------------------------------- the queries --
 
 impl Snapshot {
-    /// Go to definition (s133): the declaration of the name at
+    /// Go to definition (wolf-lang#210): the declaration of the name at
     /// `offset`, with the token that asked (`origin`). `Ok(None)` when
     /// nothing navigable is there — a builtin, a prelude name, a
     /// keyword, a name the compiler never bound.
@@ -103,7 +103,7 @@ impl Snapshot {
         self.guard(|| self.definition_impl(entry, offset))
     }
 
-    /// Find references (s133): every use of the name at `offset`
+    /// Find references (wolf-lang#210): every use of the name at `offset`
     /// across the package, in (file, offset) order; the declaration
     /// included when `include_declaration`. `Ok(None)` when nothing
     /// navigable is there.
@@ -116,7 +116,7 @@ impl Snapshot {
         self.guard(|| self.references_impl(entry, offset, include_declaration))
     }
 
-    /// `prepareRename` (s133): can the name at `offset` be renamed,
+    /// `prepareRename` (wolf-lang#210): can the name at `offset` be renamed,
     /// and what is it? `Ok(None)` when there is no name there at all.
     pub fn prepare_rename(
         &self,
@@ -126,7 +126,7 @@ impl Snapshot {
         self.guard(|| self.prepare_rename_impl(entry, offset))
     }
 
-    /// Rename (s133): references + declaration rewritten to
+    /// Rename (wolf-lang#210): references + declaration rewritten to
     /// `new_name`, per file — or the refusal, never a partial edit.
     /// `Ok(None)` when there is no name at `offset`.
     pub fn rename(
@@ -383,7 +383,7 @@ fn refuse_token(kind: SyntaxKind, text: &str) -> Option<String> {
 
 fn refuse_symbol(res: &Resolution, symbol: &Symbol, text: &str) -> Option<String> {
     match symbol {
-        // A declaration in a std or dependency tree (s235: those trees
+        // A declaration in a std or dependency tree (wolf-lang#726: those trees
         // load now) is as foreign as the stub's std names were.
         Symbol::Decl(span) => outside_package(res, span.file).map(|tree| {
             format!(

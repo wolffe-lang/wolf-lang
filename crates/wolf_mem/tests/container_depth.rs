@@ -1,4 +1,4 @@
-//! s37 — container method depth under checked execution: the List
+//! `01ab40c` — container method depth under checked execution: the List
 //! recoverable reads (`pop`/`get`/`first`/`last` miss as `{none}`
 //! rows, never traps or sentinels), the emptiness probes, and the
 //! Pool observability surface wolf-lang#11 named as missing (`len`,

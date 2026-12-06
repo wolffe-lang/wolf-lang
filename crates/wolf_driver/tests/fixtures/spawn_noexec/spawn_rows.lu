@@ -1,5 +1,5 @@
 //! member: false
-//! s260 (wolf-lang#682, `[os.proc.exec]`) — every spawn of the family on
+//! wolf-lang#896 (wolf-lang#682, `[os.proc.exec]`) — every spawn of the family on
 //! the issue's files, which the harness writes into the working
 //! directory: `noshebang` (text with no `#!` line that would write
 //! `ran-marker` if anything ran it), `junk` (four NUL bytes) and

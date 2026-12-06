@@ -60,7 +60,7 @@ pub(crate) struct Parser<'a> {
     src: &'a [u8],
     pos: usize,
     pub(crate) events: Vec<Event>,
-    /// The s10 sink: cascade suppression lives here — every skipped
+    /// The sink: cascade suppression lives here — every skipped
     /// region recovery wraps in an error node is fed to
     /// [`Diagnostics::suppress`], so later diagnostics inside it drop.
     pub(crate) diags: Diagnostics,
@@ -74,7 +74,7 @@ pub(crate) struct Parser<'a> {
     frames: Vec<Punct>,
     /// Missing-terminator fold: one unclosed `(`/`[` suppresses
     /// terminators for every following line — every such miss is one
-    /// wreck, reported once per file (s10 owns real cascade
+    /// wreck, reported once per file (the registry owns real cascade
     /// suppression). Genuine same-line misses (no suppression active)
     /// always report. Also set by unclosed-delimiter and
     /// truncated-construct reports — the escape *is* the line's error.
@@ -84,7 +84,7 @@ pub(crate) struct Parser<'a> {
     /// or left of this column — see [`skip_until_from`].
     pub(crate) item_floor: Option<u32>,
     /// One broken argument list reports once per line region — nested
-    /// lists dragged into the same wreck stay silent (D22 containment).
+    /// lists dragged into the same wreck stay silent (containment).
     /// Cleared whenever a real terminator is consumed.
     pub(crate) arg_error_reported: bool,
     /// Inside a type list (`paren_type_list`) that has already reported:
@@ -94,14 +94,14 @@ pub(crate) struct Parser<'a> {
     /// list after a broken one still reports for itself.
     pub(crate) type_list_reported: bool,
     /// A run of not-a-declaration lines reports once — cleared when a
-    /// real declaration keyword is reached (D22 containment).
+    /// real declaration keyword is reached (containment).
     pub(crate) toplevel_error_reported: bool,
     /// The column real declarations sit in at this nesting: the indent
     /// of the last declaration keyword accepted as a SIBLING. An item
     /// keyword indented past it is nested inside whatever wreck is
     /// open, so it does not clear [`Self::toplevel_error_reported`]
     /// — a spilled function body that contains a nested `fn` is one
-    /// wreck, not two (s157, wolf-lang#285; the #243 precedent).
+    /// wreck, not two (wolf-lang#358, wolf-lang#285; the #243 precedent).
     /// `None` until the first declaration of the file or body.
     pub(crate) decl_floor: Option<u32>,
     /// Assignment-in-expression (E0208) reports once per line region —
@@ -120,18 +120,18 @@ pub(crate) struct Parser<'a> {
     /// point: several openers stalling at the same token are one wreck.
     pub(crate) last_unclosed_at: Option<u32>,
     /// A run of structurally broken match/select arms reports once —
-    /// cleared when an arm parses without diagnostics (D22
+    /// cleared when an arm parses without diagnostics (error
     /// containment; one misaligned arm otherwise poisons the list).
     pub(crate) arm_error_reported: bool,
     /// Damage done so far: every `Missing` placeholder and every error
     /// node completed bumps it. An arm that emitted nothing may still be
     /// wreckage whose reports a fold swallowed; only an arm that added
-    /// no damage is clean (s203).
+    /// no damage is clean (wolf-lang#546).
     pub(crate) damage: u32,
     /// Inside a block the top level met as a stray line (E0203 already
     /// said so): its statements' missing-terminator reports fold to one
     /// — a struct body that lost its header reads as a block whose every
-    /// field line is a broken statement, one wreck (s203).
+    /// field line is a broken statement, one wreck (wolf-lang#546).
     pub(crate) in_stray_block: bool,
     stray_miss_reported: bool,
 }
@@ -218,10 +218,10 @@ impl<'a> Parser<'a> {
     /// Zero-width span at the start of the current token — where a
     /// missing token would have been.
     /// The span a refusal about the CURRENT token carries — the token
-    /// itself, whole (D71, s134 — wolf-lang#220): "expected `}`, found
+    /// itself, whole (wolf-lang#221 — wolf-lang#220): "expected `}`, found
     /// identifier `y`" points AT `y`, every byte of it, so the reader's
     /// editor highlights something; the zero-width point at its start
-    /// that every `expect` miss carried until s134 highlighted nothing,
+    /// that every `expect` miss carried until wolf-lang#221 highlighted nothing,
     /// and differed from lupin's span on eight corpus witnesses by
     /// width alone (DIV-2026-020). At `Eof` the token IS zero-width
     /// (the lexer's completion marker), so an "expected X, found end
@@ -243,7 +243,7 @@ impl<'a> Parser<'a> {
 
     /// Zero-width span at the END of the previous significant token —
     /// where a missing SEPARATOR belongs (the insertion anchor of
-    /// D67's "add the comma" fix: `x, ..`, not `x ,..` — the stream
+    /// the "add the comma" fix: `x, ..`, not `x ,..` — the stream
     /// is trivia-free, so this lands flush against the member).
     pub(crate) fn prev_end(&self) -> Option<Span> {
         self.pos.checked_sub(1).map(|i| {
@@ -259,13 +259,13 @@ impl<'a> Parser<'a> {
         &self.src[s.lo as usize..s.hi as usize]
     }
 
-    /// The source bytes between two offsets (s252: the gap a fix-it
+    /// The source bytes between two offsets (wolf-lang#824: the gap a fix-it
     /// may only rewrite when it holds no comment).
     pub(crate) fn text_between(&self, lo: u32, hi: u32) -> &'a [u8] {
         &self.src[lo as usize..hi.max(lo) as usize]
     }
 
-    /// The `n`-th lookahead token's text (the D25 negative-index hint
+    /// The `n`-th lookahead token's text (the negative-index hint
     /// quotes the literal).
     pub(crate) fn nth_text(&self, n: usize) -> &'a [u8] {
         let s = self.nth_span(n);
@@ -344,7 +344,7 @@ impl<'a> Parser<'a> {
     }
 
     /// A declaration KEYWORD at the cursor — one of the reserved
-    /// fifty, or the contextual `error` item (s158,
+    /// fifty, or the contextual `error` item (wolf-lang#357,
     /// `[gram.item.error]`), which lexes as an `Ident` and is
     /// reclassified only in item position.
     ///
@@ -378,7 +378,7 @@ impl<'a> Parser<'a> {
 
     /// Is the current token a declaration start that BEGINS its line at
     /// or left of the item floor — a sibling of the declaration being
-    /// parsed, never a part of it (s203)? Indentation already says so;
+    /// parsed, never a part of it (wolf-lang#546)? Indentation already says so;
     /// the recoveries that ask are the ones that otherwise read across a
     /// line break into the next declaration (a type, a path segment, a
     /// raw argument group).
@@ -427,7 +427,7 @@ impl<'a> Parser<'a> {
             // `#[` / `#![` open a bracket the lexer suppresses
             // terminators inside; the frame mirror must agree, or an
             // unclosed attribute leaves every later line's missing
-            // terminator unfolded (the s126 blast-radius wreck).
+            // terminator unfolded (the `c1ca543` blast-radius wreck).
             TokenKind::PoundBracket | TokenKind::PoundBangBracket => {
                 self.frames.push(Punct::LBracket);
             }
@@ -476,8 +476,8 @@ impl<'a> Parser<'a> {
 
     /// A missing-terminator diagnostic, folded: in a region where an
     /// unclosed `(`/`[` suppressed insertion, only the first miss is
-    /// reported (s10 owns full cascade suppression; this keeps the
-    /// blast radius of one lost delimiter bounded, D22).
+    /// reported (the registry owns full cascade suppression; this keeps the
+    /// blast radius of one lost delimiter bounded).
     pub(crate) fn expected_line_end(&mut self, what: &str) {
         if self.line_end_fold_once {
             self.line_end_fold_once = false;
@@ -612,7 +612,7 @@ impl<'a> Parser<'a> {
     }
 
     /// `expect`: bump `kind` or diagnose (E0201, spanning the token
-    /// found instead — D71) + insert a zero-width missing marker and
+    /// found instead) + insert a zero-width missing marker and
     /// continue.
     pub(crate) fn expect_punct(&mut self, punct: Punct, what: &str) -> bool {
         if self.at_punct(punct) {
@@ -653,7 +653,7 @@ impl<'a> Parser<'a> {
     /// Push a fully built diagnostic (label / secondary / suggestion
     /// call sites build it themselves).
     ///
-    /// One token, one report (s203, wolf-lang#544; the #243 reading,
+    /// One token, one report (wolf-lang#546, wolf-lang#544; the #243 reading,
     /// made general): a second parser report under a caret that already
     /// carries one is the same confusion said twice — `}` as the binder a
     /// trailing comma promised AND as a stray top-level line; a pattern
@@ -715,7 +715,7 @@ impl<'a> Parser<'a> {
     /// legal in braces and keyword tokens occur in interpolations, but
     /// an open `(`/`[` never shields — a declaration keyword inside
     /// parens means an unclosed delimiter that must not swallow the
-    /// next declaration (D22). Returns how many tokens were skipped.
+    /// next declaration. Returns how many tokens were skipped.
     pub(crate) fn skip_until(
         &mut self,
         stop_at_rbrace: bool,
@@ -729,7 +729,7 @@ impl<'a> Parser<'a> {
     ///
     /// A `{` shields, because nested items are legal in braces — but a
     /// `{` that is never closed shields all the way to `Eof`, and the
-    /// D22 break that exists to protect the next declaration is exactly
+    /// containment break that exists to protect the next declaration is exactly
     /// what gets disabled. One mutated brace in `traits/show_bound.lu`
     /// swallowed two whole functions this way: they produced no nodes
     /// at all, and the parser had already said `this `{` is never
@@ -772,7 +772,7 @@ impl<'a> Parser<'a> {
             // first token of the declaration it decorates, and a stop
             // at the keyword alone fed the attribute to the wreck above
             // it — `const LIMIT: int { 5` ate the next item's column-0
-            // `#[link_section(…)]` and that `fn` lost its start (s211).
+            // `#[link_section(…)]` and that `fn` lost its start (wolf-lang#590).
             if let Some(floor) = sibling_floor
                 && self.at_decl_start()
                 && self.line_indent(self.current_span().lo) <= floor
@@ -811,7 +811,7 @@ impl<'a> Parser<'a> {
             self.bump();
             skipped += 1;
         }
-        // Cascade suppression (s10): the skipped junk is one already-
+        // Cascade suppression: the skipped junk is one already-
         // reported wreck — feed its extent to the sink so any later
         // diagnostic whose primary span lands inside it is dropped.
         if skipped > 0 {

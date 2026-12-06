@@ -1,10 +1,10 @@
 //! member: false
-//! s239 (wolf-lang#750): the other parking call that asked the host for
+//! wolf-lang#760 (wolf-lang#750): the other parking call that asked the host for
 //! descriptors as it parked. `os_signal_wait_fd` duplicates the file it
 //! waits on and made a wake pipe of its own (and, the first time, the
 //! signal hub's two pipes and its thread). With one descriptor free the
-//! duplicate took it and the pipe could not be had: until s239 that was
-//! an assert, and the process ended; then the wait answered `io`. s246
+//! duplicate took it and the pipe could not be had: until wolf-lang#760 that was
+//! an assert, and the process ended; then the wait answered `io`. wolf-lang#789
 //! (wolf-lang#781): the compiled tiers make the wake pipe before `main`,
 //! so a wait asks the host for its duplicate only — `io` with NO
 //! descriptor free, and an answer with one (the checked machine, which

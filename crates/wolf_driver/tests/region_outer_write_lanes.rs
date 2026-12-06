@@ -1,11 +1,11 @@
-//! s255 (wolf-lang#839, #856, #821, #844; `[mem.region.outer-write]`,
+//! wolf-lang#859 (wolf-lang#839, #856, #821, #844; `[mem.region.outer-write]`,
 //! `[type.list.reserve]`, `[type.list.reset]`) — the loop's region:
 //! every row on every machine, lupin's column beside it, the three
 //! refusals' reports, and the resident set of yew's turn at 100,000 and
 //! 200,000 turns.
 //!
 //! `cargo xtask corpus` runs a `phase: run` row natively and a refusal
-//! row on the default lane; this gate runs each of s255's rows on the
+//! row on the default lane; this gate runs each of wolf-lang#859's rows on the
 //! checked machine, native and release, and asserts one answer. lupin
 //! 0.1.55 and 0.1.56 are pinned by their published records (#289): each shares
 //! `copy`'s bytes, so it traps `region-fault` where a copied `str` is
@@ -26,7 +26,7 @@
 //! that is also a sensitivity check for the missing-turn-region leak.
 //! The block keeps nothing, so the row's bound is 4 B a turn on both tiers.
 //!
-//! s270b (wolf-lang#948) adds the stores the clause refuses that s255's
+//! wolf-lang#998 (wolf-lang#948) adds the stores the clause refuses that wolf-lang#859's
 //! push left open — a PLAIN `push` of a value whose copy reaches the heap
 //! (a `List`, a struct holding one) into an outer list, in the block or
 //! through a callee's `mut` parameter: wolf-lang#385's copy is made in the
@@ -56,7 +56,7 @@ fn copy_before_mirror(version: &str, commit: &str) -> bool {
         .any(|(v, c)| *v == version && commit.starts_with(c))
 }
 
-/// s270b: the published lupin records whose `push(copy …)` through a `mut`
+/// wolf-lang#998: the published lupin records whose `push(copy …)` through a `mut`
 /// parameter lands in the caller's block (measured: 0.1.58 traps
 /// `region-fault` on `region_outer_write_push_copy_call.lu`). An unlisted
 /// release or dev commit must mirror the compilers.
@@ -66,7 +66,7 @@ fn param_copy_before_mirror(version: &str, commit: &str) -> bool {
         .any(|(v, c)| *v == version && commit.starts_with(c))
 }
 
-/// s270b: the published lupin records that run the refused plain-copy push
+/// wolf-lang#998: the published lupin records that run the refused plain-copy push
 /// (`region_outer_write_push_plain_copy.lu`) to `exit(0)` (wolf-interp#310,
 /// measured on 0.1.58). Every other release or dev commit makes the push's
 /// copy in the block's ambient region, where `[mem.region.edge.elem]`
@@ -201,10 +201,10 @@ fn corpus(rel: &str) -> PathBuf {
 enum Lupin {
     Same,
     Verdict(&'static str),
-    /// s270b: what a [`param_copy_before_mirror`] record answers for a
+    /// wolf-lang#998: what a [`param_copy_before_mirror`] record answers for a
     /// `push(copy …)` through a `mut` parameter; an unlisted lupin mirrors.
     ParamCopy(&'static str),
-    /// s270b: what a [`plain_copy_before_mirror`] record answers for the
+    /// wolf-lang#998: what a [`plain_copy_before_mirror`] record answers for the
     /// refused plain-copy push; an unlisted lupin traps `region-fault`.
     /// A refusal row's column only.
     PlainCopy(&'static str),
@@ -462,7 +462,7 @@ fn the_rewritten_stand_in_still_refuses_and_names_the_callee() {
     );
 }
 
-// ------------------------------------- s270b: the push's copy (#948) --
+// ------------------------------------- wolf-lang#998: the push's copy (#948) --
 
 #[test]
 fn a_callee_pushing_a_slot_it_builds_into_the_heap_is_refused_naming_its_store() {

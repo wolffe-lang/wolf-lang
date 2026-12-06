@@ -1,6 +1,6 @@
-//! s40 — the os/env and time builtin tiers, cross-lane.
+//! `73ea338` — the os/env and time builtin tiers, cross-lane.
 //!
-//! The str_list_fs_native discipline extended over the s40 surface:
+//! The str_list_fs_native discipline extended over the `73ea338` surface:
 //! every fixture runs `conform-run` on BOTH lanes (`--checked` = the
 //! reference executor, `--native` = wir → Cranelift → cc) and must
 //! produce the IDENTICAL verdict and stdout. Fixture outputs are
@@ -9,7 +9,7 @@
 //! the HONEST refusal shape of the checked-lane-only families
 //! (json, the process trio) on the native rung.
 //!
-//! Hosts the native tier refuses skip loudly at runtime (the s59
+//! Hosts the native tier refuses skip loudly at runtime (the `7a77edd`
 //! pattern: these tests start passing the moment a gate lifts).
 
 mod lane_exit;
@@ -186,11 +186,11 @@ fn main() -> !int {
     );
 }
 
-/// s107: the last two checked-lane-only families CROSSED (c26 —
+/// `3f4a007`: the last two checked-lane-only families CROSSED (c26 —
 /// #118 closes on this). What this file used to pin as an honest
 /// `unsupported` refusal is now ordinary parity — the corpus-level
 /// three-lane witnesses (and the live-child ten-run) live in
-/// `json_process_native.rs`; this fixture keeps the s40 file's own
+/// `json_process_native.rs`; this fixture keeps the `73ea338` file's own
 /// narrative complete.
 #[test]
 fn json_and_process_cross_on_native() {

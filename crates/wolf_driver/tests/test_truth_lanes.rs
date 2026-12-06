@@ -1,10 +1,10 @@
-//! s250 (wolf-lang#817, #810; yew yw02 §3, G23, G29) — `wolf test` tells
+//! wolf-lang#825 (wolf-lang#817, #810; yew#7 §3, G23, G29) — `wolf test` tells
 //! the truth about where a test ran and what it printed.
 //!
 //! **#817, the native fallback named and counted.** A `main` test the
 //! checked machine refuses (its 20M-step budget, a construct outside its
-//! surface) runs once natively. Until s250 the row read `ok` and the only
-//! trace was `detail: "exit(0) [native]"` in `--json`; yw02 read ten of
+//! surface) runs once natively. Until wolf-lang#825 the row read `ok` and the only
+//! trace was `detail: "exit(0) [native]"` in `--json`; yew#7 read ten of
 //! twenty files green that the checked machine never finished. The row
 //! now names the refusal (`ok [native: step budget exhausted]`), the
 //! summary counts it (`1 passed, 1 of them native`), `--json` keeps the
@@ -25,14 +25,14 @@
 //! `wolf test` nothing changes (`conform-run --checked` still answers the
 //! `wolf` binary).
 //!
-//! Red at this file's commit (at 0.2.33: kasumi `~/lanes/s250/ev/w0-0233.log`):
+//! Red at this file's commit (at 0.2.33: wolf-lang#825's `w0-0233.log`):
 //! the budget row read `ok` with no mark, no count, no `native` key;
 //! `--nocapture` and `--no-native-fallback` were unknown flags (exit 2);
 //! the self-spawning test FAILED (`self: child exited 2`, the child being
 //! `wolf`), and the `test_*` fn calling `os_exe()` passed.
 //!
 //! The native rows need the native tier: a host that cannot build it
-//! skips them loudly (the s59 pattern, `lane_exit::environment_refusal`),
+//! skips them loudly (the `7a77edd` pattern, `lane_exit::environment_refusal`),
 //! on both streams, and `WOLF_TEST_NATIVE_REQUIRE=1` (CI's linux and
 //! macOS gauntlets) makes that skip a failure; the checked rows run
 //! everywhere.
@@ -143,7 +143,7 @@ fn summary(lines: &[serde_json::Value]) -> &serde_json::Value {
 
 // ------------------------------------------- #817, the native fallback --
 
-/// yw02's case: a `main` past the step budget passes natively, and the
+/// yew#7's case: a `main` past the step budget passes natively, and the
 /// row, the summary and the stderr note say so; the exit status is 0, as
 /// it was.
 #[test]

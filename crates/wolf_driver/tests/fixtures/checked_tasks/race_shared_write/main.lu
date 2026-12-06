@@ -1,4 +1,4 @@
-//! s226 witness — a channel-less shared write. Two tasks store to one
+//! wolf-lang#657 witness — a channel-less shared write. Two tasks store to one
 //! word through copies of one raw pointer; nothing orders the stores
 //! (no channel, no `Mutex`, no atomic), so the second is a data race:
 //! `trap(race)` at `[conc.mm.race.3]` on the checked machine and lupin.

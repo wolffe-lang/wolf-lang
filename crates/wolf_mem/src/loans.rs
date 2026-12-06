@@ -1,4 +1,4 @@
-//! Local loan checking (s18 Target 5): per-function loan-set dataflow
+//! Local loan checking: per-function loan-set dataflow
 //! — *loans, not lifetimes* (`[mem.tier0.borrow]`).
 //!
 //! A loan L = (place, kind, borrower, origin) is created wherever a
@@ -282,7 +282,7 @@ fn transfer(
         Stmt::Activate { loan, .. } => {
             flow.active |= 1 << loan.0;
         }
-        // s21 RC/handle bookkeeping statements are not accesses the
+        // Shared-tier RC/handle bookkeeping statements are not accesses the
         // loan sets constrain (their guarded access carries its own
         // Read/Mutate).
         Stmt::Dup { .. }
@@ -294,7 +294,7 @@ fn transfer(
         | Stmt::Alloc { .. }
         | Stmt::RegionOpen { .. }
         | Stmt::RegionClose { .. } => {}
-        // s22 — raw-tier attribution statements: no loan interaction
+        // raw-tier attribution statements: no loan interaction
         // (raw pointers are outside the loan discipline by design).
         Stmt::UnsafeEnter { .. }
         | Stmt::UnsafeExit { .. }

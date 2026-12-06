@@ -1,21 +1,21 @@
-//! eg00 (EGC, wolf-lang#446's campaign) — `[mem.model.place.elem]`'s
-//! ten green witnesses, asserted on every machine; eg01 (EG1 and
+//! wolf-lang#461 (EGC, wolf-lang#446's campaign) — `[mem.model.place.elem]`'s
+//! ten green witnesses, asserted on every machine; wolf-lang#462 (EG1 and
 //! wolf-lang#460) adds the literal-index rows, item 3's must-revival
-//! rows and R3's failing twin; eg02 (EG2) adds element claims — each
+//! rows and R3's failing twin; wolf-lang#473 (EG2) adds element claims — each
 //! exclusivity, loan and iteration leg with two distinct literals, and
-//! its run-time-index twin that stays refused; eg02b (wolf-lang#472,
+//! its run-time-index twin that stays refused; wolf-lang#475 (wolf-lang#472,
 //! ruled A) adds item 1(c) under a claim — a member read beside an
 //! element claim runs — and its whole-container twin that stays refused;
-//! s185 (wolf-lang#474 and wolffe-lang/wolf-interp#149, ruled
+//! wolf-lang#478 (wolf-lang#474 and wolffe-lang/wolf-interp#149, ruled
 //! 2026-09-30) adds item 1(c)'s header METHODS — `count`, `is_empty` and
 //! a `Map`'s or `Pool`'s `len()` beside a moved or claimed element — and
 //! the whole-read twins (`push`, `get`, `pop`, a slice, an impl method's
-//! `self`) that stay refused; eg03 (EG3) adds item 4's R1 and R2 for one
+//! `self`) that stay refused; wolf-lang#491 (EG3) adds item 4's R1 and R2 for one
 //! call's claims — offsets of one unwritten local, a literal-range loop
 //! index against a literal outside it — and the twins where the proof
 //! fails or is not read.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs a `phase: run` entry on the NATIVE lane
 //! only and checks a `fail(..)` entry's phase, so it cannot see the
 //! checked machine's ANSWER, nor lupin's. Each case here asserts the
@@ -29,7 +29,7 @@
 //! the mark (wolffe-lang/wolf-interp#141). For the versions in
 //! `PRE_MIRROR_LUPIN` those cases assert the MEASURED answer; any later
 //! version must trap, so a pin bump that carries lupin forward without
-//! the fix goes red here by name (s180's design).
+//! the fix goes red here by name (wolf-lang#456's design).
 //!
 //! The one-place rows are the soundness bar the clause states: a
 //! wolfgang lane that starts RUNNING one of them has made a run-time
@@ -51,9 +51,9 @@ const PRE_MIRROR_LUPIN: &[&str] = &[];
 
 /// lupin releases whose `Map` read copies a non-`Copy` value out rather
 /// than moving it, so a later read of that key sees the original
-/// (wolffe-lang/wolf-interp#144). 0.1.41 is is56's head (`02433a0`),
-/// measured by eg01b: it fixes #141 and still copies. Emptied at the
-/// 0.1.42 pairing (r24): 0.1.42 carries is58's #144 mirror and takes the
+/// (wolffe-lang/wolf-interp#144). 0.1.41 is wolf-interp#142's head (`02433a0`),
+/// measured by wolf-lang#463: it fixes #141 and still copies. Emptied at the
+/// 0.1.42 pairing (r24): 0.1.42 carries wolf-interp#150's #144 mirror and takes the
 /// ruled arm.
 const PRE_MAP_MOVE_LUPIN: &[&str] = &[];
 
@@ -61,10 +61,10 @@ const PRE_MAP_MOVE_LUPIN: &[&str] = &[];
 /// element claim as a read of the whole container, and so trap
 /// `bump(mut xs[0], xs.len)` where item 1(c) says the two are distinct
 /// (wolffe-lang/wolf-lang#472, ruled A on 2026-09-29; lupin's mirror is
-/// is59). Measured by eg02b on the published 0.1.40 and 0.1.41 archives.
+/// wolf-interp#153). Measured by wolf-lang#475 on the published 0.1.40 and 0.1.41 archives.
 /// Any later version must run these rows: a pin bump that carries lupin
-/// forward without is59 goes red here by name. Emptied at the 0.1.42
-/// pairing (r24): 0.1.42 carries is59 and runs these rows.
+/// forward without wolf-interp#153 goes red here by name. Emptied at the 0.1.42
+/// pairing (r24): 0.1.42 carries wolf-interp#153 and runs these rows.
 const PRE_MEMBER_LUPIN: &[&str] = &[];
 
 /// lupin releases that read a header METHOD (`xs.count()`,
@@ -72,18 +72,18 @@ const PRE_MEMBER_LUPIN: &[&str] = &[];
 /// container, and so trap `bump(mut xs[0], xs.count())` where item 1(c)
 /// says the header is not the element (wolf-lang#474, ruled 2026-09-30:
 /// `len`, `count` and `is_empty` are header reads on every machine;
-/// lupin's mirror is is60). Measured by s185 on the published 0.1.40 and
+/// lupin's mirror is wolf-interp#154). Measured by wolf-lang#478 on the published 0.1.40 and
 /// 0.1.41 archives. Any later version must run the row. Emptied at the
-/// 0.1.42 pairing (r24): 0.1.42 carries is60 and runs it.
+/// 0.1.42 pairing (r24): 0.1.42 carries wolf-interp#154 and runs it.
 const PRE_HEADER_METHOD_LUPIN: &[&str] = &[];
 
 /// lupin releases whose method receiver on a container or struct
 /// holding a moved part runs instead of trapping — `push`, `get`, `pop`,
 /// a slice, an impl method's `self` (wolffe-lang/wolf-interp#149, ruled
 /// 2026-09-30: every method but the header reads reads the whole
-/// container; lupin's mirror is is60). Measured by s185 on the published
+/// container; lupin's mirror is wolf-interp#154). Measured by wolf-lang#478 on the published
 /// 0.1.40 and 0.1.41 archives. Any later version must trap. Emptied at
-/// the 0.1.42 pairing (r24): 0.1.42 carries is60 and traps.
+/// the 0.1.42 pairing (r24): 0.1.42 carries wolf-interp#154 and traps.
 const PRE_WHOLE_RECEIVER_LUPIN: &[&str] = &[];
 
 #[derive(Debug)]
@@ -111,7 +111,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run a native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -121,7 +121,7 @@ fn lane(entry: &Path, flag: &str) -> Option<Obs> {
         .output()
         .expect("wolf runs");
     // An internal compiler error also exits 2; it fails here, never
-    // skips (eg02: wolf-lang#470's release ICE read as a skip before
+    // skips (wolf-lang#473: wolf-lang#470's release ICE read as a skip before
     // this gate learned it; wolf-lang#471 moved the test to `lane_exit`).
     if flag != "--checked"
         && lane_exit::environment_refusal(
@@ -357,7 +357,7 @@ fn a_loop_range_containing_the_literal_stays_one_place() {
     );
 }
 
-/// EG3 (eg03), R1: `add2(mut xs[i], mut xs[i + 1])` — two offsets of
+/// EG3 (wolf-lang#491), R1: `add2(mut xs[i], mut xs[i + 1])` — two offsets of
 /// one local the call leaves unwritten are distinct (K13, unparked).
 #[test]
 fn two_offsets_of_one_unwritten_local_go_mut_together() {
@@ -365,7 +365,7 @@ fn two_offsets_of_one_unwritten_local_go_mut_together() {
     every_lane("elem_offset_mut_pair.lu", want, want, want);
 }
 
-/// EG3 (eg03), R2: `for i in 1..3 { add2(mut xs[0], mut xs[i]) }` — a
+/// EG3 (wolf-lang#491), R2: `for i in 1..3 { add2(mut xs[0], mut xs[i]) }` — a
 /// literal-range index the body never writes is never `0` (K14,
 /// unparked).
 #[test]
@@ -374,7 +374,7 @@ fn a_loop_index_outside_the_literal_goes_mut_beside_it() {
     every_lane("elem_loop_induction_mut.lu", want, want, want);
 }
 
-/// EG3 (eg03): R1 and R2 on every leg of the call-surface relation —
+/// EG3 (wolf-lang#491): R1 and R2 on every leg of the call-surface relation —
 /// two nonzero offsets, the offset first, a nested path, a lent read,
 /// `..=`, a literal above the range, a `Copy` read of the index between
 /// the claims, and a `while` loop that writes the index between calls.
@@ -481,10 +481,10 @@ fn a_store_through_the_same_index_revives_the_element() {
     every_lane("elem_same_index_revive.lu", want, want, want);
 }
 
-// ------------------------------------------------ eg01: item 3 (#460) --
+// ------------------------------------------------ wolf-lang#462: item 3 (#460) --
 //
 // A store revives a moved element only through an index that provably
-// denotes it. Before eg01 every one of these compiled (wolf-lang#460):
+// denotes it. Before wolf-lang#462 every one of these compiled (wolf-lang#460):
 // native and release printed the aliased `2 2 1`, checked trapped on
 // the heap twins and printed `1 1 9` on the `Copy` ones (B126). lupin
 // 0.1.40's index read ignores the moved mark (wolffe-lang/wolf-interp#141),
@@ -535,7 +535,7 @@ fn a_copy_element_is_not_revived_through_a_run_time_index() {
     );
 }
 
-// ------------------------------------------ eg01: EG1 and item 3's + --
+// ------------------------------------------ wolf-lang#462: EG1 and item 3's + --
 
 /// Item 1(a) on a non-`Copy` element: `move xs[0]`, read `xs[1].len`.
 #[test]
@@ -583,10 +583,10 @@ fn a_store_through_a_reassigned_local_revives_nothing() {
     );
 }
 
-// ------------------------------------- eg01b: R3 over any `Copy` local --
+// ------------------------------------- wolf-lang#463: R3 over any `Copy` local --
 //
-// The maintainer's ruling (2026-09-26): R1 and R3 are stated over any
-// `Copy`-typed local, not only an integer one. eg01 had narrowed
+// Since 2026-09-26, R1 and R3 are stated over any
+// `Copy`-typed local, not only an integer one. wolf-lang#462 had narrowed
 // revival to integer locals, so each positive row below was E1001 at
 // `7841f7dc` (and compiled on 0.2.17 through wolf-lang#460's any-store
 // revival); the blur row stays E1001, and 0.2.17 printed a moved
@@ -632,17 +632,17 @@ fn a_store_through_the_same_pool_handle_revives_the_element() {
     );
 }
 
-// ---------------------------------------------- eg02: element claims ----
+// ---------------------------------------------- wolf-lang#473: element claims ----
 //
 // EG2: every rule that asks whether two paths conflict under a claim —
-// call exclusivity (`[mem.tier0.excl]`, E1002, with D39's read and
-// s168's nested call inside a `mut` argument), borrows
+// call exclusivity (`[mem.tier0.excl]`, E1002, with the read and
+// wolf-lang#428's nested call inside a `mut` argument), borrows
 // (`[mem.tier0.borrow]`) and iteration (`[mem.iter.excl]`, E1013) —
-// reads the element relation eg01 gave the moves pass. Each distinct
+// reads the element relation wolf-lang#462 gave the moves pass. Each distinct
 // row below was E1002/E1013 on every wolfgang lane through 0.2.18;
 // each has a run-time-index twin that must stay refused.
 
-/// Item 1(a), exclusivity: `add2(mut xs[0], mut xs[1])` (eg00's parked
+/// Item 1(a), exclusivity: `add2(mut xs[0], mut xs[1])` (wolf-lang#461's parked
 /// witness, ruled `2 12` on every machine).
 #[test]
 fn two_literal_elements_go_mut_together() {
@@ -678,14 +678,14 @@ fn one_field_of_two_literal_elements_goes_mut_together() {
     every_lane("elem_const_field_mut_pair.lu", want, want, want);
 }
 
-/// D39 per element: a `Copy` read of `xs[1]` inside the claim on `xs[0]`.
+/// The read rule per element: a `Copy` read of `xs[1]` inside the claim on `xs[0]`.
 #[test]
 fn a_literal_element_is_read_inside_another_ones_claim() {
     let want = runs("3 2\n");
     every_lane("elem_const_read_after_mut.lu", want, want, want);
 }
 
-/// s168's nested-call leg per element: `put(mut xs[0], grow(mut xs[1]))`.
+/// wolf-lang#428's nested-call leg per element: `put(mut xs[0], grow(mut xs[1]))`.
 #[test]
 fn a_nested_call_may_claim_another_literal_element() {
     let want = runs("2 5 65\n");
@@ -722,8 +722,8 @@ fn another_literal_element_is_stored_under_a_loan() {
 }
 
 /// Item 2 under a claim, read: `bump(mut xs[0], xs[i])`. E1002 under
-/// D39 through 0.2.19; a read of a claimed place in a later argument is
-/// legal since s186 (`[mem.tier0.excl.4]`), and every lane prints
+/// the read rule through 0.2.19; a read of a claimed place in a later argument is
+/// legal since wolf-lang#485 (`[mem.tier0.excl.4]`), and every lane prints
 /// lupin's bytes.
 #[test]
 fn a_run_time_index_may_be_read_beside_a_claim() {
@@ -793,9 +793,9 @@ fn an_element_and_a_path_inside_it_stay_one_claim() {
     );
 }
 
-/// Item 1(c) under a claim (eg02b, wolf-lang#472 ruled A):
+/// Item 1(c) under a claim (wolf-lang#475, wolf-lang#472 ruled A):
 /// `bump(mut xs[0], xs.len)` — the member is the header, never the
-/// element. eg02 kept it E1002 because lupin traps it; lupin through
+/// element. wolf-lang#473 kept it E1002 because lupin traps it; lupin through
 /// `PRE_MEMBER_LUPIN` still does.
 #[test]
 fn a_member_read_under_an_element_claim_runs() {
@@ -837,7 +837,7 @@ fn the_whole_container_read_under_an_element_claim_stays_refused() {
     );
 }
 
-/// wolf-lang#470 (found by eg02): two `mut` claims in ONE caller region
+/// wolf-lang#470 (found by wolf-lang#473): two `mut` claims in ONE caller region
 /// — here two fields off a `mut` parameter, the pre-EG2 shape of it —
 /// ICEd the release tier's inliner through 0.2.18. Every element-pair
 /// case above asserts `--release` too, which is the other half.
@@ -847,9 +847,9 @@ fn two_claims_in_one_caller_region_survive_the_release_inliner() {
     every_lane("mut_two_fields_one_region.lu", want, want, want);
 }
 
-// ------------------------------- s185: the header methods (#474, #149) --
+// ------------------------------- wolf-lang#478: the header methods (#474, #149) --
 //
-// The maintainer's ruling of 2026-09-30: `len`, `count` and `is_empty`
+// Since 2026-09-30, `len`, `count` and `is_empty`
 // read only a container's header, so they are allowed beside a claimed
 // or moved element on every machine; every other method reads the whole
 // container. Through 0.2.18 every wolfgang lane refused a header method

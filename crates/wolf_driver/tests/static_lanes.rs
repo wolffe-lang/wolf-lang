@@ -1,4 +1,4 @@
-//! kw09 (K11 = A and K6, STATUS #31): `[mem.static]` and
+//! wolf-lang#576 (K11 = A and K6, STATUS #31): `[mem.static]` and
 //! `[abi.link.extern]`/`[abi.link.section]` on four machines — the
 //! checked machine, native, release and lupin — over the corpus rows
 //! `corpus/memory/static_*.lu`, `corpus/membrane/extern_let_*.lu` and
@@ -8,7 +8,7 @@
 //! access needs, the comptime-only initializers, and the refusals by
 //! name.
 //!
-//! Measured at trunk 9bf6a5d5 (kasumi, `~/lanes/kw09/evidence/
+//! Measured at trunk 9bf6a5d5 (wolf-lang#576's evidence, `
 //! probes-trunk.log`, rows-trunk.log): every module item was
 //! `unsupported` on native and release (`item-initializer lowering
 //! (globals)`) and on the checked machine (`module items in checked
@@ -22,11 +22,11 @@
 //! 0.1.45's stack overflow on an initializer cycle). A newer lupin must
 //! answer what the clauses say. 0.1.46 (the 0.2.23 pairing, r28) is
 //! still pre-mirror (#190 open) and answers the corpus rows as 0.1.45
-//! did, measured; its closed attribute set (is70) refuses the hosted
+//! did, measured; its closed attribute set (wolf-interp#189) refuses the hosted
 //! `#[section]` program E0817 where 0.1.45 ran it (ruled at r28).
 //! 0.1.47 (the 0.2.24 pairing, r29) is still pre-mirror (#190 open) and
 //! answered as 0.1.46 did. 0.1.48 (the 0.2.25 pairing, r30) carries
-//! is73's mirror (#190 closed) and answers every row as the clauses say,
+//! wolf-interp#199's mirror (#190 closed) and answers every row as the clauses say,
 //! measured unpinned; every pin dropped, and lupin is held to the same
 //! answer as the machines.
 
@@ -93,7 +93,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -337,13 +337,13 @@ fn const_and_let_are_immutable_data_read_in_safe_code() {
     );
 }
 
-/// `[mem.static.3]` (wolf-lang#585, s210): a module `let`/`const`
+/// `[mem.static.3]` (wolf-lang#585, wolf-lang#588): a module `let`/`const`
 /// initialized by a string literal holds the literal's value, the bytes
 /// the same literal has inside a fn: the `"""` dedent, the raw fence,
 /// code-point escapes and doubled braces. At 0.2.23 (8edac3ee) the
 /// comptime engine cooked module initializers with its own decoder and
-/// all three compiler machines printed the raw literal text (kasumi
-/// `~/lanes/s210/probes/585-trunk.log`); lupin was right.
+/// all three compiler machines printed the raw literal text (wolf-lang#588's
+/// `585-trunk.log`); lupin was right.
 #[test]
 fn a_module_string_literal_holds_its_value() {
     const OUT: &str = "two\n  lines\n\nusage: tool [-n]\n  -n  dry run\n\n\
@@ -359,9 +359,9 @@ fn a_module_string_literal_holds_its_value() {
 
 /// wolf-book ch06's capstone (`e7772338`, `book/ch06.md:808`) opens with
 /// a module `let USAGE = """…"""` under a lupin-run fence (wolf-lang#585,
-/// s210). Typed, it is #585's shape: 0.2.23 printed the raw literal on
-/// all three compiler machines and lupin the dedented text (kasumi
-/// `~/lanes/s210/evidence/585-book.log`). Untyped, as the book writes it,
+/// wolf-lang#588). Typed, it is #585's shape: 0.2.23 printed the raw literal on
+/// all three compiler machines and lupin the dedented text (wolf-lang#588's
+/// `585-book.log`). Untyped, as the book writes it,
 /// the compiler machines still decline it by name, at 0.2.23 and here.
 #[test]
 fn the_books_usage_text_at_module_level() {
@@ -416,7 +416,7 @@ fn the_books_usage_text_at_module_level() {
     }
 }
 
-/// The same decoder fed s71's fold table (wolf-lang#585, s210): a
+/// The same decoder fed `3d5cee6`'s fold table (wolf-lang#585, wolf-lang#588): a
 /// comptime fn's `"""` result, folded into a run-time call site, printed
 /// the raw literal on all three compiler machines in every release since
 /// v0.1.0. lupin refuses a `comptime fn` by name (the engine is the
@@ -457,11 +457,11 @@ fn a_comptime_fold_of_a_multiline_string_is_its_value() {
     }
 }
 
-/// `[mem.static.3]` (wolf-lang#584, s210): a failed comptime `assert`
+/// `[mem.static.3]` (wolf-lang#584, wolf-lang#588): a failed comptime `assert`
 /// under a module `const` is ONE fault and one record. 0.2.23 reported
-/// it twice: once from the call-site pass, again from kw09's
-/// module-state evaluation of the same initializer (kasumi
-/// `~/lanes/s210/evidence/584-gate-trunk.log`). The program is
+/// it twice: once from the call-site pass, again from wolf-lang#576's
+/// module-state evaluation of the same initializer (wolf-lang#588's
+/// `584-gate-trunk.log`). The program is
 /// wolf-book's ch18 s2. lupin refuses a `comptime fn` by name.
 #[test]
 fn a_failed_comptime_assert_under_a_module_const_is_one_record() {
@@ -618,7 +618,7 @@ fn the_checked_machine_refuses_section_placement_by_name() {
     if let Some(lupin) = lupin_says(&entry) {
         // 0.1.45 ran the placed program and 0.1.46–0.1.47 refused it
         // E0817 (pre-mirror); 0.1.48 (r30) declines it by name, as the
-        // checked machine does (is73, #190 closed). The pins dropped.
+        // checked machine does (wolf-interp#199, #190 closed). The pins dropped.
         assert_eq!(
             lupin.verdict, "unsupported",
             "lupin {} (the mirror is {LUPIN_ISSUE}) refuses section placement",

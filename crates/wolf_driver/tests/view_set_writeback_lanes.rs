@@ -1,16 +1,16 @@
-//! s193 (wolf-lang#494, found by s192). A view-set receiver
+//! wolf-lang#502 (wolf-lang#494, found by wolf-lang#495). A view-set receiver
 //! (`mut self.{x}`, `[mem.tier0.excl.3]`) holds only its view set's
 //! fields; the caller keeps the rest. Its call's arguments run before
 //! the claim (`[mem.tier0.excl.4]`), so a write they make to a field
 //! OUTSIDE the view set stands, and the callee's writes to its view
 //! fields stand beside it.
 //!
-//! Before s193 native and release spilled a by-value receiver whole
+//! Before wolf-lang#502 native and release spilled a by-value receiver whole
 //! before the arguments ran and wrote the whole slot back after the
 //! call, so the argument's write was overwritten by the stale copy:
 //! `(mut p).set_x({ p.z = 9; p.z })` printed `10 3` where checked
 //! printed `10 9` (trunk `c51a314d` and the 0.2.19 archive alike;
-//! kasumi `~/lanes/s193/evidence/probes-trunk-c51a314d.log`). The
+//! wolf-lang#502's `probes-trunk-c51a314d.log`). The
 //! write-back now carries the view set's fields only, each rebuilt
 //! into the variable's current value (`wolf_wir`'s `WriteBackShape::
 //! View`). An element receiver and a re-lent `mut self` lend an
@@ -18,14 +18,14 @@
 //!
 //! Every row asserts the checked machine's bytes on all three
 //! wolfgang lanes: equality alone would pass with every lane wrong
-//! together (s171's lesson, wave 45). `cargo xtask corpus` runs a row
+//! together (wolf-lang#422's lesson, wave 45). `cargo xtask corpus` runs a row
 //! on the native lane only, which is why this gate exists beside the
 //! rows.
 //!
 //! lupin's column is wolf-interp's: 0.1.42 writes the receiver back
 //! whole too, on every row here, the element and re-lent forms
 //! included. It is pinned pre-mirror by version with those answers;
-//! any later lupin must give the checked bytes (is62 moves lupin).
+//! any later lupin must give the checked bytes (wolf-interp#165 moves lupin).
 
 mod lane_exit;
 
@@ -61,7 +61,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run a native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -191,7 +191,7 @@ fn check(machine: &str, entry: &Path, obs: &Obs, want: Want<'_>) {
 }
 
 /// lupin releases measured before the mirror of wolf-lang#494: 0.1.42.
-/// Emptied at the 0.1.43 pairing (r25): 0.1.43 carries is62's view-set
+/// Emptied at the 0.1.43 pairing (r25): 0.1.43 carries wolf-interp#165's view-set
 /// write-back and gives the checked bytes on every row.
 const PRE_VIEW_LUPIN: &[&str] = &[];
 

@@ -1,5 +1,5 @@
 //! member: false
-//! s273 (wolf-lang#943) — the storage a container keeps, read through
+//! wolf-lang#1002 (wolf-lang#943) — the storage a container keeps, read through
 //! the ledger: a `List` refilled after `reset`, `clear` and `pop`, and a
 //! `Map` refilled after `clear` and `remove`. `reset` is the clause's
 //! (`[type.list.reset]`: "the next pushes reuse it"); what `clear`, `pop`

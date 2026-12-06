@@ -1,9 +1,9 @@
-//! `wolf profile show|merge` (s45 target 2) — the debugging surface
+//! `wolf profile show|merge` (`9f7bdfe` target 2) — the debugging surface
 //! for when PGO "does nothing".
 //!
 //! Both subcommands are deliberately tiny and deliberately pure: they
 //! read `.wprof` files, they write `.wprof` files or a report, and they
-//! compile nothing. A profile is plain data (D33: instrument→run→use is
+//! compile nothing. A profile is plain data (instrument→run→use is
 //! driver flags and a data file, nothing executable), and the tool that
 //! inspects it should not need a compiler.
 //!

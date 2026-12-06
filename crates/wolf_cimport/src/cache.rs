@@ -7,7 +7,7 @@
 //! - the synthesized translation unit: the ordered header set, the
 //!   `-D` defines, the extra cflags;
 //! - the target triple;
-//! - the sysroot identity (s47's bundle hash, or the sysroot path when
+//! - the sysroot identity (the bundle hash, or the sysroot path when
 //!   a system sysroot is used);
 //! - the importer's identity and version — a different worker is a
 //!   different answer, and trusting a cached artifact across a worker
@@ -37,7 +37,7 @@ pub struct ImportRequest {
     /// Include search paths (`-I`), in order.
     pub include_paths: Vec<String>,
     pub target: String,
-    /// The sysroot's *identity* — a bundle hash from s47, or a path.
+    /// The sysroot's *identity* — a bundle hash, or a path.
     /// Never the contents: hashing a sysroot on every build is the
     /// thing this cache exists to avoid.
     pub sysroot: Option<String>,

@@ -9,14 +9,14 @@
 //! the surface (the `xs.push(xs.len)` shape), so what remains here
 //! really is live for the whole call. A `Copy` read in a later
 //! argument (`f(mut a, a.x)`) is legal: the claim takes effect at call
-//! entry (`[mem.tier0.excl.4]`, s186, ruled 2026-09-30; D39's refusal
+//! entry (`[mem.tier0.excl.4]`, wolf-lang#485, ruled 2026-09-30; the earlier refusal
 //! of it is retired). A write or move of the claimed place inside a
 //! later argument is order-sensitive and lives in the lowerer
 //! (`check_nested_claims_after_mut`), where evaluation order exists;
-//! a `mut` receiver's claim is the first argument's there (s192,
+//! a `mut` receiver's claim is the first argument's there (wolf-lang#495,
 //! wolf-lang#487).
 //!
-//! EG3 (eg03, `[mem.model.place.elem]` item 4): the pairs here are
+//! EG3 (wolf-lang#491, `[mem.model.place.elem]` item 4): the pairs here are
 //! decided by [`crate::place::PlaceTable::overlap_call`], which may
 //! prove two run-time index steps distinct — R1 (`xs[i]` and
 //! `xs[i + 1]`) and R2 (a literal-range loop index against a literal

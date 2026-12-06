@@ -75,7 +75,7 @@ pub struct TargetInfo {
 }
 
 impl TargetInfo {
-    /// linux/x86-64 — the s46 acceptance target and the default of
+    /// linux/x86-64 — the `71817eb` acceptance target and the default of
     /// `wolf c-import` when `--target` is not given.
     pub fn x86_64_linux() -> TargetInfo {
         TargetInfo {
@@ -95,7 +95,7 @@ impl TargetInfo {
     }
 
     /// The other tier-1 triples the importer knows how to *parameterize*
-    /// (s47 owns the header bundles that make them useful).
+    /// (the header bundles that make them useful).
     pub fn for_triple(triple: &str) -> Option<TargetInfo> {
         let mut t = TargetInfo::x86_64_linux();
         t.triple = triple.to_string();

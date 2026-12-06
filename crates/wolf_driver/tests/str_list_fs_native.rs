@@ -1,19 +1,19 @@
-//! s40 acceptance — the native str/List/fs tier, cross-lane.
+//! `73ea338` acceptance — the native str/List/fs tier, cross-lane.
 //!
 //! Every fixture runs through `conform-run` on BOTH lanes (`--checked`
 //! = the reference executor, `--native` = wir → Cranelift → cc) and
 //! must produce the IDENTICAL verdict and stdout hash — the corpus's
-//! cross-lane sha discipline as a pinned test, extended over the s40
-//! surface: value-position interpolation (with format specs), the s37
+//! cross-lane sha discipline as a pinned test, extended over the `73ea338`
+//! surface: value-position interpolation (with format specs), the `01ab40c`
 //! str method set, region-backed Lists (push/pop/get/len/iteration,
-//! `bounds` identity on OOB), and the s38 fs builtin family over D30
+//! `bounds` identity on OOB), and the `5be3dd2` fs builtin family over error
 //! rows. Native refusals FAIL here — this file is the anti-regression
 //! gate for exactly the refusal family #40 closed.
 //!
-//! Hosts the native tier refuses skip loudly at runtime (the s59
+//! Hosts the native tier refuses skip loudly at runtime (the `7a77edd`
 //! pattern: these tests start passing the moment a gate lifts).
 //!
-//! Exit statuses here follow `[conf.exit]` (s169): a static
+//! Exit statuses here follow `[conf.exit]` (wolf-lang#427): a static
 //! rejection is **2**, not 1 — 1 is what a program that RAN and
 //! returned an error out of `main` exits with, and the two were
 //! indistinguishable at the process level until the clause ruled.
@@ -300,7 +300,7 @@ fn main() -> !int {
     );
 }
 
-// ------------------- s90 / #51 + #52: bytes, dirs, modes, rename --
+// ------------------- `17ba766` / #51 + #52: bytes, dirs, modes, rename --
 
 #[test]
 fn the_s90_fs_surface_agrees_across_lanes() {
@@ -400,7 +400,7 @@ fn main() -> !int {{
 fn the_s90_rows_carry_the_same_tags_on_both_lanes() {
     // Tag IDENTITY, not just failure: `?` out of `main` prints the
     // tag's name, so a lane that coarsened differently would show it
-    // here. `invalid` is s90's new never-coarsened tag; `exists` and
+    // here. `invalid` is `17ba766`'s new never-coarsened tag; `exists` and
     // `cross_device` ride the ErrorKind coarsening the checked lane
     // established, so `exists` proves the coarsening still agrees.
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("s90_fs_rows");
@@ -441,7 +441,7 @@ fn the_s90_rows_carry_the_same_tags_on_both_lanes() {
 }
 
 /// A closed handle is `io` on both lanes even at `max = 0`. This is
-/// the divergence s90 found in #40's `fs_read`: the native shim
+/// the divergence `17ba766` found in #40's `fs_read`: the native shim
 /// answered the size question first (`ok("")`) and the checked
 /// executor answered the handle question first (`io`), so a program
 /// that read zero bytes from a closed file disagreed with itself
@@ -491,7 +491,7 @@ fn main() -> !int {
     );
 }
 
-/// s137 (#233, `[os.cpus]`): the two lanes agree on the NUMBER, not
+/// wolf-lang#240 (#233, `[os.cpus]`): the two lanes agree on the NUMBER, not
 /// merely on a relation. That is the claim worth pinning, because
 /// this value decides how many processes a program starts: a
 /// `workers auto` that resolved to 8 under `wolf run` and 64 under
@@ -521,7 +521,7 @@ fn main() -> !int {
     );
 }
 
-// ------------------------- s81 / #58: the validating byte source --
+// ------------------------- `e794ea7` / #58: the validating byte source --
 
 #[test]
 fn str_from_utf8_validates_identically_on_both_lanes() {
@@ -530,7 +530,7 @@ fn str_from_utf8_validates_identically_on_both_lanes() {
     // `wolf_rt::str::__wolf_rt_str_from_utf8` — so the parity here is
     // the claim that "it validates" means the SAME set on both. Every
     // refused column is one named UTF-8 failure mode. (The two
-    // "not a byte at all" columns retired at s136: `List[byte]` cannot
+    // "not a byte at all" columns retired at wolf-lang#236: `List[byte]` cannot
     // hold 256 or -1.)
     parity(
         "s81_from_utf8",
@@ -570,7 +570,7 @@ fn main() -> !int {
 
 #[test]
 fn str_equality_agrees_across_the_inline_threshold() {
-    // s81 target 1: `==` is a length guard plus an inline byte compare
+    // `e794ea7` target 1: `==` is a length guard plus an inline byte compare
     // below 64 bytes and the runtime's `memcmp` above it. Two code
     // paths, one answer — and the checked lane, which has neither,
     // is the referee.
@@ -606,11 +606,11 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     // symbol contract (the RT_SYMBOLS drift guard).
     for family in [
         "strbuf_", "str_", "list_", "fs_", "env_", "os_", "time_",
-        // The s73 conc families (scope/chan/select/sync/proc).
+        // The `8f49989` conc families (scope/chan/select/sync/proc).
         "scope_", "chan_", "sync_", "when_", "proc_",
-        // The s106 net family (#118's first crossing).
-        "net_",  // The s107 json family (#118's last crossing).
-        "json_", // The s173 pool family (#31/#268).
+        // The `7b5897b` net family (#118's first crossing).
+        "net_",  // The `3f4a007` json family (#118's last crossing).
+        "json_", // The wolf-lang#442 pool family (#31/#268).
         "pool_",
     ] {
         let n = wolf_codegen_clif::RT_SYMBOLS
@@ -619,37 +619,37 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
             .count();
         assert!(n > 0, "no {family} symbols in RT_SYMBOLS");
     }
-    // 78 at s40/s73; s75 adds the D43 line brackets; s76 the
-    // ambient-region enter/leave pair; s81 the validating byte source
-    // (`str_from_utf8`, wolf-lang#58); s90 the ten fs entries of
-    // #51/#52 plus `os_exe` (#69); s106 the eight net entries (#118's
-    // first crossing — seven s39 builtins plus `net_deadline`); s107
+    // 78 at `73ea338`/`8f49989`; `c7b7f02` adds the line brackets; `fa1ede7` the
+    // ambient-region enter/leave pair; `e794ea7` the validating byte source
+    // (`str_from_utf8`, wolf-lang#58); `17ba766` the ten fs entries of
+    // #51/#52 plus `os_exe` (#69); `7b5897b` the eight net entries (#118's
+    // first crossing — seven `dae8ea0` builtins plus `net_deadline`); `3f4a007`
     // the four json kernels plus the process trio (#118's last
-    // crossing — the checked-native builtin split closes); s114 the
-    // three signal-reception entries (#126: listen/wait/raise); s115
+    // crossing — the checked-native builtin split closes); `d99d81a` the
+    // three signal-reception entries (#126: listen/wait/raise); `64a38f3`
     // the two net byte twins (#137: net_read_bytes/net_write_bytes);
-    // s118 the OS random source (#143: os_random — one entry, no row,
-    // nonzero rc traps); s120 the code-point iterator (#17:
+    // `54857aa` the OS random source (#143: os_random — one entry, no row,
+    // nonzero rc traps); then the code-point iterator (#17:
     // str_chars — the materializing `chars()`, [mem.str.chars]);
-    // s121 the char print pair (D58: write_char/strbuf_char — `{c}`
-    // prints the character, never the code point); s125 the sited trap
+    // `a900b8c` the char print pair (write_char/strbuf_char — `{c}`
+    // prints the character, never the code point); `e561c6f` the sited trap
     // (`trap_at` — the second stderr line naming file:line:col);
-    // s131 the region accounting queries (#187: region_bytes /
+    // wolf-lang#202 the region accounting queries (#187: region_bytes /
     // live_region_bytes — the wolf_rt ledger surfaced, one i64 read
-    // each); s132 the region cap installer (D68/#187:
+    // each); wolf-lang#204 the region cap installer (#187:
     // region_set_cap — the creation-time byte budget, one call after
     // region.new, breach = trap(alloc-contract) at the alloc site);
-    // s136 the unix-domain pair (#227: net_listen_unix /
+    // wolf-lang#236 the unix-domain pair (#227: net_listen_unix /
     // net_connect_unix — a path pair in, the fd or the negated code
-    // back, `[os.net.unix]`); s137 the listener a prefork server can
+    // back, `[os.net.unix]`); wolf-lang#240 the listener a prefork server can
     // share (#234/#235: net_listen_with — the address pair plus the
     // reuse flag and the backlog hint, `[os.net.listen.opts]`;
     // net_adopt_listener and os_spawn_with — the two halves of
     // descriptor inheritance, `[os.proc.inherit]`).
-    // s137 (#127): readiness over a set, `[os.net.wait]`.
-    // s141 (#254): the gathered write and the stream option —
+    // wolf-lang#240 (#127): readiness over a set, `[os.net.wait]`.
+    // wolf-lang#262 (#254): the gathered write and the stream option —
     // `[os.net.writev]`, `[os.net.nodelay]`.
-    // s142 (#263, #261): the parse behind `to_int` (str_to_int — pair
+    // wolf-lang#269 (#263, #261): the parse behind `to_int` (str_to_int — pair
     // in, code out, the word through the slot) and the stat on an
     // open handle (fs_fstat — `[os.fs.fstat]`, a three-word
     // `List[int]` through the slot).
@@ -658,37 +658,37 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_net_adopt_listener",
         "__wolf_rt_os_spawn_with",
         "__wolf_rt_net_wait",
-        // s137 (#233): the schedulable core count, `[os.cpus]`.
+        // wolf-lang#240 (#233): the schedulable core count, `[os.cpus]`.
         "__wolf_rt_os_cpus",
         "__wolf_rt_net_writev",
         "__wolf_rt_net_nodelay",
         "__wolf_rt_str_to_int",
         "__wolf_rt_fs_fstat",
-        // s143 (#268): a proc's `int` result rides its exit reason.
+        // wolf-lang#272 (#268): a proc's `int` result rides its exit reason.
         "__wolf_rt_task_value",
-        // s150 (#300, [conc.chan.payload]): a closure's callable
+        // wolf-lang#315 (#300, [conc.chan.payload]): a closure's callable
         // record in the ambient region; a channel of payload boxes and
         // the boxes themselves (fill from a slot, empty into one).
         "__wolf_rt_closure_alloc",
         "__wolf_rt_chan_new_boxed",
         "__wolf_rt_box_new",
         "__wolf_rt_box_take",
-        // s152 (#11/#154, [type.map]): the keyed store's five seams —
+        // wolf-lang#324 (#11/#154, [type.map]): the keyed store's five seams —
         // the header, the slot-shaped get/set, the pairs copy, clear.
         "__wolf_rt_map_new",
         "__wolf_rt_map_get",
         "__wolf_rt_map_set",
         "__wolf_rt_map_pairs",
         "__wolf_rt_map_clear",
-        // s165 (#344): the key erase.
+        // wolf-lang#401 (#344): the key erase.
         "__wolf_rt_map_remove",
-        // s165 (#384): `copy` of a List and of a Map.
+        // wolf-lang#401 (#384): `copy` of a List and of a Map.
         "__wolf_rt_list32_copy",
         "__wolf_rt_map_copy",
-        // s170 (#110): the blocking join that collects a proc's typed
+        // wolf-lang#430 (#110): the blocking join that collects a proc's typed
         // completion value.
         "__wolf_rt_proc_join",
-        // s173 (#31/#268): the generational slot arena behind
+        // wolf-lang#442 (#31/#268): the generational slot arena behind
         // `Pool[T]` and `handle T` — the eleven seams, of which
         // `addr` is the one a place write goes through.
         "__wolf_rt_pool_new",
@@ -702,29 +702,29 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_pool_capacity",
         "__wolf_rt_pool_clear",
         "__wolf_rt_pool_next",
-        // s179 (#431): a task env copied into a scope the spawning
+        // wolf-lang#451 (#431): a task env copied into a scope the spawning
         // frame did not open.
         "__wolf_rt_scope_env_copy",
-        // s199 (#426): the handle's offset — `[os.fs.seek]`,
+        // wolf-lang#512 (#426): the handle's offset — `[os.fs.seek]`,
         // `[os.fs.tell]`, `[os.fs.read_at]`.
         "__wolf_rt_fs_seek",
         "__wolf_rt_fs_tell",
         "__wolf_rt_fs_read_at",
-        // s200 (#417, #407, #411): the fused copy, the task's host code
+        // wolf-lang#627 (#417, #407, #411): the fused copy, the task's host code
         // and its text, the byte scan.
         "__wolf_rt_fs_copy_chunk",
         "__wolf_rt_os_error",
         "__wolf_rt_os_error_text",
         "__wolf_rt_bytes_find",
         "__wolf_rt_bytes_count",
-        // s215 (pelt's H2): the spawn with a descriptor map, the pipe,
+        // pelt's H2: the spawn with a descriptor map, the pipe,
         // chdir and isatty — `[os.proc.fds]`, `[os.proc.pipe]`,
         // `[os.fs.chdir]`, `[os.fs.isatty]`.
         "__wolf_rt_os_spawn_fds",
         "__wolf_rt_os_pipe",
         "__wolf_rt_os_chdir",
         "__wolf_rt_os_isatty",
-        // s219 (#622): the Ctrl-C and job-control eleven.
+        // wolf-lang#636 (#622): the Ctrl-C and job-control eleven.
         "__wolf_rt_os_signal_ignore",
         "__wolf_rt_os_signal_default",
         "__wolf_rt_os_signal_poll",
@@ -736,19 +736,19 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_os_term_set_foreground",
         "__wolf_rt_os_term_mode",
         "__wolf_rt_os_term_set_mode",
-        // s225 (#534): the exec and the removal — `[os.proc.exec]`,
+        // wolf-lang#651 (#534): the exec and the removal — `[os.proc.exec]`,
         // `[os.env.unset]`.
         "__wolf_rt_os_exec",
         "__wolf_rt_env_unset",
-        // s218 (#625, #626): the full stat record, the link's target and
+        // wolf-lang#637 (#625, #626): the full stat record, the link's target and
         // the typed listing — `[os.fs.stat]`, `[os.fs.readlink]`,
         // `[os.fs.readdir]`.
         "__wolf_rt_fs_stat_record",
         "__wolf_rt_fs_read_link",
         "__wolf_rt_fs_read_dir_entries",
-        // s228 (#663): the bulk list slice, `[mem.list.slice]`.
+        // wolf-lang#668 and #673 (#663): the bulk list slice, `[mem.list.slice]`.
         "__wolf_rt_list32_slice",
-        // s230 (#346, #698, #699, #700, #702, #704): the calls that
+        // wolf-lang#712 (#346, #698, #699, #700, #702, #704): the calls that
         // change a file, and the mask — `[os.fs.mode]`,
         // `[os.fs.create.mode]`, `[os.fs.symlink]`, `[os.fs.link]`,
         // `[os.fs.times]`, `[os.fs.truncate]`, `[os.fs.umask]`.
@@ -760,20 +760,20 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_fs_set_times",
         "__wolf_rt_fs_truncate",
         "__wolf_rt_os_umask",
-        // s232 (#679, #681, #691, #141): the ignored set, the send, a
+        // wolf-lang#715 (#679, #681, #691, #141): the ignored set, the send, a
         // meaning's number, this process's id and its parent's.
         "__wolf_rt_os_signal_ignored",
         "__wolf_rt_os_signal_send",
         "__wolf_rt_os_signal_number",
         "__wolf_rt_os_pid",
         "__wolf_rt_os_ppid",
-        // s234 (#719): the window's size, the special characters, the
+        // wolf-lang#725 (#719): the window's size, the special characters, the
         // wait on a descriptor and a signal set — `[os.term.size]`,
         // `[os.term.chars]`, `[os.signal.wait.fd]`.
         "__wolf_rt_os_term_size",
         "__wolf_rt_os_term_chars",
         "__wolf_rt_os_signal_wait_fd",
-        // s236 (#633, #701, #742): who the process runs as, the drop,
+        // wolf-lang#747 (#633, #701, #742): who the process runs as, the drop,
         // and a file's owner — `[os.proc.ids]`, `[os.proc.ids.set]`,
         // `[os.fs.owner]`.
         "__wolf_rt_os_uid",
@@ -784,13 +784,13 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_os_set_ids",
         "__wolf_rt_fs_set_owner",
         "__wolf_rt_fs_set_owner_fd",
-        // s239 (#750): the readiness set made before `main` —
+        // wolf-lang#760 (#750): the readiness set made before `main` —
         // `[os.net.reactor]`.
         "__wolf_rt_reactor_start",
-        // s243 (#763): the signal hub made before `main` —
+        // wolf-lang#772 (#763): the signal hub made before `main` —
         // `[os.signal.hub]`.
         "__wolf_rt_signal_start",
-        // s241 (#739, #740, #741, #762): `[os.signal.send.group]`,
+        // wolf-lang#768 (#739, #740, #741, #762): `[os.signal.send.group]`,
         // `[os.signal.send.all]`, `[os.term.group]`, `[os.signal.host]`,
         // `[os.signal.text]`.
         "__wolf_rt_os_signal_send_group",
@@ -799,26 +799,26 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_os_signal_last",
         "__wolf_rt_os_signal_realtime",
         "__wolf_rt_os_signal_text",
-        // s242 (#680): `[os.proc.poll]`.
+        // wolf-lang#771 (#680): `[os.proc.poll]`.
         "__wolf_rt_os_wait_poll",
-        // s246 (#781, #783, #784): the descriptor waits' wake pipe made
+        // wolf-lang#789 (#781, #783, #784): the descriptor waits' wake pipe made
         // before `main`, `[os.signal.disp.one]`, `[os.signal.exit]`.
         "__wolf_rt_signal_wait_fd_start",
         "__wolf_rt_os_signal_ignore_one",
         "__wolf_rt_os_signal_default_one",
         "__wolf_rt_os_exit_signal",
-        // s246 (ruling #88 R3 D): `[os.proc.status]`, `[os.proc.poll]`.
+        // wolf-lang#789 (answer R3 D): `[os.proc.status]`, `[os.proc.poll]`.
         "__wolf_rt_os_wait_status_core",
         "__wolf_rt_os_wait_poll_core",
-        // s247 (ruling #90): `[os.proc.fork]`.
+        // wolf-lang#803: `[os.proc.fork]`.
         "__wolf_rt_os_fork",
-        // s248 (#798): `[os.clock.ns]`.
+        // wolf-lang#804 (#798): `[os.clock.ns]`.
         "__wolf_rt_os_clock_ns",
-        // s248 (#796, #797): `[os.fs.sync]`, `[os.fs.realpath]`.
+        // wolf-lang#804 (#796, #797): `[os.fs.sync]`, `[os.fs.realpath]`.
         "__wolf_rt_fs_sync",
         "__wolf_rt_fs_sync_dir",
         "__wolf_rt_fs_realpath",
-        // s254 (#820, #818): `[os.fs.access]`, `[os.fs.lock]`,
+        // wolf-lang#848 (#820, #818): `[os.fs.access]`, `[os.fs.lock]`,
         // `[os.fs.fstat.record]`, `[os.fs.mkfifo]`, `[os.fs.nonblock]`.
         "__wolf_rt_fs_access",
         "__wolf_rt_fs_lock",
@@ -827,13 +827,13 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_fs_mkfifo",
         "__wolf_rt_fs_set_nonblock",
         "__wolf_rt_fs_write_some",
-        // s248 (#795): `[os.signal.wait.fds]`.
+        // wolf-lang#804 (#795): `[os.signal.wait.fds]`.
         "__wolf_rt_os_signal_wait_fds",
-        // s248 (#794): `[os.term.restore]`, the registration and the
+        // wolf-lang#804 (#794): `[os.term.restore]`, the registration and the
         // restore on a return from `main`.
         "__wolf_rt_os_term_restore_at_exit",
         "__wolf_rt_term_restore_exit",
-        // s253 (#819): `[os.uname]`; (#811) `[os.proc.core]`; (#815)
+        // wolf-lang#847 (#819): `[os.uname]`; (#811) `[os.proc.core]`; (#815)
         // `[os.proc.adopt]`.
         "__wolf_rt_os_name",
         "__wolf_rt_os_arch",
@@ -843,14 +843,14 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_os_set_core_limit",
         "__wolf_rt_os_core_off",
         "__wolf_rt_fs_adopt",
-        // s272 (#686, #921, #922, #975): `[os.fs.statfs]`, `[os.proc.chroot]`,
+        // wolf-lang#1009 and #1023 (#686, #921, #922, #975): `[os.fs.statfs]`, `[os.proc.chroot]`,
         // `[os.proc.priority]`, `[os.signal.action.one]`.
         "__wolf_rt_fs_statfs",
         "__wolf_rt_os_chroot",
         "__wolf_rt_os_getpriority",
         "__wolf_rt_os_setpriority",
         "__wolf_rt_os_signal_action_one",
-        // s277 (#707, #1029, #1030, #1031, #1033): `[os.fs.at]` and its
+        // wolf-lang#1034 (#707, #1029, #1030, #1031, #1033): `[os.fs.at]` and its
         // clauses, `[os.fs.mode.fd]`.
         "__wolf_rt_fs_open_at",
         "__wolf_rt_fs_stat_at",
@@ -873,17 +873,17 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_fs_lstat_component",
         "__wolf_rt_fs_open_component",
         "__wolf_rt_fs_read_link_component",
-        // s290: `[os.proc.session]`, `[os.term.session]`.
+        // wolf-lang#1089 and #1102: `[os.proc.session]`, `[os.term.session]`.
         "__wolf_rt_os_spawn_session",
         "__wolf_rt_os_setsid",
         "__wolf_rt_os_sid",
-        // s292: `[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`.
+        // wolf-lang#1091: `[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`.
         "__wolf_rt_os_term_open_pty",
         "__wolf_rt_os_term_pty_name",
         "__wolf_rt_os_term_set_size",
         "__wolf_rt_os_term_attr",
         "__wolf_rt_os_term_set_attr",
-        // s290, the one wait: `[os.ready.wait]`, `[os.ready.set]`,
+        // wolf-lang#1089 and #1102, the one wait: `[os.ready.wait]`, `[os.ready.set]`,
         // `[os.net.write.some]`, `[os.net.peer.cred]`.
         "__wolf_rt_os_wait_ready",
         "__wolf_rt_os_ready_open",
@@ -892,20 +892,20 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_os_ready_close",
         "__wolf_rt_net_write_some",
         "__wolf_rt_net_peer_cred",
-        // s256 (#866): `[conf.trap.stack]` — the main thread's guard
+        // wolf-lang#869 (#866): `[conf.trap.stack]` — the main thread's guard
         // bounds and alternate signal stack, one call at startup.
         "__wolf_rt_stack_start",
-        // s267 (#962): `[abi.target.main]` — the C entry's arguments for
+        // wolf-lang#963 (#962): `[abi.target.main]` — the C entry's arguments for
         // the argv readers, the shim's first call.
         "__wolf_rt_main_start",
-        // s255 (#844): `[type.list.reserve]`.
+        // wolf-lang#859 (#844): `[type.list.reserve]`.
         "__wolf_rt_list32_reserve",
         // wolf-lang#1177: an aimed copy enters a list's region by its header.
         "__wolf_rt_list32_enter",
-        // s261 (#899, #406): the name and all byte arguments.
+        // wolf-lang#904 (#899, #406): the name and all byte arguments.
         "__wolf_rt_env_arg0",
         "__wolf_rt_env_args_bytes",
-        // s271 (#970, #958): a failing test assertion's message and
+        // wolf-lang#997 (#970, #958): a failing test assertion's message and
         // compared values, retained for the trap report.
         "__wolf_rt_assert_buf",
         "__wolf_rt_assert_detail",
@@ -927,14 +927,14 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     );
 }
 
-// ------------------------------------------ s142: to_int (#263) --
+// ------------------------------------------ wolf-lang#269: to_int (#263) --
 
 /// `str.to_int() -> int ! {parse}` on both lanes, byte-identical —
 /// the corpus battery (`strings/to_int.lu`) including the magnitudes
 /// outside `i64`, which are the row on both wolf tiers (there is no
 /// `int` the text names; X3 forbids a quiet wrap). Those three inputs
 /// lived here alone while the reference interpreter parsed a wider
-/// integer; wolf-interp#69 closed at lupin 0.1.28 and s143 moved them
+/// integer; wolf-interp#69 closed at lupin 0.1.28 and wolf-lang#272 moved them
 /// into the corpus battery too (`[mem.str.to_int]`, wolf-lang#265).
 #[test]
 fn to_int_agrees_across_lanes_including_overflow() {
@@ -987,7 +987,7 @@ fn to_int_row_escapes_main_on_both_lanes() {
     );
 }
 
-/// s166 (`[type.method.root]`) retired wolf-lang#263's not-yet here: a
+/// wolf-lang#409 (`[type.method.root]`) retired wolf-lang#263's not-yet here: a
 /// `str` method the builtins do not answer is `std.str`'s
 /// (`[type.method.home]`), so with no std root configured the call is
 /// E0301 naming the home module and the three ways to point at one.
@@ -1035,7 +1035,7 @@ fn a_str_method_outside_the_set_comes_from_std_str() {
         stderr.contains("error[E0301]: `to_float` is not a builtin method of `str`"),
         "stderr names the method: {stderr}"
     );
-    // And `wolf build`'s own voice — the line the maintainer reads.
+    // And `wolf build`'s own voice — the line a person reads.
     let out = Command::new(wolf())
         // This row promises no configured std; the test runner may have one.
         .env_remove("WOLF_STD")
@@ -1116,7 +1116,7 @@ fn a_missing_str_method_with_a_configured_home_is_e0403() {
     }
 }
 
-// ---------------------------------------- s142: fs_fstat (#261) --
+// ---------------------------------------- wolf-lang#269: fs_fstat (#261) --
 
 /// `fs_fstat(fd)` on both lanes: `[kind, size, modified_ms]` off the
 /// open handle agrees with the path stats, a closed and a forged
@@ -1185,7 +1185,7 @@ fn main() -> !int {{
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// ------------------------------ s143: interpolation holes (#268) --
+// ------------------------------ wolf-lang#272: interpolation holes (#268) --
 
 /// `[type.interp.value]` on both lanes, byte for byte: the corpus
 /// battery (`strings/interp_values.lu`) — the checked machine's

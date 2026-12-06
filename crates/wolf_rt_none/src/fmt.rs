@@ -1,4 +1,4 @@
-//! The packed format-spec renderer, without an allocator (kw12).
+//! The packed format-spec renderer, without an allocator (wolf-lang#592).
 //!
 //! The twin of the hosted `wolf_rt::io` renderer (itself the twin of
 //! `wolf_sema::fmtspec`), branch for branch, for the hole types the

@@ -1,10 +1,10 @@
-//! s38 — the two format-spec renderers pinned against each other.
+//! `5be3dd2` — the two format-spec renderers pinned against each other.
 //!
 //! The compiler parses and packs every spec (`wolf_sema::fmtspec`);
 //! the checked executor renders through `fmtspec::apply`, and the
 //! native runtime renders in `wolf_rt::io` from the packed i64 — a
 //! hand-mirrored implementation (wolf_rt may depend on nothing in the
-//! compiler, D15). A byte of divergence between them is a
+//! compiler). A byte of divergence between them is a
 //! cross-lane stdout divergence, exactly the class the differential
 //! rig exists to catch — so this test walks both over the full spec
 //! grammar and every value class the lanes can print.

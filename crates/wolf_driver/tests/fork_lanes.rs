@@ -1,4 +1,4 @@
-//! s247 (ruling #90, `[os.proc.fork]`) — the fork: a child that keeps
+//! wolf-lang#803 (`[os.proc.fork]`) — the fork: a child that keeps
 //! running wolf code, sound beside the runtime's own threads.
 //!
 //! Each witness is a fixture under `fixtures/fork/`, built on the native
@@ -30,7 +30,7 @@
 //! the readiness-set row (the child's waits ride the parent's epoll set or
 //! a kqueue it was never handed: killed at the cap).
 //!
-//! The checked machine answers `unsupported` on every host (ruling #95 R4 C:
+//! The checked machine answers `unsupported` on every host (answer R4 C:
 //! it is the `wolf` process interpreting the program, and a program's
 //! windows path runs there instead); lupin 0.1.54, the pairing, does not
 //! resolve the name, and a newer lupin is held to a refusal by name (it
@@ -180,7 +180,7 @@ fn lupin_or_skip() -> Option<PathBuf> {
 // ------------------------------------------------- the checked machine --
 
 /// The checked machine answers `os_fork` with `unsupported` on every host
-/// (ruling #95 R4 C), the row a program meets on windows: `main.lu` prints
+/// (answer R4 C), the row a program meets on windows: `main.lu` prints
 /// it and ends 1, as a native windows binary does. lupin 0.1.54 does not
 /// resolve the name; a newer lupin refuses it by name. Neither forks the
 /// process it runs in.
@@ -577,19 +577,19 @@ fn the_hub_is_the_childs_own() {
     }
 }
 
-/// s275 (wolf-lang#1006, pelt#98): the hub's drain thread outlives every
-/// fork. pelt lane sh34's witness on the intrinsics (`drain.lu`): CHILD
+/// wolf-lang#1011 (wolf-lang#1006, pelt#98): the hub's drain thread outlives every
+/// fork. pelt#103's witness on the intrinsics (`drain.lu`): CHILD
 /// listened, eight forks back to back whose children end at once, the
 /// thread count read before each reap, 1,000 rounds a row. An earlier
 /// child's SIGCHLD lands on the drain thread while a later fork holds it
 /// (the fork blocks every catchable signal on the caller), so its poll
-/// answers EINTR and it parks for the hold; until s275 it read errno after
+/// answers EINTR and it parks for the hold; until wolf-lang#1011 it read errno after
 /// that park, whose futex could answer EAGAIN first, and it ended. On
 /// linux the count falls (exit 1); a stall in the reap's `os_signal_wait`
 /// is ended by the row's cap (`timeout` in the container, exit 124; perl's
 /// `alarm` on CI's macOS runner, exit 142, `fs_gaps_lanes`'s watchdog) and
-/// is the only sign elsewhere. sh34 measured 9 of 10 runs red on four CPUs
-/// at 0.2.36; s275's note has the rates at trunk and at the fix.
+/// is the only sign elsewhere. pelt#103 measured 9 of 10 runs red on four CPUs
+/// at 0.2.36; wolf-lang#1011's note has the rates at trunk and at the fix.
 #[cfg(unix)]
 #[test]
 fn the_drain_thread_outlives_every_fork() {
@@ -609,17 +609,17 @@ fn the_drain_thread_outlives_every_fork() {
     );
 }
 
-/// s284 (wolf-lang#1022, R-s284-4): how many runs the churn row makes, at
+/// wolf-lang#1053 (wolf-lang#1022): how many runs the churn row makes, at
 /// most (`the_drain_thread_outlives_every_fork_beside_churning_neighbours`),
 /// sized from CI's measured rate; `WOLF_FORK_CHURN_RUNS` asks for another
 /// count.
 #[cfg(unix)]
 const DRAIN_CHURN_RUNS: usize = 40;
-/// s284: the churn row's neighbour containers, started back to back.
+/// wolf-lang#1053: the churn row's neighbour containers, started back to back.
 #[cfg(unix)]
 const DRAIN_CHURN_NEIGHBOURS: usize = 4;
 
-/// s284 (wolf-lang#1022): the drain row's stall, reproduced. A fork's release
+/// wolf-lang#1053 (wolf-lang#1022): the drain row's stall, reproduced. A fork's release
 /// that landed between the drain thread's failed claim and a second look at
 /// its state sent the thread to work with the state still saying "in its
 /// poll"; the next fork, microseconds behind in drain.lu's loop, claimed it
@@ -645,7 +645,7 @@ const DRAIN_CHURN_NEIGHBOURS: usize = 4;
 /// - **On CI's linux runner**, the drain row stalled 3 times in the 20 lanes
 ///   of its last 5 runs before the fix (about 15% a run), so 40 runs miss
 ///   about 0.15% of the time (0.85^40). This is the row's default.
-/// - **On the lane's linux host** (s284's note, H1), it was 3 stalls in 246
+/// - **On the lane's linux host** (wolf-lang#1053's note, H1), it was 3 stalls in 246
 ///   runs (about 1.2%), so 40 runs miss about 61% of the time there and 400
 ///   runs about 0.7%. A local take that must see the row red sets
 ///   `WOLF_FORK_CHURN_RUNS=400`; it stops at its first stall.
@@ -906,7 +906,7 @@ fn a_bounded_storm_and_the_hosts_refusal() {
 
 /// The pelt shape, fork, run, wait, 200 times a shape: every status 0. The
 /// milliseconds are REPORTed, never held (a timing is the PR's evidence,
-/// measured on kasumi; a runner's is noise); dash's command substitution
+/// measured outside CI; a runner's is noise); dash's command substitution
 /// loops beside them where the place has dash.
 #[cfg(unix)]
 #[test]
@@ -942,7 +942,7 @@ fn the_pelt_shape_loop() {
     ));
 }
 
-/// A toy subshell, the shape pelt's sh20 ports: traps back to default in
+/// A toy subshell, the shape pelt#50 ports: traps back to default in
 /// the child, a program run there, the status as a shell reports it.
 #[cfg(unix)]
 #[test]
@@ -964,7 +964,7 @@ fn a_toy_subshell() {
 /// lean on the answer — it forks only with every thread of its own at rest
 /// in the kernel, none in the allocator — so the line is REPORTed, never
 /// held; it says what a protocol without the hold would have stood on
-/// (kasumi, glibc 2.39 in ubuntu:24.04: 500 of 500 children ran their own
+/// (glibc 2.39 in ubuntu:24.04: 500 of 500 children ran their own
 /// malloc). Built by the runner's `cc` — static on linux, so the binary
 /// carries the runner's C library into the container — and no `cc` skips
 /// loudly.

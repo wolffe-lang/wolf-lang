@@ -1,4 +1,4 @@
-//! s171 (wolf-lang#391) — the s160 `str` producers charge the ambient
+//! wolf-lang#422 (wolf-lang#391) — the wolf-lang#373 `str` producers charge the ambient
 //! region on the CHECKED lane too.
 //!
 //! `[mem.region.escape]`: `upper`, `lower`, `repeat`, `replace` and the

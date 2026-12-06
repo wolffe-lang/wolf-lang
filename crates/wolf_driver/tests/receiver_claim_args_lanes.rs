@@ -1,11 +1,11 @@
-//! s192 (wolf-lang#487, found by is63). A `mut` receiver is the
+//! wolf-lang#495 (wolf-lang#487, found by wolf-interp#161). A `mut` receiver is the
 //! call's first argument (`[mem.tier0.excl.4]`): its own arguments may
 //! READ it and see the value from before the call, but a WRITE, MOVE,
 //! re-claim (`mut`) or lend of it inside them is E1002 on the checked,
 //! native and release lanes.
 //!
-//! Before s192 the receiver's claim never reached the argument scan
-//! s186 wrote (`check_nested_claims_after_mut`), so the writes, moves
+//! Before wolf-lang#495 the receiver's claim never reached the argument scan
+//! wolf-lang#485 wrote (`check_nested_claims_after_mut`), so the writes, moves
 //! and nested re-claims ran with no diagnostic on every wolfgang lane,
 //! trunk `57805e35` and the 0.2.19 archive alike: the issue's shape
 //! printed `1 9` (the push lost), a view-set receiver's own field
@@ -15,17 +15,17 @@
 //! the call surface's pairwise check; their rows record that. Each
 //! refused row asserts E1002 is its ONLY diagnostic.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` checks a `fail(..)` entry's phase and runs a
 //! `phase: run` entry on the NATIVE lane only; it cannot see the checked
 //! machine's answer, nor lupin's.
 //!
 //! lupin's column is wolf-interp's. lupin 0.1.42 holds no receiver claim
 //! while the arguments run: it answers `ub(mem.ub)` where its Tree
-//! Borrows model catches the access, and RUNS the rest (measured, kasumi
-//! `~/lanes/s192/evidence/probes-trunk-57805e35.log`). 0.1.42 is pinned
+//! Borrows model catches the access, and RUNS the rest (measured, wolf-lang#495's
+//! `probes-trunk-57805e35.log`). 0.1.42 is pinned
 //! pre-mirror by version with those answers, row by row; any later
-//! lupin must trap `exclusivity` (is62 moves lupin).
+//! lupin must trap `exclusivity` (wolf-interp#165 moves lupin).
 
 mod lane_exit;
 
@@ -61,7 +61,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run a native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -191,7 +191,7 @@ fn check(machine: &str, entry: &Path, obs: &Obs, want: Want<'_>) {
 }
 
 /// lupin releases measured before the mirror of wolf-lang#487: 0.1.42.
-/// Emptied at the 0.1.43 pairing (r25): 0.1.43 carries is62's receiver
+/// Emptied at the 0.1.43 pairing (r25): 0.1.43 carries wolf-interp#165's receiver
 /// claim (wolffe-lang/wolf-interp#164) and traps `exclusivity` on every row.
 const PRE_RECEIVER_LUPIN: &[&str] = &[];
 
@@ -250,7 +250,7 @@ fn a_move_of_the_receiver_in_its_own_argument_is_refused() {
 
 // --------------------------------------------------------- re-claims --
 
-/// `(mut a).absorb(mut a)` — refused by the surface before s192.
+/// `(mut a).absorb(mut a)` — refused by the surface before wolf-lang#495.
 #[test]
 fn the_receiver_claimed_again_as_an_argument_is_refused() {
     refused("recv_claim_arg_reclaim.lu", runs("6\n"));
@@ -270,14 +270,14 @@ fn the_receiver_lent_mut_to_a_call_in_its_argument_is_refused() {
 
 // ------------------------------------------------------------- lends --
 
-/// `(mut a).apply(fn() a.n)` — refused by the surface before s192.
+/// `(mut a).apply(fn() a.n)` — refused by the surface before wolf-lang#495.
 #[test]
 fn a_closure_argument_capturing_the_receiver_is_refused() {
     refused("recv_claim_arg_closure.lu", runs("12\n"));
 }
 
 /// `(mut a).absorb(a)`, `a` not `Copy` — refused by the surface before
-/// s192.
+/// wolf-lang#495.
 #[test]
 fn the_receiver_lent_read_into_its_own_call_is_refused() {
     refused("recv_claim_arg_lend.lu", runs("6\n"));
@@ -334,7 +334,7 @@ fn a_write_of_a_view_set_receivers_field_in_its_argument_is_refused() {
 
 // ------------------------------------------------------ what still runs --
 
-/// Header and whole reads, a block's own local, bu12's sibling-field
+/// Header and whole reads, a block's own local, a sibling-field
 /// read, a sibling-field write, element-receiver reads, a different
 /// literal element written, a write after the call, a view-set field
 /// read. Every machine, every lupin.

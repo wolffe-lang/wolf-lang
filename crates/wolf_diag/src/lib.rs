@@ -1,4 +1,4 @@
-//! The diagnostics engine (s10, D22).
+//! The diagnostics engine.
 //!
 //! Structured diagnostic values behind a reporter interface: every phase
 //! pushes [`Diagnostic`]s into a per-run [`Diagnostics`] sink; nothing in
@@ -16,7 +16,7 @@
 //! summary and a mandatory extended explanation (`wolf --explain E0101`).
 //! [`Code`] is constructible *only* by the registry (private field), so a
 //! diagnostic without a registered code is a compile error, and every
-//! code has ≥1 reviewed snapshot fixture (the s01 hook, gated in CI).
+//! code has ≥1 reviewed snapshot fixture (the hook, gated in CI).
 //! Retired codes retire their numbers; numbers are never reused.
 //!
 //! # Cascade suppression
@@ -29,7 +29,7 @@
 //! that *names* the wreck is always emitted before the region is
 //! suppressed, so the root cause survives and the echoes drop.
 //!
-//! **The `<error>` convention (for s13 type checking):** an error node in
+//! **The `<error>` convention (for type checking):** an error node in
 //! the tree types as `<error>`, and `<error>` unifies with every type
 //! *silently* — no "expected int, found `<error>`" cascades. Sema seeds
 //! its sink with the parser's suppression regions
@@ -56,7 +56,7 @@ pub use render_json::{DIAG_SCHEMA_VERSION, render_json_line, render_json_line_wi
 
 /// How bad it is. An error rejects meaning and cannot be configured
 /// away; a warning flags a legal-but-inadvisable program and is
-/// leveled — allow/warn/deny — by the [`lint`] machinery (s67,
+/// leveled — allow/warn/deny — by the [`lint`] machinery (`5fb500e`,
 /// spec/01 §9).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Severity {
@@ -95,7 +95,7 @@ impl LabeledSpan {
 
 /// Can a tool apply this suggestion without asking?
 ///
-/// The currency `wolf fix` (D34) and the LSP quick-fix path (s52) spend:
+/// The currency `wolf fix` and the LSP quick-fix path spend:
 /// only `MachineApplicable` edits are applied unattended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Applicability {
@@ -132,7 +132,7 @@ impl Suggestion {
     }
 }
 
-/// A structural error-row diff (s15, D30): the tags one row lacks and
+/// A structural error-row diff: the tags one row lacks and
 /// the tags it has over — never whole rows. Rides the JSON format
 /// structurally (`row_diff`, optional) so tools need not parse prose.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -165,7 +165,7 @@ pub struct Diagnostic {
     /// rows (E06xx).
     pub row_diff: Option<RowDiff>,
     /// The binding this diagnostic is *about*, and the region over
-    /// which that spelling is the same binding (s154, wolf-lang#325).
+    /// which that spelling is the same binding (wolf-lang#338, wolf-lang#325).
     /// A warning carries the scope it reasons over (a function body);
     /// an error carries the use site it fired on. It exists so one
     /// pass can tell that two diagnostics from different phases are
@@ -262,7 +262,7 @@ impl Diagnostic {
         self
     }
 
-    /// Record the binding this diagnostic is about (s154, #325): the
+    /// Record the binding this diagnostic is about (wolf-lang#338, #325): the
     /// name, and the region over which that spelling is one binding.
     #[must_use]
     pub fn about(mut self, name: impl Into<String>, scope: Span) -> Diagnostic {
@@ -283,7 +283,7 @@ impl Diagnostic {
 }
 
 /// W1002 stands down where a mode ERROR already spoke about the same
-/// parameter (s154, wolf-lang#325).
+/// parameter (wolf-lang#338, wolf-lang#325).
 ///
 /// W1002 ("this `mut` parameter is never written") is a resolve-rung
 /// lint with a flat, syntactic write scan; E0804 (the receiver mode is
@@ -296,7 +296,7 @@ impl Diagnostic {
 /// Two diagnostics that disagree about whether a line writes are one
 /// too many: the warning is dropped for that parameter.
 ///
-/// s184 (wolf-lang#464): the same holds for E1001 at a `mut`
+/// wolf-lang#467 (wolf-lang#464): the same holds for E1001 at a `mut`
 /// parameter's move out of it — the one E1001 that names a subject. A
 /// move out of the parameter IS a write to the caller's place, and the
 /// refusal asks for a store back; "never written" beside it is false.
@@ -323,7 +323,7 @@ pub fn suppress_mode_shadowed(diags: &mut Vec<Diagnostic>) {
     diags.retain(|d| d.code.as_str() != "W1002" || !shadowed(d));
 }
 
-/// A deny-promoted W1002 waits for the mem rung (s185, wolf-lang#469).
+/// A deny-promoted W1002 waits for the mem rung (wolf-lang#478, wolf-lang#469).
 ///
 /// W1002's scan runs at the resolve rung; the refusals that retire it
 /// ([`suppress_mode_shadowed`]) run later — E0804 and E1014 at
@@ -350,7 +350,7 @@ pub fn stops_early(diags: &[Diagnostic]) -> bool {
 /// numbering, `registry.rs` docs): `E01xx` the lexer (0); `E000x` and
 /// `E02xx` the parser (1); `E03xx` name resolution (2); every later
 /// family (3). Warnings read the same way by number. This is the
-/// phase half of ruling #28's order ([`sort_diagnostics`]).
+/// phase half of the report order ([`sort_diagnostics`]).
 pub fn phase_rank(code: Code) -> u8 {
     let n: u32 = code.as_str()[1..].parse().unwrap_or(u32::MAX);
     match n {
@@ -361,7 +361,7 @@ pub fn phase_rank(code: Code) -> u8 {
     }
 }
 
-/// Deterministic report order, and ruling #28 (wolf-lang#377,
+/// Deterministic report order, decided in wolf-lang#377 (
 /// `[proto.record.first]`): file, then the earliest byte offset, then
 /// the earlier phase at the same offset (lex, parse, resolve, later —
 /// [`phase_rank`]); past the ruling, the shorter span, then the code.
@@ -482,7 +482,7 @@ impl Diagnostics {
         }
     }
 
-    /// The suppression set accumulated so far (s13 seeds sema's sink
+    /// The suppression set accumulated so far (sema's sink is seeded
     /// with the parser's regions).
     pub fn suppressed_regions(&self) -> &[Span] {
         &self.suppressed
@@ -675,7 +675,7 @@ mod tests {
         assert_eq!(v[1].notes.len(), 1);
     }
 
-    /// Ruling #28 (wolf-lang#377): the earliest byte offset wins; at the
+    /// wolf-lang#377: the earliest byte offset wins; at the
     /// same offset the earlier phase. The four shapes the order decides:
     /// a parse error BEFORE a lex error (the old ladder answered the lex
     /// code), a lex and a parse error at one offset whose parse span is
@@ -782,7 +782,7 @@ mod tests {
         assert_eq!(order, ["E0208", "E0201", "E0202", "E0203"]);
     }
 
-    /// s185 (wolf-lang#469): only a PROMOTED W1002 waits for the mem
+    /// wolf-lang#478 (wolf-lang#469): only a PROMOTED W1002 waits for the mem
     /// rung. Its warning form stops nothing, and every other error
     /// (promoted or not) still stops the rung that produced it.
     #[test]

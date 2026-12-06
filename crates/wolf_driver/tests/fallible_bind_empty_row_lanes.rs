@@ -1,4 +1,4 @@
-//! s202 (wolf-lang#393) — a `!T` bound without `?` when the row is
+//! wolf-lang#539 (wolf-lang#393) — a `!T` bound without `?` when the row is
 //! statically empty. `wir_ty` lowers such a `!T` as its plain ok value,
 //! and `else` and `?` already honoured that; the interpolation hole
 //! did not (it asked `eu.ok` of a plain i64 and native and release
@@ -7,7 +7,7 @@
 //! and lupin always ran these programs. `[type.interp.union]`: the
 //! hole renders the ok payload.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE
 //! lane only. This gate asks checked, native, release and lupin, and a
 //! panic on any lane fails it (a non-zero exit with no record).
@@ -39,7 +39,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -126,7 +126,7 @@ fn corpus(rel: &str) -> PathBuf {
 /// `lupin_also` (an answer the clause allows besides the compiler's) —
 /// or, for a version named in `lupin_pre_mirror`, the measured verdict
 /// of a known lupin defect, pinned by version so a newer lupin that
-/// still differs reds by name (s180's design).
+/// still differs reds by name (wolf-lang#456's design).
 fn every_lane_says(
     entry: &Path,
     verdict: &str,
@@ -203,7 +203,7 @@ fn a_bound_empty_row_value_renders_its_ok_half() {
 /// `fail(E0801)`, where `[gram]`'s inferred private row is empty and
 /// every other machine — lupin 0.1.43 included — prints `43 42 42`.
 /// The pin was dropped at the 0.1.45 pairing (r27): 0.1.45 carries
-/// is69's inferred row and prints `43 42 42`.
+/// wolf-interp#177's inferred row and prints `43 42 42`.
 #[test]
 fn a_bound_empty_row_value_matches_elses_and_widens() {
     every_lane_says(

@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork]`, `[os.proc.fds]`'s rows) — every descriptor is
+//! wolf-lang#803 (`[os.proc.fork]`, `[os.proc.fds]`'s rows) — every descriptor is
 //! shared with the child, offsets included. A file written `a` by the
 //! parent, `b` by the child, `c` by the parent after the wait reads
 //! `abc`: one offset. A file `123` read a byte at a time — the parent

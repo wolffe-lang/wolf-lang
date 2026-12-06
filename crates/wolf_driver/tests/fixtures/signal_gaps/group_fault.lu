@@ -1,12 +1,12 @@
 //! member: false
-//! s246 (wolf-lang#783, `[os.signal.disp.one]`) — what GNU `timeout -s
+//! wolf-lang#789 (wolf-lang#783, `[os.signal.disp.one]`) — what GNU `timeout -s
 //! SEGV` and `-s RTMIN` do without `--foreground`: lead a group, ignore
 //! the signal it is about to send, send it to the whole group (itself
 //! included), and live. RUN ONLY INSIDE A THROWAWAY CONTAINER (linux) OR
 //! ON CI'S THROWAWAY RUNNER (macOS): it signals only the group it leads
 //! (a `sleep` it started, and itself).
 //!
-//! Until s246 `os_signal_ignore` took the twenty listenable meanings only,
+//! Until wolf-lang#789 `os_signal_ignore` took the twenty listenable meanings only,
 //! so the program could not ignore `SEGMENT_FAULT` or a host number, and a
 //! group send of either ended it (boreutils' `timeout` refused both, exit
 //! 125). The job's end is printed as its signal's number only (a core is
@@ -14,7 +14,7 @@
 //! directory) is the host's first real-time number, or 0 where it has
 //! none (macOS).
 
-/// One setting the test wrote beside the program, `s246.<name>` in the
+/// One setting the test wrote beside the program, `wolf-lang#789.<name>` in the
 /// working directory (not the environment: lupin's `conform-run` answers
 /// `missing` for every variable), or "" when there is none.
 fn conf(name: str) -> str {

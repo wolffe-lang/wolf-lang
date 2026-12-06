@@ -1,4 +1,4 @@
-//! The build's target (kw04; spec/04 `[abi.target]`, STATUS #31 K1,
+//! The build's target (wolf-lang#554; spec/04 `[abi.target]`, STATUS #31 K1,
 //! K8, K10).
 //!
 //! A build has one target. The hosted targets are the host the compiler
@@ -18,7 +18,7 @@
 //! lowered WIR, so it is complete by construction: anything that would
 //! import a runtime symbol is a call to one there.
 //!
-//! kw12 (K8(b) = B): the allocating constructs a kernel needs — `List`,
+//! wolf-lang#592 (K8(b) = B): the allocating constructs a kernel needs — `List`,
 //! `Map`, string interpolation, a capturing closure and `region` —
 //! compile against [`NONE_RT_SYMBOLS`], which the `no_std` runtime
 //! archive [`NONE_RT_LIB`] defines over the program's allocator hooks
@@ -43,14 +43,14 @@ pub const TRAP_HOOK: &str = "wolf_trap";
 /// toolchain's floor, and what a backend may emit for an aggregate copy.
 pub const MEM_HOOKS: [&str; 4] = ["memcpy", "memmove", "memset", "memcmp"];
 
-/// The allocator hooks (`[abi.target.none.hooks]` (d), K8(b) = B, kw12):
+/// The allocator hooks (`[abi.target.none.hooks]` (d), K8(b) = B, wolf-lang#592):
 /// `wolf_alloc(size: i64, align: i64) -> *u8` and `wolf_free(p: *u8,
 /// size: i64, align: i64)`. The program supplies them; only the
 /// freestanding runtime archive ([`NONE_RT_LIB`]) imports them.
 pub const ALLOC_HOOKS: [&str; 2] = ["wolf_alloc", "wolf_free"];
 
 /// The ambient pair (`[abi.target.none.hooks]` (e),
-/// `[abi.target.none.ambient]`, s223, wolf-lang#611):
+/// `[abi.target.none.ambient]`, wolf-lang#646, wolf-lang#611):
 /// `wolf_rt_ambient_get() -> *u8` and `wolf_rt_ambient_set(p: *u8)`.
 /// The freestanding runtime ([`NONE_RT_LIB`]) defines them and the
 /// program calls them: a scheduler saves the running thread's ambient
@@ -60,7 +60,7 @@ pub const ALLOC_HOOKS: [&str; 2] = ["wolf_alloc", "wolf_free"];
 /// assembly roster as a hook and links the archive.
 pub const AMBIENT_HOOKS: [&str; 2] = ["wolf_rt_ambient_get", "wolf_rt_ambient_set"];
 
-/// The freestanding runtime archive (kw12, `[abi.target.none.alloc]`):
+/// The freestanding runtime archive (wolf-lang#592, `[abi.target.none.alloc]`):
 /// the `no_std` build of the region runtime (crate `wolf_rt_none`), the
 /// same file name on every host. A freestanding build whose object
 /// imports any of [`NONE_RT_SYMBOLS`] writes it beside the object.
@@ -115,7 +115,7 @@ pub fn none_rt_provides(symbol: &str) -> bool {
 /// The build's target.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub enum Target {
-    /// The host the compiler runs on (every build before kw04).
+    /// The host the compiler runs on (every build before wolf-lang#554).
     #[default]
     Host,
     /// `x86_64-unknown-none` (`[abi.target.none]`).
@@ -272,7 +272,7 @@ fn first_span(f: &Function) -> Option<(u32, u32)> {
 
 /// Does the lowered `m` call into the freestanding runtime — a region op,
 /// a call to one of [`NONE_RT_SYMBOLS`], or to the ambient pair
-/// ([`AMBIENT_HOOKS`], s223)? (kw12: such an object links
+/// ([`AMBIENT_HOOKS`], wolf-lang#646)? (wolf-lang#592: such an object links
 /// [`NONE_RT_LIB`]; one that does not imports exactly the hook list.)
 pub fn uses_none_rt(m: &Module) -> bool {
     m.funcs.values().any(|f| {
@@ -323,7 +323,7 @@ fn function_refusal(m: &Module, f: &Function) -> Option<Refusal> {
                         });
                     }
                 }
-                // `region` (kw12): the freestanding runtime carries the
+                // `region` (wolf-lang#592): the freestanding runtime carries the
                 // region family, so the three region ops lower as hosted.
                 (Opcode::SyncFreeze, _) => {
                     return Some(Refusal {
@@ -451,7 +451,7 @@ mod tests {
                 "`fs_open`",
                 RefusalClass::HostedRuntime,
             ),
-            // s199 (#426): positional I/O is hosted surface by family.
+            // wolf-lang#512 (#426): positional I/O is hosted surface by family.
             (
                 "__wolf_rt_fs_seek",
                 "`fs_seek`",
@@ -472,7 +472,7 @@ mod tests {
                 "`read_line`",
                 RefusalClass::HostedRuntime,
             ),
-            // s200 (#417, #407, #411): the fused copy and the task's
+            // wolf-lang#627 (#417, #407, #411): the fused copy and the task's
             // host code by the families they joined; the byte scan
             // names itself (`bytes_`), never "the runtime operation".
             (
@@ -501,7 +501,7 @@ mod tests {
         }
     }
 
-    /// kw12: the freestanding runtime's symbols are the allocating
+    /// wolf-lang#592: the freestanding runtime's symbols are the allocating
     /// families' and nothing else — no scheduler, no I/O, no `Pool`, no
     /// float hole.
     #[test]
@@ -539,7 +539,7 @@ mod tests {
             ("`f64`".to_string(), RefusalClass::Float)
         );
         assert_eq!(ALLOC_HOOKS, ["wolf_alloc", "wolf_free"]);
-        // s223: the ambient pair is the program's to call, not a hosted
+        // wolf-lang#646: the ambient pair is the program's to call, not a hosted
         // runtime symbol the backends lower to.
         assert_eq!(
             AMBIENT_HOOKS,

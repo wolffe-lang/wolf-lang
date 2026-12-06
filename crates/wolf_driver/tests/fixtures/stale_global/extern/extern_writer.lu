@@ -1,5 +1,5 @@
 //! member: false
-//! s214 (wolf-lang#598): storage behind `extern "c" let`, and a module
+//! wolf-lang#607 (wolf-lang#598): storage behind `extern "c" let`, and a module
 //! `var`, written by C between two reads in wolf. `extern_writer.c`
 //! defines `s214_cell` and the two writers; `s214_call_back` writes the
 //! module var by calling back into `s214_bump`. Linked by

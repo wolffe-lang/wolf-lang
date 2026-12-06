@@ -1,8 +1,8 @@
-//! s39 acceptance — `wolf test` end-to-end through the `wolf` binary:
+//! `dae8ea0` acceptance — `wolf test` end-to-end through the `wolf` binary:
 //! discovery (`*_test.lu`, `test_*` fns, black-box `main` fallback),
 //! verdict mapping (assert failure = `trap(assert)`), exit-code
 //! discipline (0 all pass; 1 any failure or unsupported; 2 usage),
-//! `--filter`/`--list`/`--fail-fast`, the s67 warning posture, the
+//! `--filter`/`--list`/`--fail-fast`, the `5fb500e` warning posture, the
 //! reserved X12 flags, and the wolf-test/0 JSON schema conformance
 //! (`docs/test-json.md` is the written contract this test pins).
 //!
@@ -77,10 +77,10 @@ fn discovers_test_files_and_fns_in_order() {
     assert!(!out.contains("not_a_test"), "non-test files never run");
 }
 
-/// s248 (wolf-lang#799; yew G10): each test file's OWN `test_*` are its
-/// tests, whatever else its directory holds. yw00's witness (`pkg/`, two
+/// wolf-lang#804 (wolf-lang#799; yew G10): each test file's OWN `test_*` are its
+/// tests, whatever else its directory holds. yew#1's witness (`pkg/`, two
 /// test files of one shape beside `lib.lu`) and a directory whose plain
-/// file names a helper `test_*` (`shared/`). Red at 0.2.33 (and at s248's
+/// file names a helper `test_*` (`shared/`). Red at 0.2.33 (and at wolf-lang#804's
 /// prediction commit): `z_test.lu::main` ran instead of `test_in_z`, and
 /// `m_test.lu::test_shape` (the helper, from `b.lu`) instead of
 /// `test_own` — discovery read the first file of the package built for
@@ -167,7 +167,7 @@ fn compile_error_fails_the_run() {
     );
     let (code, out, err) = run_test(&dir, &[]);
     assert_eq!(code, 1, "a test file that does not compile fails the run");
-    // #157, s169: REJECTED, not FAILED. The file never ran, so it
+    // #157, wolf-lang#427: REJECTED, not FAILED. The file never ran, so it
     // found nothing — "your test found a bug" and "your module does
     // not build" get different words and different columns.
     assert!(out.contains("REJECTED (does not compile)"), "{out}");
@@ -179,8 +179,8 @@ fn compile_error_fails_the_run() {
     );
 }
 
-/// #75, s169: `wolf test` honours `--error-limit`. `build` and `run`
-/// have capped their reports since s63; this surface printed every
+/// #75, wolf-lang#427: `wolf test` honours `--error-limit`. `build` and `run`
+/// have capped their reports since `3b3c521`; this surface printed every
 /// diagnostic a wrecked test module could produce, which is exactly
 /// the terminal-scrolling the cap exists to prevent.
 #[test]
@@ -224,7 +224,7 @@ fn usage_errors_exit_2() {
     assert!(err.contains("unknown flag"));
 }
 
-// ------------------------------------------------- warnings (s67) --
+// ------------------------------------------------- warnings (`5fb500e`) --
 
 #[test]
 fn warnings_surface_but_do_not_fail_a_green_run() {
@@ -250,7 +250,7 @@ fn deny_warnings_promotes_and_fails_the_run() {
     );
 }
 
-// ------------------- the X12 flags (s36; spec/07 [sched.flags]) --
+// ------------------- the X12 flags (`9c337ba`; spec/07 [sched.flags]) --
 
 /// `--schedules=N` explores: runs each test N times under derived
 /// seeds, prints the root seed, and a stable suite stays green.
@@ -269,7 +269,7 @@ fn schedules_explores_and_prints_root_seed() {
     );
 }
 
-/// s170 (wolf-lang#159's X12 row): "a tool should not print a
+/// wolf-lang#430 (wolf-lang#159's X12 row): "a tool should not print a
 /// reproduction command for a run it cannot reproduce."
 ///
 /// `--schedules=N` used to open with "reproduce any run with
@@ -321,7 +321,7 @@ fn schedules_json_summary_carries_the_exploration_counts() {
     );
 }
 
-/// s170 (wolf-lang#159's X12 row), the half this test used to assert
+/// wolf-lang#430 (wolf-lang#159's X12 row), the half this test used to assert
 /// backwards: a `test_*` fn that FAILS under `--schedules=N` gets no
 /// replay seed, because nothing about it was seeded.
 ///
@@ -375,7 +375,7 @@ fn replay_accepts_every_schedule_spelling() {
     );
 }
 
-/// The replay line's SCOPE is stated where a reader meets it (s74,
+/// The replay line's SCOPE is stated where a reader meets it (`810973c`,
 /// #65). A decimal `--replay` drives the real runtime, where the seed
 /// pins the scheduler PRNG and not cross-task arrival order; the banner
 /// says so rather than letting the flag imply a guarantee it cannot
@@ -483,8 +483,8 @@ fn json_stream_conforms_to_wolf_test_0() {
 fn test_tier_corpus_is_green() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/test");
     let (code, out, _err) = run_test(&corpus, &[]);
-    // The conc witness (s73) runs natively, which the task layer
-    // serves on linux (s28) and macOS (s59). On hosts the port has
+    // The conc witness (`8f49989`) runs natively, which the task layer
+    // serves on linux and macOS (`7a77edd`). On hosts the port has
     // not reached, the honest verdict is exit 1 with exactly that
     // file unsupported — a green run must mean everything ran.
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]

@@ -1,4 +1,4 @@
-//! s230 (wolf-lang#346, #698, #699, #700, #702, #704) — the calls that
+//! wolf-lang#712 (wolf-lang#346, #698, #699, #700, #702, #704) — the calls that
 //! change a file without writing its bytes, and the umask, on every
 //! machine. `[os.fs.mode]`, `[os.fs.create.mode]`, `[os.fs.symlink]`,
 //! `[os.fs.link]`, `[os.fs.times]`, `[os.fs.truncate]`, `[os.fs.umask]`.
@@ -6,7 +6,7 @@
 //! Before this lane no machine resolved a name for any of them (E0301 on
 //! the checked machine, native and release; "does not resolve" on
 //! lupin), so `chmod`, `touch`, `ln`, `mkdir -m` and `cp -p` could not
-//! be written (bu21's census). Each witness runs on the checked machine
+//! be written (boreutils#26's census). Each witness runs on the checked machine
 //! and lupin under `conform-run` and as native and release binaries, and
 //! every machine's standard output is printed, so a `--nocapture` log is
 //! the four-machine table:
@@ -16,7 +16,7 @@
 //!   creation, symbolic link and mask with `unsupported` asserted on its
 //!   side in the program;
 //! - the fixtures under `fixtures/fs_change/`, on unix: modes under a
-//!   known mask, both kinds of link read back through s218's calls, a
+//!   known mask, both kinds of link read back through wolf-lang#637's calls, a
 //!   link's own times, the `denied` row of every path call, and the mask
 //!   itself. After each, the test reads the host with std — a second
 //!   oracle that does not go through any machine under test.
@@ -32,7 +32,7 @@
 //!
 //! lupin 0.1.50 (the 0.2.27 pairing) predated the mirror — it resolved
 //! none of the eight names — and was pinned by version and release
-//! commit as pre-mirror (s180's design). 0.1.51 (the 0.2.28 pairing, r33)
+//! commit as pre-mirror (wolf-lang#456's design). 0.1.51 (the 0.2.28 pairing, r33)
 //! carries it, measured on the published archive, so the pin is dropped
 //! and every lupin must carry the mirror:
 //! every row as the compiler's, except the two it refuses BY NAME for
@@ -50,7 +50,7 @@ fn wolf() -> &'static str {
 
 /// The lupin releases that predate the mirror, with the commit each
 /// archive reports. Empty since the 0.2.28 pairing: 0.1.51 (r33) carries
-/// wolf-interp's s230, measured; 0.1.50 (`32b970d`) did not.
+/// wolf-interp's wolf-lang#712, measured; 0.1.50 (`32b970d`) did not.
 const PRE_MIRROR_LUPIN: &[(&str, Option<&str>)] = &[];
 
 fn pre_mirror(lupin: &Obs) -> bool {
@@ -598,7 +598,7 @@ fn denied_rows_inside_a_locked_directory() {
 /// The mask set by the program (decimal again: 23 is 0o027, 63 0o077,
 /// 191 0o277, 320 0o500): every creation after it loses its bits, a
 /// child inherits it, and a parent made 0o500 is repaired with
-/// `fs_set_mode` so a directory can be made inside it (bu21's
+/// `fs_set_mode` so a directory can be made inside it (boreutils#26's
 /// `mkdir -p` witness, wolf-lang#704). Each machine is a process of its
 /// own, so the mask never reaches this one — asserted: the test's own
 /// creation afterwards has the mode this process's mask always gave.

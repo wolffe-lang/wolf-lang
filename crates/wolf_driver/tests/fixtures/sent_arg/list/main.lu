@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): the bytes are reached through a `List[str]` argument.
+// wolf-lang#697 (wolf-lang#665): the bytes are reached through a `List[str]` argument.
 fn fwd_first(ch: channel[str], xs: List[str]) {
     ch.send(xs[0]) else {}
 }

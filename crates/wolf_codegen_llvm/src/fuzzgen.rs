@@ -1,5 +1,5 @@
 //! WIR program generation for the scoped-noalias differential fuzz
-//! rig (s41 target 5, mandated by the Rust noalias saga).
+//! rig (`c650e73` target 5, mandated by the Rust noalias saga).
 //!
 //! Every generated program has KNOWN-TRUE aliasing facts by
 //! construction: distinct regions really are disjoint bump arenas, so
@@ -25,22 +25,22 @@
 //! 4. **CFG-duplication stressor**: unroll + jump-thread + inline
 //!    compositions — the general class is "any pass that clones
 //!    annotated instructions".
-//! 5. **Loaded-pointer scopes** (s78, wolf-lang#82): the accessed
+//! 5. **Loaded-pointer scopes** (`7935cbd`, wolf-lang#82): the accessed
 //!    pointer is READ OUT OF another region's memory — the container
 //!    shape, where a wrong scope is a wrong answer about the very
 //!    pointer #82 is about.
-//! 6. **Duplicated foreign roots** (s80, wolf-lang#83): two
+//! 6. **Duplicated foreign roots** (`430f5a4`, wolf-lang#83): two
 //!    `region.foreign` roots of one role over one piece of storage —
 //!    what inlining a container-touching callee produces. This one is
-//!    not a historical LLVM bug but OUR OWN, found by s80 and fixed in
+//!    not a historical LLVM bug but OUR OWN, found by `430f5a4` and fixed in
 //!    the same commit: it miscompiled.
-//! 7. **Foreign storage across a non-inlining call** (s80): an opaque
+//! 7. **Foreign storage across a non-inlining call** (`430f5a4`): an opaque
 //!    callee writes the caller's foreign memory holding none of its
 //!    tokens. Deliberately too large to inline — the shapes that hid
 //!    this hazard hid it by inlining first.
 //!
-//! 8. **The call-site `!noalias` fact** (s83, wolf-lang#92): the fact
-//!    s78 declined, in the half that has a theorem — a call carries
+//! 8. **The call-site `!noalias` fact** (`0b6c37e`, wolf-lang#92): the fact
+//!    `7935cbd` declined, in the half that has a theorem — a call carries
 //!    `!noalias` over the regions it provably cannot reach. Two shapes,
 //!    because one alone proves nothing. `call_escaped_pointer` is the
 //!    guard: the caller hands a RAW POINTER across and the callee
@@ -63,7 +63,7 @@ use wolf_wir::ir::{Aux, Block, Function, Module, Param, Value};
 use wolf_wir::ops::{ForeignRole, IntCc, Opcode};
 use wolf_wir::types::{self, RegionId, TypeId};
 
-/// A tiny raw-arena builder (the s25 Braun builder is for lowering;
+/// A tiny raw-arena builder (the Braun builder is for lowering;
 /// generated programs are simplest built explicitly).
 struct Fb {
     f: Function,
@@ -137,7 +137,7 @@ impl Fb {
         self.ins(Opcode::Load, &[p, tok], &[types::I64], Aux::None)[0]
     }
 
-    /// `load.ptr`: a POINTER read out of region memory (s78 — the
+    /// `load.ptr`: a POINTER read out of region memory (`7935cbd` — the
     /// container-header shape, where the accessed pointer is a loaded
     /// value and not an allocation result).
     fn load_ptr(&mut self, p: Value, tok: Value) -> Value {
@@ -150,7 +150,7 @@ impl Fb {
     }
 
     /// `%m: mem.rN = region.foreign ROLE` — a root over runtime-owned
-    /// storage (s75), carrying its role (s80).
+    /// storage (`c7b7f02`), carrying its role (`430f5a4`).
     fn region_foreign(&mut self, m: &mut Module, r: u32, role: ForeignRole) -> Value {
         let tok = m.types.mem(RegionId::new(r));
         self.ins(Opcode::RegionForeign, &[], &[tok], Aux::Int(role.code()))[0]
@@ -450,10 +450,10 @@ pub fn shape_cfg_duplication() -> Module {
     m
 }
 
-/// Shape 5 — the LOADED-POINTER shape (s78, wolf-lang#82): the
+/// Shape 5 — the LOADED-POINTER shape (`7935cbd`, wolf-lang#82): the
 /// accessed pointer is not an allocation result but a value read out of
 /// another region's memory, which is how every container access looks
-/// after s75 (`data` field in the header region, elements in the buffer
+/// after `c7b7f02` (`data` field in the header region, elements in the buffer
 /// region). The two regions really are disjoint bump arenas, so the
 /// scope pair is a theorem; what it licenses is exactly the motion the
 /// container shape wants — an element store cannot clobber the header,
@@ -461,7 +461,7 @@ pub fn shape_cfg_duplication() -> Module {
 /// the same region, same scope) still blocks it.
 ///
 /// This is the shape #82 is about, and it is here because target 2 of
-/// s78 says every fact the emitter attaches gets fuzzed like the old
+/// `7935cbd` says every fact the emitter attaches gets fuzzed like the old
 /// ones: the scopes on these loads and stores are the ones a wrong
 /// answer would miscompile.
 pub fn shape_loaded_pointer_scopes() -> Module {
@@ -532,7 +532,7 @@ pub fn shape_loaded_pointer_scopes() -> Module {
 }
 
 /// Shape 6 — TWO foreign roots of one role over ONE piece of storage
-/// (s80, wolf-lang#83). This is the state the inliner produces the
+/// (`430f5a4`, wolf-lang#83). This is the state the inliner produces the
 /// moment a container-touching callee is spliced in: the caller has its
 /// own `region.foreign` root and the callee's freshened one, and both
 /// name the runtime's element buffers.
@@ -546,8 +546,8 @@ pub fn shape_loaded_pointer_scopes() -> Module {
 ///
 /// The third root here is a HEADER-role root, and it is load-bearing in
 /// the other direction: the fix must NOT collapse every foreign region
-/// into one scope, because header/buffer separation is a theorem (D46)
-/// and s75's whole win rests on it. This shape passes only if same-role
+/// into one scope, because header/buffer separation is a theorem
+/// and `c7b7f02`'s whole win rests on it. This shape passes only if same-role
 /// roots alias and different-role roots do not.
 ///
 /// Storage comes from a `region.new` arena and is then touched ONLY
@@ -589,7 +589,7 @@ pub fn shape_foreign_dup_roots() -> Module {
 }
 
 /// Shape 6b — [`shape_foreign_dup_roots`] with the two accesses reached
-/// through addresses LLVM cannot prove equal (s80). This is the half
+/// through addresses LLVM cannot prove equal (`430f5a4`). This is the half
 /// that indicts the METADATA: with one SSA address, basic AA answers
 /// MustAlias and never consults `!alias.scope` at all, which is exactly
 /// why the original source witness had to index by two opaque-but-equal
@@ -627,7 +627,7 @@ pub fn shape_foreign_dup_roots_opaque_index() -> Module {
 }
 
 /// Shape 7 — a NON-INLINING callee that writes the caller's foreign
-/// storage while holding none of the caller's tokens (s80,
+/// storage while holding none of the caller's tokens (`430f5a4`,
 /// wolf-lang#83). This is `@stencil` in the kernel suite, stripped to
 /// its bones and made large enough that the inliner declines it: the
 /// shapes that hid this hazard hid it by inlining first, so the witness
@@ -680,7 +680,7 @@ pub fn shape_foreign_cross_call() -> Module {
 }
 
 /// Shape 7b — [`shape_foreign_cross_call`] with the call inside a LOOP
-/// (s80). This is `licm`'s half of the same claim: the loop's foreign
+/// (`430f5a4`). This is `licm`'s half of the same claim: the loop's foreign
 /// token is defined outside it and never consumed inside, so on the
 /// pass's own test the load is loop-invariant and hoists to the
 /// preheader — over a call that writes the very bytes it reads. The
@@ -757,7 +757,7 @@ fn inline_proof_padding(w: &mut Fb, seed: Value) -> Value {
     acc
 }
 
-/// Shape 8a — the call-site `!noalias` fact's ESCAPE guard (s83,
+/// Shape 8a — the call-site `!noalias` fact's ESCAPE guard (`0b6c37e`,
 /// wolf-lang#92). The mirror image of shape 7: there the callee reached
 /// the caller's storage by minting a foreign root; here it reaches an
 /// ordinary `region.new` region through a RAW POINTER the caller handed
@@ -766,7 +766,7 @@ fn inline_proof_padding(w: &mut Fb, seed: Value) -> Value {
 /// `!noalias` would license forwarding the pre-call load across it.
 ///
 /// Neither may. `dse_dying_regions` has refused to touch an escaped
-/// region since s42; `rle_and_forward` did not, and the emitter would
+/// region since `c055bf8`; `rle_and_forward` did not, and the emitter would
 /// have handed the same false claim to LLVM. The load must reload and
 /// read 9, so the answer is 5*8 + 9 = 49; a stale forward gives 45.
 pub fn shape_call_escaped_pointer() -> Module {
@@ -806,7 +806,7 @@ pub fn shape_call_escaped_pointer() -> Module {
     m
 }
 
-/// Shape 8b — the call-site `!noalias` fact where it is TRUE (s83).
+/// Shape 8b — the call-site `!noalias` fact where it is TRUE (`0b6c37e`).
 ///
 /// Two local regions. `r1`'s pointer crosses to an opaque callee that
 /// writes it; `r0`'s never leaves the frame, its handle only ever
@@ -902,7 +902,7 @@ impl Rng {
 /// each, optional freeze of one region, and a constant-trip loop of
 /// cross-region loads/stores/checked adds; result folds every slot.
 ///
-/// Some accesses go INDIRECT (s78): region `r`'s slot 0 has its address
+/// Some accesses go INDIRECT (`7935cbd`): region `r`'s slot 0 has its address
 /// parked in a handle slot living in the NEXT region, and an access may
 /// read the address back out of that handle before using it. The
 /// address is the same either way, so the program's value is unchanged
@@ -936,7 +936,7 @@ pub fn random_program(seed: u64) -> Module {
         toks.push(t);
         slots.push(ps);
     }
-    // Address slots (s78): region r's slot 0 has its ADDRESS parked in
+    // Address slots (`7935cbd`): region r's slot 0 has its ADDRESS parked in
     // the next region's memory, so a later access can read the pointer
     // back out instead of naming the allocation. Set up before any
     // freeze — a frozen region takes no further stores.

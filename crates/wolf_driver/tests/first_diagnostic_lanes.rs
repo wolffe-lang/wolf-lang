@@ -1,12 +1,12 @@
-//! s203 (wolf-lang#377, ruling #28, `[proto.record.first]`) — which
+//! wolf-lang#546 (wolf-lang#377, `[proto.record.first]`) — which
 //! code a refusal carries. The diagnostic at the earliest byte offset
 //! wins; at the same offset the earlier phase wins (lex, then parse,
 //! then resolve). Every wolfgang lane must carry the same code for the
 //! same program: the checked, native and release records
 //! (`conform-run`), AND the top line of `wolf run` / `wolf run
-//! --release`, which is what a person and wl21's verifier read.
+//! --release`, which is what a person and a verifier read.
 //!
-//! Through s202 the lanes chose three ways. `conform-run` stopped at
+//! Through wolf-lang#539 the lanes chose three ways. `conform-run` stopped at
 //! lex when lex had any error, wherever it sat, and otherwise took the
 //! parser's first error in emission order; `wolf run` sorted lex,
 //! parse AND resolve diagnostics by (offset, span end, code). So a
@@ -14,10 +14,10 @@
 //! 38-candidate class of #377), or E0207 and E0301.
 //!
 //! lupin answers with its first lex error, else its parser's one error.
-//! Where it parts, the gate pins its answer by version (s180's design):
+//! Where it parts, the gate pins its answer by version (wolf-lang#456's design):
 //! a newer lupin that still parts goes red by name. Every part is filed
 //! as wolf-interp#175; this lane did not change lupin. 0.1.46 (the
-//! 0.2.23 pairing, r28) carries is70's mirror of #175 and answers every
+//! 0.2.23 pairing, r28) carries wolf-interp#189's mirror of #175 and answers every
 //! row as the compiler does: the seven pins are dropped.
 
 mod lane_exit;
@@ -49,7 +49,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One `conform-run` lane. `None` means the host cannot run the native
-/// lane (the s59 skip pattern), never a silent pass.
+/// lane (the `7a77edd` skip pattern), never a silent pass.
 fn record(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -75,7 +75,7 @@ fn record(entry: &Path, flag: &str) -> Option<Obs> {
 }
 
 /// What `wolf run` (or `wolf run --release`) puts on top: the code of
-/// the first `error[E…]` on stderr — wl21's verifier reads exactly
+/// the first `error[E…]` on stderr — a verifier reads exactly
 /// this — or `exit(N) <stdout>` when the program runs. `None` when the
 /// host cannot link (a program that runs needs `cc`).
 fn screen(entry: &Path, release: bool) -> Option<String> {
@@ -208,11 +208,11 @@ fn every_lane_refuses(entry: &Path, want: &str, phase: &str, pre_mirror: PreMirr
     }
 }
 
-/// #377 class 1 (38 of wl21's 99), its tie: lex E0102 and a parse
+/// #377 class 1 (38 of the 99 reported), its tie: lex E0102 and a parse
 /// report start at one byte; the earlier phase is first. (Most of the
 /// class is the other shape — stray text before the quote, the parser's
 /// E0203 the earlier offset — `parse_error_before_a_lex_error_is_first`.) Red at trunk 12a56b22 on
-/// the screen: `wolf run` said E0203 for the top-level shape (wl21's)
+/// the screen: `wolf run` said E0203 for the top-level shape
 /// and E0201 for the row's in-body shape.
 #[test]
 fn same_offset_lex_before_parse() {
@@ -261,7 +261,7 @@ fn unclosed_row_brace_is_earlier_than_the_keyword() {
     );
 }
 
-/// kw00's sixth pair: top-level `union`. E0203 on wolfgang; lupin's
+/// The audit's sixth pair: top-level `union`. E0203 on wolfgang; lupin's
 /// E0201 at the same span and phase.
 #[test]
 fn toplevel_union_is_e0203() {

@@ -1,7 +1,7 @@
 //! member: false
-//! s248 (wolf-lang#795, `[os.signal.wait.fds]`) — the race the wait's
-//! registration closes (yw00's G2 witness asks it of the widened wait as
-//! s246 asked it of `os_signal_wait_fd`): a meaning raised between the
+//! wolf-lang#804 (wolf-lang#795, `[os.signal.wait.fds]`) — the race the wait's
+//! registration closes (yew#1's G2 witness asks it of the widened wait as
+//! wolf-lang#789 asked it of `os_signal_wait_fd`): a meaning raised between the
 //! wait's last look at the queue and its park must end the park, never
 //! be lost. A sibling task raises `USER` each time the waiter says it is
 //! about to wait, so each raise lands in or near that window; 2000 rounds,

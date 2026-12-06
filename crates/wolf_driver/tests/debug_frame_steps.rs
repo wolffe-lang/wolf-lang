@@ -1,4 +1,4 @@
-//! s283: debug-tier, frame-pointer-preserving instruction-boundary witnesses.
+//! wolf-lang#1052: debug-tier, frame-pointer-preserving instruction-boundary witnesses.
 //! Only opt-in, nonallocated .debug_frame is promised here, not .eh_frame or
 //! release-tier DWARF. Debuggers are independent instruction/unwind oracles;
 //! no compiler decoder is reused. Raw output and API records remain in fixtures.

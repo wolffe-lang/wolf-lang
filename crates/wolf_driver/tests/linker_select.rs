@@ -1,4 +1,4 @@
-//! ld02b: opt-in cc-shaped linker protocol and process-level refusal witnesses.
+//! wolf-lang#961: opt-in cc-shaped linker protocol and process-level refusal witnesses.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 

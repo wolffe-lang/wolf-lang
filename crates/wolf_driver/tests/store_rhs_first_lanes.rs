@@ -1,13 +1,13 @@
-//! s182 (B123, s173's proposal 1, ruled B on 2026-09-24) — a store
+//! wolf-lang#453 (B123, wolf-lang#442's proposal 1, ruled B on 2026-09-24) — a store
 //! evaluates its right-hand side FIRST, then mints its place
 //! (`[mem.model.place.rhs]`), and every container's place lowering
 //! owes the re-mint.
 //!
-//! Why a driver test beside the three corpus rows (s171's lesson,
+//! Why a driver test beside the three corpus rows (wolf-lang#422's lesson,
 //! wave 45): `cargo xtask corpus` runs every `phase: run` entry on the
 //! NATIVE lane and `lane-coverage` counts which entries the checked
 //! lane EXECUTES, not what it answers. The defect this clause exists
-//! for was a silent CROSS-LANE wrong answer — under mint-once s173's
+//! for was a silent CROSS-LANE wrong answer — under mint-once wolf-lang#442's
 //! pool witness printed `1 65` on native against `7 65` on checked
 //! with no diagnostic on either (wolf-lang#442 §4) — which no corpus
 //! row can see. Every case here asserts the lanes agree AND agree on
@@ -42,7 +42,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -191,7 +191,7 @@ fn a_map_store_lands_after_its_right_hand_side_grew_the_map() {
     every_lane_says(&corpus("store_rhs_first_map.lu"), "7 65\n", false);
 }
 
-/// s173's witness: `p[a].value = grow(mut p)` reserves 64 slots on the
+/// wolf-lang#442's witness: `p[a].value = grow(mut p)` reserves 64 slots on the
 /// right, moving the payload buffer. This is the case that was seen
 /// wrong under mint-once (`1 65` native v `7 65` checked).
 /// `corpus/memory/store_rhs_first_pool.lu`. lupin 0.1.38 declines

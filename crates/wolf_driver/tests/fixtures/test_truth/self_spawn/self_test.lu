@@ -1,4 +1,4 @@
-// s250 (wolf-lang#810; yew G23): a test that re-spawns the program under
+// wolf-lang#825 (wolf-lang#810; yew G23): a test that re-spawns the program under
 // test. The child is this program with `--child`, and it answers 7. On the
 // checked machine `os_exe()` was the `wolf` binary, so the child was the
 // compiler ("`--child` is not a wolf command", exit 2); under `wolf test`

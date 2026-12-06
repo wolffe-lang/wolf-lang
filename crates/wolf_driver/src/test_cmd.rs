@@ -1,11 +1,11 @@
-//! `wolf test` — the built-in test framework, v0 (s39; D34's single
+//! `wolf test` — the built-in test framework, v0 (`dae8ea0`; the single
 //! binary, one test story for every wolf codebase).
 //!
-//! # Discovery (the D34 shape, v0 slice)
+//! # Discovery (the shape, v0 slice)
 //!
 //! Black-box `*_test.lu` files: `wolf test [paths…]` walks each
 //! directory for files ending `_test.lu` (a file argument is taken
-//! as-is) — no registration, no life-before-main (D32). Inside a test
+//! as-is) — no registration, no life-before-main. Inside a test
 //! file, every top-level zero-parameter `fn test_*` is one test, run
 //! in **declaration order**, each in a fresh checked machine by default.
 //! `--native`/`--release` select a compiled executable per test function;
@@ -13,21 +13,21 @@
 //! with no `test_*` functions but a `main` runs black-box as one test
 //! named `main`. In-language `test "name" { … }` blocks are the
 //! contract's other half; they need grammar and land with the
-//! colocated-test slice — recorded as an s39 delta, not silently
+//! colocated-test slice — recorded as a `dae8ea0` delta, not silently
 //! dropped.
 //!
 //! # Verdicts and exit discipline
 //!
 //! A test passes iff its checked execution exits 0 (a unit return is
 //! exit 0; `assert` failure is `trap(assert)`; an error row escaping
-//! is the documented D30 process outcome, exit 1). Anything the
+//! is the documented process outcome, exit 1). Anything the
 //! checked machine refuses is reported **unsupported** — the
 //! conservatism ledger; an unsupported test fails the run, because a
 //! green run must mean every discovered test actually ran and passed.
 //! Exit codes: 0 all pass, 1 any failure/unsupported/compile error,
 //! 2 usage or environment.
 //!
-//! # Warnings (s67)
+//! # Warnings (`5fb500e`)
 //!
 //! Test files compile under the same warning machinery as `wolf
 //! build`: source `#[allow]` regions, the manifest `lints` table, and
@@ -35,7 +35,7 @@
 //! warnings render on stderr even when every test passes; a
 //! deny-promoted warning is a compile error and fails the run.
 //!
-//! # The determinism surface (X12, decided in s36 — spec/07 §5)
+//! # The determinism surface (X12, decided in `9c337ba` — spec/07 §5)
 //!
 //! - `--schedules=N` explores: each test runs N times under seeds
 //!   split from a printed root seed; a verdict that varies across
@@ -44,7 +44,7 @@
 //!   line.
 //! - `--replay=<seed | w1-token | ev:stream>` is the one reproduction
 //!   verb — it accepts every schedule spelling (`[sched.seed]`).
-//!   Its SCOPE on the native lane (s74, #65): a decimal seed reaches
+//!   Its SCOPE on the native lane (`810973c`, #65): a decimal seed reaches
 //!   `wolf_rt`'s scheduler PRNG — steal victims, `select` tie-breaks —
 //!   and cross-task arrival order on the real worker pool is not
 //!   derived from it. `[sched.stable]` states byte-identical replay
@@ -55,10 +55,10 @@
 //!   confirmed reproduction or says what the seed does not pin. The
 //!   flag never claims a reproduction it has not observed.
 //! - `--chaos` is parked with its owner named (the c07 closeout; the
-//!   injection engine lands on the s35 submit/deliver seams) and
+//!   injection engine lands on the `bcbae98` submit/deliver seams) and
 //!   refuses loudly until then.
 //!
-//! Honesty note (s73 updates the s39 posture): under `--schedules`
+//! Honesty note (`8f49989` updates the `dae8ea0` posture): under `--schedules`
 //! and decimal `--replay`, MAIN-SHAPED tests compile natively and run
 //! per seed with `WOLF_SCHED_SEED` set — the seed genuinely reaches
 //! the runtime scheduler's PRNG (X12 end to end). In that default mode,
@@ -72,7 +72,7 @@
 //! One JSON object per line on stdout (stderr keeps the rich human
 //! diagnostics). Schema `wolf-test/0` — versioned from day one,
 //! documented in `docs/test-json.md`, conformance-tested in
-//! `tests/test_cmd.rs`; D36 stability fossilizes at s51, and any
+//! `tests/test_cmd.rs`; stability fossilizes at `9107242`, and any
 //! change before that bumps the version. Events: `suite` (one per
 //! test file), `test` (one per test), `summary` (exactly one, last).
 
@@ -87,7 +87,7 @@ use wolf_mem::ubcheck::{self, Budget, Echo, RunOpts, Verdict};
 enum Status {
     Pass,
     Fail,
-    /// The compiler rejected the file — it never ran (#157, s169).
+    /// The compiler rejected the file — it never ran (#157, wolf-lang#427).
     /// Distinct from `Fail`, which means a test RAN and found
     /// something. A DOCTEST that does not compile is still `Fail`, and
     /// the difference is not an inconsistency: compiling is what a
@@ -209,7 +209,7 @@ impl Assertion {
 struct Tally {
     passed: usize,
     failed: usize,
-    /// Files the compiler REJECTED — they never ran (#157, s169).
+    /// Files the compiler REJECTED — they never ran (#157, wolf-lang#427).
     ///
     /// "your test found a bug" and "your module does not build" are
     /// different facts and `wolf test` spelled both `FAILED (does not
@@ -221,14 +221,14 @@ struct Tally {
     rejected: usize,
     unsupported: usize,
     filtered_out: usize,
-    /// s170 (wolf-lang#159's X12 row): tests that actually ran more
+    /// wolf-lang#430 (wolf-lang#159's X12 row): tests that actually ran more
     /// than one seeded schedule, and tests that did not. Under
     /// `--schedules=N` the second number is the one the reader needs:
     /// a test that never explored has no schedule to replay, and the
     /// tool used to promise one anyway.
     explored: usize,
     unexplored: usize,
-    /// s250 (wolf-lang#817): PASSED tests whose verdict is a native
+    /// wolf-lang#825 (wolf-lang#817): PASSED tests whose verdict is a native
     /// run's, because the checked machine refused them — green, but not
     /// checked. Counted beside `passed` and never against the run: the
     /// fallback is reporting, not a new failure (`--no-native-fallback`
@@ -253,21 +253,21 @@ pub fn test_cmd(args: &[String]) {
     let mut fail_fast = false;
     let mut list = false;
     let mut json = false;
-    // s53: doctests run by default; `--no-doc` skips them, `--doc` runs
+    // `de9ad24`: doctests run by default; `--no-doc` skips them, `--doc` runs
     // only them.
     let mut no_doc = false;
     let mut only_doc = false;
     let mut schedules: Option<u32> = None;
     let mut replay: Option<String> = None;
-    // s250 (wolf-lang#810): the tests' own output shown as it runs.
+    // wolf-lang#825 (wolf-lang#810): the tests' own output shown as it runs.
     let mut nocapture = false;
-    // s250 (wolf-lang#817): a `main` the checked machine refuses fails
+    // wolf-lang#825 (wolf-lang#817): a `main` the checked machine refuses fails
     // (`unsupported`) instead of running natively.
     let mut no_native_fallback = false;
     let mut compiled_tier = None;
     let mut lints = LintLevels::new();
-    // #75, s169: `wolf test` honours `--error-limit`. `build` and `run`
-    // have capped their reports since s63 and this surface did not, so
+    // #75, wolf-lang#427: `wolf test` honours `--error-limit`. `build` and `run`
+    // have capped their reports since `3b3c521` and this surface did not, so
     // one wrecked test module could scroll the cap off the terminal
     // that `--error-limit` exists to protect.
     let mut error_limit = crate::DEFAULT_ERROR_LIMIT;
@@ -355,7 +355,7 @@ pub fn test_cmd(args: &[String]) {
         } else if a == "--chaos" {
             // Decided name, parked engine (spec/07 [sched.flags]): the
             // injection seams are named (io.arrive delay/reorder in the
-            // simulated reactor, proc.kill injection, s35 short
+            // simulated reactor, proc.kill injection, `bcbae98` short
             // reads/errors); the c07 closeout owns the handoff.
             eprintln!(
                 "wolf test: `--chaos` is named and reserved (X12/D23, spec/07 \
@@ -402,7 +402,7 @@ pub fn test_cmd(args: &[String]) {
                 .unwrap_or(0x5EED)
         });
     if let Some(n) = schedules {
-        // s170 (wolf-lang#159, the X12 row): this line used to close
+        // wolf-lang#430 (wolf-lang#159, the X12 row): this line used to close
         // with "reproduce any run with --replay=SEED" — a promise made
         // before a single schedule had been explored, and false for
         // every test the checked machine refuses. The replay line now
@@ -412,7 +412,7 @@ pub fn test_cmd(args: &[String]) {
     }
     if let Some(spec) = &replay {
         eprintln!("wolf test: replaying schedule `{spec}`");
-        // The scope, said once and up front (s74, #65): a decimal seed
+        // The scope, said once and up front (`810973c`, #65): a decimal seed
         // on a main-shaped test drives the REAL runtime, where it pins
         // the scheduler PRNG and not cross-task arrival order.
         if spec.parse::<u64>().is_ok() {
@@ -428,7 +428,7 @@ pub fn test_cmd(args: &[String]) {
     if no_doc && only_doc {
         fail("--doc and --no-doc are exclusive: one says only doctests, the other says none");
     }
-    // s250 (wolf-lang#810): every checked run here is a test's. Under
+    // wolf-lang#825 (wolf-lang#810): every checked run here is a test's. Under
     // `--nocapture` its output is echoed as it is written — to stdout and
     // stderr as the program chose, or both to stderr under `--json`,
     // whose stdout is the event stream — and `os_exe()` refuses by name
@@ -498,7 +498,7 @@ pub fn test_cmd(args: &[String]) {
                 Ok(r) => r,
                 Err(e) => fail(&e),
             };
-        // The s67 gate, build's posture exactly: allow regions +
+        // The `5fb500e` gate, build's posture exactly: allow regions +
         // manifest + CLI levels; errors (original or deny-promoted)
         // render and fail the file.
         let scan = wolf_sema::scan_allows(&res.package);
@@ -516,7 +516,7 @@ pub fn test_cmd(args: &[String]) {
             |ds: &[Diagnostic]| ds.iter().any(|d| d.severity == wolf_diag::Severity::Error);
         let mut pending: Vec<Diagnostic> = Vec::new();
         // `last`: the mem rung. Before it a deny-promoted W1002 does
-        // not reject the file (s185, wolf-lang#469,
+        // not reject the file (wolf-lang#478, wolf-lang#469,
         // `wolf_diag::waits_for_mem`): the refusal that retires it may
         // come from a later rung.
         let gate = |pending: &mut Vec<Diagnostic>,
@@ -538,7 +538,7 @@ pub fn test_cmd(args: &[String]) {
             stop
         };
         // A file the compiler rejected is REJECTED, never FAILED
-        // (#157, s169): it never ran, so it found nothing, so it is not
+        // (#157, wolf-lang#427): it never ran, so it found nothing, so it is not
         // a failing test. The diagnostics above the line already said
         // so unambiguously; this is the summary line catching up.
         let file_rejected = |tally: &mut Tally, detail: &str| {
@@ -613,7 +613,7 @@ pub fn test_cmd(args: &[String]) {
             continue;
         }
         // Surviving warnings render even when everything passes —
-        // `wolf test` surfaces warnings, never swallows them (s67).
+        // `wolf test` surfaces warnings, never swallows them (`5fb500e`).
         if !pending.is_empty() {
             wolf_diag::sort_diagnostics(&mut pending);
             render(&sources, &pending);
@@ -624,7 +624,7 @@ pub fn test_cmd(args: &[String]) {
             .finish(true)
             .unwrap_or_else(|e| fail(&format!("timings: {e}")));
         // ---- the file's tests: `test_*` fns, else black-box main --
-        // s248 (#799): the test file's own `test_*`, not the package's
+        // wolf-lang#804 (#799): the test file's own `test_*`, not the package's
         // first file's.
         let discovered = ubcheck::discover_tests(&res.package, file);
         let tests: Vec<(String, usize)> = if discovered.is_empty() {
@@ -678,7 +678,7 @@ pub fn test_cmd(args: &[String]) {
                         Verdict::Exit(n) => (Status::Fail, format!("exit({n})")),
                         Verdict::Trap(t) => (Status::Fail, format!("trap({})", t.kind)),
                         Verdict::Ub(f) => {
-                            // The D22 bar: a UB verdict renders its
+                            // The containment bar: a UB verdict renders its
                             // full E1401, not a one-liner.
                             let d = ubcheck::ub_diagnostic(f);
                             render(&sources, std::slice::from_ref(&d));
@@ -689,14 +689,14 @@ pub fn test_cmd(args: &[String]) {
                 }
                 Err(nyc) => (Status::Unsupported, nyc.construct.to_string(), None),
             };
-            // s170 (wolf-lang#159's X12 row): how many DISTINCT SEEDED
+            // wolf-lang#430 (wolf-lang#159's X12 row): how many DISTINCT SEEDED
             // schedules this test actually ran. Only the native lane
             // feeds a seed to the runtime's scheduler PRNG
             // ([sched.seed]); repeating a body on the checked machine
             // is serial and seed-blind, so it is repetition, not
             // exploration, and must not earn a replay line.
             let mut seeded_runs: usize = 0;
-            // s250 (wolf-lang#817): why the checked machine refused a
+            // wolf-lang#825 (wolf-lang#817): why the checked machine refused a
             // `main` this verdict came from a native run in place of —
             // the row names it, the count counts it.
             let mut native: Option<String> = None;
@@ -731,7 +731,7 @@ pub fn test_cmd(args: &[String]) {
                         .and_then(|s| s.parse::<u64>().ok())
                         .is_some())
             {
-                // s73 — the native schedule lane: a main-shaped test
+                // `8f49989` — the native schedule lane: a main-shaped test
                 // explores/replays on the REAL runtime, each run's
                 // seed in `WOLF_SCHED_SEED` (X12 end to end). The
                 // packed `w1-`/`ev:` forms still need the det-engine
@@ -797,7 +797,7 @@ pub fn test_cmd(args: &[String]) {
                     }
                 }
             } else if let Some(n) = schedules {
-                // s170 (wolf-lang#159's X12 row): repetition on the
+                // wolf-lang#430 (wolf-lang#159's X12 row): repetition on the
                 // CHECKED machine, which is serial and seed-blind —
                 // the derived seed never reaches a scheduler, because
                 // there is no scheduler here ([sched.seed]). N runs
@@ -834,13 +834,13 @@ pub fn test_cmd(args: &[String]) {
                     ),
                 }
             } else {
-                // s73: a main-shaped test the checked machine refuses
-                // (it was concurrency until s226 retired C1; today a
+                // `8f49989`: a main-shaped test the checked machine refuses
+                // (it was concurrency until wolf-lang#657 retired C1; today a
                 // construct outside its surface, or a budget) falls back
                 // to one native black-box run — the conservatism ledger
                 // stays for `test_*` fns, but a runnable program runs.
-                // s250 (wolf-lang#817): and says so. Until s250 the only
-                // trace was `[native]` in `--json`'s detail, and yw02
+                // wolf-lang#825 (wolf-lang#817): and says so. Until wolf-lang#825 the only
+                // trace was `[native]` in `--json`'s detail, and yew#7
                 // read `ok` for ten files of twenty the checked machine
                 // never finished; the row now names the refusal, the
                 // summary counts it, and `--no-native-fallback` makes it
@@ -909,12 +909,12 @@ pub fn test_cmd(args: &[String]) {
                 if let Some(assertion) = &assertion {
                     ev["assertion"] = assertion.json();
                 }
-                // s250 (wolf-lang#817): the refusal a native verdict
+                // wolf-lang#825 (wolf-lang#817): the refusal a native verdict
                 // stands in for; `detail` keeps its `[native]` mark.
                 if let Some(reason) = &native {
                     ev["native"] = serde_json::json!(reason);
                 }
-                // s250 (wolf-lang#810): under `--nocapture` every test
+                // wolf-lang#825 (wolf-lang#810): under `--nocapture` every test
                 // carries its output, a passing one too — the record a
                 // lane counts its SKIP lines from (#571).
                 if (status != Status::Pass || nocapture)
@@ -925,7 +925,7 @@ pub fn test_cmd(args: &[String]) {
                 }
                 emit(ev);
             } else {
-                // s250 (wolf-lang#817): a native verdict says why the
+                // wolf-lang#825 (wolf-lang#817): a native verdict says why the
                 // checked machine did not give it.
                 let detail = match &native {
                     Some(reason) if detail.contains("[native]") => {
@@ -983,7 +983,7 @@ pub fn test_cmd(args: &[String]) {
         }
     }
 
-    // ---- doctests (s53): fences in doc comments are tests, by default --
+    // ---- doctests (`de9ad24`): fences in doc comments are tests, by default --
     //
     // A separate pass over EVERY `.lu` file the paths name (docs live in
     // source, not in `*_test.lu`), so a package's documentation is
@@ -1018,7 +1018,7 @@ pub fn test_cmd(args: &[String]) {
             "rejected": tally.rejected,
             "unsupported": tally.unsupported, "filtered_out": tally.filtered_out,
             "stopped_early": stopped_early,
-            // s250 (wolf-lang#817): how many of `passed` ran natively.
+            // wolf-lang#825 (wolf-lang#817): how many of `passed` ran natively.
             "native": tally.native,
         });
         if schedules.is_some() {
@@ -1027,7 +1027,7 @@ pub fn test_cmd(args: &[String]) {
         }
         emit(summary);
     } else {
-        // s250 (wolf-lang#817): `N passed, M of them native` when any
+        // wolf-lang#825 (wolf-lang#817): `N passed, M of them native` when any
         // passing verdict is a native run's; the line is unchanged when
         // none is.
         let passed = if tally.native > 0 {
@@ -1048,14 +1048,14 @@ pub fn test_cmd(args: &[String]) {
             }
         );
     }
-    // s170 (wolf-lang#159's X12 row): "a tool should not print a
+    // wolf-lang#430 (wolf-lang#159's X12 row): "a tool should not print a
     // reproduction command for a run it cannot reproduce." It no
     // longer does — and the count is the other half, because silence
     // about the tests that never explored would read as though they
     // had. Only the seeded native lane counts as exploration
     // ([sched.seed]); a body the checked machine runs serially N
     // times ran once, N times.
-    // s250 (wolf-lang#817): what a native pass is, said once. Reporting,
+    // wolf-lang#825 (wolf-lang#817): what a native pass is, said once. Reporting,
     // not a new failure: the exit status is the one the run had before.
     if tally.native > 0 && !json {
         eprintln!(
@@ -1079,7 +1079,7 @@ pub fn test_cmd(args: &[String]) {
     std::process::exit(if ok { 0 } else { 1 });
 }
 
-/// The doctest pass (s53). Every `.lu` file under the given paths is
+/// The doctest pass (`de9ad24`). Every `.lu` file under the given paths is
 /// asked for its doc fences; each fence is one test, reported through
 /// the same `wolf-test/0` records as any other test — a doctest that
 /// fails fails the run, which is the whole covenant.
@@ -1196,7 +1196,7 @@ fn parse_schedule_spec(s: &str) -> Option<()> {
         return Some(());
     }
     if s.starts_with("w1-") {
-        // Token decode lives in the task layer, which shares the s28
+        // Token decode lives in the task layer, which shares the debug tier's
         // linux-only campaign posture; off-linux the replay flags refuse
         // before this validator matters, so an invalid verdict here stays
         // honest rather than silently accepting an uncheckable token.
@@ -1209,11 +1209,11 @@ fn parse_schedule_spec(s: &str) -> Option<()> {
 }
 
 /// How many times a native divergence's seed is re-run to see whether
-/// the printed `--replay=` line actually reproduces it (s74, #65).
+/// the printed `--replay=` line actually reproduces it (`810973c`, #65).
 const NATIVE_REPLAY_PROBE: usize = 3;
 
 /// Say what the printed `--replay=SEED` line is worth on the NATIVE
-/// lane, having MEASURED it (s74, #65).
+/// lane, having MEASURED it (`810973c`, #65).
 ///
 /// A decimal seed reaches `wolf_rt`'s scheduler PRNG — steal victims,
 /// `select` tie-breaks — and nothing else. Cross-task arrival order on
@@ -1222,7 +1222,7 @@ const NATIVE_REPLAY_PROBE: usize = 3;
 /// used to print the line anyway. `[sched.stable]`'s byte-identical
 /// guarantee is stated over a *decision stream*, which only the det
 /// engine's `w1-`/`ev:` recordings carry; the native lane has no such
-/// recording yet (owner: the s36/s73 family, det-engine runtime build).
+/// recording yet (owner: the `9c337ba`/`8f49989` family, det-engine runtime build).
 ///
 /// So: re-run the seed a few times. If the verdict comes back, the line
 /// is confirmed and says so. If it does not, the line says what the
@@ -1256,7 +1256,7 @@ fn native_replay_scope(
     )
 }
 
-/// s73 — the native schedule lane (X12's promise, end to end): a
+/// `8f49989` — the native schedule lane (X12's promise, end to end): a
 /// main-shaped test under `--schedules`/`--replay` compiles ONCE and
 /// runs once per seed with `WOLF_SCHED_SEED` set, so every derived
 /// seed genuinely reaches the runtime's scheduler PRNG (steal
@@ -1354,7 +1354,7 @@ fn native_test_runs(
 }
 
 /// Run a test binary to its end with its output captured — and, under
-/// `--nocapture` (s250, wolf-lang#810), echoed as it arrives: the
+/// `--nocapture` (wolf-lang#825, wolf-lang#810), echoed as it arrives: the
 /// test's standard output to this process's (to its standard error when
 /// [`Echo::Stderr`], `--json`'s case) and its standard error to this
 /// process's. The capture is the verdict's either way (the trap line is

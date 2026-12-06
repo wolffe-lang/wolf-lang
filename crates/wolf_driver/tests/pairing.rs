@@ -1,4 +1,4 @@
-//! The pairing line cannot rot again (#87) — either half (D57).
+//! The pairing line cannot rot again (#87) — either half.
 //!
 //! Three layers, weakest to strongest:
 //! 1. `PAIRING` is well-formed — a semver-shaped version and a hex pin.
@@ -7,7 +7,7 @@
 //!    file, so this pins the include stays wired).
 //! 3. When a sibling lupin binary exists (`LUPIN` env override first,
 //!    then the conventional sibling-checkout locations), its
-//!    self-reported identity must MATCH `PAIRING`. Per D57 the sibling's
+//!    self-reported identity must MATCH `PAIRING`. By rule the sibling's
 //!    version tells the truth about what it is: a release build prints
 //!    the bare version, an off-tag build prints `version+dev.<commit>`.
 //!    So the base version must always match (a lupin release that bumped
@@ -99,7 +99,7 @@ fn sibling_lupin() -> Option<PathBuf> {
     None
 }
 
-/// The D57 verdict over the sibling's first `--version` line.
+/// The verdict over the sibling's first `--version` line.
 ///
 /// `lupin <version>[+dev.<commit>] (wolf-interp, reference interpreter at
 /// pin <sha>)` — the base version must equal PAIRING's; the pin must equal
@@ -129,7 +129,7 @@ fn sibling_verdict(first_line: &str, version: &str, pin: &str) -> Result<String,
         .unwrap_or_default();
     match suffix {
         None => {
-            // A bare version is a release claim (D57): the pin is part of
+            // A bare version is a release claim: the pin is part of
             // what that release IS, so it is compared. Prefix-tolerant so a
             // full-sha PAIRING matches lupin's 7-char spelling.
             let pins_match = !sibling_pin.is_empty()
@@ -162,7 +162,7 @@ fn sibling_verdict(first_line: &str, version: &str, pin: &str) -> Result<String,
 /// box and the skip is honest. On the runner it is not: the job fetched
 /// the pinned lupin release archive on purpose, so an absent sibling
 /// there is the fetch having failed, and a gate that answers a broken
-/// fetch with a green skip teaches people to ignore it (ws21 wrote the
+/// fetch with a green skip teaches people to ignore it (it is the
 /// same rule for `doors-fresh`: a fetch failure is a red named as a
 /// fetch failure, never a silent skip). `WOLF_PAIRING_REQUIRE_SIBLING`
 /// is how that job says "there is supposed to be one here".
@@ -278,7 +278,7 @@ fn an_absent_sibling_is_a_skip_on_a_bare_box_and_a_red_where_one_was_arranged() 
     assert!(red.contains("not a gate"), "{red}");
 }
 
-/// Layer 4 (r03, D57): the FIRST line tells the build's own truth.
+/// Layer 4 (r03): the FIRST line tells the build's own truth.
 /// `wolf <identity> (wolfgang[, pin <commit>])` — a bare identity is a
 /// release claim and must carry its pin clause; a `+dev.<commit>`
 /// identity is any off-tag or unstamped build. Shape-checked in both
@@ -304,7 +304,7 @@ fn the_first_version_line_tells_the_build_truth() {
         .strip_prefix(", pin ");
     let hexish = |s: &str| s.len() == 7 && s.chars().all(|c| c.is_ascii_hexdigit());
     if suffix.is_empty() {
-        // The bare version is a release claim (D57): only a stamped
+        // The bare version is a release claim: only a stamped
         // build makes it, and a stamped build knows its commit.
         let pin = pin.unwrap_or_else(|| panic!("a release build names its pin: {first}"));
         assert!(hexish(pin), "{first}");

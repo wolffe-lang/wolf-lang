@@ -1,4 +1,4 @@
-//! s53 acceptance — `wolf doc`, doctests, and script mode.
+//! `de9ad24` acceptance — `wolf doc`, doctests, and script mode.
 //!
 //! The claims under test, in the contract's order:
 //!
@@ -17,7 +17,7 @@
 //!
 //! Native codegen is linux/x86-64 in c06, so the executing halves gate
 //! there; the refusal and generation halves would run anywhere, and one
-//! honest gate beats two (the s51 suite's rule, kept).
+//! honest gate beats two (the `9107242` suite's rule, kept).
 
 mod lane_exit;
 
@@ -653,7 +653,7 @@ fn the_prompt_is_script_modes_alone() {
         edited.contains(r#"//!     deps: { util: { path: "./util" } },"#),
         "the accepted entry is frontmatter a human would write:\n{edited}"
     );
-    // Project mode NEVER prompts: the s51 error-with-fix-it stands.
+    // Project mode NEVER prompts: the `9107242` error-with-fix-it stands.
     let proj = case.join("p");
     copy_tree(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pkg/dogfood"),
@@ -661,7 +661,7 @@ fn the_prompt_is_script_modes_alone() {
     );
     std::fs::remove_file(proj.join("app/wolf.pkg")).expect("drop the manifest");
     let out = run_wolf(&proj, &cache, &["run", "app/main.lu"]);
-    // A static rejection is 2 ([conf.exit.static], s169) — it was 1
+    // A static rejection is 2 ([conf.exit.static], wolf-lang#427) — it was 1
     // until the clause ruled, and 1 is what a program that RAN and
     // returned an error exits with.
     assert_eq!(out.status.code(), Some(2), "stderr:\n{}", stderr(&out));

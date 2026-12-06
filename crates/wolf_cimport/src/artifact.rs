@@ -1,8 +1,8 @@
 //! The C module interface artifact — what crosses the importer
 //! interface.
 //!
-//! This is the **permanent deliverable** of s46. The libclang-shaped
-//! worker behind it is scaffolding to be burned (D17: the embedded C
+//! This is the **permanent deliverable** of `71817eb`. The libclang-shaped
+//! worker behind it is scaffolding to be burned (the embedded C
 //! frontend of c15 replaces it *behind this interface, unchanged*), so
 //! the artifact is specified as if the worker did not exist: a decl
 //! table, a target-parameterized type encoding, a macro table, per-decl
@@ -208,7 +208,7 @@ pub struct ShimRequest {
     pub function: String,
     /// The generated C source. Compiled by the same toolchain that
     /// answered the import, never by a build script the package
-    /// authored (D33: the recipe is declarative, the compiler drives).
+    /// authored (the recipe is declarative, the compiler drives).
     pub source: String,
 }
 

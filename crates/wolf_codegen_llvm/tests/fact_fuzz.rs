@@ -1,4 +1,4 @@
-//! The scoped-noalias differential fuzz rig (s41 target 5 — the Rust
+//! The scoped-noalias differential fuzz rig (`c650e73` target 5 — the Rust
 //! lesson, mechanized). Every program has KNOWN-TRUE aliasing facts by
 //! construction; it is lowered twice — metadata-on and
 //! metadata-stripped — and both lowerings are compiled at -O0/-O2/-O3
@@ -9,15 +9,15 @@
 //! The permanent seed corpus is the three historical Rust-miscompile
 //! shapes + the CFG-duplication stressor (report 10 amendment 1), plus
 //! the five shapes wolf found in ITS OWN fact rig — the loaded-pointer
-//! case (s78), the two foreign-root cases (s80), and the two call-site
-//! cases (s83) — rebuilt in WIR terms in
+//! case (`7935cbd`), the two foreign-root cases (`430f5a4`), and the two call-site
+//! cases (`0b6c37e`) — rebuilt in WIR terms in
 //! `wolf_codegen_llvm::fuzzgen`. The seeded
 //! random lane runs a small budget in PR CI (part of the workspace
 //! test wall); nightly/long runs raise `WOLF_FACT_FUZZ_N`. The
 //! LLVM-version bump policy requires a clean long run first.
 //!
-//! This same stripped-lowering control is the s44 metadata-drop
-//! sentinel's substrate (D42 ruling 3).
+//! This same stripped-lowering control is the `8e6216b` metadata-drop
+//! sentinel's substrate.
 
 mod common;
 
@@ -34,8 +34,8 @@ fn differential(tag: &str, module: wolf_wir::Module) -> bool {
 }
 
 /// [`differential`] plus a MID-END lane: the same module optimized by
-/// s42 is emitted and run alongside the unoptimized one, and all twelve
-/// executions must agree (s80) — two phases × two metadata lanes ×
+/// `c055bf8` is emitted and run alongside the unoptimized one, and all twelve
+/// executions must agree (`430f5a4`) — two phases × two metadata lanes ×
 /// three opt levels.
 ///
 /// The plain rig cannot witness an optimizer bug and it is worth being
@@ -103,7 +103,7 @@ fn differential_lane(tag: &str, module: wolf_wir::Module, midend: bool) -> bool 
     true
 }
 
-/// The historical shapes are PERMANENT regression tests (s41
+/// The historical shapes are PERMANENT regression tests (`c650e73`
 /// acceptance: both — now three + stressor — present and passing).
 #[test]
 fn historical_shape_inline_noalias() {
@@ -125,16 +125,16 @@ fn cfg_duplication_stressor() {
     differential("cfg_duplication", fuzzgen::shape_cfg_duplication());
 }
 
-/// s78 (wolf-lang#82): the accessed pointer is READ OUT of another
+/// `7935cbd` (wolf-lang#82): the accessed pointer is READ OUT of another
 /// region's memory — the container shape. The scopes on these loads and
 /// stores are the new reach, so they get the same differential the
-/// allocation-rooted ones have had since s41.
+/// allocation-rooted ones have had since `c650e73`.
 #[test]
 fn loaded_pointer_scopes() {
     differential("loaded_pointer", fuzzgen::shape_loaded_pointer_scopes());
 }
 
-/// s80 (wolf-lang#83): two `region.foreign` roots of one role over one
+/// `430f5a4` (wolf-lang#83): two `region.foreign` roots of one role over one
 /// piece of storage — the state inlining a container-touching callee
 /// produces. Under one-scope-per-region this MISCOMPILED: the roots
 /// were declared `!noalias` and LLVM forwarded a load across a store
@@ -160,7 +160,7 @@ fn foreign_dup_roots_survive_the_midend() {
     differential_midend("foreign_dup_roots_mid", fuzzgen::shape_foreign_dup_roots());
 }
 
-/// s80: the NON-INLINING witness the audit owed. An opaque callee
+/// `430f5a4`: the NON-INLINING witness the audit owed. An opaque callee
 /// writes the caller's foreign storage while consuming none of its
 /// tokens; the caller's load around the call must not forward. The
 /// mid-end lane is the one that matters — this is `memopt`'s and
@@ -178,7 +178,7 @@ fn foreign_storage_survives_a_non_inlining_call_under_the_midend() {
     );
 }
 
-/// s80: `licm`'s half. The loop's foreign token is defined outside the
+/// `430f5a4`: `licm`'s half. The loop's foreign token is defined outside the
 /// loop and consumed nowhere inside it, which is the pass's entire test
 /// for hoisting a load — and the call in the body writes the bytes the
 /// load reads. Loop-invariant TOKEN is not loop-invariant MEMORY.
@@ -187,7 +187,7 @@ fn a_foreign_load_does_not_hoist_over_a_call() {
     differential_midend("foreign_licm_call", fuzzgen::shape_foreign_licm_call());
 }
 
-/// s83 (#92): the call-site `!noalias` fact's guard. The caller hands a
+/// `0b6c37e` (#92): the call-site `!noalias` fact's guard. The caller hands a
 /// RAW POINTER into a local region across an opaque call and the callee
 /// writes through it — no token changes hands, so both `memopt`'s "no
 /// token ⇒ no effect" and the emitter's new call-site fact would license
@@ -208,7 +208,7 @@ fn an_escaped_pointer_defeats_the_call_site_fact_under_the_midend() {
     );
 }
 
-/// s83: the same fact where it is TRUE. A second region that never
+/// `0b6c37e`: the same fact where it is TRUE. A second region that never
 /// leaves the frame may be forwarded across the very call that writes
 /// the first. Both lanes must agree — this is the shape that goes quiet
 /// if the fact is dropped and LOUD if it is widened by one region.
@@ -226,7 +226,7 @@ fn a_call_cannot_reach_a_region_it_was_never_given_under_the_midend() {
 }
 
 /// The call-site witnesses only witness if the call SURVIVES, for the
-/// same reason the s80 one does.
+/// same reason the `430f5a4` one does.
 #[test]
 fn the_call_site_witnesses_really_do_not_inline() {
     for (tag, mut m) in [

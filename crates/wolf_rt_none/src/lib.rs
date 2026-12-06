@@ -1,4 +1,4 @@
-//! The freestanding runtime (kw12; spec/04 `[abi.target.none.alloc]`,
+//! The freestanding runtime (wolf-lang#592; spec/04 `[abi.target.none.alloc]`,
 //! STATUS #31 K8(b)) — the `no_std` half of the region runtime, linked
 //! into a program built for `x86_64-unknown-none` as
 //! `libwolf_rt_none.a`.

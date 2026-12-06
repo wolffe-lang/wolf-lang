@@ -1,5 +1,5 @@
 //! member: false
-//! s215 (`[os.proc.fds]`; pelt's H2) — a child that inherits an
+//! `[os.proc.fds]`; pelt's H2: a child that inherits an
 //! explicit descriptor 5: this program fills a pipe, hands its read
 //! end to the child AS 5 and the write end of a second pipe as 1, and
 //! `cat /dev/fd/5` copies one to the other. The number is the

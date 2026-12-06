@@ -1,7 +1,7 @@
 //! The declarative C recipe — how headers are located, without running
 //! anything.
 //!
-//! This is D33's load-bearing piece. Every other language's answer to
+//! This is the no-build-scripts rule's load-bearing piece. Every other language's answer to
 //! "where is `stdlib.h`?" is *run something and ask*: a configure
 //! script, `pkg-config`, a `build.rs` that shells out. Wolf has no
 //! build scripts, ever, so the answer has to be **declared** in
@@ -39,7 +39,7 @@
 //!    files (`@args`), compiler plugins — anything whose effect is
 //!    "and then run this" — is refused by name.
 //! 3. **The sysroot is a choice between two named things**, not a
-//!    path to probe: the bundled per-target headers (s47, which is
+//!    path to probe: the bundled per-target headers (which is
 //!    also what makes cross-compilation work) or the host's system
 //!    headers, said out loud.
 //!
@@ -54,7 +54,7 @@ use crate::cache::ImportRequest;
 /// Where the C headers for a recipe come from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Sysroot {
-    /// The per-target header bundle the toolchain ships (s47). The
+    /// The per-target header bundle the toolchain ships. The
     /// default, because it is the one that behaves the same on every
     /// machine and cross-compiles.
     #[default]
@@ -239,7 +239,7 @@ impl Recipe {
     ///
     /// `package_root` is the directory include paths resolve against;
     /// `sysroot_id` is the *identity* of the sysroot for the cache key
-    /// (s47's bundle hash, or the system sysroot's path).
+    /// (the bundle hash, or the system sysroot's path).
     pub fn to_request(
         &self,
         package_root: &str,
@@ -329,7 +329,7 @@ mod tests {
         }
     }
 
-    /// D33 in one test: nothing in a recipe may arrange for a program
+    /// No build scripts, in one test: nothing in a recipe may arrange for a program
     /// to run.
     #[test]
     fn flags_that_run_things_are_refused_by_name() {

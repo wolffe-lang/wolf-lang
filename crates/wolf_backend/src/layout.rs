@@ -1,6 +1,6 @@
 //! Aggregate layout v0 — the language's layout contract, owned by the
 //! backend INTERFACE so every backend (Cranelift now, Tier-F at c12)
-//! and the s29 ABI lowering compute identical offsets. Never a
+//! and the `6bfff9a` ABI lowering compute identical offsets. Never a
 //! Cranelift-private detail.
 //!
 //! Rules (v0, natural/C-like):
@@ -11,14 +11,14 @@
 //!   field alignment; size rounds up to the alignment.
 //! - `eu{OK, S…}` error unions: laid out exactly as the aggregate
 //!   `{i64 tag, OK?, S…}` (tag first; `[abi.err.repr]`'s register-pair
-//!   contract is s29's — memory layout is this).
-//! - `union{A, B, …}` slots (s257, `[abi.native.enum]`): size is the
+//!   contract is `6bfff9a`'s — memory layout is this).
+//! - `union{A, B, …}` slots (wolf-lang#870, `[abi.native.enum]`): size is the
 //!   largest member's, rounded up to the strictest member alignment,
 //!   which is the slot's alignment; every member sits at offset 0.
 //! - effect tokens (`mem.rN`, `io`): NO layout — they erase at codegen
 //!   and asking is a caller bug ([`layout_of`] returns `None`).
 //!
-//! s27's flat `mut`-spill layout (packed 8-byte scalar slots) agrees
+//! The flat `mut`-spill layout (packed 8-byte scalar slots) agrees
 //! with these rules for the all-`i64` aggregates the corpus spills
 //! today; c06's spilled-aggregate completion replaces that special
 //! case with calls into this module.
@@ -144,7 +144,7 @@ mod tests {
         };
         assert_eq!(field_offsets(&it, &fields), Some(vec![0, 8, 16]));
         // The corpus's all-i64 triple: packed 0/8/16, 24 bytes — agrees
-        // with s27's flat spill layout.
+        // with the flat spill layout.
         let t = it.intern(TypeData::Agg(vec![types::I64, types::I64, types::I64]));
         assert_eq!(layout_of(&it, t), Some(Layout { size: 24, align: 8 }));
     }

@@ -1,5 +1,5 @@
-//! The annotating queries (s134): signature help, semantic tokens,
-//! inlay hints — s133's binding table read three more ways.
+//! The annotating queries (wolf-lang#221): signature help, semantic tokens,
+//! inlay hints — wolf-lang#210's binding table read three more ways.
 //!
 //! Every answer comes from what the resolver and the checker already
 //! recorded: [`wolf_sema::Resolution::refs`] (the lexical half — every
@@ -139,7 +139,7 @@ pub struct InlayHint {
 // --------------------------------------------------------- the queries --
 
 impl Snapshot {
-    /// Signature help (s134): the declared parameter surface of the
+    /// Signature help (wolf-lang#221): the declared parameter surface of the
     /// innermost call whose argument list contains `offset`.
     /// `Ok(None)` when the cursor is in no argument list, or the call
     /// never resolved.
@@ -151,13 +151,13 @@ impl Snapshot {
         self.guard(|| self.signature_help_impl(entry, offset))
     }
 
-    /// Semantic tokens (s134) for one file, in source order, never
+    /// Semantic tokens (wolf-lang#221) for one file, in source order, never
     /// overlapping. `Ok(None)` when the file never reached resolution.
     pub fn semantic_tokens(&self, path: &Path) -> Result<Option<Vec<SemToken>>, Cancelled> {
         self.guard(|| self.semantic_tokens_impl(path))
     }
 
-    /// Inlay hints (s134) for the byte range `[lo, hi)` of one file.
+    /// Inlay hints (wolf-lang#221) for the byte range `[lo, hi)` of one file.
     /// `Ok(None)` when the file never reached typecheck.
     pub fn inlay_hints(
         &self,
@@ -445,7 +445,7 @@ fn fn_sig_at(tc: &Typecheck, decl: Span) -> Option<&FnSig> {
 }
 
 /// The `///` comment above the item or member whose name token is
-/// `decl` — ONE doc model (s53): what hover and `wolf doc` read.
+/// `decl` — ONE doc model (`de9ad24`): what hover and `wolf doc` read.
 fn doc_at(res: &Resolution, decl: Span) -> Option<String> {
     let unit = res.package.files.iter().find(|u| u.raw.file == decl.file)?;
     let item = item_with_name(&unit.parse.root, decl)?;
@@ -528,7 +528,7 @@ fn classify_token(
     // Every keyword, reserved or contextual — `SyntaxKind::is_keyword`
     // owns the boundary. This test used to carry its own
     // `AsKw..=WhileKw` range with `SelfKw` bolted on, which meant the
-    // contextual `then` (s151) and `error` (s158) matched neither it
+    // contextual `then` (wolf-lang#317) and `error` (wolf-lang#357) matched neither it
     // nor the `Ident` test below, and the walk emitted no token at all
     // for them — wolf-lang#356.
     if t.kind.is_keyword() {
@@ -559,7 +559,7 @@ fn classify_token(
                 let item = res.package.tables[*module].get(name)?;
                 let (kind, readonly) = match item.kind {
                     ItemKind::Fn => (SemKind::Function, false),
-                    // s158: an error-set alias highlights as a type —
+                    // wolf-lang#357: an error-set alias highlights as a type —
                     // it is a name in type position, even though it is
                     // a spelling for tags rather than a type of its own
                     // (`[type.err.alias.transparent]`).

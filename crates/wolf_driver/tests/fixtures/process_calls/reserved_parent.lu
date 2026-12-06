@@ -1,5 +1,5 @@
 //! member: false
-//! s253 (wolf-lang#812, `[os.signal.host.reserved]`) — starts
+//! wolf-lang#847 (wolf-lang#812, `[os.signal.host.reserved]`) — starts
 //! `reserved_child.lu`'s binary (`s253.child`, a file in the working
 //! directory) in each mode and says how it ended (`os_wait_status`). The
 //! `wait` children are sent the C library's 33 once they say they are

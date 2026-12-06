@@ -1,7 +1,7 @@
 //! member: false
 //! (The terminal call comes before the terminal is opened.)
-//! s248 (wolf-lang#802, `[os.term.mode]`; yew yw01's W1, `notes/
-//! yw01-evidence/witness/enter/`) — what an editor's raw mode reads. A
+//! wolf-lang#804 (wolf-lang#802, `[os.term.mode]`; yew#6's W1, its
+//! `enter/` witness) — what an editor's raw mode reads. A
 //! typed carriage return reaches the program as CR (13) with `RAW_CR`
 //! (32: `ICRNL` cleared, as C yew's raw mode clears it) and as LF (10)
 //! without it, so Enter is a key of its own and not Ctrl-J; a typed byte

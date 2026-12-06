@@ -1,7 +1,7 @@
 //! The one-truth check, cross-binary and over real stdio framing:
 //! `wolf lsp`'s published diagnostics carry exactly the codes and spans
 //! `wolf conform-run` reports for the same bytes. This is the assertion
-//! that makes "the compiler *is* the language server" (D34) a claim
+//! that makes "the compiler *is* the language server" a claim
 //! rather than a slogan (report 09 §conformance).
 
 mod lsp_client;

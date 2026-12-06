@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): a view of the region-built string.
+// wolf-lang#697 (wolf-lang#665): a view of the region-built string.
 fn fwd(ch: channel[str], s: str) {
     ch.send(s) else {}
 }

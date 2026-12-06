@@ -1,4 +1,4 @@
-//! The `pairs()` walk as a view (s273, wolf-lang#972) — when a `for`
+//! The `pairs()` walk as a view (wolf-lang#1002, wolf-lang#972) — when a `for`
 //! over `m.pairs()` may read the map's own entries instead of a fresh
 //! list of them.
 //!
@@ -12,7 +12,7 @@
 //! so every lookup copied the whole map into its caller's region: N gets
 //! on an N-entry map kept N² × 24 bytes natively, 2.4 GB at 10,000 keys,
 //! where the same program in C peaks at 2.2 MB (#972, measured in
-//! `notes/s273-evidence/`). The list is never named: it exists for the
+//! wolf-lang#1002's evidence). The list is never named: it exists for the
 //! loop header and dies with the loop.
 //!
 //! # The rule, and why it is sound
