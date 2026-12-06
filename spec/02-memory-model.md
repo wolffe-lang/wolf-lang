@@ -218,10 +218,12 @@ vocabulary.
   register, on the stack, or in its region is unobservable except as §3
   and §7 permit. A value whose type reaches no storage — a struct of
   scalars among them — is no site for §3's rules (`[mem.region.scalar]`).
-- `[mem.model.order]` Evaluation is strict and **left-to-right**
-  everywhere: operands before operators, arguments left-to-right before
-  the call, receivers before arguments, struct-literal fields in written
-  order. Nothing is unsequenced. `?` and error returns are ordinary
+- `[mem.model.order]` Evaluation of operands that execute is strict and
+  **left-to-right**: operands before operators, arguments left-to-right
+  before the call, receivers before arguments, struct-literal fields in
+  written order. Control flow may skip an operand: `&&` and `||` obey
+  `[type.bool.logic]`, and a skipped right operand is not evaluated.
+  Nothing is unsequenced. `?` and error returns are ordinary
   control flow: `defer`/`errdefer` run at **scope exit**, LIFO with the
   destructor drops of `[mem.shared.drop.1]`, after the error value is
   formed. Scope, not frame (D66): a `defer` in a loop body runs at the
