@@ -135,3 +135,9 @@ fn header_nested_shadow() {
 fn header_bare_else_if_without_binding() {
     clean("fn f() { if let x = read(); x > 0 { x } else if x == 0 then x else 1 }\n");
 }
+
+#[test]
+fn refuse_repeated_declaration() {
+    let src = include_str!("fixtures/binding_headers/repeated.lu");
+    refusal(src, src.find("var y").unwrap(), "one binder");
+}
