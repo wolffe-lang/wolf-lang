@@ -1,6 +1,6 @@
 //! member: false
-//! s200 (wolf-lang#411) micro-benchmark, the LOOP a program could write
-//! before s200: count the newlines of the file named by the first argument
+//! wolf-lang#627 (wolf-lang#411) micro-benchmark, the LOOP a program could write
+//! before wolf-lang#627: count the newlines of the file named by the first argument
 //! with `for b in chunk` — boreutils' `wc -l` inner loop, verbatim.
 
 fn main() -> int {

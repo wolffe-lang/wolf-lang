@@ -1,4 +1,4 @@
-//! The release's musl runtime archive and its read-back (s266,
+//! The release's musl runtime archive and its read-back (wolf-lang#949,
 //! wolf-lang#935): the pieces of `cargo xtask dist-rt` and `cargo xtask
 //! release-readback` that are pure, so they are tested without a
 //! release.
@@ -93,7 +93,7 @@ pub struct ReadBack {
     pub second: String,
 }
 
-/// The read-back's verdict (r40 item 3's shape, now with the musl
+/// The read-back's verdict (wolf-lang#897 item 3's shape, now with the musl
 /// archive): every file read twice to the same digest; exactly four host
 /// archives `wolf-{version}-*.tar.gz`; the musl archive present, its
 /// digest line in the notes and equal to its bytes; the `libwolf_rt.a`

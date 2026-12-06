@@ -1,4 +1,0 @@
-enum E { a, A }
-fn main() -> int {
-    match E.A { a => 1, A => 2 }
-}

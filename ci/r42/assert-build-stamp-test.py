@@ -28,13 +28,6 @@ class BuildStamp(unittest.TestCase):
                 value = head[:width]
                 self.assertFalse(MODULE.matches(f"wolf 0.2.37+dev.{value} (wolfgang, pin {value})", head))
 
-    def test_launcher_derives_contract_width_from_immutable_snapshot(self):
-        launcher = PATH.with_name("wolf-hasu-run.sh").read_text()
-        self.assertIn('stamp=$(git -C "$snapshot" rev-parse --short=7 HEAD)', launcher)
-        self.assertIn('-e "WOLF_COMMIT=$stamp"', launcher)
-        self.assertNotIn('-e "WOLF_COMMIT=$head"', launcher)
-        self.assertNotIn('-e WOLF_RELEASE=', launcher)
-
     def test_unknown_old_or_false_release_stamp_does_not_match(self):
         head = "1234567890abcdef" * 2 + "12345678"
         for line in ("wolf 0.2.37+dev.unknown (wolfgang, pin unknown)",

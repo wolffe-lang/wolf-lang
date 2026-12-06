@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ci/nightly-red.sh — a red nightly opens an issue (tl28, ruling #92; brought
-# to wolf-lang by tl30, the macOS cap, with the release tier it reports on).
+# ci/nightly-red.sh — a red nightly opens an issue (boreutils#42; brought
+# to wolf-lang by wolf-lang#843, the macOS cap, with the release tier it reports on).
 #
 #   REPO=owner/name WORKFLOW=<the workflow's name> RUN_URL=<the run> \
 #     GH_TOKEN=... ci/nightly-red.sh
@@ -20,7 +20,7 @@ set -euo pipefail
 
 label=nightly-red
 title="nightly red: $WORKFLOW on trunk"
-body=$(printf 'The scheduled run of `%s` on trunk is red: %s\n\nThe next lane on this repository owes it (crawl 54, ruling #92). A further red night comments here; close this issue once a nightly is green again (a `tier skipped` night is not one).\n' "$WORKFLOW" "$RUN_URL")
+body=$(printf 'The scheduled run of `%s` on trunk is red: %s\n\nThe next change to this repository owes the fix. A further red night comments here; close this issue once a nightly is green again (a `tier skipped` night is not one).\n' "$WORKFLOW" "$RUN_URL")
 
 # The label may exist already; that is not a failure.
 gh label create "$label" --repo "$REPO" --color B60205 \

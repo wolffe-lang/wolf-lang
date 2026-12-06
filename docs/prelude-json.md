@@ -1,7 +1,7 @@
 # `wolf prelude --json`: the wolf-prelude/0 list
 
-Every name a wolf program can use without an import, as data (s212;
-ruling #39 = B, wolf-lang#586, wolf-lsp#32). The rows are the checker's
+Every name a wolf program can use without an import, as data (wolf-lang#591;
+wolf-lang#586, wolf-lsp#32). The rows are the checker's
 own tables (`wolf_sema::prelude::PRELUDE` and `BUILTIN_TYPES`, which
 resolution and the W0304 lint read), so the list cannot name something
 the compiler does not resolve or miss something it does.
@@ -51,10 +51,10 @@ a diff of lines.
     `Pool`, `Mutex`, `channel`, `Scope`, `Proc`, `range`).
   - `function`: a callable. The host builtins, whose signature and row are
     `[os.host.sigs]`'s table, and the output helpers.
-  - `intrinsic`: a comptime intrinsic or primitive (`assert` and the D33
+  - `intrinsic`: a comptime intrinsic or primitive (`assert` and the comptime sandbox
     allowlist: `reflect`, `typeinfo`, `typebuild`, `implements`, `size_of`,
     `align_of`, `offset_of`).
-  - `provisional`: an s02 corpus stand-in, not language. It retires with
+  - `provisional`: an early corpus stand-in, not language. It retires with
     the real std surface.
 - `anchor` (string or null): the spec clause that defines the name, as it
   appears in `spec/anchors.json` (no brackets). `null` means no clause

@@ -4,7 +4,7 @@
 //! command automates: a measurement is trustworthy only when the machine
 //! is provably quiet, the conditions are recorded before the number
 //! exists, the gate renders from the raw records, and the verdict lands
-//! in a ledger that computes the s44 clock instead of remembering it.
+//! in a ledger that computes the `8e6216b` clock instead of remembering it.
 //! Every step refuses by name; a ritual that cannot be performed
 //! honestly is not performed (exit != 0 with the reason). A REFUTED
 //! gate, by contrast, is a result: the ritual completed, exit 0, and
@@ -25,7 +25,7 @@ use std::process::ExitCode;
 use crate::bench_t1;
 
 const LEDGER: &str = "bench/ritual-ledger.jsonl";
-/// s44 says three consecutive NIGHTLY runs. Two holds taken minutes
+/// `8e6216b` says three consecutive NIGHTLY runs. Two holds taken minutes
 /// apart are one thermal state wearing two timestamps, so a hold only
 /// ADVANCES the count when at least this many seconds separate it from
 /// the previously counted hold; a closer one is recorded with an
@@ -251,7 +251,7 @@ fn entry_consecutive(entry: &str) -> u64 {
 
 /// The tick rule, as the ledger header states it: a non-hold resets to
 /// zero; a hold advances the count only when >= 12h separate it from
-/// the last COUNTED hold (s44 says nightly; two samples of one thermal
+/// the last COUNTED hold (`8e6216b` says nightly; two samples of one thermal
 /// state are one tick); a closer hold keeps the count with a note.
 fn next_consecutive(ts: &str, verdict: &str) -> (u64, String) {
     if verdict != "HOLDS" {
@@ -451,8 +451,8 @@ fn utc_now_iso() -> String {
 }
 
 /// Minimal UTC ISO-8601 (YYYY-MM-DDTHH:MMZ, the conditions files'
-/// spelling) — both directions, no dependency (D15 temperament even
-/// where D15 does not bind).
+/// spelling) — both directions, no dependency (the thin-graph temperament even
+/// where that rule does not bind).
 fn epoch_to_iso(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);

@@ -7,7 +7,7 @@
  * "from somewhere" pays; wolf's `read`/`mut` modes prove the same two
  * buffers disjoint from the signature alone.
  *
- * ==== #97 redesign (the s79 audit, resolved) ====
+ * ==== #97 redesign (the `5b73bd8` audit, resolved) ====
  *
  * The original callee was a PURE self-recursion and this file's audit
  * documented the result: clang -O3 solved the closed form, proved the

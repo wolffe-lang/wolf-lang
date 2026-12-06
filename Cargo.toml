@@ -10,10 +10,10 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/wolffe-lang/wolf-lang"
 rust-version = "1.97"
 
-# Crate dependency direction is LOCKED (see .docs/sprints/compiler/00-scaffolding/s00):
+# Crate dependency direction is LOCKED (`cargo xtask deps-check` enforces it):
 #   span <- diag <- {lex, ast} <- parse <- sema <- mem <- wir <- codegen_* <- driver
 # wolf_rt may depend on wolf_span at most — it links into user programs and
-# stays dependency-thin by law (D15). `cargo xtask deps-check` enforces this.
+# stays dependency-thin by law. `cargo xtask deps-check` enforces this.
 
 [workspace.dependencies]
 wolf_span = { path = "crates/wolf_span" }

@@ -1,3 +1,0 @@
-trait A = B
-trait B = A
-fn main() -> int { 0 }

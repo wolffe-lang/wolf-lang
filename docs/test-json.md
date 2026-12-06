@@ -1,13 +1,13 @@
 # `wolf test --json`: the wolf-test/0 event stream
 
-The machine half of the built-in test framework (D34/D36, sprint s39).
+The machine half of the built-in test framework (`dae8ea0`).
 One JSON object per line on stdout; stderr stays the human channel
 and carries the diagnostics and warnings. Every object carries
 `"schema": "wolf-test/0"`.
 
 Versioning: the schema is versioned from day one. `wolf-test/0` is
 pre-stable. It may change only by bumping the version string, and
-the D36 fossilization point is s51 (`wolf test --json` consumed by CI
+the fossilization point is `9107242` (`wolf test --json` consumed by CI
 tooling), where the then-current version freezes. Within a version,
 additions are new optional keys only. Consumers must ignore unknown
 keys; the conformance test
@@ -39,7 +39,7 @@ rejects unknown *events*.
   Three ways not to pass, and they are three different facts:
   - `fail` — the test RAN and found something.
   - `rejected` — the compiler rejected the file, so it never ran
-    (added s169, wolf-lang#157: `wolf test` spelled this `fail` too,
+    (added wolf-lang#427, wolf-lang#157: `wolf test` spelled this `fail` too,
     and "your test found a bug" and "your module does not build" were
     one column). A DOCTEST that does not compile stays `fail`:
     compiling is what a doctest asserts, and only a precondition for a
@@ -68,7 +68,7 @@ rejects unknown *events*.
   tests carry the same object; passing test events do not gain it.
   These diagnostics do not add a new `assert_eq` builtin or infer values
   from arbitrary helper-function names.
-- `native` (string, optional; s250, wolf-lang#817): present when the
+- `native` (string, optional; wolf-lang#825, wolf-lang#817): present when the
   checked machine refused a `main` test and the verdict is the one
   native run that stood in for it; the value is the checked machine's
   refusal, verbatim (`"step budget exhausted"`, or the construct it
@@ -76,7 +76,7 @@ rejects unknown *events*.
   checked. `--no-native-fallback` turns the refusal into the verdict
   (`unsupported`) instead, and the key is absent.
 - `stdout`, `stderr` (strings): present when `status != "pass"`, and
-  under `--nocapture` on every test, a passing one too (s250,
+  under `--nocapture` on every test, a passing one too (wolf-lang#825,
   wolf-lang#810: the record a passing test's `SKIP:` lines are counted
   from); they hold what the test printed.
 
@@ -89,7 +89,7 @@ rejects unknown *events*.
 ```
 
 - Counters are integers; `stopped_early` is true under `--fail-fast`.
-- `native` (s250, wolf-lang#817): how many of `passed` carry the
+- `native` (wolf-lang#825, wolf-lang#817): how many of `passed` carry the
   `native` key — passes the checked machine refused and a native run
   gave. It counts toward nothing else: the exit status is the one the
   run would have without it (reporting, not a new failure). The human
@@ -108,7 +108,7 @@ ordinary builds and freestanding trap hooks keep their previous ABI.
 
 ## `--nocapture`
 
-s250 (wolf-lang#810). A test's standard output and standard error are
+wolf-lang#825 (wolf-lang#810). A test's standard output and standard error are
 shown as the test writes them — the checked machine echoes each write,
 a native run's pipes are pumped — instead of only on a failing row. In
 the human output each stream goes to its own (and a failing row does not

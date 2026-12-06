@@ -1,7 +1,7 @@
 // list_alloc = b1-tree-build-walk's linear cousin (family B) — build a
 // 10k-node structure, walk it, tear it down, per sweep. wolf builds it in
 // a region: bump allocation on the way in, WHOLESALE free on the way out
-// (D12). Naive C mallocs and frees per node (ref.c); expert C hand-rolls
+//. Naive C mallocs and frees per node (ref.c); expert C hand-rolls
 // an arena (expert.c). This is reports/01 fact 5 priced.
 //
 // Protocol: argv[1]=ops, prints {"ns":..,"ops":..,"sink":..}.

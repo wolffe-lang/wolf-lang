@@ -18,13 +18,13 @@ The gate reads this file, so each entry needs the marker line
 
 ## Status: TWO EXCEPTIONS SPENT (human ruling, 2026-08-21, run seven)
 
-The drafts below were staged at s103 (posture ruled 2026-08-21:
+The drafts below were staged at `51f50b5` (posture ruled 2026-08-21:
 drafted in advance, spent deliberately). At run seven — geomean
 1.095x, the loss set exactly these two, nothing undiagnosed anywhere
 in the suite — the human ruled: spend them. Marker lines follow each
 entry; the gate counts 2 of the cap of 3. Revisit conditions stand:
 b3's at any sound discharge for input-derived values or an X3
-amendment; word_count's expires the day sc14 lands.
+amendment; word_count's expires the day wolf-std's `each_word` lands.
 
 - exception: b3_churn
 - exception: word_count
@@ -32,8 +32,8 @@ amendment; word_count's expires the day sc14 lands.
 > **b3_churn** — checked adds on input-derived values.
 > *Root cause:* the request loop's arithmetic operates on values that
 > arrive from the request itself (`id + j` and the size-mask sums);
-> they lower to `iadd.chk`, and no sound discharge exists — s99's
-> facts rightly cannot bound values the program did not compute (D44
+> they lower to `iadd.chk`, and no sound discharge exists — `ceca1d1`'s
+> facts rightly cannot bound values the program did not compute (the checked-arithmetic ruling's
 > second addendum: no range fact without a proof).
 > *Decision that renounced the win:* X3 — checked arithmetic in every
 > profile, release included.
@@ -42,17 +42,17 @@ amendment; word_count's expires the day sc14 lands.
 > **83 Ir/request, 19.7% of `_Wmain`, 8.3% of program**. Spending
 > this exception explains ~0.115x → ~0.125x and NO further: the
 > kernel's remaining gap is design cost and midend candidates, both
-> in the ledger's s103 account, and this entry does not cover them.
+> in the ledger's `51f50b5` account, and this entry does not cover them.
 > *Revisit condition:* container element facts or an input-range
-> annotation surface ever lets the checks fold (s100-family, HUMAN),
+> annotation surface ever lets the checks fold (HUMAN),
 > or the midend candidates land and the X3 share becomes the majority
 > of what remains.
 
 > **word_count** — boundary-computing iteration vs a boundary-free hand scan.
 > *Root cause (corrected 2026-08-22, superseding the stale List[str]
-> materialization story — that bug was fixed by s84, per the kernel's
+> materialization story — that bug was fixed by `27cdb14`, per the kernel's
 > own header; the wc diagnosis lane proved the truth three ways):*
-> `words()` yields zero-copy views (D25), so the fused loop (s84,
+> `words()` yields zero-copy views, so the fused loop (`27cdb14`,
 > `[mem.str.view]`) locates every word's start and end — a
 > data-dependent branch per byte, mispredicting on the word rhythm
 > (callgrind: 4.5 branches/byte, 972k mispredicts vs naive C's 29 at
@@ -60,7 +60,7 @@ amendment; word_count's expires the day sc14 lands.
 > ever locating a boundary; clang compiles it branchless. The program
 > discards the views and keeps only the count; it pays for generality
 > it does not use.
-> *Decision that renounced the win:* D25 — `words()` is a view
+> *Decision that renounced the win:* `words()` is a view
 > iterator, not a counting primitive; boundary computation is its
 > contract.
 > *Measured cost:* 0.886x ritual (stable, runs 4–9). The same
@@ -70,7 +70,7 @@ amendment; word_count's expires the day sc14 lands.
 > *Revisit condition:* a midend transform degrading a boundary-yielding
 > iterator with unused views into a counting automaton (a new
 > transform class, unowned), or a kernel-thesis amendment. The former
-> "expires when sc14 lands" condition is void — the kernel imports no
+> "expires when wolf-std's `each_word` lands" condition is void — the kernel imports no
 > std and an std `each_word` walks the same boundaries.
 > **e1_sum_reduce** — checked-arith reduction.
 > *Root cause:* the accumulate step lowers to
@@ -80,7 +80,7 @@ amendment; word_count's expires the day sc14 lands.
 > profile, release included.
 > *Measured cost:* +159.6% vs the `wrapping[int]` variant of the same loop,
 > which ties `clang -O3` within the layout-noise floor.
-> *Revisit condition:* s42 proves the accumulator's range (making the check
+> *Revisit condition:* `c055bf8` proves the accumulator's range (making the check
 > foldable), or a vectorizable checked-reduction lowering is found (a
 > widened add plus one saturating check per vector, trap on the reduced
 > flag).

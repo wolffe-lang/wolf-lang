@@ -1,4 +1,4 @@
-//! Parser fuzz target (s08 declarations; the s09 expression/statement
+//! Parser fuzz target (declarations; the expression/statement
 //! grammar parses through the same entry point, so this target now
 //! exercises the full surface). Parsing is TOTAL: arbitrary bytes in, a
 //! complete lossless tree + diagnostics out. Asserted invariants (beyond
@@ -19,7 +19,7 @@ fuzz_target!(|data: &[u8]| {
     let file = sm.intern(std::path::Path::new("fuzz.lu"));
     let parse = wolf_parse::parse_file(file, data);
 
-    // The three tree invariants, the D22 bet made falsifiable.
+    // The three tree invariants, the bet made falsifiable.
     if let Err(e) = wolf_ast::verify(&parse.root, data) {
         panic!("tree verifier failed: {e}");
     }

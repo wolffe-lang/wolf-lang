@@ -1,8 +1,8 @@
 # Modules: how a directory becomes a program
 
-The rules a user actually needs, in one place (D31/D32, ruled for the
-single-file path by D59 / `[conf.directive.standalone]`, sprint s124).
-Until s124 these lived only in driver source comments; #145 and #149
+The rules a user actually needs, in one place (ruled for the
+single-file path by `[conf.directive.standalone]`, `de9593b`).
+Until `de9593b` these lived only in driver source comments; #145 and #149
 were both filed by users who could not have known them.
 
 ## The one rule
@@ -44,15 +44,15 @@ explains).
 
 A file that is a program of its own, and therefore no part of its
 directory's module, says so and is then excluded from every sibling's
-build. There are four spellings, all pre-existing conventions D59
+build. There are four spellings, all pre-existing conventions `de9593b`
 wrote down:
 
 | spelling | who it is for |
 |---|---|
 | `//! member: false` in the leading `//!` block | the general opt-out: scratch programs, exercises, one-off tools |
 | both `//! check:` and `//! phase:` directives | conformance-corpus entry files (`[conf.directive.member]`) |
-| a `#!` first line, or `pkg { … }` frontmatter | scripts (s53) — a script is a single-file package |
-| a file name ending `_test.lu` | test files (s39) — `wolf test` runs each as its own program |
+| a `#!` first line, or `pkg { … }` frontmatter | scripts (`de9ad24`) — a script is a single-file package |
+| a file name ending `_test.lu` | test files (`dae8ea0`) — `wolf test` runs each as its own program |
 
 An explicit `member:` key always wins: `member: true` joins a file to
 the module even when its header looks entry-shaped, and is otherwise
@@ -89,7 +89,7 @@ Each file builds and runs alone; a plain sibling (no marker, no
 
 ## What the diagnostics tell you
 
-`E0301` now distinguishes the situations (s124; `wolf --explain E0301`
+`E0301` now distinguishes the situations (`de9593b`; `wolf --explain E0301`
 carries the long form):
 
 - the name exists in a standalone sibling → the note names the file,
@@ -101,12 +101,12 @@ carries the long form):
   you may already satisfy.
 
 An unparseable file that belongs to the module fails the build. Before
-D59 a bare-file build ignored it and exited 0.
+`de9593b` a bare-file build ignored it and exited 0.
 
 ## Interfaces, for completeness
 
-`.wolfi` interface files are compiler-emitted surface descriptions
-(D31): module resolution produces them and does not read them. A
+`.wolfi` interface files are compiler-emitted surface descriptions:
+module resolution produces them and does not read them. A
 directory does not need one to be importable; that folklore came from
 #149's first (corrected) analysis.
 

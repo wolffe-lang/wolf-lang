@@ -1,5 +1,5 @@
-# Release artifacts on tag (s02 stub — proves the matrix mechanics; c13/s66
-# add real cross-compilation, signing, and packaging).
+# Release artifacts on tag (first a stub that proved the matrix mechanics; later work
+# added real cross-compilation, signing, and packaging).
 #
 # ONE release per tag (#226, r21). Through v0.2.15 every dist job ran
 # `gh release create --draft … || echo "release already exists"`, and
@@ -18,13 +18,13 @@
 # exactly one release carries the tag, and asserts the #226 shape after
 # the flag moves: one release, public, zero drafts.
 
-# THE MUSL RUNTIME (s266, wolf-lang#935). Beside the four host archives
+# THE MUSL RUNTIME (wolf-lang#949, wolf-lang#935). Beside the four host archives
 # the release publishes `wolf-rt-<version>-x86_64-unknown-linux-musl.tar.gz`:
 # `libwolf_rt.a` for musl, built with PAX's `tools/mkwolf` recipe
 # (`cargo xtask dist-rt`), its two digests appended to the release body,
 # and a `readback` job that downloads every asset of the draft, hashes each
 # twice and holds the musl section's digests to the bytes before `publish`
-# may run (r40 item 3's read-back, in the workflow).
+# may run (wolf-lang#897 item 3's read-back, in the workflow).
 #
 # THE DRY RUN. `workflow_dispatch` (any branch, `dry` true, the only kind a
 # dispatch may be) runs every build and the read-back with no tag and no
@@ -139,7 +139,7 @@ jobs:
         # 22.04 LTS at all. The `run-gate` job below measures the floor.
         os: [ubuntu-22.04, ubuntu-22.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # kw12: every archive ships libwolf_rt_none.a (the freestanding
+    # wolf-lang#592: every archive ships libwolf_rt_none.a (the freestanding
     # runtime), so a toolchain that cannot build it fails the release.
     env:
       WOLF_RT_NONE_REQUIRE: "1"
@@ -147,7 +147,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: the freestanding runtime's target (kw12, libwolf_rt_none.a)
+      - name: the freestanding runtime's target (wolf-lang#592, libwolf_rt_none.a)
         run: rustup target add x86_64-unknown-none
       - name: build archive
         run: cargo xtask dist
@@ -252,7 +252,7 @@ jobs:
           gh api --method PATCH "repos/${GH_REPO}/releases/${RELEASE_ID}" \
             -F body=@body-new.md --jq '"the release body carries the musl section (\(.body | length) characters)"'
 
-  # The read-back (r40 item 3's shape, before the flag moves): every asset
+  # The read-back (wolf-lang#897 item 3's shape, before the flag moves): every asset
   # of the draft downloaded by id and hashed twice, the musl archive
   # unpacked, and its two digests held to the release body. A dry run reads
   # the workflow's artifacts and the notes it would have written.
@@ -351,7 +351,7 @@ jobs:
             echo "::error::${need} is above the 2.35 floor (#447) — this archive will not start on Ubuntu 22.04"
             exit 1
           fi
-          # The D57 stamp: bare at a release tag; an rc rehearses on a +dev build
+          # The version stamp: bare at a release tag; an rc rehearses on a +dev build
           # (and a dry run, which has no tag, says +dev).
           v=$("$wolf" --version | head -1)
           echo "$v"
@@ -360,8 +360,8 @@ jobs:
           fi
           printf 'fn main() -> !int {\n    print("hello, wolf")\n    0\n}\n' > hello.lu
           if [ "$(uname -m)" = "aarch64" ]; then
-            # linux aarch64 is served by NEITHER compiled tier yet (D35's
-            # matrix: native is s28/s59/s60a, release is s41/s127, the rest
+            # linux aarch64 is served by NEITHER compiled tier yet (the platform
+            # matrix: native is `7a77edd` and wolf-lang#207, release is `c650e73` and `63454f6`, the rest
             # is c13). What the archive owes this host is a refusal BY NAME
             # with exit 2 — exit 2 with nothing said is #447's second
             # defect exactly — and a checked tier that still runs the

@@ -1,4 +1,4 @@
-//! Corpus header directives (s01/s02, extended by s06).
+//! Corpus header directives.
 //!
 //! A corpus file's leading `//!` block carries at most four directive keys:
 //!
@@ -11,17 +11,17 @@
 //! ```
 //!
 //! Non-directive `//!` lines are prose and ignored. The directive language
-//! stays tiny — extend only under review (s01; `warns:` added by s67,
-//! `forward:` by s91).
+//! stays tiny — extend only under review (`warns:` added by `5fb500e`,
+//! `forward:` by `04daf40`).
 //!
-//! `warns:` is the warning ledger (s67): the exact set of warning codes
+//! `warns:` is the warning ledger (`5fb500e`): the exact set of warning codes
 //! this file is expected to fire. A file without the directive must run
 //! warning-clean — the repo's own `--deny-warnings` posture, enforced by
 //! `cargo xtask corpus` — and a file *with* it must fire exactly the
 //! declared codes (a reviewed-allow is a visible header, never a silent
 //! suppression).
 //!
-//! `forward:` is the intention marker (s91). Its value names the
+//! `forward:` is the intention marker (`04daf40`). Its value names the
 //! unimplemented construct the compiler stops on, and it declares that
 //! this file's `check:` pins behaviour wolfgang does not implement yet:
 //! the file is an *intention*, not an enforced rule, and every count
@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 
 use std::collections::BTreeSet;
 
-/// Canonical phase ladder (s06). Order matters: later phases include earlier.
+/// Canonical phase ladder. Order matters: later phases include earlier.
 pub const PHASES: [&str; 8] = [
     "none",
     "lex",
@@ -63,7 +63,7 @@ pub enum Check {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunExpect {
     /// `exit=N`, `exit=nonzero`, or `exit=trap` (deterministic fault per
-    /// the s06 vocabulary).
+    /// the trap vocabulary).
     pub exit: ExitExpect,
     /// Optional `stdout="..."` exact match.
     pub stdout: Option<String>,
@@ -72,7 +72,7 @@ pub struct RunExpect {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExitExpect {
     Code(i32),
-    /// `exit=nonzero` (s163, wolf-lang#371): the program was built, ran,
+    /// `exit=nonzero` (wolf-lang#399, wolf-lang#371): the program was built, ran,
     /// and exited with a status other than 0 — the outcome CLASS, never
     /// the number, for the places the spec leaves the number
     /// implementation-specified (`[conc.proc.root]`). Matches an
@@ -81,7 +81,7 @@ pub enum ExitExpect {
     /// is credited no run claim at all (`[conf.directive.check]`).
     Nonzero,
     /// `exit=trap` (any kind) or `exit=trap(kind)` with a kind from the
-    /// closed s06 vocabulary (overflow, div-zero, bounds, use-after-move,
+    /// closed vocabulary (overflow, div-zero, bounds, use-after-move,
     /// exclusivity, region-fault, stale-handle, alloc-contract, assert,
     /// race, ub, deadlock).
     Trap(Option<String>),
@@ -104,9 +104,9 @@ impl ExitExpect {
     }
 }
 
-/// The closed trap-kind vocabulary (s06; spec 02 §7 assigns them;
+/// The closed trap-kind vocabulary (spec 02 §7 assigns them;
 /// `deadlock` added by the spec/03 amendment `[conc.deadlock.trap]` —
-/// the deliberate `[conf.trap.set]` revision, s33 aligning the
+/// the deliberate `[conf.trap.set]` revision, `f0da6e6` aligning the
 /// harness with spec/05's 12-kind set).
 pub const TRAP_KINDS: [&str; 14] = [
     "overflow",
@@ -133,15 +133,15 @@ pub struct Directives {
     pub conforms: Vec<String>,
     /// `warns: E0802, W1301` — the exact warning codes this file is
     /// expected to fire (sorted, deduped). Empty = must be
-    /// warning-clean (the s67 `--deny-warnings` posture).
+    /// warning-clean (the `5fb500e` `--deny-warnings` posture).
     pub warns: Vec<String>,
     /// `member:` as written: `Some(true)` / `Some(false)`, `None` when
     /// the key is absent. Membership itself is answered by
-    /// [`is_member`](Self::is_member) (D59: plain files are members).
+    /// [`is_member`](Self::is_member) (plain files are members).
     pub member: Option<bool>,
     /// `forward: <reason>` — this file's `check:` pins behaviour that is
     /// not implemented yet, and the reason names the construct the
-    /// compiler stops on (s91). An intention, not an enforced rule; the
+    /// compiler stops on (`04daf40`). An intention, not an enforced rule; the
     /// counts keep the two apart on the strength of this field.
     pub forward: Option<String>,
     /// `fmt: relaid` — this file pins a source layout the formatter
@@ -159,7 +159,7 @@ impl Directives {
     /// through its entry, never conform-run directly — rather than a
     /// runnable entry? An explicit `member:` decides; otherwise a file
     /// with no entry machinery at all (neither `check:` nor `phase:`)
-    /// is a member by default (D59, `[conf.directive.standalone]`).
+    /// is a member by default (`[conf.directive.standalone]`).
     pub fn is_member(&self) -> bool {
         match self.member {
             Some(v) => v,
@@ -181,13 +181,13 @@ impl Directives {
 /// name the offending line (1-based).
 pub fn parse_directives(src: &str) -> Result<Directives, String> {
     let mut d = Directives::default();
-    // D74 (s136): a leading byte order mark is stripped, as the lexer
+    // wolf-lang#236: a leading byte order mark is stripped, as the lexer
     // and the module-membership scan strip it — the header block
     // starts behind it (`corpus/grammar/bom_at_start.lu`).
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     for (i, line) in src.lines().enumerate() {
         let line = line.trim_start();
-        // s53: an executable script opens with `#!`, which the lexer
+        // `de9ad24`: an executable script opens with `#!`, which the lexer
         // takes as trivia at byte 0. The header block starts after it.
         if i == 0 && line.starts_with("#!") {
             continue;
@@ -339,9 +339,9 @@ fn parse_run(args: &str) -> Result<RunExpect, String> {
     Ok(RunExpect { exit, stdout })
 }
 
-/// Decode the escape set of a `stdout="…"` directive value (s38 —
+/// Decode the escape set of a `stdout="…"` directive value (`5be3dd2` —
 /// multi-print expectations need real newlines): `\n`, `\r`, `\t`,
-/// `\\`, `\"` (`\r` added by s111, wolf-lang#128 — protocol corpora
+/// `\\`, `\"` (`\r` added by `21b129e`, wolf-lang#128 — protocol corpora
 /// assert CRLF). Anything else keeps the backslash literally (the
 /// directive language stays small).
 fn unescape_stdout(v: &str) -> String {
@@ -393,7 +393,7 @@ pub fn phase_rank(phase: &str) -> Option<usize> {
 }
 
 /// One diagnostic code a corpus file pins, carrying the forward-pin
-/// marking of the file that pins it (s91).
+/// marking of the file that pins it (`04daf40`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
     pub code: String,
@@ -401,7 +401,7 @@ pub struct Pin {
     pub forward: Option<String>,
 }
 
-/// The corpus half of the catalog gate (s91): a code the corpus pins
+/// The corpus half of the catalog gate (`04daf40`): a code the corpus pins
 /// must be one the compiler can emit, or a declared forward pin.
 ///
 /// The catalog gate used to run in one direction only — registry to
@@ -435,7 +435,7 @@ pub fn audit_pins<'a>(
     (forward, unbacked)
 }
 
-/// s166 (`[type.method.root]`): a corpus entry whose directory holds a
+/// wolf-lang#409 (`[type.method.root]`): a corpus entry whose directory holds a
 /// `std/` tree runs against it as the std root — the fixture the
 /// method-surface witnesses under `corpus/methods/` carry. Every
 /// `conform-run` the corpus tooling issues passes it as `--std-root`,
@@ -677,8 +677,8 @@ mod tests {
 
     #[test]
     fn stdout_directive_decodes_escapes() {
-        // Multi-print expectations carry real newlines (s38); `\r`
-        // joined the set for protocol corpora (s111, wolf-lang#128).
+        // Multi-print expectations carry real newlines (`5be3dd2`); `\r`
+        // joined the set for protocol corpora (`21b129e`, wolf-lang#128).
         let d = parse_directives(
             "//! check: run(exit=0, stdout=\"a\\nb\\tc\\\\d\\r\\n\")\n//! phase: run\nfn main() {}\n",
         )

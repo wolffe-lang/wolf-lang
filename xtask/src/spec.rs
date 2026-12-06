@@ -1,9 +1,9 @@
-//! Spec extraction (s03): ```ebnf fenced blocks in spec documents are the
+//! Spec extraction: ```ebnf fenced blocks in spec documents are the
 //! normative grammar; extraction concatenates them (in document order)
 //! into `spec/grammar.ebnf`. CI runs `spec-extract --check` so the doc and
 //! the extracted file can never drift. The §3.2 precedence climb
 //! (`[gram.expr.prec]`) lives in the spec as a table, not a fence;
-//! extraction renders it into EBNF productions (s21 side task) so the
+//! extraction renders it into EBNF productions (a side task) so the
 //! emitted grammar carries the full operator inventory with its tiers.
 
 /// Extract all ```ebnf fenced blocks from markdown, in order, plus the
@@ -191,7 +191,7 @@ fn parse_climb_row(row: &str) -> Option<ClimbTier> {
     })
 }
 
-/// Cross-reference link pass (s05): every `[prefix.…]` anchor cited in any
+/// Cross-reference link pass: every `[prefix.…]` anchor cited in any
 /// spec document must exist verbatim in the document that owns the prefix.
 /// Ownership map: gram→01, mem→02, conc→03, abi→04.
 pub fn link_check(docs: &[(&str, &str)]) -> Vec<String> {
@@ -225,7 +225,7 @@ pub fn link_check(docs: &[(&str, &str)]) -> Vec<String> {
 /// All `[a.b.c]`-shaped anchors in a document (dotted, lowercase-alnum).
 ///
 /// F-0100 (#170/#177): a `[` that does not open an anchor — a bare
-/// literal in prose, like s126's ``the byte after `#!` is `[`:`` — must
+/// literal in prose, like `c1ca543`'s ``the byte after `#!` is `[`:`` — must
 /// not consume the scan up to some LATER `]`. The old scanner paired
 /// every `[` with the next `]` and resumed past it, so a bare `[`
 /// swallowed the following real anchor whole (`[gram.lex.ident]`'s only
@@ -288,24 +288,24 @@ pub fn anchor_index(docs: &[(&str, &str)]) -> std::collections::BTreeMap<String,
 /// from this table is why there is no fifth copy to drift.
 pub const NS_OWNERS: [(&str, &str); 13] = [
     ("gram", "01-grammar.md"),
-    ("diag", "01-grammar.md"), // §9, the diagnostics tier (s67)
+    ("diag", "01-grammar.md"), // §9, the diagnostics tier (`5fb500e`)
     ("mem", "02-memory-model.md"),
     ("conc", "03-concurrency.md"),
     ("abi", "04-abi.md"),
     ("conf", "05-conformance.md"),
     ("proto", "06-differential-protocol.md"),
-    // Admitted 2026-09-07 by s139 (#246): the schedule-point taxonomy,
+    // Admitted 2026-09-07 by wolf-lang#248 (#246): the schedule-point taxonomy,
     // hook shape, seed encoding and stability contract that
     // `wolf_rt::task::det`, `wolf_rt::reactor` and `wolf_driver`'s
     // `--schedules`/`--replay` surface (X12/D23) cite by name.
     ("sched", "07-schedule-points.md"),
-    // Admitted 2026-08-27 by s115 (#120): 08-package.md's sixteen
+    // Admitted 2026-08-27 by `64a38f3` (#120): 08-package.md's sixteen
     // anchors were in the tooling and not in the clause.
     ("pkg", "08-package.md"),
     ("ct", "09-constant-time.md"),
-    ("type", "10-types.md"), // §D54 numeric-literal typing (s113)
-    ("os", "11-os.md"),      // signal reception + the os surface (s114)
-    // Admitted 2026-09-11 by s153 (#308): the checked tier's budgets
+    ("type", "10-types.md"), // numeric-literal typing (`77466a3`)
+    ("os", "11-os.md"),      // signal reception + the os surface (`d99d81a`)
+    // Admitted 2026-09-11 by wolf-lang#322 (#308): the checked tier's budgets
     // went normative (`[exec.checked.budget]`); no execution document
     // exists, so 05-conformance.md owns the namespace beside `conf`.
     ("exec", "05-conformance.md"),
@@ -344,8 +344,8 @@ pub fn spec_docs() -> Vec<&'static str> {
 pub const FORWARD_NS: [&str; 15] = [
     "str", "err", "task", "proc", "sync", "generics", "arith", "ffi", "unsafe", "comptime", "perf",
     "mod", "std", "ty",
-    // Appended 2026-08-11 by s39 (the built-in test framework's litmus
-    // tier; D34/D36 own the future spec document).
+    // Appended 2026-08-11 by `dae8ea0` (the built-in test framework's litmus
+    // tier; the test-framework design owns the future spec document).
     "test",
 ];
 

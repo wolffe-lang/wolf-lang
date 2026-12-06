@@ -1,3 +1,0 @@
-fn main() {
-    let _ = fs_statfs("/")
-}

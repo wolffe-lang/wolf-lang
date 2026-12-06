@@ -1,6 +1,6 @@
-# The signal-reception seam (wolf-wws ws04 consumes this)
+# The signal-reception seam (the wolf-wws server consumes this)
 
-Frozen by s114 (c30-signals, wolf-lang#126). This is the stable surface
+Frozen by `d99d81a` (c30-signals, wolf-lang#126). This is the stable surface
 wolf-wws `-s reload|quit|stop` and the zero-downtime upgrade path listen
 on. Normative spec: `spec/11-os.md` §1 `[os.signal]`. Runtime:
 `crates/wolf_rt/src/signal.rs`. Checked lane: `crates/wolf_mem/src/
@@ -35,7 +35,7 @@ surface is the builtin ABI and the names are wws's, the way std.process
 wraps `os_spawn`. New meanings append with the next free bit; nothing
 renumbers.
 
-## How ws04 uses it
+## How the wolf-wws server uses it
 
 ```
 os_signal_listen(RELOAD | TERMINATE | QUIT | UPGRADE)?
@@ -47,9 +47,9 @@ loop {
 
 A supervisor task parks on `os_signal_wait` (a real thread parked with
 blocking compensation, the c19 model). When the surface composes with
-`select` (a later widening), ws04 can `select` a signal against its
+`select` (a later widening), the server can `select` a signal against its
 other work; today it waits. This sprint delivers the event; the
-reload, drain and upgrade logic is ws04's (its ungated half).
+reload, drain and upgrade logic is the server's (its ungated half).
 
 ## Blocking honesty (`[os.signal.wait]`)
 
@@ -69,7 +69,7 @@ reload, drain and upgrade logic is ws04's (its ungated half).
 - Windows (tier-1): POSIX signals do not exist. The meanings map to
   `SetConsoleCtrlHandler`: CTRL_C→`TERMINATE`, CTRL_BREAK→`QUIT`,
   CTRL_CLOSE→`TERMINATE`. `RELOAD`/`UPGRADE` have no Windows analog;
-  ws04's Windows reload/upgrade uses its control channel (the ungated
+  The server's Windows reload/upgrade uses its control channel (the ungated
   half) instead of a signal. Console delivery lands with the Windows
   native backend, and the mapping is spec'd now so the seam is a
   meaning seam.
@@ -77,6 +77,6 @@ reload, drain and upgrade logic is ws04's (its ungated half).
 ## Determinism (`[os.signal.det]`)
 
 Signal arrival is external non-determinism, excluded from
-`--schedules`/`--replay`: it emits no `sched-ev` record. ws04 tests that
+`--schedules`/`--replay`: it emits no `sched-ev` record. Server tests that
 need reproducibility drive the loopback (`os_signal_raise` in-process),
 whose output is causally pinned; they do not replay real OS signals.

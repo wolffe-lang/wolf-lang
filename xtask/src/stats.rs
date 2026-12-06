@@ -1,4 +1,4 @@
-//! Variance-aware statistics for `bench diff` (s01, rustc-perf lineage):
+//! Variance-aware statistics for `bench diff` (rustc-perf lineage):
 //! medians for robustness, MAD for the noise floor.
 
 /// Median of a sample. Returns `None` on an empty slice.

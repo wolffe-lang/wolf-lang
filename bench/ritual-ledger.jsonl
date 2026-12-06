@@ -1,7 +1,7 @@
 # The M2 ritual ledger — one line per ritual, appended by
 # `cargo xtask bench ritual` (lines starting with `#` are this header).
 #
-# THE TICK RULE (s44: "three consecutive nightly runs"): `consecutive`
+# THE TICK RULE (`8e6216b`: "three consecutive nightly runs"): `consecutive`
 # is 0 after any DOES-NOT-HOLD; a HOLDS advances the previous count by
 # one ONLY when >= 12 hours separate it from the previously COUNTED
 # hold — two samples of one thermal state are one tick, however many

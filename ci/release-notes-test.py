@@ -24,7 +24,7 @@ def dry_script():
 
 class DryReleaseNotes(unittest.TestCase):
     def invoke(self, manifest):
-        with tempfile.TemporaryDirectory(prefix="r41-notes-") as d:
+        with tempfile.TemporaryDirectory(prefix="release-notes-") as d:
             d = Path(d)
             (d / "Cargo.toml").write_text(manifest)
             cargo = d / "cargo"

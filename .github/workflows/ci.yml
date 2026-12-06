@@ -1,13 +1,13 @@
 # Local evidence gate: unlabelled PRs are cheap; ci/full-matrix opt in.
 # Existing release labels, nightly tiers and every test command are preserved.
-# PR + trunk CI (s02). Thin wrappers over `cargo xtask` — the commands are
+# PR + trunk CI. Thin wrappers over `cargo xtask` — the commands are
 # the truth; this file is plumbing.
 #
-# THE TIERS (tl21). The org is on GitHub's free plan: 20 concurrent jobs
+# THE TIERS (wolf-lang#754). The org is on GitHub's free plan: 20 concurrent jobs
 # for every repository, 5 of them macOS. A run of every job here is 8 jobs
 # and about 132 job-minutes, 70 of them on macOS (ten green runs,
 # 38201807008 to 38330506230), and every push of every lane paid all of it.
-# (Nine jobs since tl23 split windows build + test into two legs.)
+# (Nine jobs since wolf-lang#770 split windows build + test into two legs.)
 # So the `plan` job (`ci/tiers.py plan`, proven by `ci/tiers-test.py` in the
 # `plan-test` job) decides which jobs a run runs, every other job runs only
 # when the plan names it, and the run's LAST job says which tier it was:
@@ -36,14 +36,14 @@
 #   tier partial  a `workflow_dispatch` naming jobs (`-f jobs=plan-test`):
 #                 a planted break needs one job.
 #
-# THE macOS CAP (tl30): the org has five macOS slots for every repository,
-# busy 55% of the time after the Team plan (tl29), and the merge here held
+# THE macOS CAP (wolf-lang#843): the org has five macOS slots for every repository,
+# busy 55% of the time after the Team plan (pax#97), and the merge here held
 # four of them, the native gauntlet's three shards 49 minutes together,
 # twice a merge (the label's run and the trunk push's). In the last 60 runs
 # with a macOS job, the macOS jobs caught two defects no linux job caught
-# (s246: wolf_rt did not compile for apple; a sent SIGSEGV read as a fault
+# (wolf-lang#789: wolf_rt did not compile for apple; a sent SIGSEGV read as a fault
 # there), both in `build + test (macos-latest)` and the native build shard
-# alike (ci/tl30.md). So `build + test` on macOS stays at the merge, the
+# alike (wolf-lang#843's census). So `build + test` on macOS stays at the merge, the
 # smoke, and the native gauntlet runs every night and before every release
 # tag (`tier release`) instead of twice a merge.
 #
@@ -93,7 +93,7 @@ on:
       - 'crates/wolf_wir/**'
   schedule:
     # Nightly, the release tier, on trunk: every job, the native macOS
-    # gauntlet the merge leaves (tl30) among them; a red night opens the
+    # gauntlet the merge leaves (wolf-lang#843) among them; a red night opens the
     # `nightly-red` issue. (nightly.yml is the deep sweeps: property tests,
     # long fuzzing, benchmarks. It runs none of these jobs.)
     - cron: "7 2 * * *"
@@ -126,7 +126,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # small case-count in PR CI; nightly runs the large sweep (s01 convention)
+  # small case-count in PR CI; nightly runs the large sweep (the project's convention)
   PROPTEST_CASES: "256"
 
 jobs:
@@ -251,11 +251,11 @@ jobs:
     needs: plan
     if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'lint-test')) }}
     runs-on: ubuntu-24.04
-    # s226: trunk ran 29m42s at 7d85c701 with bench smoke (~4–5 min) after the gauntlet, and s226's checked-machine rows add ~3.5 min.
-    # s255: 45 timed out twice on docs-only commits (the job ran 44:43 green at 0c041c2d; trunk's gauntlet step 28 min, s255's 32–37; the setup steps swing 1–11 min).
-    # ld02b: six real static links run once in the gauntlet (ligature#12).
+    # wolf-lang#657: trunk ran 29m42s at 7d85c701 with bench smoke (~4–5 min) after the gauntlet, and wolf-lang#657's checked-machine rows add ~3.5 min.
+    # wolf-lang#859: 45 timed out twice on docs-only commits (the job ran 44:43 green at 0c041c2d; trunk's gauntlet step 28 min, wolf-lang#859's 32–37; the setup steps swing 1–11 min).
+    # wolf-lang#961: six real static links run once in the gauntlet (ligature#12).
     timeout-minutes: 150
-    # r10/#253: the pairing gate (crates/wolf_driver/tests/pairing.rs, D57)
+    # r10/#253: the pairing gate (crates/wolf_driver/tests/pairing.rs)
     # only fires where a sibling lupin binary exists, and no runner had one,
     # so the single gate that compares the two implementations was the single
     # gate CI never ran. PAIRING went stale at lupin v0.1.27 and reddened
@@ -267,12 +267,12 @@ jobs:
       LUPIN: ${{ github.workspace }}/.lupin/lupin
       # ...and may not answer a broken download with a green skip.
       WOLF_PAIRING_REQUIRE_SIBLING: "1"
-      # s149 (#289, #290): the syscall COUNT is a linux measurement and
+      # wolf-lang#306 (#289, #290): the syscall COUNT is a linux measurement and
       # this is the job that makes it. `strace` is installed below, so a
       # tracer that is missing here is a broken job, never a quiet skip
       # — the same asymmetry the pairing gate above uses.
       WOLF_SYSCALL_REQUIRE_STRACE: "1"
-      # kw10 ([abi.interrupt]): the interrupt witness boots an image under
+      # wolf-lang#578 ([abi.interrupt]): the interrupt witness boots an image under
       # QEMU (freestanding_interrupt.rs). QEMU is installed below, so a
       # missing one here is a broken job, never a quiet skip.
       WOLF_INTERRUPT_REQUIRE_QEMU: "1"
@@ -280,11 +280,11 @@ jobs:
       # thrower with the image's g++, so a missing compiler here is a broken
       # job, never a quiet skip.
       WOLF_FOREIGN_UNWIND_REQUIRE: "1"
-      # kw12 ([abi.target.none.alloc]): the freestanding runtime archive is
+      # wolf-lang#592 ([abi.target.none.alloc]): the freestanding runtime archive is
       # built for x86_64-unknown-none (added below), so a skipped archive
       # here is a broken job, never a quiet skip.
       WOLF_RT_NONE_REQUIRE: "1"
-      # s236 ([os.proc.ids.set], [os.fs.owner]): the witnesses that set a
+      # wolf-lang#747 ([os.proc.ids.set], [os.fs.owner]): the witnesses that set a
       # process's ids and change a file's owner run as the super-user
       # inside a throwaway `--network none` container (ids_lanes.rs) —
       # never on the runner itself. This runner has docker and the image
@@ -292,7 +292,7 @@ jobs:
       # job, never a quiet skip.
       WOLF_IDS_REQUIRE_CONTAINER: "1"
       WOLF_IDS_ENGINE: docker
-      # s241 ([os.signal.send.group], [os.signal.send.all], [os.term.group]):
+      # wolf-lang#768 ([os.signal.send.group], [os.signal.send.all], [os.term.group]):
       # the witnesses that signal a group, signal every process and move a
       # process between groups run inside a throwaway `--network none
       # --init` container with a pid namespace of its own
@@ -301,7 +301,7 @@ jobs:
       # a broken job, never a quiet skip.
       WOLF_GROUP_REQUIRE_CONTAINER: "1"
       WOLF_GROUP_ENGINE: docker
-      # s242 ([os.proc.poll]): the witnesses that stop, continue and end a
+      # wolf-lang#771 ([os.proc.poll]): the witnesses that stop, continue and end a
       # job and cut a wait short with a signal run inside a throwaway
       # `--network none` container with NO init (an init that blocks the
       # stop signals hands the block to the jobs; job_wait_lanes.rs) —
@@ -309,13 +309,13 @@ jobs:
       # here is a broken job, never a quiet skip.
       WOLF_JOBWAIT_REQUIRE_CONTAINER: "1"
       WOLF_JOBWAIT_ENGINE: docker
-      # s246 (#785, [os.proc.status]): the core witness's cores-on row
+      # wolf-lang#789 (#785, [os.proc.status]): the core witness's cores-on row
       # (signal_gaps_lanes.rs) needs a FILE core pattern, so the core is
       # written in the container's working directory — the test's own —
       # and removed there; the step below sets one on this throwaway
       # runner, so a skip here is a broken job, never a quiet one.
       WOLF_CORE_REQUIRE: "1"
-      # s247 ([os.proc.fork]): every fork witness runs inside a throwaway
+      # wolf-lang#803 ([os.proc.fork]): every fork witness runs inside a throwaway
       # `--network none` container with NO init (fork_lanes.rs) — never on
       # the runner itself: the hub's and the storm's children are
       # signalled. The same image, so a missing engine here is a broken
@@ -330,12 +330,12 @@ jobs:
       # engine here is a broken job, never a quiet skip.
       WOLF_RESOLVER_REQUIRE_CONTAINER: "1"
       WOLF_RESOLVER_ENGINE: docker
-      # s250 (wolf-lang#817, #810): `wolf test`'s native rows
+      # wolf-lang#825 (wolf-lang#817, #810): `wolf test`'s native rows
       # (test_truth_lanes.rs) build with the runtime the gauntlet's own
       # `cargo test --workspace` builds, so a native tier that cannot
       # build here is a broken job, never a quiet skip.
       WOLF_TEST_NATIVE_REQUIRE: "1"
-      # s267 (wolf-lang#962, [abi.target.main]): the static entry's 24 argv
+      # wolf-lang#963 (wolf-lang#962, [abi.target.main]): the static entry's 24 argv
       # rows (static_entry.rs) link the musl bundle's sysroot and a musl
       # runtime built below, so a missing input here is a broken job,
       # never a quiet skip.
@@ -346,13 +346,13 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: the freestanding runtime's target (kw12, libwolf_rt_none.a)
+      - name: the freestanding runtime's target (wolf-lang#592, libwolf_rt_none.a)
         run: rustup target add x86_64-unknown-none
       - name: the musl portability target (#886)
         run: rustup target add x86_64-unknown-linux-musl
       - name: check the musl build (#886)
         run: cargo check --workspace --locked --target x86_64-unknown-linux-musl
-      - name: the image s236's id and owner witnesses run inside (it
+      - name: the image wolf-lang#747's id and owner witnesses run inside (it
           supplies a C library, sh, id and taskset; the containers
           themselves get no network)
         run: |
@@ -361,7 +361,7 @@ jobs:
           docker run --rm --network none docker.io/library/ubuntu:24.04 sh -c 'id; nproc'
           docker run --rm --network none --init docker.io/library/ubuntu:24.04 sh -c 'echo pid $$; command -v setsid setpriv taskset'
           docker run --rm --network none docker.io/library/ubuntu:24.04 sh -c 'echo pid $$ with no init; grep -E "SigBlk|SigIgn" /proc/self/status'
-      - name: a file core pattern for s246's core witness (#785) — a core is
+      - name: a file core pattern for wolf-lang#789's core witness (#785) — a core is
           written only in the container's working directory, the test's own;
           the runner's own ulimit -c is left as it is
         run: |
@@ -370,17 +370,17 @@ jobs:
           echo "ulimit -c on the runner: $(ulimit -c)"
           docker run --rm --network none docker.io/library/ubuntu:24.04 sh -c 'echo "in a container: ulimit -c $(ulimit -c), hard $(ulimit -Hc)"'
       - name: install native toolchain (gdb for debug-check, lld for the link
-          probe, clang for the s41 release tier — system LLVM is a NAMED
-          toolchain requirement per D33, never a build script; strace is the
-          s149 syscall counter's instrument, the one lobo's ws27 counted with;
-          qemu boots kw10's interrupt witness)
+          probe, clang for the release tier (`c650e73`) — system LLVM is a NAMED
+          toolchain requirement under the no-build-scripts rule, never a build script; strace is the
+          wolf-lang#306 syscall counter's instrument, the one lobo#9 counted with;
+          qemu boots wolf-lang#578's interrupt witness)
         run: sudo apt-get update && sudo apt-get install -y gdb lld clang strace qemu-system-x86
       - name: cache the musl link bundle (ligature#13)
         uses: actions/cache@v4
         with:
           path: .link-bundle-cache
-          key: ld02-musl-link-bundle-8210ac2223d969ab8f0845cc74950a1c68226b58b10dd083cd2e2113acd3e37a
-      - name: the static entry's musl inputs (s267, wolf-lang#962), the bundle's
+          key: musl-link-bundle-8210ac2223d969ab8f0845cc74950a1c68226b58b10dd083cd2e2113acd3e37a
+      - name: the static entry's musl inputs (wolf-lang#963, wolf-lang#962), the bundle's
           sysroot by digest and a musl runtime from this checkout
         run: |
           ci/fetch-entry-bundle
@@ -396,7 +396,7 @@ jobs:
         # The version comes out of PAIRING, so this step tracks the stamp
         # rather than repeating it, and a bumped stamp pointing at a release
         # that does not exist reds here by name. The digest is never typed
-        # (ws21): it is read off the release asset GitHub reports and checked
+        # It is read off the release asset GitHub reports and checked
         # against the bytes that arrived. This runs BEFORE the gauntlet so
         # `cargo xtask ci`'s own test step is the one that compares, which
         # keeps the runner's gauntlet and the laptop's the same gauntlet.
@@ -511,7 +511,7 @@ jobs:
       - name: shared cursor and trampoline layout
         run: cargo test -p wolf_backend abi::variadic -- --nocapture
 
-  # s267 (wolf-lang#962, [abi.target.main]): the static entry's 24 argv
+  # wolf-lang#963 (wolf-lang#962, [abi.target.main]): the static entry's 24 argv
   # rows alone (the gauntlet in lint-test runs them too), selectable for a
   # planted break, against a musl runtime built by `cargo xtask dist-rt`,
   # the link bundle's recipe; its digest is printed twice and the archive
@@ -541,7 +541,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .link-bundle-cache
-          key: ld02-musl-link-bundle-8210ac2223d969ab8f0845cc74950a1c68226b58b10dd083cd2e2113acd3e37a
+          key: musl-link-bundle-8210ac2223d969ab8f0845cc74950a1c68226b58b10dd083cd2e2113acd3e37a
       - name: the bundle's musl sysroot, by digest
         run: ci/fetch-entry-bundle
       - name: the musl runtime by the bundle's recipe (cargo xtask dist-rt)
@@ -560,7 +560,7 @@ jobs:
           path: target/dist/wolf-rt-*-x86_64-unknown-linux-musl.tar.gz
 
   native-macos:
-    # s59: the native tier's second platform; s127 lit the RELEASE tier
+    # `7a77edd`: the native tier's second platform; `63454f6` lit the RELEASE tier
     # on it too. The same gauntlet, on the host the compiler came home
     # to — Apple clang compiles the release tier's IR and links
     # (automatic ad-hoc signing), lldb drives the debug transcripts,
@@ -570,7 +570,7 @@ jobs:
     # alone keeps its named skip — its ceilings are linux/x86-64
     # measurements (rig-pinned, D5).
     #
-    # s195: sharded. The one-job gauntlet took 21.4–27.5 min on trunk's
+    # wolf-lang#505: sharded. The one-job gauntlet took 21.4–27.5 min on trunk's
     # six runs e0466d7c..abf4e5cf (2026-10-01) and bb060157's was
     # cancelled at the 30-minute limit. Per step, from the job logs'
     # timestamps: `test` 456–744 s, `lane-coverage` 510–594 s (70–73 %
@@ -585,9 +585,9 @@ jobs:
     # the whole list in one process, so the gauntlet's content is one
     # list on both hosts; only the macOS wall is divided.
     #
-    # tl30 (the macOS cap): `tier release` alone runs it, the nightly and a
+    # wolf-lang#843 (the macOS cap): `tier release` alone runs it, the nightly and a
     # release lane's label; the merge (`tier full`) leaves it out and keeps
-    # `build + test (macos-latest)` as its macOS smoke (ci/tl30.md).
+    # `build + test (macos-latest)` as its macOS smoke (wolf-lang#843's census).
     name: native gauntlet (macOS aarch64, ${{ matrix.shard }})
     needs: plan
     if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'native-macos')) }}
@@ -595,7 +595,7 @@ jobs:
     timeout-minutes: ${{ matrix.timeout }}
     env:
       WOLF_RT_NONE_REQUIRE: "1"
-      # s250: the native rows of `wolf test` (test_truth_lanes.rs), as
+      # wolf-lang#825: the native rows of `wolf test` (test_truth_lanes.rs), as
       # on linux: the build shard's tests build the runtime first.
       WOLF_TEST_NATIVE_REQUIRE: "1"
     strategy:
@@ -604,8 +604,8 @@ jobs:
         include:
           # worst measured: test 744 s + clippy 33 s + setup ≈ 14 min;
           # wolf-lang#837: ~29 min when it passed on 2026-10-20 (runs
-          # 39380940132, 39364850695), cancelled at 30 on s251's and
-          # s252's full runs, so 45 (tl23's windows margin).
+          # 39380940132, 39364850695), cancelled at 30 on wolf-lang#823's and
+          # wolf-lang#824's full runs, so 45 (wolf-lang#770's windows margin).
           # wolf-lang#1278: its ten runs to 2026-12-01 took 24.5 to 43.2
           # min (run 46710143752 at a4c84064: 41.4), and run 46733499226
           # was cancelled at 45 twice with the same cache key and the same
@@ -627,7 +627,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: the freestanding runtime's target (kw12, libwolf_rt_none.a)
+      - name: the freestanding runtime's target (wolf-lang#592, libwolf_rt_none.a)
         run: rustup target add x86_64-unknown-none
       - name: clang version floor (the release tier requires >= 15)
         run: clang --version
@@ -635,7 +635,7 @@ jobs:
         run: cargo xtask ci --plan
       - name: gauntlet shard ${{ matrix.shard }}
         run: cargo xtask ci --shard ${{ matrix.shard }}
-      # s204 (ruling #29): the gates shard's dist-smoke leaves the macOS
+      # wolf-lang#647: the gates shard's dist-smoke leaves the macOS
       # archive it built and smoke-ran, std/ included, in target/dist. It
       # is kept a few days so a release-shaped rehearsal can unpack the
       # very bytes on a mac with no compiler build there.
@@ -668,7 +668,7 @@ jobs:
           done
 
   build-test:
-    # tl23: windows runs in two legs. As one job it ran 28-30 min of its
+    # wolf-lang#770: windows runs in two legs. As one job it ran 28-30 min of its
     # 30 on a cold cache (build 1.8 min, test 3 min compile + 10 run,
     # lane-coverage 5.5, dist 7.5 of which the release build is all but
     # seconds) and was cut at the limit during `dist` (38806507495,
@@ -677,8 +677,8 @@ jobs:
     # test, the `rung` leg build + lane-coverage + dist: each about half
     # the work, on its own runner and its own cache (the leg is the
     # cache's `key`). Every step still runs on windows; macOS is one leg.
-    # tl30: the macOS leg is the merge's macOS smoke (the native gauntlet
-    # is `tier release`'s): it caught both of s246's macOS defects.
+    # wolf-lang#843: the macOS leg is the merge's macOS smoke (the native gauntlet
+    # is `tier release`'s): it caught both of wolf-lang#789's macOS defects.
     name: build + test (${{ matrix.os }}${{ matrix.leg && format(', {0}', matrix.leg) || '' }})
     needs: plan
     if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'build-test')) }}
@@ -714,7 +714,7 @@ jobs:
         with:
           key: ${{ matrix.leg }}
           save-if: ${{ github.ref == 'refs/heads/trunk' }}
-      - name: the freestanding runtime's target (kw12, libwolf_rt_none.a)
+      - name: the freestanding runtime's target (wolf-lang#592, libwolf_rt_none.a)
         run: rustup target add x86_64-unknown-none
       # wolf-lang#1155: clippy over every target on the macOS host, where the
       # cfg(linux) test modules are dead code: a helper or import used only
@@ -731,12 +731,12 @@ jobs:
         # and so not required, on windows.
         env:
           WOLF_TWO_ADDRESS_REQUIRE: ${{ runner.os == 'macOS' && '1' || '' }}
-      # s60a: the windows native rung. The clif gate is open on this
+      # wolf-lang#207: the windows native rung. The clif gate is open on this
       # host, so the corpus runs natively here — `lane-coverage` is the
-      # windows floor line (259/255/0/274/0 at the s60a bring-up with 21
-      # rows refused by construct name; 261/278/0/295/0 since s60b's
+      # windows floor line (259/255/0/274/0 at the wolf-lang#207 bring-up with 21
+      # rows refused by construct name; 261/278/0/295/0 since wolf-lang#218's
       # task layer, reactor, and signal surface crossed — native at
-      # macOS parity; the release lane stays DARK by design until s60c).
+      # macOS parity; the release lane stays DARK by design until the windows LLVM release tier lands).
       # `dist` is the learner path: the archive is built, unpacked
       # somewhere else, and its `wolf.exe` builds and runs
       # corpus/hello.lu. macOS runs both inside its own gauntlet.
@@ -762,7 +762,7 @@ jobs:
       - run: rustup target add x86_64-unknown-freebsd
       - run: cargo check --workspace --target x86_64-unknown-freebsd
 
-  # The verdict (tl21), last: named for the tier the plan chose, and red
+  # The verdict (wolf-lang#754), last: named for the tier the plan chose, and red
   # unless the plan succeeded, the jobs it chose are that tier's, every one
   # of them succeeded and every other job was skipped (`ci/tiers.py
   # verdict`). `!cancelled()`, never `always()`: under `always()` a
@@ -793,7 +793,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: python3 ci/tiers.py verdict
 
-  # tl30 (tl28's shape): a red NIGHTLY opens one issue (`ci/nightly-red.sh`,
+  # wolf-lang#843 (boreutils#42's shape): a red NIGHTLY opens one issue (`ci/nightly-red.sh`,
   # its dedupe the title `nightly red: ci on trunk`, label `nightly-red`),
   # or comments on it while it is open, so what the merge leaves to the
   # nightly reaches the next lane on wolf-lang instead of the Actions tab.

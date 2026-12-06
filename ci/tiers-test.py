@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ci/tiers-test.py — the planner's own proof (tl21; tl30's release tier and
+"""ci/tiers-test.py — the planner's own proof (wolf-lang#754; wolf-lang#843's release tier and
 the nightly's issue). python3, git and bash only.
 
     ci/tiers-test.py
@@ -7,7 +7,7 @@ the nightly's issue). python3, git and bash only.
   T1  the tiers by event: the nightly, a dispatch with tier release and
       the `release-matrix` label are release, every job; a trunk push, a
       dispatch with no input or tier full, and the `full-matrix` label are
-      full, every job but the native macOS gauntlet (tl30); another label's
+      full, every job but the native macOS gauntlet (wolf-lang#843); another label's
       `labeled` event is a noop, and so is `full-matrix` added beside
       `release-matrix`; a dispatch that names jobs is partial, and refuses
       a job that is none of the workflow's or whose needs it leaves out, a
@@ -131,7 +131,7 @@ wf = open(WORKFLOW, encoding="utf-8").read()
 JOBS = re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", wf[wf.index("\njobs:\n"):], re.M)
 EVERY = [j for j in JOBS if j not in ("plan", "tier", "nightly-red")]
 PR_JOBS = ["plan-test", "lint-test", "fuzz-smoke"]
-# tl30, the macOS cap: the merge's jobs are every job but the native macOS
+# wolf-lang#843, the macOS cap: the merge's jobs are every job but the native macOS
 # gauntlet, which the release tier (the nightly, a release lane) runs.
 MERGE = [j for j in EVERY if j != "native-macos"]
 
@@ -242,7 +242,7 @@ def vexpect(name, needs, want):
 failed = {"result": "failure", "outputs": {}}
 vexpect("a green full run", run_of("full", MERGE), 0)
 vexpect("a green release run", run_of("release", EVERY), 0)
-vexpect("a full run that ran the native macOS gauntlet (the merge before tl30)", run_of("full", EVERY), 1)
+vexpect("a full run that ran the native macOS gauntlet (the merge before wolf-lang#843)", run_of("full", EVERY), 1)
 vexpect("a release run without the native macOS gauntlet", run_of("release", MERGE), 1)
 vexpect("a green pr run", run_of("pr", PR_JOBS), 0)
 vexpect("a noop run", run_of("noop", []), 0)
@@ -316,12 +316,12 @@ say("native-macos" in EVERY and "native-macos" not in plan(["crates/wolf_sema/sr
     and "native-macos" not in plan(["CHANGELOG.md"], event="pull_request", action="labeled", label="full-matrix", labels="full-matrix")["jobs"]
     and "native-macos" in plan(event="schedule")["jobs"]
     and "native-macos" in plan(["CHANGELOG.md"], event="pull_request", action="labeled", label="release-matrix", labels="release-matrix")["jobs"],
-    "T4 the native macOS gauntlet is the release tier's alone: the nightly and the release-matrix label run it, the merge does not (tl30)")
+    "T4 the native macOS gauntlet is the release tier's alone: the nightly and the release-matrix label run it, the merge does not (wolf-lang#843)")
 BT_LEGS = plan(event="push").get("matrix", {}).get("matrix_build_test", [])
 say(re.findall(r"^    runs-on: (.*)$", blocks["build-test"], re.M) == ["${{ matrix.os }}"]
     and "        include: ${{ fromJSON(needs.plan.outputs.matrix_build_test || '[]') }}\n" in blocks["build-test"]
     and any(l.get("os") == "macos-latest" for l in BT_LEGS),
-    "T4 the merge keeps a macOS smoke: build + test on macos-latest, its legs the plan's (tl30)")
+    "T4 the merge keeps a macOS smoke: build + test on macos-latest, its legs the plan's (wolf-lang#843)")
 say("contains(github.event.pull_request.labels.*.name, 'release-matrix') && 'release'" in g
     and "github.event.label.name != 'release-matrix'" in g, "T4 the release-matrix run is a concurrency group of its own, and the label starts it")
 n = blocks.get("nightly-red", "")
@@ -337,7 +337,7 @@ say("variadic-abi" not in PR_JOBS and "variadic-abi" in plan(event="push")["jobs
     "the focused variadic job is full/release and explicit partial dispatch, not a second PR gauntlet")
 expect("static-entry plants run only their selected job", plan(event="workflow_dispatch", jobs="static-entry"), "partial", ["static-entry"])
 say("static-entry" not in PR_JOBS and "static-entry" in plan(event="push")["jobs"],
-    "the focused static-entry job (s267) is full/release and explicit partial dispatch; lint-test's gauntlet runs its rows on a PR")
+    "the focused static-entry job (wolf-lang#963) is full/release and explicit partial dispatch; lint-test's gauntlet runs its rows on a PR")
 
 expect("tool reporting plants run only their selected job", plan(event="workflow_dispatch", jobs="tool-details"), "partial", ["tool-details"])
 say("tool-details" not in PR_JOBS and "tool-details" in plan(event="push")["jobs"],

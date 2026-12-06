@@ -5,7 +5,7 @@ set -euo pipefail
 pin=996a3ccdf160923757c4ce6aa474efdffa2135b3
 root=$(git rev-parse --show-toplevel)
 tree=${1:-$root/target/test-clef}
-# s267: the tree must be its OWN checkout. rust-cache restores target/ with
+# wolf-lang#963: the tree must be its OWN checkout. rust-cache restores target/ with
 # what it kept of an earlier run's clone, and in a tree whose .git directory
 # survives but no longer holds a repository, `git -C "$tree"` silently
 # answers the enclosing wolf-lang checkout instead (the pin test below then

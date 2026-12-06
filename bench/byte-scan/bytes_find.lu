@@ -1,5 +1,5 @@
 //! member: false
-//! s200 (wolf-lang#411) micro-benchmark, the LINE SPLITTER: the same count
+//! wolf-lang#627 (wolf-lang#411) micro-benchmark, the LINE SPLITTER: the same count
 //! walked hit to hit with `bytes_find` — what `head -n`, `cat -n` or a
 //! tokenizer does — so its cost per line is on record beside the count's.
 

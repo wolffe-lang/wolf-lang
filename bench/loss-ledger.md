@@ -1,12 +1,12 @@
-# The T1 loss ledger (s44, re-measured s75, RE-MEASURED WHOLE s79)
+# The T1 loss ledger (`8e6216b`, re-measured `c7b7f02`, RE-MEASURED WHOLE `5b73bd8`)
 
 Every kernel wolf loses, diagnosed. The contract's classification:
 
-- **(a)** the fact exists in WIR but was not encoded or used (an s41
-  metadata or s42 pass gap);
-- **(b)** the fact does not exist yet (a checker or s26 lowering gap — files
+- **(a)** the fact exists in WIR but was not encoded or used (a `c650e73`
+  metadata or `c055bf8` pass gap);
+- **(b)** the fact does not exist yet (a checker or lowering gap — files
   into the c04/c05 backlog);
-- **(c)** LLVM dropped or ignored our metadata (grow the s41 fuzz corpus;
+- **(c)** LLVM dropped or ignored our metadata (grow the `c650e73` fuzz corpus;
   consider the mid-end taking the rewrite over);
 - **(d)** the win requires UB we renounced, or a deliberate semantic.
 
@@ -20,7 +20,7 @@ x86-64. `perf` was unavailable on this host, so instruction counts are
 absent; `llvm-profdata` refused the profile (version skew against clang
 22), so the PGO scrutiny lane is absent. **The host was not quiet**: other
 agents were building on the same machine at load 4–6 throughout, which is
-why several layout floors below are 15–48% where s75 measured 2–9%. Those
+why several layout floors below are 15–48% where `c7b7f02` measured 2–9%. Those
 floors are upper bounds that include host noise, not layout alone; M2 is
 decided on the dedicated runner (protocol §7), and this is not it. All
 three facts are recorded so nobody reads them as results.
@@ -33,7 +33,7 @@ kernels WIN or TIE (`list_alloc` 2.53x, `c2_ecs_sweep` 1.90/1.65x,
 `d1_utf8_validate` 1.49/1.14x, `aos_dot` 1.05x, `alias_daxpy` 1.02/0.98x,
 `e2_checksum` 1.03/0.99x) and seven lose by more than 10%.
 
-**Nothing in the compiler changed at s79.** The suite moved from 0.191x to
+**Nothing in the compiler changed at `5b73bd8`.** The suite moved from 0.191x to
 0.476x because the rig was measuring the wrong things, in three ways that
 four sprints had found and none of which the rig itself could see:
 
@@ -43,11 +43,11 @@ four sprints had found and none of which the rig itself could see:
 | `b3_churn/ref.c`'s malloc was **deleted by clang** — the naive baseline executed no allocation | the baseline went 2.6 → 7.2 ns/op, i.e. 2.9x slower and now real. Together with the runtime fix on the wolf side (5.4x), `b3_churn` moves 0.003x → 0.043x |
 | the wolf lanes were **1–6 ms under a 1 ms clock** (#84) | `alias_daxpy` and `c2_ecs_sweep` were ONE TICK; family C's headline 2.086x was a 1–3 bucket reading and is 1.36x when measured |
 
-Per family, across all four sprints and both s79 runs:
+Per family, across all four sprints and both `5b73bd8` runs:
 
-| family | s44 | s75/s77 | **s79 A / B** | reading |
+| family | `8e6216b` | `c7b7f02` / byte views | **`5b73bd8` A / B** | reading |
 |---|---|---|---|---|
-| A aliasing | 0.004x | 0.405x | **0.366 / 0.366** | LOWER than s75: the s75 number was 1–2 clock ticks |
+| A aliasing | 0.004x | 0.405x | **0.366 / 0.366** | LOWER than `c7b7f02`: the `c7b7f02` number was 1–2 clock ticks |
 | B arena | 0.031x | 0.054x | **0.330 / 0.330** | 6x, and none of it is the compiler: the -O0 runtime and a deleted malloc |
 | C layout | 0.032x | 2.086x | **1.410 / 1.321** | still the family that wins its thesis, at a third less than the bucket-reading claimed |
 | D strings | 0.012x | 0.062x | **0.316 / 0.302** | 5x, all of it the release runtime; `d1` still wins |
@@ -67,9 +67,9 @@ now a TIE against naive C and a 1.7x LOSS against `-march=native`.
 
 Worth stating plainly, because it is the finding that outlives these
 numbers: **every one of the three was found by a sprint doing something
-else** — s76 found the runtime and the malloc while chasing family B, s78
+else** — `fa1ede7` found the runtime and the malloc while chasing family B, `7935cbd`
 found the clock while chasing the sentinel. The rig had no instrument
-pointed at itself. s79 adds three:
+pointed at itself. `5b73bd8` adds three:
 
 - the report names the runtime it linked (`runtime_build` record, and the
   label in every wolf lane's `config`);
@@ -86,7 +86,7 @@ The second fault gets the instrument it can have: a kernel declares
 the compiled naive binary stops referencing them (verified against the
 broken `b3_churn` binary, which it flags, and the fixed one, which it
 passes). That catches deleted allocations — the general case, a deleted
-loop, leaves no missing symbol, so s79 also audited all 19 C sources by
+loop, leaves no missing symbol, so `5b73bd8` also audited all 19 C sources by
 hand (scaling test plus disassembly; method and results in
 `bench/protocol.md` §11) and that half remains a manual procedure. The
 manual audit found the one deleted allocation and one kernel —
@@ -128,7 +128,7 @@ wall — the resolution every wolf number here is read through.
 
 Notes a reader should not have to dig for. `e3_index_arith`'s Rust lane
 folds its workload (9.7e-6 ns/op) and contributes no comparison, as it has
-since s44 — the guard catches it, so the rustc geomeans are over 12
+since `8e6216b` — the guard catches it, so the rustc geomeans are over 12
 kernels, not 13. The expert-C column exists for six kernels only.
 `a5_hoist_call`'s table row above predates its #97 redesign (2026-08-20)
 and measured a folded loop, not the kernel's thesis; the redesigned
@@ -136,18 +136,18 @@ kernel's numbers live in G7's closing subsection. `alias_daxpy` losing 1.7x to `
 while tying naive C is the honest shape of family A on this host: the
 gated lane is the friendliest of the four, every time.
 
-## G1 — CLOSED at s75: the container is no longer a call
+## G1 — CLOSED at `c7b7f02`: the container is no longer a call
 
 **Was classification (b), and it was the whole story for 10 of the 12
-s44 losses.**
+`8e6216b` losses.**
 
-At s44 every element access was an out-of-line call:
+At `8e6216b` every element access was an out-of-line call:
 `xs[i]` lowered to `__wolf_rt_list_read(hdr, idx, out_slot)` through a
 caller stack slot, with the bounds check inside the callee. LLVM could not
 vectorize across it, could not see the memory, and every `noalias`, scope
 and `!range` fact the compiler correctly emitted had nothing to license.
 
-s75 lowers indexing, iteration and assignment to `ptr.off` + `load`/`store`
+`c7b7f02` lowers indexing, iteration and assignment to `ptr.off` + `load`/`store`
 through two token-rooted regions (`region.foreign`: one for container
 headers, one for element buffers — always separate allocations, so the
 disjointness is a theorem). What remains in `wolf_rt` is what genuinely
@@ -160,14 +160,14 @@ ever produced from wolf. Family C now measures layout: `c2_ecs_sweep`'s SoA
 idiom beats naive C's AoS cache-line tax 2.9x, which is the number the
 family was written to produce.
 
-### s79 corrections to the two family-A/C claims above
+### `5b73bd8` corrections to the two family-A/C claims above
 
-**`c2_ecs_sweep`'s 2.9x was a one-tick reading.** At s75's sizes the wolf
+**`c2_ecs_sweep`'s 2.9x was a one-tick reading.** At `c7b7f02`'s sizes the wolf
 lane ran **1 ms** — one tick of `time_now_ms`, so the measurement had
 100% quantisation and 2.907x carried no significant digits. Re-measured
 over 240–250 ms: **1.896x / 1.653x**, and `aos_dot` **1.049x / 1.055x**
-against s75's 1.497x. Family C still wins its thesis, and it wins it by
-about a third less than the number that has been quoted since s75.
+against `c7b7f02`'s 1.497x. Family C still wins its thesis, and it wins it by
+about a third less than the number that has been quoted since `c7b7f02`.
 
 **Family A's naive-C lane is not naive, and the audit says so.** In
 `alias_daxpy` and `a2_stencil1d` the hot function is `static` and both
@@ -183,18 +183,18 @@ shape where clang cannot see both buffers at once. Nobody had checked.
 
 ## G6 — the bounds checks that survive are the shape of the next gap
 
-**Classification (a), new at s75.**
+**Classification (a), new at `c7b7f02`.**
 
 Bounds checks stay (X3's sibling: eliminating a check because it is
 provable is optimization; eliminating it because it is inconvenient is
-not). What s75 added is a **relational** π channel in `rangeopt`: the
+not). What `c7b7f02` added is a **relational** π channel in `rangeopt`: the
 comparison that held on the edge into a single-entry block decides a later
 comparison over the same operand PAIR. That is what discharges `xs[i]`
 inside `while i < xs.len` — intervals cannot, because the fact is a
 relation and an interval domain forgets relations by construction.
 
-Where it stops is `a2_stencil1d` (**0.285 / 0.306x re-measured at s79**,
-against s75's 0.368x — the s75 reading was two clock ticks wide, so the
+Where it stops is `a2_stencil1d` (**0.285 / 0.306x re-measured at `5b73bd8`**,
+against `c7b7f02`'s 0.368x — the `c7b7f02` reading was two clock ticks wide, so the
 "regression" is the earlier number being unreadable, not a change in the
 compiler; it vectorizes 0 loops
 against naive C's 2). Its loop is `while i < last` with `last = src.len - 1`,
@@ -210,7 +210,7 @@ generalized from "a limit against a constant K" to "a limit against another
 loop-invariant value", which is what `out.len >= src.len` needs. Both are
 `rangeopt` work with `a2_stencil1d` as the regression test.
 
-**Landed 2026-08-21 (#98), half of it.** The affine half (s78) had already
+**Landed 2026-08-21 (#98), half of it.** The affine half (`7935cbd`) had already
 discharged the three `src` guards; what remained was one bounds guard on
 `out[i]` and two element-add overflow checks. The versioning client now
 takes bounds guards as candidates at all (a br to a trap arm made every
@@ -225,7 +225,7 @@ this host loaded, ratios only: **0.299x → 0.331x** vs naive C; IR volume
 266 → 309 instructions, the one kernel that moved (`kernel_ceiling_history`
 in gates.json carries the decomposition). The two overflow checks stay —
 an opaque `List[int]` element is unbounded intra-procedurally, exactly
-D44's second-addendum caveat — and they are what still blocks
+the checked-arithmetic ruling's second-addendum caveat — and they are what still blocks
 vectorization (rustc sits at C parity here because its release adds wrap).
 Closing them needs element-range facts from the container layer or
 interprocedural value-range summaries; neither exists, and a pre-scan
@@ -242,9 +242,9 @@ free movement: none (0.483x, 0.827x — unchanged within noise).
 > next ritual run.
 
 
-**Classification (a), new at s75, and it is family A's remaining loss.**
+**Classification (a), new at `c7b7f02`, and it is family A's remaining loss.**
 
-### s79 correction: `a5_hoist_call` was never measuring this
+### `5b73bd8` correction: `a5_hoist_call` was never measuring this
 
 **The illustration below is not what the kernel compiles to, and had not
 been for any of its five measurements.** In both lanes the "opaque call"
@@ -252,7 +252,7 @@ is solved and deleted: clang -O3 folds the recursion's closed form, proves
 the callee touches no memory, hoists both loads and vectorizes; wolf's
 release tier inlines `probe` and `opaque`, folds the same recursion and
 hoists the same load (checked in the disassembly of both binaries —
-neither timed region contains a call). The reported 0.172x, and s79's
+neither timed region contains a call). The reported 0.172x, and `5b73bd8`'s
 0.169 / 0.163x, are one folded arithmetic loop against another: clang's
 vectorized, wolf's a scalar chain of checked adds with a `jo` per
 operation. It is a real number about a real difference; it is not about
@@ -315,10 +315,10 @@ bounds checks and four `jo` traps per iteration. wolf's 0.42x is
 family A's honest residue (this G7 gap plus checked-arith), where the
 old 0.16x was an artifact.
 
-The s79 audit blocks in `ref.c`/`kernel.lu` are condensed into the
+The `5b73bd8` audit blocks in `ref.c`/`kernel.lu` are condensed into the
 new headers; the full history stays here.
 
-The original s75 diagnosis, kept because the FACT-side analysis is still
+The original `c7b7f02` diagnosis, kept because the FACT-side analysis is still
 correct — it is the kernel that was wrong, not the gap:
 
 `a5_hoist_call` (0.172x) was meant to be the clean illustration. Its loop reads `src[0]`,
@@ -332,7 +332,7 @@ on the element buffer, because that pointer is LOADED from the header, and
 the noalias channel at v0 reaches LLVM only through parameter attributes and
 region scopes.
 
-s75 deliberately did not fake this: containers share one buffer region, so
+`c7b7f02` deliberately did not fake this: containers share one buffer region, so
 no `!noalias` is claimed between two containers, because `let b = a` copies
 a header pointer and two `List` values may genuinely share one buffer.
 Closing it means propagating a proved-disjoint pair from container values to
@@ -341,7 +341,7 @@ is filed in `docs/backlog.md`.
 
 ### The metadata sentinel, now that it can be read (#84)
 
-At s44 the sentinel read +1.1%; at s75 and s78 it read **+0.0% on all
+At `8e6216b` the sentinel read +1.1%; at `c7b7f02` and `7935cbd` it read **+0.0% on all
 three family-A kernels**, and the ledger explained that as "the channel
 has nothing to license". That explanation was unfalsifiable: the kernels
 ran 1–6 ms against a 1 ms clock, so a bucket was 17–100% wide and both
@@ -363,7 +363,7 @@ The bucket is no longer the limit; the **host** is. Run-to-run spread is
 and `a2_stencil1d` reads NEGATIVE in both runs (the stripped build
 measuring faster). Two honest readings of that: on a machine at load 4–6
 this lane cannot resolve the metadata bonus at all, and it needs the
-dedicated runner before anything is claimed from it; and the s44/s75
+dedicated runner before anything is claimed from it; and the `8e6216b`/`c7b7f02`
 conclusion — that the channel has little to license while the pointers
 that matter are loaded from a header (G7) — is still consistent with the
 data but is no longer *evidenced* by it. The sentinel's job is to price
@@ -398,30 +398,30 @@ design-two failure class. Until it exists, the rule lives in both C
 files' protocol comments: **"ops" counts inner iterations, in every
 lane.**
 
-## G2 — HALF-CLOSED at s77: the byte view lands, the compare does not
+## G2 — HALF-CLOSED with the byte views: the byte view lands, the compare does not
 
 **Was classification (b). The view half is closed; what remains is a
 different call, and it is now measured rather than inferred.**
 
-At s75 `bytes()` did not return a view: it called `__wolf_rt_str_bytes`,
+At `c7b7f02` `bytes()` did not return a view: it called `__wolf_rt_str_bytes`,
 which **materialized a whole `List[int]` — eight bytes of heap per input
 byte** — and `d2_substr_search`'s range slicing was a `__wolf_rt_str_get`
 shim call per comparison. Family D was 0.015x and a byte cost 34–74 ns
 against C's 0.61–0.93.
 
-s77 makes `bytes()` a view over the receiver's own `{ptr, len}` pair (the
+The byte-view change makes `bytes()` a view over the receiver's own `{ptr, len}` pair (the
 same two words every zero-copy subslice already was), with `ptr.off` at
 stride 1 + `load.i8` + `zext` element access and the bounds check in the
-caller — s75's machinery at the stride bytes actually have. `s[a..b]` and
+caller — `c7b7f02`'s machinery at the stride bytes actually have. `s[a..b]` and
 `s.get(a..b)` stop calling the runtime too: `[mem.str.get]`'s domain is two
 unsigned compares plus one guarded byte probe per endpoint, and the result
 is address arithmetic.
 
-Re-measured 2026-08-13, same host and command as the s75 run
+Re-measured 2026-08-13, same host and command as the `c7b7f02` run
 (`--track=t1 --kernels=d1_utf8_validate,d2_substr_search,word_count
 --runs=7`; `perf` and `llvm-profdata` still unavailable on this host):
 
-| kernel | s75 | s77 | ns/byte (wolf vs naive C) | reading |
+| kernel | `c7b7f02` | byte views | ns/byte (wolf vs naive C) | reading |
 |---|---|---|---|---|
 | `d1_utf8_validate` | in the 34–74 ns band | **1.125x WIN** | 0.615 vs 0.751 | the byte walk is now a compiled loop |
 | `d2_substr_search` | 0.014x | **0.014x** | 45.8 vs 0.64 | the slice is free; `==` is the whole cost |
@@ -432,13 +432,13 @@ Re-measured 2026-08-13, same host and command as the s75 run
 naive `clang -O3`, and the same run has it beating `clang -O3
 -march=native` (0.719) and `rustc -O` (0.620) too. That is the first
 family-D win the suite has produced, and it comes from the same lowering
-change family A got at s75. Two independent 7-run measurements put it at
+change family A got at `c7b7f02`. Two independent 7-run measurements put it at
 1.125x and 1.179x against per-kernel floors of 8.3% and 1.0% — the effect
 is real, its second digit is not.
 
 The IR-volume ratchet moved the RIGHT way this time, which is worth a line
-because s75's did not: the corpus figure is **57.8% of the naive lowering
-(n=105), against 58.4% at s75**, and the kernel figure is unchanged at
+because `c7b7f02`'s did not: the corpus figure is **57.8% of the naive lowering
+(n=105), against 58.4% at `c7b7f02`**, and the kernel figure is unchanged at
 87.2%. An inline domain test is more instructions than a call, but a call
 also carried a stack slot, an out-parameter store and a reload, and the
 slot is what dominated.
@@ -452,11 +452,11 @@ call for a five-byte compare is. Classification **(b)**: the fix is to stop
 handing five bytes to an opaque shim — a length guard plus an inline byte
 compare for short operands, or a route to `memcmp` so LLVM can see and
 specialize it. `d2_substr_search` is its regression test. Filed, not fixed
-here: s77's contract is views, and `==` is not a view.
+here: the byte-view contract is views, and `==` is not a view.
 
 **d2 re-measured 2026-08-21, and the residual re-locates (the retry's
 0.831x, quiet host).** The prescription above was CASHED between its
-filing and this reading: s81 inlined the equality itself, and the LLVM
+filing and this reading: `e794ea7` inlined the equality itself, and the LLVM
 tier's inliner had constant-propagated the literal's length through
 `count_occurrences` and unrolled the scan — the before-binary already
 contained no `str_eq` call and no dynamic-bound loop (objdump, this
@@ -478,17 +478,17 @@ builds a `List[str]` — one materialization pass over 72 000 word views per
 call — so the kernel measures an allocation, exactly as `bytes()` did. A
 lazy `words()` cannot be inlined the way `bytes()` was: `split_whitespace`
 is Unicode `White_Space`, so the scan needs a real character predicate, not
-a byte test. It wants the D28 iterator protocol plus a runtime classifier
+a byte test. It wants the iterator protocol plus a runtime classifier
 entry, which is a sprint, not a patch. Until then family D's geomean is
 carried by one kernel and the ledger says so.
 
-### s79 re-measurement of family D: the residual was half runtime build
+### `5b73bd8` re-measurement of family D: the residual was half runtime build
 
-Every number in the s77 table above was taken against an **-O0
+Every number in the byte-view table above was taken against an **-O0
 `libwolf_rt.a`**, and family D is the family that calls the runtime most.
 Same kernels, same host, release runtime, sizes recalibrated:
 
-| kernel | s77 (debug rt) | **s79 A / B** | ns/byte wolf vs naive C (A) |
+| kernel | byte views (debug rt) | **`5b73bd8` A / B** | ns/byte wolf vs naive C (A) |
 |---|---|---|---|
 | `d1_utf8_validate` | 1.125x | **1.487 / 1.136** | 0.579 vs 0.861 |
 | `d2_substr_search` | 0.014x | **0.111 / 0.130** | 5.89 vs 0.65 |
@@ -508,18 +508,18 @@ second run's floor is host noise, and the honest summary is that `d1`
 wins by somewhere between "clearly" and "not measurably" on a loaded
 machine.
 
-### s84 — G2 CLOSED: `words()` stops materializing, and family D reaches 1.000x
+### `27cdb14` — G2 CLOSED: `words()` stops materializing, and family D reaches 1.000x
 
-s81 inlined `==` and s84 made `words()`/`lines()`/`split()` lazy
+`e794ea7` inlined `==` and `27cdb14` made `words()`/`lines()`/`split()` lazy
 (`[mem.str.view]`): in a `for` head they walk the receiver's own bytes
 and yield subslices of it, so there is no `List[str]`, no push per
 element, and — with the `White_Space` predicate inline — no call in the
-loop at all. Same host and command as the s77/s79 runs
+loop at all. Same host and command as the byte-view and `5b73bd8` runs
 (`--track=t1 --kernels=d1_utf8_validate,d2_substr_search,word_count
 --runs=7`, release runtime; `perf` and `llvm-profdata` still
 unavailable), single run:
 
-| kernel | s77 | s79 | **s84** | ns/byte wolf vs naive C |
+| kernel | byte views | `5b73bd8` | **`27cdb14`** | ns/byte wolf vs naive C |
 |---|---|---|---|---|
 | `d1_utf8_validate` | 1.125x | 1.487 / 1.136 | **1.227x WIN** | 0.674 vs 0.827 |
 | `d2_substr_search` | 0.014x | 0.111 / 0.130 | **0.871x LOSS** | 0.804 vs 0.700 |
@@ -536,13 +536,13 @@ rig can resolve. What it does NOT beat is `clang -O3 -march=native`
 (0.649x): the C scan vectorizes and the wolf loop does not, which is
 the next question rather than this one.
 
-`d2_substr_search`'s move (0.111 → 0.871) is s81's equality inlining
+`d2_substr_search`'s move (0.111 → 0.871) is `e794ea7`'s equality inlining
 finally showing up in a family-D measurement; the ledger had not been
 re-run since. G2's two named residuals — "the compare is a call" and
 "`words()` materializes" — are both gone, and family D is the first
 family to reach the M2 primary bar exactly.
 
-The D rows in the full table above are the s79 run and are now stale;
+The D rows in the full table above are the `5b73bd8` run and are now stale;
 they are left as-is rather than half-updated, because a three-kernel
 Run A cannot be spliced into a thirteen-kernel A/B without lying about
 which run each number came from. The next full-suite sweep supersedes
@@ -556,13 +556,13 @@ and a push per element, and that is more IR than a decision tree.
 
 ## G5 — `List` allocates outside the region it lives in (family B)
 
-**Classification (b), new diagnosis at s75.** Family B is 0.049x, and
+**Classification (b), new diagnosis at `c7b7f02`.** Family B is 0.049x, and
 `b3_churn` is 0.004x — 720 ns per request against naive C's 2.67.
 
 The kernel is `region scratch { var buf = List[Req](); … }`: sixteen pushes
 into a scratch region, then wholesale free. Except the `List` is not in the
 scratch region. `wolf_rt::list` allocates headers and buffers with
-`ambient_alloc`, which is the **process root region** at this tier (s40's
+`ambient_alloc`, which is the **process root region** at this tier (`73ea338`'s
 design note says so; `[mem.region.create.3]` is satisfied by construction,
 just not usefully). So `region scratch { }` frees nothing the container
 used, every request leaks into a bump arena that only grows, and the
@@ -578,10 +578,10 @@ The fix is to give `List` the ambient region it is lexically in — the
 runtime needs a current-region handle at the allocation site, and lowering
 already knows which region that is. Until it lands, family B cannot be
 scored on its own thesis, and no amount of element-access work will move it
-(s75 moved it 0.031x → 0.049x, which is the container-read half and nothing
+(`c7b7f02` moved it 0.031x → 0.049x, which is the container-read half and nothing
 else).
 
-### s76 update — the placement is fixed; the SCORE barely moves, and here is why
+### `fa1ede7` update — the placement is fixed; the SCORE barely moves, and here is why
 
 Containers now allocate in the ambient region at their site, header and
 buffer both, and a `region` block reclaims every byte they used (the
@@ -591,8 +591,8 @@ the thing being measured. The number, though:
 
 | | family B geomean | `b3_churn` vs naive C |
 |---|---|---|
-| s75 (leaking) | 0.049x | 0.004x |
-| s76 (placed) | 0.054x | 0.003x |
+| `c7b7f02` (leaking) | 0.049x | 0.004x |
+| `fa1ede7` (placed) | 0.054x | 0.003x |
 
 Two measurement facts have to be on the table before that table means
 anything.
@@ -615,7 +615,7 @@ anything.
    that defeats the elision (`ref.c` should escape the buffer) before family
    B has a scoreable opponent.
 
-En route, s76 found and fixed a real cost the leak had been hiding: a
+En route, `fa1ede7` found and fixed a real cost the leak had been hiding: a
 region's first chunk was 16 KiB of `calloc`, which a scratch region using
 430 bytes paid in full, every request. Once the container actually landed in
 the region that made `b3_churn` **3x slower** than the leaking version
@@ -630,9 +630,9 @@ allocation is now cheap; the CALL is what is left). G5's placement half is
 closed; its throughput half is a measurement-rig problem first and an
 inlining problem second.
 
-### s79 — both measurement problems are fixed, and s76's diagnosis was right
+### `5b73bd8` — both measurement problems are fixed, and `fa1ede7`'s diagnosis was right
 
-The two items s76 filed are closed. The rig links the release runtime
+The two items `fa1ede7` filed are closed. The rig links the release runtime
 (worth **5.4x on `b3_churn` and 2.8x on `list_alloc`** at fixed sizes),
 and `b3_churn/ref.c` escapes its buffer to a volatile sink so clang can no
 longer delete the allocation — the naive baseline goes 2.6 → 7.2 ns/op
@@ -641,9 +641,9 @@ disassembly. Family B, re-measured twice:
 
 | | family B | `list_alloc` | `b3_churn` |
 |---|---|---|---|
-| s75 (leaking, -O0 rt, elided malloc) | 0.049x | 0.893–0.946x | 0.004x |
-| s76 (placed, same rig faults) | 0.054x | 0.946x | 0.003x |
-| **s79 A / B** | **0.330 / 0.330** | **2.527 / 2.536x WIN** | **0.043 / 0.043x** |
+| `c7b7f02` (leaking, -O0 rt, elided malloc) | 0.049x | 0.893–0.946x | 0.004x |
+| `fa1ede7` (placed, same rig faults) | 0.054x | 0.946x | 0.003x |
+| **`5b73bd8` A / B** | **0.330 / 0.330** | **2.527 / 2.536x WIN** | **0.043 / 0.043x** |
 
 **`list_alloc` is now the suite's largest win: 11.0 ns/node against naive
 C's 27.8 for malloc-and-free per node.** That is family B's thesis —
@@ -658,7 +658,7 @@ most C has, and do not yet beat the one an expert writes.
 gap.** 173 ns per request against a naive baseline that genuinely mallocs
 and frees, at 7.5. The region create/free pair is not the cost — 16
 `push` calls into a fresh 1 KiB chunk are, plus a region setup per
-request. This is the inlining half of G5 that s76 named, with the
+request. This is the inlining half of G5 that `fa1ede7` named, with the
 measurement fog removed: no leak, no elided baseline, no -O0 runtime, and
 a 40x gap that belongs to `push` being an opaque call per element.
 
@@ -683,7 +683,7 @@ unchanged).
 | `__memset_avx2` | 6.1% | zeroing a 1 KiB chunk for a 264-byte need |
 | `__wolf_rt_region_alloc` + growth | ~5% | bump path + `RawVec` machinery |
 
-**The control confirms s79's call**: dropping the region pair makes the
+**The control confirms `5b73bd8`'s call**: dropping the region pair makes the
 kernel 1.65x SLOWER (145 → 240 ns/op same host, ratio stable across
 runs), because ambient chunks ladder toward `CHUNK_MAX` = 1 MiB and
 every new chunk is `vec![0u8; cap]` — zeroed in full. The region pair
@@ -717,7 +717,7 @@ is a diagnosis, not a fix.
 ### #113 — both fix shapes landed, and the split says they hit
 
 Fixes 1 and 2 above are in (the inline push fast path in lowering; the
-pooled, non-zeroing `MaybeUninit` chunks in `wolf_rt`, with the s76
+pooled, non-zeroing `MaybeUninit` chunks in `wolf_rt`, with the `fa1ede7`
 determinism aid kept in DEBUG builds by name — see `native::new_chunk`
 — and the same de-zeroing applied to the root arena the control had
 convicted). Conditions: same i7-10870H, LOADED host (load 1.5–2.7,
@@ -745,7 +745,7 @@ recorded not chased: the ungated PGO lane reads b3 at −10.1% against
 an 8.5% floor on this loaded host — re-read it on a quiet host
 before believing it.
 
-### b3r — the fresh split after s99, and the alloc that was hiding
+### b3r — the fresh split after `ceca1d1`, and the alloc that was hiding
 
 Conditions: same i7-10870H, LOADED host (sibling lanes live), callgrind
 over 2 000 requests at ceca1d1; instruction counts exact, wall ratios
@@ -766,7 +766,7 @@ closed region fails the compare, so the empty case needs no branch),
 a running `owned` total replaces the free-time walk, and both pools
 live behind ONE thread-local RefCell so a free is one visit. The
 chunk-open half is `#[cold]` out of line. Debug zeroing unchanged
-(the s76 aid, by name); `LIVE_REGION_BYTES` moves at exactly the same
+(the `fa1ede7` aid, by name); `LIVE_REGION_BYTES` moves at exactly the same
 boundaries; oversize and ladder behavior byte-identical.
 
 | | before (ceca1d1) | after |
@@ -778,7 +778,7 @@ boundaries; oversize and ladder behavior byte-identical.
 
 **What is left is not the runtime's:** `_Wmain` is 42.1% (844k — the
 16 inlined push fast paths and the checked adds on loaded values, the
-midend's items: s99 could not prove element loads here and family E
+midend's items: `ceca1d1` could not prove element loads here and family E
 owns the adds); `list_push` out-of-line 7.2% (the two growth calls,
 by design); `memcpy` 4.4% (growth copies). The largest remaining
 runtime row is the free's single TLS visit (~44 Ir/request), which is
@@ -794,10 +794,10 @@ printer's RPO re-sort hid it. `Builder::finish` now hands out
 canonical reachable-RPO layout, so the mid-end seam litmus compares
 canonical against canonical — one order everywhere.
 
-### s103 — the push account, and what the shapes actually cost
+### `51f50b5` — the push account, and what the shapes actually cost
 
 Conditions: same host, LOADED (sibling c24 lanes live); callgrind Ir
-exact, 2 000 requests at the s103 base (c9da6d9); wall ratios not
+exact, 2 000 requests at the `51f50b5` base (c9da6d9); wall ratios not
 quoted.
 
 **The per-iteration account (release asm + WIR, fresh):** the contract's
@@ -844,13 +844,13 @@ malloc-once idiom) plus the midend candidates above.
 
 Gate: geomean ≥ 1.000 AND ≤ 3 documented-exception >10% losses,
 thirteen kernels, no exclusions, vs run four's 0.906x. Predictions,
-labeled per the c22 rule: OUT of the loss set — e3 (mechanism, s102
-final-value), a2 (mechanism-conditional, s101 alignment + carry), a5
-(mechanism-conditional, s102 licensor), d2 (measured, out-possible);
+labeled per the c22 rule: OUT of the loss set — e3 (mechanism, `a3f537f`
+final-value), a2 (mechanism-conditional, `262fbed` alignment + carry), a5
+(mechanism-conditional, `a3f537f` licensor), d2 (measured, out-possible);
 REMAIN with exceptions DRAFTED (bench-exceptions.md, unspent until
 run five): b3 (X3 share measured 8.3% — the drafted endpoint;
 push-shape minimal at lowering, midend candidates unclaimed),
-word_count (std-shaped, sc14's `each_word`; class tension recorded in
+word_count (std-shaped, wolf-std's `each_word`; class tension recorded in
 the draft). Geomean movers if mechanisms deliver: e3 +5.5%, a2 +2.2%,
 a5 +5–7%, d2 +0.8% — covering the +10.4% gap roughly twice. Every
 prediction converts to a measured number in the c24 closeout.
@@ -858,7 +858,7 @@ prediction converts to a measured number in the c24 closeout.
 ## G3 — checked arithmetic blocks the vectorizer (family E)
 
 **Classification (d) — a deliberate semantic — with an (a) tail.**
-Unchanged by s75, as expected: family E touches no container.
+Unchanged by `c7b7f02`, as expected: family E touches no container.
 
 | kernel | wolf checked | wolf wrapping | naive C | verdict |
 |---|---|---|---|---|
@@ -867,25 +867,25 @@ Unchanged by s75, as expected: family E touches no container.
 | `e3_index_arith` | 0.1150 | 0.1150 | 0.0576 | LOSS 0.501x, and the checks are NOT the cause |
 
 **X3 tracker: +37.4% geomean across family E** (`e1` +157.9%, `e2` +0.7%,
-`e3` +0.0%), against s44's +38.3% — the same number, re-measured after G1,
-which is what D44 asked for ("Re-measure after G1; this clause may be
+`e3` +0.0%), against `8e6216b`'s +38.3% — the same number, re-measured after G1,
+which is what the checked-arithmetic ruling asked for ("Re-measure after G1; this clause may be
 re-triggered then"). It is re-triggered at the same magnitude, and the
-finding is the same one D44 already ruled on: the cost is **bimodal**, not
+finding is the same one that ruling already settled: the cost is **bimodal**, not
 uniform. Latency-bound loops pay nothing; the one vectorizable reduction
 pays 1.6x, because the check is what stops the vectorizer. Nothing in the
-s75 measurement disturbs D44's reasoning, so D44 stands and this is a
+`c7b7f02` measurement disturbs the ruling's reasoning, so it stands and this is a
 confirmation, not a new decision.
 
 `e3` keeps the (a) tail: checked and wrapping lanes are bit-identical in
 time and neither vectorizes, while naive C's masked scaled-index loop does.
-A genuine s42 canonical-loop gap; the kernel is its regression test.
+A genuine `c055bf8` canonical-loop gap; the kernel is its regression test.
 
-### s79 re-measurement — the same finding, at last with resolution
+### `5b73bd8` re-measurement — the same finding, at last with resolution
 
 Family E never touches a container or the runtime, so it is the family the
 three faults could not distort, and it is the one that moved least:
-**0.578 / 0.527** against s75's 0.587x. The X3 tracker is
-**+37.1% / +43.3% geomean** against s44's +38.3% and s75's +37.4%.
+**0.578 / 0.527** against `c7b7f02`'s 0.587x. The X3 tracker is
+**+37.1% / +43.3% geomean** against `8e6216b`'s +38.3% and `c7b7f02`'s +37.4%.
 
 | kernel | wolf checked (A) | naive C (A) | vs naive A / B | X3 A / B |
 |---|---|---|---|---|
@@ -893,20 +893,20 @@ three faults could not distort, and it is the one that moved least:
 | `e2_checksum` | 0.8524 | 0.8759 | 1.028 / 0.986 TIE | −2.2% / −1.2% |
 | `e3_index_arith` | 0.1290 | 0.0664 | 0.515 / 0.426 | −0.6% / +10.1% |
 
-Bimodal, exactly as D44 ruled: one vectorizable reduction pays 1.65–1.71x
+Bimodal, exactly as ruled: one vectorizable reduction pays 1.65–1.71x
 for the check, and the two latency-bound loops pay nothing measurable
 (both readings sit inside their floors, and `e3`'s +10.1% in run B against
 −0.6% in run A is the host, not the semantics). This is the third
 consecutive re-measurement to re-trigger the D2/X3 revisit clause at the
 same magnitude and reach the same conclusion, and the first one where the
-family-E numbers are known not to be clock artefacts. D44 stands.
+family-E numbers are known not to be clock artefacts. The ruling stands.
 
-### s85 re-measurement — the optimizer gap was an optimizer gap
+### `76820c5` re-measurement — the optimizer gap was an optimizer gap
 
-D44's ruling was a claim about the compiler, not about the language:
+The checked-arithmetic ruling was a claim about the compiler, not about the language:
 the cost is "a mid-end problem (range analysis plus loop versioning
-already in s42's pass list), not a semantics problem". s85 tested it
-by building the two mechanisms D44 named, and the claim survives.
+already in `c055bf8`'s pass list), not a semantics problem". `76820c5` tested it
+by building the two mechanisms it named, and the claim survives.
 
 Both lanes re-measured back to back on one host, 7 runs, the only
 difference between them being the compiler:
@@ -925,7 +925,7 @@ two latency-bound loops are where they always were. A −2.4% geomean
 means checked and wrapping compile to the same loop and the residual
 is host noise, so the honest statement is **X3's measured cost on
 family E is zero, inside the floor** — comfortably under the ~2–3%
-D44 set as its revisit threshold. **The D2/X3 revisit clause is not
+the ruling set as its revisit threshold. **The revisit clause is not
 re-triggered.**
 
 Two cautions on the number, so it is not read as more than it is.
@@ -948,16 +948,16 @@ tail already recorded above, not the semantics.
 **Classification (a), small and cheap, still open.** The emitted IR still
 carries guards against constant divisors (`icmp eq i64 4096, 0` and
 `icmp eq i64 4096, -1`). LLVM folds them, so they cost no run time, but they
-are pure IR volume against issue #70's budget. A small s42 peephole.
+are pure IR volume against issue #70's budget. A small `c055bf8` peephole.
 
 ## Issue #70's two metrics, re-measured
 
-1. **LLVM IR instruction count ≤ 50% of the naive s41 lowering
+1. **LLVM IR instruction count ≤ 50% of the naive `c650e73` lowering
    (geomean):** **NOT MET.** 58.4% across the corpus (n=103 run entries),
-   87.2% across the 13 hot kernels — against s44's 57.7% / 87.5%. The
-   corpus figure moved 0.7 points the WRONG way, and the cause is s75
+   87.2% across the 13 hot kernels — against `8e6216b`'s 57.7% / 87.5%. The
+   corpus figure moved 0.7 points the WRONG way, and the cause is `c7b7f02`
    itself: direct element access emits address arithmetic and a load where
-   a call used to be one instruction, and D43's line brackets add two calls
+   a call used to be one instruction, and line-atomic `print`'s brackets add two calls
    per `print` statement. Both are volume the mid-end cannot remove and
    should not want to. The ratchets in `bench/gates.json` (90% kernels /
    60% corpus) still hold; the contract target does not, and the honest
@@ -965,9 +965,9 @@ are pure IR volume against issue #70's budget. A small s42 peephole.
    for one instruction per access.
 2. **LLVM's share of Tier-R build wall time ≤ 50%:** **MET, and flattered
    by a factor of ~1.8.** The harness reports **19.9%** (geomean, n=13,
-   against s75's figure) — but `t_total` is a build by `target/debug/wolf`,
+   against `c7b7f02`'s figure) — but `t_total` is a build by `target/debug/wolf`,
    a **debug-built front end**, and a slow front end makes LLVM's share
-   look small. This is fault 1 wearing a different hat, and s79 measured
+   look small. This is fault 1 wearing a different hat, and `5b73bd8` measured
    it rather than guessing: same kernels, same IR, best of three, driver
    built `--release`:
 
@@ -987,17 +987,17 @@ are pure IR volume against issue #70's budget. A small s42 peephole.
    CI-time decision (several minutes per nightly) and is left as the
    follow-up rather than taken unilaterally here.
 
-### s79 re-measurement of metric 1
+### `5b73bd8` re-measurement of metric 1
 
 **Still NOT MET, and essentially unmoved: 58.2% across the corpus (n=107,
-10 files refused by Tier-R), 86.8% across the 13 kernels**, against s77's
-57.8% / 87.2% and s44's 57.7% / 87.5%. The corpus sample grew by four
-files (the s78/s79 corpus additions), which accounts for the 0.4-point
+10 files refused by Tier-R), 86.8% across the 13 kernels**, against the byte-view run's
+57.8% / 87.2% and `8e6216b`'s 57.7% / 87.5%. The corpus sample grew by four
+files (the `7935cbd`/`5b73bd8` corpus additions), which accounts for the 0.4-point
 drift on its own. Nothing in this sprint touched lowering, and nothing in
 the numbers suggests otherwise. The `bench/gates.json` ratchets (90%
 kernels / 60% corpus) still hold with room.
 
-## D43 — `print` is line-atomic, measured
+## `print` is line-atomic, measured
 
 Implemented in `wolf_rt` (both tiers inherit it): lowering brackets a print
 statement's segment calls with `__wolf_rt_print_begin` /
@@ -1007,16 +1007,16 @@ per segment.
 
 Measured A/B on the same host, a six-segment interpolated line, 200 000
 lines, median of 5 runs: **1470 ns/line per-segment → 380 ns/line
-line-atomic, a 3.9x speedup.** D43 predicted 3–4x from 1.69 µs → 0.43 µs;
+line-atomic, a 3.9x speedup.** The rule predicted 3–4x from 1.69 µs → 0.43 µs;
 this is the same effect at the same size. Tearing is gone by construction,
 not by luck: a whole statement is one `write_all`.
 
 The book's exercise 30-5 (which teaches the tearing) is retired by this
-row, per D43. Depth is counted rather than assumed to be one, and every
+row, as the rule requires. Depth is counted rather than assumed to be one, and every
 interpolation hole is evaluated before the first byte is written, so no trap
 can strand a half-buffered line.
 
-## s45 — what PGO is worth on this suite
+## `9f7bdfe` — what PGO is worth on this suite
 
 Three full `--runs=7` measurements on 2026-08-14, same host, clang 22.1.8,
 release runtime. `perf` and `llvm-profdata` unavailable as before. **Train
@@ -1042,7 +1042,7 @@ defaults** in `Thresholds`, implemented and tested but off, because a
 record is keyed by the post-mid-end body hash and **any mid-end knob that
 acts on hotness destroys the record of every body it changes**. What ships
 live is the channel that does not move the bodies: measured `!prof` branch
-weights through s41.
+weights through `c650e73`.
 
 Runs 2 and 3 measure that compiler. `pgo_speedup` = median(L0) default /
 median(L0) profiled; `> 1` is a PGO win.
@@ -1095,21 +1095,21 @@ layout. M2 is decided on the dedicated runner and this is not it.
 ## Kernels the contract names that are not implemented
 
 `a3-stencil2d`, `a4-matvec`, `b1-tree-build-walk`, `b2-json-dom`,
-`b4-pointer-chase`, `c1-particles`, `c3-niche-filter`, `d4-format`. At s44
+`b4-pointer-chase`, `c1-particles`, `c3-niche-filter`, `d4-format`. At `8e6216b`
 these were deferred because G1 dominated every array-shaped result. G1 is
 closed, so the array-shaped ones (`a3`, `a4`, `c1`, `c3`, `b4`) would now
 measure their own theses and are the first thing to add. The string- and
 allocation-shaped ones (`b1`, `b2`, `d4`) should wait for G2 and G5, for the
 same reason the others waited for G1.
 
-## Family F — UNBLOCKED at s86 (was: cannot be measured at all)
+## Family F — UNBLOCKED at `5cb458c` (was: cannot be measured at all)
 
-Through s85 this section read: "the release tier refuses
+Through `76820c5` this section read: "the release tier refuses
 `Opcode::FuncAddr`, so no wolf task, channel or proc program compiles
-through Tier-R. s33's expectation of M2 evidence from this suite is
+through Tier-R. `f0da6e6`'s expectation of M2 evidence from this suite is
 blocked, not pending."
 
-s86 lowered `func.addr` (a module function's address is a link-time
+`5cb458c` lowered `func.addr` (a module function's address is a link-time
 constant, exactly like `data.addr`), and the block is gone: every conc
 corpus file now compiles and runs through Tier-R at the debug tier's
 verdict and stdout. Family F kernels are writable. They are still not
@@ -1145,7 +1145,7 @@ change, with both sub-geomeans recorded in `bench/gates.json` so the
 gate cannot be read as having gotten weaker for the code it was
 already watching: the non-conc population is 0.582, unchanged.
 
-## G8 — s99: facts the function did not compute (2026-08-21)
+## G8 — `ceca1d1`: facts the function did not compute (2026-08-21)
 
 The four-kernel convergence (#98's second half, #113's checked-add
 residue, the d2/e3 residuals) got its machinery: a whole-program range
@@ -1153,7 +1153,7 @@ analysis in the release phase — callee returns, parameter meets over
 call sites, and a container write→read channel keyed by allocation
 site, killed by anything unseen (`import c`, `call.ind`, the C
 membrane, unattributable stores; a `wrapping` value's range is its
-type bounds by evaluation, so the D44-addendum hole class cannot
+type bounds by evaluation, so the addendum's hole class cannot
 re-enter here). Facts mint as `summary.<digest>` naming the index the
 fixpoint read; the audit runs at mint time, against the module the
 proof described — a fact may feed an optimization that folds away its
@@ -1235,7 +1235,7 @@ metadata contract input: an alignment fact for runtime allocations
 (provable in wolf_rt), plus whatever the vectorizer needs to carry
 windows. Diagnosis only, per the lane's directive.
 
-## G9 — s101: alignment is a fact, and it was not the licensor (2026-08-21)
+## G9 — `262fbed`: alignment is a fact, and it was not the licensor (2026-08-21)
 
 The guarantee first: the chunk base was `Box<[MaybeUninit<u8>]>` —
 formal `Layout` alignment ONE — so the `align 16` the LLVM tier has
@@ -1267,11 +1267,11 @@ into `paddq` memory operands — but the loop still performs 5 loads +
 band). clang's ~2 aligned loads per 4 outputs come from carrying
 windows ACROSS iterations, which no amount of alignment metadata
 licenses. The residue is named with this disassembly and handed to
-s102's territory: cross-iteration window carry (loop-carried vector
+`a3f537f`'s territory: cross-iteration window carry (loop-carried vector
 reuse), the same reuse question its final-value/relational targets
 already own. alias_daxpy 0.955x and list_alloc 6.68x measured
 either way, no movement outside noise (same conditions).
-## G10 — s102: loops the machine already won (2026-08-21)
+## G10 — `a3f537f`: loops the machine already won (2026-08-21)
 
 Three residues, one territory, three different endings — and a
 handoff declined with its mechanism named. All numbers loaded-host
@@ -1293,7 +1293,7 @@ remains: the in-loop invariant branch (version_loops refuses
 call-bearing loops — spec/07 schedule points, a stated conservatism
 this sprint does not relax), the bump call itself (rustc inlines it;
 our inliner's budget says no at 21 insts), and one `sadd.chk` whose
-operand is bump's return (the s99 ret channel did not cover it —
+operand is bump's return (the `ceca1d1` ret channel did not cover it —
 still open).
 
 **e3 (was 0.500x ritual): loop-region CSE, and final-value
@@ -1320,7 +1320,7 @@ folds (intervals never could: the bound is unknown, the order is
 not); the `i+5 == len` last-position split and the continuation-byte
 masks stay — semantics. Measured **1.04x vs naive** (0.589 vs 0.611
 ns/op). Keyed on the proof, never the opcode: a user `wrapping[T]` op
-mints the same wrap form and establishes nothing (the D44-addendum
+mints the same wrap form and establishes nothing (the addendum's
 negative is pinned in midend_passes).
 
 **The parked byte-facts patch stays parked.** Its un-park condition —
@@ -1333,7 +1333,7 @@ hoists loop-INVARIANT loads (same address every iteration); loopcse
 merges whole sequential loops; the relations fold branches. Window
 carry reuses loads whose addresses SHIFT by a stride between
 iterations — loop-carried value rotation through header params (or
-LLVM's LoopLoadElimination, which s101 measured alignment alone does
+LLVM's LoopLoadElimination, which `262fbed` measured alignment alone does
 not unlock). That is a new pass with its own soundness story
 (rotating a window of values across a backedge under the token
 discipline), unbudgeted here and unnamed in the contract; building
@@ -1341,14 +1341,14 @@ it at sprint end against no target is the reach the closeouts warn
 about. a2's ~0.76x residue is therefore c24's named remainder, with
 G9's disassembly and this paragraph as its inputs.
 
-## G11 — s104: the window crosses the backedge (2026-08-21)
+## G11 — `62da7cf`: the window crosses the backedge (2026-08-21)
 
 The residue G9 named and G10 declined is landed, and the mechanism
 was not the one the contract predicted. All numbers loaded-host
 (sibling lanes live), ratios and IR/asm evidence only; run six is
 the campaign's number.
 
-**a2 (was 0.756x ritual, 0.781x at s101): 0.982x vs naive C —
+**a2 (was 0.756x ritual, 0.781x at `262fbed`): 0.982x vs naive C —
 TIE-class** (median-of-7 at ops=20000: 0.2808 ns/op wolf vs 0.2758
 naive; ten-run sink 256 stable). The fast loop's shape, before →
 after: 5 loads + 2 stores per 4 outputs, all `movdqu`, no reuse →
@@ -1382,7 +1382,7 @@ nothing, and fail-closed accesses keep class scopes only. (3)
 `mul` + byte-GEP and `getelementptr i64` are the same address
 arithmetic to the letter, but LLVM 22's vectorizer declines the
 carry on the byte spelling — measured on hand-minimized IR pairs
-differing in nothing else (1 explicit load vs 5). s101's align-16
+differing in nothing else (1 explicit load vs 5). `262fbed`'s align-16
 fact composes: the carried windows load `movaps`, and the overlap
 guard's `icmp` use of the buffer pointer is now a neutral use in the
 align walk (a compare stores through nothing; the vtable/channel
@@ -1390,15 +1390,15 @@ drops all reach their pointers through calls and loads, never
 compares).
 
 **The interproc rider the versioner nearly broke:** the identity
-copies (`ptr.off base, 0, 1`) demoted Data origins to Elem in s99's
+copies (`ptr.off base, 0, 1`) demoted Data origins to Elem in `ceca1d1`'s
 store-attribution walk and silently poisoned the container — 7
 range facts and the discharged element-sum chks vanished before the
-zero-offset arm learned to pass origin through. The existing s99
+zero-offset arm learned to pass origin through. The existing `ceca1d1`
 stencil test now fails without that fix; measured recovery: range
 loads 7, stencil `sadd.chk` 0, matching trunk.
 
 **alias_daxpy (the contract's rider): 0.978x, no movement outside
-noise** (prior 0.979x ritual / 0.955x at s101; median-of-7 same
+noise** (prior 0.979x ritual / 0.955x at `262fbed`; median-of-7 same
 conditions). It mints its own pair (pair-scopes floor 2, gated) —
 but its loop has no shifted windows to carry, so the split buys
 shape nothing today; reported, not predicted, per the c22 rule.
@@ -1415,7 +1415,7 @@ and alias_daxpy) pins the split in the emitted IR the way
 `align16_min` pins alignment; `llvm_goldens::llvm_noalias_pair`
 pins one split and one fail-closed drop at the metadata level.
 
-## s110 — the header earns its keep (b3's midend residue, claimed)
+## `d27b5c9` — the header earns its keep (b3's midend residue, claimed)
 
 Conditions: i7-10870H, LOADED host (sibling lanes build concurrently),
 so per the contract every acceptance number here is callgrind Ir —
@@ -1434,13 +1434,13 @@ instruction whether or not the cap is in a register — so the
 Ir-recoverable share was **46/request (10.9%)**, not the ledger's
 4×16 sketch. The ~15% was an ops count, not an Ir count.
 
-**The mechanism (midend, `hdrprom`, s110):** loop-carried header
+**The mechanism (midend, `hdrprom`, `d27b5c9`):** loop-carried header
 promotion licensed by proofs the facts machinery already mints —
-element stores discharged by the Header/Buffer role split (the s104
+element stores discharged by the Header/Buffer role split (the `62da7cf`
 pair scopes as WIR roles: a Buffer-chain store provably misses
 Header-class storage), header-chain ops placed as single-base
-constant-offset 8-byte cells, calls discharged by s102 write sets
-(`Params([])` rides), the s83 exhaustive theorem (local regions), or
+constant-offset 8-byte cells, calls discharged by `a3f537f` write sets
+(`Params([])` rides), the `0b6c37e` exhaustive theorem (local regions), or
 — the b3 shape — the growth call versioning the chain becomes a
 flush/reload BOUNDARY: dirty cells store back before
 `__wolf_rt_list_push`, every cell reloads after, and the 14 fast
@@ -1469,7 +1469,7 @@ trade ratcheted with its story (kernel ceiling 0.918→0.924; corpus
 **Scope honesty:** list_alloc and c2 were free generalization wins
 (the same license held); nothing else promotes today. Residues, named
 and stopped: same-role multi-list loops want an origin-walk
-disjointness proof (s99's machinery, unclaimed here — the negative
+disjointness proof (`ceca1d1`'s machinery, unclaimed here — the negative
 witness is the fence); calls with NONEMPTY write sets could ride with
 an argument-origin proof; neither is licensed until built. b3's
 checked-adds exception (X3) is untouched and its basis unchanged —

@@ -77,7 +77,7 @@ conditions file → the t1 suite (10 runs/kernel) → the gate → a line
 appended to `bench/ritual-ledger.jsonl` (pushed to trunk as a bot
 commit) → artifacts archived to the `bench-data` branch.
 
-- The ledger is the s44 clock. Its header states the tick rule: a
+- The ledger is the `8e6216b` clock. Its header states the tick rule: a
   HOLDS advances the count only ≥ 12 h after the previously counted
   hold; a DOES-NOT-HOLD resets it. At three consecutive holds the run
   log prints the declaration-threshold banner; the declaration itself

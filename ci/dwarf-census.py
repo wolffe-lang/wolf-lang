@@ -120,7 +120,7 @@ def inspect(tool, first, directory, cwd, timeout, second=None):
 
 def failed(manifest):
     # An uncovered return range is never a measurement to report past: the
-    # producer's CFI-gap count must be zero (R-s283-3), like its failures.
+    # producer's CFI-gap count must be zero, like its failures.
     return bool(manifest["failures"] or manifest["cfi_gap_count"] or manifest["measured"] == 0)
 
 

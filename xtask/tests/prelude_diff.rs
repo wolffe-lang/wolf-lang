@@ -1,4 +1,4 @@
-//! `cargo xtask prelude-diff` (s212; ruling #39 = B, wolf-lang#586,
+//! `cargo xtask prelude-diff` (wolf-lang#591; wolf-lang#586,
 //! wolf-lsp#32).
 //!
 //! The two historical diffs the release lane missed are tested on the
@@ -58,11 +58,11 @@ fn has(l: &prelude::List, n: &str) -> bool {
     l.names.iter().any(|e| e.name == n)
 }
 
-/// 0.2.23 (kw08) added `align_of` and `offset_of`; boreutils'
-/// `bore.offset_of` drew W0304 on it (bu16). `size_of` is NOT in the
+/// 0.2.23 (wolf-lang#573) added `align_of` and `offset_of`; boreutils'
+/// `bore.offset_of` drew W0304 on it (boreutils#21). `size_of` is NOT in the
 /// diff: it has been ambient since s16, and the 0.2.22 binary already
-/// warns on a module's `fn size_of` (s212 §2,
-/// `~/lanes/s212/evidence/s2-w0304-probe.log` on kasumi, d3de86c1…).
+/// warns on a module's `fn size_of` (wolf-lang#591 §2,
+/// wolf-lang#591's probe log on the 16-cpu Linux host, d3de86c1…).
 #[test]
 fn v0_2_22_to_v0_2_23_adds_align_of_and_offset_of() {
     let a = tables_at("v0.2.22");
@@ -78,7 +78,7 @@ fn v0_2_22_to_v0_2_23_adds_align_of_and_offset_of() {
     assert!(!md.contains("size_of"), "{md}");
 }
 
-/// 0.2.16 (s170) added the concurrency handle types `Scope` and `Proc`,
+/// 0.2.16 (wolf-lang#430) added the concurrency handle types `Scope` and `Proc`,
 /// which wolf-lsp's type-name gate could not see (wolf-lsp#32).
 #[test]
 fn v0_2_15_to_v0_2_16_adds_scope_and_proc() {

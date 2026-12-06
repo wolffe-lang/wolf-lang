@@ -1,4 +1,4 @@
-//! Reduced witness (yw08, yew#77): a release-tier helper with effect-token
+//! Reduced witness (yew#88, yew#77): a release-tier helper with effect-token
 //! parameters and more than one block is never inlined
 //! (wolf_wir/src/midend/inline.rs:22-27, decide()'s token-parameter rule),
 //! so a byte-dispatch loop that reads its operands through a bounds-checked

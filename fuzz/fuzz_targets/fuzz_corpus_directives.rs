@@ -1,5 +1,5 @@
 //! First fuzz target: the corpus directive parser must never panic on any
-//! input — it either parses or returns a readable error. The s07 lexer is
+//! input — it either parses or returns a readable error. The lexer is
 //! the next registrant.
 
 #![no_main]

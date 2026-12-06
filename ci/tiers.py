@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ci/tiers.py — which jobs a CI run runs, and whether it ran them (tl21).
+"""ci/tiers.py — which jobs a CI run runs, and whether it ran them (wolf-lang#754).
 
     ci/tiers.py plan [--event E] [--action A] [--label L] [--labels L1,L2]
                      [--merge [--head-sha SHA] | --paths-from FILE]
@@ -32,10 +32,10 @@ THE TIERS. A job is a job of .github/workflows/ci.yml other than `plan`,
            trunk, a `workflow_dispatch` with neither `jobs` nor `tier`; and
            a pull request with a changed path no rule below names, or whose
            changed paths cannot be read: what is not understood never
-           shrinks a run below the merge's. (tl30, the macOS cap: of the
+           shrinks a run below the merge's. (wolf-lang#843, the macOS cap: of the
            macOS jobs here only `build + test` and the native build shard
            caught a red no linux job did in the last 60 runs with one,
-           s246's two, and `build + test` caught both; ci/tl30.md.)
+           wolf-lang#789's two, and `build + test` caught both; wolf-lang#843's census.)
   pr       any other pull-request run: PR_JOBS, the linux lint + test +
            corpus job (the whole gauntlet, `cargo xtask ci`), the fuzz
            smoke and the planner's test. No path picks among them: almost
@@ -99,8 +99,8 @@ NOT_SELECTABLE = ("plan", "tier", "nightly-red")
 # tier's alone until it is named here.
 PR_JOBS = ("plan-test", "lint-test", "fuzz-smoke")
 # The jobs the merge tier leaves to the release tier (the nightly, a
-# release lane's label): tl30, the macOS cap. The org's five macOS slots
-# were busy 55% of the time after the Team plan (tl29), and the native
+# release lane's label): wolf-lang#843, the macOS cap. The org's five macOS slots
+# were busy 55% of the time after the Team plan (pax#97), and the native
 # gauntlet held three of them for 49 minutes at every merge, twice.
 MERGE_OMITS = ("native-macos",)
 TIERS = ("release", "full", "pr", "noop", "partial", "skipped")
@@ -386,7 +386,7 @@ def verdict(needs):
 
 
 # --- build + test's legs, the plan's ---------------------------------------------
-# Every leg of `build + test`, as the workflow had them (tl23, tl30, #1217): the
+# Every leg of `build + test`, as the workflow had them (wolf-lang#770, wolf-lang#843, #1217): the
 # macOS leg is the merge's macOS smoke; windows runs in two legs, each on its own
 # runner and Rust cache. Each tier that chooses the job runs every leg; a trunk
 # push may leave the macOS leg (below). `timeout` is each leg's limit in minutes,

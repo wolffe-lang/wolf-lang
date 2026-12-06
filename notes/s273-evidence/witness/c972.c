@@ -1,4 +1,4 @@
-/* s273 — wolf-lang#972's C bar: the witness's shape in C.
+/* wolf-lang#1002 — wolf-lang#972's C bar: the witness's shape in C.
  * N inserts of strdup'd "0#key%d" keys into a chained hash map that
  * doubles its bucket array at load 1, then N lookups of freshly
  * formatted keys (a stack buffer each, as the wolf program builds a
