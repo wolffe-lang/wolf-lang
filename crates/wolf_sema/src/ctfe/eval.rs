@@ -221,6 +221,7 @@ enum Step<'a> {
     LoopTest {
         cond: &'a GreenNodeAlias,
         body: &'a GreenNodeAlias,
+        header: Option<&'a GreenNodeAlias>,
     },
     Member {
         name: String,
@@ -846,19 +847,28 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
-            Step::LoopTest { cond, body } => {
+            Step::LoopTest { cond, body, header } => {
                 let frame = frames.last_mut().expect("frame");
                 let c = frame.stack.pop().expect("condition");
                 let ValueKind::Bool(b) = *self.arena.kind(c) else {
                     gap!(cond.span, "a non-boolean loop condition at comptime");
                 };
                 if b {
-                    // After the body runs (value dropped), re-test.
-                    frame.work.push(Step::LoopTest { cond, body });
+                    // After the body runs, close this iteration's scope
+                    // and initialize the next binding before re-testing.
+                    frame.work.push(Step::LoopTest { cond, body, header });
                     frame.work.push(Step::Eval(cond));
+                    if let Some(header) = header {
+                        frame.work.push(Step::Eval(header));
+                        frame.work.push(Step::PushScope);
+                        frame.work.push(Step::PopScope);
+                    }
                     frame.work.push(Step::Drop);
                     frame.work.push(Step::Eval(body));
                 } else {
+                    if header.is_some() {
+                        frame.scopes.pop();
+                    }
                     let u = self.arena.unit();
                     frames.last_mut().expect("frame").stack.push(u);
                 }
@@ -1390,11 +1400,18 @@ impl<'a> Engine<'a> {
                     gap!(node.span, "a broken `if` at comptime");
                 };
                 let frame = frames.last_mut().expect("frame");
+                if d.header().is_some() {
+                    frame.work.push(Step::PopScope);
+                }
                 frame.work.push(Step::Branch {
                     then_b: then_b.syntax(),
                     else_b: d.else_branch(),
                 });
                 frame.work.push(Step::Eval(cond));
+                if let Some(header) = d.header() {
+                    frame.work.push(Step::Eval(header));
+                    frame.work.push(Step::PushScope);
+                }
             }
             SyntaxKind::WhileExpr => {
                 let d = WhileExpr::cast(node).expect("kind");
@@ -1408,8 +1425,13 @@ impl<'a> Engine<'a> {
                 frame.work.push(Step::LoopTest {
                     cond,
                     body: b.syntax(),
+                    header: d.header(),
                 });
                 frame.work.push(Step::Eval(cond));
+                if let Some(header) = d.header() {
+                    frame.work.push(Step::Eval(header));
+                    frame.work.push(Step::PushScope);
+                }
             }
             SyntaxKind::ReturnExpr => {
                 let frame = frames.last_mut().expect("frame");
