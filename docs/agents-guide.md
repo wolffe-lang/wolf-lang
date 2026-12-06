@@ -1745,9 +1745,9 @@ pear=3
 Availability at wolf 0.2.43 and lupin 0.1.63: builtin `List` and `Map`,
 recoverable absent-key reads, generic structs, and a generic Map-backed
 wrapper work. `std.strbuf` is an executable byte-backed builder. The
-`std.set` and `std.deque` modules at this library revision are contracts,
-not usable containers; generic struct parsing is not their blocker. A Map
-wrapper is a prerequisite, not a complete Set implementation:
+`std.deque` module is a contract, not a usable container; generic struct
+parsing is not its blocker. Set API availability depends on the library
+revision. A Map wrapper is a prerequisite, not a complete Set implementation:
 
 ```wolf
 use std.cmp
