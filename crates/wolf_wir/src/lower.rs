@@ -10425,6 +10425,33 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
 
     fn lower_if(&mut self, e: &'t GreenNode, want: bool) -> R<Flow> {
         let d = IfExpr::cast(e).expect("kind");
+        let Some(header) = d.header() else {
+            return self.lower_if_inner(e, want);
+        };
+        self.scopes.push(ScopeFrame::default());
+        let out = match self.lower_stmt(header, None, &mut None) {
+            Ok(Flow::Val(_)) => self.lower_if_inner(e, want),
+            other => other,
+        };
+        let out = match out {
+            Ok(Flow::Val(v)) => {
+                self.run_one_scope_exit(self.scopes.len() - 1, false)
+                    .map(|flowing| {
+                        if flowing {
+                            Flow::Val(v)
+                        } else {
+                            Flow::Diverged
+                        }
+                    })
+            }
+            other => other,
+        };
+        self.scopes.pop();
+        out
+    }
+
+    fn lower_if_inner(&mut self, e: &'t GreenNode, want: bool) -> R<Flow> {
+        let d = IfExpr::cast(e).expect("kind");
         let cond = match d.condition() {
             Some(c) => flow_val!(self.lower_expr(c)),
             None => None,
@@ -10597,7 +10624,20 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             exit_param: None,
             depth: self.scopes.len(),
         });
-        let out = self.lower_while_inner(d, header);
+        let out = if let Some(binding) = d.header() {
+            // Continue targets the block before this initializer, and its
+            // unwind depth is outside this fresh iteration scope.
+            self.scopes.push(ScopeFrame::default());
+            let out = match self.lower_stmt(binding, None, &mut None) {
+                Ok(Flow::Val(_)) => self.lower_while_inner(d, header),
+                Ok(Flow::Diverged) => Ok(()),
+                Err(e) => Err(e),
+            };
+            self.scopes.pop();
+            out
+        } else {
+            self.lower_while_inner(d, header)
+        };
         let frame = self.loops.pop().expect("frame");
         self.b.gvn_pop_scope();
         out?;
@@ -10619,11 +10659,20 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         };
         match self.b.as_bool_const(cond) {
             Some(false) => {
-                // The loop never runs: fall straight to the exit; the
-                // body is dead code and never lowered.
+                // The body is dead, but a header initialized its local
+                // before the false test and must finish that scope.
                 self.b.stats.identity += 1;
-                let exit = self.b.create_block();
-                self.loops.last_mut().expect("frame").exit = Some(exit);
+                if d.header().is_some() && !self.run_one_scope_exit(self.scopes.len() - 1, false)? {
+                    return Ok(());
+                }
+                let exit = match self.loops.last().expect("frame").exit {
+                    Some(exit) => exit,
+                    None => {
+                        let exit = self.b.create_block();
+                        self.loops.last_mut().expect("frame").exit = Some(exit);
+                        exit
+                    }
+                };
                 self.b.ins_jmp(exit, &[]);
             }
             Some(true) => {
@@ -10632,16 +10681,37 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 self.b.ins_jmp(body, &[]);
                 self.b.seal_block(body);
                 self.b.switch_to_block(body);
-                self.lower_loop_body(d.body(), header)?;
+                self.lower_loop_body_in(d.body(), header, d.header().is_some())?;
             }
             None => {
                 let body = self.b.create_block();
-                let exit = self.b.create_block();
-                self.loops.last_mut().expect("frame").exit = Some(exit);
-                self.b.ins_br(cond, body, &[], exit, &[]);
+                let exit = match self.loops.last().expect("frame").exit {
+                    Some(exit) => exit,
+                    None => {
+                        let exit = self.b.create_block();
+                        self.loops.last_mut().expect("frame").exit = Some(exit);
+                        exit
+                    }
+                };
+                let failed_test = if d.header().is_some() {
+                    self.b.create_block()
+                } else {
+                    exit
+                };
+                self.b.ins_br(cond, body, &[], failed_test, &[]);
+                if failed_test != exit {
+                    self.b.seal_block(failed_test);
+                    self.b.switch_to_block(failed_test);
+                    self.b.gvn_push_scope();
+                    let flowing = self.run_one_scope_exit(self.scopes.len() - 1, false);
+                    self.b.gvn_pop_scope();
+                    if flowing? {
+                        self.b.ins_jmp(exit, &[]);
+                    }
+                }
                 self.b.seal_block(body);
                 self.b.switch_to_block(body);
-                self.lower_loop_body(d.body(), header)?;
+                self.lower_loop_body_in(d.body(), header, d.header().is_some())?;
             }
         }
         Ok(())
@@ -10667,6 +10737,15 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     }
 
     fn lower_loop_body(&mut self, body: Option<AstBlock<'t>>, header: Block) -> R<()> {
+        self.lower_loop_body_in(body, header, false)
+    }
+
+    fn lower_loop_body_in(
+        &mut self,
+        body: Option<AstBlock<'t>>,
+        header: Block,
+        close_header: bool,
+    ) -> R<()> {
         self.b.gvn_push_scope();
         let flow = match body {
             Some(bl) => self.lower_block(bl, false),
@@ -10680,8 +10759,19 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             }
         };
         if let Flow::Val(_) = flow {
-            // The back edge.
-            self.b.ins_jmp(header, &[]);
+            let flowing = if close_header {
+                self.run_one_scope_exit(self.scopes.len() - 1, false)
+            } else {
+                Ok(true)
+            };
+            match flowing {
+                Ok(true) => self.b.ins_jmp(header, &[]),
+                Ok(false) => {}
+                Err(e) => {
+                    self.b.gvn_pop_scope();
+                    return Err(e);
+                }
+            }
         }
         self.b.gvn_pop_scope();
         Ok(())
