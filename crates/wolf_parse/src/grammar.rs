@@ -1008,7 +1008,7 @@ fn binding_header_one(p: &mut Parser<'_>) -> bool {
             .with_note(BINDING_HEADER_NOTE),
         );
         p.recover_until(false, |k| k == TokenKind::Term);
-    } else if !(p.at(TokenKind::Term) && p.current_text() == b";") && !shape.reported {
+    } else if !p.at(TokenKind::Term) && !shape.reported {
         p.push_diag(
             wolf_diag::Diagnostic::error(
                 codes::EXPECTED_TOKEN,
