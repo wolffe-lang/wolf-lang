@@ -19,3 +19,28 @@ fn header_format_roundtrip() {
         assert_eq!(twice.text, once.as_bytes(), "not idempotent: {once}");
     }
 }
+
+#[test]
+fn header_format_refusals() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for name in [
+        "corpus/grammar/refuse_bare_then.lu",
+        "corpus/grammar/refuse_missing_semicolon.lu",
+        "corpus/grammar/refuse_two_binders.lu",
+        "crates/wolf_parse/tests/fixtures/binding_headers/repeated.lu",
+    ] {
+        let source = std::fs::read(root.join(name)).unwrap();
+        let once = wolf_fmt::format_text(&source);
+        assert!(once.partial, "refused header became valid: {name}");
+        assert!(!once.fell_back, "refused header fallback: {name}");
+        let twice = wolf_fmt::format_text(&once.text);
+        assert!(
+            twice.partial && !twice.fell_back,
+            "refusal lost on second pass: {name}"
+        );
+        assert_eq!(
+            once.text, twice.text,
+            "refused header not idempotent: {name}"
+        );
+    }
+}
