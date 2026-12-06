@@ -53,6 +53,16 @@ operations, a bounded inventory of a held directory, `wolf lsp` finding an
 imported module's package with its importer closed, and the known cost and
 the known issue it still carries.
 
+Source builds also accept scoped binding headers:
+`if let n = read(); n > 0 { ... }` and
+`while var n = read(); n > 0 { ... }`. An if binding covers the whole
+else chain; a while binding is fresh before every test, including after
+continue. The literal semicolon and braced body are required. This is not
+an assignment expression or a pattern test. Logical operators remain
+bool-only; write `if ready then action()` for a unit-returning action.
+These headers are not available in the 0.2.45 release. See
+[scoped binding headers](spec/01-grammar.md#34-control-flow-as-expressions-gramexprflow).
+
 There are two compilation tiers. `wolf build` and `wolf run` compile
 `.lu` source to native machine code through the compiler's own backend,
 without LLVM. `wolf build --release` goes through LLVM. The two tiers
