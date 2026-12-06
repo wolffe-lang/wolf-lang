@@ -246,7 +246,9 @@ fn corpus_parse_expectations() {
     // (grammar/match_pattern_signed_literal — E0207 at each signed
     // literal, which a pattern cannot be, `[gram.pat.lit]`,
     // wolf-lang#1058).
-    assert_eq!(fail, 39, "syntax-tier fail-file count drifted");
+    // Scoped binding headers add three E0201 cases: an extra binder,
+    // a missing literal separator, and a bare branch.
+    assert_eq!(fail, 42, "syntax-tier fail-file count drifted");
     assert_eq!(
         member_fail, 2,
         "member-sibling fail-file count drifted (the broken_sibling \
