@@ -83,7 +83,7 @@ fn refusal(src: &str, site: usize, message: &str) {
 #[test]
 fn refuse_two_binders() {
     let src = fixture("refuse_two_binders");
-    refusal(&src, src.find(", y").unwrap(), "one binder");
+    refusal(&src, src.find("y =").unwrap(), "one binder");
 }
 
 #[test]

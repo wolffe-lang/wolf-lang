@@ -984,7 +984,7 @@ pub(crate) fn binding_header(p: &mut Parser<'_>) -> bool {
         p.push_diag(
             wolf_diag::Diagnostic::error(
                 codes::EXPECTED_TOKEN,
-                p.current_span(),
+                p.nth_span(1),
                 "a binding header holds one binder, not a comma group",
             )
             .with_note(BINDING_HEADER_NOTE),
