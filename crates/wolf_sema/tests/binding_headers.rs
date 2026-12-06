@@ -7,7 +7,11 @@ fn diagnostics(src: &str) -> Vec<Diagnostic> {
     let mut loader = MemoryLoader::new("headers");
     loader.add_file(&[], "main.lu", src);
     let res = resolve_package_with(&mut loader, &AliasTable::default(), true).unwrap();
-    if res.diagnostics.iter().any(|d| d.severity == Severity::Error) {
+    if res
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == Severity::Error)
+    {
         return res.diagnostics;
     }
     let tc = typecheck_package_with(&res.package, true);
@@ -22,7 +26,10 @@ fn clean(src: &str) {
 
 fn error_at(src: &str, code: &str, site: usize) -> Diagnostic {
     let ds = diagnostics(src);
-    let errors: Vec<_> = ds.into_iter().filter(|d| d.severity == Severity::Error).collect();
+    let errors: Vec<_> = ds
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
     assert_eq!(errors.len(), 1, "{errors:?}");
     let d = errors.into_iter().next().unwrap();
     assert_eq!(d.code.as_str(), code, "{d:?}");
@@ -32,7 +39,9 @@ fn error_at(src: &str, code: &str, site: usize) -> Diagnostic {
 
 #[test]
 fn header_nested_shadow() {
-    clean("fn choose() -> int { let n = 7; let answer = if let n = n + 1; n > 0 { n } else if let n = n + 2; n > 1 { n } else { n }; answer + n }\n");
+    clean(
+        "fn choose() -> int { let n = 7; let answer = if let n = n + 1; n > 0 { n } else if let n = n + 2; n > 1 { n } else { n }; answer + n }\n",
+    );
 }
 
 #[test]
@@ -71,19 +80,26 @@ fn header_bool_condition() {
 
 #[test]
 fn while_header_jumps() {
-    clean("fn next() -> int ! {missing} { missing }\nfn f() -> int { var n = 0; while let x = next() else { n += 1; if n < 3 { continue }; break }; x > 0 { return x }; 0 }\n");
+    clean(
+        "fn next() -> int ! {missing} { missing }\nfn f() -> int { var n = 0; while let x = next() else { n += 1; if n < 3 { continue }; break }; x > 0 { return x }; 0 }\n",
+    );
 }
 
 #[test]
 fn header_annotations_and_mutability() {
-    clean("fn f() -> int { if var n: i32 = 1; n > 0 { n += 2; n as int } else { n = 4; n as int } }\n");
+    clean(
+        "fn f() -> int { if var n: i32 = 1; n > 0 { n += 2; n as int } else { n = 4; n as int } }\n",
+    );
     let src = "fn f() { while let n = 1; n > 0 { n = 2 } }\n";
     error_at(src, "E0410", src.find("n = 2").unwrap());
 }
 
 #[test]
 fn logic_unit_operand() {
-    for (op, guard) in [("&&", "if cond then action()"), ("||", "if !cond then action()")] {
+    for (op, guard) in [
+        ("&&", "if cond then action()"),
+        ("||", "if !cond then action()"),
+    ] {
         for lhs in ["true", "false"] {
             let src = format!("fn action() {{}}\nfn f() {{ let _ = {lhs} {op} action() }}\n");
             let d = error_at(&src, "E0409", src.rfind("action()").unwrap());
@@ -95,8 +111,13 @@ fn logic_unit_operand() {
 #[test]
 fn logic_row_operand() {
     for op in ["&&", "||"] {
-        for expression in [format!("false {op} action()"), format!("action() {op} true")] {
-            let src = format!("fn action() -> bool ! {{missing}} {{ true }}\nfn f() {{ let _ = {expression} }}\n");
+        for expression in [
+            format!("false {op} action()"),
+            format!("action() {op} true"),
+        ] {
+            let src = format!(
+                "fn action() -> bool ! {{missing}} {{ true }}\nfn f() {{ let _ = {expression} }}\n"
+            );
             error_at(&src, "E0409", src.rfind("action()").unwrap());
         }
     }

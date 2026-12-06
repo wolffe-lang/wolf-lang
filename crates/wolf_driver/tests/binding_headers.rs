@@ -9,12 +9,16 @@ fn source(name: &str) -> String {
     std::fs::read_to_string(if promoted.exists() {
         promoted
     } else {
-        root.join("spec/pending/binding-headers").join(format!("{name}.lu"))
-    }).unwrap()
+        root.join("spec/pending/binding-headers")
+            .join(format!("{name}.lu"))
+    })
+    .unwrap()
 }
 
 fn fixture(name: &str, source: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("binding_headers").join(name);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("binding_headers")
+        .join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("main.lu");
     std::fs::write(&path, source).unwrap();
@@ -27,8 +31,15 @@ fn observe(path: &Path, flags: &[&str]) -> serde_json::Value {
         .args(flags)
         .arg(path)
         .env("SHELL", "/bin/sh")
-        .output().expect("run compiler");
-    assert!(out.status.success(), "{}: {}\n{}", path.display(), out.status, String::from_utf8_lossy(&out.stderr));
+        .output()
+        .expect("run compiler");
+    assert!(
+        out.status.success(),
+        "{}: {}\n{}",
+        path.display(),
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
     serde_json::from_slice(&out.stdout).expect("observation JSON")
 }
 
@@ -38,7 +49,9 @@ fn runs(name: &str, source: &str, stdout: &str) {
     if std::env::var_os("WOLF_HEADER_RELEASE").is_some() {
         machines.push("--release");
     } else {
-        eprintln!("SKIP: {name} release backend not selected; set WOLF_HEADER_RELEASE to measure it");
+        eprintln!(
+            "SKIP: {name} release backend not selected; set WOLF_HEADER_RELEASE to measure it"
+        );
     }
     for machine in machines {
         let rec = observe(&path, &[machine]);
@@ -67,7 +80,9 @@ pending!(
 fn header_cleanup_paths() {
     // Shared cells have no native lowering yet. Their drop witness belongs
     // to the checked machine; ordinary defers below run on both machines.
-    let shared = fixture("header_shared_cleanup", r#"
+    let shared = fixture(
+        "header_shared_cleanup",
+        r#"
 struct Cfg { n: int }
 fn probe(flag: bool) {
     let w = if let held = shared (Cfg { n: 7 }); flag {
@@ -85,11 +100,14 @@ fn main() -> !int {
     probe(false)
     0
 }
-"#);
+"#,
+    );
     let rec = observe(&shared, &["--checked"]);
     assert_eq!(rec["verdict"], "exit(0)", "{rec}");
     assert_eq!(rec["stdout_inline"], "then\ngone\nelse\ngone\n", "{rec}");
-    runs("header_cleanup_paths", r#"
+    runs(
+        "header_cleanup_paths",
+        r#"
 fn main() -> !int {
     var calls = 0
     while let n = { calls += 1; defer print("init {calls}"); calls }; n < 4 {
@@ -100,12 +118,16 @@ fn main() -> !int {
     print("done {calls}")
     0
 }
-"#, "init 1\nbody 1\ninit 2\nbody 2\ndone 2\n");
+"#,
+        "init 1\nbody 1\ninit 2\nbody 2\ndone 2\n",
+    );
 }
 
 #[test]
 fn header_struct_and_handler_init() {
-    runs("header_struct_and_handler_init", r#"
+    runs(
+        "header_struct_and_handler_init",
+        r#"
 struct P { x: int }
 fn next() -> int ! {missing} { missing }
 fn main() -> !int {
@@ -115,12 +137,16 @@ fn main() -> !int {
     }
     0
 }
-"#, "8\n");
+"#,
+        "8\n",
+    );
 }
 
 #[test]
 fn header_nested_shadow() {
-    runs("header_nested_shadow", r#"
+    runs(
+        "header_nested_shadow",
+        r#"
 fn main() -> !int {
     let n = 7
     if let n = n + 1; n < 0 { print("unexpected") }
@@ -129,12 +155,16 @@ fn main() -> !int {
     print("{n}")
     0
 }
-"#, "10\n7\n");
+"#,
+        "10\n7\n",
+    );
 }
 
 #[test]
 fn header_no_extra_work() {
-    runs("header_no_extra_work", r#"
+    runs(
+        "header_no_extra_work",
+        r#"
 fn next(mut calls: int) -> int { calls += 1; calls }
 fn main() -> !int {
     var calls = 0
@@ -157,7 +187,9 @@ fn main() -> !int {
     print("{calls}:{sum}")
     0
 }
-"#, "4:4\n4:4\n");
+"#,
+        "4:4\n4:4\n",
+    );
 }
 
 #[test]
@@ -174,12 +206,18 @@ fn header_move_and_lend() {
     let path = fixture("header_region_escape", source);
     let rec = observe(&path, &["--phase=mem"]);
     assert_eq!(rec["verdict"], "fail(E1010)", "{rec}");
-    runs("header_copy_near_miss", "struct Big { data: int }\nfn main() -> !int { let b = Big { data: 2 }; if let owned = copy b; owned.data > 0 { print(\"{owned.data}\") }; print(\"{b.data}\"); 0 }\n", "2\n2\n");
+    runs(
+        "header_copy_near_miss",
+        "struct Big { data: int }\nfn main() -> !int { let b = Big { data: 2 }; if let owned = copy b; owned.data > 0 { print(\"{owned.data}\") }; print(\"{b.data}\"); 0 }\n",
+        "2\n2\n",
+    );
 }
 
 #[test]
 fn logic_short_circuit_order() {
-    runs("logic_short_circuit_order", r#"
+    runs(
+        "logic_short_circuit_order",
+        r#"
 fn mark(s: str, b: bool) -> bool { print(s); b }
 fn main() -> !int {
     let _ = mark("A", false) && mark("skipped", true)
@@ -189,12 +227,16 @@ fn main() -> !int {
     let _ = mark("G", false) && mark("skipped", true) || mark("H", true)
     0
 }
-"#, "A\nB\nC\nD\nE\nF\nG\nH\n");
+"#,
+        "A\nB\nC\nD\nE\nF\nG\nH\n",
+    );
 }
 
 #[test]
 fn guard_then_effects() {
-    runs("guard_then_effects", r#"
+    runs(
+        "guard_then_effects",
+        r#"
 fn emit() { print("emit") }
 fn stop() -> int { if true then return 7; 0 }
 fn main() -> !int {
@@ -211,5 +253,7 @@ fn main() -> !int {
     print("{stop()}:{n}")
     0
 }
-"#, "emit\nemit\n7:2\n");
+"#,
+        "emit\nemit\n7:2\n",
+    );
 }
