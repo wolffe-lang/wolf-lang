@@ -48,6 +48,12 @@
 
 #![no_std]
 
+// The shared List source has an observation seam. This runtime does not yet
+// provide the hosted test observer; normal builds retain no counter work.
+#[cfg(not(test))]
+#[inline(always)]
+pub(crate) fn observe_payload_copy(_elements: u64) {}
+
 // The hosted runtime's container families, compiled no_std. They read
 // `crate::native::{ambient_region, __wolf_rt_region_alloc}` and
 // `crate::str::ambient_alloc`, which this crate defines below with the
