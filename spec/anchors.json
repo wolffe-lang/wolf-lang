@@ -683,6 +683,7 @@
     "sched.point.set": "07-schedule-points.md",
     "sched.seed": "07-schedule-points.md",
     "sched.stable": "07-schedule-points.md",
+    "type.bool.logic": "10-types.md",
     "type.byte": "10-types.md",
     "type.byte.cast": "10-types.md",
     "type.byte.interp": "10-types.md",
