@@ -213,6 +213,17 @@ fn shallow_error(n: &GreenNode) -> bool {
     if matches!(n.kind, K::ErrorNode) {
         return true;
     }
+    // Refused headers remain error islands. Formatting must not repair
+    // a bare header branch or lose an extra declaration before the test.
+    if matches!(n.kind, K::IfExpr | K::WhileExpr) {
+        let headers = n
+            .nodes()
+            .filter(|c| matches!(c.kind, K::LetDecl | K::VarDecl))
+            .count();
+        if headers > 1 || (headers == 1 && is_bare_if(n)) {
+            return true;
+        }
+    }
     // Mixed forms in one `if` (`if c then a else { b }`) are a parse
     // error the parser reported and kept the shape of; laying it out
     // would repair the program, so it passes verbatim.
