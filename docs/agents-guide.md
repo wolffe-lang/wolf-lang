@@ -1707,6 +1707,29 @@ piece 0;piece 1;piece 2;
 
 `lower()` and `upper()` always copy, even when nothing changes.
 
+Interpolation is not a builder. In a codec loop,
+`out = "{out}{c0}{c1}{c2}{c3}"` still copies every earlier group: after
+n four-byte groups it has copied 4 + 8 + ... + 4n bytes, which is quadratic.
+Changing `+=` to interpolation does not change that cost. Push ASCII bytes
+into a `List[byte]` and call `str_from_utf8` once, or append text groups to
+`std.strbuf` and convert once:
+
+```wolf
+use std.strbuf
+
+fn main() {
+    var out = strbuf.new()
+    for group in ["TWFu", "TWFu", "TWFu"] {
+        strbuf.push_str(mut out, group)
+    }
+    print(strbuf.to_str(out))
+}
+```
+
+```output
+TWFuTWFuTWFu
+```
+
 The byte tier for binary data: `List[byte]` strides by one byte and
 `List[int]` by eight, and every byte-producing builtin (`bytes()`,
 `fs_read_*`, `net_read_bytes`, `str_from_utf8`'s argument) speaks
