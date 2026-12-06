@@ -1194,6 +1194,30 @@ kind of bound), Java (no path at all — the cautionary case). D49's
 riders stand: nothing is synthesized, and the primitive impls are the
 substrate.)
 
+- `[type.bool.logic]` **Logical operators are bool-only and short-circuit.**
+  `&&` and `||` take two `bool` operands and produce `bool`. Both operands
+  are statically checked, including a right operand that will not execute.
+  A unit value, an error union, or any other non-bool operand is E0409;
+  there is no truthiness, implicit row handling, or operator-trait dispatch.
+  The left operand executes exactly once, before any right operand:
+
+  | expression | right operand | result |
+  |---|---|---|
+  | `false && rhs` | not evaluated | `false` |
+  | `true && rhs` | evaluated once | the value of `rhs` |
+  | `true || rhs` | not evaluated | `true` |
+  | `false || rhs` | evaluated once | the value of `rhs` |
+
+  A skipped operand has no effects. Side effects in a bool-producing
+  operand are otherwise ordinary effects. Precedence remains
+  `[gram.expr.prec]`: `&&` binds tighter than `||`; `a && b() || c()` is
+  not a general if/else, because `c()` also runs when `b()` returns false.
+  For a unit-returning action, write `if cond then action()`; for its
+  negated-condition counterpart, write `if !cond then action()`. Fallible
+  actions still require ordinary row handling. Discard and tail checking
+  remain `[type.unit.discard]`; a trailing semicolon does not make a bool
+  function tail unit.
+
 - `[type.trait.op]` **An operator dispatches through a trait when its
   left operand is a type parameter or a user type.** The table:
 
