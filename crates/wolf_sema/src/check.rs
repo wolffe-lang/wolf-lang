@@ -6201,6 +6201,16 @@ impl<'a> Checker<'a> {
                         // One report per operator — the second operand's
                         // echo is the same root cause.
                         self.report_bad_operand(side.span, &op_text, "`bool`", t);
+                        if side.span == rhs.span && matches!(self.kind_of(t), TyKind::Unit) {
+                            let guard = if op_kind == Some(SyntaxKind::AmpAmp) {
+                                "if cond then action()"
+                            } else {
+                                "if !cond then action()"
+                            };
+                            self.diags.last_mut().expect("operand diagnostic").notes.push(
+                                format!("for a unit-returning action, write `{guard}`; logical operands must both be bool."),
+                            );
+                        }
                         reported = true;
                     }
                 }
@@ -12357,6 +12367,19 @@ impl<'a> Checker<'a> {
 
     fn check_if(&mut self, e: &GreenNode, exp: &Expect) -> R<()> {
         let d = IfExpr::cast(e).expect("kind");
+        let Some(header) = d.header() else {
+            return self.check_if_inner(e, exp);
+        };
+        self.push_scope();
+        let out = self
+            .check_stmt(header)
+            .and_then(|()| self.check_if_inner(e, exp));
+        self.pop_scope();
+        out
+    }
+
+    fn check_if_inner(&mut self, e: &GreenNode, exp: &Expect) -> R<()> {
+        let d = IfExpr::cast(e).expect("kind");
         if let Some(c) = d.condition() {
             self.check_cond(c, Reason::IfCondition)?;
         }
@@ -12387,6 +12410,19 @@ impl<'a> Checker<'a> {
     /// its branches; a mismatch is reported with Elm's honest framing —
     /// neither branch is "expected".
     fn synth_if(&mut self, e: &GreenNode) -> R<TyId> {
+        let d = IfExpr::cast(e).expect("kind");
+        let Some(header) = d.header() else {
+            return self.synth_if_inner(e);
+        };
+        self.push_scope();
+        let out = self
+            .check_stmt(header)
+            .and_then(|()| self.synth_if_inner(e));
+        self.pop_scope();
+        out
+    }
+
+    fn synth_if_inner(&mut self, e: &GreenNode) -> R<TyId> {
         let d = IfExpr::cast(e).expect("kind");
         if let Some(c) = d.condition() {
             self.check_cond(c, Reason::IfCondition)?;
@@ -13609,21 +13645,30 @@ impl<'a> Checker<'a> {
 
     fn synth_while(&mut self, e: &GreenNode) -> R<TyId> {
         let d = WhileExpr::cast(e).expect("kind");
-        if let Some(c) = d.condition() {
-            self.check_cond(c, Reason::WhileCondition)?;
-        }
+        self.push_scope();
+        // The initializer may jump to this loop, just like its body.
         self.loops.push(LoopCtx { saw_break: false });
-        if let Some(b) = d.body() {
-            let unit = self.lo.table.unit();
-            let exp = Expect {
-                ty: unit,
-                reason: Reason::LoopBody,
-                because: None,
-            };
-            self.check_block(b, &exp)?;
-        }
+        let out = (|| {
+            if let Some(header) = d.header() {
+                self.check_stmt(header)?;
+            }
+            if let Some(c) = d.condition() {
+                self.check_cond(c, Reason::WhileCondition)?;
+            }
+            if let Some(b) = d.body() {
+                let unit = self.lo.table.unit();
+                let exp = Expect {
+                    ty: unit,
+                    reason: Reason::LoopBody,
+                    because: None,
+                };
+                self.check_block(b, &exp)?;
+            }
+            Ok(self.lo.table.unit())
+        })();
         self.loops.pop();
-        Ok(self.lo.table.unit())
+        self.pop_scope();
+        out
     }
 
     fn synth_loop(&mut self, e: &GreenNode) -> R<TyId> {

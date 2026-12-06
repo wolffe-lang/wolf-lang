@@ -1266,6 +1266,17 @@ impl Resolver<'_> {
                     }
                 }
             }
+            SyntaxKind::IfExpr | SyntaxKind::WhileExpr => {
+                self.push_scope();
+                for child in node.nodes() {
+                    if matches!(child.kind, SyntaxKind::LetDecl | SyntaxKind::VarDecl) {
+                        self.resolve_stmt(child);
+                    } else if is_expr_kind(child.kind) {
+                        self.resolve_expr(child);
+                    }
+                }
+                self.pop_scope();
+            }
             SyntaxKind::ForExpr => {
                 if let Some(f) = ForExpr::cast(node) {
                     if let Some(it) = f.iterable() {

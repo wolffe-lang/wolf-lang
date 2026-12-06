@@ -254,6 +254,13 @@ impl Walk<'_> {
                 }
                 self.scopes.pop();
             }
+            SyntaxKind::IfExpr | SyntaxKind::WhileExpr => {
+                self.scopes.push(Vec::new());
+                for child in e.nodes() {
+                    self.stmt(child);
+                }
+                self.scopes.pop();
+            }
             SyntaxKind::ForExpr => {
                 let d = ForExpr::cast(e);
                 if let Some(iter) = d.and_then(|d| d.iterable()) {
