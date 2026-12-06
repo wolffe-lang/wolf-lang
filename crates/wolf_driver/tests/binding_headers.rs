@@ -166,6 +166,15 @@ fn header_move_and_lend() {
     let path = fixture("header_move_and_lend", source);
     let rec = observe(&path, &["--phase=mem"]);
     assert_eq!(rec["verdict"], "fail(E1001)", "{rec}");
+    let source = "struct Big { data: int }\nfn both(v: Big, mut w: Big) -> int { w.data += 1; v.data }\nfn main() -> !int { if var b = Big { data: 2 }; true { both(b, mut b) } else { 0 } }\n";
+    let path = fixture("header_exclusive_lend", source);
+    let rec = observe(&path, &["--phase=mem"]);
+    assert_eq!(rec["verdict"], "fail(E1002)", "{rec}");
+    let source = "struct Node { kids: List[int] }\nfn main() -> !int { var keep = Node { kids: List[int]() }; region scratch { if let node = Node { kids: List[int]() }; true { keep = move node } }; keep.kids.len }\n";
+    let path = fixture("header_region_escape", source);
+    let rec = observe(&path, &["--phase=mem"]);
+    assert_eq!(rec["verdict"], "fail(E1010)", "{rec}");
+    runs("header_copy_near_miss", "struct Big { data: int }\nfn main() -> !int { let b = Big { data: 2 }; if let owned = copy b; owned.data > 0 { print(\"{owned.data}\") }; print(\"{b.data}\"); 0 }\n", "2\n2\n");
 }
 
 #[test]
