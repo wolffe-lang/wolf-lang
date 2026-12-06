@@ -1215,8 +1215,8 @@ substrate.)
   For a unit-returning action, write `if cond then action()`; for its
   negated-condition counterpart, write `if !cond then action()`. Fallible
   actions still require ordinary row handling. Discard and tail checking
-  remain `[type.unit.discard]`; a trailing semicolon does not make a bool
-  function tail unit.
+  remain `[type.unit.discard]`; a trailing semicolon does not discard a
+  bool-valued tail expression.
 
 - `[type.trait.op]` **An operator dispatches through a trait when its
   left operand is a type parameter or a user type.** The table:
