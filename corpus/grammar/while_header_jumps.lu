@@ -17,9 +17,10 @@ fn main() -> !int {
     var turn = 0
     var total = 0
     while let n = next_value({ turn += 1; turn }) else {
-        if turn == 1 { continue }
-        break
-    }; n < 10 {
+            if turn == 1 { continue }
+            break
+        };
+        n < 10 {
         total += n
     }
     print("{turn}:{total}")
