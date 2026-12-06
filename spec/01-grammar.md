@@ -952,9 +952,8 @@ spellings. Files: `grammar/if_then_let.lu`, `grammar/if_then_arm.lu`,
 `grammar/if_then_width.lu`; refused: `grammar/if_then_missing.lu`,
 `grammar/if_then_mixed.lu`, `grammar/if_then_let_body.lu`.
 
-**Scoped binding headers `[gram.expr.if.head]`** (approved for the language;
-planned for a later release; no released compiler accepts them yet). The
-braced `if` and `while` forms admit exactly one
+**Scoped binding headers `[gram.expr.if.head]`.** The braced `if` and
+`while` forms admit exactly one
 `let` or `var` binder before the condition:
 
 ```wolf
@@ -1045,14 +1044,14 @@ outer name is instead visible again. Refutable patterns retain **E0806**
 (`[gram.expr.assign]`): `if x = e; cond { ... }`, parenthesized assignment
 and expression-level binding are not introduced.
 
-The ten intended conformance programs are staged outside the gated
-corpus in [`pending/binding-headers/`](pending/binding-headers/README.md)
-until implementation: six accepted (`if_let_chain.lu`, `if_var.lu`,
-`if_shadow_destructure.lu`, `if_errors.lu`, `while_rebind.lu`,
+The ten conformance programs are gated in
+[`corpus/grammar/`](../corpus/grammar/): six accepted (`if_let_chain.lu`,
+`if_var.lu`, `if_shadow_destructure.lu`, `if_errors.lu`, `while_rebind.lu`,
 `while_header_jumps.lu`) and four refused (`refuse_two_binders.lu`,
 `refuse_missing_semicolon.lu`, `refuse_bare_then.lu`,
-`refuse_after_chain.lu`). They are pending expectations, not evidence
-that a released compiler supports the feature.
+`refuse_after_chain.lu`). Their directives specify the required behavior;
+release support is established by execution on that release, not by the
+presence of a fixture.
 
 ### 3.5 Closures `[gram.expr.closure]`
 
