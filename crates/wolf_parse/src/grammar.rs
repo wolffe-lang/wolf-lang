@@ -970,6 +970,24 @@ fn group_report(p: &mut Parser<'_>, kw: Keyword, shapes: &[BinderShape]) {
 /// One source-backed declaration in an if/while header. Unlike a statement,
 /// its separator must be a literal semicolon, and comma groups are not legal.
 pub(crate) fn binding_header(p: &mut Parser<'_>) -> bool {
+    let present = binding_header_one(p);
+    if present && (p.at_kw(Keyword::Let) || p.at_kw(Keyword::Var)) {
+        p.push_diag(
+            wolf_diag::Diagnostic::error(
+                codes::EXPECTED_TOKEN,
+                p.current_span(),
+                "a binding header holds one binder, followed by its condition",
+            )
+            .with_note(BINDING_HEADER_NOTE),
+        );
+        // Consume extra declarations as declarations, not as a wrecked
+        // condition or a struct literal made from the following body.
+        while binding_header_one(p) {}
+    }
+    present
+}
+
+fn binding_header_one(p: &mut Parser<'_>) -> bool {
     let kind = if p.at_kw(Keyword::Let) {
         SyntaxKind::LetDecl
     } else if p.at_kw(Keyword::Var) {
