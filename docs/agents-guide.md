@@ -1716,28 +1716,66 @@ a `let bs = s.bytes()` materialises a copy, and doing that per turn of a
 byte loop has run a machine out of memory. Walk bytes, not `chars()` (which
 materialises a `List[char]`), unless you need scalars.
 
-A `Map` finds its keys through a hashed index and keeps insertion order
-(0.2.38: 100,000 string-key inserts and lookups went from 16.0 s to 0.020 s
-on Linux). Replacing a key's value keeps its place:
+A `Map` finds its keys through a hashed index. Iteration order is unspecified
+and consistent for an unmodified map; insertion order is an implementation
+detail, not a portable guarantee. Sort the keys when output order matters:
 
 ```wolf
+use std.map
+
 fn main() {
     var m = Map[str, int]()
     m["pear"] = 3
     m["apple"] = 1
     m["fig"] = 2
     m["apple"] = 10
-    for (k, v) in m.pairs() {
-        print("{k}={v}")
+    let keys = map.keys(m).sorted_by(fn(a: str, b: str) { a < b })
+    for k in keys {
+        print("{k}={m[k] else 0}")
     }
 }
 ```
 
 ```output
-pear=3
 apple=10
 fig=2
+pear=3
 ```
+
+Availability at wolf 0.2.43 and lupin 0.1.63: builtin `List` and `Map`,
+recoverable absent-key reads, generic structs, and a generic Map-backed
+wrapper work. `std.strbuf` is an executable byte-backed builder. The
+`std.set` and `std.deque` modules at this library revision are contracts,
+not usable containers; generic struct parsing is not their blocker. A Map
+wrapper is a prerequisite, not a complete Set implementation:
+
+```wolf
+use std.cmp
+use std.map
+
+struct Seen[K] {
+    entries: Map[K, bool],
+}
+
+fn fresh[K: cmp.Eq]() -> Seen[K] {
+    Seen { entries: Map[K, bool]() }
+}
+
+fn main() {
+    var seen = fresh[str]()
+    seen.entries["pear"] = false
+    print("{map.has(seen.entries, "pear")} {map.has(seen.entries, "apple")}")
+}
+```
+
+```output
+true false
+```
+
+Membership tests presence, not the stored boolean's truth. `m[k]` raises
+`none` when absent, so `m[k] else fallback` also works without taking a
+`pairs()` snapshot. Map keys remain restricted to `str`, `int`, `char`,
+and `bool`; a generic wrapper does not add arbitrary user-defined keys.
 
 The algorithmic lessons are the usual ones, and they have each cost a wolf
 program minutes: parse an index file once per command, not once per read;
