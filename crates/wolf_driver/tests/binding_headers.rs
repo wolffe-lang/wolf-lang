@@ -1,0 +1,196 @@
+//! Execute scoped headers on the checked and native machines.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn source(name: &str) -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let promoted = root.join("corpus/grammar").join(format!("{name}.lu"));
+    std::fs::read_to_string(if promoted.exists() {
+        promoted
+    } else {
+        root.join("spec/pending/binding-headers").join(format!("{name}.lu"))
+    }).unwrap()
+}
+
+fn fixture(name: &str, source: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("binding_headers").join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("main.lu");
+    std::fs::write(&path, source).unwrap();
+    path
+}
+
+fn observe(path: &Path, flags: &[&str]) -> serde_json::Value {
+    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        .args(["conform-run", "--json"])
+        .args(flags)
+        .arg(path)
+        .env("SHELL", "/bin/sh")
+        .output().expect("run compiler");
+    assert!(out.status.success(), "{}: {}\n{}", path.display(), out.status, String::from_utf8_lossy(&out.stderr));
+    serde_json::from_slice(&out.stdout).expect("observation JSON")
+}
+
+fn runs(name: &str, source: &str, stdout: &str) {
+    let path = fixture(name, source);
+    let mut machines = vec!["--checked", "--native"];
+    if std::env::var_os("WOLF_HEADER_RELEASE").is_some() {
+        machines.push("--release");
+    } else {
+        eprintln!("SKIP: {name} release backend not selected; set WOLF_HEADER_RELEASE to measure it");
+    }
+    for machine in machines {
+        let rec = observe(&path, &[machine]);
+        assert_eq!(rec["verdict"], "exit(0)", "{name} {machine}: {rec}");
+        assert_eq!(rec["stdout_inline"], stdout, "{name} {machine}: {rec}");
+    }
+}
+
+macro_rules! pending {
+    ($($name:ident => $stdout:literal),* $(,)?) => {$(
+        #[test]
+        fn $name() { runs(stringify!($name), &source(stringify!($name)), $stdout); }
+    )*};
+}
+
+pending!(
+    if_let_chain => "3\n10\n22\n",
+    if_var => "8\n3\n",
+    if_shadow_destructure => "10:7\n7\n",
+    if_errors => "6\n90\n6\n70\n",
+    while_rebind => "4:4\n3:3\n",
+    while_header_jumps => "3:2\n77\n",
+);
+
+#[test]
+fn header_cleanup_paths() {
+    runs("header_cleanup_paths", r#"
+struct Cfg { n: int }
+fn probe(flag: bool) {
+    let w = if let held = shared (Cfg { n: 7 }); flag {
+        defer print("then")
+        held.downgrade()
+    } else {
+        defer print("else")
+        held.downgrade()
+    }
+    let _ = w.upgrade() else { print("gone"); return }
+    print("live")
+}
+fn main() -> !int {
+    probe(true)
+    probe(false)
+    var calls = 0
+    while let n = { calls += 1; defer print("init {calls}"); calls }; n < 4 {
+        defer print("body {n}")
+        if n == 1 { continue }
+        if n == 2 { break }
+    }
+    print("done {calls}")
+    0
+}
+"#, "then\ngone\nelse\ngone\ninit 1\nbody 1\ninit 2\nbody 2\ndone 2\n");
+}
+
+#[test]
+fn header_struct_and_handler_init() {
+    runs("header_struct_and_handler_init", r#"
+struct P { x: int }
+fn next() -> int ! {missing} { missing }
+fn main() -> !int {
+    if var p = P { x: next() else 7 }; p.x > 0 {
+        p.x += 1
+        print("{p.x}")
+    }
+    0
+}
+"#, "8\n");
+}
+
+#[test]
+fn header_nested_shadow() {
+    runs("header_nested_shadow", r#"
+fn main() -> !int {
+    let n = 7
+    if let n = n + 1; n < 0 { print("unexpected") }
+    else if let n = n + 2; n == 10 { print("{n}") }
+    else { print("unexpected") }
+    print("{n}")
+    0
+}
+"#, "10\n7\n");
+}
+
+#[test]
+fn header_no_extra_work() {
+    runs("header_no_extra_work", r#"
+fn next(mut calls: int) -> int { calls += 1; calls }
+fn main() -> !int {
+    var calls = 0
+    var sum = 0
+    while let n = next(mut calls); n < 4 {
+        if n == 2 { continue }
+        sum += n
+    }
+    print("{calls}:{sum}")
+    calls = 0
+    sum = 0
+    loop {
+        let n = next(mut calls)
+        if !(n < 4) { break }
+        {
+            if n == 2 { continue }
+            sum += n
+        }
+    }
+    print("{calls}:{sum}")
+    0
+}
+"#, "4:4\n4:4\n");
+}
+
+#[test]
+fn header_move_and_lend() {
+    let source = "struct Big { data: int }\nfn main() -> !int { let b = Big { data: 2 }; if let owned = move b; owned.data > 0 { print(\"{owned.data}\") }; b.data }\n";
+    let path = fixture("header_move_and_lend", source);
+    let rec = observe(&path, &["--phase=mem"]);
+    assert_eq!(rec["verdict"], "fail(E1001)", "{rec}");
+}
+
+#[test]
+fn logic_short_circuit_order() {
+    runs("logic_short_circuit_order", r#"
+fn mark(s: str, b: bool) -> bool { print(s); b }
+fn main() -> !int {
+    let _ = mark("A", false) && mark("skipped", true)
+    let _ = mark("B", true) && mark("C", false)
+    let _ = mark("D", true) || mark("skipped", false)
+    let _ = mark("E", false) || mark("F", true)
+    let _ = mark("G", false) && mark("skipped", true) || mark("H", true)
+    0
+}
+"#, "A\nB\nC\nD\nE\nF\nG\nH\n");
+}
+
+#[test]
+fn guard_then_effects() {
+    runs("guard_then_effects", r#"
+fn emit() { print("emit") }
+fn stop() -> int { if true then return 7; 0 }
+fn main() -> !int {
+    if true then emit()
+    if false then emit()
+    if !false then emit()
+    var n = 0
+    loop {
+        n += 1
+        if n == 1 then continue
+        if n == 2 then break
+        print("unexpected")
+    }
+    print("{stop()}:{n}")
+    0
+}
+"#, "emit\nemit\n7:2\n");
+}
