@@ -1,0 +1,255 @@
+//! Real runtime calls validate the event source before any borrow can use it.
+//! Setup, assertion formatting and printing stay outside observation windows.
+#![cfg(feature = "payload-observe")]
+
+use std::ffi::c_void;
+use wolf_rt::list::{
+    __wolf_rt_list_len, __wolf_rt_list32_copy, __wolf_rt_list32_new, __wolf_rt_list32_push,
+    __wolf_rt_list32_read, __wolf_rt_list32_write,
+};
+use wolf_rt::native::{
+    __wolf_rt_region_alloc, __wolf_rt_region_ambient_enter, __wolf_rt_region_ambient_leave,
+    __wolf_rt_region_free, __wolf_rt_region_new,
+};
+use wolf_rt::payload_observer::{Counts, observe};
+
+struct Region {
+    handle: *mut c_void,
+    previous: *mut c_void,
+}
+
+impl Region {
+    fn enter() -> Self {
+        let handle = __wolf_rt_region_new();
+        // SAFETY: this guard keeps the new region live until the ambient slot
+        // has been restored, including during assertion unwinding.
+        let previous = unsafe { __wolf_rt_region_ambient_enter(handle) };
+        Self { handle, previous }
+    }
+}
+
+impl Drop for Region {
+    fn drop(&mut self) {
+        // SAFETY: the matching enter saved previous; no list escapes this guard.
+        unsafe {
+            __wolf_rt_region_ambient_leave(self.previous);
+            __wolf_rt_region_free(self.handle);
+        }
+    }
+}
+
+fn list(n: i64) -> i64 {
+    let xs = __wolf_rt_list32_new(8);
+    for value in 0..n {
+        // SAFETY: xs has eight-byte elements and value is a live i64.
+        unsafe { __wolf_rt_list32_push(xs, 8, &value as *const i64 as i64) };
+    }
+    xs
+}
+
+fn read(xs: i64, index: i64) -> i64 {
+    let mut value = 0i64;
+    // SAFETY: helpers only receive live eight-byte lists.
+    assert_eq!(
+        unsafe { __wolf_rt_list32_read(xs, index, 8, &mut value as *mut i64 as i64) },
+        1
+    );
+    value
+}
+
+fn write(xs: i64, index: i64, value: i64) {
+    // SAFETY: helpers only receive live eight-byte lists.
+    assert_eq!(
+        unsafe { __wolf_rt_list32_write(xs, index, 8, &value as *const i64 as i64) },
+        1
+    );
+}
+
+fn sum(xs: i64, n: i64, repeats: i64) -> i64 {
+    let mut total = 0;
+    for _ in 0..repeats {
+        for i in 0..n {
+            total += read(xs, i);
+        }
+    }
+    total
+}
+
+fn copy_control() {
+    for n in [4, 64, 4096] {
+        let xs = list(n);
+        for repeats in [1, 128] {
+            let ((ys, original, copied), counts) = observe(|| {
+                // SAFETY: xs is a live eight-byte list.
+                let ys = unsafe { __wolf_rt_list32_copy(xs, 8) };
+                write(ys, 0, 7);
+                let original = sum(xs, n, repeats);
+                let copied = sum(ys, n, repeats);
+                (ys, original, copied)
+            });
+            assert_ne!(xs, ys);
+            assert_eq!(original, repeats * n * (n - 1) / 2);
+            assert_eq!(copied, original + 7 * repeats);
+            assert_eq!(read(xs, 0), 0);
+            assert_eq!(read(ys, 0), 7);
+            assert_eq!(
+                counts,
+                Counts {
+                    allocations: 2,
+                    copy_calls: 1,
+                    copied_elements: n as u64
+                },
+                "a materialized independent copy must fire all three counters: n={n}, reads={repeats}"
+            );
+        }
+    }
+}
+
+#[test]
+fn payload_copy_control_root() {
+    copy_control();
+}
+
+#[test]
+fn payload_copy_control_region() {
+    let _region = Region::enter();
+    copy_control();
+}
+
+#[test]
+fn payload_copy_empty_control() {
+    let _region = Region::enter();
+    let xs = list(0);
+    let (ys, counts) = observe(|| {
+        // SAFETY: xs is a live eight-byte list, including when empty.
+        unsafe { __wolf_rt_list32_copy(xs, 8) }
+    });
+    assert_ne!(xs, ys);
+    assert_eq!(unsafe { __wolf_rt_list_len(ys) }, 0);
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            copy_calls: 1,
+            copied_elements: 0
+        }
+    );
+}
+
+#[test]
+fn payload_read_zero() {
+    let _region = Region::enter();
+    for n in [4, 64, 4096] {
+        let xs = list(n);
+        for repeats in [1, 128] {
+            let (total, counts) = observe(|| sum(xs, n, repeats));
+            assert_eq!(total, repeats * n * (n - 1) / 2);
+            assert_eq!(counts, Counts::default(), "n={n}, reads={repeats}");
+            assert_eq!(read(xs, 0), 0);
+        }
+    }
+}
+
+#[test]
+fn payload_allocation_reuses_chunk() {
+    let region = Region::enter();
+    // SAFETY: the region remains live for both allocations. Warm its chunk first.
+    let first = unsafe { __wolf_rt_region_alloc(region.handle, 16) };
+    let (second, counts) = observe(|| unsafe { __wolf_rt_region_alloc(region.handle, 16) });
+    assert_eq!(
+        second as usize - first as usize,
+        16,
+        "same chunk's next grant"
+    );
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            ..Counts::default()
+        }
+    );
+}
+
+#[test]
+fn payload_window_isolation() {
+    let _region = Region::enter();
+    let xs = list(4);
+    let (other, counts) = observe(|| {
+        // The child opts into its own window. Its payload events must not leak
+        // into this thread's window even though both windows overlap in time.
+        std::thread::spawn(|| {
+            let _region = Region::enter();
+            let xs = list(64);
+            let (_, counts) = observe(|| unsafe { __wolf_rt_list32_copy(xs, 8) });
+            counts
+        })
+        .join()
+        .unwrap()
+    });
+    assert_eq!(counts, Counts::default());
+    assert_eq!(
+        other,
+        Counts {
+            allocations: 2,
+            copy_calls: 1,
+            copied_elements: 64
+        }
+    );
+    let (_, own) = observe(|| unsafe { __wolf_rt_list32_copy(xs, 8) });
+    assert_eq!(
+        own,
+        Counts {
+            allocations: 2,
+            copy_calls: 1,
+            copied_elements: 4
+        }
+    );
+    // A second interval starts empty, excluding setup and previous intervals.
+    assert_eq!(observe(|| ()).1, Counts::default());
+}
+
+#[test]
+fn payload_window_rejects_nesting() {
+    let _region = Region::enter();
+    let xs = list(4);
+    let (nested, counts) = observe(|| {
+        let nested = std::panic::catch_unwind(|| observe(|| ())).is_err();
+        // The refused inner window must not disable the still-live outer one.
+        unsafe { __wolf_rt_list32_copy(xs, 8) };
+        nested
+    });
+    assert!(
+        nested,
+        "nested windows must be refused rather than overwrite counters"
+    );
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 2,
+            copy_calls: 1,
+            copied_elements: 4
+        }
+    );
+}
+
+#[test]
+fn payload_window_recovers_after_unwind() {
+    let _region = Region::enter();
+    let xs = list(4);
+    let failed = std::panic::catch_unwind(|| {
+        observe(|| {
+            unsafe { __wolf_rt_list32_copy(xs, 8) };
+            panic!("unwind the measured operation");
+        })
+    });
+    assert!(failed.is_err());
+    let (_, counts) = observe(|| unsafe { __wolf_rt_list32_copy(xs, 8) });
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 2,
+            copy_calls: 1,
+            copied_elements: 4
+        }
+    );
+}

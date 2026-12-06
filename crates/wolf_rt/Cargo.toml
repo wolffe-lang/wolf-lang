@@ -18,6 +18,8 @@ crate-type = ["rlib", "staticlib"]
 # no hook code (the D5 zero-cost gate measures this, never asserts it).
 [features]
 sched-test = []
+# Test-harness-only payload event observation; absent from normal runtimes.
+payload-observe = []
 
 # D15: dependency-thin by law — no workspace crates above wolf_span,
 # no heavy crates. `libc` is the contract's own "syscalls direct

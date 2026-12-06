@@ -65,6 +65,9 @@ pub mod map;
 pub mod native;
 pub mod net;
 pub mod os;
+#[cfg(feature = "payload-observe")]
+#[doc(hidden)]
+pub mod payload_observer;
 // wolf-lang#1243: hidden `pidfd_spawnp`/`pidfd_getpid` that answer as an
 // absent call does, so a spawning program built on glibc 2.39 imports
 // neither and starts on older glibc.
