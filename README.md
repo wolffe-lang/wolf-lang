@@ -61,7 +61,7 @@ continue. The literal semicolon and braced body are required. This is not
 an assignment expression or a pattern test. Logical operators remain
 bool-only; write `if ready then action()` for a unit-returning action.
 These headers are not available in the 0.2.45 release. See
-[scoped binding headers](spec/01-grammar.md#34-control-flow-as-expressions-gramexprflow).
+[scoped binding headers](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/01-grammar.md#34-control-flow-as-expressions-gramexprflow).
 
 There are two compilation tiers. `wolf build` and `wolf run` compile
 `.lu` source to native machine code through the compiler's own backend,
