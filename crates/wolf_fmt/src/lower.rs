@@ -1971,20 +1971,13 @@ impl<'a> Fmt<'a> {
             K::WhileExpr => {
                 self.kw(n.child_token(K::WhileKw), "while", out);
                 out.push(Doc::text(" "));
-                let mut it = n.nodes().peekable();
-                if it
-                    .peek()
-                    .is_some_and(|h| matches!(h.kind, K::LetDecl | K::VarDecl))
-                {
-                    self.decl(it.next().expect("header"), out, true);
-                    out.push(Doc::text(" "));
-                }
-                if let Some(cond) = it.next() {
-                    self.expr(cond, out, Ctx::Cond);
+                let d = wolf_ast::WhileExpr::cast(n).expect("kind");
+                if let Some(cond) = d.condition() {
+                    self.header_condition(d.header(), cond, out);
                 }
                 out.push(Doc::text(" "));
-                if let Some(b) = it.next() {
-                    self.node(b, out, Ctx::Free);
+                if let Some(body) = d.body() {
+                    self.node(body.syntax(), out, Ctx::Free);
                 }
             }
             K::ForExpr => {
@@ -2538,6 +2531,23 @@ impl<'a> Fmt<'a> {
         out.push(Doc::Group(g));
     }
 
+    /// The literal separator survives wrapping. A header's group is
+    /// independent of its body, so a multiline body need not split a short head.
+    fn header_condition(&self, header: Option<&GreenNode>, cond: &GreenNode, out: &mut Vec<Doc>) {
+        let Some(header) = header else {
+            self.expr(cond, out, Ctx::Cond);
+            return;
+        };
+        let mut docs = Vec::new();
+        self.decl(header, &mut docs, true);
+        let commented = header
+            .child_token(K::Term)
+            .is_some_and(|t| self.has_trail_comment(t));
+        docs.push(if commented { Doc::Hardline } else { Doc::Line });
+        self.expr(cond, &mut docs, Ctx::Cond);
+        out.push(Doc::Group(vec![Doc::Indent(docs)]));
+    }
+
     fn braced_if_links(&self, n: &GreenNode, out: &mut Vec<Doc>, head: bool) {
         let if_kw = n.child_token(K::IfKw);
         if head {
@@ -2554,15 +2564,12 @@ impl<'a> Fmt<'a> {
         if nodes.is_empty() {
             return;
         }
-        if matches!(nodes[0].kind, K::LetDecl | K::VarDecl) {
-            self.decl(nodes.remove(0), out, true);
-            out.push(Doc::text(" "));
-        }
+        let header = matches!(nodes[0].kind, K::LetDecl | K::VarDecl).then(|| nodes.remove(0));
         let Some(cond) = nodes.first().copied() else {
             return;
         };
         nodes.remove(0);
-        self.expr(cond, out, Ctx::Cond);
+        self.header_condition(header, cond, out);
         // `then` before `{` is dropped; its comments ride along.
         if let Some(t) = n.child_token(K::ThenKw) {
             self.tok_trivia_only(t, out);
@@ -2990,7 +2997,7 @@ impl<'a> Fmt<'a> {
                         Child::Token(t) => {
                             if matches!(t.kind, K::Term | K::Missing) {
                                 if header && t.kind == K::Term {
-                                    self.tok(t, out);
+                                    self.kw(Some(t), ";", out);
                                 } else {
                                     self.tok_trivia_only(t, out);
                                 }
