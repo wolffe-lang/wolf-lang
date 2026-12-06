@@ -54,7 +54,7 @@ use wolf_ast::{GreenNode, SyntaxKind};
 use wolf_sema::graph::{BindTarget, Item, ItemKind, Package};
 use wolf_sema::sig::ItemSig;
 use wolf_sema::types::{self, Prim, TyId, TyKind, TypeTable};
-use wolf_span::SourceMap;
+use wolf_span::{SourceMap, Span};
 
 use crate::host::{Cancelled, Snapshot};
 use crate::queries::{PackageAnalysis, decl_at, file_index, pattern_idents};
@@ -269,13 +269,48 @@ fn typed_locals(a: &PackageAnalysis, entry: &Path, cursor: usize, bag: &mut Bag)
     let wolf_sema::BodyResult::Checked(tb) = &outcome.result else {
         return;
     };
-    for (name, span, ty) in &tb.locals {
-        if span.lo as usize <= cursor {
-            bag.push(
-                Completion::new(name.clone(), CompletionKind::Variable)
-                    .detail(format!("{name}: {}", render(&tb.table, *ty))),
-            );
+    let mut headers = Vec::new();
+    header_binding_scopes(&unit.parse.root, &mut headers);
+    let scope = |span: &Span| {
+        headers
+            .iter()
+            .find(|(pat, _, _)| pat.lo <= span.lo && span.hi <= pat.hi)
+    };
+    // Visible headers shadow outer locals. Later nested headers take priority,
+    // but no header participates in its own initializer or beyond its chain.
+    let scoped = tb.locals.iter().rev().filter(|(_, span, _)| {
+        scope(span)
+            .is_some_and(|(_, begin, end)| *begin as usize <= cursor && cursor < *end as usize)
+    });
+    let ordinary = tb
+        .locals
+        .iter()
+        .filter(|(_, span, _)| span.lo as usize <= cursor && scope(span).is_none());
+    for (name, _, ty) in scoped.chain(ordinary) {
+        bag.push(
+            Completion::new(name.clone(), CompletionKind::Variable)
+                .detail(format!("{name}: {}", render(&tb.table, *ty))),
+        );
+    }
+}
+
+/// Pattern spans identify the actual header names, not locals declared inside
+/// its initializer. Scope is source-backed and does not depend on name spelling.
+fn header_binding_scopes(node: &GreenNode, out: &mut Vec<(Span, u32, u32)>) {
+    let header = match node.kind {
+        SyntaxKind::IfExpr => wolf_ast::IfExpr::cast(node).and_then(|d| d.header()),
+        SyntaxKind::WhileExpr => wolf_ast::WhileExpr::cast(node).and_then(|d| d.header()),
+        _ => None,
+    };
+    if let Some(header) = header {
+        for binding in wolf_ast::binding_binders(header) {
+            if let Some(pattern) = binding.pattern {
+                out.push((pattern.span, header.span.hi, node.span.hi));
+            }
         }
+    }
+    for child in node.nodes() {
+        header_binding_scopes(child, out);
     }
 }
 
