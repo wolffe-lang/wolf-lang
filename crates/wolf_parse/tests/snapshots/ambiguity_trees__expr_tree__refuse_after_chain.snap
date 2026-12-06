@@ -1,0 +1,126 @@
+---
+source: crates/wolf_parse/tests/ambiguity_trees.rs
+expression: out
+---
+== tree ==
+SourceFile 141..348
+  FnDecl 141..347
+    FnKw 141..143 "fn"
+    Ident 144..148 "main"
+    ParamList 148..150
+      LParen 148..149 "("
+      RParen 149..150 ")"
+    RetType 151..158
+      Arrow 151..153 "->"
+      ErrorUnionType 154..158
+        Not 154..155 "!"
+        PathType 155..158
+          Path 155..158
+            Ident 155..158 "int"
+    Block 159..347
+      LBrace 159..160 "{"
+      ExprStmt 165..318
+        IfExpr 165..317
+          IfKw 165..167 "if"
+          LetDecl 168..183
+            LetKw 168..171 "let"
+            IdentPat 172..178
+              Ident 172..178 "scoped"
+            Eq 179..180 "="
+            LiteralExpr 181..182
+              Int 181..182 "1"
+            Term 182..183 ";"
+          BinExpr 184..194
+            PathExpr 184..190
+              Ident 184..190 "scoped"
+            Gt 191..192 ">"
+            LiteralExpr 193..194
+              Int 193..194 "0"
+          Block 195..228
+            LBrace 195..196 "{"
+            ExprStmt 205..223
+              CallExpr 205..222
+                PathExpr 205..210
+                  Ident 205..210 "print"
+                ArgList 210..222
+                  LParen 210..211 "("
+                  Arg 211..221
+                    StringExpr 211..221
+                      StrBegin 211..212 "\""
+                      Interp 212..220
+                        InterpOpen 212..213 "{"
+                        PathExpr 213..219
+                          Ident 213..219 "scoped"
+                        InterpClose 219..220 "}"
+                      StrEnd 220..221 "\""
+                  RParen 221..222 ")"
+              Term 222..223 "\n"
+            RBrace 227..228 "}"
+          ElseKw 229..233 "else"
+          IfExpr 234..317
+            IfKw 234..236 "if"
+            BinExpr 237..248
+              PathExpr 237..243
+                Ident 237..243 "scoped"
+              EqEq 244..246 "=="
+              LiteralExpr 247..248
+                Int 247..248 "0"
+            Block 249..278
+              LBrace 249..250 "{"
+              ExprStmt 259..273
+                CallExpr 259..272
+                  PathExpr 259..264
+                    Ident 259..264 "print"
+                  ArgList 264..272
+                    LParen 264..265 "("
+                    Arg 265..271
+                      StringExpr 265..271
+                        StrBegin 265..266 "\""
+                        StrFragment 266..270 "zero"
+                        StrEnd 270..271 "\""
+                    RParen 271..272 ")"
+                Term 272..273 "\n"
+              RBrace 277..278 "}"
+            ElseKw 279..283 "else"
+            Block 284..317
+              LBrace 284..285 "{"
+              ExprStmt 294..312
+                CallExpr 294..311
+                  PathExpr 294..299
+                    Ident 294..299 "print"
+                  ArgList 299..311
+                    LParen 299..300 "("
+                    Arg 300..310
+                      StringExpr 300..310
+                        StrBegin 300..301 "\""
+                        StrFragment 301..309 "negative"
+                        StrEnd 309..310 "\""
+                    RParen 310..311 ")"
+                Term 311..312 "\n"
+              RBrace 316..317 "}"
+        Term 317..318 "\n"
+      ExprStmt 322..340
+        CallExpr 322..339
+          PathExpr 322..327
+            Ident 322..327 "print"
+          ArgList 327..339
+            LParen 327..328 "("
+            Arg 328..338
+              StringExpr 328..338
+                StrBegin 328..329 "\""
+                Interp 329..337
+                  InterpOpen 329..330 "{"
+                  PathExpr 330..336
+                    Ident 330..336 "scoped"
+                  InterpClose 336..337 "}"
+                StrEnd 337..338 "\""
+            RParen 338..339 ")"
+        Term 339..340 "\n"
+      ExprStmt 344..346
+        LiteralExpr 344..345
+          Int 344..345 "0"
+        Term 345..346 "\n"
+      RBrace 346..347 "}"
+  Term 347..348 "\n"
+  Eof 348..348 ""
+== diagnostics ==

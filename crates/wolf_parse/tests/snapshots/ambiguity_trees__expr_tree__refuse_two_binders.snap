@@ -1,0 +1,70 @@
+---
+source: crates/wolf_parse/tests/ambiguity_trees.rs
+expression: out
+---
+== tree ==
+SourceFile 140..236
+  FnDecl 140..235
+    FnKw 140..142 "fn"
+    Ident 143..147 "main"
+    ParamList 147..149
+      LParen 147..148 "("
+      RParen 148..149 ")"
+    RetType 150..157
+      Arrow 150..152 "->"
+      ErrorUnionType 153..157
+        Not 153..154 "!"
+        PathType 154..157
+          Path 154..157
+            Ident 154..157 "int"
+    Block 158..235
+      LBrace 158..159 "{"
+      ExprStmt 164..228
+        IfExpr 164..227
+          IfKw 164..166 "if"
+          LetDecl 167..184
+            LetKw 167..170 "let"
+            IdentPat 171..172
+              Ident 171..172 "x"
+            Eq 173..174 "="
+            LiteralExpr 175..176
+              Int 175..176 "1"
+            ErrorNode 176..183
+              Comma 176..177 ","
+              Ident 178..179 "y"
+              Eq 180..181 "="
+              Int 182..183 "2"
+            Term 183..184 ";"
+          BinExpr 185..190
+            PathExpr 185..186
+              Ident 185..186 "x"
+            Lt 187..188 "<"
+            PathExpr 189..190
+              Ident 189..190 "y"
+          Block 191..227
+            LBrace 191..192 "{"
+            ExprStmt 201..222
+              CallExpr 201..221
+                PathExpr 201..206
+                  Ident 201..206 "print"
+                ArgList 206..221
+                  LParen 206..207 "("
+                  Arg 207..220
+                    StringExpr 207..220
+                      StrBegin 207..208 "\""
+                      StrFragment 208..219 "two binders"
+                      StrEnd 219..220 "\""
+                  RParen 220..221 ")"
+              Term 221..222 "\n"
+            RBrace 226..227 "}"
+        Term 227..228 "\n"
+      ExprStmt 232..234
+        LiteralExpr 232..233
+          Int 232..233 "0"
+        Term 233..234 "\n"
+      RBrace 234..235 "}"
+  Term 235..236 "\n"
+  Eof 236..236 ""
+== diagnostics ==
+E0201 [Error] 178..179 a binding header holds one binder, not a comma group
+    note write `if let name = value; condition { ... }` or `while var name = value; condition { ... }`; a header has one binder and braced branches ([gram.expr.if.head])

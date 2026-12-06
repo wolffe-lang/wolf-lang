@@ -1,0 +1,66 @@
+---
+source: crates/wolf_parse/tests/ambiguity_trees.rs
+expression: out
+---
+== tree ==
+SourceFile 145..247
+  FnDecl 145..246
+    FnKw 145..147 "fn"
+    Ident 148..152 "main"
+    ParamList 152..154
+      LParen 152..153 "("
+      RParen 153..154 ")"
+    RetType 155..162
+      Arrow 155..157 "->"
+      ErrorUnionType 158..162
+        Not 158..159 "!"
+        PathType 159..162
+          Path 159..162
+            Ident 159..162 "int"
+    Block 163..246
+      LBrace 163..164 "{"
+      ExprStmt 169..239
+        IfExpr 169..238
+          IfKw 169..171 "if"
+          LetDecl 172..182
+            LetKw 172..175 "let"
+            IdentPat 176..177
+              Ident 176..177 "x"
+            Eq 178..179 "="
+            LiteralExpr 180..181
+              Int 180..181 "1"
+            Missing 181..181 ""
+            Term 181..182 "\n"
+          BinExpr 190..195
+            PathExpr 190..191
+              Ident 190..191 "x"
+            Gt 192..193 ">"
+            LiteralExpr 194..195
+              Int 194..195 "0"
+          Block 196..238
+            LBrace 196..197 "{"
+            ExprStmt 206..233
+              CallExpr 206..232
+                PathExpr 206..211
+                  Ident 206..211 "print"
+                ArgList 211..232
+                  LParen 211..212 "("
+                  Arg 212..231
+                    StringExpr 212..231
+                      StrBegin 212..213 "\""
+                      StrFragment 213..230 "missing separator"
+                      StrEnd 230..231 "\""
+                  RParen 231..232 ")"
+              Term 232..233 "\n"
+            RBrace 237..238 "}"
+        Term 238..239 "\n"
+      ExprStmt 243..245
+        LiteralExpr 243..244
+          Int 243..244 "0"
+        Term 244..245 "\n"
+      RBrace 245..246 "}"
+  Term 246..247 "\n"
+  Eof 247..247 ""
+== diagnostics ==
+E0201 [Error] 181..182 expected a literal `;` after the header initializer
+    note write `if let name = value; condition { ... }` or `while var name = value; condition { ... }`; a header has one binder and braced branches ([gram.expr.if.head])

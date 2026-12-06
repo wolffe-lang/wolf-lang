@@ -1,0 +1,327 @@
+---
+source: crates/wolf_parse/tests/ambiguity_trees.rs
+expression: out
+---
+== tree ==
+SourceFile 96..625
+  FnDecl 96..182
+    FnKw 96..98 "fn"
+    Ident 99..109 "read_value"
+    ParamList 109..119
+      LParen 109..110 "("
+      Param 110..118
+        Ident 110..112 "ok"
+        Colon 112..113 ":"
+        PathType 114..118
+          Path 114..118
+            Ident 114..118 "bool"
+      RParen 118..119 ")"
+    RetType 120..138
+      Arrow 120..122 "->"
+      PathType 123..126
+        Path 123..126
+          Ident 123..126 "int"
+      Not 127..128 "!"
+      ErrorRow 129..138
+        LBrace 129..130 "{"
+        RowEntry 130..137
+          Path 130..137
+            Ident 130..137 "missing"
+        RBrace 137..138 "}"
+    Block 139..182
+      LBrace 139..140 "{"
+      ExprStmt 145..181
+        IfExpr 145..180
+          IfKw 145..147 "if"
+          PathExpr 148..150
+            Ident 148..150 "ok"
+          Block 151..156
+            LBrace 151..152 "{"
+            ExprStmt 153..154
+              LiteralExpr 153..154
+                Int 153..154 "5"
+            RBrace 155..156 "}"
+          ElseKw 157..161 "else"
+          Block 162..180
+            LBrace 162..163 "{"
+            ExprStmt 164..178
+              ReturnExpr 164..178
+                ReturnKw 164..170 "return"
+                PathExpr 171..178
+                  Ident 171..178 "missing"
+            RBrace 179..180 "}"
+        Term 180..181 "\n"
+      RBrace 181..182 "}"
+  Term 182..183 "\n"
+  FnDecl 184..312
+    FnKw 184..186 "fn"
+    Ident 187..196 "propagate"
+    ParamList 196..206
+      LParen 196..197 "("
+      Param 197..205
+        Ident 197..199 "ok"
+        Colon 199..200 ":"
+        PathType 201..205
+          Path 201..205
+            Ident 201..205 "bool"
+      RParen 205..206 ")"
+    RetType 207..225
+      Arrow 207..209 "->"
+      PathType 210..213
+        Path 210..213
+          Ident 210..213 "int"
+      Not 214..215 "!"
+      ErrorRow 216..225
+        LBrace 216..217 "{"
+        RowEntry 217..224
+          Path 217..224
+            Ident 217..224 "missing"
+        RBrace 224..225 "}"
+    Block 226..312
+      LBrace 226..227 "{"
+      ExprStmt 232..311
+        IfExpr 232..310
+          IfKw 232..234 "if"
+          LetDecl 235..259
+            LetKw 235..238 "let"
+            IdentPat 239..240
+              Ident 239..240 "n"
+            Eq 241..242 "="
+            TryExpr 243..258
+              CallExpr 243..257
+                PathExpr 243..253
+                  Ident 243..253 "read_value"
+                ArgList 253..257
+                  LParen 253..254 "("
+                  Arg 254..256
+                    PathExpr 254..256
+                      Ident 254..256 "ok"
+                  RParen 256..257 ")"
+              Question 257..258 "?"
+            Term 258..259 ";"
+          BinExpr 260..265
+            PathExpr 260..261
+              Ident 260..261 "n"
+            Gt 262..263 ">"
+            LiteralExpr 264..265
+              Int 264..265 "0"
+          Block 266..287
+            LBrace 266..267 "{"
+            ExprStmt 276..282
+              BinExpr 276..281
+                PathExpr 276..277
+                  Ident 276..277 "n"
+                Plus 278..279 "+"
+                LiteralExpr 280..281
+                  Int 280..281 "1"
+              Term 281..282 "\n"
+            RBrace 286..287 "}"
+          ElseKw 288..292 "else"
+          Block 293..310
+            LBrace 293..294 "{"
+            ExprStmt 303..305
+              PathExpr 303..304
+                Ident 303..304 "n"
+              Term 304..305 "\n"
+            RBrace 309..310 "}"
+        Term 310..311 "\n"
+      RBrace 311..312 "}"
+  Term 312..313 "\n"
+  FnDecl 314..447
+    FnKw 314..316 "fn"
+    Ident 317..329 "early_return"
+    ParamList 329..339
+      LParen 329..330 "("
+      Param 330..338
+        Ident 330..332 "ok"
+        Colon 332..333 ":"
+        PathType 334..338
+          Path 334..338
+            Ident 334..338 "bool"
+      RParen 338..339 ")"
+    RetType 340..346
+      Arrow 340..342 "->"
+      PathType 343..346
+        Path 343..346
+          Ident 343..346 "int"
+    Block 347..447
+      LBrace 347..348 "{"
+      ExprStmt 353..446
+        IfExpr 353..445
+          IfKw 353..355 "if"
+          LetDecl 356..394
+            LetKw 356..359 "let"
+            IdentPat 360..361
+              Ident 360..361 "n"
+            Eq 362..363 "="
+            ElseExpr 364..393
+              CallExpr 364..378
+                PathExpr 364..374
+                  Ident 364..374 "read_value"
+                ArgList 374..378
+                  LParen 374..375 "("
+                  Arg 375..377
+                    PathExpr 375..377
+                      Ident 375..377 "ok"
+                  RParen 377..378 ")"
+              ElseKw 379..383 "else"
+              ReturnExpr 384..393
+                ReturnKw 384..390 "return"
+                LiteralExpr 391..393
+                  Int 391..393 "70"
+            Term 393..394 ";"
+          BinExpr 395..400
+            PathExpr 395..396
+              Ident 395..396 "n"
+            Gt 397..398 ">"
+            LiteralExpr 399..400
+              Int 399..400 "0"
+          Block 401..422
+            LBrace 401..402 "{"
+            ExprStmt 411..417
+              BinExpr 411..416
+                PathExpr 411..412
+                  Ident 411..412 "n"
+                Plus 413..414 "+"
+                LiteralExpr 415..416
+                  Int 415..416 "1"
+              Term 416..417 "\n"
+            RBrace 421..422 "}"
+          ElseKw 423..427 "else"
+          Block 428..445
+            LBrace 428..429 "{"
+            ExprStmt 438..440
+              PathExpr 438..439
+                Ident 438..439 "n"
+              Term 439..440 "\n"
+            RBrace 444..445 "}"
+        Term 445..446 "\n"
+      RBrace 446..447 "}"
+  Term 447..448 "\n"
+  FnDecl 449..624
+    FnKw 449..451 "fn"
+    Ident 452..456 "main"
+    ParamList 456..458
+      LParen 456..457 "("
+      RParen 457..458 ")"
+    RetType 459..466
+      Arrow 459..461 "->"
+      ErrorUnionType 462..466
+        Not 462..463 "!"
+        PathType 463..466
+          Path 463..466
+            Ident 463..466 "int"
+    Block 467..624
+      LBrace 467..468 "{"
+      ExprStmt 473..508
+        CallExpr 473..507
+          PathExpr 473..478
+            Ident 473..478 "print"
+          ArgList 478..507
+            LParen 478..479 "("
+            Arg 479..506
+              StringExpr 479..506
+                StrBegin 479..480 "\""
+                Interp 480..505
+                  InterpOpen 480..481 "{"
+                  ElseExpr 481..504
+                    CallExpr 481..496
+                      PathExpr 481..490
+                        Ident 481..490 "propagate"
+                      ArgList 490..496
+                        LParen 490..491 "("
+                        Arg 491..495
+                          LiteralExpr 491..495
+                            TrueKw 491..495 "true"
+                        RParen 495..496 ")"
+                    ElseKw 497..501 "else"
+                    LiteralExpr 502..504
+                      Int 502..504 "90"
+                  InterpClose 504..505 "}"
+                StrEnd 505..506 "\""
+            RParen 506..507 ")"
+        Term 507..508 "\n"
+      ExprStmt 512..548
+        CallExpr 512..547
+          PathExpr 512..517
+            Ident 512..517 "print"
+          ArgList 517..547
+            LParen 517..518 "("
+            Arg 518..546
+              StringExpr 518..546
+                StrBegin 518..519 "\""
+                Interp 519..545
+                  InterpOpen 519..520 "{"
+                  ElseExpr 520..544
+                    CallExpr 520..536
+                      PathExpr 520..529
+                        Ident 520..529 "propagate"
+                      ArgList 529..536
+                        LParen 529..530 "("
+                        Arg 530..535
+                          LiteralExpr 530..535
+                            FalseKw 530..535 "false"
+                        RParen 535..536 ")"
+                    ElseKw 537..541 "else"
+                    LiteralExpr 542..544
+                      Int 542..544 "90"
+                  InterpClose 544..545 "}"
+                StrEnd 545..546 "\""
+            RParen 546..547 ")"
+        Term 547..548 "\n"
+      ExprStmt 552..582
+        CallExpr 552..581
+          PathExpr 552..557
+            Ident 552..557 "print"
+          ArgList 557..581
+            LParen 557..558 "("
+            Arg 558..580
+              StringExpr 558..580
+                StrBegin 558..559 "\""
+                Interp 559..579
+                  InterpOpen 559..560 "{"
+                  CallExpr 560..578
+                    PathExpr 560..572
+                      Ident 560..572 "early_return"
+                    ArgList 572..578
+                      LParen 572..573 "("
+                      Arg 573..577
+                        LiteralExpr 573..577
+                          TrueKw 573..577 "true"
+                      RParen 577..578 ")"
+                  InterpClose 578..579 "}"
+                StrEnd 579..580 "\""
+            RParen 580..581 ")"
+        Term 581..582 "\n"
+      ExprStmt 586..617
+        CallExpr 586..616
+          PathExpr 586..591
+            Ident 586..591 "print"
+          ArgList 591..616
+            LParen 591..592 "("
+            Arg 592..615
+              StringExpr 592..615
+                StrBegin 592..593 "\""
+                Interp 593..614
+                  InterpOpen 593..594 "{"
+                  CallExpr 594..613
+                    PathExpr 594..606
+                      Ident 594..606 "early_return"
+                    ArgList 606..613
+                      LParen 606..607 "("
+                      Arg 607..612
+                        LiteralExpr 607..612
+                          FalseKw 607..612 "false"
+                      RParen 612..613 ")"
+                  InterpClose 613..614 "}"
+                StrEnd 614..615 "\""
+            RParen 615..616 ")"
+        Term 616..617 "\n"
+      ExprStmt 621..623
+        LiteralExpr 621..622
+          Int 621..622 "0"
+        Term 622..623 "\n"
+      RBrace 623..624 "}"
+  Term 624..625 "\n"
+  Eof 625..625 ""
+== diagnostics ==

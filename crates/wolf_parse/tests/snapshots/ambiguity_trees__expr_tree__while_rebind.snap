@@ -1,0 +1,222 @@
+---
+source: crates/wolf_parse/tests/ambiguity_trees.rs
+expression: out
+---
+== tree ==
+SourceFile 92..470
+  FnDecl 92..469
+    FnKw 92..94 "fn"
+    Ident 95..99 "main"
+    ParamList 99..101
+      LParen 99..100 "("
+      RParen 100..101 ")"
+    RetType 102..109
+      Arrow 102..104 "->"
+      ErrorUnionType 105..109
+        Not 105..106 "!"
+        PathType 106..109
+          Path 106..109
+            Ident 106..109 "int"
+    Block 110..469
+      LBrace 110..111 "{"
+      VarDecl 116..130
+        VarKw 116..119 "var"
+        IdentPat 120..125
+          Ident 120..125 "calls"
+        Eq 126..127 "="
+        LiteralExpr 128..129
+          Int 128..129 "0"
+        Term 129..130 "\n"
+      VarDecl 134..148
+        VarKw 134..137 "var"
+        IdentPat 138..143
+          Ident 138..143 "total"
+        Eq 144..145 "="
+        LiteralExpr 146..147
+          Int 146..147 "0"
+        Term 147..148 "\n"
+      ExprStmt 152..253
+        WhileExpr 152..252
+          WhileKw 152..157 "while"
+          LetDecl 158..188
+            LetKw 158..161 "let"
+            IdentPat 162..163
+              Ident 162..163 "n"
+            Eq 164..165 "="
+            Block 166..187
+              LBrace 166..167 "{"
+              AssignStmt 168..179
+                PathExpr 168..173
+                  Ident 168..173 "calls"
+                PlusEq 174..176 "+="
+                LiteralExpr 177..178
+                  Int 177..178 "1"
+                Term 178..179 ";"
+              ExprStmt 180..185
+                PathExpr 180..185
+                  Ident 180..185 "calls"
+              RBrace 186..187 "}"
+            Term 187..188 ";"
+          BinExpr 189..194
+            PathExpr 189..190
+              Ident 189..190 "n"
+            Lt 191..192 "<"
+            LiteralExpr 193..194
+              Int 193..194 "4"
+          Block 195..252
+            LBrace 195..196 "{"
+            ExprStmt 205..228
+              IfExpr 205..227
+                IfKw 205..207 "if"
+                BinExpr 208..214
+                  PathExpr 208..209
+                    Ident 208..209 "n"
+                  EqEq 210..212 "=="
+                  LiteralExpr 213..214
+                    Int 213..214 "2"
+                Block 215..227
+                  LBrace 215..216 "{"
+                  ExprStmt 217..225
+                    ContinueExpr 217..225
+                      ContinueKw 217..225 "continue"
+                  RBrace 226..227 "}"
+              Term 227..228 "\n"
+            AssignStmt 236..247
+              PathExpr 236..241
+                Ident 236..241 "total"
+              PlusEq 242..244 "+="
+              PathExpr 245..246
+                Ident 245..246 "n"
+              Term 246..247 "\n"
+            RBrace 251..252 "}"
+        Term 252..253 "\n"
+      ExprStmt 257..282
+        CallExpr 257..281
+          PathExpr 257..262
+            Ident 257..262 "print"
+          ArgList 262..281
+            LParen 262..263 "("
+            Arg 263..280
+              StringExpr 263..280
+                StrBegin 263..264 "\""
+                Interp 264..271
+                  InterpOpen 264..265 "{"
+                  PathExpr 265..270
+                    Ident 265..270 "calls"
+                  InterpClose 270..271 "}"
+                StrFragment 271..272 ":"
+                Interp 272..279
+                  InterpOpen 272..273 "{"
+                  PathExpr 273..278
+                    Ident 273..278 "total"
+                  InterpClose 278..279 "}"
+                StrEnd 279..280 "\""
+            RParen 280..281 ")"
+        Term 281..282 "\n"
+      AssignStmt 286..296
+        PathExpr 286..291
+          Ident 286..291 "calls"
+        Eq 292..293 "="
+        LiteralExpr 294..295
+          Int 294..295 "0"
+        Term 295..296 "\n"
+      AssignStmt 300..310
+        PathExpr 300..305
+          Ident 300..305 "total"
+        Eq 306..307 "="
+        LiteralExpr 308..309
+          Int 308..309 "0"
+        Term 309..310 "\n"
+      ExprStmt 314..433
+        WhileExpr 314..432
+          WhileKw 314..319 "while"
+          VarDecl 320..350
+            VarKw 320..323 "var"
+            IdentPat 324..325
+              Ident 324..325 "n"
+            Eq 326..327 "="
+            Block 328..349
+              LBrace 328..329 "{"
+              AssignStmt 330..341
+                PathExpr 330..335
+                  Ident 330..335 "calls"
+                PlusEq 336..338 "+="
+                LiteralExpr 339..340
+                  Int 339..340 "1"
+                Term 340..341 ";"
+              ExprStmt 342..347
+                PathExpr 342..347
+                  Ident 342..347 "calls"
+              RBrace 348..349 "}"
+            Term 349..350 ";"
+          BinExpr 351..356
+            PathExpr 351..352
+              Ident 351..352 "n"
+            Lt 353..354 "<"
+            LiteralExpr 355..356
+              Int 355..356 "3"
+          Block 357..432
+            LBrace 357..358 "{"
+            AssignStmt 367..378
+              PathExpr 367..372
+                Ident 367..372 "total"
+              PlusEq 373..375 "+="
+              PathExpr 376..377
+                Ident 376..377 "n"
+              Term 377..378 "\n"
+            AssignStmt 386..394
+              PathExpr 386..387
+                Ident 386..387 "n"
+              Eq 388..389 "="
+              LiteralExpr 390..393
+                Int 390..393 "100"
+              Term 393..394 "\n"
+            ExprStmt 402..427
+              IfExpr 402..426
+                IfKw 402..404 "if"
+                BinExpr 405..413
+                  PathExpr 405..406
+                    Ident 405..406 "n"
+                  EqEq 407..409 "=="
+                  LiteralExpr 410..413
+                    Int 410..413 "100"
+                Block 414..426
+                  LBrace 414..415 "{"
+                  ExprStmt 416..424
+                    ContinueExpr 416..424
+                      ContinueKw 416..424 "continue"
+                  RBrace 425..426 "}"
+              Term 426..427 "\n"
+            RBrace 431..432 "}"
+        Term 432..433 "\n"
+      ExprStmt 437..462
+        CallExpr 437..461
+          PathExpr 437..442
+            Ident 437..442 "print"
+          ArgList 442..461
+            LParen 442..443 "("
+            Arg 443..460
+              StringExpr 443..460
+                StrBegin 443..444 "\""
+                Interp 444..451
+                  InterpOpen 444..445 "{"
+                  PathExpr 445..450
+                    Ident 445..450 "calls"
+                  InterpClose 450..451 "}"
+                StrFragment 451..452 ":"
+                Interp 452..459
+                  InterpOpen 452..453 "{"
+                  PathExpr 453..458
+                    Ident 453..458 "total"
+                  InterpClose 458..459 "}"
+                StrEnd 459..460 "\""
+            RParen 460..461 ")"
+        Term 461..462 "\n"
+      ExprStmt 466..468
+        LiteralExpr 466..467
+          Int 466..467 "0"
+        Term 467..468 "\n"
+      RBrace 468..469 "}"
+  Term 469..470 "\n"
+  Eof 470..470 ""
+== diagnostics ==

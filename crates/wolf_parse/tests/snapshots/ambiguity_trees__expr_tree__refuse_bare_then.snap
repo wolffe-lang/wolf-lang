@@ -1,0 +1,80 @@
+---
+source: crates/wolf_parse/tests/ambiguity_trees.rs
+expression: out
+---
+== tree ==
+SourceFile 130..231
+  FnDecl 130..230
+    FnKw 130..132 "fn"
+    Ident 133..137 "main"
+    ParamList 137..139
+      LParen 137..138 "("
+      RParen 138..139 ")"
+    RetType 140..147
+      Arrow 140..142 "->"
+      ErrorUnionType 143..147
+        Not 143..144 "!"
+        PathType 144..147
+          Path 144..147
+            Ident 144..147 "int"
+    Block 148..230
+      LBrace 148..149 "{"
+      LetDecl 154..201
+        LetKw 154..157 "let"
+        IdentPat 158..164
+          Ident 158..164 "answer"
+        Eq 165..166 "="
+        IfExpr 167..200
+          IfKw 167..169 "if"
+          LetDecl 170..180
+            LetKw 170..173 "let"
+            IdentPat 174..175
+              Ident 174..175 "x"
+            Eq 176..177 "="
+            LiteralExpr 178..179
+              Int 178..179 "1"
+            Term 179..180 ";"
+          BinExpr 181..186
+            PathExpr 181..182
+              Ident 181..182 "x"
+            Gt 183..184 ">"
+            LiteralExpr 185..186
+              Int 185..186 "0"
+          ThenKw 187..191 "then"
+          Block 192..193
+            ExprStmt 192..193
+              PathExpr 192..193
+                Ident 192..193 "x"
+          ElseKw 194..198 "else"
+          Block 199..200
+            ExprStmt 199..200
+              LiteralExpr 199..200
+                Int 199..200 "0"
+        Term 200..201 "\n"
+      ExprStmt 205..223
+        CallExpr 205..222
+          PathExpr 205..210
+            Ident 205..210 "print"
+          ArgList 210..222
+            LParen 210..211 "("
+            Arg 211..221
+              StringExpr 211..221
+                StrBegin 211..212 "\""
+                Interp 212..220
+                  InterpOpen 212..213 "{"
+                  PathExpr 213..219
+                    Ident 213..219 "answer"
+                  InterpClose 219..220 "}"
+                StrEnd 220..221 "\""
+            RParen 221..222 ")"
+        Term 222..223 "\n"
+      ExprStmt 227..229
+        LiteralExpr 227..228
+          Int 227..228 "0"
+        Term 228..229 "\n"
+      RBrace 229..230 "}"
+  Term 230..231 "\n"
+  Eof 231..231 ""
+== diagnostics ==
+E0201 [Error] 192..193 a binding header requires braced branches
+    note write `if let name = value; condition { ... }` or `while var name = value; condition { ... }`; a header has one binder and braced branches ([gram.expr.if.head])
