@@ -1,0 +1,7 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 130..230 name=main body=Block
+-- diagnostics --
+E0201 [Error] 192..193 a binding header requires braced branches

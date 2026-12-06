@@ -1,0 +1,7 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 140..235 name=main body=Block
+-- diagnostics --
+E0201 [Error] 178..179 a binding header holds one binder, not a comma group

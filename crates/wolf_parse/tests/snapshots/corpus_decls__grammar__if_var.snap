@@ -1,0 +1,6 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 88..223 name=adjust body=Block
+FnDecl 225..302 name=main body=Block
