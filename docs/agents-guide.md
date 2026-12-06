@@ -1716,7 +1716,7 @@ a `let bs = s.bytes()` materialises a copy, and doing that per turn of a
 byte loop has run a machine out of memory. Walk bytes, not `chars()` (which
 materialises a `List[char]`), unless you need scalars.
 
-A `Map` finds its keys through a hashed index. Iteration order is unspecified
+A `Map` finds its keys through a hashed index. Iteration order is insertion-ordered
 and consistent for an unmodified map; insertion order is an implementation
 detail, not a portable guarantee. Sort the keys when output order matters:
 
