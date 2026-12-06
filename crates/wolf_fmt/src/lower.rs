@@ -275,7 +275,7 @@ fn is_bare_block(b: &GreenNode) -> bool {
 /// An `if` in the bare form: its then-branch is a bare block (the two
 /// branches of one `if` share a form).
 fn is_bare_if(n: &GreenNode) -> bool {
-    n.kind == K::IfExpr && n.nodes().nth(1).is_some_and(is_bare_block)
+    wolf_ast::IfExpr::cast(n).is_some_and(|d| d.is_bare())
 }
 
 fn is_comment(kind_bytes: &[u8]) -> bool {
@@ -1524,7 +1524,7 @@ impl<'a> Fmt<'a> {
             | K::ConstDecl
             | K::UseDecl
             | K::ImportCDecl
-            | K::ErrorDecl => self.decl(n, out),
+            | K::ErrorDecl => self.decl(n, out, false),
 
             K::Attribute | K::InnerAttribute => {
                 // `#[a, b]` / `#![a, b]` — tight to the brackets,
@@ -1971,7 +1971,14 @@ impl<'a> Fmt<'a> {
             K::WhileExpr => {
                 self.kw(n.child_token(K::WhileKw), "while", out);
                 out.push(Doc::text(" "));
-                let mut it = n.nodes();
+                let mut it = n.nodes().peekable();
+                if it
+                    .peek()
+                    .is_some_and(|h| matches!(h.kind, K::LetDecl | K::VarDecl))
+                {
+                    self.decl(it.next().expect("header"), out, true);
+                    out.push(Doc::text(" "));
+                }
                 if let Some(cond) = it.next() {
                     self.expr(cond, out, Ctx::Cond);
                 }
@@ -2547,7 +2554,14 @@ impl<'a> Fmt<'a> {
         if nodes.is_empty() {
             return;
         }
-        let cond = nodes.remove(0);
+        if matches!(nodes[0].kind, K::LetDecl | K::VarDecl) {
+            self.decl(nodes.remove(0), out, true);
+            out.push(Doc::text(" "));
+        }
+        let Some(cond) = nodes.first().copied() else {
+            return;
+        };
+        nodes.remove(0);
         self.expr(cond, out, Ctx::Cond);
         // `then` before `{` is dropped; its comments ride along.
         if let Some(t) = n.child_token(K::ThenKw) {
@@ -2840,7 +2854,7 @@ impl<'a> Fmt<'a> {
 
     // ----------------------------------------------------------- decls --
 
-    fn decl(&self, n: &GreenNode, out: &mut Vec<Doc>) {
+    fn decl(&self, n: &GreenNode, out: &mut Vec<Doc>, header: bool) {
         match n.kind {
             K::StructDecl | K::EnumDecl => {
                 // `struct Name { fields }` — header, then a brace body.
@@ -2975,7 +2989,11 @@ impl<'a> Fmt<'a> {
                     match c {
                         Child::Token(t) => {
                             if matches!(t.kind, K::Term | K::Missing) {
-                                self.tok_trivia_only(t, out);
+                                if header && t.kind == K::Term {
+                                    self.tok(t, out);
+                                } else {
+                                    self.tok_trivia_only(t, out);
+                                }
                                 continue;
                             }
                             if let Some(p) = prev
