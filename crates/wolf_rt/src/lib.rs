@@ -68,6 +68,14 @@ pub mod os;
 #[cfg(feature = "payload-observe")]
 #[doc(hidden)]
 pub mod payload_observer;
+
+// Shared container source calls this seam in hosted and freestanding builds.
+// The normal runtime has no observation code or state.
+#[inline(always)]
+pub(crate) fn observe_payload_copy(_elements: u64) {
+    #[cfg(feature = "payload-observe")]
+    payload_observer::copy(_elements);
+}
 // wolf-lang#1243: hidden `pidfd_spawnp`/`pidfd_getpid` that answer as an
 // absent call does, so a spawning program built on glibc 2.39 imports
 // neither and starts on older glibc.

@@ -331,6 +331,8 @@ thread_local! {
 /// aligned pointer. The common path is this thread's window and takes
 /// no lock (the design note above).
 pub(crate) fn ambient_alloc(size: usize) -> *mut u8 {
+    #[cfg(feature = "payload-observe")]
+    crate::payload_observer::allocation();
     let size = size.next_multiple_of(ALIGN).max(ALIGN);
     let hit = WINDOW.try_with(|w| {
         let cur = w.cur.get();

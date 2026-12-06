@@ -969,6 +969,8 @@ pub unsafe extern "C" fn __wolf_rt_region_alloc(
     if r.bytes + size > r.cap {
         __wolf_rt_trap(trap_code::ALLOC_CONTRACT);
     }
+    #[cfg(feature = "payload-observe")]
+    crate::payload_observer::allocation();
     // The bump: one compare, one store, one add. A closed region
     // (null cur, null end) fails the compare for any size >= ALIGN,
     // so the empty case needs no branch of its own. `cur` stays

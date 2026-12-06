@@ -360,6 +360,7 @@ pub unsafe extern "C" fn __wolf_rt_list32_copy(hdr: i64, elem: i64) -> i64 {
     let elem = elem.max(1);
     unsafe {
         let h = &*(hdr as *const ListHdr);
+        crate::observe_payload_copy(h.len as u64);
         let n = (h.len * elem) as usize;
         let bytes: &[u8] = if n == 0 {
             &[]
