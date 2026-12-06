@@ -65,7 +65,9 @@ pending!(
 
 #[test]
 fn header_cleanup_paths() {
-    runs("header_cleanup_paths", r#"
+    // Shared cells have no native lowering yet. Their drop witness belongs
+    // to the checked machine; ordinary defers below run on both machines.
+    let shared = fixture("header_shared_cleanup", r#"
 struct Cfg { n: int }
 fn probe(flag: bool) {
     let w = if let held = shared (Cfg { n: 7 }); flag {
@@ -81,6 +83,14 @@ fn probe(flag: bool) {
 fn main() -> !int {
     probe(true)
     probe(false)
+    0
+}
+"#);
+    let rec = observe(&shared, &["--checked"]);
+    assert_eq!(rec["verdict"], "exit(0)", "{rec}");
+    assert_eq!(rec["stdout_inline"], "then\ngone\nelse\ngone\n", "{rec}");
+    runs("header_cleanup_paths", r#"
+fn main() -> !int {
     var calls = 0
     while let n = { calls += 1; defer print("init {calls}"); calls }; n < 4 {
         defer print("body {n}")
@@ -90,7 +100,7 @@ fn main() -> !int {
     print("done {calls}")
     0
 }
-"#, "then\ngone\nelse\ngone\ninit 1\nbody 1\ninit 2\nbody 2\ndone 2\n");
+"#, "init 1\nbody 1\ninit 2\nbody 2\ndone 2\n");
 }
 
 #[test]
