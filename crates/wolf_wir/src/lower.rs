@@ -1432,7 +1432,7 @@ fn lower_copy_body<'t>(
     statics: &Statics,
     survey: Option<&mut Vec<NotYet>>,
 ) -> R<Stats> {
-    let PendingKind::Copy { sema, in_sig, out } = task.kind else {
+    let PendingKind::Copy { sema, table, out } = &task.kind else {
         return Err(refuse("a copy task without its type", task.span));
     };
     let mut b = FuncBuilder::new(module, task.body_name.clone(), task.body_sig);
@@ -1487,8 +1487,7 @@ fn lower_copy_body<'t>(
         return Err(refuse("a copy function without its value", task.span));
     };
     lo.scopes.push(ScopeFrame::default());
-    let table: &'t TypeTable = if in_sig { &sigs.table } else { &tb.table };
-    let r = lo.copy_enum_inline(v, table, sema, task.span, out)?;
+    let r = lo.copy_enum_inline(v, table, *sema, task.span, *out)?;
     lo.b.ins_ret(&[r]);
     lo.scopes.pop();
     let stats = b.stats;
@@ -3879,11 +3878,12 @@ enum PendingKind {
     /// (`{Enum}.copy.t{N}`, `(T) -> T`), so a recursive enum (a JSON
     /// value tree: `Arr(List[Value])`) copies by recursion at run time
     /// instead of unrolling at compile time. `sema` is the enum's type
-    /// in the body's table, or in the signature table when `in_sig`;
-    /// `out` picks the `copy region` rebuild (a `str` materialized).
+    /// in the owned `table`, so a substituted field's type remains valid
+    /// after the enclosing struct rebuild finishes. `out` picks the
+    /// `copy region` rebuild (a `str` materialized).
     Copy {
         sema: TyId,
-        in_sig: bool,
+        table: TypeTable,
         out: bool,
     },
 }
@@ -17895,7 +17895,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     fn deep_copy_elems_in(
         &mut self,
         out: Value,
-        table: &'t TypeTable,
+        table: &TypeTable,
         elem: TyId,
         span: Span,
         depth: u32,
@@ -17917,7 +17917,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     fn deep_copy_in(
         &mut self,
         v: Value,
-        table: &'t TypeTable,
+        table: &TypeTable,
         ty: TyId,
         span: Span,
         depth: u32,
@@ -17993,28 +17993,21 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 Some(ItemSig::Struct(ss)) => {
                     let wty = self.b.func.value_ty(v);
                     let mut parts = Vec::with_capacity(ss.fields.len());
+                    // Fields live in the signature-table prefix shared by
+                    // every body table. Substitute structurally, not only
+                    // when the field itself is a bare generic parameter.
+                    let mut field_table = table.clone();
+                    let substitutions = ss.generics.iter().cloned().zip(args).collect();
                     for (i, f) in ss.fields.iter().enumerate() {
-                        let (ftab, fty): (&'t TypeTable, TyId) = match sigs.table.kind(f.ty) {
-                            TyKind::Rigid(r) => match ss.generics.iter().position(|g| g == r) {
-                                Some(k) if k < args.len() => (table, args[k]),
-                                _ => return Err(refuse("`copy` of this generic struct", span)),
-                            },
-                            _ if sig_mentions_rigid(&sigs.table, f.ty, 0) => {
-                                return Err(refuse(
-                                    "`copy` of a generic struct whose field spells its parameter inside another type",
-                                    span,
-                                ));
-                            }
-                            _ => (&sigs.table, f.ty),
-                        };
-                        let Some(fwt) = self.wir_ty_in(ftab, fty, span)? else {
+                        let fty = wolf_sema::types::subst(&mut field_table, f.ty, &substitutions);
+                        let Some(fwt) = self.wir_ty_in(&field_table, fty, span)? else {
                             return Err(refuse("unit-typed struct fields", span));
                         };
                         let x = self
                             .b
                             .ins(Opcode::AggGet, &[v], &[fwt], Aux::Int(i as i64))
                             .one();
-                        parts.push(self.deep_copy_in(x, ftab, fty, span, depth + 1)?);
+                        parts.push(self.deep_copy_in(x, &field_table, fty, span, depth + 1)?);
                     }
                     Ok(self.b.ins(Opcode::AggMake, &parts, &[wty], Aux::None).one())
                 }
@@ -18106,20 +18099,13 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     fn enum_copy_call(
         &mut self,
         v: Value,
-        table: &'t TypeTable,
+        table: &TypeTable,
         ty: TyId,
         module: usize,
         name: &str,
         out: bool,
         span: Span,
     ) -> R<Value> {
-        let in_sig = std::ptr::eq(table, self.sig_table);
-        if !in_sig && !std::ptr::eq(table, self.table) {
-            return Err(refuse(
-                "`copy` of an enum typed through another body's table",
-                span,
-            ));
-        }
         let wty = self.b.func.value_ty(v);
         let kind = if out { "copyout" } else { "copy" };
         let fname = format!("{name}.{kind}.m{module}.t{}", wty.as_u32());
@@ -18147,7 +18133,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 proc: false,
                 kind: PendingKind::Copy {
                     sema: ty,
-                    in_sig,
+                    table: table.clone(),
                     out,
                 },
             });
@@ -18161,7 +18147,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     fn copy_enum_inline(
         &mut self,
         v: Value,
-        table: &'t TypeTable,
+        table: &TypeTable,
         ty: TyId,
         span: Span,
         out: bool,
@@ -18194,7 +18180,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     fn deep_copy_enum(
         &mut self,
         v: Value,
-        table: &'t TypeTable,
+        table: &TypeTable,
         args: &[TyId],
         generics: &[String],
         variants: &[wolf_sema::sig::VariantSig],
@@ -18231,7 +18217,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         .b
                         .ins(Opcode::AggGet, &[v], &[slot], Aux::Int((k + 1) as i64))
                         .one();
-                    let (ftab, fty): (&'t TypeTable, TyId) = match sigs.table.kind(pid) {
+                    let (ftab, fty): (&TypeTable, TyId) = match sigs.table.kind(pid) {
                         TyKind::Rigid(r) => match generics.iter().position(|g| g == r) {
                             Some(gi) if gi < args.len() => (table, args[gi]),
                             _ => {
@@ -18292,7 +18278,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     fn deep_copy_out(
         &mut self,
         v: Value,
-        table: &'t TypeTable,
+        table: &TypeTable,
         ty: TyId,
         span: Span,
         depth: u32,
@@ -18394,7 +18380,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     let wty = self.b.func.value_ty(v);
                     let mut parts = Vec::with_capacity(ss.fields.len());
                     for (i, f) in ss.fields.iter().enumerate() {
-                        let (ftab, fty): (&'t TypeTable, TyId) = match sigs.table.kind(f.ty) {
+                        let (ftab, fty): (&TypeTable, TyId) = match sigs.table.kind(f.ty) {
                             TyKind::Rigid(r) => match ss.generics.iter().position(|g| g == r) {
                                 Some(k) if k < args.len() => (table, args[k]),
                                 _ => {
@@ -21472,7 +21458,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// The WIR type of a sema type read through `table` (the body's
     /// table for expression types, the signature table for a struct's
     /// field or an enum variant's payload).
-    fn wir_ty_in(&mut self, table: &'t TypeTable, ty: TyId, span: Span) -> R<Option<TypeId>> {
+    fn wir_ty_in(&mut self, table: &TypeTable, ty: TyId, span: Span) -> R<Option<TypeId>> {
         wir_ty(&mut self.b.module.types, table, self.sigs, ty, span)
     }
 
@@ -21481,7 +21467,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// push computed for it. It never refuses: an element type without a
     /// stride cannot have made a list, and 0 is what the runtime stores
     /// as one byte, as the header's `elem.max(1)` did.
-    fn list_elem_size(&mut self, table: &'t TypeTable, elem: TyId, span: Span) -> Value {
+    fn list_elem_size(&mut self, table: &TypeTable, elem: TyId, span: Span) -> Value {
         let size = match self.wir_ty_in(table, elem, span) {
             Ok(Some(t)) => list_stride_of(&self.b.module.types, t).unwrap_or(0),
             _ => 0,
@@ -23061,7 +23047,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     }
 
     /// [`Self::slot_view`] with `want` named as a sema type in `table`.
-    fn slot_view_as(&mut self, v: Value, table: &'t TypeTable, want: TyId, span: Span) -> R<Value> {
+    fn slot_view_as(&mut self, v: Value, table: &TypeTable, want: TyId, span: Span) -> R<Value> {
         if !self.b.module.types.is_union(self.b.func.value_ty(v)) {
             return Ok(v);
         }
