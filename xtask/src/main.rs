@@ -351,6 +351,33 @@ fn ci(args: &[String]) -> ExitCode {
 mod ci_shards {
     use super::{CI_SHARDS, CI_STEPS};
 
+    #[test]
+    fn ci_runs_payload_observer() {
+        let (_, args) = CI_STEPS
+            .iter()
+            .find(|(name, _)| *name == "payload-observer")
+            .expect("feature-gated payload rows must execute in the main gauntlet");
+        assert_eq!(
+            *args,
+            &[
+                "test",
+                "--locked",
+                "-p",
+                "wolf_rt",
+                "--features",
+                "payload-observe",
+                "--test",
+                "payload_observer",
+                "--no-fail-fast"
+            ]
+        );
+        assert!(
+            CI_SHARDS
+                .iter()
+                .any(|(name, members)| *name == "build" && members.contains(&"payload-observer"))
+        );
+    }
+
     /// Every step is in exactly one shard, every shard names only real
     /// steps, and a shard keeps the gauntlet's order — so three green
     /// shards are the one green gauntlet, by counting rather than by
