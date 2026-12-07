@@ -20,6 +20,22 @@ fn checked(command: &mut Command) -> Output {
     out
 }
 
+const COVERAGE: &str = include_str!("../../wolf_mem/tests/fixtures/payload_observer/coverage.tsv");
+
+/// The observation inventory's scope for this host family. An undeclared
+/// family refuses rather than skipping as if it were out of scope.
+fn host_status() -> &'static str {
+    let family = std::env::consts::FAMILY;
+    COVERAGE
+        .lines()
+        .find_map(|line| {
+            let columns: Vec<_> = line.splitn(4, '\t').collect();
+            (columns.len() == 4 && columns[0] == "emitted" && columns[1] == family)
+                .then_some(columns[2])
+        })
+        .unwrap_or_else(|| panic!("undeclared emitted payload host family {family}"))
+}
+
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/payload_observer")
@@ -143,4 +159,16 @@ fn emitted_payload_native() {
 #[test]
 fn emitted_payload_release() {
     run(true);
+}
+
+#[test]
+fn emitted_payload_host_is_declared() {
+    // The harness links with the host C compiler and rustc's static library
+    // list, which is implemented for unix hosts only.
+    let expected = if cfg!(unix) {
+        "observed"
+    } else {
+        "out_of_scope"
+    };
+    assert_eq!(host_status(), expected);
 }
