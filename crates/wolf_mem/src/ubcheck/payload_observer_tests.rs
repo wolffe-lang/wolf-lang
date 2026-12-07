@@ -295,3 +295,23 @@ fn checked_place_metadata_is_excluded() {
     assert_eq!(format!("{source:?}"), format!("{copied:?}"));
     assert_eq!(counts, Counts::default());
 }
+
+#[test]
+fn container_method_scope_refuses_excluded_and_unclassified() {
+    use crate::payload_observer::enter_container_method;
+    let ((), counts) = observe(|| enter_container_method("list-method", "len"));
+    assert_eq!(counts, Counts::default());
+    for (category, name, surface) in [
+        ("list-method", "par", "list-method:par"),
+        ("map-method", "unlisted", "map-method:unclassified"),
+    ] {
+        let failed =
+            std::panic::catch_unwind(|| observe(|| enter_container_method(category, name)))
+                .expect_err("an excluded method must not return a usable observation");
+        let message = failed.downcast_ref::<String>().map_or("", String::as_str);
+        assert!(
+            message.contains(&format!("unobserved payload surface {surface}")),
+            "wrong refusal for {category}:{name}: {message}"
+        );
+    }
+}
