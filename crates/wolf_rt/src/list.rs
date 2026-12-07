@@ -395,6 +395,7 @@ pub unsafe extern "C" fn __wolf_rt_list32_slice(hdr: i64, lo: i64, hi: i64, elem
         let h = &*(hdr as *const ListHdr);
         let lo = lo.clamp(0, h.len);
         let hi = hi.clamp(lo, h.len);
+        crate::observe_payload_copy((hi - lo) as u64);
         let n = ((hi - lo) * elem) as usize;
         let bytes: &[u8] = if n == 0 {
             &[]

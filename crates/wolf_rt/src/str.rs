@@ -1073,6 +1073,7 @@ pub unsafe extern "C" fn __wolf_rt_str_repeat(sp: i64, sl: i64, count: i64, out:
         unsafe { write_owned(out, &t) };
         return;
     };
+    crate::observe_payload_copy(len as u64);
     let p = crate::list::alloc_in(crate::native::ambient_region(), len);
     if len > 0 {
         let src = s.as_bytes();

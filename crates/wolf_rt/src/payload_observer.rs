@@ -7,8 +7,9 @@
 //! Allocation events count requests to the hosted root and explicit-region
 //! payload allocators, including headers and backing storage, even on a warm
 //! bump chunk. Arena chunk acquisition, region bookkeeping and host test/AST
-//! allocations are not events. Copy events currently cover the runtime List
-//! copy entry; they do not yet cover compiler-emitted aggregate copy traversal,
+//! allocations are not events. Copy events cover List copies/slices, Map copies
+//! and string repeat (also used to materialize strings during region copy-out).
+//! They do not yet cover compiler-emitted aggregate copy traversal,
 //! the checked evaluator or the freestanding runtime.
 
 use std::cell::Cell;
@@ -18,9 +19,9 @@ use std::cell::Cell;
 pub struct Counts {
     /// Payload storage requests, including container headers and backing buffers.
     pub allocations: u64,
-    /// Calls that materialize independent List payloads.
+    /// Calls to the instrumented payload copy/materialization entries.
     pub copy_calls: u64,
-    /// Live elements visited by those copies (not scalar reads or header moves).
+    /// Live elements/entries/bytes copied (not scalar reads or header moves).
     pub copied_elements: u64,
 }
 
