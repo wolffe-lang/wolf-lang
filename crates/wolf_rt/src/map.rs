@@ -401,6 +401,7 @@ pub unsafe extern "C" fn __wolf_rt_map_remove(hdr: i64, kv: i64) -> i64 {
 pub unsafe extern "C" fn __wolf_rt_map_copy(hdr: i64) -> i64 {
     unsafe {
         let h = &*(hdr as *const MapHdr);
+        crate::observe_payload_copy(h.len as u64);
         let out = __wolf_rt_map_new(h.key_kind, h.key_size, h.val_off, h.val_size, h.elem);
         if h.len > 0 {
             let o = &mut *(out as *mut MapHdr);
