@@ -144,3 +144,80 @@ pub(crate) fn clone_slice<T: Clone>(values: &[T]) -> Vec<T> {
     clone_storage(values.len());
     values.to_vec()
 }
+
+/// Explicit handoff to the checked machine's sized-stack root worker. The
+/// collector is test bookkeeping, not language payload. Separate observations
+/// get separate collectors; spawned language task stacks are not covered here.
+#[derive(Clone)]
+pub(crate) struct WorkerContext {
+    target: Option<Span>,
+    active: bool,
+    result: std::sync::Arc<std::sync::Mutex<Measurement>>,
+}
+
+pub(crate) fn worker_context() -> Option<WorkerContext> {
+    STATE.with(|slot| {
+        slot.get().map(|state| WorkerContext {
+            target: state.target,
+            active: state.active,
+            result: std::sync::Arc::new(std::sync::Mutex::new(Measurement::default())),
+        })
+    })
+}
+
+#[must_use]
+pub(crate) struct WorkerObservation {
+    context: WorkerContext,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+pub(crate) fn enter_worker(context: Option<WorkerContext>) -> Option<WorkerObservation> {
+    context.map(|context| {
+        STATE.with(|slot| {
+            assert!(
+                slot.get().is_none(),
+                "checked worker already has an observation"
+            );
+            slot.set(Some(State {
+                target: context.target,
+                active: context.active,
+                measurement: Measurement::default(),
+            }));
+        });
+        WorkerObservation {
+            context,
+            _thread: std::marker::PhantomData,
+        }
+    })
+}
+
+impl Drop for WorkerObservation {
+    fn drop(&mut self) {
+        let measured = STATE.with(|slot| slot.take().expect("observed checked worker").measurement);
+        *self
+            .context
+            .result
+            .lock()
+            .expect("checked observation collector") = measured;
+    }
+}
+
+/// Called only after the root worker has joined. If spawning failed, the
+/// machine ran on the caller, whose counters already contain the observation;
+/// the unused worker collector contributes zero rather than double-counting.
+pub(crate) fn join_worker(context: Option<WorkerContext>) {
+    if let Some(context) = context {
+        let measured = *context
+            .result
+            .lock()
+            .expect("checked observation collector");
+        STATE.with(|slot| {
+            let mut state = slot.get().expect("caller observation remains active");
+            state.measurement.windows += measured.windows;
+            state.measurement.counts.allocations += measured.counts.allocations;
+            state.measurement.counts.copy_calls += measured.counts.copy_calls;
+            state.measurement.counts.copied_elements += measured.counts.copied_elements;
+            slot.set(Some(state));
+        });
+    }
+}
