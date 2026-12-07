@@ -233,3 +233,28 @@ fn release_unavailable(out: &std::process::Output) -> bool {
         false
     }
 }
+
+#[test]
+fn copied_generic_enums_do_not_share_rebuilds_by_layout() {
+    check(
+        "enum_layouts",
+        concat!(
+            "enum Box[T] { Full(T), Empty }\n",
+            "struct Wrapped[T] { values: List[T] }\n",
+            "fn duplicate[T](s: Wrapped[T]) -> Wrapped[T] { copy s }\n",
+            "fn main() {\n",
+            "let a: Wrapped[Box[List[int]]] = Wrapped { values: [Box.Full([1 as int])] }\n",
+            "var m = Map[str, bool]()\n",
+            "m[\"a\"] = true\n",
+            "let b: Wrapped[Box[Map[str, bool]]] = Wrapped { values: [Box.Full(m)] }\n",
+            "let ca = duplicate(a)\n",
+            "let cb = duplicate(b)\n",
+            "match ca.values[0] { Full(xs) => { xs[0] = 9 }, Empty => {} }\n",
+            "match cb.values[0] { Full(mm) => { mm[\"b\"] = true }, Empty => {} }\n",
+            "match a.values[0] { Full(xs) => print(\"{xs[0]}\"), Empty => {} }\n",
+            "match b.values[0] { Full(mm) => print(\"{mm.len}\"), Empty => {} }\n",
+            "}\n",
+        ),
+        "1\n1\n",
+    );
+}
