@@ -121,6 +121,19 @@ macro_rules! payload_capacity {
     };
 }
 
+#[cfg(feature = "payload-observe")]
+macro_rules! payload_box {
+    ($value:expr) => {
+        crate::payload_observer::boxed($value)
+    };
+}
+#[cfg(not(feature = "payload-observe"))]
+macro_rules! payload_box {
+    ($value:expr) => {
+        Box::new($value)
+    };
+}
+
 // ------------------------------------------------------------ verdicts --
 
 /// One `[mem.ub]` row this machine can reach.
@@ -2186,12 +2199,29 @@ impl<'t> Machine<'t> {
     /// A map's entries as `pairs()` answers them: `(K, V)` tuples (the
     /// positional struct the TupleExpr evaluator builds), insertion order.
     fn map_pair_items(&self, id: usize) -> Vec<Value> {
-        self.maps[id]
-            .iter()
-            .map(|(k, v)| Value::Struct {
-                fields: vec![("0".to_string(), k.value()), ("1".to_string(), v.clone())],
-            })
-            .collect()
+        #[cfg(feature = "payload-observe")]
+        {
+            crate::payload_observer::copying(self.maps[id].len());
+            // Both iterators below have exact lengths, as the original collect
+            // and vec! do. Evaluate metadata names and values outside scopes.
+            let mut items = payload_capacity!(self.maps[id].len());
+            for (key, value) in &self.maps[id] {
+                let mut fields = payload_capacity!(2);
+                fields.push(("0".to_string(), key.value()));
+                fields.push(("1".to_string(), value.clone()));
+                items.push(Value::Struct { fields });
+            }
+            items
+        }
+        #[cfg(not(feature = "payload-observe"))]
+        {
+            self.maps[id]
+                .iter()
+                .map(|(k, v)| Value::Struct {
+                    fields: vec![("0".to_string(), k.value()), ("1".to_string(), v.clone())],
+                })
+                .collect()
+        }
     }
 
     /// A fresh `str` built by `+`/`+=` or by an interpolation with a
@@ -13328,6 +13358,10 @@ impl<'t> Machine<'t> {
         let Flow::Val(Value::Range { start, end, .. }) = bounds else {
             return Ok(bounds);
         };
+        #[cfg(feature = "payload-observe")]
+        let items =
+            crate::payload_observer::clone_slice(&self.lists[id][start as usize..end as usize]);
+        #[cfg(not(feature = "payload-observe"))]
         let items: Vec<Value> = self.lists[id][start as usize..end as usize].to_vec();
         let items = self.slice_items(items, e.span)?;
         self.charge_mem(16 * items.len() as u64 + 16)?;
@@ -13340,7 +13374,9 @@ impl<'t> Machine<'t> {
     /// `deep_copy_elems_in` copies them. `deep_copy` hands back a scalar or a
     /// `str` as it is, so a flat slice is the element copy it always was.
     fn slice_items(&mut self, items: Vec<Value>, span: Span) -> E<Vec<Value>> {
-        let mut out = Vec::with_capacity(items.len());
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::copying(items.len());
+        let mut out = payload_capacity!(items.len());
         for v in items {
             out.push(self.deep_copy(v, span)?);
         }
@@ -13974,7 +14010,7 @@ impl<'t> Machine<'t> {
                 };
                 Ok(Flow::Val(Value::Dyn {
                     concrete,
-                    inner: Box::new(v),
+                    inner: payload_box!(v),
                 }))
             }
             _ => {
