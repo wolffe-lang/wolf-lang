@@ -187,6 +187,38 @@ const CI_STEPS: &[(&str, &[&str])] = &[
             "--no-fail-fast",
         ],
     ),
+    // The checked machine's observer replaces derived value clones, so the
+    // whole memory crate runs with it, not only the observation controls.
+    (
+        "payload-checked",
+        &[
+            "test",
+            "--locked",
+            "-p",
+            "wolf_mem",
+            "--features",
+            "payload-observe",
+            "--no-fail-fast",
+        ],
+    ),
+    // Native and release objects linked against an instrumented runtime;
+    // the harness reads its host scope from the observation inventory.
+    (
+        "payload-emitted",
+        &[
+            "test",
+            "--locked",
+            "-p",
+            "wolf_driver",
+            "--features",
+            "payload-observe",
+            "--test",
+            "payload_emitted",
+            "--no-fail-fast",
+            "--",
+            "--test-threads=1",
+        ],
+    ),
     // `fuzz/` is deliberately NOT a workspace member (it needs
     // nightly to *build*), so `--workspace` never type-checks it and
     // a field added to a shared struct stayed green here and went
@@ -246,6 +278,8 @@ const CI_SHARDS: &[(&str, &[&str])] = &[
             "rt-none",
             "test",
             "payload-observer",
+            "payload-checked",
+            "payload-emitted",
             "fuzz-check",
             "deps-check",
         ],
