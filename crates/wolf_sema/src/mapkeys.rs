@@ -1,7 +1,7 @@
 //! The closed Map key rule at generic instantiations. Bodies still check
 //! once against rigids. Finite sets of required key parameters flow through
 //! nominal fields and generic calls; no body is rechecked or monomorphized.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use wolf_ast::FnDecl;
 use wolf_diag::Diagnostic;
@@ -88,7 +88,11 @@ struct Root {
 
 fn function_roots(roots: &mut Vec<Root>, sig: &FnSig) {
     for p in &sig.params {
-        roots.push(Root { owner: Some(sig.name_span), ty: p.ty, span: p.span });
+        roots.push(Root {
+            owner: Some(sig.name_span),
+            ty: p.ty,
+            span: p.span,
+        });
     }
     roots.push(Root {
         owner: Some(sig.name_span),
@@ -109,33 +113,55 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
                     nominals.insert(id.clone(), (s.generics.clone(), Required::new()));
                     for f in &s.fields {
                         fields.push((id.clone(), f.ty));
-                        roots.push(Root { owner: None, ty: f.ty, span: f.span });
+                        roots.push(Root {
+                            owner: None,
+                            ty: f.ty,
+                            span: f.span,
+                        });
                     }
                 }
-                ItemSig::Enum { generics, variants, .. } => {
+                ItemSig::Enum {
+                    generics, variants, ..
+                } => {
                     nominals.insert(id.clone(), (generics.clone(), Required::new()));
                     for v in variants {
                         for ty in &v.payload {
                             fields.push((id.clone(), *ty));
-                            roots.push(Root { owner: None, ty: *ty, span: v.span });
+                            roots.push(Root {
+                                owner: None,
+                                ty: *ty,
+                                span: v.span,
+                            });
                         }
                     }
                 }
                 ItemSig::Fn(f) => function_roots(&mut roots, f),
                 ItemSig::Global(g) => {
                     if let Some(ty) = g.ty {
-                        roots.push(Root { owner: None, ty, span: g.name_span });
+                        roots.push(Root {
+                            owner: None,
+                            ty,
+                            span: g.name_span,
+                        });
                     }
                 }
                 ItemSig::Distinct { base, name_span } => {
-                    roots.push(Root { owner: None, ty: *base, span: *name_span });
+                    roots.push(Root {
+                        owner: None,
+                        ty: *base,
+                        span: *name_span,
+                    });
                 }
                 _ => {}
             }
         }
     }
     for i in &sigs.impls {
-        roots.push(Root { owner: None, ty: i.self_ty, span: i.span });
+        roots.push(Root {
+            owner: None,
+            ty: i.self_ty,
+            span: i.span,
+        });
         for m in &i.methods {
             function_roots(&mut roots, &m.sig);
         }
@@ -159,9 +185,9 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
         }
     }
 
-    let mut functions: BTreeMap<Span, Required> = BTreeMap::new();
+    let mut functions: HashMap<Span, Required> = HashMap::new();
     let mut diagnostics = Vec::new();
-    let mut reported = BTreeSet::new();
+    let mut reported = HashSet::new();
     let mut inspect = |table: &TypeTable, ty: TyId, span: Span| {
         let keys = keys(table, ty, &nominals);
         for key in &keys {
@@ -169,7 +195,11 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
             if !map_key_admitted(kind) {
                 let shown = render(table, *key, &|_| Err("_"));
                 if reported.insert((span, shown.clone())) {
-                    diagnostics.push(map_key_refusal(&shown, matches!(kind, TyKind::Nominal { .. }), span));
+                    diagnostics.push(map_key_refusal(
+                        &shown,
+                        matches!(kind, TyKind::Nominal { .. }),
+                        span,
+                    ));
                 }
             }
         }
@@ -181,18 +211,36 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
             functions.entry(owner).or_default().extend(needed);
         }
     }
-    let checked: Vec<_> = bodies.iter().filter_map(|outcome| {
-        let BodyResult::Checked(tb) = &outcome.result else { return None };
-        let b = &outcome.body;
-        let outer = pkg.files[b.file].parse.root.nodes()
-            .filter(|n| n.kind.is_item()).nth(b.decl).expect("body declaration");
-        let node = b.member.map_or(outer, |m| outer.nodes()
-            .filter(|n| n.kind.is_item()).nth(m).expect("body member"));
-        let owner = FnDecl::cast(node).and_then(|f| f.name()).map(|n| n.span);
-        Some((owner, tb))
-    }).collect();
+    let checked: Vec<_> = bodies
+        .iter()
+        .filter_map(|outcome| {
+            let BodyResult::Checked(tb) = &outcome.result else {
+                return None;
+            };
+            let b = &outcome.body;
+            let outer = pkg.files[b.file]
+                .parse
+                .root
+                .nodes()
+                .filter(|n| n.kind.is_item())
+                .nth(b.decl)
+                .expect("body declaration");
+            let node = b.member.map_or(outer, |m| {
+                outer
+                    .nodes()
+                    .filter(|n| n.kind.is_item())
+                    .nth(m)
+                    .expect("body member")
+            });
+            let owner = FnDecl::cast(node).and_then(|f| f.name()).map(|n| n.span);
+            Some((owner, tb))
+        })
+        .collect();
     for (owner, tb) in &checked {
-        for (span, ty) in tb.exprs.iter().copied()
+        for (span, ty) in tb
+            .exprs
+            .iter()
+            .copied()
             .chain(tb.locals.iter().map(|(_, span, ty)| (*span, *ty)))
         {
             let needed = inspect(&tb.table, ty, span);
@@ -208,16 +256,25 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
         let mut changed = false;
         for (owner, tb) in &checked {
             for inst in &tb.instantiations {
-                let required = functions.get(&inst.declaration).cloned().unwrap_or_default();
+                let required = functions
+                    .get(&inst.declaration)
+                    .cloned()
+                    .unwrap_or_default();
                 for name in required {
-                    let Some(ty) = inst.arguments.get(&name).copied() else { continue };
+                    let Some(ty) = inst.arguments.get(&name).copied() else {
+                        continue;
+                    };
                     let kind = tb.table.kind(ty);
                     if let (Some(owner), TyKind::Rigid(name)) = (owner, kind) {
                         changed |= functions.entry(*owner).or_default().insert(name.clone());
                     } else if !map_key_admitted(kind) {
                         let shown = render(&tb.table, ty, &|_| Err("_"));
                         if reported.insert((inst.span, shown.clone())) {
-                            diagnostics.push(map_key_refusal(&shown, matches!(kind, TyKind::Nominal { .. }), inst.span));
+                            diagnostics.push(map_key_refusal(
+                                &shown,
+                                matches!(kind, TyKind::Nominal { .. }),
+                                inst.span,
+                            ));
                         }
                     }
                 }

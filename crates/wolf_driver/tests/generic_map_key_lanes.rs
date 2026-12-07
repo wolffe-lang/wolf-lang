@@ -58,58 +58,76 @@ fn direct_float_key_is_rejected() {
 
 #[test]
 fn wrapped_float_key_is_rejected() {
-    reject("wrapped_float", concat!(
-        "struct Wrapped[K] { entries: Map[K, bool] }\n",
-        "fn fresh[K]() -> Wrapped[K] { Wrapped { entries: Map[K, bool]() } }\n",
-        "fn insert[K](mut s: Wrapped[K], k: K) { s.entries[k] = true }\n",
-        "fn main() { var s: Wrapped[f64] = fresh(); insert(mut s, 1.5); print(\"{s.entries.len}\") }\n",
-    ));
+    reject(
+        "wrapped_float",
+        concat!(
+            "struct Wrapped[K] { entries: Map[K, bool] }\n",
+            "fn fresh[K]() -> Wrapped[K] { Wrapped { entries: Map[K, bool]() } }\n",
+            "fn insert[K](mut s: Wrapped[K], k: K) { s.entries[k] = true }\n",
+            "fn main() { var s: Wrapped[f64] = fresh(); insert(mut s, 1.5); print(\"{s.entries.len}\") }\n",
+        ),
+    );
 }
 
 #[test]
 fn wrapped_eq_only_key_is_rejected() {
-    reject("wrapped_eq_only", concat!(
-        "trait Eq { fn eq(self, other: Self) -> bool }\n",
-        "struct Key { id: int }\n",
-        "impl Eq for Key { fn eq(self, other: Self) -> bool { self.id == other.id } }\n",
-        "struct Wrapped[K] { entries: Map[K, bool] }\n",
-        "fn fresh[K]() -> Wrapped[K] { Wrapped { entries: Map[K, bool]() } }\n",
-        "fn main() { var s: Wrapped[Key] = fresh(); print(\"{s.entries.len}\") }\n",
-    ));
+    reject(
+        "wrapped_eq_only",
+        concat!(
+            "trait Eq { fn eq(self, other: Self) -> bool }\n",
+            "struct Key { id: int }\n",
+            "impl Eq for Key { fn eq(self, other: Self) -> bool { self.id == other.id } }\n",
+            "struct Wrapped[K] { entries: Map[K, bool] }\n",
+            "fn fresh[K]() -> Wrapped[K] { Wrapped { entries: Map[K, bool]() } }\n",
+            "fn main() { var s: Wrapped[Key] = fresh(); print(\"{s.entries.len}\") }\n",
+        ),
+    );
 }
 
 #[test]
 fn nested_wrapped_key_signature_is_rejected() {
-    reject("nested_signature", concat!(
-        "struct Wrapped[K] { entries: Map[K, bool] }\n",
-        "struct Outer[T] { inner: List[Wrapped[T]] }\n",
-        "fn unused(s: Outer[f64]) {}\n",
-        "fn main() {}\n",
-    ));
+    reject(
+        "nested_signature",
+        concat!(
+            "struct Wrapped[K] { entries: Map[K, bool] }\n",
+            "struct Outer[T] { inner: List[Wrapped[T]] }\n",
+            "fn unused(s: Outer[f64]) {}\n",
+            "fn main() {}\n",
+        ),
+    );
 }
 
 #[test]
 fn inferred_wrapped_key_is_rejected() {
-    reject("inferred_wrapper", concat!(
-        "struct Wrapped[K] { entries: Map[K, bool] }\n",
-        "fn fresh[K](k: K) -> Wrapped[K] { Wrapped { entries: Map[K, bool]() } }\n",
-        "fn main() { let s = fresh(1.5); print(\"{s.entries.len}\") }\n",
-    ));
+    reject(
+        "inferred_wrapper",
+        concat!(
+            "struct Wrapped[K] { entries: Map[K, bool] }\n",
+            "fn fresh[K](k: K) -> Wrapped[K] { Wrapped { entries: Map[K, bool]() } }\n",
+            "fn main() { let s = fresh(1.5); print(\"{s.entries.len}\") }\n",
+        ),
+    );
 }
 
 #[test]
 fn erased_map_constructor_key_is_rejected() {
-    reject("erased_constructor", concat!(
-        "fn size[K](k: K) -> int { let m = Map[K, bool](); m.len }\n",
-        "fn main() { print(\"{size(1.5)}\") }\n",
-    ));
+    reject(
+        "erased_constructor",
+        concat!(
+            "fn size[K](k: K) -> int { let m = Map[K, bool](); m.len }\n",
+            "fn main() { print(\"{size(1.5)}\") }\n",
+        ),
+    );
 }
 
 #[test]
 fn transitive_erased_map_key_is_rejected() {
-    reject("transitive_constructor", concat!(
-        "fn size[K](k: K) -> int { let m = Map[K, bool](); m.len }\n",
-        "fn outer[T](t: T) -> int { size(t) }\n",
-        "fn main() { print(\"{outer(1.5)}\") }\n",
-    ));
+    reject(
+        "transitive_constructor",
+        concat!(
+            "fn size[K](k: K) -> int { let m = Map[K, bool](); m.len }\n",
+            "fn outer[T](t: T) -> int { size(t) }\n",
+            "fn main() { print(\"{outer(1.5)}\") }\n",
+        ),
+    );
 }

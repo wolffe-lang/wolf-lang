@@ -1069,12 +1069,16 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
                     }
                     tc
                 };
-                let instantiations = c.instantiations.into_iter().map(|mut inst| {
-                    for ty in inst.arguments.values_mut() {
-                        *ty = zonk(&mut c.lo.table, &c.vars, *ty);
-                    }
-                    inst
-                }).collect();
+                let instantiations = c
+                    .instantiations
+                    .into_iter()
+                    .map(|mut inst| {
+                        for ty in inst.arguments.values_mut() {
+                            *ty = zonk(&mut c.lo.table, &c.vars, *ty);
+                        }
+                        inst
+                    })
+                    .collect();
                 BodyResult::Checked(TypedBody {
                     table: c.lo.table,
                     instantiations,
@@ -10034,9 +10038,18 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn note_instantiation(&mut self, declaration: Span, span: Span, arguments: &BTreeMap<String, TyId>) {
+    fn note_instantiation(
+        &mut self,
+        declaration: Span,
+        span: Span,
+        arguments: &BTreeMap<String, TyId>,
+    ) {
         if !arguments.is_empty() {
-            self.instantiations.push(Instantiation { declaration, span, arguments: arguments.clone() });
+            self.instantiations.push(Instantiation {
+                declaration,
+                span,
+                arguments: arguments.clone(),
+            });
         }
     }
 
