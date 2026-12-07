@@ -179,3 +179,56 @@ fn all_four_wrapped_keys_and_unconstrained_payloads_stay_valid() {
         assert_eq!(rec["stdout_inline"], "0\n0\n1.5\n", "{machine}: {rec}");
     }
 }
+
+fn accepts(case: &str, source: &str) {
+    assert!(
+        Command::new(env!("CARGO"))
+            .args(["build", "--locked", "-p", "wolf_rt"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let entry = fixture(case, source);
+    for machine in ["--checked", "--native", "--release"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+            .args(["conform-run", "--json", machine])
+            .arg(&entry)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if machine == "--release" && stderr.contains("this host cannot run the release tier") {
+            eprintln!("SKIP: release backend is not implemented for this host: {stderr}");
+            continue;
+        }
+        assert!(out.status.success(), "{machine}: {out:?}");
+        let rec: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(rec["verdict"], "exit(0)", "{machine}: {rec}");
+        assert_eq!(rec["stdout_inline"], "true\n", "{machine}: {rec}");
+    }
+}
+
+macro_rules! trait_key_row {
+    ($name:ident, $check:ident, $directory:literal) => {
+        #[test]
+        fn $name() {
+            $check(
+                stringify!($name),
+                include_str!(concat!(
+                    "../../../corpus/",
+                    $directory,
+                    "/",
+                    stringify!($name),
+                    ".lu"
+                )),
+            );
+        }
+    };
+}
+trait_key_row!(map_trait_default_operator, reject, "typecheck");
+trait_key_row!(map_trait_default_qualified, reject, "typecheck");
+trait_key_row!(map_trait_override_operator, accepts, "memory");
+trait_key_row!(map_trait_override_qualified, accepts, "memory");
+trait_key_row!(map_trait_default_operator_deferred, reject, "typecheck");
+trait_key_row!(map_trait_default_qualified_deferred, reject, "typecheck");
+trait_key_row!(map_trait_override_operator_deferred, accepts, "memory");
+trait_key_row!(map_trait_override_qualified_deferred, accepts, "memory");
