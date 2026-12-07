@@ -582,6 +582,13 @@ memory/map_pairs_walk_view.lu: lowers
 memory/map_remove.lu: lowers
 memory/map_set_generic.lu: lowers
 memory/map_std_keys.lu: lowers
+memory/map_trait_override_dyn.lu: lowers
+memory/map_trait_override_method.lu: lowers
+memory/map_trait_override_method_deferred.lu: lowers
+memory/map_trait_override_operator.lu: lowers
+memory/map_trait_override_operator_deferred.lu: lowers
+memory/map_trait_override_qualified.lu: lowers
+memory/map_trait_override_qualified_deferred.lu: lowers
 memory/match_arm_whole_move.lu: not mem-clean (pre-wir rungs own it)
 memory/match_wildcard_reads_scrutinee.lu: lowers
 memory/mode_missing_mut.lu: not mem-clean (pre-wir rungs own it)
@@ -1245,6 +1252,13 @@ typecheck/main_returns_str.lu: not mem-clean (pre-wir rungs own it)
 typecheck/main_unit_row.lu: lowers
 typecheck/map_compound_absent.lu: not mem-clean (pre-wir rungs own it)
 typecheck/map_struct_key.lu: not mem-clean (pre-wir rungs own it)
+typecheck/map_trait_default_dyn.lu: not mem-clean (pre-wir rungs own it)
+typecheck/map_trait_default_method.lu: not mem-clean (pre-wir rungs own it)
+typecheck/map_trait_default_method_deferred.lu: not mem-clean (pre-wir rungs own it)
+typecheck/map_trait_default_operator.lu: not mem-clean (pre-wir rungs own it)
+typecheck/map_trait_default_operator_deferred.lu: not mem-clean (pre-wir rungs own it)
+typecheck/map_trait_default_qualified.lu: not mem-clean (pre-wir rungs own it)
+typecheck/map_trait_default_qualified_deferred.lu: not mem-clean (pre-wir rungs own it)
 typecheck/match_arm_product_nonexhaustive.lu: not mem-clean (pre-wir rungs own it)
 typecheck/match_arm_product_unreachable.lu: lowers
 typecheck/match_binding_assign.lu: not mem-clean (pre-wir rungs own it)
