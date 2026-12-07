@@ -8,8 +8,11 @@ trait Eq {
         entries.len == 0
     }
 }
+
 struct Key { value: f64 }
+
 impl Eq for Key {}
+
 fn main() {
     let value = Key { value: 1.5 }
     print("{Eq.eq(value, value)}")
