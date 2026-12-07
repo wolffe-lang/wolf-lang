@@ -10,11 +10,32 @@ fn run(source: &str, stdout: &str) -> Measurement {
     let mut loader = MemoryLoader::new("payload-observation");
     loader.add_file(&[], "main.lu", source);
     let resolved = resolve_package_with(&mut loader, &AliasTable::default(), true).unwrap();
+    assert!(
+        resolved
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != wolf_diag::Severity::Error),
+        "input resolves cleanly: {:?}",
+        resolved.diagnostics
+    );
     let tc = typecheck_package_with(&resolved.package, true);
     assert!(!tc.has_errors(), "{:?}", tc.diagnostics);
     assert!(tc.not_yet.is_empty(), "{:?}", tc.not_yet);
-    let lo = source.find("/*measured*/").unwrap() + "/*measured*/".len();
-    let hi = source.find("/*end*/").unwrap();
+    let memory = wolf_mem::check_package(&resolved.package, &tc);
+    assert!(memory.not_yet.is_empty(), "{:?}", memory.not_yet);
+    assert!(
+        memory
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != wolf_diag::Severity::Error),
+        "input passes memory checking: {:?}",
+        memory.diagnostics
+    );
+    let marker = "let result = ";
+    assert_eq!(source.matches(marker).count(), 1);
+    let lo = source.find(marker).unwrap() + marker.len();
+    let rhs = source[lo..].lines().next().unwrap().trim_end();
+    let hi = lo + rhs.len();
     assert!(lo < hi, "a nonempty selected expression");
     let span = Span::new(resolved.package.files[0].raw.file, lo as u32, hi as u32);
     let (result, measurement) = observe_span(span, || {
@@ -44,7 +65,7 @@ fn source(n: i64, repeats: i64, copying: bool) -> String {
         )
     };
     format!(
-        "fn measured(xs: List[int]) -> int {{\n{body}\n}}\nfn main() {{\nvar xs = List[int]()\nfor i in 0..{n} {{ (mut xs).push(i) }}\nlet result = /*measured*/measured(xs)/*end*/\nprint(\"{{result}} {{xs[0]}} {{xs.len}}\")\n}}\n"
+        "fn measured(xs: List[int]) -> int {{\n{body}\n}}\nfn main() {{\nvar xs = List[int]()\nfor i in 0..{n} {{ (mut xs).push(i) }}\nlet result = measured(xs)\nprint(\"{{result}} {{xs[0]}} {{xs.len}}\")\n}}\n"
     )
 }
 
@@ -82,7 +103,7 @@ fn checked_window_excludes_setup_and_report() {
     fn main() {
         let x = "outside"
         let y = copy x
-        let result = /*measured*/quiet()/*end*/
+        let result = quiet()
         print("{x} {y} {result}")
     }"#;
     let measured = run(source, "outside outside 7\n");
@@ -98,7 +119,7 @@ fn checked_window_covers_nested_calls() {
     fn outer(xs: List[int]) -> int { copied_len(xs) }
     fn main() {
         let xs = [1, 2, 3, 4]
-        let result = /*measured*/outer(xs)/*end*/
+        let result = outer(xs)
         print("{result} {xs.len}")
     }"#;
     let measured = run(source, "4 4\n");
