@@ -3,7 +3,7 @@
 //! nominal fields and generic calls; no body is rechecked or monomorphized.
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use wolf_ast::FnDecl;
+use wolf_ast::{FnDecl, GreenNode, SyntaxKind, is_type_kind};
 use wolf_diag::Diagnostic;
 use wolf_span::Span;
 
@@ -101,6 +101,46 @@ fn function_roots(roots: &mut Vec<Root>, sig: &FnSig) {
     });
 }
 
+/// Prefer a written key type in the enclosing annotation. Inferred
+/// instantiations have no such spelling and keep the call/expression span.
+fn key_span(pkg: &Package, span: Span, shown: &str) -> Span {
+    fn spelling(node: &GreenNode, source: &[u8], shown: &str) -> Option<Span> {
+        if is_type_kind(node.kind)
+            && &source[node.span.lo as usize..node.span.hi as usize] == shown.as_bytes()
+        {
+            return Some(node.span);
+        }
+        node.nodes().find_map(|n| spelling(n, source, shown))
+    }
+    fn annotation(node: &GreenNode, source: &[u8], span: Span, shown: &str) -> Option<Span> {
+        if node.span.lo > span.lo || node.span.hi < span.hi {
+            return None;
+        }
+        if let Some(found) = node
+            .nodes()
+            .find_map(|n| annotation(n, source, span, shown))
+        {
+            return Some(found);
+        }
+        if matches!(
+            node.kind,
+            SyntaxKind::Param
+                | SyntaxKind::RetType
+                | SyntaxKind::StructField
+                | SyntaxKind::LetDecl
+                | SyntaxKind::VarDecl
+                | SyntaxKind::ConstDecl
+        ) {
+            return spelling(node, source, shown);
+        }
+        None
+    }
+    let Some(unit) = pkg.files.iter().find(|u| u.raw.file == span.file) else {
+        return span;
+    };
+    annotation(&unit.parse.root, &unit.raw.src, span, shown).unwrap_or(span)
+}
+
 pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> Vec<Diagnostic> {
     let mut nominals = Nominals::new();
     let mut fields = Vec::new();
@@ -194,6 +234,7 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
             let kind = table.kind(*key);
             if !map_key_admitted(kind) {
                 let shown = render(table, *key, &|_| Err("_"));
+                let span = key_span(pkg, span, &shown);
                 if reported.insert((span, shown.clone())) {
                     diagnostics.push(map_key_refusal(
                         &shown,
@@ -269,11 +310,12 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
                         changed |= functions.entry(*owner).or_default().insert(name.clone());
                     } else if !map_key_admitted(kind) {
                         let shown = render(&tb.table, ty, &|_| Err("_"));
-                        if reported.insert((inst.span, shown.clone())) {
+                        let span = key_span(pkg, inst.span, &shown);
+                        if reported.insert((span, shown.clone())) {
                             diagnostics.push(map_key_refusal(
                                 &shown,
                                 matches!(kind, TyKind::Nominal { .. }),
-                                inst.span,
+                                span,
                             ));
                         }
                     }

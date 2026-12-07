@@ -897,3 +897,11 @@ fn e0404_struct_and_enum_contain_each_other_by_value() {
         "struct N { v: int, next: L }\n\nenum L { Nil, More(N) }\n\nfn main() -> int { 0 }\n",
     );
 }
+
+#[test]
+fn e0418_wrapped_key_in_signature() {
+    snap_one(
+        "e0418_wrapped_key_in_signature",
+        "struct Wrapped[K] { entries: Map[K, bool] }\nfn unused(s: Wrapped[f64]) {}\nfn main() {}\n",
+    );
+}
