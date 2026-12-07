@@ -79,10 +79,13 @@ fn generic_map_copy_is_independent() {
             "s.entries[\"a\"] = true\n",
             "var copied = duplicate(s)\n",
             "copied.entries[\"b\"] = true\n",
-            "print(\"{s.entries.len} {copied.entries.len}\")\n",
+            "copied.entries[\"a\"] = false\n",
+            "let original = s.entries[\"a\"] else false\n",
+            "let updated = copied.entries[\"a\"] else true\n",
+            "print(\"{s.entries.len} {copied.entries.len} {original} {updated}\")\n",
             "}\n",
         ),
-        "1 2\n",
+        "1 2 true false\n",
     );
 }
 
@@ -137,10 +140,13 @@ fn plain_map_copy_remains_independent() {
             "s.entries[\"a\"] = true\n",
             "var copied = duplicate(s)\n",
             "copied.entries[\"b\"] = true\n",
-            "print(\"{s.entries.len} {copied.entries.len}\")\n",
+            "copied.entries[\"a\"] = false\n",
+            "let original = s.entries[\"a\"] else false\n",
+            "let updated = copied.entries[\"a\"] else true\n",
+            "print(\"{s.entries.len} {copied.entries.len} {original} {updated}\")\n",
             "}\n",
         ),
-        "1 2\n",
+        "1 2 true false\n",
     );
 }
 
@@ -161,5 +167,42 @@ fn generic_list_of_enum_copy_is_independent() {
             "}\n",
         ),
         "1\n",
+    );
+}
+
+#[test]
+fn nested_generic_struct_copy_is_independent() {
+    check(
+        "nested_struct",
+        concat!(
+            "struct Wrapped[K] { entries: Map[K, bool] }\n",
+            "struct Outer[T] { inner: Wrapped[T] }\n",
+            "fn duplicate[T](s: Outer[T]) -> Outer[T] { copy s }\n",
+            "fn main() {\n",
+            "var s: Outer[str] = Outer { inner: Wrapped { entries: Map[str, bool]() } }\n",
+            "s.inner.entries[\"a\"] = true\n",
+            "var copied = duplicate(s)\n",
+            "copied.inner.entries[\"b\"] = true\n",
+            "print(\"{s.inner.entries.len} {copied.inner.entries.len}\")\n",
+            "}\n",
+        ),
+        "1 2\n",
+    );
+}
+
+#[test]
+fn generic_scalar_tuple_copy_runs() {
+    check(
+        "scalar_tuple",
+        concat!(
+            "struct Wrapped[T] { pair: (T, int) }\n",
+            "fn duplicate[T](s: Wrapped[T]) -> Wrapped[T] { copy s }\n",
+            "fn main() {\n",
+            "let s: Wrapped[int] = Wrapped { pair: (7 as int, 1 as int) }\n",
+            "let copied = duplicate(s)\n",
+            "print(\"{s.pair.0} {copied.pair.0}\")\n",
+            "}\n",
+        ),
+        "7 7\n",
     );
 }
