@@ -316,9 +316,21 @@ pub struct TypedBody {
 /// One generic call substitution, in the containing body's type table.
 #[derive(Debug, Clone)]
 pub struct Instantiation {
-    pub declaration: Span,
+    pub callee: Callee,
     pub span: Span,
     pub arguments: BTreeMap<String, TyId>,
+}
+
+/// What an instantiation runs. A trait method names no one body: the
+/// impl that `Self` selects runs its own method, or the trait's default
+/// when it writes none, exactly as both machines route the call.
+#[derive(Debug, Clone)]
+pub enum Callee {
+    /// A function or inherent method, by its declaration's name span.
+    Declared(Span),
+    /// A trait method; `arguments` binds `Self` and the method's own
+    /// generics by the trait's names.
+    Trait { trait_ref: TraitRef, method: String },
 }
 
 /// One captured binding of a task closure (the s73 handoff record).
@@ -3067,6 +3079,17 @@ impl<'a> Checker<'a> {
                 dyn_call: false,
             },
         ));
+        // An operator instantiates the trait method at the operand's
+        // type like any call does; without this edge a default body
+        // reached through an operator escaped the instance checks.
+        self.note_instantiation(
+            Callee::Trait {
+                trait_ref: tr.clone(),
+                method: method.to_string(),
+            },
+            e.span,
+            &[("Self".to_string(), lt)].into(),
+        );
         Ok(Some(match shape {
             OpShape::Arith | OpShape::Neg => lt,
             OpShape::Eq => bool_,
@@ -9576,7 +9599,16 @@ impl<'a> Checker<'a> {
                 dyn_call,
             },
         ));
-        self.note_instantiation(method.name_span, e.span, &map);
+        // The default body is only one candidate: the impl `Self`
+        // selects decides which body this call instantiates.
+        self.note_instantiation(
+            Callee::Trait {
+                trait_ref: tr.clone(),
+                method: mname.to_string(),
+            },
+            e.span,
+            &map,
+        );
         let ret = subst(&mut self.lo.table, method.sig.ret, &map);
         Ok(self.normalize(ret))
     }
@@ -10040,13 +10072,13 @@ impl<'a> Checker<'a> {
 
     fn note_instantiation(
         &mut self,
-        declaration: Span,
+        callee: Callee,
         span: Span,
         arguments: &BTreeMap<String, TyId>,
     ) {
         if !arguments.is_empty() {
             self.instantiations.push(Instantiation {
-                declaration,
+                callee,
                 span,
                 arguments: arguments.clone(),
             });
@@ -10194,7 +10226,7 @@ impl<'a> Checker<'a> {
                 );
             }
         }
-        self.note_instantiation(sig.name_span, e.span, &map);
+        self.note_instantiation(Callee::Declared(sig.name_span), e.span, &map);
         if map.is_empty() {
             Ok(sig.ret)
         } else {
@@ -11295,6 +11327,27 @@ impl<'a> Checker<'a> {
         e: &GreenNode,
         args: Option<ArgList<'_>>,
     ) -> R<TyId> {
+        // Every trait route writes its dispatch record at this call's
+        // span before arriving here; read it before the arguments add
+        // records of their own.
+        let callee = match self.dispatch.last() {
+            Some((
+                at,
+                Dispatch::Trait {
+                    module,
+                    name,
+                    method,
+                    ..
+                },
+            )) if *at == e.span => Callee::Trait {
+                trait_ref: TraitRef {
+                    module: *module,
+                    name: name.clone(),
+                },
+                method: method.clone(),
+            },
+            _ => Callee::Declared(decl_span),
+        };
         for g in &sig.generics {
             if map.contains_key(&g.name) {
                 continue;
@@ -11368,7 +11421,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        self.note_instantiation(decl_span, e.span, &map);
+        self.note_instantiation(callee, e.span, &map);
         let ret = subst(&mut self.lo.table, sig.ret, &map);
         Ok(self.normalize(ret))
     }
