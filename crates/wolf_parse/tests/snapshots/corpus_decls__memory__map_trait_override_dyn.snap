@@ -1,0 +1,10 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+TraitDecl 99..214 name=Probe
+  FnDecl 117..212 name=probe body=Block
+StructDecl 216..241 name=Key fields=1
+ImplDecl 243..301 path=Probe for=Key
+  FnDecl 268..299 name=probe body=Block
+FnDecl 303..415 name=main body=Block
