@@ -172,6 +172,21 @@ const CI_STEPS: &[(&str, &[&str])] = &[
     // WOLF_RT_NONE_REQUIRE=1 (every CI job sets it).
     ("rt-none", &["xtask", "rt-none"]),
     ("test", &["test", "--workspace"]),
+    // A default workspace test does not enable test-only runtime counters.
+    (
+        "payload-observer",
+        &[
+            "test",
+            "--locked",
+            "-p",
+            "wolf_rt",
+            "--features",
+            "payload-observe",
+            "--test",
+            "payload_observer",
+            "--no-fail-fast",
+        ],
+    ),
     // `fuzz/` is deliberately NOT a workspace member (it needs
     // nightly to *build*), so `--workspace` never type-checks it and
     // a field added to a shared struct stayed green here and went
@@ -230,6 +245,7 @@ const CI_SHARDS: &[(&str, &[&str])] = &[
             "clippy",
             "rt-none",
             "test",
+            "payload-observer",
             "fuzz-check",
             "deps-check",
         ],
