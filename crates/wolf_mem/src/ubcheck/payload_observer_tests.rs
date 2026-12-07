@@ -143,3 +143,67 @@ fn checked_handle_clone_zero() {
     assert_eq!(copied.len(), 22);
     assert_eq!(counts, Counts::default());
 }
+
+#[test]
+fn checked_backing_vector_clone_count() {
+    for n in [4, 64, 4096] {
+        let source: Vec<_> = (0..n).map(Value::Int).collect();
+        let (mut copied, counts) = observe(|| crate::payload_observer::clone_slice(&source));
+        assert_eq!(format!("{source:?}"), format!("{copied:?}"));
+        copied[0] = Value::Int(7);
+        assert!(matches!(source[0], Value::Int(0)));
+        assert_eq!(
+            counts,
+            Counts {
+                allocations: 1,
+                copy_calls: 1,
+                copied_elements: n as u64
+            }
+        );
+    }
+}
+
+#[test]
+fn checked_map_key_clone_count() {
+    let source = super::MapKey::Str("data".into());
+    let (copied, counts) = observe(|| source.clone());
+    assert_eq!(source, copied);
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            copy_calls: 1,
+            copied_elements: 4
+        }
+    );
+}
+
+#[test]
+fn checked_map_key_materialization_count() {
+    let source = Value::Str("data".into());
+    let (key, counts) = observe(|| super::MapKey::of(&source).unwrap());
+    assert_eq!(key, super::MapKey::Str("data".into()));
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            copy_calls: 1,
+            copied_elements: 4
+        }
+    );
+}
+
+#[test]
+fn checked_map_key_value_count() {
+    let key = super::MapKey::Str("data".into());
+    let (value, counts) = observe(|| key.value());
+    assert!(matches!(value, Value::Str(ref s) if s == "data"));
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            copy_calls: 1,
+            copied_elements: 4
+        }
+    );
+}
