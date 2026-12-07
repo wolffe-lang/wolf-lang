@@ -77,6 +77,10 @@ use wolf_span::Span;
 #[path = "ubcheck/payload_observer_tests.rs"]
 mod payload_observer_tests;
 
+#[cfg(feature = "payload-observe")]
+#[path = "ubcheck/payload_clone.rs"]
+mod payload_clone;
+
 // ------------------------------------------------------------ verdicts --
 
 /// One `[mem.ub]` row this machine can reach.
@@ -428,7 +432,8 @@ struct RcCell {
 /// A dynamic value. Copy-ness mirrors the static `is_copy` set:
 /// scalars, strings (immutable views), ranges, handles, raw pointers
 /// copy; aggregates, containers, cells and regions move.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "payload-observe"), derive(Clone))]
 enum Value {
     Unit,
     Int(i64),
