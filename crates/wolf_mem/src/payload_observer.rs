@@ -9,6 +9,7 @@
 //! not yet establish a complete checked allocation oracle.
 
 use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wolf_span::Span;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,9 +35,16 @@ struct State {
 
 thread_local! {
     static STATE: Cell<Option<State>> = const { Cell::new(None) };
+    static PAYLOAD_ALLOCATION: Cell<bool> = const { Cell::new(false) };
 }
 
+static ALLOCATOR_PRESENT: AtomicBool = AtomicBool::new(false);
+
 fn run<R>(target: Option<Span>, f: impl FnOnce() -> R) -> (R, Measurement) {
+    assert!(
+        ALLOCATOR_PRESENT.load(Ordering::Relaxed),
+        "payload observation requires PayloadAllocator in the test executable"
+    );
     STATE.with(|slot| {
         assert!(slot.get().is_none(), "nested checked payload observation");
         slot.set(Some(State {
@@ -57,6 +65,11 @@ fn run<R>(target: Option<Span>, f: impl FnOnce() -> R) -> (R, Measurement) {
     let close = Close;
     let result = f();
     let measured = STATE.with(|slot| slot.get().expect("active checked observation").measurement);
+    assert_ne!(
+        measured.counts.allocations,
+        u64::MAX,
+        "payload counter overflow"
+    );
     drop(close);
     (result, measured)
 }
@@ -222,27 +235,112 @@ pub(crate) fn join_worker(context: Option<WorkerContext>) {
     }
 }
 
-/// Test-executable allocator proxy. This initial scaffold delegates unchanged
-/// to System; its allocation controls must fail before event wiring lands.
+/// Install only in observation test executables, never in library users. Every
+/// request still goes to System unchanged. Only explicitly scoped payload
+/// allocations are counted; parser/diagnostic/observer allocations are not.
 pub struct PayloadAllocator;
 
-// SAFETY: all operations delegate to System with the caller's exact arguments.
+// This allocator hook must neither allocate nor unwind. Both TLS cells are
+// const-initialized, non-dropping Copy values. Teardown access is fallible;
+// overflow saturates here and is refused outside the allocator by run().
+fn allocator_event(ptr: *mut u8) {
+    if !ALLOCATOR_PRESENT.load(Ordering::Relaxed) {
+        ALLOCATOR_PRESENT.store(true, Ordering::Relaxed);
+    }
+    if ptr.is_null() || !PAYLOAD_ALLOCATION.try_with(Cell::get).unwrap_or(false) {
+        return;
+    }
+    let _ = STATE.try_with(|slot| {
+        if let Some(mut state) = slot.get().filter(|state| state.active) {
+            state.measurement.counts.allocations =
+                state.measurement.counts.allocations.saturating_add(1);
+            slot.set(Some(state));
+        }
+    });
+}
+
+// SAFETY: all operations delegate with unchanged arguments to System. The
+// observation hook reads/writes only non-allocating TLS/atomic counters and
+// cannot unwind. Returned pointers, alignment and deallocation are unchanged.
 unsafe impl std::alloc::GlobalAlloc for PayloadAllocator {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
-        unsafe { std::alloc::System.alloc(layout) }
+        let ptr = unsafe { std::alloc::System.alloc(layout) };
+        allocator_event(ptr);
+        ptr
     }
     unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
-        unsafe { std::alloc::System.alloc_zeroed(layout) }
+        let ptr = unsafe { std::alloc::System.alloc_zeroed(layout) };
+        allocator_event(ptr);
+        ptr
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
         unsafe { std::alloc::System.dealloc(ptr, layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
-        unsafe { std::alloc::System.realloc(ptr, layout, new_size) }
+        let ptr = unsafe { std::alloc::System.realloc(ptr, layout, new_size) };
+        allocator_event(ptr);
+        ptr
     }
 }
 
-/// Initial payload-only allocation scope scaffold; no events are marked yet.
+/// A narrow, payload-only standard-library operation. Never include AST
+/// evaluation, field-name construction or diagnostic formatting in this scope.
+#[must_use]
+pub(crate) struct AllocationScope {
+    previous: bool,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl AllocationScope {
+    pub(crate) fn start() -> Self {
+        Self {
+            previous: PAYLOAD_ALLOCATION.with(|slot| slot.replace(true)),
+            _thread: std::marker::PhantomData,
+        }
+    }
+}
+
+impl Drop for AllocationScope {
+    fn drop(&mut self) {
+        PAYLOAD_ALLOCATION.with(|slot| slot.set(self.previous));
+    }
+}
+
 pub(crate) fn allocating<R>(f: impl FnOnce() -> R) -> R {
+    let _scope = AllocationScope::start();
+    f()
+}
+
+/// Arguments are evaluated before the allocation scope, so their AST work and
+/// metadata stay excluded. The push itself only moves the item and grows data.
+pub(crate) fn push<T>(values: &mut Vec<T>, value: T) {
+    allocating(|| values.push(value));
+}
+
+/// Place/path clones are descriptor metadata, even when a path carries a key.
+/// Suppress nested key clone events too, without changing other observations.
+pub(crate) fn without_events<R>(f: impl FnOnce() -> R) -> R {
+    let active = STATE.with(|slot| {
+        slot.get().map(|mut state| {
+            let active = state.active;
+            state.active = false;
+            slot.set(Some(state));
+            active
+        })
+    });
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            if let Some(active) = self.0 {
+                STATE.with(|slot| {
+                    if let Some(mut state) = slot.get() {
+                        state.active = active;
+                        slot.set(Some(state));
+                    }
+                });
+            }
+        }
+    }
+    let _restore = Restore(active);
     f()
 }

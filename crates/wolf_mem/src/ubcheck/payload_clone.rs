@@ -86,3 +86,38 @@ impl Clone for super::MapKey {
         }
     }
 }
+
+impl Clone for super::Place {
+    fn clone(&self) -> Self {
+        crate::payload_observer::without_events(|| Self {
+            frame: self.frame,
+            local: self.local,
+            path: self.path.clone(),
+        })
+    }
+}
+
+impl Clone for super::PStep {
+    fn clone(&self) -> Self {
+        crate::payload_observer::without_events(|| match self {
+            Self::Field(name) => Self::Field(name.clone()),
+            Self::ListIdx { index, span } => Self::ListIdx {
+                index: *index,
+                span: *span,
+            },
+            Self::MapKey { key, span } => Self::MapKey {
+                key: key.clone(),
+                span: *span,
+            },
+            Self::PoolIdx {
+                index,
+                generation,
+                span,
+            } => Self::PoolIdx {
+                index: *index,
+                generation: *generation,
+                span: *span,
+            },
+        })
+    }
+}

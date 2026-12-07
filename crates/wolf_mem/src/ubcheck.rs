@@ -95,6 +95,19 @@ macro_rules! clone_payload_vec {
     };
 }
 
+#[cfg(feature = "payload-observe")]
+macro_rules! push_payload {
+    ($values:expr, $value:expr) => {
+        crate::payload_observer::push(&mut $values, $value)
+    };
+}
+#[cfg(not(feature = "payload-observe"))]
+macro_rules! push_payload {
+    ($values:expr, $value:expr) => {
+        ($values).push($value)
+    };
+}
+
 // ------------------------------------------------------------ verdicts --
 
 /// One `[mem.ub]` row this machine can reach.
@@ -607,7 +620,8 @@ impl MapKey {
 }
 
 /// One step of a place path, indices resolved at path-build time.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
+#[cfg_attr(not(feature = "payload-observe"), derive(Clone))]
 enum PStep {
     Field(String),
     ListIdx {
@@ -629,7 +643,8 @@ enum PStep {
 }
 
 /// An absolute place: frame-indexed local plus a resolved path.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
+#[cfg_attr(not(feature = "payload-observe"), derive(Clone))]
 struct Place {
     frame: usize,
     local: usize,
@@ -4905,7 +4920,7 @@ impl<'t> Machine<'t> {
                 let mut fields = Vec::new();
                 for (i, elem) in TupleExpr::cast(e).expect("kind").elems().enumerate() {
                     let v = val!(self.eval(elem));
-                    fields.push((format!("{i}"), v));
+                    push_payload!(fields, (format!("{i}"), v));
                 }
                 Ok(Flow::Val(Value::Struct { fields }))
             }
@@ -4917,7 +4932,7 @@ impl<'t> Machine<'t> {
             SyntaxKind::ListLit => {
                 let mut items = Vec::new();
                 for item in wolf_ast::ListLit::cast(e).expect("kind").elems() {
-                    items.push(val!(self.eval(item)));
+                    push_payload!(items, val!(self.eval(item)));
                 }
                 let id = self.mint_list(items, e.span)?;
                 Ok(Flow::Val(Value::List(id)))
@@ -4953,7 +4968,7 @@ impl<'t> Machine<'t> {
                             .name()
                             .map(|t| self.text(t.span))
                             .unwrap_or_else(|| format!("{}", fields.len()));
-                        fields.push((name, fv));
+                        push_payload!(fields, (name, fv));
                     }
                 }
                 Ok(Flow::Val(Value::Struct { fields }))
@@ -7045,6 +7060,10 @@ impl<'t> Machine<'t> {
             };
             holes.push((ispan.lo - base, ispan.hi - base, v));
         }
+        // AST access and hole evaluation above are outside this allocation
+        // scope. Below, only the literal's owned byte/string buffers are built.
+        #[cfg(feature = "payload-observe")]
+        let _payload_allocation = crate::payload_observer::AllocationScope::start();
         let bytes = raw.as_bytes();
         // `"""` multiline strings dedent by the closing delimiter's
         // column (D26). Holes inside one shift every offset after
@@ -7127,7 +7146,8 @@ impl<'t> Machine<'t> {
         }
         let out = String::from_utf8_lossy(&outb).into_owned();
         if holes.is_empty() {
-            // A plain literal: static bytes, no allocation.
+            // A plain literal has no region-byte charge. This machine still
+            // owns its Vec/String representation; the payload observer sees it.
             return Ok(Flow::Val(Value::Str(out)));
         }
         // s153 (#308/#310): a hole makes this a BUILT str — the same
@@ -15374,7 +15394,7 @@ impl<'t> Machine<'t> {
                                     self.charge_region_bytes(rid, slot, e.span)?;
                                     self.list_charged[id] = len + 1;
                                 }
-                                self.lists[id].push(x);
+                                push_payload!(self.lists[id], x);
                             }
                         }
                         Ok(Flow::Val(Value::Unit))
@@ -15406,6 +15426,11 @@ impl<'t> Machine<'t> {
                         };
                         let have = self.lists[id].len();
                         if n > have as i64 {
+                            #[cfg(feature = "payload-observe")]
+                            crate::payload_observer::allocating(|| {
+                                self.lists[id].reserve((n as usize) - have)
+                            });
+                            #[cfg(not(feature = "payload-observe"))]
                             self.lists[id].reserve((n as usize) - have);
                         }
                         Ok(Flow::Val(Value::Unit))
@@ -15526,11 +15551,14 @@ impl<'t> Machine<'t> {
                     "reserve" => {
                         self.charge_mem(32)?;
                         let index = self.pools[id].len();
-                        self.pools[id].push(PoolSlot {
-                            generation: 0,
-                            live: true,
-                            value: Value::Uninit,
-                        });
+                        push_payload!(
+                            self.pools[id],
+                            PoolSlot {
+                                generation: 0,
+                                live: true,
+                                value: Value::Uninit,
+                            }
+                        );
                         Ok(Flow::Val(Value::Handle {
                             index,
                             generation: 0,
