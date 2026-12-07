@@ -1,5 +1,5 @@
 //! check: fail(E0418)
-//! phase: typecheck
+//! phase: resolve
 //! conforms: type.map.key, mem.dyn.unsize
 
 trait Probe {
