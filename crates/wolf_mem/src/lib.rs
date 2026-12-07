@@ -146,6 +146,11 @@ pub mod pairswalk;
 #[cfg(feature = "payload-observe")]
 #[doc(hidden)]
 pub mod payload_observer;
+
+#[cfg(all(test, feature = "payload-observe"))]
+#[global_allocator]
+static PAYLOAD_TEST_ALLOCATOR: payload_observer::PayloadAllocator =
+    payload_observer::PayloadAllocator;
 pub mod place;
 mod procjoin;
 pub mod region_sites;

@@ -8,6 +8,7 @@
 //! Constructor and growth coverage is still being completed: this module does
 //! not yet establish a complete checked allocation oracle.
 
+use std::alloc::GlobalAlloc;
 use std::cell::Cell;
 use wolf_span::Span;
 
@@ -220,4 +221,29 @@ pub(crate) fn join_worker(context: Option<WorkerContext>) {
             slot.set(Some(state));
         });
     }
+}
+
+/// Test-executable allocator proxy. This initial scaffold delegates unchanged
+/// to System; its allocation controls must fail before event wiring lands.
+pub struct PayloadAllocator;
+
+// SAFETY: all operations delegate to System with the caller's exact arguments.
+unsafe impl std::alloc::GlobalAlloc for PayloadAllocator {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+        unsafe { std::alloc::System.alloc_zeroed(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
+        unsafe { std::alloc::System.realloc(ptr, layout, new_size) }
+    }
+}
+
+/// Initial payload-only allocation scope scaffold; no events are marked yet.
+pub(crate) fn allocating<R>(f: impl FnOnce() -> R) -> R {
+    f()
 }

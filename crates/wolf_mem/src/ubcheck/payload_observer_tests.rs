@@ -207,3 +207,80 @@ fn checked_map_key_value_count() {
         }
     );
 }
+
+#[test]
+fn checked_payload_allocator_records_allocations() {
+    let (mut bytes, counts) = observe(|| {
+        crate::payload_observer::allocating(|| Vec::<u8>::with_capacity(std::hint::black_box(64)))
+    });
+    bytes.push(7);
+    assert_eq!(std::hint::black_box(&bytes)[0], 7);
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            ..Counts::default()
+        }
+    );
+}
+
+#[test]
+fn checked_payload_allocator_records_reallocations() {
+    let mut bytes = Vec::<u8>::with_capacity(1);
+    bytes.push(7);
+    let (_, counts) = observe(|| {
+        crate::payload_observer::allocating(|| bytes.reserve_exact(std::hint::black_box(4096)))
+    });
+    assert!(bytes.capacity() >= 4097);
+    assert_eq!(std::hint::black_box(&bytes)[0], 7);
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            ..Counts::default()
+        }
+    );
+}
+
+#[test]
+fn checked_payload_scopes_restore_nesting() {
+    use crate::payload_observer::allocating;
+    let (buffers, counts) = observe(|| {
+        allocating(|| {
+            let a = Vec::<u8>::with_capacity(std::hint::black_box(16));
+            let b = allocating(|| Vec::<u8>::with_capacity(std::hint::black_box(32)));
+            let c = Vec::<u8>::with_capacity(std::hint::black_box(64));
+            (a, b, c)
+        })
+    });
+    assert!(std::hint::black_box(&buffers).2.capacity() >= 64);
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 3,
+            ..Counts::default()
+        }
+    );
+}
+
+#[test]
+fn checked_host_allocations_are_excluded() {
+    let (buffer, counts) = observe(|| Vec::<u8>::with_capacity(std::hint::black_box(4096)));
+    assert!(std::hint::black_box(&buffer).capacity() >= 4096);
+    assert_eq!(counts, Counts::default());
+}
+
+#[test]
+fn checked_place_metadata_is_excluded() {
+    let source = Value::Ref(super::Place {
+        frame: 0,
+        local: 0,
+        path: vec![super::PStep::MapKey {
+            key: super::MapKey::Str("metadata".into()),
+            span: wolf_span::Span::new(wolf_span::FileId(0), 0, 0),
+        }],
+    });
+    let (copied, counts) = observe(|| source.clone());
+    assert_eq!(format!("{source:?}"), format!("{copied:?}"));
+    assert_eq!(counts, Counts::default());
+}
