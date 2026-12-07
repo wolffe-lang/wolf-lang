@@ -388,3 +388,44 @@ fn payload_split_window_rejects_nesting() {
     );
     assert_eq!(observe(|| ()).1, Counts::default());
 }
+
+#[test]
+fn payload_map_pairs_copy_control() {
+    use wolf_rt::map::{__wolf_rt_map_new, __wolf_rt_map_pairs, __wolf_rt_map_set};
+    let _region = Region::enter();
+    for n in [4i64, 64, 4096] {
+        let map = __wolf_rt_map_new(0, 8, 8, 8, 16);
+        for key in 0..n {
+            let entry = [key, key + 1];
+            // SAFETY: each i64 pair matches the map's declared entry layout.
+            unsafe { __wolf_rt_map_set(map, entry.as_ptr() as i64) };
+        }
+        let (pair, counts) = observe(|| {
+            // SAFETY: map and its copied pairs are live; all slots are i64 pairs.
+            unsafe {
+                let pairs = __wolf_rt_map_pairs(map);
+                let changed = [0i64, 7];
+                __wolf_rt_map_set(map, changed.as_ptr() as i64);
+                let mut pair = [0i64; 2];
+                assert_eq!(
+                    __wolf_rt_list32_read(pairs, 0, 16, pair.as_mut_ptr() as i64),
+                    1
+                );
+                pair
+            }
+        });
+        assert_eq!(
+            pair,
+            [0, 1],
+            "copy remains independent of its changed source"
+        );
+        assert_eq!(
+            counts,
+            Counts {
+                allocations: 2,
+                copy_calls: 1,
+                copied_elements: n as u64
+            }
+        );
+    }
+}

@@ -198,3 +198,77 @@ fn checked_pool_reserve_allocation() {
     let measured = run(source, "7\n");
     assert!(measured.counts.allocations > 0, "{measured:?}");
 }
+
+#[test]
+fn checked_slice_materialization() {
+    let source = "fn main() {\nvar xs = [1, 2, 3, 4]\nlet result = xs[1..3]\nxs[1] = 9\nprint(\"{result[0]} {result.len} {xs[1]}\")\n}\n";
+    let measured = run(source, "2 2 9\n");
+    assert_eq!(measured.counts.allocations, 2, "{measured:?}");
+    assert_eq!(measured.counts.copy_calls, 2, "{measured:?}");
+    assert_eq!(measured.counts.copied_elements, 4, "{measured:?}");
+}
+
+#[test]
+fn checked_pairs_materialization() {
+    let source = "fn main() {\nvar m = Map[int, int]()\nm[0] = 1\nm[1] = 2\nm[2] = 3\nm[3] = 4\nlet result = m.pairs()\nm[0] = 7\nprint(\"{result[0].1} {result.len}\")\n}\n";
+    let measured = run(source, "1 4\n");
+    assert_eq!(
+        measured.counts.allocations, 5,
+        "list backing plus four tuple buffers: {measured:?}"
+    );
+    assert_eq!(measured.counts.copy_calls, 1, "{measured:?}");
+    assert_eq!(measured.counts.copied_elements, 4, "{measured:?}");
+}
+
+#[test]
+fn checked_dyn_materialization() {
+    let source = "trait Read { fn get(self) -> int }\nstruct Dot { x: int }\nimpl Read for Dot { fn get(self) -> int { self.x } }\nfn main() {\nlet dot = Dot { x: 7 }\nlet result = dot as dyn Read\nprint(\"{result.get()}\")\n}\n";
+    let measured = run(source, "7\n");
+    assert_eq!(
+        measured.counts.allocations, 2,
+        "referent fields and boxed value: {measured:?}"
+    );
+}
+
+fn row_source(n: i64, repeats: i64, copying: bool) -> String {
+    let receiver = if copying { "owned" } else { "row" };
+    let copy = if copying {
+        "var owned = copy row\nowned.data[0] = 7\n"
+    } else {
+        ""
+    };
+    format!(
+        "struct Row {{ data: List[int] }}\nfn measured(row: Row) -> int {{\n{copy}var total = 0\nfor repeat in 0..{repeats} {{ for i in 0..{n} {{ total += {receiver}.data[i] }} }}\ntotal\n}}\nfn main() {{\nvar values = List[int]()\nfor i in 0..{n} {{ (mut values).push(i) }}\nlet rows = [Row {{ data: values }}]\nlet result = measured(rows[0])\nprint(\"{{result}} {{rows[0].data[0]}} {{rows.len}}\")\n}}\n"
+    )
+}
+
+#[test]
+fn checked_row_read_baseline() {
+    for n in [4, 64, 4096] {
+        for repeats in [1, 128] {
+            let expected = repeats * n * (n - 1) / 2;
+            let measured = run(&row_source(n, repeats, false), &format!("{expected} 0 1\n"));
+            // This is the existing ordinary-read baseline, not an implemented
+            // explicit borrow. Report its real representation costs unchanged.
+            eprintln!(
+                "PAYLOAD checked-row copy=false n={n} repeats={repeats} observation={measured:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn checked_row_copy_control() {
+    for n in [4, 64, 4096] {
+        for repeats in [1, 128] {
+            let expected = repeats * (n * (n - 1) / 2 + 7);
+            let measured = run(&row_source(n, repeats, true), &format!("{expected} 0 1\n"));
+            assert!(measured.counts.allocations >= 2, "{measured:?}");
+            assert!(measured.counts.copy_calls > 0, "{measured:?}");
+            assert!(measured.counts.copied_elements >= n as u64, "{measured:?}");
+            eprintln!(
+                "PAYLOAD checked-row copy=true n={n} repeats={repeats} observation={measured:?}"
+            );
+        }
+    }
+}
