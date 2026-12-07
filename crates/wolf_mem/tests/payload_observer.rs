@@ -272,3 +272,70 @@ fn checked_row_copy_control() {
         }
     }
 }
+
+fn excluded(source: &str, stdout: &str, surface: &str) {
+    // Exclusion is a measurement boundary, not a language refusal. First prove
+    // the same accepted program still runs normally and produces its result.
+    let mut loader = MemoryLoader::new("payload-coverage");
+    loader.add_file(&[], "main.lu", source);
+    let resolved = resolve_package_with(&mut loader, &AliasTable::default(), true).unwrap();
+    assert!(
+        resolved
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != wolf_diag::Severity::Error)
+    );
+    let tc = typecheck_package_with(&resolved.package, true);
+    assert!(!tc.has_errors(), "{:?}", tc.diagnostics);
+    assert!(tc.not_yet.is_empty(), "{:?}", tc.not_yet);
+    let plain = ubcheck::run_checked(&resolved.package, &tc, Budget::default()).unwrap();
+    assert!(
+        matches!(plain.verdict, Verdict::Exit(0)),
+        "{:?}",
+        plain.verdict
+    );
+    assert_eq!(plain.stdout, stdout);
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(source, stdout)))
+        .expect_err("an excluded surface must not return a usable observation");
+    let message = failed
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| failed.downcast_ref::<&str>().copied())
+        .unwrap_or("");
+    assert!(
+        message.contains("unobserved payload surface") && message.contains(surface),
+        "wrong refusal for {surface}: {message}"
+    );
+}
+
+#[test]
+fn checked_excluded_string_materializer_is_not_zero() {
+    excluded(
+        "fn main() {\nlet text = \"data\"\nlet result = text.upper()\nprint(\"{result}\")\n}\n",
+        "DATA\n",
+        "upper",
+    );
+}
+
+#[test]
+fn checked_excluded_io_materializer_is_not_zero() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("payload-coverage-io-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("input.txt");
+    std::fs::write(&path, "data").unwrap();
+    let source = format!(
+        "fn main() {{\nlet result = fs_read_text({path:?}) else \"missing\"\nprint(\"{{result}}\")\n}}\n"
+    );
+    excluded(&source, "data\n", "fs_read_text");
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn checked_task_stack_is_not_zero() {
+    excluded(
+        "fn work() -> int { let xs = [1, 2, 3, 4]; xs.len }\nfn measured() -> int {\nlet w = spawn proc work()\nw.join() else 0\n}\nfn main() {\nlet result = measured()\nprint(\"{result}\")\n}\n",
+        "4\n",
+        "task",
+    );
+}

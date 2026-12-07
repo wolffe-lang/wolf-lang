@@ -368,6 +368,60 @@ mod ci_shards {
     use super::{CI_SHARDS, CI_STEPS};
 
     #[test]
+    fn ci_runs_checked_payload_observer() {
+        let (_, args) = CI_STEPS
+            .iter()
+            .find(|(name, _)| *name == "payload-checked")
+            .expect("checked payload controls must execute in the main gauntlet");
+        assert_eq!(
+            *args,
+            &[
+                "test",
+                "--locked",
+                "-p",
+                "wolf_mem",
+                "--features",
+                "payload-observe",
+                "--no-fail-fast"
+            ]
+        );
+        assert!(
+            CI_SHARDS
+                .iter()
+                .any(|(name, members)| *name == "build" && members.contains(&"payload-checked"))
+        );
+    }
+
+    #[test]
+    fn ci_runs_emitted_payload_observer() {
+        let (_, args) = CI_STEPS
+            .iter()
+            .find(|(name, _)| *name == "payload-emitted")
+            .expect("emitted payload controls must execute in the main gauntlet");
+        assert_eq!(
+            *args,
+            &[
+                "test",
+                "--locked",
+                "-p",
+                "wolf_driver",
+                "--features",
+                "payload-observe",
+                "--test",
+                "payload_emitted",
+                "--no-fail-fast",
+                "--",
+                "--test-threads=1"
+            ]
+        );
+        assert!(
+            CI_SHARDS
+                .iter()
+                .any(|(name, members)| *name == "build" && members.contains(&"payload-emitted"))
+        );
+    }
+
+    #[test]
     fn ci_runs_payload_observer() {
         let (_, args) = CI_STEPS
             .iter()

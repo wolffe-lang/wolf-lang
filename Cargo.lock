@@ -1226,6 +1226,7 @@ version = "0.2.45"
 dependencies = [
  "insta",
  "libc",
+ "serde_json",
  "wolf_ast",
  "wolf_diag",
  "wolf_sema",
