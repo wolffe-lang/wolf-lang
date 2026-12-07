@@ -17855,9 +17855,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             // entries are `(K, V)` tuples at the list prefix's stride,
             // exactly as `deep_copy_out` walks them.
             TyKind::Map(k, val) => {
-                let out = self
-                    .rt_call_foreign("__wolf_rt_map_copy", &[v], None, Some(types::PTR))
-                    .expect("hdr");
+                let out = v;
                 if self.copy_reaches_heap(table, val, 0) {
                     let Some(kwt) = self.wir_ty_in(table, k, span)? else {
                         return Err(refuse("unit-typed Map keys", span));
