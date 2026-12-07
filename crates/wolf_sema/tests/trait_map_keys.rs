@@ -187,7 +187,7 @@ fn a_blanket_impl_selects_its_own_method_or_the_default() {
 fn a_default_selected_for_a_key_type_is_admitted() {
     let src = format!(
         "{PROBE}impl Probe for int {{}}\n\n\
-         fn main() {{\n    let n = 3\n    print(\"{{n.probe()}}\")\n}}\n"
+         fn main() {{\n    let n: int = 3\n    print(\"{{n.probe()}}\")\n}}\n"
     );
     assert_eq!(refusals(&src), vec![], "{src}");
 }
