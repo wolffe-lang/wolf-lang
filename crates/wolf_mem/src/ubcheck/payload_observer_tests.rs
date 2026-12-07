@@ -272,12 +272,14 @@ fn checked_host_allocations_are_excluded() {
 
 #[test]
 fn checked_place_metadata_is_excluded() {
+    let mut sources = wolf_span::SourceMap::new();
+    let file = sources.intern(std::path::Path::new("metadata.lu"));
     let source = Value::Ref(super::Place {
         frame: 0,
         local: 0,
         path: vec![super::PStep::MapKey {
             key: super::MapKey::Str("metadata".into()),
-            span: wolf_span::Span::new(wolf_span::FileId(0), 0, 0),
+            span: wolf_span::Span::new(file, 0, 0),
         }],
     });
     let (copied, counts) = observe(|| source.clone());

@@ -8,7 +8,6 @@
 //! Constructor and growth coverage is still being completed: this module does
 //! not yet establish a complete checked allocation oracle.
 
-use std::alloc::GlobalAlloc;
 use std::cell::Cell;
 use wolf_span::Span;
 
