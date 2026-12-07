@@ -10,6 +10,9 @@ core	dyn-box	observed	Concrete value snapshot and boxed payload, excluding concr
 core	ordinary-root-calls	observed	Argument and body work on the root evaluator thread remain inside the selected expression window.
 core	str-member-len	observed	Receiver payload clones are observed; the length result is scalar.
 core	tuple-and-struct-literal	observed	Payload field vectors, excluding field-name metadata.
+emitted	unix	observed	Linux and macOS native and release objects link against the instrumented hosted runtime and run between marker callbacks.
+emitted	windows	out_of_scope	The harness links with the host C compiler and rustc's static library list, implemented for unix hosts only; the run skips loudly and fails when required.
+emitted	x86_64-unknown-none	out_of_scope	The freestanding runtime compiles the shared copy seam empty and has no observer state; its programs report no counts.
 execution	channel	out_of_scope	Channel queues and scheduler-owned payload storage are not fully observed.
 execution	checked-root-worker	observed	Explicit observation context handoff and post-join aggregation cover the sized-stack root worker.
 execution	closure-construction	out_of_scope	Closure capture storage is not fully observed; execution of an already-built closure stays on the root call tree.
@@ -26,6 +29,24 @@ execution	shared-cell	out_of_scope	Shared-cell construction and bookkeeping are 
 execution	spawn-proc	out_of_scope	Separate proc evaluator stacks are not observed; spawning invalidates the observed run.
 execution	str-slice	out_of_scope	Owned substring materialization is not fully observed.
 execution	when	out_of_scope	Synchronization and cell staging storage are not fully observed.
+list-method	clear	observed	Drops elements in place and keeps capacity; no payload storage is created.
+list-method	count	observed	Scalar length; a byte-view receiver mints no list.
+list-method	first	observed	Element read; a non-scalar element clone is an observed Value clone and a miss is tag metadata.
+list-method	get	observed	Element read; a non-scalar element clone is an observed Value clone and a miss is tag metadata.
+list-method	is_empty	observed	Scalar emptiness; a byte-view receiver mints no list.
+list-method	last	observed	Element read; a non-scalar element clone is an observed Value clone and a miss is tag metadata.
+list-method	len	observed	Scalar length; a byte-view receiver mints no list.
+list-method	par	out_of_scope	Parallel mapper task stacks are not observed; the call invalidates the observed run.
+list-method	pop	observed	Moves the last element out; a miss is tag metadata.
+list-method	push	observed	Element deep copies and actual buffer growth are observed.
+list-method	reserve	observed	Actual buffer reservation is counted inside a payload allocation scope.
+list-method	reset	observed	Drops elements in place and keeps capacity; no payload storage is created.
+map-method	clear	observed	Drops entries in place; no payload storage is created.
+map-method	count	observed	Scalar entry count.
+map-method	is_empty	observed	Scalar emptiness.
+map-method	len	observed	Scalar entry count.
+map-method	pairs	observed	The fresh pair list, its tuple buffers and key/value clones are observed.
+map-method	remove	observed	The lookup key's string copy is observed; the value moves out and a miss is tag metadata.
 mark	budget	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
 mark	busy	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
 mark	changed	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
@@ -54,6 +75,14 @@ native	foreign-allocators	out_of_scope	Arbitrary foreign allocation is not obser
 native	host-scratch	out_of_scope	Runtime host scratch is not language-owned arena payload; no total host-allocation claim is made.
 native	other-task-stacks	out_of_scope	The native observer is caller-thread-local; the emitted fixture is single-threaded.
 native	root-and-region-grants	observed	Logical arena grants, including warm-chunk allocations, are observed.
+pool-method	alive	observed	Scalar handle probe.
+pool-method	clear	observed	Marks live slots dead and drops their values in place; no payload storage is created.
+pool-method	has	observed	Scalar handle probe.
+pool-method	init	observed	The stored value's deep copy is observed; the slot already exists.
+pool-method	is_empty	observed	Scalar live-slot count.
+pool-method	len	observed	Scalar live-slot count.
+pool-method	remove	observed	Marks the slot dead and drops its value in place; no payload storage is created.
+pool-method	reserve	observed	Actual slot-buffer growth is observed; the handle is scalar.
 prelude	List	observed	Core container construction, storage growth, copies and reads are covered by payload controls.
 prelude	Map	observed	Core container construction, storage growth, copies and reads are covered by payload controls.
 prelude	Mutex	out_of_scope	Scheduler, channel or variadic storage is outside the root-memory observation profile.
@@ -321,6 +350,8 @@ prelude	va_start	out_of_scope	The checked variadic membrane is unavailable; no p
 prelude	worker	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
 prelude	wrapping	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
 prelude	zip	out_of_scope	This builtin is outside the audited core observation profile; absence of counts is not zero work.
+shared-method	clone	observed	Reference-count update on an existing cell; the copied handle owns no payload.
+shared-method	downgrade	observed	Reference-count update on an existing cell; the weak handle owns no payload.
 str-method	bytes	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
 str-method	chars	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
 str-method	contains	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
@@ -344,3 +375,4 @@ str-method	trim_end	out_of_scope	String result, needle or view materialization i
 str-method	trim_start	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
 str-method	upper	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
 str-method	words	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+weak-method	upgrade	observed	Reference-count update on an existing cell; a dead cell's miss is tag metadata.
