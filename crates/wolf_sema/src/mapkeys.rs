@@ -1,20 +1,364 @@
 //! The closed Map key rule at generic instantiations. Bodies still check
 //! once against rigids. Finite sets of required key parameters flow through
 //! nominal fields and generic calls; no body is rechecked or monomorphized.
+//!
+//! A trait method call instantiates whichever body its `Self` selects: the
+//! coherent impl's own method, or the trait's default when the impl writes
+//! none (the route both machines take). A generic `Self` defers that choice
+//! to the caller that binds it; a trait object made it at its `as dyn` cast.
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use wolf_ast::{FnDecl, GreenNode, SyntaxKind, is_type_kind};
 use wolf_diag::Diagnostic;
 use wolf_span::Span;
 
-use crate::check::BodyResult;
+use crate::check::{BodyResult, Callee, CastKind, TypedBody};
 use crate::graph::Package;
 use crate::sig::{FnSig, ItemSig, SigTables, map_key_refusal};
+use crate::traits::TraitRef;
 use crate::typecheck::BodyOutcome;
 use crate::types::{TyId, TyKind, TypeTable, map_key_admitted, render};
 
 type Required = BTreeSet<String>;
 type Nominals = BTreeMap<(u32, String), (Vec<String>, Required)>;
+
+/// A type as an instantiation carries it, independent of any one body's
+/// table so a callee's summary can be restated in each caller's terms.
+/// Rigid names belong to the function whose summary or body holds it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Shape {
+    Rigid(String),
+    Nominal {
+        module: u32,
+        name: String,
+        args: Vec<Shape>,
+    },
+    /// A trait object; its implementation was chosen at its cast.
+    Dyn(String),
+    /// Any other type, already judged against the closed key set.
+    Other {
+        admitted: bool,
+        shown: String,
+    },
+}
+
+/// Nominal nesting kept through substitution. Polymorphic recursion can
+/// grow an argument without end; a deeper part is never one of the four
+/// keys, so it is kept as a refused key that selects no impl of its own.
+const SHAPE_DEPTH: usize = 8;
+
+impl Shape {
+    fn of(table: &TypeTable, ty: TyId) -> Shape {
+        fn whole(table: &TypeTable, ty: TyId) -> Shape {
+            match table.kind(ty) {
+                TyKind::Rigid(name) => Shape::Rigid(name.clone()),
+                TyKind::Nominal { module, name, args } => Shape::Nominal {
+                    module: *module,
+                    name: name.clone(),
+                    args: args.iter().map(|a| whole(table, *a)).collect(),
+                },
+                TyKind::Dyn { .. } => Shape::Dyn(render(table, ty, &|_| Err("_"))),
+                kind => Shape::Other {
+                    admitted: map_key_admitted(kind),
+                    shown: render(table, ty, &|_| Err("_")),
+                },
+            }
+        }
+        whole(table, ty).bounded(0)
+    }
+
+    fn bounded(self, depth: usize) -> Shape {
+        match self {
+            Shape::Nominal { .. } if depth >= SHAPE_DEPTH => Shape::Other {
+                admitted: false,
+                shown: "_".to_string(),
+            },
+            Shape::Nominal { module, name, args } => Shape::Nominal {
+                module,
+                name,
+                args: args.into_iter().map(|a| a.bounded(depth + 1)).collect(),
+            },
+            other => other,
+        }
+    }
+
+    /// Restate in the caller's terms. A name the caller did not bind is
+    /// one no call reaches (every instantiation binds all of its callee's
+    /// parameters), like an unsolved variable.
+    fn substitute(&self, map: &BTreeMap<String, Shape>) -> Shape {
+        match self {
+            Shape::Rigid(name) => map.get(name).cloned().unwrap_or(Shape::Other {
+                admitted: true,
+                shown: name.clone(),
+            }),
+            Shape::Nominal { module, name, args } => Shape::Nominal {
+                module: *module,
+                name: name.clone(),
+                args: args.iter().map(|a| a.substitute(map)).collect(),
+            },
+            other => other.clone(),
+        }
+    }
+
+    fn shown(&self) -> String {
+        match self {
+            Shape::Rigid(name) => name.clone(),
+            Shape::Nominal { name, args, .. } if args.is_empty() => name.clone(),
+            Shape::Nominal { name, args, .. } => {
+                let parts: Vec<String> = args.iter().map(Shape::shown).collect();
+                format!("{name}[{}]", parts.join(", "))
+            }
+            Shape::Dyn(shown) | Shape::Other { shown, .. } => shown.clone(),
+        }
+    }
+}
+
+/// What one function demands of its own generic parameters: those that
+/// must be keys, and trait calls whose body its callers' `Self` selects.
+#[derive(Debug, Default, Clone)]
+struct Summary {
+    keys: Required,
+    deferred: BTreeSet<Deferred>,
+}
+
+/// A trait call on a rigid `Self`, kept until a caller binds it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Deferred {
+    trait_ref: TraitRef,
+    method: String,
+    arguments: BTreeMap<String, Shape>,
+}
+
+struct Edge {
+    callee: Callee,
+    span: Span,
+    arguments: BTreeMap<String, Shape>,
+}
+
+/// The instantiations one checked body makes. A cast to `dyn Trait` is
+/// where a trait object's implementation is chosen, so it instantiates
+/// every method a later call through the object may reach.
+fn edges(sigs: &SigTables, tb: &TypedBody) -> Vec<Edge> {
+    let mut out: Vec<Edge> = tb
+        .instantiations
+        .iter()
+        .map(|inst| Edge {
+            callee: inst.callee.clone(),
+            span: inst.span,
+            arguments: inst
+                .arguments
+                .iter()
+                .map(|(name, ty)| (name.clone(), Shape::of(&tb.table, *ty)))
+                .collect(),
+        })
+        .collect();
+    for &(span, source, target, kind) in &tb.casts {
+        if kind != CastKind::Unsize {
+            continue;
+        }
+        let TyKind::Dyn { module, name } = tb.table.kind(target) else {
+            continue;
+        };
+        let trait_ref = TraitRef {
+            module: *module as usize,
+            name: name.clone(),
+        };
+        let Some(td) = sigs.traits.get(&trait_ref) else {
+            continue;
+        };
+        let source = Shape::of(&tb.table, source);
+        for m in td.methods.iter().filter(|m| m.has_self) {
+            out.push(Edge {
+                callee: Callee::Trait {
+                    trait_ref: trait_ref.clone(),
+                    method: m.name.clone(),
+                },
+                span,
+                arguments: [("Self".to_string(), source.clone())].into(),
+            });
+        }
+    }
+    out
+}
+
+/// Bind an impl header's parameters against a concrete `Self`.
+fn header_matches(
+    table: &TypeTable,
+    pattern: TyId,
+    generics: &[String],
+    shape: &Shape,
+    bound: &mut BTreeMap<String, Shape>,
+) -> bool {
+    match (table.kind(pattern), shape) {
+        (TyKind::Rigid(name), _) if generics.contains(name) => match bound.get(name) {
+            Some(seen) => seen == shape,
+            None => {
+                bound.insert(name.clone(), shape.clone());
+                true
+            }
+        },
+        (
+            TyKind::Nominal { module, name, args },
+            Shape::Nominal {
+                module: m,
+                name: n,
+                args: a,
+            },
+        ) => {
+            module == m
+                && name == n
+                && args.len() == a.len()
+                && args
+                    .iter()
+                    .zip(a)
+                    .all(|(p, s)| header_matches(table, *p, generics, s, bound))
+        }
+        (TyKind::Nominal { .. }, _) => false,
+        (_, Shape::Other { shown, .. }) => render(table, pattern, &|_| Err("_")) == *shown,
+        _ => false,
+    }
+}
+
+/// The body a trait call on a concrete `Self` runs, with its parameters
+/// bound: the coherent impl's own method, else the trait's default.
+fn select(
+    sigs: &SigTables,
+    trait_ref: &TraitRef,
+    method: &str,
+    arguments: &BTreeMap<String, Shape>,
+) -> Option<(Span, BTreeMap<String, Shape>)> {
+    let declared = sigs.traits.get(trait_ref)?.method(method)?;
+    let this = arguments.get("Self")?;
+    for imp in &sigs.impls {
+        if imp.trait_ref.as_ref() != Some(trait_ref) {
+            continue;
+        }
+        let generics: Vec<String> = imp.generics.iter().map(|g| g.name.clone()).collect();
+        let mut bound = BTreeMap::new();
+        if !header_matches(&sigs.table, imp.self_ty, &generics, this, &mut bound) {
+            continue;
+        }
+        let Some(own) = imp.methods.iter().find(|m| m.name == method) else {
+            break;
+        };
+        // The impl may rename the method's own parameters; they match
+        // the trait's by position.
+        for (theirs, ours) in declared.sig.generics.iter().zip(&own.sig.generics) {
+            if let Some(arg) = arguments.get(&theirs.name) {
+                bound.insert(ours.name.clone(), arg.clone());
+            }
+        }
+        bound.insert("Self".to_string(), this.clone());
+        return Some((own.name_span, bound));
+    }
+    declared
+        .has_default
+        .then(|| (declared.name_span, arguments.clone()))
+}
+
+struct Resolver<'a> {
+    pkg: &'a Package,
+    sigs: &'a SigTables,
+    functions: HashMap<Span, Summary>,
+    diagnostics: Vec<Diagnostic>,
+    reported: HashSet<(Span, String)>,
+    changed: bool,
+}
+
+impl Resolver<'_> {
+    fn refuse(&mut self, key: &Shape, site: Span) {
+        let shown = key.shown();
+        let span = key_span(self.pkg, site, &shown);
+        if self.reported.insert((span, shown.clone())) {
+            self.diagnostics.push(map_key_refusal(
+                &shown,
+                matches!(key, Shape::Nominal { .. }),
+                span,
+            ));
+        }
+    }
+
+    fn call(
+        &mut self,
+        owner: Option<Span>,
+        callee: &Callee,
+        arguments: &BTreeMap<String, Shape>,
+        site: Span,
+        visited: &mut HashSet<(Span, BTreeMap<String, Shape>)>,
+    ) {
+        match callee {
+            Callee::Declared(declaration) => {
+                self.apply(owner, *declaration, arguments, site, visited)
+            }
+            Callee::Trait { trait_ref, method } => match arguments.get("Self") {
+                Some(Shape::Rigid(_)) => {
+                    let Some(owner) = owner else { return };
+                    self.changed |=
+                        self.functions
+                            .entry(owner)
+                            .or_default()
+                            .deferred
+                            .insert(Deferred {
+                                trait_ref: trait_ref.clone(),
+                                method: method.clone(),
+                                arguments: arguments.clone(),
+                            });
+                }
+                Some(Shape::Dyn(_)) | None => {}
+                Some(_) => {
+                    if let Some((body, bound)) = select(self.sigs, trait_ref, method, arguments) {
+                        self.apply(owner, body, &bound, site, visited);
+                    }
+                }
+            },
+        }
+    }
+
+    /// Restate `callee`'s summary under `arguments` for the caller `owner`.
+    fn apply(
+        &mut self,
+        owner: Option<Span>,
+        callee: Span,
+        arguments: &BTreeMap<String, Shape>,
+        site: Span,
+        visited: &mut HashSet<(Span, BTreeMap<String, Shape>)>,
+    ) {
+        if !visited.insert((callee, arguments.clone())) {
+            return;
+        }
+        let Some(summary) = self.functions.get(&callee).cloned() else {
+            return;
+        };
+        for name in &summary.keys {
+            match arguments.get(name) {
+                Some(Shape::Rigid(own)) => {
+                    if let Some(owner) = owner {
+                        self.changed |= self
+                            .functions
+                            .entry(owner)
+                            .or_default()
+                            .keys
+                            .insert(own.clone());
+                    }
+                }
+                Some(Shape::Other { admitted: true, .. }) | None => {}
+                Some(key) => self.refuse(key, site),
+            }
+        }
+        for d in &summary.deferred {
+            let restated: BTreeMap<String, Shape> = d
+                .arguments
+                .iter()
+                .map(|(name, shape)| (name.clone(), shape.substitute(arguments).bounded(0)))
+                .collect();
+            let callee = Callee::Trait {
+                trait_ref: d.trait_ref.clone(),
+                method: d.method.clone(),
+            };
+            self.call(owner, &callee, &restated, site, visited);
+        }
+    }
+}
 
 /// Keys reachable through a structural type. Nominal requirements are
 /// summaries, not recursive field expansion: even a growing recursive type
@@ -225,7 +569,7 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
         }
     }
 
-    let mut functions: HashMap<Span, Required> = HashMap::new();
+    let mut functions: HashMap<Span, Summary> = HashMap::new();
     let mut diagnostics = Vec::new();
     let mut reported = HashSet::new();
     let mut inspect = |table: &TypeTable, ty: TyId, span: Span| {
@@ -249,7 +593,7 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
     for root in roots {
         let needed = inspect(&sigs.table, root.ty, root.span);
         if let Some(owner) = root.owner {
-            functions.entry(owner).or_default().extend(needed);
+            functions.entry(owner).or_default().keys.extend(needed);
         }
     }
     let checked: Vec<_> = bodies
@@ -286,45 +630,43 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
         {
             let needed = inspect(&tb.table, ty, span);
             if let Some(owner) = owner {
-                functions.entry(*owner).or_default().extend(needed);
+                functions.entry(*owner).or_default().keys.extend(needed);
             }
         }
     }
-    // Only rigid names propagate. The universe is the finite collection
-    // of generic parameters, so recursive and mutually recursive calls
-    // terminate without a depth rail that could silently admit a key.
+    // Key requirements are rigid names, and a deferred trait call keeps a
+    // rigid `Self` with arguments of bounded depth, so every summary draws
+    // from a finite set and the fixpoint ends; `visited` ends each chain of
+    // selections, even a default that dispatches back to itself.
+    let calls: Vec<(Option<Span>, Vec<Edge>)> = checked
+        .iter()
+        .map(|(owner, tb)| (*owner, edges(sigs, tb)))
+        .collect();
+    let mut resolver = Resolver {
+        pkg,
+        sigs,
+        functions,
+        diagnostics,
+        reported,
+        changed: false,
+    };
     loop {
-        let mut changed = false;
-        for (owner, tb) in &checked {
-            for inst in &tb.instantiations {
-                let required = functions
-                    .get(&inst.declaration)
-                    .cloned()
-                    .unwrap_or_default();
-                for name in required {
-                    let Some(ty) = inst.arguments.get(&name).copied() else {
-                        continue;
-                    };
-                    let kind = tb.table.kind(ty);
-                    if let (Some(owner), TyKind::Rigid(name)) = (owner, kind) {
-                        changed |= functions.entry(*owner).or_default().insert(name.clone());
-                    } else if !map_key_admitted(kind) {
-                        let shown = render(&tb.table, ty, &|_| Err("_"));
-                        let span = key_span(pkg, inst.span, &shown);
-                        if reported.insert((span, shown.clone())) {
-                            diagnostics.push(map_key_refusal(
-                                &shown,
-                                matches!(kind, TyKind::Nominal { .. }),
-                                span,
-                            ));
-                        }
-                    }
-                }
+        resolver.changed = false;
+        for (owner, edges) in &calls {
+            for edge in edges {
+                let mut visited = HashSet::new();
+                resolver.call(
+                    *owner,
+                    &edge.callee,
+                    &edge.arguments,
+                    edge.span,
+                    &mut visited,
+                );
             }
         }
-        if !changed {
+        if !resolver.changed {
             break;
         }
     }
-    diagnostics
+    resolver.diagnostics
 }
