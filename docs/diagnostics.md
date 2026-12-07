@@ -856,7 +856,7 @@ a key (a float's `nan != nan` would make a key that can never be
 found again). Key the map by one of the four — an `id: int` field, a
 `name: str` — or by a `str` built from the struct's fields.
 
-Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__typecheck__map_struct_key.snap, crates/wolf_sema/tests/snapshots/typecheck_diagnostics__e0418_map_key_outside_the_four.snap
+Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__typecheck__map_struct_key.snap, crates/wolf_sema/tests/snapshots/typecheck_diagnostics__e0418_map_key_outside_the_four.snap, crates/wolf_sema/tests/snapshots/typecheck_diagnostics__e0418_wrapped_key_in_signature.snap
 
 ## E0419 — an empty list literal has no element type here
 
