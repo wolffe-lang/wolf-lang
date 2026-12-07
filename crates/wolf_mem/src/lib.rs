@@ -143,6 +143,9 @@ mod moves;
 // mirror of the runtime's bounded resolver and numeric dial.
 pub mod net_resolve;
 pub mod pairswalk;
+#[cfg(feature = "payload-observe")]
+#[doc(hidden)]
+pub mod payload_observer;
 pub mod place;
 mod procjoin;
 pub mod region_sites;

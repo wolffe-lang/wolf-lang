@@ -73,6 +73,10 @@ use wolf_sema::types::{Prim, TyId, TyKind, TypeTable};
 use wolf_sema::{BodyResult, Fold, NotYet, Package, Typecheck, TypedBody};
 use wolf_span::Span;
 
+#[cfg(all(test, feature = "payload-observe"))]
+#[path = "ubcheck/payload_observer_tests.rs"]
+mod payload_observer_tests;
+
 // ------------------------------------------------------------ verdicts --
 
 /// One `[mem.ub]` row this machine can reach.
