@@ -6,6 +6,10 @@ use wolf_mem::ubcheck::{self, Budget, Verdict};
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
 use wolf_span::Span;
 
+#[global_allocator]
+static PAYLOAD_TEST_ALLOCATOR: wolf_mem::payload_observer::PayloadAllocator =
+    wolf_mem::payload_observer::PayloadAllocator;
+
 fn run(source: &str, stdout: &str) -> Measurement {
     let mut loader = MemoryLoader::new("payload-observation");
     loader.add_file(&[], "main.lu", source);
@@ -130,4 +134,67 @@ fn checked_window_covers_nested_calls() {
     assert!(measured.counts.allocations > 0, "{measured:?}");
     assert!(measured.counts.copy_calls > 0, "{measured:?}");
     assert!(measured.counts.copied_elements >= 4, "{measured:?}");
+}
+
+#[test]
+fn checked_list_literal_allocation() {
+    let measured = run(
+        "fn main() {\nlet result = [1, 2, 3, 4]\nprint(\"{result[0]} {result[3]}\")\n}\n",
+        "1 4\n",
+    );
+    assert!(measured.counts.allocations > 0, "{measured:?}");
+}
+
+#[test]
+fn checked_list_push_allocation() {
+    let source = "fn build() -> int {\nvar xs = List[int]()\nfor i in 0..64 { (mut xs).push(i) }\nxs.len + xs[63]\n}\nfn main() {\nlet result = build()\nprint(\"{result}\")\n}\n";
+    let measured = run(source, "127\n");
+    assert!(measured.counts.allocations > 0, "{measured:?}");
+}
+
+#[test]
+fn checked_list_reserve_allocation() {
+    let source = "fn build() -> int {\nvar xs = List[int]()\n(mut xs).reserve(64)\n(mut xs).push(7)\nxs[0]\n}\nfn main() {\nlet result = build()\nprint(\"{result}\")\n}\n";
+    let measured = run(source, "7\n");
+    assert_eq!(
+        measured.counts.allocations, 1,
+        "one reserved backing buffer: {measured:?}"
+    );
+}
+
+#[test]
+fn checked_tuple_literal_allocation() {
+    let measured = run(
+        "fn main() {\nlet result = (1, 2, 3, 4)\nprint(\"{result.0} {result.3}\")\n}\n",
+        "1 4\n",
+    );
+    assert!(measured.counts.allocations > 0, "{measured:?}");
+}
+
+#[test]
+fn checked_struct_literal_allocation() {
+    let measured = run(
+        "struct Row { n: int }\nfn main() {\nlet result = Row { n: 7 }\nprint(\"{result.n}\")\n}\n",
+        "7\n",
+    );
+    assert!(measured.counts.allocations > 0, "{measured:?}");
+}
+
+#[test]
+fn checked_string_literal_allocation() {
+    let measured = run(
+        "fn main() {\nlet result = \"data\"\nprint(\"{result}\")\n}\n",
+        "data\n",
+    );
+    assert!(
+        measured.counts.allocations > 0,
+        "the uncharged String still owns bytes: {measured:?}"
+    );
+}
+
+#[test]
+fn checked_pool_reserve_allocation() {
+    let source = "fn main() -> !int {\nregion r: pool(int) {\nvar pool = Pool[int]()\nlet result = (mut pool).reserve()\n(mut pool).init(result, 7)\nprint(\"{pool[result]}\")\n0\n}\n}\n";
+    let measured = run(source, "7\n");
+    assert!(measured.counts.allocations > 0, "{measured:?}");
 }
