@@ -35,21 +35,9 @@ thread_local! {
 /// measured operation closes its interval, so later tests start empty. Neither
 /// the window nor its event hooks allocate payload or host heap storage.
 pub fn observe<R>(f: impl FnOnce() -> R) -> (R, Counts) {
-    COUNTS.with(|slot| {
-        assert!(slot.get().is_none(), "nested payload observation window");
-        slot.set(Some(Counts::default()));
-    });
-    struct Close;
-    impl Drop for Close {
-        fn drop(&mut self) {
-            COUNTS.with(|slot| slot.set(None));
-        }
-    }
-    let close = Close;
+    let window = Window::start();
     let result = f();
-    let counts = COUNTS.with(|slot| slot.get().expect("active observation window"));
-    drop(close);
-    (result, counts)
+    (result, window.finish())
 }
 
 fn event(f: impl FnOnce(&mut Counts)) {
@@ -73,7 +61,10 @@ pub(crate) fn copy(elements: u64) {
 }
 
 /// A split test interval, for harness callbacks around emitted code.
-/// This initial scaffold has no event source; its copy control must fail.
+///
+/// This guard cannot move to another thread. Dropping it without `finish`
+/// discards its counts and closes the interval, including during unwinding.
+/// It shares the active interval with [`observe`], so nesting is refused.
 #[must_use]
 pub struct Window {
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
@@ -81,12 +72,22 @@ pub struct Window {
 
 impl Window {
     pub fn start() -> Self {
+        COUNTS.with(|slot| {
+            assert!(slot.get().is_none(), "nested payload observation window");
+            slot.set(Some(Counts::default()));
+        });
         Self {
             _thread: std::marker::PhantomData,
         }
     }
 
     pub fn finish(self) -> Counts {
-        Counts::default()
+        COUNTS.with(|slot| slot.get().expect("active observation window"))
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        COUNTS.with(|slot| slot.set(None));
     }
 }
