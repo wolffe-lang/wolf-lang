@@ -71,3 +71,22 @@ pub(crate) fn copy(elements: u64) {
         counts.copied_elements += elements;
     });
 }
+
+/// A split test interval, for harness callbacks around emitted code.
+/// This initial scaffold has no event source; its copy control must fail.
+#[must_use]
+pub struct Window {
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl Window {
+    pub fn start() -> Self {
+        Self {
+            _thread: std::marker::PhantomData,
+        }
+    }
+
+    pub fn finish(self) -> Counts {
+        Counts::default()
+    }
+}

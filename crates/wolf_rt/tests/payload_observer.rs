@@ -352,3 +352,39 @@ fn payload_string_materialize_control() {
         );
     }
 }
+
+#[test]
+fn payload_split_window_copy_control() {
+    use wolf_rt::payload_observer::Window;
+    let _region = Region::enter();
+    let xs = list(4);
+    let window = Window::start();
+    // SAFETY: xs is a live list of i64 elements in this region.
+    let ys = unsafe { __wolf_rt_list32_copy(xs, 8) };
+    write(ys, 0, 7);
+    let original = sum(xs, 4, 1);
+    let copied = sum(ys, 4, 1);
+    let counts = window.finish();
+    assert_eq!((original, copied), (6, 13));
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 2,
+            copy_calls: 1,
+            copied_elements: 4
+        }
+    );
+}
+
+#[test]
+fn payload_split_window_rejects_nesting() {
+    use wolf_rt::payload_observer::Window;
+    let window = Window::start();
+    let nested = std::panic::catch_unwind(|| observe(|| ())).is_err();
+    drop(window);
+    assert!(
+        nested,
+        "a split interval and a closure interval share one active window"
+    );
+    assert_eq!(observe(|| ()).1, Counts::default());
+}

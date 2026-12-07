@@ -10,6 +10,10 @@ rust-version.workspace = true
 name = "wolf"
 path = "src/main.rs"
 
+[features]
+# Opt-in emitted-code tests; no counters are exposed by the compiler CLI.
+payload-observe = []
+
 [dependencies]
 wolf_span.workspace = true
 wolf_diag.workspace = true
