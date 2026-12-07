@@ -2,9 +2,9 @@
 source: crates/wolf_parse/tests/corpus_decls.rs
 expression: dump
 ---
-TraitDecl 93..215 name=Eq
-  FnDecl 108..213 name=eq body=Block
-StructDecl 217..242 name=Key fields=1
-ImplDecl 244..262 path=Eq for=Key
-FnDecl 264..312 name=decide body=Block
-FnDecl 314..398 name=main body=Block
+TraitDecl 91..213 name=Eq
+  FnDecl 106..211 name=eq body=Block
+StructDecl 215..240 name=Key fields=1
+ImplDecl 242..260 path=Eq for=Key
+FnDecl 262..310 name=decide body=Block
+FnDecl 312..396 name=main body=Block
