@@ -66,6 +66,8 @@ fn write(xs: i64, index: i64, value: i64) {
 }
 
 fn sum(xs: i64, n: i64, repeats: i64) -> i64 {
+    // SAFETY: the read helper receives a live i64 list.
+    let xs = unsafe { __wolf_rt_list32_copy(xs, 8) };
     let mut total = 0;
     for _ in 0..repeats {
         for i in 0..n {
