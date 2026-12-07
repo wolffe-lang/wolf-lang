@@ -131,3 +131,38 @@ fn transitive_erased_map_key_is_rejected() {
         ),
     );
 }
+
+#[test]
+fn all_four_wrapped_keys_and_unconstrained_payloads_stay_valid() {
+    let entry = fixture(
+        "admitted_keys",
+        concat!(
+            "struct Wrapped[K] { entries: Map[K, bool] }\n",
+            "struct Data[T] { value: T }\n",
+            "fn fresh[K]() -> Wrapped[K] { Wrapped { entries: Map[K, bool]() } }\n",
+            "fn size[K](k: K) -> int { let m = Map[K, bool](); m.len }\n",
+            "fn outer[T](t: T) -> int { size(t) }\n",
+            "fn main() {\n",
+            "let a: Wrapped[str] = fresh()\n",
+            "let b: Wrapped[int] = fresh()\n",
+            "let c: Wrapped[char] = fresh()\n",
+            "let d: Wrapped[bool] = fresh()\n",
+            "let payload = Data { value: 1.5 }\n",
+            "print(\"{a.entries.len + b.entries.len + c.entries.len + d.entries.len}\")\n",
+            "print(\"{outer(\"a\") + outer(1 as int) + outer('x') + outer(true)}\")\n",
+            "print(\"{payload.value}\")\n",
+            "}\n",
+        ),
+    );
+    for machine in ["--checked", "--native", "--release"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+            .args(["conform-run", "--json", machine])
+            .arg(&entry)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{machine}: {out:?}");
+        let rec: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(rec["verdict"], "exit(0)", "{machine}: {rec}");
+        assert_eq!(rec["stdout_inline"], "0\n0\n1.5\n", "{machine}: {rec}");
+    }
+}
