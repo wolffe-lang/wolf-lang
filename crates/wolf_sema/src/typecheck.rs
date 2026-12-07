@@ -133,7 +133,9 @@ pub fn typecheck_package_with(pkg: &Package, single_thread: bool) -> Typecheck {
     // Generic bodies admit rigid Map keys, but every solved instantiation
     // must obey the same closed key rule before either memory machine.
     if not_yet.is_empty()
-        && !diagnostics.iter().any(|d| d.severity == wolf_diag::Severity::Error)
+        && !diagnostics
+            .iter()
+            .any(|d| d.severity == wolf_diag::Severity::Error)
     {
         diagnostics.extend(crate::mapkeys::check(pkg, &sigs, &bodies));
     }
