@@ -8,8 +8,13 @@ trait Eq {
         entries.len == 0
     }
 }
+
 struct Key { value: f64 }
-impl Eq for Key { fn eq(self, other: Self) -> bool { true } }
+
+impl Eq for Key {
+    fn eq(self, other: Self) -> bool { true }
+}
+
 fn main() {
     let value = Key { value: 1.5 }
     print("{value == value}")
