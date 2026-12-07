@@ -75,6 +75,9 @@ fn checked_observed_read_baseline() {
         for repeats in [1, 128] {
             let expected = repeats * n * (n - 1) / 2;
             let measured = run(&source(n, repeats, false), &format!("{expected} 0 {n}\n"));
+            eprintln!(
+                "PAYLOAD checked copy=false n={n} repeats={repeats} observation={measured:?}"
+            );
             assert_eq!(
                 measured.counts,
                 Counts::default(),
@@ -90,6 +93,7 @@ fn checked_observed_copy_control() {
         for repeats in [1, 128] {
             let expected = repeats * (n * (n - 1) / 2 + 7);
             let measured = run(&source(n, repeats, true), &format!("{expected} 0 {n}\n"));
+            eprintln!("PAYLOAD checked copy=true n={n} repeats={repeats} observation={measured:?}");
             assert!(measured.counts.allocations > 0, "{measured:?}");
             assert!(measured.counts.copy_calls > 0, "{measured:?}");
             assert!(measured.counts.copied_elements >= n as u64, "{measured:?}");
