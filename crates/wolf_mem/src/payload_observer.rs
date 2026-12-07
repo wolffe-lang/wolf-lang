@@ -129,13 +129,6 @@ fn event(f: impl FnOnce(&mut Counts)) {
     });
 }
 
-/// A nonempty payload buffer request; empty Vec/String values have no storage.
-pub(crate) fn allocation(elements: usize) {
-    if elements != 0 {
-        event(|counts| counts.allocations += 1);
-    }
-}
-
 /// A clone/copy walk, including an empty walk's call but no invented visits.
 pub(crate) fn copying(elements: usize) {
     event(|counts| {
@@ -144,18 +137,33 @@ pub(crate) fn copying(elements: usize) {
     });
 }
 
-/// String/Vec clones allocate for their live prefix only, not spare capacity.
-/// An empty clone has no storage to duplicate. Box<Value> uses one item.
-pub(crate) fn clone_storage(elements: usize) {
-    if elements != 0 {
-        allocation(elements);
-        copying(elements);
+/// Count the actual destination grant, not an assumed allocation before a
+/// clone. Values are cloned outside the vector-allocation scope so their
+/// metadata stays excluded and their own payload hooks account for recursion.
+pub(crate) fn clone_slice<T: Clone>(values: &[T]) -> Vec<T> {
+    if !values.is_empty() {
+        copying(values.len());
     }
+    let mut copied = buffer_with_capacity(values.len());
+    for value in values {
+        copied.push(value.clone());
+    }
+    copied
 }
 
-pub(crate) fn clone_slice<T: Clone>(values: &[T]) -> Vec<T> {
-    clone_storage(values.len());
-    values.to_vec()
+pub(crate) fn clone_string(value: &str) -> String {
+    if !value.is_empty() {
+        copying(value.len());
+    }
+    allocating(|| value.to_owned())
+}
+
+pub(crate) fn buffer_with_capacity<T>(capacity: usize) -> Vec<T> {
+    allocating(|| Vec::with_capacity(capacity))
+}
+
+pub(crate) fn boxed<T>(value: T) -> Box<T> {
+    allocating(|| Box::new(value))
 }
 
 /// Explicit handoff to the checked machine's sized-stack root worker. The

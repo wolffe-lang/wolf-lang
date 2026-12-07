@@ -6,16 +6,25 @@ use crate::payload_observer::{Counts, observe};
 fn checked_string_clone_count() {
     for n in [4, 64, 4096] {
         let source = Value::Str("x".repeat(n));
-        let (mut copied, counts) = observe(|| source.clone());
-        assert_eq!(format!("{source:?}"), format!("{copied:?}"));
-        let Value::Str(copy) = &mut copied else {
-            panic!("string clone")
-        };
-        copy.clear();
+        let (copied, counts) = observe(|| {
+            let mut copied = source.clone();
+            let Value::Str(copy) = &mut copied else {
+                panic!("string clone")
+            };
+            copy.replace_range(0..1, "y");
+            std::hint::black_box(&mut copied);
+            copied
+        });
         let Value::Str(original) = &source else {
             panic!("string source")
         };
+        let Value::Str(copy) = &copied else {
+            panic!("string clone")
+        };
         assert_eq!(original.len(), n);
+        assert!(original.bytes().all(|byte| byte == b'x'));
+        assert_eq!(copy.len(), n);
+        assert!(copy.starts_with('y') && copy.as_bytes()[1..].iter().all(|byte| *byte == b'x'));
         assert_eq!(
             counts,
             Counts {
