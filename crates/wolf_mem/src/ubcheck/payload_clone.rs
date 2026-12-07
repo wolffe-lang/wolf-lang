@@ -72,3 +72,17 @@ impl Clone for Value {
         }
     }
 }
+
+impl Clone for super::MapKey {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Int(value) => Self::Int(*value),
+            Self::Char(value) => Self::Char(*value),
+            Self::Bool(value) => Self::Bool(*value),
+            Self::Str(value) => {
+                clone_storage(value.len());
+                Self::Str(value.clone())
+            }
+        }
+    }
+}
