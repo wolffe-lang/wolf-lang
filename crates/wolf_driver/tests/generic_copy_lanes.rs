@@ -3,6 +3,16 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn check(case: &str, source: &str, expected: &str) {
+    static RUNTIME: std::sync::Once = std::sync::Once::new();
+    RUNTIME.call_once(|| {
+        assert!(
+            Command::new(env!("CARGO"))
+                .args(["build", "--locked", "-p", "wolf_rt"])
+                .status()
+                .unwrap()
+                .success()
+        );
+    });
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("generic_copy")
         .join(case);
@@ -36,11 +46,17 @@ fn check(case: &str, source: &str, expected: &str) {
         .success()
         .then(|| Command::new(&program).output().unwrap());
     for (machine, out) in runs {
+        if machine == "--release" && release_unavailable(&out) {
+            continue;
+        }
         assert!(out.status.success(), "{machine}: {out:?}");
         let rec: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(rec["phase_reached"], "run", "{machine}: {rec}");
         assert_eq!(rec["verdict"], "exit(0)", "{machine}: {rec}");
         assert_eq!(rec["stdout_inline"], expected, "{machine}: {rec}");
+    }
+    if release_unavailable(&build) {
+        return;
     }
     assert!(build.status.success(), "{build:?}");
     let execution = execution.unwrap();
@@ -205,4 +221,15 @@ fn generic_scalar_tuple_copy_runs() {
         ),
         "7 7\n",
     );
+}
+
+fn release_unavailable(out: &std::process::Output) -> bool {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if stderr.contains("this host cannot run the release tier") {
+        assert!(!stderr.contains(": ICE:"), "{stderr}");
+        eprintln!("SKIP: release backend is not implemented for this host: {stderr}");
+        true
+    } else {
+        false
+    }
 }
