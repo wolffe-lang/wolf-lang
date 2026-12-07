@@ -2870,6 +2870,10 @@ pub fn run_checked_with_opts(
     // package, so the machine asks for each over a channel and the
     // loop below ends when the machine — the one sender — is dropped.
     let hub = tasks::Hub::new();
+    #[cfg(feature = "payload-observe")]
+    let payload_caller = crate::payload_observer::worker_context();
+    #[cfg(feature = "payload-observe")]
+    let payload_worker = payload_caller.clone();
     // s232 (#691, `[os.signal.checked]`): the twenty catchable signals
     // are blocked on THIS thread while the machine runs, so a signal
     // sent to the process is handed to the machine's own thread — the
@@ -2887,6 +2891,8 @@ pub fn run_checked_with_opts(
             .name("wolf-checked".into())
             .stack_size(CHECKED_STACK_BYTES)
             .spawn_scoped(scope, move || {
+                #[cfg(feature = "payload-observe")]
+                let _payload_observation = crate::payload_observer::enter_worker(payload_worker);
                 checked_sig::restore_here(machine_mask);
                 let conc = Some((root_hub.clone(), tx));
                 let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -2924,6 +2930,8 @@ pub fn run_checked_with_opts(
         }
     });
     checked_sig::restore_here(caller_mask);
+    #[cfg(feature = "payload-observe")]
+    crate::payload_observer::join_worker(payload_caller);
     match out {
         Some(out) => out,
         // A thread of the run panicked: the caller sees the first
