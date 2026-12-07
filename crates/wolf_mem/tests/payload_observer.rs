@@ -1,0 +1,106 @@
+//! Source-backed checked observation windows, without language counter APIs.
+#![cfg(feature = "payload-observe")]
+
+use wolf_mem::payload_observer::{Counts, Measurement, observe_span};
+use wolf_mem::ubcheck::{self, Budget, Verdict};
+use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
+use wolf_span::Span;
+
+fn run(source: &str, stdout: &str) -> Measurement {
+    let mut loader = MemoryLoader::new("payload-observation");
+    loader.add_file(&[], "main.lu", source);
+    let resolved = resolve_package_with(&mut loader, &AliasTable::default(), true).unwrap();
+    let tc = typecheck_package_with(&resolved.package, true);
+    assert!(!tc.has_errors(), "{:?}", tc.diagnostics);
+    assert!(tc.not_yet.is_empty(), "{:?}", tc.not_yet);
+    let lo = source.find("/*measured*/").unwrap() + "/*measured*/".len();
+    let hi = source.find("/*end*/").unwrap();
+    assert!(source[lo..hi].starts_with('{') && source[lo..hi].ends_with('}'));
+    let span = Span::new(resolved.package.files[0].raw.file, lo as u32, hi as u32);
+    let (result, measurement) = observe_span(span, || {
+        ubcheck::run_checked(&resolved.package, &tc, Budget::default()).unwrap()
+    });
+    assert!(
+        matches!(result.verdict, Verdict::Exit(0)),
+        "{:?}",
+        result.verdict
+    );
+    assert_eq!(result.stdout, stdout);
+    assert_eq!(
+        measurement.windows, 1,
+        "the selected expression must execute exactly once"
+    );
+    measurement
+}
+
+fn source(n: i64, repeats: i64, copying: bool) -> String {
+    let body = if copying {
+        format!(
+            "var ys = copy xs\nys[0] = 7\nvar total = 0\nfor repeat in 0..{repeats} {{ for i in 0..{n} {{ total += ys[i] }} }}\ntotal"
+        )
+    } else {
+        format!(
+            "var total = 0\nfor repeat in 0..{repeats} {{ for i in 0..{n} {{ total += xs[i] }} }}\ntotal"
+        )
+    };
+    format!(
+        "fn main() {{\nvar xs = List[int]()\nfor i in 0..{n} {{ (mut xs).push(i) }}\nlet result = /*measured*/{{{body}}}/*end*/\nprint(\"{{result}} {{xs[0]}} {{xs.len}}\")\n}}\n"
+    )
+}
+
+#[test]
+fn checked_observed_read_baseline() {
+    for n in [4, 64, 4096] {
+        for repeats in [1, 128] {
+            let expected = repeats * n * (n - 1) / 2;
+            let measured = run(&source(n, repeats, false), &format!("{expected} 0 {n}\n"));
+            assert_eq!(
+                measured.counts,
+                Counts::default(),
+                "n={n}, repeats={repeats}"
+            );
+        }
+    }
+}
+
+#[test]
+fn checked_observed_copy_control() {
+    for n in [4, 64, 4096] {
+        for repeats in [1, 128] {
+            let expected = repeats * (n * (n - 1) / 2 + 7);
+            let measured = run(&source(n, repeats, true), &format!("{expected} 0 {n}\n"));
+            assert!(measured.counts.allocations > 0, "{measured:?}");
+            assert!(measured.counts.copy_calls > 0, "{measured:?}");
+            assert!(measured.counts.copied_elements >= n as u64, "{measured:?}");
+        }
+    }
+}
+
+#[test]
+fn checked_window_excludes_setup_and_report() {
+    let source = r#"fn main() {
+        let x = "outside"
+        let y = copy x
+        let result = /*measured*/{7}/*end*/
+        print("{x} {y} {result}")
+    }"#;
+    let measured = run(source, "outside outside 7\n");
+    assert_eq!(measured.counts, Counts::default());
+}
+
+#[test]
+fn checked_window_covers_nested_calls() {
+    let source = r#"fn copied_len(xs: List[int]) -> int {
+        let ys = copy xs
+        ys.len
+    }
+    fn main() {
+        let xs = [1, 2, 3, 4]
+        let result = /*measured*/{copied_len(xs)}/*end*/
+        print("{result} {xs.len}")
+    }"#;
+    let measured = run(source, "4 4\n");
+    assert!(measured.counts.allocations > 0, "{measured:?}");
+    assert!(measured.counts.copy_calls > 0, "{measured:?}");
+    assert!(measured.counts.copied_elements >= 4, "{measured:?}");
+}

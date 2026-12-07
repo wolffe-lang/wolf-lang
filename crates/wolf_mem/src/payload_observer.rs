@@ -58,3 +58,20 @@ pub(crate) fn clone_storage(elements: usize) {
         }
     });
 }
+
+/// An expression-selected observation must prove that its window executed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Measurement {
+    pub windows: u64,
+    pub counts: Counts,
+}
+
+/// Initial expression-window scaffold: no evaluator hook is connected yet.
+pub fn observe_span<R>(_span: wolf_span::Span, f: impl FnOnce() -> R) -> (R, Measurement) {
+    (f(), Measurement::default())
+}
+
+/// Initial backing-vector scaffold; its allocation control must fail first.
+pub(crate) fn clone_slice<T: Clone>(values: &[T]) -> Vec<T> {
+    values.to_vec()
+}
