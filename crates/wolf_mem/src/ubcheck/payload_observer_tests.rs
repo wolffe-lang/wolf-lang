@@ -1,0 +1,145 @@
+//! The checked representation must expose copies that bypass deep_copy().
+use super::Value;
+use crate::payload_observer::{Counts, observe};
+
+#[test]
+fn checked_string_clone_count() {
+    for n in [4, 64, 4096] {
+        let source = Value::Str("x".repeat(n));
+        let (mut copied, counts) = observe(|| source.clone());
+        assert_eq!(format!("{source:?}"), format!("{copied:?}"));
+        let Value::Str(copy) = &mut copied else {
+            panic!("string clone")
+        };
+        copy.clear();
+        let Value::Str(original) = &source else {
+            panic!("string source")
+        };
+        assert_eq!(original.len(), n);
+        assert_eq!(
+            counts,
+            Counts {
+                allocations: 1,
+                copy_calls: 1,
+                copied_elements: n as u64
+            }
+        );
+    }
+}
+
+#[test]
+fn checked_struct_clone_count() {
+    let source = Value::Struct {
+        fields: vec![("metadata field name".into(), Value::Int(7))],
+    };
+    let (mut copied, counts) = observe(|| source.clone());
+    assert_eq!(format!("{source:?}"), format!("{copied:?}"));
+    let Value::Struct { fields } = &mut copied else {
+        panic!("struct clone")
+    };
+    fields[0].1 = Value::Int(9);
+    let Value::Struct { fields } = &source else {
+        panic!("struct source")
+    };
+    assert!(matches!(fields[0].1, Value::Int(7)));
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            copy_calls: 1,
+            copied_elements: 1
+        }
+    );
+}
+
+#[test]
+fn checked_enum_clone_count() {
+    let source = Value::Enum {
+        variant: "metadata variant name".into(),
+        payload: vec![Value::Int(1), Value::Int(2)],
+    };
+    let (copied, counts) = observe(|| source.clone());
+    assert_eq!(format!("{source:?}"), format!("{copied:?}"));
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            copy_calls: 1,
+            copied_elements: 2
+        }
+    );
+}
+
+#[test]
+fn checked_error_clone_count() {
+    let source = Value::ErrTag {
+        tag: "metadata error tag".into(),
+        payload: vec![Value::Str("data".into())],
+    };
+    let (copied, counts) = observe(|| source.clone());
+    assert_eq!(format!("{source:?}"), format!("{copied:?}"));
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 2,
+            copy_calls: 2,
+            copied_elements: 5
+        }
+    );
+}
+
+#[test]
+fn checked_dyn_clone_count() {
+    let source = Value::Dyn {
+        concrete: "metadata type name".into(),
+        inner: Box::new(Value::Int(7)),
+    };
+    let (copied, counts) = observe(|| source.clone());
+    assert_eq!(format!("{source:?}"), format!("{copied:?}"));
+    assert_eq!(
+        counts,
+        Counts {
+            allocations: 1,
+            copy_calls: 1,
+            copied_elements: 1
+        }
+    );
+}
+
+#[test]
+fn checked_handle_clone_zero() {
+    let source = [
+        Value::Unit,
+        Value::Int(7),
+        Value::Bool(true),
+        Value::Char('x'),
+        Value::Byte(3),
+        Value::F64(1.5),
+        Value::List(1),
+        Value::Map(2),
+        Value::Pool(3),
+        Value::Shared(4),
+        Value::Chan(5),
+        Value::Fn(6),
+        Value::Weak(7),
+        Value::Region(8),
+        Value::Closure(9),
+        Value::Mutex(10),
+        Value::TaskScope(11),
+        Value::Proc(12),
+        Value::Handle {
+            index: 13,
+            generation: 14,
+        },
+        Value::Range {
+            start: 1,
+            end: 3,
+            chars: false,
+        },
+        Value::Moved,
+        Value::Uninit,
+    ];
+    let (copied, counts) = observe(|| source.map(|v| v.clone()));
+    assert_eq!(copied.len(), 22);
+    assert_eq!(counts, Counts::default());
+}

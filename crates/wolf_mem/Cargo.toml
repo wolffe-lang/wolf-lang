@@ -6,6 +6,10 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+# Test-only checked payload observation, absent from normal compiler builds.
+payload-observe = []
+
 [dependencies]
 wolf_span.workspace = true
 wolf_diag.workspace = true
