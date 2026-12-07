@@ -401,7 +401,7 @@ impl TypeTable {
 pub fn map_key_admitted(kind: &TyKind) -> bool {
     matches!(
         kind,
-        TyKind::Prim(Prim::Str | Prim::Int | Prim::Char | Prim::Bool)
+        TyKind::Prim(Prim::Str | Prim::Int | Prim::Char | Prim::Bool | Prim::F64)
             | TyKind::Rigid(_)
             | TyKind::Error
             | TyKind::Never
