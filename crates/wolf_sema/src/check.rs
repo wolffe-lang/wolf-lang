@@ -235,6 +235,9 @@ pub enum CastKind {
 #[derive(Debug)]
 pub struct TypedBody {
     pub table: TypeTable,
+    /// Solved substitutions at generic calls, including parameters absent
+    /// from the result. The closed Map key rule follows these edges.
+    pub instantiations: Vec<Instantiation>,
     /// (span, type) per checked expression, in visit order.
     pub exprs: Vec<(Span, TyId)>,
     /// (name, span, type) per local binding.
@@ -308,6 +311,14 @@ pub struct TypedBody {
     /// which bodies lower with a proc-local ambient region instead of
     /// the caller's; it must never re-resolve the name itself.
     pub proc_entries: Vec<(usize, String)>,
+}
+
+/// One generic call substitution, in the containing body's type table.
+#[derive(Debug, Clone)]
+pub struct Instantiation {
+    pub declaration: Span,
+    pub span: Span,
+    pub arguments: BTreeMap<String, TyId>,
 }
 
 /// One captured binding of a task closure (the s73 handoff record).
@@ -698,6 +709,7 @@ struct Checker<'a> {
     match_facts: Vec<(Span, bool)>,
     /// Resolved call-site mode surfaces in visit order (s18).
     calls: Vec<(Span, CallSig)>,
+    instantiations: Vec<Instantiation>,
     /// Range expressions sitting in a SLICE position that the
     /// bracket syntax does not spell — today exactly `s.get(a..b)`'s
     /// argument (#164). `[mem.str.get]`: "End-relative endpoints
@@ -950,6 +962,7 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
         match_recs: Vec::new(),
         match_facts: Vec::new(),
         calls: Vec::new(),
+        instantiations: Vec::new(),
         slice_pos_ranges: HashSet::new(),
         else_fallbacks: HashSet::new(),
         member_refs: Vec::new(),
@@ -1056,8 +1069,15 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
                     }
                     tc
                 };
+                let instantiations = c.instantiations.into_iter().map(|mut inst| {
+                    for ty in inst.arguments.values_mut() {
+                        *ty = zonk(&mut c.lo.table, &c.vars, *ty);
+                    }
+                    inst
+                }).collect();
                 BodyResult::Checked(TypedBody {
                     table: c.lo.table,
+                    instantiations,
                     exprs,
                     locals,
                     cleanups: c.cleanups,
@@ -1142,6 +1162,7 @@ pub(crate) fn collect_body_rows(
         match_recs: Vec::new(),
         match_facts: Vec::new(),
         calls: Vec::new(),
+        instantiations: Vec::new(),
         slice_pos_ranges: HashSet::new(),
         else_fallbacks: HashSet::new(),
         member_refs: Vec::new(),
@@ -9551,6 +9572,7 @@ impl<'a> Checker<'a> {
                 dyn_call,
             },
         ));
+        self.note_instantiation(method.name_span, e.span, &map);
         let ret = subst(&mut self.lo.table, method.sig.ret, &map);
         Ok(self.normalize(ret))
     }
@@ -10012,6 +10034,12 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn note_instantiation(&mut self, declaration: Span, span: Span, arguments: &BTreeMap<String, TyId>) {
+        if !arguments.is_empty() {
+            self.instantiations.push(Instantiation { declaration, span, arguments: arguments.clone() });
+        }
+    }
+
     fn call_by_sig(
         &mut self,
         name: &str,
@@ -10153,6 +10181,7 @@ impl<'a> Checker<'a> {
                 );
             }
         }
+        self.note_instantiation(sig.name_span, e.span, &map);
         if map.is_empty() {
             Ok(sig.ret)
         } else {
@@ -11326,6 +11355,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        self.note_instantiation(decl_span, e.span, &map);
         let ret = subst(&mut self.lo.table, sig.ret, &map);
         Ok(self.normalize(ret))
     }

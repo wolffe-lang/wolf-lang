@@ -130,6 +130,13 @@ pub fn typecheck_package_with(pkg: &Package, single_thread: bool) -> Typecheck {
         }
         bodies.push(BodyOutcome { body, result });
     }
+    // Generic bodies admit rigid Map keys, but every solved instantiation
+    // must obey the same closed key rule before either memory machine.
+    if not_yet.is_empty()
+        && !diagnostics.iter().any(|d| d.severity == wolf_diag::Severity::Error)
+    {
+        diagnostics.extend(crate::mapkeys::check(pkg, &sigs, &bodies));
+    }
     // The comptime pass (s16): every registered comptime call site in
     // a checked body evaluates under its budget; faults are catalog
     // diagnostics, engine gaps are honest NotYet refusals.
