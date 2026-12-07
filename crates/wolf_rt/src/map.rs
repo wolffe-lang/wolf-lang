@@ -340,6 +340,7 @@ pub unsafe extern "C" fn __wolf_rt_map_set(hdr: i64, kv: i64) {
 pub unsafe extern "C" fn __wolf_rt_map_pairs(hdr: i64) -> i64 {
     unsafe {
         let h = &*(hdr as *const MapHdr);
+        crate::observe_payload_copy(h.len as u64);
         let n = (h.len * h.elem) as usize;
         let bytes: &[u8] = if n == 0 {
             &[]
