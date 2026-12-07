@@ -15,7 +15,7 @@ fn run(source: &str, stdout: &str) -> Measurement {
     assert!(tc.not_yet.is_empty(), "{:?}", tc.not_yet);
     let lo = source.find("/*measured*/").unwrap() + "/*measured*/".len();
     let hi = source.find("/*end*/").unwrap();
-    assert!(source[lo..hi].starts_with('{') && source[lo..hi].ends_with('}'));
+    assert!(lo < hi, "a nonempty selected expression");
     let span = Span::new(resolved.package.files[0].raw.file, lo as u32, hi as u32);
     let (result, measurement) = observe_span(span, || {
         ubcheck::run_checked(&resolved.package, &tc, Budget::default()).unwrap()
@@ -44,7 +44,7 @@ fn source(n: i64, repeats: i64, copying: bool) -> String {
         )
     };
     format!(
-        "fn main() {{\nvar xs = List[int]()\nfor i in 0..{n} {{ (mut xs).push(i) }}\nlet result = /*measured*/{{{body}}}/*end*/\nprint(\"{{result}} {{xs[0]}} {{xs.len}}\")\n}}\n"
+        "fn measured(xs: List[int]) -> int {{\n{body}\n}}\nfn main() {{\nvar xs = List[int]()\nfor i in 0..{n} {{ (mut xs).push(i) }}\nlet result = /*measured*/measured(xs)/*end*/\nprint(\"{{result}} {{xs[0]}} {{xs.len}}\")\n}}\n"
     )
 }
 
@@ -78,10 +78,11 @@ fn checked_observed_copy_control() {
 
 #[test]
 fn checked_window_excludes_setup_and_report() {
-    let source = r#"fn main() {
+    let source = r#"fn quiet() -> int { 7 }
+    fn main() {
         let x = "outside"
         let y = copy x
-        let result = /*measured*/{7}/*end*/
+        let result = /*measured*/quiet()/*end*/
         print("{x} {y} {result}")
     }"#;
     let measured = run(source, "outside outside 7\n");
@@ -94,9 +95,10 @@ fn checked_window_covers_nested_calls() {
         let ys = copy xs
         ys.len
     }
+    fn outer(xs: List[int]) -> int { copied_len(xs) }
     fn main() {
         let xs = [1, 2, 3, 4]
-        let result = /*measured*/{copied_len(xs)}/*end*/
+        let result = /*measured*/outer(xs)/*end*/
         print("{result} {xs.len}")
     }"#;
     let measured = run(source, "4 4\n");
