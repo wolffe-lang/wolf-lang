@@ -5,8 +5,12 @@
 //! field/type/tag names and copied arena handles do not. Non-scalar deep-copy
 //! walks are operations too; their recursive backing clones are separate work.
 //! Element visits use this machine's fields/items/bytes, not native byte units.
-//! Constructor and growth coverage is still being completed: this module does
-//! not yet establish a complete checked allocation oracle.
+//! Coverage is declared by the checked inventory in tests/fixtures. Crossing
+//! an excluded surface invalidates the measurement instead of returning partial
+//! counts as if they were zero. IO/host services, unmarked String materializers
+//! and scheduler/task payloads are outside this profile. The root worker is
+//! observed; spawning another evaluator stack invalidates the entire observed
+//! run. This is not a whole-process or host-allocation profiler.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +28,13 @@ pub struct Counts {
 pub struct Measurement {
     pub windows: u64,
     pub counts: Counts,
+    pub excluded: Option<ExcludedSurface>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExcludedSurface {
+    pub category: &'static str,
+    pub name: &'static str,
 }
 
 #[derive(Clone, Copy)]
@@ -53,6 +64,7 @@ fn run<R>(target: Option<Span>, f: impl FnOnce() -> R) -> (R, Measurement) {
             measurement: Measurement {
                 windows: u64::from(target.is_none()),
                 counts: Counts::default(),
+                excluded: None,
             },
         }));
     });
@@ -70,6 +82,12 @@ fn run<R>(target: Option<Span>, f: impl FnOnce() -> R) -> (R, Measurement) {
         u64::MAX,
         "payload counter overflow"
     );
+    if let Some(excluded) = measured.excluded {
+        panic!(
+            "unobserved payload surface {}:{}",
+            excluded.category, excluded.name
+        );
+    }
     drop(close);
     (result, measured)
 }
@@ -235,6 +253,7 @@ pub(crate) fn join_worker(context: Option<WorkerContext>) {
         STATE.with(|slot| {
             let mut state = slot.get().expect("caller observation remains active");
             state.measurement.windows += measured.windows;
+            state.measurement.excluded = state.measurement.excluded.or(measured.excluded);
             state.measurement.counts.allocations += measured.counts.allocations;
             state.measurement.counts.copy_calls += measured.counts.copy_calls;
             state.measurement.counts.copied_elements += measured.counts.copied_elements;
@@ -351,4 +370,65 @@ pub(crate) fn without_events<R>(f: impl FnOnce() -> R) -> R {
     }
     let _restore = Restore(active);
     f()
+}
+
+/// A source-audited inventory, checked against the complete prelude and String
+/// dispatch tables. These are observer boundaries, not language availability.
+const COVERAGE: &str = include_str!("../tests/fixtures/payload_observer/coverage.tsv");
+
+fn coverage_entry(
+    category: &str,
+    name: &str,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    COVERAGE
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .find_map(|line| {
+            let mut columns = line.splitn(4, '\t');
+            let kind = columns.next()?;
+            let entry = columns.next()?;
+            let status = columns.next()?;
+            (kind == category && entry == name).then_some((kind, entry, status))
+        })
+}
+
+/// Inspect the declared scope without executing a program.
+pub fn coverage_status(category: &str, name: &str) -> Option<&'static str> {
+    coverage_entry(category, name).map(|(_, _, status)| status)
+}
+
+fn exclude(category: &'static str, name: &'static str, whole_run: bool) {
+    STATE.with(|slot| {
+        if let Some(mut state) = slot.get().filter(|state| state.active || whole_run) {
+            state
+                .measurement
+                .excluded
+                .get_or_insert(ExcludedSurface { category, name });
+            slot.set(Some(state));
+        }
+    });
+}
+
+pub(crate) fn enter_builtin(name: &str) {
+    if let Some((category, name, status)) = coverage_entry("prelude", name)
+        && status != "observed"
+    {
+        exclude(category, name, false);
+    }
+}
+
+pub(crate) fn enter_string_method(name: &str) {
+    match coverage_entry("str-method", name) {
+        Some((_, _, "observed")) => {}
+        Some((category, name, _)) => exclude(category, name, false),
+        None => exclude("str-method", "unclassified", false),
+    }
+}
+
+pub(crate) fn enter_execution(name: &'static str, whole_run: bool) {
+    match coverage_entry("execution", name) {
+        Some((_, _, "observed")) => {}
+        Some((category, name, _)) => exclude(category, name, whole_run),
+        None => exclude("execution", "unclassified", whole_run),
+    }
 }

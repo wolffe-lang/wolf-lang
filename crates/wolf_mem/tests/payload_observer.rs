@@ -336,6 +336,6 @@ fn checked_task_stack_is_not_zero() {
     excluded(
         "fn work() -> int { let xs = [1, 2, 3, 4]; xs.len }\nfn measured() -> int {\nlet w = spawn proc work()\nw.join() else 0\n}\nfn main() {\nlet result = measured()\nprint(\"{result}\")\n}\n",
         "4\n",
-        "task",
+        "spawn-proc",
     );
 }

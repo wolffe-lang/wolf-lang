@@ -1,1 +1,346 @@
 # category	name	status	reason
+core	List-literal-push-reserve	observed	Actual allocations and reallocations in payload-only operations.
+core	List-slice	observed	Snapshot backing and recursive copy-walk output buffers.
+core	Map-storage-and-pairs	observed	Actual backing/index-related core storage on the runtime; checked map storage and pair tuple buffers.
+core	MapKey-clone	observed	Stored/read key payload copies; Place/path descriptors suppress those events as metadata.
+core	Pool-reserve	observed	Actual slot-buffer growth; handle copies are metadata-free scalar operations.
+core	String-literal	observed	Owned literal byte/String buffers even when the region-byte ledger stays flat.
+core	Value-clone	observed	Owned String, aggregate vector and dyn-box destination grants plus logical copy visits.
+core	dyn-box	observed	Concrete value snapshot and boxed payload, excluding concrete type-name metadata.
+core	ordinary-root-calls	observed	Argument and body work on the root evaluator thread remain inside the selected expression window.
+core	str-member-len	observed	Receiver payload clones are observed; the length result is scalar.
+core	tuple-and-struct-literal	observed	Payload field vectors, excluding field-name metadata.
+execution	channel	out_of_scope	Channel queues and scheduler-owned payload storage are not fully observed.
+execution	checked-root-worker	observed	Explicit observation context handoff and post-join aggregation cover the sized-stack root worker.
+execution	closure-construction	out_of_scope	Closure capture storage is not fully observed; execution of an already-built closure stays on the root call tree.
+execution	enum-construction	out_of_scope	New variant payload builders are not fully observed; cloning existing payload vectors is observed.
+execution	error-construction	out_of_scope	New error payload builders are not fully observed; cloning existing payload vectors is observed.
+execution	folded-string	out_of_scope	Runtime materialization of a compile-time string is not fully observed; scalar folds have no payload backing.
+execution	mutex	out_of_scope	Scheduler-owned synchronization payload storage is not fully observed.
+execution	par	out_of_scope	Parallel mapper task stacks are not observed; execution invalidates the observed run.
+execution	raw-C	out_of_scope	Raw shadow memory and foreign allocators are outside the safe local-read profile.
+execution	scope	out_of_scope	Scheduler scope storage is not part of the core payload profile.
+execution	scope.spawn	out_of_scope	Separate evaluator task stacks are not observed; spawning invalidates the observed run.
+execution	select	out_of_scope	Scheduler/channel staging storage is not fully observed.
+execution	shared-cell	out_of_scope	Shared-cell construction and bookkeeping are not fully observed; copied handles alone allocate no payload.
+execution	spawn-proc	out_of_scope	Separate proc evaluator stacks are not observed; spawning invalidates the observed run.
+execution	str-slice	out_of_scope	Owned substring materialization is not fully observed.
+execution	when	out_of_scope	Synchronization and cell staging storage are not fully observed.
+mark	budget	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	busy	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	changed	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	closed	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	cross_device	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	denied	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	eof	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	exists	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	invalid	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	io	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	kind	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	missing	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	none	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	not_found	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	parse	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	refused	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	signal	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	timeout	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	unreachable	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	unseekable	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	unsupported	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+mark	utf8	out_of_scope	Static syntax/parameter metadata, not a runtime payload operation.
+native	container-storage	observed	Hosted List, Map, Pool and closure-record arena storage is observed.
+native	copy-entries	observed	List copy/slice, Map copy/pairs and string repeat materialization calls/visits are observed.
+native	foreign-allocators	out_of_scope	Arbitrary foreign allocation is not observed; no such calls occur between fixture markers.
+native	host-scratch	out_of_scope	Runtime host scratch is not language-owned arena payload; no total host-allocation claim is made.
+native	other-task-stacks	out_of_scope	The native observer is caller-thread-local; the emitted fixture is single-threaded.
+native	root-and-region-grants	observed	Logical arena grants, including warm-chunk allocations, are observed.
+prelude	List	observed	Core container construction, storage growth, copies and reads are covered by payload controls.
+prelude	Map	observed	Core container construction, storage growth, copies and reads are covered by payload controls.
+prelude	Mutex	out_of_scope	Scheduler, channel or variadic storage is outside the root-memory observation profile.
+prelude	Pool	observed	Core container construction, storage growth, copies and reads are covered by payload controls.
+prelude	Proc	out_of_scope	Scheduler, channel or variadic storage is outside the root-memory observation profile.
+prelude	Scope	out_of_scope	Scheduler, channel or variadic storage is outside the root-memory observation profile.
+prelude	VaList	out_of_scope	Scheduler, channel or variadic storage is outside the root-memory observation profile.
+prelude	acquire	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
+prelude	align_of	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	assert	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	bool	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	build_batch	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
+prelude	build_config	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
+prelude	byte	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	bytes_count	out_of_scope	Byte conversion or scanning staging buffers are not fully payload-instrumented.
+prelude	bytes_find	out_of_scope	Byte conversion or scanning staging buffers are not fully payload-instrumented.
+prelude	channel	out_of_scope	Scheduler, channel or variadic storage is outside the root-memory observation profile.
+prelude	char	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	clock_ms	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	env_arg0	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	env_args	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	env_args_bytes	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	env_get	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	env_set	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	env_unset	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	env_var	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	env_vars	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	eprint	out_of_scope	Formatting and output are explicit costs; perform them after the observation window.
+prelude	eprint_raw	out_of_scope	Formatting and output are explicit costs; perform them after the observation window.
+prelude	f32	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	f64	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	fence	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	fs_access	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_adopt	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_close	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_copy_chunk	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_create	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_create_dir	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_create_dir_all	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_create_dir_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_create_dir_mode	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_dir_cursor_close	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_dir_cursor_next	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_dir_cursor_open	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_dir_stream_close	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_dir_stream_next	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_dir_stream_open	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_exists	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_fstat	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_fstat_record	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_is_dir	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_is_file	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_link	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_link_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_lock	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_lstat	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_lstat_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_lstat_component	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_mkfifo	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_modified_ms	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_open	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_open_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_open_component	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_open_mode	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_open_perm	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_open_regular	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read_bytes	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read_chunk	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read_dir	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read_dir_entries	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read_dir_entries_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read_link	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read_link_component	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_read_text	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_realpath	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_remove	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_remove_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_remove_dir	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_remove_dir_all	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_remove_dir_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_rename	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_rename_noreplace	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_seek	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_set_mode	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_set_mode_fd	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_set_nonblock	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_set_owner	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_set_owner_fd	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_set_times	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_set_times_fd	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_size	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_stat	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_stat_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_statfs	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_symlink	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_symlink_at	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_sync	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_sync_dir	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_tell	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_truncate	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_unlock	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_write	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_write_bytes	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_write_chunk	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_write_some	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	fs_write_text	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	i16	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	i32	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	i64	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	i8	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	implements	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	int	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	json_get	out_of_scope	JSON parsing and result materialization are not fully payload-instrumented.
+prelude	json_len	out_of_scope	JSON parsing and result materialization are not fully payload-instrumented.
+prelude	json_type	out_of_scope	JSON parsing and result materialization are not fully payload-instrumented.
+prelude	json_valid	out_of_scope	JSON parsing and result materialization are not fully payload-instrumented.
+prelude	live_region_bytes	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	min	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	net_accept	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_adopt_listener	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_close	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_connect	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_connect_addrs_until	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_connect_addrs_within	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_connect_unix	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_connect_within	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_deadline	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_fetch	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_listen	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_listen_unix	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_listen_with	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_nodelay	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_peer_cred	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_port	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_read	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_read_bytes	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_read_bytes_until	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_resolve	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_resolve_until	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_wait	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_write	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_write_bytes	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_write_bytes_until	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_write_some	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_writev	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_writev_head	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	never	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	offset_of	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	os_arch	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_chdir	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_chroot	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_clock_ns	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_core_limit	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_core_off	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_cpus	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_cwd	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_egid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_error	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_error_text	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_euid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_exe	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_exec	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_exit	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_exit_signal	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_fork	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_getpriority	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_gid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_groups	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_hostname	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_isatty	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_kill	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_name	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_pgid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_pid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_pipe	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_ppid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_proc_pid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_random	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_ready_close	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_ready_open	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_ready_set	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_ready_wait	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_set_core_limit	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_set_ids	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_set_pgid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_setpriority	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_setsid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_sid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_action_one	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_default	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_default_one	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_ignore	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_ignore_one	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_ignored	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_last	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_listen	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_number	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_poll	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_raise	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_realtime	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_send	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_send_all	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_send_group	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_text	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_wait	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_wait_fd	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_signal_wait_fds	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_spawn	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_spawn_fds	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_spawn_job	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_spawn_session	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_spawn_with	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_subreaper	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_subreaper_set	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_attr	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_chars	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_foreground	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_mode	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_open_pty	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_pty_name	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_restore_at_exit	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_set_attr	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_set_foreground	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_set_mode	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_set_size	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_term_size	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_uid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_umask	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_wait	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_wait_adopted_poll	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_wait_poll	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_wait_poll_core	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_wait_ready	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_wait_status	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_wait_status_core	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	print	out_of_scope	Formatting and output are explicit costs; perform them after the observation window.
+prelude	print_raw	out_of_scope	Formatting and output are explicit costs; perform them after the observation window.
+prelude	random_seed	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	range	observed	Scalar endpoint representation has no owned payload backing.
+prelude	read_line	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	read_text	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
+prelude	reflect	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
+prelude	region_bytes	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	release	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
+prelude	size_of	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	sleeper	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
+prelude	str	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	str_from_utf8	out_of_scope	Byte conversion or scanning staging buffers are not fully payload-instrumented.
+prelude	time_now_ms	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	time_sleep_ms	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	time_unix_ms	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	typebuild	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
+prelude	typeinfo	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
+prelude	u16	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	u32	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	u64	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	u8	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	uint	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	va_arg	out_of_scope	The checked variadic membrane is unavailable; no payload observation is claimed.
+prelude	va_copy	out_of_scope	The checked variadic membrane is unavailable; no payload observation is claimed.
+prelude	va_end	out_of_scope	The checked variadic membrane is unavailable; no payload observation is claimed.
+prelude	va_start	out_of_scope	The checked variadic membrane is unavailable; no payload observation is claimed.
+prelude	worker	out_of_scope	Compile-time, provisional or unavailable execution is not runtime payload coverage.
+prelude	wrapping	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	zip	out_of_scope	This builtin is outside the audited core observation profile; absence of counts is not zero work.
+str-method	bytes	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	chars	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	contains	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	count	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	ends_with	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	find	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	get	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	is_empty	observed	Receiver clones are observed; the scalar result and empty error tag add no payload storage.
+str-method	lines	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	lower	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	repeat	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	replace	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	rfind	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	split	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	starts_with	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	strip_prefix	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	strip_suffix	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	to_int	observed	Receiver clones are observed; the scalar result and empty error tag add no payload storage.
+str-method	trim	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	trim_end	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	trim_start	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	upper	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.
+str-method	words	out_of_scope	String result, needle or view materialization is not fully observed; the interval is invalidated.

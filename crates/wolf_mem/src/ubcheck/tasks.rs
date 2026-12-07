@@ -1363,6 +1363,8 @@ impl<'t> Machine<'t> {
     /// A closure expression: the body, and every enclosing binding it
     /// names, copied now (`[gram.expr.closure]`).
     pub(super) fn eval_closure(&mut self, e: &'t GreenNode) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("closure-construction", false);
         fn idents<'a>(node: &'a GreenNode, out: &mut Vec<&'a wolf_ast::GreenToken>) {
             out.extend(node.tokens().filter(|t| t.kind == SyntaxKind::Ident));
             for child in node.nodes() {
@@ -1503,6 +1505,8 @@ impl<'t> Machine<'t> {
     /// `scope name? { … }` (`[conc.task.scope]`, `[conc.task.join]`,
     /// `[conc.task.fail]`).
     pub(super) fn eval_scope(&mut self, e: &'t GreenNode) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("scope", false);
         let d = wolf_ast::ScopeExpr::cast(e).expect("kind");
         let me = self.me();
         self.sched.scopes.push(ScopeState {
@@ -1606,6 +1610,8 @@ impl<'t> Machine<'t> {
         e: &'t GreenNode,
         args: Option<wolf_ast::ArgList<'t>>,
     ) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("scope.spawn", true);
         let scope = match found!(self.place_of(recv)) {
             Some(place) => self.read_place(&place, recv.span)?,
             None => val!(self.eval(recv)),
@@ -1671,6 +1677,8 @@ impl<'t> Machine<'t> {
     /// chunks, one task each under a scope of their own, one join, the
     /// result in input order.
     pub(super) fn eval_par(&mut self, list: usize, f: Value, span: Span) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("par", true);
         if let Value::Closure(cid) = &f
             && self.closures[*cid]
                 .captures
@@ -1881,6 +1889,8 @@ impl<'t> Machine<'t> {
     /// `select { … }` (`[conc.select.ready]`, `[conc.select.fair]`,
     /// `[conc.select.timeout]`, `[conc.select.closed]`).
     pub(super) fn eval_select(&mut self, e: &'t GreenNode) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("select", false);
         let d = wolf_ast::SelectExpr::cast(e).expect("kind");
         let arms: Vec<wolf_ast::SelectArm<'t>> = d.arms().collect();
         let mut chan_arms: Vec<(usize, usize)> = Vec::new();
@@ -2018,6 +2028,8 @@ impl<'t> Machine<'t> {
     // -- Mutex and `when` -------------------------------------------------------------
 
     pub(super) fn new_mutex(&mut self, value: Value) -> Value {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("mutex", false);
         self.sched.mutexes.push(Mx {
             value,
             holder: None,
@@ -2069,6 +2081,8 @@ impl<'t> Machine<'t> {
     /// `when (a, b, …) { … }` (`[conc.when.order]`, `[conc.when.body]`,
     /// `[conc.deadlock.self]`).
     pub(super) fn eval_when(&mut self, e: &'t GreenNode) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("when", false);
         let d = wolf_ast::WhenExpr::cast(e).expect("kind");
         let mut set: Vec<(usize, Option<String>)> = Vec::new();
         for operand in d.operands() {
@@ -2152,6 +2166,8 @@ impl<'t> Machine<'t> {
     /// `spawn proc f(args)` (`[conc.proc.1]`, `[conc.task.root]`): a
     /// failure domain under the root supervisor, owning a fresh region.
     pub(super) fn eval_spawn_proc(&mut self, e: &'t GreenNode) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("spawn-proc", true);
         let d = wolf_ast::SpawnExpr::cast(e).expect("kind");
         let Some(sig) = self.ctx().calls.get(&e.span).copied() else {
             return self.refuse("a proc spawn without a call record", e.span);

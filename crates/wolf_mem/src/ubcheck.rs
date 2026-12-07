@@ -6140,6 +6140,8 @@ impl<'t> Machine<'t> {
                 }
             }
             Some(SyntaxKind::SharedKw) => {
+                #[cfg(feature = "payload-observe")]
+                crate::payload_observer::enter_execution("shared-cell", false);
                 let v = val!(self.eval(operand));
                 let cell = self.cells.len();
                 self.cells.push(RcCell {
@@ -13437,6 +13439,8 @@ impl<'t> Machine<'t> {
     }
 
     fn eval_str_slice(&mut self, e: &'t GreenNode) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("str-slice", false);
         let b = BracketApply::cast(e).expect("kind");
         let Some(recv) = b.callee() else {
             return self.refuse("a slice without a receiver", e.span);
@@ -14215,6 +14219,8 @@ impl<'t> Machine<'t> {
     /// footprint. A true claim yields the loaded value; a false one is
     /// UB at the door, never later.
     fn eval_door(&mut self, e: &'t GreenNode) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("raw-C", false);
         let d = BorrowExpr::cast(e).expect("kind");
         let rid = match d.borrowed() {
             Some(r) => match val!(self.eval_region_ref(r)) {
@@ -14285,7 +14291,11 @@ impl<'t> Machine<'t> {
                 Fold::Bool(b) => Value::Bool(*b),
                 Fold::Int(n) => Value::Int(*n as i64),
                 Fold::Float(v) => Value::F64(*v),
-                Fold::Str(s) => Value::Str(s.clone()),
+                Fold::Str(s) => {
+                    #[cfg(feature = "payload-observe")]
+                    crate::payload_observer::enter_execution("folded-string", false);
+                    Value::Str(s.clone())
+                }
             };
             return Ok(Flow::Val(v));
         }
@@ -14354,6 +14364,8 @@ impl<'t> Machine<'t> {
             // `channel[T](n)` / `channel[T]()` (#342): no capacity is
             // rendezvous (`[conc.chan.default]`).
             Some(TyKind::Chan(_)) if is_container_ctor(d.callee()) => {
+                #[cfg(feature = "payload-observe")]
+                crate::payload_observer::enter_execution("channel", false);
                 let cap = match d
                     .args()
                     .into_iter()
@@ -14392,6 +14404,8 @@ impl<'t> Machine<'t> {
         }
         // Enum-variant construction.
         if cs.map(|c| c.ctor).unwrap_or(false) {
+            #[cfg(feature = "payload-observe")]
+            crate::payload_observer::enter_execution("enum-construction", false);
             let mut payload = Vec::new();
             for a in d.args().into_iter().flat_map(|l| l.args()) {
                 if let Some(v) = Arg::value(a) {
@@ -14414,6 +14428,8 @@ impl<'t> Machine<'t> {
         } else {
             d.callee().map(|c| self.text(c.span)).unwrap_or_default()
         };
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_builtin(&callee_name);
         match callee_name.as_str() {
             // kw11 (`[conc.mm.fence]`): one task at a time, every
             // operation whole — every fence is already in force here;
@@ -14746,6 +14762,8 @@ impl<'t> Machine<'t> {
             && callee.kind == SyntaxKind::PathExpr
             && let Some(tag) = self.raised_tag_call(e, callee)
         {
+            #[cfg(feature = "payload-observe")]
+            crate::payload_observer::enter_execution("error-construction", false);
             let mut payload = Vec::new();
             for a in d.args().into_iter().flat_map(|l| l.args()) {
                 if let Some(v) = Arg::value(a) {
@@ -15092,6 +15110,8 @@ impl<'t> Machine<'t> {
         e: &'t GreenNode,
         args: Option<wolf_ast::ArgList<'t>>,
     ) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("channel", false);
         let ch = match found!(self.place_of(recv)) {
             Some(place) => self.read_place(&place, recv.span)?,
             None => val!(self.eval(recv)),
@@ -15151,6 +15171,8 @@ impl<'t> Machine<'t> {
         let recv_ty = self.expr_ty(recv.span).cloned();
         // Raw-pointer provenance ops.
         if matches!(recv_ty, Some(TyKind::Ptr(_))) {
+            #[cfg(feature = "payload-observe")]
+            crate::payload_observer::enter_execution("raw-C", false);
             let pv = if let Some(place) = found!(self.place_of(recv)) {
                 self.read_place(&place, recv.span)?
             } else {
@@ -15740,6 +15762,8 @@ impl<'t> Machine<'t> {
             // `{none}` rows, never traps. Views materialize `List`s
             // at v0 (the zero-copy protocol is D28's).
             Some(TyKind::Prim(Prim::Str)) => {
+                #[cfg(feature = "payload-observe")]
+                crate::payload_observer::enter_string_method(method);
                 let sv = if let Some(place) = found!(self.place_of(recv)) {
                     self.read_place(&place, recv.span)?
                 } else {
@@ -16045,6 +16069,8 @@ impl<'t> Machine<'t> {
     }
 
     fn eval_c_call(&mut self, name: &str, e: &'t GreenNode) -> E<Flow> {
+        #[cfg(feature = "payload-observe")]
+        crate::payload_observer::enter_execution("raw-C", false);
         // kw02 (`[abi.c.import]`): a bodyless `extern "c" fn` is C the
         // program links; this machine has no C membrane, so the call is
         // refused by name — never modelled from its declared signature.
