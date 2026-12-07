@@ -15281,6 +15281,8 @@ impl<'t> Machine<'t> {
         // Container/cell builtins by receiver type.
         match recv_ty {
             Some(TyKind::List(_)) => {
+                #[cfg(feature = "payload-observe")]
+                crate::payload_observer::enter_container_method("list-method", method);
                 // s89 (#85): the receiver may be a PLACE or a
                 // TEMPORARY. A place reads without moving (`read_place`
                 // — `xs.len` must not consume `xs`); a temporary is
@@ -15541,6 +15543,8 @@ impl<'t> Machine<'t> {
             // `List[(K, V)]` in insertion order (the tuple is the
             // positional struct the TupleExpr evaluator builds).
             Some(TyKind::Map(..)) => {
+                #[cfg(feature = "payload-observe")]
+                crate::payload_observer::enter_container_method("map-method", method);
                 let recv_place = found!(self.place_of(recv));
                 let recv_val = match &recv_place {
                     Some(place) => self.read_place(place, recv.span)?,
@@ -15593,6 +15597,8 @@ impl<'t> Machine<'t> {
                 }
             }
             Some(TyKind::Pool(_)) => {
+                #[cfg(feature = "payload-observe")]
+                crate::payload_observer::enter_container_method("pool-method", method);
                 let Some(place) = found!(self.place_of(recv)) else {
                     return self.refuse("Pool method on a temporary", e.span);
                 };
@@ -15717,6 +15723,8 @@ impl<'t> Machine<'t> {
                 }
             }
             Some(TyKind::Shared(_)) => {
+                #[cfg(feature = "payload-observe")]
+                crate::payload_observer::enter_container_method("shared-method", method);
                 let Some(place) = found!(self.place_of(recv)) else {
                     return self.refuse("cell method on a temporary", e.span);
                 };
@@ -15736,6 +15744,8 @@ impl<'t> Machine<'t> {
                 }
             }
             Some(TyKind::Weak(_)) => {
+                #[cfg(feature = "payload-observe")]
+                crate::payload_observer::enter_container_method("weak-method", method);
                 let Some(place) = found!(self.place_of(recv)) else {
                     return self.refuse("cell method on a temporary", e.span);
                 };

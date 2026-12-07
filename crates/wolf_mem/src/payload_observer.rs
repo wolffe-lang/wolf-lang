@@ -435,4 +435,10 @@ pub(crate) fn enter_execution(name: &'static str, whole_run: bool) {
 
 /// Builtin receiver methods (List, Map, Pool and shared cells), by the
 /// inventory's category and method name.
-pub(crate) fn enter_container_method(_category: &'static str, _name: &str) {}
+pub(crate) fn enter_container_method(category: &'static str, name: &str) {
+    match coverage_entry(category, name) {
+        Some((_, _, "observed")) => {}
+        Some((category, name, _)) => exclude(category, name, false),
+        None => exclude(category, "unclassified", false),
+    }
+}
