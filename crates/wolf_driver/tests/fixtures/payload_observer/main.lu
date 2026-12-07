@@ -1,0 +1,38 @@
+//! member: false
+//! The harness owns observations; these markers expose no counter values.
+extern "c" fn payload_mark_begin()
+extern "c" fn payload_mark_end()
+extern "c" fn payload_harness() -> i32
+
+struct Row { data: List[int] }
+
+export fn payload_case(n: int, repeats: int, copying: bool) -> int {
+    var values = List[int]()
+    for i in 0..n { (mut values).push(i) }
+    let rows = [Row { data: values }]
+    // # Safety: the linked test harness provides paired, argument-free markers.
+    unsafe { payload_mark_begin() }
+    var total = 0
+    if copying {
+        var row = copy rows[0]
+        row.data[0] = 7
+        for repeat in 0..repeats {
+            for i in 0..n { total += row.data[i] }
+        }
+    } else {
+        for repeat in 0..repeats {
+            for i in 0..n { total += rows[0].data[i] }
+        }
+    }
+    // # Safety: closes the marker opened above on this same thread.
+    unsafe { payload_mark_end() }
+    var original = 0
+    for i in 0..n { original += rows[0].data[i] }
+    assert(original == n * (n - 1) / 2)
+    total
+}
+
+fn main() -> int {
+    // # Safety: the linked harness returns a test exit status.
+    unsafe { payload_harness() as int }
+}
