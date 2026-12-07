@@ -108,6 +108,19 @@ macro_rules! push_payload {
     };
 }
 
+#[cfg(feature = "payload-observe")]
+macro_rules! payload_capacity {
+    ($capacity:expr) => {
+        crate::payload_observer::buffer_with_capacity($capacity)
+    };
+}
+#[cfg(not(feature = "payload-observe"))]
+macro_rules! payload_capacity {
+    ($capacity:expr) => {
+        Vec::with_capacity($capacity)
+    };
+}
+
 // ------------------------------------------------------------ verdicts --
 
 /// One `[mem.ub]` row this machine can reach.
@@ -596,8 +609,10 @@ impl MapKey {
             Value::Int(i) => Some(MapKey::Int(*i)),
             Value::Str(s) => {
                 #[cfg(feature = "payload-observe")]
-                crate::payload_observer::clone_storage(s.len());
-                Some(MapKey::Str(s.clone()))
+                let copied = crate::payload_observer::clone_string(s);
+                #[cfg(not(feature = "payload-observe"))]
+                let copied = s.clone();
+                Some(MapKey::Str(copied))
             }
             Value::Char(c) => Some(MapKey::Char(*c)),
             Value::Bool(b) => Some(MapKey::Bool(*b)),
@@ -610,8 +625,10 @@ impl MapKey {
             MapKey::Int(i) => Value::Int(*i),
             MapKey::Str(s) => {
                 #[cfg(feature = "payload-observe")]
-                crate::payload_observer::clone_storage(s.len());
-                Value::Str(s.clone())
+                let copied = crate::payload_observer::clone_string(s);
+                #[cfg(not(feature = "payload-observe"))]
+                let copied = s.clone();
+                Value::Str(copied)
             }
             MapKey::Char(c) => Value::Char(*c),
             MapKey::Bool(b) => Value::Bool(*b),
@@ -2075,11 +2092,7 @@ impl<'t> Machine<'t> {
             self.charge_region_bytes(rid, bytes, span)?;
             self.map_charged[id] = len + 1;
         }
-        #[cfg(feature = "payload-observe")]
-        if self.maps[id].len() == self.maps[id].capacity() {
-            crate::payload_observer::allocation(1);
-        }
-        self.maps[id].push((key, v));
+        push_payload!(self.maps[id], (key, v));
         Ok(())
     }
 
@@ -5221,9 +5234,7 @@ impl<'t> Machine<'t> {
                 #[cfg(feature = "payload-observe")]
                 crate::payload_observer::copying(self.lists[id].len());
                 let elems = clone_payload_vec!(self.lists[id]);
-                #[cfg(feature = "payload-observe")]
-                crate::payload_observer::allocation(elems.len());
-                let mut copied = Vec::with_capacity(elems.len());
+                let mut copied = payload_capacity!(elems.len());
                 for e in elems {
                     copied.push(self.copy_out(e, span)?);
                 }
@@ -5242,11 +5253,8 @@ impl<'t> Machine<'t> {
             }
             Value::Struct { fields } => {
                 #[cfg(feature = "payload-observe")]
-                {
-                    crate::payload_observer::copying(fields.len());
-                    crate::payload_observer::allocation(fields.len());
-                }
-                let mut out = Vec::with_capacity(fields.len());
+                crate::payload_observer::copying(fields.len());
+                let mut out = payload_capacity!(fields.len());
                 for (n, fv) in fields {
                     out.push((n, self.copy_out(fv, span)?));
                 }
@@ -5254,11 +5262,8 @@ impl<'t> Machine<'t> {
             }
             Value::Enum { variant, payload } => {
                 #[cfg(feature = "payload-observe")]
-                {
-                    crate::payload_observer::copying(payload.len());
-                    crate::payload_observer::allocation(payload.len());
-                }
-                let mut out = Vec::with_capacity(payload.len());
+                crate::payload_observer::copying(payload.len());
+                let mut out = payload_capacity!(payload.len());
                 for p in payload {
                     out.push(self.copy_out(p, span)?);
                 }
@@ -5269,11 +5274,8 @@ impl<'t> Machine<'t> {
             }
             Value::ErrTag { tag, payload } => {
                 #[cfg(feature = "payload-observe")]
-                {
-                    crate::payload_observer::copying(payload.len());
-                    crate::payload_observer::allocation(payload.len());
-                }
-                let mut out = Vec::with_capacity(payload.len());
+                crate::payload_observer::copying(payload.len());
+                let mut out = payload_capacity!(payload.len());
                 for p in payload {
                     out.push(self.copy_out(p, span)?);
                 }
@@ -6227,9 +6229,7 @@ impl<'t> Machine<'t> {
                 #[cfg(feature = "payload-observe")]
                 crate::payload_observer::copying(self.lists[id].len());
                 let elems = clone_payload_vec!(self.lists[id]);
-                #[cfg(feature = "payload-observe")]
-                crate::payload_observer::allocation(elems.len());
-                let mut copied = Vec::with_capacity(elems.len());
+                let mut copied = payload_capacity!(elems.len());
                 for e in elems {
                     copied.push(self.deep_copy(e, span)?);
                 }
@@ -6257,11 +6257,8 @@ impl<'t> Machine<'t> {
             }
             Value::Struct { fields } => {
                 #[cfg(feature = "payload-observe")]
-                {
-                    crate::payload_observer::copying(fields.len());
-                    crate::payload_observer::allocation(fields.len());
-                }
-                let mut out = Vec::with_capacity(fields.len());
+                crate::payload_observer::copying(fields.len());
+                let mut out = payload_capacity!(fields.len());
                 for (n, fv) in fields {
                     out.push((n, self.deep_copy(fv, span)?));
                 }
@@ -6272,11 +6269,8 @@ impl<'t> Machine<'t> {
             // and so does this copy.
             Value::Enum { variant, payload } => {
                 #[cfg(feature = "payload-observe")]
-                {
-                    crate::payload_observer::copying(payload.len());
-                    crate::payload_observer::allocation(payload.len());
-                }
-                let mut out = Vec::with_capacity(payload.len());
+                crate::payload_observer::copying(payload.len());
+                let mut out = payload_capacity!(payload.len());
                 for p in payload {
                     out.push(self.deep_copy(p, span)?);
                 }
