@@ -1,41 +1,64 @@
 //! Instantiating a generic wrapper does not widen Map's closed key set.
+use std::path::PathBuf;
 use std::process::Command;
 
-fn reject(source: &str) {
-    let dir = tempfile::tempdir().unwrap();
-    let entry = dir.path().join("main.lu");
+fn fixture(case: &str, source: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("generic_map_keys")
+        .join(case);
+    std::fs::create_dir_all(&dir).unwrap();
+    let entry = dir.join("main.lu");
     std::fs::write(&entry, source).unwrap();
-    for machine in ["--checked", "--native", "--release"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
-            .args(["conform-run", "--json", machine])
-            .arg(&entry)
-            .output()
-            .unwrap();
+    entry
+}
+
+fn reject(case: &str, source: &str) {
+    let entry = fixture(case, source);
+    // Run every machine before asserting, so a red records all three answers.
+    let runs: Vec<_> = ["--checked", "--native", "--release"]
+        .into_iter()
+        .map(|machine| {
+            let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+                .args(["conform-run", "--json", machine])
+                .arg(&entry)
+                .output()
+                .unwrap();
+            eprintln!("{case} {machine}: {out:?}");
+            (machine, out)
+        })
+        .collect();
+    let program = entry.with_file_name("program");
+    let _ = std::fs::remove_file(&program);
+    let build = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        .args(["build", "--release", "--one-unit", "--deny-warnings"])
+        .arg(&entry)
+        .arg("-o")
+        .arg(&program)
+        .output()
+        .unwrap();
+    eprintln!("{case} release build: {build:?}");
+    for (machine, out) in runs {
         assert!(out.status.success(), "{machine}: {out:?}");
         let rec: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(rec["phase_reached"], "typecheck", "{machine}: {rec}");
         assert_eq!(rec["verdict"], "fail(E0418)", "{machine}: {rec}");
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
-        .args(["build", "--release", "--one-unit", "--deny-warnings"])
-        .arg(&entry)
-        .arg("-o")
-        .arg(dir.path().join("program"))
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("error[E0418]"), "{out:?}");
-    assert!(!dir.path().join("program").exists());
+    assert_eq!(build.status.code(), Some(2), "{build:?}");
+    assert!(
+        String::from_utf8_lossy(&build.stderr).contains("error[E0418]"),
+        "{build:?}"
+    );
+    assert!(!program.exists());
 }
 
 #[test]
 fn direct_float_key_is_rejected() {
-    reject("fn main() { var m = Map[f64, bool]() }");
+    reject("direct_float", "fn main() { var m = Map[f64, bool]() }");
 }
 
 #[test]
 fn wrapped_float_key_is_rejected() {
-    reject(concat!(
+    reject("wrapped_float", concat!(
         "struct Wrapped[K] { entries: Map[K, bool] }\n",
         "fn fresh[K]() -> Wrapped[K] { Wrapped { entries: Map[K, bool]() } }\n",
         "fn insert[K](mut s: Wrapped[K], k: K) { s.entries[k] = true }\n",
@@ -45,7 +68,7 @@ fn wrapped_float_key_is_rejected() {
 
 #[test]
 fn wrapped_eq_only_key_is_rejected() {
-    reject(concat!(
+    reject("wrapped_eq_only", concat!(
         "trait Eq { fn eq(self, other: Self) -> bool }\n",
         "struct Key { id: int }\n",
         "impl Eq for Key { fn eq(self, other: Self) -> bool { self.id == other.id } }\n",
@@ -57,7 +80,7 @@ fn wrapped_eq_only_key_is_rejected() {
 
 #[test]
 fn nested_wrapped_key_signature_is_rejected() {
-    reject(concat!(
+    reject("nested_signature", concat!(
         "struct Wrapped[K] { entries: Map[K, bool] }\n",
         "struct Outer[T] { inner: List[Wrapped[T]] }\n",
         "fn unused(s: Outer[f64]) {}\n",
@@ -67,7 +90,7 @@ fn nested_wrapped_key_signature_is_rejected() {
 
 #[test]
 fn inferred_wrapped_key_is_rejected() {
-    reject(concat!(
+    reject("inferred_wrapper", concat!(
         "struct Wrapped[K] { entries: Map[K, bool] }\n",
         "fn fresh[K](k: K) -> Wrapped[K] { Wrapped { entries: Map[K, bool]() } }\n",
         "fn main() { let s = fresh(1.5); print(\"{s.entries.len}\") }\n",
@@ -76,8 +99,17 @@ fn inferred_wrapped_key_is_rejected() {
 
 #[test]
 fn erased_map_constructor_key_is_rejected() {
-    reject(concat!(
+    reject("erased_constructor", concat!(
         "fn size[K](k: K) -> int { let m = Map[K, bool](); m.len }\n",
         "fn main() { print(\"{size(1.5)}\") }\n",
+    ));
+}
+
+#[test]
+fn transitive_erased_map_key_is_rejected() {
+    reject("transitive_constructor", concat!(
+        "fn size[K](k: K) -> int { let m = Map[K, bool](); m.len }\n",
+        "fn outer[T](t: T) -> int { size(t) }\n",
+        "fn main() { print(\"{outer(1.5)}\") }\n",
     ));
 }
