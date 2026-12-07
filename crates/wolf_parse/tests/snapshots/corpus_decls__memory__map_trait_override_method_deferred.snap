@@ -1,0 +1,11 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+TraitDecl 104..226 name=Eq
+  FnDecl 119..224 name=eq body=Block
+StructDecl 228..253 name=Key fields=1
+ImplDecl 255..320 path=Eq for=Key
+  FnDecl 277..318 name=eq body=Block
+FnDecl 322..370 name=decide body=Block
+FnDecl 372..456 name=main body=Block
