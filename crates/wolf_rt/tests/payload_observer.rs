@@ -253,3 +253,102 @@ fn payload_window_recovers_after_unwind() {
         }
     );
 }
+
+#[test]
+fn payload_map_copy_control() {
+    use wolf_rt::map::{
+        __wolf_rt_map_copy, __wolf_rt_map_get, __wolf_rt_map_new, __wolf_rt_map_set,
+    };
+    let _region = Region::enter();
+    for n in [4, 64, 4096] {
+        let map = __wolf_rt_map_new(0, 8, 8, 8, 16);
+        for key in 0..n {
+            let entry = [i64::from(key), i64::from(key) + 1];
+            // SAFETY: a pair of i64 cells matches the map's declared layout.
+            unsafe { __wolf_rt_map_set(map, entry.as_ptr() as i64) };
+        }
+        let ((copied, original, changed), counts) = observe(|| {
+            // SAFETY: map is live and every entry/probe has the declared layout.
+            unsafe {
+                let copied = __wolf_rt_map_copy(map);
+                let entry = [0i64, 7];
+                __wolf_rt_map_set(copied, entry.as_ptr() as i64);
+                let mut original = [0i64, 0];
+                let mut changed = [0i64, 0];
+                assert_eq!(__wolf_rt_map_get(map, original.as_mut_ptr() as i64), 1);
+                assert_eq!(__wolf_rt_map_get(copied, changed.as_mut_ptr() as i64), 1);
+                (copied, original[1], changed[1])
+            }
+        });
+        assert_ne!(copied, map);
+        assert_eq!((original, changed), (1, 7));
+        assert_eq!(
+            counts,
+            Counts {
+                allocations: 3,
+                copy_calls: 1,
+                copied_elements: n as u64
+            }
+        );
+    }
+}
+
+#[test]
+fn payload_slice_copy_control() {
+    let _region = Region::enter();
+    for n in [4, 64, 4096] {
+        let xs = list(n);
+        let ((ys, original, copied), counts) = observe(|| {
+            // SAFETY: the full range is in bounds and xs has i64 elements.
+            let ys = unsafe { wolf_rt::list::__wolf_rt_list32_slice(xs, 0, n, 8) };
+            write(ys, 0, 7);
+            (ys, sum(xs, n, 1), sum(ys, n, 1))
+        });
+        assert_ne!(ys, xs);
+        assert_eq!(original, n * (n - 1) / 2);
+        assert_eq!(copied, original + 7);
+        assert_eq!(
+            counts,
+            Counts {
+                allocations: 2,
+                copy_calls: 1,
+                copied_elements: n as u64
+            }
+        );
+    }
+}
+
+#[test]
+fn payload_string_materialize_control() {
+    let _region = Region::enter();
+    for n in [4, 64, 4096] {
+        let bytes = vec![b'a'; n];
+        let mut pair = [0i64; 2];
+        let (_, counts) = observe(|| {
+            // SAFETY: bytes is valid UTF-8 and pair holds the two-word result.
+            unsafe {
+                wolf_rt::str::__wolf_rt_str_repeat(
+                    bytes.as_ptr() as i64,
+                    n as i64,
+                    1,
+                    pair.as_mut_ptr() as i64,
+                );
+            }
+        });
+        assert_eq!(pair[1], n as i64);
+        assert_ne!(pair[0], bytes.as_ptr() as i64);
+        // SAFETY: repeat returned a live buffer of pair[1] bytes in this region.
+        assert_eq!(
+            unsafe { std::slice::from_raw_parts(pair[0] as *const u8, n) },
+            bytes
+        );
+        assert_eq!(
+            counts,
+            Counts {
+                allocations: 1,
+                copy_calls: 1,
+                copied_elements: n as u64
+            }
+        );
+    }
+}
