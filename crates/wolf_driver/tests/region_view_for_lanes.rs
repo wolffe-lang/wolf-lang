@@ -399,7 +399,11 @@ const IS68_SHAPES: &[(&str, &str)] = &[
 
 #[test]
 fn is68s_nineteen_view_escapes_stay_refused() {
-    assert_eq!(IS68_SHAPES.len(), 19, "wolf-interp#172 measured nineteen shapes");
+    assert_eq!(
+        IS68_SHAPES.len(),
+        19,
+        "wolf-interp#172 measured nineteen shapes"
+    );
     for (case, body) in IS68_SHAPES {
         refused_everywhere(&fixture(case, body), PRE_VIEW_TRAP_LUPIN);
     }
