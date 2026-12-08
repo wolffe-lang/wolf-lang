@@ -161,7 +161,11 @@ fn run_row(rel: &str, want: &str, warns: &[&str], lupin: Lupin, why: &str) {
                     "{rel}: lupin {} mirrors wolf-interp#276",
                     l.version
                 );
-                assert_eq!(l.stdout, want, "{rel}: lupin {} mirrors wolf-interp#276", l.version);
+                assert_eq!(
+                    l.stdout, want,
+                    "{rel}: lupin {} mirrors wolf-interp#276",
+                    l.version
+                );
             }
         }
     }
