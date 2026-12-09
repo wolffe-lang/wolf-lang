@@ -414,7 +414,7 @@ memory/checked_unsigned.lu: lowers
 memory/closure_borrow_write.lu: not mem-clean (pre-wir rungs own it)
 memory/closure_capture_mut.lu: refused — a closure mutating its captured binding `xs` (captures are read-only — borrow-only closures, c25 closeout)
 memory/closure_capture_own_value.lu: lowers
-memory/closure_capture_return.lu: not mem-clean (pre-wir rungs own it)
+memory/closure_capture_return.lu: lowers
 memory/closure_capture_write.lu: refused — a closure writing its captured binding `n` (captures are read-only — borrow-only closures, c25 closeout)
 memory/closure_cluster_split.lu: lowers
 memory/closure_escape_refused.lu: lowers
