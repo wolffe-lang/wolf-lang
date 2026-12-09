@@ -888,9 +888,24 @@ is about it.)
   struct literal it is refused by name until that borrow story is
   written. Cost: one record allocation per capturing closure value, in
   the ambient region (`[abi.native.closure]`), its captures copied in.
+  **The copy is whole** (wolf-lang#1194): a capture rooted at the
+  caller's value — a `read` or `mut` parameter, or a binding that holds
+  a `read` parameter's value — whose type reaches heap storage is
+  copied as `copy` copies it, so the closure shares nothing with the
+  caller once it leaves the frame that built it. A capture of a value
+  the building frame owns keeps the copy of its words: the frame's end
+  leaves the closure its only holder. **A piece of a capture that the
+  closure answers is a copy too** (wolf-lang#1203): the answer, at the
+  tail or through a `return`, is copied whole as it is answered, so a
+  caller writing through it changes neither the closure's state nor the
+  value the closure was built from. Cost: one deep copy per such
+  capture each time the closure is created, and one per such answer
+  each time it is called.
   Witnesses: `typecheck/fn_value_capturing.lu` (chapter 4's program,
   verbatim), `typecheck/fn_value_captured_int.lu`,
-  `typecheck/fn_value_captured_var_write.lu` (`fail(E1002)`). (Ruled
+  `typecheck/fn_value_captured_var_write.lu` (`fail(E1002)`), and for
+  the whole copies `memory/closure_capture_own_value.lu` and
+  `memory/closure_capture_return.lu`. (Ruled
   2026-09-10, wolf-lang#315 — wolf-lang#300: c25 had ruled the pair stays in
   its frame and c05/#117 deferred closures as values; the chapter that
   teaches functions as values was the one a reader met it in.)
