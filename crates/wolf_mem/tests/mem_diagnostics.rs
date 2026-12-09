@@ -1728,6 +1728,23 @@ fn e1014_read_param_pattern_piece() {
 }
 
 #[test]
+fn read_param_else_answer_that_cannot_share() {
+    // wolf-lang#1335: an `else` whose answer is an `int` or a `str` hands
+    // back a copy, so a `read` parameter's row value handled at the tail
+    // is no escape — as `let n = o else |e| 0; n` already was not.
+    snap(
+        "clean_read_param_else_copy_answer",
+        "fn code(o: int ! {Bad(List[int])}) -> int {\n    \
+             o else |e| 0\n\
+         }\n\
+         fn name(o: str ! {Bad(List[int])}) -> str {\n    \
+             o else |e| \"none\"\n\
+         }\n\
+         fn main() -> !int { 0 }\n",
+    );
+}
+
+#[test]
 fn read_param_moves_that_stay_legal() {
     // s165 (#366): no alias, or no escape — a struct of scalars, a
     // `str`, an `int ! {none}` fallback, a scrutinee piece read in
