@@ -1728,6 +1728,51 @@ fn e1014_read_param_pattern_piece() {
 }
 
 #[test]
+fn e1002_closure_param_answered() {
+    // wolf-lang#1197: a closure's parameter written without a mode is
+    // `read`, as a function's is, so a piece of it answered by the
+    // closure — at its tail or through a `return` — is E1002.
+    snap(
+        "e1002_closure_param_answered",
+        "fn via(xs: List[List[int]], f: fn(List[List[int]]) -> List[int]) -> List[int] {\n    \
+             f(xs)\n\
+         }\n\
+         fn main() -> !int {\n    \
+             let yss = [[1, 2]]\n    \
+             let t = via(yss, fn(v) v[0])\n    \
+             let early: fn(List[List[int]]) -> List[int] = fn(v) {\n        \
+                 return v[0]\n    \
+             }\n    \
+             print(\"{t.len} {early(yss).len}\")\n    \
+             0\n\
+         }\n",
+    );
+}
+
+#[test]
+fn e1014_closure_param_piece() {
+    // wolf-lang#1197: a binding that holds a piece of a closure's `read`
+    // parameter reaches the caller's storage, so a write through it is
+    // E1014, as for a function's parameter.
+    snap(
+        "e1014_closure_param_piece",
+        "fn each(xs: List[List[int]], f: fn(List[List[int]]) -> int) -> int {\n    \
+             f(xs)\n\
+         }\n\
+         fn main() -> !int {\n    \
+             let yss = [[1, 2]]\n    \
+             let n = each(yss, fn(v) {\n        \
+                 var a = v[0]\n        \
+                 a[0] = 9\n        \
+                 a.len\n    \
+             })\n    \
+             print(\"{n}\")\n    \
+             0\n\
+         }\n",
+    );
+}
+
+#[test]
 fn read_param_moves_that_stay_legal() {
     // s165 (#366): no alias, or no escape — a struct of scalars, a
     // `str`, an `int ! {none}` fallback, a scrutinee piece read in
