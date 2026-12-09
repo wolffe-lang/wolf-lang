@@ -1292,10 +1292,17 @@ Whether a bare arm name tests or binds is the scrutinee's type's
 question (`[gram.pat.binder]`), so the checker decides it and reports
 this E0410, at the typecheck rung, where E0410 is otherwise a resolve
 rung refusal; the records agree on code and span all the same
-(`[proto.cmp.rung]`). Files: `typecheck/nullary_arm_let_assign.lu`,
+(`[proto.cmp.rung]`). The memory rules read the arm's names the same
+way: a nullary name declares nothing there, so it takes nothing out of
+the scrutinee, and a move or a read of that name in the arm is a move or
+a read of what it names outside the `match`. Files:
+`typecheck/nullary_arm_let_assign.lu`,
 `typecheck/nullary_arm_var_assign.lu`,
 `typecheck/nullary_arm_tag_assign.lu`,
-`typecheck/nullary_arm_field_assign.lu`.
+`typecheck/nullary_arm_field_assign.lu`,
+`memory/match_nullary_arm_outer_move.lu`,
+`memory/match_nullary_arm_reads_scrutinee.lu`,
+`memory/match_binding_still_moves.lu`.
 
 Payload binding: `BadDigit(e) => …`; or-patterns `A | B`; guards are arm
 syntax (`[gram.expr.flow]`), not pattern syntax. `closed_pattern` is a
