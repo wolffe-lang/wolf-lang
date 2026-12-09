@@ -1,0 +1,35 @@
+---
+source: crates/wolf_sema/tests/diagnostics.rs
+expression: render(&res)
+---
+error[E0410]: `x` is bound with `let`, so it cannot be lent `mut`
+ --> mem:///main.lu:9:14
+  |
+8 |     let x = 1
+  |     --- the binding is made immutable here
+9 |     bump(mut x)
+  |              ^ a `mut` argument is written by the callee, so it needs a mutable binding
+  |
+  = note: `let` names a value once, fields included ([gram.item.let]), and a `mut` argument lends
+    its place to the callee to write ([mem.tier0.mode.mut]). Declare the binding with `var`
+    to lend it `mut`, or pass a copy the callee may write instead.
+help: make the binding mutable: `var`
+  |
+8 |     var x = 1
+  |
+
+error[E0410]: `r` is bound with `let`, so its fields cannot be lent `mut` either
+  --> mem:///main.lu:11:14
+   |
+10 |     let r = R { a: 1 }
+   |     --- the binding is made immutable here
+11 |     bump(mut r.a)
+   |              ^^^ a `mut` argument is written by the callee, so it needs a mutable binding
+   |
+   = note: `let` names a value once, fields included ([gram.item.let]), and a `mut` argument lends
+     its place to the callee to write ([mem.tier0.mode.mut]). Declare the binding with `var`
+     to lend it `mut`, or pass a copy the callee may write instead.
+help: make the binding mutable: `var`
+   |
+10 |     var r = R { a: 1 }
+   |
