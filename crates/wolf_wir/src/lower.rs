@@ -17914,6 +17914,47 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         })
     }
 
+    /// The values of the fresh `(K, V)` entries at `out` — a copied map's
+    /// entry buffer, whose entries sit at the list prefix's stride — each
+    /// replaced by its own copy when the value type reaches heap storage: the
+    /// step that makes a byte copy of the entries a list of whole values. A
+    /// flat value type is left as the byte copy made it.
+    fn deep_copy_pair_values_in(
+        &mut self,
+        out: Value,
+        table: &TypeTable,
+        k: TyId,
+        val: TyId,
+        span: Span,
+        depth: u32,
+    ) -> R<()> {
+        if !self.copy_reaches_heap(table, val, 0) {
+            return Ok(());
+        }
+        let Some(kwt) = self.wir_ty_in(table, k, span)? else {
+            return Err(refuse("unit-typed Map keys", span));
+        };
+        let Some(vwt) = self.wir_ty_in(table, val, span)? else {
+            return Err(refuse("unit-typed Map values", span));
+        };
+        let pair = self
+            .b
+            .module
+            .types
+            .intern(types::TypeData::Agg(vec![kwt, vwt]));
+        let n = self.list_len_of(out);
+        self.count_loop(n, |z, i| {
+            let e = z.list_load_at(out, i, pair, span)?;
+            let kx = z.b.ins(Opcode::AggGet, &[e], &[kwt], Aux::Int(0)).one();
+            let vx = z.b.ins(Opcode::AggGet, &[e], &[vwt], Aux::Int(1)).one();
+            let vx = z.deep_copy_in(vx, table, val, span, depth + 1)?;
+            let ne =
+                z.b.ins(Opcode::AggMake, &[kx, vx], &[pair], Aux::None)
+                    .one();
+            z.list_store_at(out, i, ne, span)
+        })
+    }
+
     fn deep_copy_in(
         &mut self,
         v: Value,
@@ -17948,30 +17989,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 let out = self
                     .rt_call_foreign("__wolf_rt_map_copy", &[v], None, Some(types::PTR))
                     .expect("hdr");
-                if self.copy_reaches_heap(table, val, 0) {
-                    let Some(kwt) = self.wir_ty_in(table, k, span)? else {
-                        return Err(refuse("unit-typed Map keys", span));
-                    };
-                    let Some(vwt) = self.wir_ty_in(table, val, span)? else {
-                        return Err(refuse("unit-typed Map values", span));
-                    };
-                    let pair = self
-                        .b
-                        .module
-                        .types
-                        .intern(types::TypeData::Agg(vec![kwt, vwt]));
-                    let n = self.list_len_of(out);
-                    self.count_loop(n, |z, i| {
-                        let e = z.list_load_at(out, i, pair, span)?;
-                        let kx = z.b.ins(Opcode::AggGet, &[e], &[kwt], Aux::Int(0)).one();
-                        let vx = z.b.ins(Opcode::AggGet, &[e], &[vwt], Aux::Int(1)).one();
-                        let vx = z.deep_copy_in(vx, table, val, span, depth + 1)?;
-                        let ne =
-                            z.b.ins(Opcode::AggMake, &[kx, vx], &[pair], Aux::None)
-                                .one();
-                        z.list_store_at(out, i, ne, span)
-                    })?;
-                }
+                self.deep_copy_pair_values_in(out, table, k, val, span, depth)?;
                 Ok(out)
             }
             TyKind::Tuple(es) => {
