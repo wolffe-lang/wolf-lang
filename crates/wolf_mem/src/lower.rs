@@ -7257,6 +7257,13 @@ impl<'t> Lowerer<'t> {
             if let Some(pat) = arm.pattern() {
                 let mut binds = Vec::new();
                 collect_binding_spans(pat, &mut binds);
+                // `[gram.pat.nullary.scope]`: a bare name that spells a
+                // case of the scrutinee's type (`Empty => …`, `gone => …`)
+                // tests it and binds nothing, so inside the arm the name
+                // resolves as it does outside the `match`. The typechecker
+                // binds a local for every other identifier pattern; declare
+                // exactly those.
+                binds.retain(|s| self.local_tys.contains_key(s));
                 for span in binds {
                     let name = self.text(span);
                     let ty = self.local_tys.get(&span).map(|&id| Ty {
