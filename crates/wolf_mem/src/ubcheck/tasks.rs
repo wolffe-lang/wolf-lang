@@ -397,6 +397,10 @@ pub(super) struct Sched<'t> {
     /// wolf-lang#730: the spawns that raise `[conc.proc.arg]`'s
     /// obligation (`crate::owed_spawns`), read at the first spawn.
     owed_spawns: Option<std::collections::HashSet<Span>>,
+    /// wolf-lang#1194, wolf-lang#1203: the closures whose captures or
+    /// answers are copied whole (`crate::closure_copies`), read at the
+    /// first closure built.
+    closure_copies: Option<crate::ClosureCopies>,
     accesses: BTreeMap<RaceKey, Vec<Access>>,
     atomic_accesses: BTreeMap<RaceKey, Vec<Access>>,
     atomic_clocks: BTreeMap<(RaceKey, usize), Vec<u64>>,
@@ -516,6 +520,7 @@ impl<'t> Sched<'t> {
                 dying: None,
             }],
             owed_spawns: None,
+            closure_copies: None,
             timers: Vec::new(),
             timer_seq: 0,
             sleeps: Vec::new(),
@@ -1388,6 +1393,14 @@ impl<'t> Machine<'t> {
                 Value::Ref(place) => self.read_place(&place, tok.span)?,
                 v => v,
             };
+            // wolf-lang#1194 (`[type.fn.value]`): a capture rooted at the
+            // caller's value is copied whole here, where the closure is
+            // written, as the compiling machines copy it.
+            let v = if self.closure_copies().copies_capture(e.span, &name) {
+                self.deep_copy(v, tok.span)?
+            } else {
+                v
+            };
             captures.push((name, v));
         }
         self.charge_mem(16 + 8 * captures.len() as u64)?;
@@ -1487,7 +1500,22 @@ impl<'t> Machine<'t> {
         self.frames.pop();
         self.self_tys.pop();
         self.frame_rigids.pop();
-        out
+        // wolf-lang#1203 (`[type.fn.value]`): an answer that may be a piece
+        // of a capture is copied whole, so the caller never holds the
+        // closure's own state.
+        match out {
+            Ok(v) if self.closure_copies().copies_answer(node.span) => self.deep_copy(v, node.span),
+            out => out,
+        }
+    }
+
+    /// wolf-lang#1194, wolf-lang#1203: the package's closure copy facts,
+    /// computed once.
+    fn closure_copies(&mut self) -> &crate::ClosureCopies {
+        if self.sched.closure_copies.is_none() {
+            self.sched.closure_copies = Some(crate::closure_copies(self.pkg, self.tc));
+        }
+        self.sched.closure_copies.as_ref().expect("computed above")
     }
 
     /// Calls a fn VALUE — a top-level fn or a closure — with evaluated
