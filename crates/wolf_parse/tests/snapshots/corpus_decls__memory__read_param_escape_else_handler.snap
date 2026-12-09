@@ -1,0 +1,9 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 773..809 name=Bag fields=1
+FnDecl 811..1015 name=lift body=Block
+FnDecl 1017..1217 name=lift_bag body=Block
+FnDecl 1219..1293 name=mk body=Block
+FnDecl 1295..1489 name=main body=Block
