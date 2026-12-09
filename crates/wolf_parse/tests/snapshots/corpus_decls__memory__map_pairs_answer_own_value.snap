@@ -1,0 +1,15 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 1429..1465 name=Bag fields=1
+FnDecl 1467..1546 name=snapshot body=Block
+FnDecl 1548..1617 name=snapshot_of body=Block
+FnDecl 1619..1738 name=first_value body=Block
+FnDecl 1740..1963 name=through_call body=Block
+FnDecl 1965..2183 name=in_main body=Block
+FnDecl 2185..2419 name=through_generic body=Block
+FnDecl 2421..2621 name=through_walk body=Block
+FnDecl 2623..2887 name=in_struct body=Block
+FnDecl 2889..3082 name=flat body=Block
+FnDecl 3084..3212 name=main body=Block
