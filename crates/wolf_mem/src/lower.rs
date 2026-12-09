@@ -6503,6 +6503,12 @@ impl<'t> Lowerer<'t> {
         // `param_mode` (the caller's place, initialized at every exit)
         // have no call-site half for a fn value, whose parameters sema
         // types as `read` (E1007 refuses `g(mut n)`).
+        //
+        // wolf-lang#1197 (`[mem.tier0.mode.read]`): such a parameter is
+        // also lent, as a nested fn's is (s186), when its type can reach
+        // shared storage, so a piece of it the closure answers is E1002
+        // and a write through a binding holding one is E1014.
+        let mut own_params: Vec<u32> = Vec::new();
         if let Some(params) = d.params() {
             for p in params.params() {
                 if let Some(n) = p.name() {
@@ -6510,6 +6516,13 @@ impl<'t> Lowerer<'t> {
                     let local = self.declare_init(&nm, n.span);
                     if p.mode().is_none() {
                         self.locals[local.0 as usize].param_mode = Some(None);
+                        if let Some(ty) = self.tys[local.0 as usize]
+                            && !is_copy(self.sigs, ty, 0)
+                            && !matches!(ty.kind(), TyKind::Shared(_) | TyKind::Weak(_))
+                        {
+                            self.lent_params.insert(local.0);
+                            own_params.push(local.0);
+                        }
                     }
                 }
             }
@@ -6527,6 +6540,22 @@ impl<'t> Lowerer<'t> {
         // by that exit, its captured values demanded to outlive the
         // frame, exactly as a function's return claims one.
         self.claim_closure_leaving(&tail, e.span);
+        // wolf-lang#1197: the tail is the closure's answer, so a lent
+        // piece of the closure's own parameter leaving through it is
+        // E1002, as at a nested fn's tail (a `return` reaches the same
+        // check through `demand_outlives_frame`). Only the closure's own
+        // parameters: a capture of the enclosing frame's `read` parameter
+        // is the closure's capture, and what a capture holds is
+        // wolf-lang#1194's.
+        let mut answer = Val::none();
+        answer.lent = tail
+            .lent
+            .iter()
+            .filter(|(p, _)| own_params.contains(p))
+            .copied()
+            .collect();
+        let at = tail.origin.unwrap_or_else(|| end_span(e.span));
+        self.refuse_lent_escape(&answer, at, "returned");
         self.close_scope(end_span(e.span))?;
         self.deferred_depth -= 1;
         self.goto(self.cur, closure_exit);
