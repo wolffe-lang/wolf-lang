@@ -1728,6 +1728,25 @@ fn e1014_read_param_pattern_piece() {
 }
 
 #[test]
+fn e1001_nullary_arm_names_the_outer_binding() {
+    // A nullary pattern binds nothing (`[gram.pat.nullary.scope]`): the
+    // arm's `gone` tests the tag, so `eat(take gone)` moves the outer
+    // `let gone`, and the read after the `match` is a use after a move.
+    snap(
+        "e1001_nullary_arm_names_the_outer_binding",
+        "fn eat(take xs: List[int]) -> int { xs.len }\n\
+         fn code(o: int ! {gone}) -> int {\n    \
+             let gone = [1, 2, 3]\n    \
+             let n = o else |e| match e {\n        \
+                 gone => eat(take gone),\n    \
+             }\n    \
+             n + gone.len\n\
+         }\n\
+         fn main() -> int { 0 }\n",
+    );
+}
+
+#[test]
 fn read_param_moves_that_stay_legal() {
     // s165 (#366): no alias, or no escape — a struct of scalars, a
     // `str`, an `int ! {none}` fallback, a scrutinee piece read in
