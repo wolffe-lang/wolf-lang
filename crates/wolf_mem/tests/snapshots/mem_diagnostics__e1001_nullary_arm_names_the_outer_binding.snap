@@ -1,0 +1,19 @@
+---
+source: crates/wolf_mem/tests/mem_diagnostics.rs
+expression: render_mem(src)
+---
+error[E1001]: `gone.len` is used here after its value moved away
+ --> mem:///main.lu:7:9
+  |
+5 |         gone => eat(take gone),
+  |                          ---- `gone` moved here
+6 |     }
+7 |     n + gone.len
+  |         ^^^^^^^^ used after the move
+  |
+  = note: `gone.len` is part of `gone`; moving one empties the other. Disjoint fields stay usable.
+  = note: re-initializing the place (assigning to it) also makes it usable again.
+help: to keep the original, copy it at the move
+  |
+5 |         gone => eat(take copy gone),
+  |
