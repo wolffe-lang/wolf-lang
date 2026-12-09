@@ -1243,7 +1243,7 @@ typecheck/interp_spec_on_union.lu: not mem-clean (pre-wir rungs own it)
 typecheck/let_compound_assign.lu: not mem-clean (pre-wir rungs own it)
 typecheck/let_field_assign.lu: not mem-clean (pre-wir rungs own it)
 typecheck/let_group_shadow.lu: lowers
-typecheck/let_lend_mut.lu: lowers
+typecheck/let_lend_mut.lu: not mem-clean (pre-wir rungs own it)
 typecheck/let_lend_mut_legal.lu: lowers
 typecheck/let_reassign.lu: not mem-clean (pre-wir rungs own it)
 typecheck/let_shadow_var_ok.lu: lowers
