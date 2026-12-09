@@ -18528,8 +18528,6 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // map. A flat value is the byte copy and nothing more. The
                 // walk `for pair in m.pairs()` never comes here
                 // (`wolf_mem::pairswalk`).
-                let table = self.table;
-                self.deep_copy_pair_values_in(out, table, k, v, e.span, 0)?;
                 Ok(Flow::Val(Some(out)))
             }
             "clear" => {
