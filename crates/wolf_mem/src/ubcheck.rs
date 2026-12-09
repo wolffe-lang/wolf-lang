@@ -13428,6 +13428,7 @@ impl<'t> Machine<'t> {
     /// elements, each a value of its own, copied whole as native's
     /// `deep_copy_elems_in` copies them. `deep_copy` hands back a scalar or a
     /// `str` as it is, so a flat slice is the element copy it always was.
+    /// wolf-lang#1204: `pairs()`' pairs are copied the same way.
     fn slice_items(&mut self, items: Vec<Value>, span: Span) -> E<Vec<Value>> {
         #[cfg(feature = "payload-observe")]
         crate::payload_observer::copying(items.len());
@@ -15563,6 +15564,12 @@ impl<'t> Machine<'t> {
                         let items = self.map_pair_items(id);
                         let bytes: u64 = items.iter().map(slot_bytes).sum();
                         self.charge_mem(bytes)?;
+                        // wolf-lang#1204 (`[type.map]`, `[mem.model.value]`):
+                        // each pair is a whole value, its map value copied as
+                        // native's `deep_copy_pair_values_in` copies it. The
+                        // walk `for pair in m.pairs()` reads `map_pair_items`
+                        // itself and never comes here.
+                        let items = self.slice_items(items, e.span)?;
                         let nid = self.mint_list(items, e.span)?;
                         Ok(Flow::Val(Value::List(nid)))
                     }
