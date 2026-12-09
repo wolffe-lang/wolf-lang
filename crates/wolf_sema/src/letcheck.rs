@@ -27,8 +27,8 @@
 //! grammar).
 
 use wolf_ast::{
-    AssignStmt, ClosureExpr, ElseExpr, FnDecl, ForExpr, GreenNode, LetDecl, MatchArm, MatchExpr,
-    MemberExpr, ParenExpr, PathExpr, SyntaxKind, VarDecl,
+    Arg, AssignStmt, ClosureExpr, ElseExpr, FnDecl, ForExpr, GreenNode, LetDecl, MatchArm,
+    MatchExpr, MemberExpr, ParamMode, ParenExpr, PathExpr, SyntaxKind, VarDecl,
 };
 use wolf_diag::{Applicability, Diagnostic, Diagnostics, Suggestion, codes};
 use wolf_span::Span;
@@ -243,6 +243,24 @@ impl Walk<'_> {
         self.sink.push(e0410(&name, span, kw, through_field));
     }
 
+    /// wolf-lang#1173: a `mut` argument lends its place to the callee for
+    /// writing (`[mem.tier0.mode.mut]`), so its place must not be a
+    /// `let`-bound name nor a field of one either (`[gram.item.let]`).
+    /// The place's root is [`assigned_root`]'s, so an element reached
+    /// through an index stays open, as for the store. Only arguments: a
+    /// `(mut x)` receiver and a pattern binding are not this rule's.
+    fn check_lend(&mut self, place: &GreenNode) {
+        let Some((root, ident, through_field)) = assigned_root(place) else {
+            return;
+        };
+        let name = self.text(ident);
+        let Some(kw) = self.let_provenance(&name) else {
+            return;
+        };
+        let span = if through_field { place.span } else { root.span };
+        self.sink.push(e0410_lend(&name, span, kw, through_field));
+    }
+
     /// Expressions, generically: scope-forming shapes get their scopes;
     /// everything else recurses in child order.
     fn expr(&mut self, e: &GreenNode) {
@@ -359,6 +377,17 @@ impl Walk<'_> {
                 self.scopes.pop();
             }
             SyntaxKind::FnDecl => self.func(e),
+            SyntaxKind::Arg => {
+                for child in e.nodes() {
+                    self.expr(child);
+                }
+                if let Some(a) = Arg::cast(e)
+                    && a.mode() == Some(ParamMode::Mut)
+                    && let Some(v) = a.value()
+                {
+                    self.check_lend(v);
+                }
+            }
             // Patterns bind nothing assignable-through and hold no
             // assignments; skip them wholesale.
             k if wolf_ast::is_pattern_kind(k) => {}
@@ -421,6 +450,32 @@ pub(crate) fn e0410(name: &str, span: Span, kw: Span, through_field: bool) -> Di
         .with_label("this assignment needs a mutable binding")
         .with_secondary(kw, "the binding is made immutable here")
         .with_note(note)
+        .with_suggestion(Suggestion::new(
+            "make the binding mutable: `var`",
+            vec![(kw, "var".to_string())],
+            Applicability::Maybe,
+        ))
+}
+
+/// E0410 for a `let`-bound name (or, `through_field`, one of its fields)
+/// lent `mut` at `span`, the binding's `let` keyword at `kw`
+/// (wolf-lang#1173): the callee writes the place, so the binding must be
+/// mutable, as for a store.
+pub(crate) fn e0410_lend(name: &str, span: Span, kw: Span, through_field: bool) -> Diagnostic {
+    let message = if through_field {
+        format!("`{name}` is bound with `let`, so its fields cannot be lent `mut` either")
+    } else {
+        format!("`{name}` is bound with `let`, so it cannot be lent `mut`")
+    };
+    Diagnostic::error(codes::E0410, span, message)
+        .with_label("a `mut` argument is written by the callee, so it needs a mutable binding")
+        .with_secondary(kw, "the binding is made immutable here")
+        .with_note(
+            "`let` names a value once, fields included ([gram.item.let]), and a \
+             `mut` argument lends its place to the callee to write \
+             ([mem.tier0.mode.mut]). Declare the binding with `var` to lend it \
+             `mut`, or pass a copy the callee may write instead.",
+        )
         .with_suggestion(Suggestion::new(
             "make the binding mutable: `var`",
             vec![(kw, "var".to_string())],
