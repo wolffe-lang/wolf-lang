@@ -1877,6 +1877,31 @@ fn e1010_match_binding_over_a_region_value() {
 }
 
 #[test]
+fn e1010_else_handler_binding_over_a_region_payload() {
+    // wolf-lang#1334: an `else |e|` handler's binding is the error's
+    // payload, so it carries the sites the payload may share: a region's
+    // value cannot leave its block through it.
+    snap(
+        "e1010_else_handler_binding_over_a_region_payload",
+        "fn leak() -> List[int] {\n    \
+             var out = [0]\n    \
+             region r {\n        \
+                 let t = [1, 2]\n        \
+                 let o: int ! {Bad(List[int])} = Bad(t)\n        \
+                 let n = o else |e| match e {\n            \
+                     Bad(xs) => {\n                \
+                         out = xs\n                \
+                         0\n            \
+                     },\n        \
+                 }\n    \
+             }\n    \
+             out\n\
+         }\n\
+         fn main() -> !int { 0 }\n",
+    );
+}
+
+#[test]
 fn read_param_moves_that_stay_legal() {
     // s165 (#366): no alias, or no escape — a struct of scalars, a
     // `str`, an `int ! {none}` fallback, a scrutinee piece read in
