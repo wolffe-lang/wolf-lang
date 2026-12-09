@@ -555,7 +555,12 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   or a call's result; as for a `let` pattern, every binding of a value
   carries all of its sites (wolf-lang#1334: a `match` on a value that
   was not a place carried none, and a region's value left its block
-  through it unrefused). A literal's bytes are static and a literal is no
+  through it unrefused). An `else |e|` handler's binding is the error's
+  payload: it carries the sites the payload may share, and where a
+  callee built the payload in a region, the site of that call's result
+  there; a payload whose bytes are static carries none (wolf-lang#1334:
+  it carried none at all, and a region's payload left its block through
+  it unrefused). A literal's bytes are static and a literal is no
   site; a slice and every `[mem.str.view]` product allocate nothing.
   The ambient region of a `spawn proc` entry's body is the proc's own,
   not its spawner's (`[mem.region.proc]`).
