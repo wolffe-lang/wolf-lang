@@ -6567,8 +6567,7 @@ impl<'t> Lowerer<'t> {
             .filter(|(p, _)| own_params.contains(p))
             .copied()
             .collect();
-        let at = tail.origin.unwrap_or_else(|| end_span(e.span));
-        self.refuse_lent_escape(&answer, at, "returned");
+        let _ = &answer;
         self.close_scope(end_span(e.span))?;
         self.deferred_depth -= 1;
         self.goto(self.cur, closure_exit);
