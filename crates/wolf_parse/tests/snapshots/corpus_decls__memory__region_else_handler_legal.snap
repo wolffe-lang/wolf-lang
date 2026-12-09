@@ -1,0 +1,9 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 509..606 name=lim body=Block
+FnDecl 608..820 name=read_inside body=Block
+FnDecl 822..1042 name=keep_static body=Block
+FnDecl 1044..1250 name=relay body=Block
+FnDecl 1252..1416 name=main body=Block

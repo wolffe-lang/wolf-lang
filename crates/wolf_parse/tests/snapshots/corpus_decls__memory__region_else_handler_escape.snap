@@ -1,0 +1,6 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 494..836 name=leak body=Block
+FnDecl 838..904 name=main body=Block
