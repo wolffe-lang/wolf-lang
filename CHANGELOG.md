@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **A closure owns its captures, and answers copies of them**
+  (wolf-lang#1194, wolf-lang#1203, `[type.fn.value]`). Through 0.2.45 the
+  compiling machines copied only a capture's header, so a closure built
+  over its caller's list shared that list: a write by the caller after the
+  closure was built showed through it, and a write through a piece the
+  closure answered changed both the caller's list and what the closure
+  answered next. Now a capture rooted at the caller's value is copied
+  whole where the closure is built, and a piece of a capture the closure
+  answers is copied whole where it is answered. Cost: one copy per such
+  capture or answer.
+- **A refusal that becomes a defined result:** a closure's `return` of a
+  piece of a captured `read` parameter, `fn() { return xs[0] }`, was E1002
+  while its tail spelling `fn() xs[0]` ran. Both now answer a copy
+  (`closure_capture_return.lu`, and `first` in
+  `closure_capture_own_value.lu`).
 - **A closure's `read` parameter is lent, as a function's is**
   (wolf-lang#1197, `[mem.tier0.mode.read]`). Through 0.2.45 a closure
   could answer a piece of its own parameter, `fn(v) v[0]` or
