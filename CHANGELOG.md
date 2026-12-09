@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A closure's `read` parameter is lent, as a function's is**
+  (wolf-lang#1197, `[mem.tier0.mode.read]`). Through 0.2.45 a closure
+  could answer a piece of its own parameter, `fn(v) v[0]` or
+  `fn(v) { return v[0] }`, and a caller that wrote through the answer
+  changed its own list. A declared function and a nested `fn` were already
+  refused. The answer is now E1002, and a write through a binding that
+  holds such a piece is E1014. The fix each report suggests is `copy` at
+  the piece: `fn(v) copy v[0]`.
 - **A `match` on a temporary and an `else` handler keep a `read`
   parameter's lend** (wolf-lang#1198, wolf-lang#1199,
   `[mem.tier0.mode.read]`). Through 0.2.45 `match (xs[0], 1) { (a, n) =>
