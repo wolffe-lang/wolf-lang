@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **A `match` on a temporary and an `else` handler keep a `read`
+  parameter's lend** (wolf-lang#1198, wolf-lang#1199,
+  `[mem.tier0.mode.read]`). Through 0.2.45 `match (xs[0], 1) { (a, n) =>
+  a }` and `o else |e| match e { Bad(xs) => return xs }` handed a piece of
+  a `read` parameter back unrefused, and a caller that wrote through the
+  answer changed its own value. The binding now holds the temporary's or
+  the handled value's lend, exactly as a `let` pattern over the same value
+  does, so returning it is E1002 and a write through it is E1014. The fix
+  each report suggests is `copy` at the piece: `match (copy xs[0], 1)`. As
+  for `let`, every binding of a temporary holds its whole lend, so a fresh
+  value bound beside a lent piece is refused too.
+
 ## 0.2.45 — 2026-12-05
 
 Pairs with **lupin 0.1.63** again, conformance pin
