@@ -7263,7 +7263,6 @@ impl<'t> Lowerer<'t> {
                 // resolves as it does outside the `match`. The typechecker
                 // binds a local for every other identifier pattern; declare
                 // exactly those.
-                binds.retain(|s| self.local_tys.contains_key(s));
                 for span in binds {
                     let name = self.text(span);
                     let ty = self.local_tys.get(&span).map(|&id| Ty {
