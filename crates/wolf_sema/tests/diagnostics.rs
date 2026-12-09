@@ -301,6 +301,38 @@ fn e0410_let_field_assign() {
     insta::assert_snapshot!("e0410_let_field", render(&res));
 }
 
+/// wolf-lang#1173: a `mut` argument lends its place for writing
+/// (`[mem.tier0.mode.mut]`), so a `let` binding, or a field of one, lent
+/// `mut` is E0410 at the argument, as the store is. The fix-it rewrites
+/// `let` to `var`.
+#[test]
+fn e0410_let_lent_mut() {
+    let res = resolve(&[(
+        &[],
+        "main.lu",
+        "struct R {\n    a: int,\n}\n\nfn bump(mut a: int) { a += 1 }\n\n\
+         fn main() -> int {\n    let x = 1\n    bump(mut x)\n    \
+         let r = R { a: 1 }\n    bump(mut r.a)\n    x + r.a\n}\n",
+    )]);
+    insta::assert_snapshot!("e0410_let_lent_mut", render(&res));
+}
+
+/// What the `mut` lend rule leaves alone: a `var` and its field, an
+/// element through an index of a `let` list (`[gram.item.let]` leaves
+/// elements open), a `var` shadowing a `let`, a `(mut xs)` receiver, a
+/// `for` binding, and a parameter.
+#[test]
+fn e0410_let_lent_mut_non_cases_stay_clean() {
+    let src = "struct R {\n    a: int,\n}\n\nfn bump(mut a: int) { a += 1 }\n\n\
+               fn twice(mut n: int) {\n    bump(mut n)\n    bump(mut n)\n}\n\n\
+               fn main() -> int {\n    var v = 1\n    bump(mut v)\n    var r = R { a: 1 }\n    \
+               bump(mut r.a)\n    let xs = [1]\n    bump(mut xs[0])\n    let s = 1\n    \
+               var s = s + 1\n    bump(mut s)\n    let ys = [1]\n    (mut ys).push(2)\n    \
+               for x in [1, 2] {\n        bump(mut x)\n    }\n    twice(mut v)\n    v\n}\n";
+    let res = resolve(&[(&[], "main.lu", src)]);
+    assert_eq!(render(&res), "");
+}
+
 /// The non-cases: `var` reassigns fine; a `var` shadowing a `let`
 /// assigns fine; a parameter is not a `let` binding; a fresh `let`
 /// *shadowing* is not an assignment. A field of a `var` is a field of
