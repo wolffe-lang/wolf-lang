@@ -1,4 +1,4 @@
-//! s228 (wolf-lang#663) — a `List` slice is one copy, and it is the
+//! wolf-lang#668 and #673 (wolf-lang#663) — a `List` slice is one copy, and it is the
 //! same list on every machine.
 //!
 //! `xs[a..b]` used to lower to a loop of `__wolf_rt_list_push` calls,
@@ -60,7 +60,7 @@ fn parse_obs(bytes: &[u8], stderr: &[u8], what: &str) -> Obs {
     }
 }
 
-/// One wolfgang machine. `None`: the host cannot run the lane (the s59
+/// One wolfgang machine. `None`: the host cannot run the lane (the `7a77edd`
 /// skip pattern, printed), never a silent pass.
 fn lane(entry: &Path, flags: &[&str]) -> Option<Obs> {
     let what = format!("wolf {}", flags.join(" "));

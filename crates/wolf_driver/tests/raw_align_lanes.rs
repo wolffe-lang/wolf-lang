@@ -1,4 +1,4 @@
-//! s209 (ruling #36 = A, wolf-lang#574): `[mem.unsafe.raw.4]` on four
+//! wolf-lang#587 (A, wolf-lang#574): `[mem.unsafe.raw.4]` on four
 //! machines — the checked machine, native, release and lupin — over the
 //! corpus rows `corpus/memory/raw_ub_misaligned_*.lu`, their near-miss
 //! twin `raw_aligned_control.lu` and the packed contrast
@@ -7,8 +7,8 @@
 //! compiled tiers keep the natural alignment (O12, which
 //! `raw_align_ir.rs` holds release's IR to) and run it undefined.
 //!
-//! Measured at trunk 8edac3ee = the v0.2.23 archive (kasumi,
-//! `~/lanes/s209/evidence/rows-trunk-archive.log`): every misaligned
+//! Measured at trunk 8edac3ee = the v0.2.23 archive (wolf-lang#587's evidence,
+//! `rows-trunk-archive.log`): every misaligned
 //! row was `exit(0)` on the checked machine, native, release and lupin
 //! 0.1.46 alike — the checked machine defined the access the compiled
 //! tiers assume aligned. A field read through a raw element (`g[0].f`)
@@ -24,9 +24,9 @@
 //! only a `fail` carries one), so lupin is held to the verdict, the row
 //! and the clause, not to the checked machine's E1401. Its packed and
 //! repr(c) rows stop earlier, at wolf-interp#188 (no `packed`, no struct
-//! pointee); 0.1.48 (the 0.2.25 pairing, r30) admits `packed` (is73) but
+//! pointee); 0.1.48 (the 0.2.25 pairing, r30) admits `packed` (wolf-interp#199) but
 //! still read a struct element as bytes (wolf-interp#205). 0.1.49 (the
-//! 0.2.26 pairing, r31) carries s213's struct pointee: both rows answer
+//! 0.2.26 pairing, r31) carries `bc173bf`'s struct pointee: both rows answer
 //! the clause and every pin is dropped.
 
 mod lane_exit;
@@ -94,7 +94,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -201,7 +201,7 @@ const fn ub<'a>(row: &'a str, clause: &'a str) -> Want<'a> {
 /// that holds its mirror. Keyed by version AND the commit its release
 /// archive reports, so a development build carrying the mirror (which
 /// still calls itself the last released version) is held to the clause
-/// (r31: s213's struct pointee answers both rows at a dev 0.1.48).
+/// (r31: `bc173bf`'s struct pointee answers both rows at a dev 0.1.48).
 struct Pin<'a> {
     version: &'a str,
     commit: &'a str,
@@ -321,7 +321,7 @@ fn a_misaligned_ordinary_access_is_row_l4() {
     }
 }
 
-/// Every pin dropped at the 0.1.49 pairing (r31): s213's struct pointee
+/// Every pin dropped at the 0.1.49 pairing (r31): `bc173bf`'s struct pointee
 /// (wolf-interp#200) answers both rows wolf-interp#205 held, measured.
 const NO_PIN: &[Pin<'static>] = &[];
 
@@ -330,7 +330,7 @@ const NO_PIN: &[Pin<'static>] = &[];
 /// four bytes past an aligned base is L4 at `s[0].b`. lupin 0.1.46 and
 /// 0.1.47 have no struct pointee (a `*Pair` reads as bytes,
 /// wolf-interp#188; measured on 0.1.47 at r29). 0.1.48 (the 0.2.25
-/// pairing, r30) answers the same after is73 closed #188, measured; the
+/// pairing, r30) answers the same after wolf-interp#199 closed #188, measured; the
 /// pin was re-keyed to wolf-interp#205; dropped at 0.1.49 (r31).
 #[test]
 fn a_misaligned_repr_c_element_is_row_l4() {
@@ -339,7 +339,7 @@ fn a_misaligned_repr_c_element_is_row_l4() {
         L4,
         None,
         // lupin's `ub` record carries no diagnostic, as on the other L4
-        // rows (wolf-lang#606); first reached by a lupin with s213's struct
+        // rows (wolf-lang#606); first reached by a lupin with `bc173bf`'s struct
         // pointee (r31).
         L4_LUPIN,
         NO_PIN,
@@ -364,7 +364,7 @@ fn an_aligned_access_of_every_width_is_defined() {
 /// `u64` field at offset 2 (and 12, in the second element) read
 /// through `g[i].base` is defined on every machine — never L4. lupin
 /// 0.1.46 and 0.1.47 refuse `packed` by name (E0817, wolf-interp#188).
-/// 0.1.48 (the 0.2.25 pairing, r30) admits `packed` (is73, #188 closed)
+/// 0.1.48 (the 0.2.25 pairing, r30) admits `packed` (wolf-interp#199, #188 closed)
 /// and then reads the `*Grid` element as bytes: `unsupported`, "has no
 /// member `limit`", measured. Kept with the verdict changed (ruled at
 /// r30), keyed to wolf-interp#205; dropped at 0.1.49 (r31).

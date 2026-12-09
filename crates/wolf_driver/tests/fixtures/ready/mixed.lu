@@ -1,5 +1,5 @@
 //! member: false
-//! s290 (`[os.ready.wait]`, `[os.ready.set]`) — a multiplexer's set, all
+//! wolf-lang#1089 and #1102 (`[os.ready.wait]`, `[os.ready.set]`) — a multiplexer's set, all
 //! ready at once: two pty masters with output waiting, a pipe with a byte,
 //! a Unix listener with a connection pending, two connected clients with
 //! bytes, a regular file (a polled entry: no kernel set holds one) and a

@@ -1,5 +1,5 @@
 //! member: false
-//! s200 (wolf-lang#405, `[os.fs.std]`): `read_line` reads ahead into a
+//! wolf-lang#627 (wolf-lang#405, `[os.fs.std]`): `read_line` reads ahead into a
 //! buffer the implementation holds; a byte read of descriptor 0 after it
 //! answers those buffered bytes first, so the two spellings never
 //! disagree about where input stands. Prints the first line, then the

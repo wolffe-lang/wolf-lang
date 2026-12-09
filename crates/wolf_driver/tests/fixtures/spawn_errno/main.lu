@@ -1,4 +1,4 @@
-//! s266 (wolf-lang#936, `[os.fs.error]`): what each spawn call and
+//! wolf-lang#949 and #954 (wolf-lang#936, `[os.fs.error]`): what each spawn call and
 //! `os_exec` answer — the row and `os_error()` — for each reason a
 //! program cannot run. `spawn_errno_lanes.rs` stages the directory:
 //! `busy` held open for writing, `bin` with no `#!` line, `nox` without

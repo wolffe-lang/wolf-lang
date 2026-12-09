@@ -1,4 +1,4 @@
-//! `wolf doc` — the documentation generator (s53, D31/D34/D36).
+//! `wolf doc` — the documentation generator (`de9ad24`).
 //!
 //! The stdlib's docs are **generated, not hand-maintained**, and they
 //! cannot lie about types: every rendered signature comes from the

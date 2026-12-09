@@ -1,8 +1,8 @@
-//! s188 (wolf-lang#483) — a program answers the signals it arms even
+//! wolf-lang#489 (wolf-lang#483) — a program answers the signals it arms even
 //! when it inherits them blocked.
 //!
 //! A process inherits its signal mask across `fork` and `exec`. lobo,
-//! started from fish with `ssh -f … &` on kasumi, inherited SIGINT and
+//! started from fish with `ssh -f … &` on one host, inherited SIGINT and
 //! SIGQUIT blocked (`SigBlk 0x6` on every thread), so the `sigaction`
 //! handler `os_signal_listen(QUIT)` installed could never run:
 //! `kill -QUIT` stayed pending forever (`ShdPnd 0x4`) and the graceful

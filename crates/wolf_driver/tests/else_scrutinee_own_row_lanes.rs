@@ -1,4 +1,4 @@
-//! s191 (wolf-lang#492, ruling #18) — an `else` handles its
+//! wolf-lang#500 (wolf-lang#492) — an `else` handles its
 //! scrutinee's own row and nothing else (`[type.row.else]`). A `?` that
 //! fires inside the scrutinee — in a call argument, a `Map` index, a
 //! nested `else`'s scrutinee, a block — and a `return` of a row from
@@ -8,7 +8,7 @@
 //! and ran on: a silent wrong answer. Native, release and lupin 0.1.42
 //! propagated.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every `phase: run` entry on the NATIVE
 //! lane; the defect was the CHECKED lane's, which no corpus row can
 //! see. Every case asserts that the lanes agree AND agree on the right
@@ -42,7 +42,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -125,7 +125,7 @@ fn corpus(name: &str) -> PathBuf {
 /// Every wolfgang lane prints `want`; lupin, when present, prints
 /// `want` too, or — for a version named in `lupin_pre_mirror` — the
 /// measured answer of a known lupin defect, pinned by version so a
-/// newer lupin that still differs reds by name (s180's design).
+/// newer lupin that still differs reds by name (wolf-lang#456's design).
 fn every_lane_says(entry: &Path, want: &str, lupin_pre_mirror: &[(&str, &str)]) {
     let checked = lane(entry, "--checked").expect("the checked lane always runs");
     assert_eq!(

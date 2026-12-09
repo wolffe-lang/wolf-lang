@@ -1,4 +1,4 @@
-//! s67 acceptance — the warning system end-to-end through the `wolf`
+//! `5fb500e` acceptance — the warning system end-to-end through the `wolf`
 //! binary: levels (`--deny-warnings`, `--allow`, per-family), the
 //! `#[allow]` attribute, the `lints.*` manifest stub, the additive
 //! `warnings` array in conform-run records, and `wolf fix`
@@ -7,7 +7,7 @@
 //! Everything here stops before codegen (`--emit=wir`), so the tests
 //! run on every host — no `cc`, no `libwolf_rt.a`.
 //!
-//! Exit statuses here follow `[conf.exit]` (s169): a static
+//! Exit statuses here follow `[conf.exit]` (wolf-lang#427): a static
 //! rejection is **2**, not 1 — 1 is what a program that RAN and
 //! returned an error out of `main` exits with, and the two were
 //! indistinguishable at the process level until the clause ruled.
@@ -144,7 +144,7 @@ fn conform_run_record_carries_the_warnings_array() {
     assert_eq!(rec["diagnostics"].as_array().map(Vec::len), Some(0));
 }
 
-/// s169 (#49, wolf-std F-0046/F-0053). `--deny-warnings` is on
+/// wolf-lang#427 (#49, wolf-std F-0046/F-0053). `--deny-warnings` is on
 /// `build`, `test` and `doc`, and wolf-std consumes the toolchain
 /// through `conform-run` and the record ALONE — so the gate existed
 /// and the one repo that wanted it could not reach it.
@@ -306,7 +306,7 @@ fn fix_drops_dead_mut_at_declaration_and_call_sites() {
     assert_eq!(code, 0, "nothing left to fix");
 }
 
-/// wolf-lang#325 (s154): W1002 stands down where a mode error names
+/// wolf-lang#325 (wolf-lang#338): W1002 stands down where a mode error names
 /// the same parameter. The body writes `xs` — it misspelled the write,
 /// which is the E0804 — and the lint's flat scan could not see it, so
 /// the two diagnostics disagreed about whether a line writes and the
@@ -343,7 +343,7 @@ fn mode_error_retires_the_mut_parameter_lint() {
     );
 }
 
-/// wolf-lang#464 (s184): a `mut` parameter moved out and never stored
+/// wolf-lang#464 (wolf-lang#467): a `mut` parameter moved out and never stored
 /// back is E1001 at the move (`[mem.tier0.mode.mut]`), and W1002's
 /// "never written" beside it was false — the move is the write the
 /// lint's flat scan cannot see, and its drop-the-`mut` fix would have
@@ -406,13 +406,13 @@ fn dead_mut_parameter_still_warns_without_a_mode_error() {
     assert!(err.contains("warning[W1002]"), "the lint fires:\n{err}");
 }
 
-// ------------------------------------ s185: wolf-lang#469, deny-warnings --
+// ------------------------------------ wolf-lang#478: wolf-lang#469, deny-warnings --
 //
 // Under `--deny-warnings` W1002 is an error, and every door stopped on it
 // at the RESOLVE rung — before the mem rung whose E1001 retires it
 // (#464) or the typecheck rung whose E0804 does (#325). The build said
 // "never written" and "drop the `mut`", the retired wrong diagnosis,
-// exactly where a project denies warnings (bu10 found it in boreutils).
+// exactly where a project denies warnings (boreutils#15 found it in boreutils).
 // A promoted W1002 now waits for the mem rung; one nothing retired
 // still rejects the program, at `resolve`.
 

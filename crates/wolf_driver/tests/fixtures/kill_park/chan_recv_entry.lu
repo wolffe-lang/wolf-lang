@@ -1,5 +1,5 @@
 //! member: false
-//! s260 (wolf-lang#683, `[conc.proc.kill]` step 1) — `ch.recv()` in the
+//! wolf-lang#896 (wolf-lang#683, `[conc.proc.kill]` step 1) — `ch.recv()` in the
 //! proc's entry frame: the lowered teardown branch was already right
 //! here.
 //! The clause: the killed proc runs no further user code, so nothing it

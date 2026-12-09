@@ -1,6 +1,6 @@
 //! member: false
-//! s246 (wolf-lang#787, `[os.signal.text]`) — signal 0's words. Until
-//! s246 `os_signal_text(0)` was `invalid` on every machine; it is now the
+//! wolf-lang#789 (wolf-lang#787, `[os.signal.text]`) — signal 0's words. Until
+//! wolf-lang#789 `os_signal_text(0)` was `invalid` on every machine; it is now the
 //! C library's `strsignal(0)`, what GNU `kill -t 0` and `kill -L` print
 //! for row 0 (`EXIT`): glibc's `Unknown signal 0`. windows has no words
 //! (`unsupported`). Nothing is sent.

@@ -1,5 +1,5 @@
 //! member: false
-//! s245 (wolf-lang#778): `use std.net` and nothing reached that can
+//! wolf-lang#779 (wolf-lang#778): `use std.net` and nothing reached that can
 //! park (`net.loopback` builds a string) — the readiness set's twin of
 //! `imports_signal.lu`. No tier makes the set, so a closed standard
 //! descriptor stays closed. Report lines as `imports_signal.lu`'s, after

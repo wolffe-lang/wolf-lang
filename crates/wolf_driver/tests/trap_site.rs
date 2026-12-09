@@ -1,8 +1,8 @@
-//! s125 — the trap names its site: one witness, all three lanes.
+//! `e561c6f` — the trap names its site: one witness, all three lanes.
 //!
 //! A native trap reports TWO stderr lines: the first is the parsed
 //! machine contract (`wolf-trap: <kind>` — byte-identical to what it
-//! has been since s28; both harness parsers take the whole remainder
+//! has been since the debug tier; both harness parsers take the whole remainder
 //! as the kind), the second is new and additive —
 //! `  at <file>:<line>:<col>` — pointing at the trap SITE (the
 //! statement whose check fired), never the enclosing function.
@@ -18,9 +18,9 @@
 //! - both native conform-run lanes: the `trap(bounds)` verdict is
 //!   UNCHANGED — the harness tolerates (ignores) the site line.
 //!
-//! No hard host cfg (the s59 posture): every lane runs wherever its
+//! No hard host cfg (the `7a77edd` posture): every lane runs wherever its
 //! tier accepts the host and skips LOUDLY by the tier's own named
-//! refusal otherwise. On linux/x86-64 and macOS/aarch64 (s127) EVERY
+//! refusal otherwise. On linux/x86-64 and macOS/aarch64 (`63454f6`) EVERY
 //! lane — debug, release, and both conform-run native lanes —
 //! executes for real; elsewhere the release steps skip by the tier's
 //! named `release tier targets …` refusal.
@@ -181,7 +181,7 @@ fn checked_lane_records_the_same_site() {
 
 /// A line-shifting edit must move the reported site even when every
 /// body hash is unchanged (the release tier's cluster cache keys
-/// span-free canonical WIR — s125 added the site component so a
+/// span-free canonical WIR — `e561c6f` added the site component so a
 /// cached object can never serve stale coordinates).
 #[test]
 fn cached_release_rebuild_reports_the_shifted_site() {
@@ -264,7 +264,7 @@ fn conform_run_verdicts_are_unchanged_by_the_site_line() {
         );
         let rec: serde_json::Value = serde_json::from_slice(&out.stdout).expect("record parses");
         // The release tier refuses this HOST by name (linux/x86-64
-        // only): a loud skip, not a verdict (the s59 shape shared
+        // only): a loud skip, not a verdict (the `7a77edd` shape shared
         // with release_native.rs).
         if flag == "--release"
             && rec["verdict"] == "unsupported"

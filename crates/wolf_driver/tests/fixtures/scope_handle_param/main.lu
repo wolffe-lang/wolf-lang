@@ -1,7 +1,7 @@
 // wolf-lang#431 — `[conc.task.scope]`'s normative sentence, written as
 // a program: "a function that spawns into its caller's scope takes the
 // handle as a parameter — lifetime extension is visible at every call
-// site." (D16.)
+// site."
 //
 // This is `corpus/conc/scope_handle_param.lu` as trunk `2f8deb7f`
 // removed it, minus the corpus headers. It is a DRIVER-TEST fixture

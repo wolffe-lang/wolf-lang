@@ -1,5 +1,5 @@
 /// The declared twin of `app`: same `std.net` use, `capabilities:
-/// [net]` in the manifest — builds and runs. Also the s51 acceptance
+/// [net]` in the manifest — builds and runs. Also the `9107242` acceptance
 /// story in miniature: std itself resolved as a `path:` dependency
 /// from the manifest, no --std-root flag anywhere.
 use std.net

@@ -1,4 +1,4 @@
-// s250: outside `wolf test` the checked machine's `os_exe()` is unchanged
+// wolf-lang#825: outside `wolf test` the checked machine's `os_exe()` is unchanged
 // ([os.proc.exe]): it names the `wolf` binary it runs inside.
 fn main() -> !int {
     let exe = os_exe()?

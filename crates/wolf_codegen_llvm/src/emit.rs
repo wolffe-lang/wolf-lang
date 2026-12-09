@@ -1,4 +1,4 @@
-//! WIR function → LLVM IR text (s41).
+//! WIR function → LLVM IR text (`c650e73`).
 //!
 //! The structural 80% mirrors the Cranelift translator (the two tiers
 //! share WIR-in and the `wolf_backend::abi` plans; they diverge at
@@ -13,7 +13,7 @@
 //!   class, not the region id, is the unit — every `region.foreign`
 //!   region of one role shares a scope, because a foreign root is
 //!   per-function over storage it does not own and two of them can name
-//!   the same bytes (s80; the region-keyed version miscompiled).
+//!   the same bytes (`430f5a4`; the region-keyed version miscompiled).
 //! - **`mut`/`read` params → `noalias`/`readonly` + `noundef`**
 //!   argument attributes; `deref` facts add `dereferenceable(n)` at
 //!   the definition site.
@@ -32,7 +32,7 @@
 //!   every error-row arc (`br` on `eu.is_err`) gets cold
 //!   `!prof` branch weights; trap bodies are out-of-line blocks
 //!   calling the `cold noreturn` runtime trap shim, then `unreachable`.
-//! - **No unwinding, ever (D30)**: every define and declare is
+//! - **No unwinding, ever**: every define and declare is
 //!   `nounwind`; `invoke`/`landingpad` are unrepresentable in this
 //!   emitter (a CI check asserts they never appear).
 //!
@@ -41,11 +41,11 @@
 //! loaded out of region memory — a container element access, whose
 //! address comes from the header's `data` field, is scoped by the
 //! region its token names, exactly like an access through an
-//! allocation result (s78 acceptance, machine-checked by
+//! allocation result (`7935cbd` acceptance, machine-checked by
 //! `every_region_access_carries_scopes`; fuzzed by the
 //! `loaded_pointer` shape).
 //!
-//! ## What is NOT claimed (s78, wolf-lang#82)
+//! ## What is NOT claimed (`7935cbd`, wolf-lang#82)
 //!
 //! Facts declined for want of a theorem — the asymmetry that makes
 //! this list mandatory is that a dropped fact costs speed while a
@@ -69,9 +69,9 @@
 //!   a second path to the same payload — including the `copy` the
 //!   E1014 diagnostic recommends — is invisible to it. A deep claim
 //!   here would be a miscompile, not a missed hoist.
-//! - **Call-site region effects, for FOREIGN roots only.** s78
-//!   declined this fact whole; s80 audited the decline and let it
-//!   stand; s83 SPENT THE HALF THAT HAS A THEOREM and left the rest
+//! - **Call-site region effects, for FOREIGN roots only.** `7935cbd`
+//!   declined this fact whole; `430f5a4` audited the decline and let it
+//!   stand; `0b6c37e` SPENT THE HALF THAT HAS A THEOREM and left the rest
 //!   declined for a stated reason. A call now carries `!noalias` over
 //!   every region [`wolf_wir::midend::exhaustive_regions`] admits and
 //!   whose token the call does not take — see
@@ -79,16 +79,16 @@
 //!   foreign roots: a foreign root is minted per function over storage
 //!   the RUNTIME owns, so a callee reaches a caller's container buffers
 //!   by minting its own root while holding none of the caller's tokens
-//!   (s80, wolf-lang#83). "No token ⇒ no effect" is FALSE there, and
-//!   claiming it would be s80's miscompile handed to LLVM on purpose.
+//!   (`430f5a4`, wolf-lang#83). "No token ⇒ no effect" is FALSE there, and
+//!   claiming it would be `430f5a4`'s miscompile handed to LLVM on purpose.
 //!   Making it true needs the tokens PROPAGATED THROUGH SIGNATURES —
-//!   wolf-lang#91, whose ABI inventory s83 wrote and whose size is why
-//!   s83 did not land it. The predicate is IMPORTED from the mid-end
+//!   wolf-lang#91, whose ABI inventory `0b6c37e` wrote and whose size is why
+//!   `0b6c37e` did not land it. The predicate is IMPORTED from the mid-end
 //!   rather than re-derived here, so this file and `memopt`/`licm`
 //!   cannot drift: an unenforced asymmetry in this file is how the
 //!   miscompile below happened.
 //!
-//! What s80 found while auditing that decline was NOT a declined fact
+//! What `430f5a4` found while auditing that decline was NOT a declined fact
 //! but an ASSERTED one that was false: one `!alias.scope` per region
 //! id. See [`Fx::build_scopes`] — after inlining, two foreign roots
 //! over the same buffers were told they could not alias, and LLVM
@@ -96,13 +96,13 @@
 //! are keyed by region CLASS now.
 //!
 //! Every fact channel is disabled by [`EmitOptions::strip_facts`] —
-//! the metadata-stripped control lane of the s41 differential fuzz rig
-//! (and the s44 sentinel's substrate). Dropping facts is always sound
+//! the metadata-stripped control lane of the `c650e73` differential fuzz rig
+//! (and the `8e6216b` sentinel's substrate). Dropping facts is always sound
 //! (D2); *wrong* facts miscompile, which is why the rig exists.
 //!
 //! Determinism: this is a pure text emitter — iteration orders are
 //! layout/BTree orders throughout, so byte-identical WIR yields
-//! byte-identical IR (an s41 acceptance criterion, tested).
+//! byte-identical IR (a `c650e73` acceptance criterion, tested).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -119,7 +119,7 @@ use wolf_wir::ir::{
 use wolf_wir::ops::{FloatCc, ForeignRole, IntCc, Opcode, TrapKind};
 use wolf_wir::types::{TypeData, TypeId};
 
-/// What one `!alias.scope` node stands for (s80). Regions are NOT the
+/// What one `!alias.scope` node stands for (`430f5a4`). Regions are NOT the
 /// unit: every foreign region of one [`ForeignRole`] names the same
 /// class of runtime-owned storage and shares a scope, while every local
 /// region keeps its own. See [`FnCx::build_scopes`].
@@ -130,7 +130,7 @@ enum ScopeClass {
 }
 
 /// Per-function block execution counts from a `.wprof`, positional
-/// over [`wolf_wir::block_order`], keyed by WIR function name (s45).
+/// over [`wolf_wir::block_order`], keyed by WIR function name (`9f7bdfe`).
 ///
 /// Built by `wolf_wir::midend::branch_weights` against the FINAL
 /// module, so a name is present only when this build's body for it
@@ -139,7 +139,7 @@ enum ScopeClass {
 pub type BranchWeights = std::sync::Arc<BTreeMap<String, Vec<u64>>>;
 
 /// The function attributes nonvariadic definitions carry on the freestanding
-/// target (kw04, `[abi.target.none.codegen]`): `noredzone`, frame
+/// target (wolf-lang#554, `[abi.target.none.codegen]`): `noredzone`, frame
 /// pointers kept, and the no-MMX/SSE/AVX feature set with soft float.
 pub const FREESTANDING_FN_ATTRS: &str = " noredzone \"frame-pointer\"=\"all\" \
      \"target-features\"=\"-mmx,-sse,-sse2,-sse3,-ssse3,-sse4.1,-sse4.2,-avx,-avx2,+soft-float\"";
@@ -163,15 +163,15 @@ pub struct EmitOptions {
     /// (`sret`/`byval`) stay — they are calling convention, not facts.
     /// This is the fuzz rig's control lane.
     pub strip_facts: bool,
-    /// PGO (s45): measured block counts, so LLVM's block placement and
+    /// PGO (`9f7bdfe`): measured block counts, so LLVM's block placement and
     /// register allocator see the same hotness wolf's own mid-end
     /// does. `None` — no profile — is the default and the normal case,
     /// and produces byte-identical IR to a pre-s45 build. Also
     /// silenced by `strip_facts`, since `!prof` is a fact channel like
-    /// any other (the s79 sentinel prices it).
+    /// any other (the `5b73bd8` sentinel prices it).
     pub branch_weights: Option<BranchWeights>,
     /// The emission target. `None` — the default and the production
-    /// case — resolves to the HOST at backend construction (s127).
+    /// case — resolves to the HOST at backend construction (`63454f6`).
     /// `Some` pins a target explicitly: the goldens' cross-emission
     /// surface, where every host emits the LINUX modules the snapshots
     /// pin byte-for-byte (the linux-emission-unchanged witness). A
@@ -200,7 +200,7 @@ pub(crate) fn trap_code(kind: TrapKind) -> i32 {
         TrapKind::DivZero => 2,
         TrapKind::Bounds => 3,
         TrapKind::Assert => 4,
-        // s173: `[mem.shared.handle.2]` — a stale `handle T`, defined
+        // wolf-lang#442: `[mem.shared.handle.2]` — a stale `handle T`, defined
         // in every profile.
         TrapKind::StaleHandle => 8,
     }
@@ -228,7 +228,7 @@ pub(crate) struct ModuleCx {
     pub intrinsics: BTreeSet<String>,
     /// Metadata nodes; id = index.
     pub meta: Vec<String>,
-    /// Source files trap sites resolve against (s125): FileId index →
+    /// Source files trap sites resolve against (`e561c6f`): FileId index →
     /// path + line starts. Empty (the default) keeps every trap
     /// site-less — the pre-s125 one-line report.
     pub site_files: HashMap<u32, wolf_backend::dwarf::SourceFile>,
@@ -270,7 +270,7 @@ impl ModuleCx {
         id
     }
 
-    /// A measured `!prof` node for a two-way branch (s45).
+    /// A measured `!prof` node for a two-way branch (`9f7bdfe`).
     ///
     /// LLVM's weights are relative i32s, and a training run's counts
     /// are u64s with no bound, so the pair is rescaled into
@@ -380,7 +380,7 @@ fn scalar_ty(m: &WModule, ty: TypeId) -> Option<&'static str> {
     })
 }
 
-/// Aggregates, error unions and union slots (s257): every value with
+/// Aggregates, error unions and union slots (wolf-lang#870): every value with
 /// no LLVM first-class form here, addressed through an entry alloca.
 fn is_agg(m: &WModule, ty: TypeId) -> bool {
     matches!(
@@ -424,7 +424,7 @@ pub(crate) enum Slot {
     Ref,
     /// C MEMORY-class aggregate, SysV: byval, (size, align).
     CStruct(u32, u32),
-    /// C MEMORY-class aggregate, AAPCS64 B.4 (s127): INDIRECT — a
+    /// C MEMORY-class aggregate, AAPCS64 B.4 (`63454f6`): INDIRECT — a
     /// plain pointer to a CALLER-OWNED copy, (size, align). Never
     /// byval: the callee owns (and may write) its copy, so the call
     /// site copies out of the SSA slot first.
@@ -499,9 +499,9 @@ impl LSig {
 
 /// Build the LLVM signature view, executing the shared plan from
 /// [`wolf_backend::abi`] (all classification lives THERE) for the
-/// options' emission target (s127: SysV on linux/x86-64, Apple-arm64
+/// options' emission target (`63454f6`: SysV on linux/x86-64, Apple-arm64
 /// on macOS/aarch64 — the target steers `Conv::C` only, the wolf plan
-/// is target-uniform). A plan carrying a refusal-by-shape (the s59
+/// is target-uniform). A plan carrying a refusal-by-shape (the `7a77edd`
 /// register-exhaustion corners) refuses the whole signature by name —
 /// loud, never silently wrong (the clif tier's exact posture).
 pub(crate) fn sig_info(
@@ -590,7 +590,7 @@ pub(crate) fn sig_info(
                         Mode::Val | Mode::Take | Mode::Sext | Mode::Zext => "",
                     }
                 } else {
-                    // kw02: a narrow C argument's extension is the ABI,
+                    // wolf-lang#549: a narrow C argument's extension is the ABI,
                     // not a fact — it survives `strip_facts`.
                     match p.mode {
                         Mode::Sext => " signext",
@@ -637,7 +637,7 @@ pub(crate) fn sig_info(
                             // same shape for this triple). Win64 shares
                             // the pointer-to-copy shape above 8 bytes;
                             // unreachable today — the release tier has
-                            // no windows target (s60b) and the win64
+                            // no windows target (wolf-lang#218) and the win64
                             // plan refuses aggregates by shape.
                             ll_params.push("ptr".to_string());
                             params.push(Slot::CIndirect(l.size, l.align));
@@ -715,13 +715,13 @@ pub(crate) struct Fx<'a> {
     param_slots: HashMap<(WBlock, usize), String>,
     tmp: u32,
     nslot: u32,
-    /// Cold trap blocks, one per (kind, site) — the s125 trade: a
+    /// Cold trap blocks, one per (kind, site) — the `e561c6f` trade: a
     /// sited block materializes `  at file:line:col` immediates, so
     /// sites split the old per-kind sharing (checks from the same
     /// statement still dedup); site-less checks keep the shared
     /// per-kind block. BTreeMap: deterministic render.
     trap_blocks: BTreeMap<(i32, Option<(u64, u64)>), String>,
-    /// The srcspan `lo` of the instruction being emitted (s125): what
+    /// The srcspan `lo` of the instruction being emitted (`e561c6f`): what
     /// a trap check emitted from it names as its site.
     cur_span_lo: Option<u32>,
     /// Fact indexes over this function's values.
@@ -729,7 +729,7 @@ pub(crate) struct Fx<'a> {
     range: HashMap<WValue, (i128, i128)>,
     frozen: HashSet<WValue>,
     /// Ptr-typed loads whose result is a provably 16-aligned-or-null
-    /// LIST BUFFER pointer (s101) — `!align !{i64 16}` metadata rides
+    /// LIST BUFFER pointer (`262fbed`) — `!align !{i64 16}` metadata rides
     /// the load so the vectorizer knows the BASE alignment of element
     /// traffic (per-access `align` stays natural: element offsets are
     /// 8-grained). Membership is use-directed and fail-closed; see
@@ -740,9 +740,9 @@ pub(crate) struct Fx<'a> {
     /// Region index → (`!alias.scope` LIST id, `!noalias` LIST id).
     scope_lists: BTreeMap<u32, (usize, Option<usize>)>,
     /// Region index → every OTHER class's scope id (raw members, for
-    /// merging with the s104 pair scopes below).
+    /// merging with the `62da7cf` pair scopes below).
     class_others: BTreeMap<u32, Vec<usize>>,
-    /// s104: guard-justified `noalias` subjects → their pair
+    /// `62da7cf`: guard-justified `noalias` subjects → their pair
     /// memberships, each (own pair-scope id, the counterpart's
     /// pair-scope id). An access whose address chains to a subject by
     /// `ptr.off` steps carries its pair scopes in `!alias.scope` and
@@ -759,12 +759,12 @@ pub(crate) struct Fx<'a> {
     pair_lists: BTreeMap<(u32, WValue), (usize, usize)>,
     /// Regions whose effect token names every writer of their storage
     /// (`wolf_wir::midend::exhaustive_regions`) — the call-site
-    /// `!noalias` fact's whole license (s83).
+    /// `!noalias` fact's whole license (`0b6c37e`).
     exhaustive: HashSet<u32>,
     /// Interned `!noalias` lists for call sites, keyed by scope-id set:
     /// one node per distinct set keeps the metadata small and the
     /// output byte-stable.
-    /// PGO (s45): measured execution count per WIR block, when a
+    /// PGO (`9f7bdfe`): measured execution count per WIR block, when a
     /// profile record matched this body. Empty otherwise — and empty
     /// means "say nothing to LLVM", never "say zero".
     bcount: HashMap<WBlock, u64>,
@@ -776,7 +776,7 @@ pub(crate) struct Fx<'a> {
 
 /// Emit one WIR function as an LLVM `define`.
 #[allow(clippy::too_many_arguments)]
-/// kw09: a section name as an LLVM string body — every byte outside
+/// wolf-lang#576: a section name as an LLVM string body — every byte outside
 /// printable ASCII, and `"` and `\\`, as `\\XX` (sema admits only
 /// printable ASCII without either, so this is belt and braces).
 pub(crate) fn llvm_escape(s: &str) -> String {
@@ -914,7 +914,7 @@ impl<'a> Fx<'a> {
         }
     }
 
-    /// s101: find the loads that produce LIST BUFFER pointers, whose
+    /// `262fbed`: find the loads that produce LIST BUFFER pointers, whose
     /// values the backend may claim 16-aligned (`ChunkBlock`'s
     /// `repr(align(16))` base + 16-grained grants — the guarantee is
     /// the runtime type's, this pass only reads the WIR shape).
@@ -922,7 +922,7 @@ impl<'a> Fx<'a> {
     /// The shape, not the wish: a Header-role ptr load is NOT enough —
     /// the Header token also threads vtable slot loads (function
     /// pointers) and channel-adopted region handles (8-aligned boxes),
-    /// and a false alignment claim is the D44-addendum hole class. The
+    /// and a false alignment claim is a known hole class. The
     /// discriminator is USE, fail-closed: claim only when every
     /// transitive use of the loaded value is element-address material
     /// (a `ptr.off` base whose result is likewise so-used, or the
@@ -1015,7 +1015,7 @@ impl<'a> Fx<'a> {
                         let r = f.vpool.get(data.results)[0];
                         hit |= ok(f, m, roles, uses, r)?;
                     }
-                    // s104: a compare READS the pointer value and
+                    // `62da7cf`: a compare READS the pointer value and
                     // stores through nothing — the overlap guard's
                     // `icmp.ule end, base` must not cost the buffer
                     // its alignment claim. Neutral, not qualifying:
@@ -1084,7 +1084,7 @@ impl<'a> Fx<'a> {
     /// nothing (report 10: the class of historical bugs is scope
     /// CLONING, which the fuzz rig watches).
     ///
-    /// # Why CLASS and not region (s80, wolf-lang#83)
+    /// # Why CLASS and not region (`430f5a4`, wolf-lang#83)
     ///
     /// One scope per region id was a miscompile. A `region.foreign`
     /// root is minted per FUNCTION over storage the runtime owns, so
@@ -1094,7 +1094,7 @@ impl<'a> Fx<'a> {
     /// pair became a `!noalias` claim, and LLVM cashed it: a store
     /// through the caller's root was declared not to alias a load
     /// through the inlined root, so the load forwarded a stale value
-    /// across it (the s80 witness, `fuzzgen::shape_foreign_inline_unify`).
+    /// across it (the `430f5a4` witness, `fuzzgen::shape_foreign_inline_unify`).
     ///
     /// The class is therefore: a local region (`region.new`,
     /// `stack.alloc`, a token parameter) is its own class — a bump
@@ -1102,8 +1102,8 @@ impl<'a> Fx<'a> {
     /// foreign region with the SAME [`ForeignRole`] shares ONE class,
     /// because they name one class of runtime storage and nothing
     /// separates them. The header/buffer separation survives intact
-    /// (D46: the runtime always allocates them apart), which is the
-    /// whole disjointness s75 was after.
+    /// (the runtime always allocates them apart), which is the
+    /// whole disjointness `c7b7f02` was after.
     fn build_scopes(&mut self) {
         if self.cx.opts.strip_facts {
             return;
@@ -1173,7 +1173,7 @@ impl<'a> Fx<'a> {
         for &r in &regions {
             self.region_scope.insert(r, class_scope[&class_of(r)]);
         }
-        // s104: one scope PER SUBJECT of each guard-justified noalias
+        // `62da7cf`: one scope PER SUBJECT of each guard-justified noalias
         // pair, in the same domain. The verifier already audited the
         // guard (dominance + operand identity), so by the time this
         // runs the claim is exactly as trustworthy as a theorem tag —
@@ -1206,7 +1206,7 @@ impl<'a> Fx<'a> {
         // members themselves leave the class scope out of their
         // `!alias.scope`. Classify each subject by the accesses that
         // chain to it; a subject seen under two classes — or none —
-        // drops its whole pair. Fail closed, like every s101 walk.
+        // drops its whole pair. Fail closed, like every `262fbed` walk.
         let mut subj_class: BTreeMap<WValue, Option<ScopeClass>> = BTreeMap::new();
         if !self.pair_scope.is_empty() {
             for &b in &self.f.layout {
@@ -1370,7 +1370,7 @@ impl<'a> Fx<'a> {
         let Some(&(own, noalias)) = self.scope_lists.get(&r) else {
             return String::new();
         };
-        // s104: an address chaining to a guarded-noalias subject by
+        // `62da7cf`: an address chaining to a guarded-noalias subject by
         // `ptr.off` steps alone carries the pair split on top of the
         // class scopes. Fail-closed: any other def stops the walk and
         // the access keeps class scopes only.
@@ -1420,7 +1420,7 @@ impl<'a> Fx<'a> {
     }
 
     /// The guarded-noalias subject an address derives from, if its
-    /// whole chain to one is `ptr.off` steps (s104).
+    /// whole chain to one is `ptr.off` steps (`62da7cf`).
     fn pair_subject_of(&self, mut v: WValue) -> Option<WValue> {
         for _ in 0..64 {
             if self.pair_scope.contains_key(&v) {
@@ -1437,8 +1437,8 @@ impl<'a> Fx<'a> {
     }
 
     /// The `!noalias` suffix for a CALL: every region this function
-    /// touches whose memory the callee provably cannot reach (s83 —
-    /// the fact s78 declined, in the half that has a theorem).
+    /// touches whose memory the callee provably cannot reach (`0b6c37e` —
+    /// the fact `7935cbd` declined, in the half that has a theorem).
     ///
     /// The claim is "no token ⇒ no effect", and it is a theorem exactly
     /// for the regions `wolf_wir::midend::exhaustive_regions` admits:
@@ -1453,11 +1453,11 @@ impl<'a> Fx<'a> {
     /// - **`region.foreign` roots.** A foreign root is minted per
     ///   function over storage the RUNTIME owns, so a callee reaches a
     ///   caller's container buffers by minting its own root, holding
-    ///   none of the caller's tokens (s80, wolf-lang#83). "No token ⇒
+    ///   none of the caller's tokens (`430f5a4`, wolf-lang#83). "No token ⇒
     ///   no effect" is simply false there. Claiming it would be the
-    ///   s80 miscompile handed to LLVM on purpose. The theorem needs
+    ///   `430f5a4` miscompile handed to LLVM on purpose. The theorem needs
     ///   the tokens PROPAGATED THROUGH SIGNATURES — see wolf-lang#91
-    ///   and the s83 ABI inventory for what that costs.
+    ///   and the `0b6c37e` ABI inventory for what that costs.
     /// - **Regions whose pointer escaped.** Runtime read/write shims
     ///   take raw pointers with no token operand.
     /// - **Regions whose token this call DOES take.** The callee is
@@ -1465,7 +1465,7 @@ impl<'a> Fx<'a> {
     ///
     /// The predicate is imported, not re-derived, so the emitter and
     /// `memopt`/`licm` cannot drift apart — an unenforced asymmetry in
-    /// this file is how s80's miscompile happened.
+    /// this file is how `430f5a4`'s miscompile happened.
     fn call_noalias_suffix(&mut self, args: &[WValue]) -> String {
         if self.cx.opts.strip_facts {
             return String::new();
@@ -1571,7 +1571,7 @@ impl<'a> Fx<'a> {
     }
 
     /// A WIR load/store's alignment: its stated one when it carries an
-    /// alignment below natural (kw08, a packed field,
+    /// alignment below natural (wolf-lang#573, a packed field,
     /// `[abi.layout.packed]` — never more than the address has), else
     /// [`Self::align_of`].
     fn access_align(&self, natural: u32, aux: Aux) -> u32 {
@@ -1587,7 +1587,7 @@ impl<'a> Fx<'a> {
     /// this module).
     /// A module function's symbol as this object sees it: its own
     /// entry when it lowered here, else a `declare` of its mangled
-    /// symbol (s134; s251 extends it from `func.addr` to a static
+    /// symbol (wolf-lang#221; wolf-lang#823 extends it from `func.addr` to a static
     /// callable record's slot, `[abi.native.closure.object]`). `None`
     /// when no module function carries the name.
     fn module_func_symbol(&mut self, callee: &str) -> Result<Option<String>, BackendError> {
@@ -1616,14 +1616,14 @@ impl<'a> Fx<'a> {
         self.cx.decls.entry(symbol.to_string()).or_insert(line);
     }
 
-    /// The freestanding target (kw04, `[abi.target.none]`).
+    /// The freestanding target (wolf-lang#554, `[abi.target.none]`).
     fn freestanding(&self) -> bool {
         self.cx.opts.target == Some(crate::ReleaseTarget::X86_64None)
     }
 
     /// The defensive twin of the driver's by-name refusal
     /// (`wolf_backend::target::freestanding_refusal`): no runtime symbol
-    /// the freestanding runtime (kw12, `libwolf_rt_none.a`) does not
+    /// the freestanding runtime (wolf-lang#592, `libwolf_rt_none.a`) does not
     /// define reaches a freestanding object, whatever the caller skipped.
     fn refuse_runtime(&self, name: &str) -> Result<(), BackendError> {
         if self.freestanding() && !wolf_backend::target::none_rt_provides(name) {
@@ -1645,7 +1645,7 @@ impl<'a> Fx<'a> {
             "__wolf_rt_trap" => {
                 "declare void @__wolf_rt_trap(i32) cold noreturn nounwind".to_string()
             }
-            // s125: the sited trap — kind, file path rodata (ptr,
+            // `e561c6f`: the sited trap — kind, file path rodata (ptr,
             // len), 1-based line/col. First stderr line byte-identical
             // to `__wolf_rt_trap`'s; the site is its own line.
             "__wolf_rt_trap_at" => {
@@ -1681,7 +1681,7 @@ impl<'a> Fx<'a> {
 
     // ---- trap machinery ----------------------------------------------------
 
-    /// The trap SITE the instruction being emitted names (s125): its
+    /// The trap SITE the instruction being emitted names (`e561c6f`): its
     /// srcspan start resolved to 1-based line:col through the module's
     /// source-file table. `None` — no span, no known file, or no table
     /// (tests, synthetic functions) — keeps the trap site-less.
@@ -1728,13 +1728,13 @@ impl<'a> Fx<'a> {
         site: Option<(u64, u64)>,
     ) -> Result<String, BackendError> {
         if self.freestanding() {
-            // kw04 (K8(a), `[abi.target.none.hooks]`): the one hook,
+            // wolf-lang#554 (K8(a), `[abi.target.none.hooks]`): the one hook,
             // with the site when there is one and (null, 0, 0, 0)
             // otherwise; `llvm.trap` (`ud2`) after it, because the
             // program supplies the hook and it must not return. The
             // declaration is deliberately NOT `noreturn`: LLVM deletes
-            // whatever follows a `noreturn` call, `ud2` included (kasumi,
-            // kw04 evidence/gate-wip-w5.log), and the `ud2` is the
+            // whatever follows a `noreturn` call, `ud2` included (wolf-lang#554's
+            // evidence, `gate-wip-w5.log`), and the `ud2` is the
             // guarantee when a program's hook does return.
             let hook = wolf_backend::target::TRAP_HOOK;
             self.ensure_decl(
@@ -1998,7 +1998,7 @@ impl<'a> Fx<'a> {
 
     fn run(&mut self, si: &LSig) -> Result<(), BackendError> {
         let entry = self.f.entry().ok_or_else(|| ice("no entry"))?;
-        // The WALK order (s74, #72): reverse postorder, not `layout`.
+        // The WALK order (`810973c`, #72): reverse postorder, not `layout`.
         // `layout` is a printing order and lowering may append a block
         // that uses a value before the block defining it (a `select` arm
         // inside a loop). This emitter is one forward pass over the
@@ -2100,7 +2100,7 @@ impl<'a> Fx<'a> {
         }
 
         // Cold out-of-line trap bodies (the uniform rule; one per
-        // (kind, site) since s125).
+        // (kind, site) since `e561c6f`).
         for ((code, site), label) in std::mem::take(&mut self.trap_blocks) {
             let idx = self.new_block(label);
             self.cur = idx;
@@ -2116,19 +2116,19 @@ impl<'a> Fx<'a> {
     fn inst(&mut self, inst: wolf_wir::ir::Inst) -> Result<(), BackendError> {
         let data = self.f.insts[inst];
         let op = data.op;
-        // s125: a trap check emitted from this instruction names this
+        // `e561c6f`: a trap check emitted from this instruction names this
         // span's start as its site.
         self.cur_span_lo = self.f.srcspan(inst).map(|sp| sp.lo);
         let args = self.args_of(inst);
         let results = self.results_of(inst);
         match op {
-            // s86: the compiled task-entry pointer. A module function's
+            // `5cb458c`: the compiled task-entry pointer. A module function's
             // address is a link-time constant exactly like `data.addr`'s
             // — the symbol itself is the `ptr` operand, so there is
             // nothing to materialize and GVN may dedup it freely.
             //
-            // s134 (#219): the referee need NOT live in this object's
-            // subset. Until s134 an out-of-subset referee was refused
+            // wolf-lang#221 (#219): the referee need NOT live in this object's
+            // subset. Until wolf-lang#221 an out-of-subset referee was refused
             // here while the debug tier (#116) imported it by mangled
             // symbol — so a `spawn proc` whose spawner lowered into
             // one object and whose entry shim landed in another
@@ -2254,7 +2254,7 @@ impl<'a> Fx<'a> {
                 let ty = self.sty(results[0])?;
                 let (a, b) = (self.op(args[0])?, self.op(args[1])?);
                 // LLVM's `frem` is defined as C `fmod` and lowers to
-                // the libm call by itself (`[type.float.rem]`, s156).
+                // the libm call by itself (`[type.float.rem]`, wolf-lang#350).
                 let mn = match op {
                     Opcode::Fadd => "fadd",
                     Opcode::Fsub => "fsub",
@@ -2334,7 +2334,7 @@ impl<'a> Fx<'a> {
                 self.vals.insert(results[0], Repr::Scalar(result));
             }
             Opcode::Sitofp | Opcode::Uitofp => {
-                // int → float (D54.4): the free widening direction.
+                // int → float: the free widening direction.
                 let from = self.sty(args[0])?;
                 let to = self.sty(results[0])?;
                 let a = self.op(args[0])?;
@@ -2348,7 +2348,7 @@ impl<'a> Fx<'a> {
                 self.vals.insert(results[0], Repr::Scalar(t));
             }
             Opcode::FtosiChk | Opcode::FtouiChk => {
-                // float → int (D54.4): truncate toward zero, TRAP
+                // float → int: truncate toward zero, TRAP
                 // (overflow) on out-of-range or NaN. Value is the
                 // SATURATING intrinsic (no `fptosi` UB); the trap is an
                 // explicit range+NaN test into `__wolf_rt_trap`, the
@@ -2396,7 +2396,7 @@ impl<'a> Fx<'a> {
                 self.vals.insert(results[0], Repr::Scalar(t));
             }
 
-            // kw06 (`[mem.prov.expose]`): `ptrtoint` exposes the
+            // wolf-lang#565 (`[mem.prov.expose]`): `ptrtoint` exposes the
             // pointer's provenance and `inttoptr` takes exposed
             // provenance — LLVM's own reading of the two casts.
             Opcode::PtrToInt => {
@@ -2420,7 +2420,7 @@ impl<'a> Fx<'a> {
                 let p = self.op(args[0])?;
                 let i = self.op(args[1])?;
                 let t = self.tmp();
-                // s104: power-of-two scales ride the GEP's own element
+                // `62da7cf`: power-of-two scales ride the GEP's own element
                 // stride instead of `mul` + byte GEP. Same address math
                 // to the letter — but LLVM's loop vectorizer only
                 // recognizes cross-iteration window reuse (the stencil
@@ -2458,7 +2458,7 @@ impl<'a> Fx<'a> {
                         let _ = write!(meta, ", !invariant.load !{id}");
                     }
                     if self.aligned_buf.contains(&results[0]) {
-                        // s101: the loaded value is a list buffer
+                        // `262fbed`: the loaded value is a list buffer
                         // pointer — 16-aligned-or-null by the runtime
                         // chunk type's own layout. Value metadata, not
                         // access alignment: element offsets are only
@@ -2531,7 +2531,7 @@ impl<'a> Fx<'a> {
                 self.vals.insert(results[0], repr);
             }
 
-            // ---- union slots (s257): the member at offset 0; no
+            // ---- union slots (wolf-lang#870): the member at offset 0; no
             // bitcast — the members differ in size and an aggregate
             // member has no scalar form, so this is the alloca round
             // trip SROA removes.
@@ -2628,7 +2628,7 @@ impl<'a> Fx<'a> {
                     .data
                     .get(idx as usize)
                     .ok_or_else(|| ice("data.addr names missing data"))?;
-                // kw09 (`[mem.static]`, `[abi.link.extern]`): module
+                // wolf-lang#576 (`[mem.static]`, `[abi.link.extern]`): module
                 // state is defined by exactly one object of the build
                 // (`LlvmBackend::define_static`); every other reference
                 // declares it external — as does every `extern "c"
@@ -2665,15 +2665,15 @@ impl<'a> Fx<'a> {
                             bytes_const(&d.bytes),
                         )
                     } else {
-                        // s98: a vtable — pointer-sized slots, each the
+                        // `de9b737`: a vtable — pointer-sized slots, each the
                         // address of a module function
                         // ([abi.native.dyn]); the symbols are link-time
                         // constants exactly like `func.addr`'s.
                         //
-                        // s251 (#806, #807): a slot's function need
+                        // wolf-lang#823 (#806, #807): a slot's function need
                         // not live in this object's subset — the
                         // symbol is a link-time constant exactly as
-                        // `func.addr`'s is (s134), so an out-of-subset
+                        // `func.addr`'s is (wolf-lang#221), so an out-of-subset
                         // slot is declared and named
                         // (`[abi.native.closure.object]`).
                         let mut slots = Vec::with_capacity(d.funcs.len());
@@ -2731,7 +2731,7 @@ impl<'a> Fx<'a> {
                 } else if let Some(a) = wolf_wir::atomic_intrinsic(&callee.name) {
                     self.lower_atomic(a, &args, &results)?;
                 } else if let Some(o) = wolf_wir::fence_intrinsic(&callee.name) {
-                    // kw11 (`[conc.mm.fence]`): the order, mapped.
+                    // wolf-lang#593 (`[conc.mm.fence]`): the order, mapped.
                     self.line(format!("  fence {}", llvm_order(o)));
                     for &tok in &results {
                         self.vals.insert(tok, Repr::Token);
@@ -2801,7 +2801,7 @@ impl<'a> Fx<'a> {
                 self.vals.insert(results[0], Repr::Scalar(slot));
                 self.vals.insert(results[1], Repr::Token);
             }
-            // s75: a token root over runtime-owned storage. Tokens are
+            // `c7b7f02`: a token root over runtime-owned storage. Tokens are
             // an ordering discipline, not a machine value — there is
             // nothing to emit, and that is the whole point: container
             // element traffic becomes plain `load`/`store` the
@@ -2946,7 +2946,7 @@ impl<'a> Fx<'a> {
                     Aux::Trap(k) => k,
                     _ => TrapKind::Assert,
                 };
-                // s125: an unconditional trap is already cold where it
+                // `e561c6f`: an unconditional trap is already cold where it
                 // stands — report its site inline.
                 let site = self.cur_trap_site();
                 let call = self.trap_call_line(trap_code(kind), site)?;
@@ -3182,7 +3182,7 @@ impl<'a> Fx<'a> {
         }
     }
 
-    /// kw07 (`[mem.unsafe.volatile.2]`): a volatile intrinsic call is
+    /// wolf-lang#564 (`[mem.unsafe.volatile.2]`): a volatile intrinsic call is
     /// one `load volatile`/`store volatile` of the width at its natural
     /// alignment — LLVM never elides, splits, merges or reorders a
     /// volatile access against another — with no alias-scope metadata
@@ -3218,7 +3218,7 @@ impl<'a> Fx<'a> {
         Ok(())
     }
 
-    /// kw11 (`[conc.mm.atomic.raw.3]`): one atomic intrinsic as the
+    /// wolf-lang#593 (`[conc.mm.atomic.raw.3]`): one atomic intrinsic as the
     /// LLVM atomic instruction of the width at its natural alignment,
     /// with the order mapped (`relaxed` is LLVM's `monotonic`); no
     /// alias-scope metadata, nothing declared. A CAS yields its old
@@ -3439,7 +3439,7 @@ impl<'a> Fx<'a> {
             self.refuse_runtime(callee)?;
             (callee.to_string(), Conv::Wolf)
         } else if self.m.funcs.values().any(|f| f.export && f.name == callee) {
-            // kw02: an `export fn` outside this subset — its plain
+            // wolf-lang#549: an `export fn` outside this subset — its plain
             // symbol, under the C plan it was defined with.
             (callee.to_string(), Conv::C)
         } else if self.m.funcs.values().any(|f| f.name == callee) {
@@ -3466,7 +3466,7 @@ impl<'a> Fx<'a> {
         self.emit_call_body(&format!("@\"{symbol}\""), &si, sig, args, results)
     }
 
-    /// `call.ind` (s97): the callee is a VALUE, spelled as its LLVM
+    /// `call.ind` (`18931bc`): the callee is a VALUE, spelled as its LLVM
     /// operand — always wolf-conv (the C membrane is name-based; no fn
     /// value can name a `c.*` import, refused upstream) — through the
     /// direct call's exact marshaling (target 3's parity clause). No
@@ -3512,7 +3512,7 @@ impl<'a> Fx<'a> {
             match slot {
                 Slot::Token => {}
                 Slot::Direct(ty) => {
-                    // kw02: the narrow C argument's extension, at the
+                    // wolf-lang#549: the narrow C argument's extension, at the
                     // call site as on the declaration.
                     let ext = match pmodes.get(i) {
                         Some(Mode::Sext) => " signext",
@@ -3537,7 +3537,7 @@ impl<'a> Fx<'a> {
                     self.addr(av)?
                 )),
                 Slot::CIndirect(size, align) => {
-                    // AAPCS64 B.4 (s127): the callee owns — and may
+                    // AAPCS64 B.4 (`63454f6`): the callee owns — and may
                     // write — the copy behind the pointer, so the SSA
                     // slot is copied out first; byval would be SysV's
                     // convention, not this target's.
@@ -3684,14 +3684,14 @@ impl<'a> Fx<'a> {
         } else {
             ""
         };
-        // kw02 (`[abi.c.export]`): an export widens a narrow result
+        // wolf-lang#549 (`[abi.c.export]`): an export widens a narrow result
         // for its C caller (Apple arm64 callers rely on it).
         let ret_ext = match (self.f.export, self.f.ret_ext, si.ret_comps.len()) {
             (true, Mode::Sext, 1) => "signext ",
             (true, Mode::Zext, 1) => "zeroext ",
             _ => "",
         };
-        // kw04 (`[abi.target.none.codegen]`): kernel code generation on
+        // wolf-lang#554 (`[abi.target.none.codegen]`): kernel code generation on
         // the freestanding target — no red zone (an interrupt lands on
         // the same stack), frame pointers kept, and no implicit vector
         // state. Variadic entries alone may save incoming XMM varargs
@@ -3705,7 +3705,7 @@ impl<'a> Fx<'a> {
         } else {
             ""
         };
-        // kw09 (`[abi.link.section]`): the function's code in its named
+        // wolf-lang#576 (`[abi.link.section]`): the function's code in its named
         // section (an ELF target; `LlvmBackend` refused the rest).
         let placed = if self.f.section.is_some() {
             self.f.section.clone()
@@ -3820,7 +3820,7 @@ fn float_cc(cc: FloatCc) -> &'static str {
     }
 }
 
-/// kw11: an `Order` mark as LLVM's ordering keyword.
+/// wolf-lang#593: an `Order` mark as LLVM's ordering keyword.
 fn llvm_order(o: wolf_wir::Order) -> &'static str {
     use wolf_wir::Order;
     match o {

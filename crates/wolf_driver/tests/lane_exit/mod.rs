@@ -3,13 +3,13 @@
 //!
 //! `wolf` exits 2 when the host cannot run a lane (no `cc`, no runtime
 //! library, a tier that refuses the platform) — the environment refusal
-//! every native and release gate here skips loudly (the s59 pattern).
+//! every native and release gate here skips loudly (the `7a77edd` pattern).
 //! It ALSO exits 2 on an internal compiler error: every ICE the driver
 //! reports is a stderr line `wolf <command>: ICE: …` followed by
 //! `std::process::exit(2)` (lowered WIR failing verification, the
 //! mid-end breaking the module, a backend `Internal` error, a native
 //! binary killed by a signal under `conform-run`). Read as a skip, an
-//! ICE on the native or release lane was a green gate — eg02 measured
+//! ICE on the native or release lane was a green gate — wolf-lang#473 measured
 //! it on wolf-lang#470's release ICE (`element_places_lanes.rs`).
 //!
 //! [`environment_refusal`] is the one test every gate asks before it

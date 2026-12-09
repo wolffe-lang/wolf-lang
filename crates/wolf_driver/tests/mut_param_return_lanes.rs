@@ -1,10 +1,10 @@
-//! s184 (wolf-lang#464) — `[mem.tier0.mode.mut]`: a `mut` parameter is
+//! wolf-lang#467 (wolf-lang#464) — `[mem.tier0.mode.mut]`: a `mut` parameter is
 //! initialized at every return of the callee. A path that may leave it,
 //! or any place under it (a field, an element, a map value), moved-out
 //! is E1001 on the checked, native and release lanes; a store back
 //! before the return makes it legal again.
 //!
-//! Before s184 every refused row here compiled with only W1002 (a wrong
+//! Before wolf-lang#467 every refused row here compiled with only W1002 (a wrong
 //! "never written") and native and release printed `2`: the caller's
 //! place still named the buffer the callee moved out and grew — the
 //! #460 aliasing, reached through a parameter. The checked machine
@@ -12,7 +12,7 @@
 //! element shapes. So each refused case asserts the verdict AND that
 //! the only diagnostic is E1001 (W1002 stands down beside it).
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs a `phase: run` entry on the NATIVE lane
 //! only and checks a `fail(..)` entry's phase, so it cannot see the
 //! checked machine's answer, nor lupin's.
@@ -25,7 +25,7 @@
 //! wolffe-lang/wolf-interp#141 and the map shape #144. For the versions
 //! pinned per case those cases assert the MEASURED answer; any later
 //! version must trap, so a pin bump that carries lupin forward without
-//! the mirror goes red here by name (s180's design).
+//! the mirror goes red here by name (wolf-lang#456's design).
 
 mod lane_exit;
 
@@ -61,7 +61,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run a native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -226,7 +226,7 @@ fn every_lane_pinned(
 /// (wolffe-lang/wolf-interp#146): a whole-parameter move is not
 /// seen by the caller. 0.1.41 carries #141 but not #146 (r23, the
 /// pairing bump): it still prints the original `1`. Emptied at the 0.1.42
-/// pairing (r24): 0.1.42 carries is58's #146 mirror and traps.
+/// pairing (r24): 0.1.42 carries wolf-interp#150's #146 mirror and traps.
 const PRE_MIRROR_LUPIN: &[&str] = &[];
 
 /// lupin releases whose index read ignores a moved element's mark
@@ -235,9 +235,9 @@ const PRE_MIRROR_LUPIN: &[&str] = &[];
 const PRE_ELEM_TRAP_LUPIN: &[&str] = &[];
 
 /// lupin releases whose `Map` read copies a non-`Copy` value out rather
-/// than moving it (wolffe-lang/wolf-interp#144); 0.1.41 is is56's head
-/// as eg01b measured it. Emptied at the 0.1.42 pairing (r24): 0.1.42
-/// carries is58's #144 mirror and traps.
+/// than moving it (wolffe-lang/wolf-interp#144); 0.1.41 is wolf-interp#142's head
+/// as wolf-lang#463 measured it. Emptied at the 0.1.42 pairing (r24): 0.1.42
+/// carries wolf-interp#150's #144 mirror and traps.
 const PRE_MAP_MOVE_LUPIN: &[&str] = &[];
 
 const fn refused() -> Want<'static> {

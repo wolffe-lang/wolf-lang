@@ -1,4 +1,4 @@
-/// The s51 dogfood: a fixture project depending on a second fixture
+/// The `9107242` dogfood: a fixture project depending on a second fixture
 /// package, end-to-end — `wolf.pkg` names `util` by path, resolution
 /// makes the alias a module root, and the built binary runs.
 use util

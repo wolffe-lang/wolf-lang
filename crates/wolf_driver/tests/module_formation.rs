@@ -1,4 +1,4 @@
-//! s124 acceptance — the module explains itself (D59, #145/#149).
+//! `de9593b` acceptance — the module explains itself (#145/#149).
 //!
 //! `wolf build <file>` forms the file's directory module: plain
 //! siblings are in scope, duplicates across siblings are E0302, an
@@ -12,7 +12,7 @@
 //! `corpus/resolve/` (bare_sibling, dup_bare, broken_sibling,
 //! plain_subdir, standalone_pair).
 //!
-//! Exit statuses here follow `[conf.exit]` (s169): a static
+//! Exit statuses here follow `[conf.exit]` (wolf-lang#427): a static
 //! rejection is **2**, not 1 — 1 is what a program that RAN and
 //! returned an error out of `main` exits with, and the two were
 //! indistinguishable at the process level until the clause ruled.
@@ -172,7 +172,7 @@ fn all_standalone_directory_note() {
 /// both spellings (`member: false`, a `_test.lu` name), each building
 /// alone; a plain sibling is a *shared member* visible to every one
 /// of them. A standalone mark opts the file itself out — it never
-/// shrinks the module the build forms around it (D59).
+/// shrinks the module the build forms around it.
 #[test]
 fn standalone_programs_coexist() {
     let dir = fixture(

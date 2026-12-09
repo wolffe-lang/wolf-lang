@@ -1,9 +1,9 @@
-//! The lexer (s07).
+//! The lexer.
 //!
 //! Contract: mode-stack lexing for f-strings (nested braces, format specs),
 //! `"""` dedent by closing-delimiter column, `re"…"` generalized literals,
 //! byte-exact spans, lossless trivia (the formatter's substrate). Fuzzed
-//! from day one (s01 scaffold).
+//! from day one.
 //!
 //! # Shape
 //!
@@ -11,7 +11,7 @@
 //! out — malformed input produces [`TokenKind::Error`] tokens and
 //! [`wolf_diag::Diagnostic`]s, never a failure and never a panic (the one
 //! documented precondition: sources larger than `u32::MAX` bytes are not
-//! lexable, because spans are `u32` byte offsets per D25).
+//! lexable, because spans are `u32` byte offsets).
 //!
 //! Tokens are `(kind, span)` — no owned text; text is always derived by
 //! slicing the source with the token's [`Span`]. Trivia (whitespace and
@@ -26,7 +26,7 @@
 //! present, the completion marker) carries any dangling end-of-file
 //! trivia as its leading trivia.
 //!
-//! # String token protocol (what s08 consumes)
+//! # String token protocol (what the parser consumes)
 //!
 //! Every string literal — plain `"…"`, multiline `"""`, raw `r#"…"#`,
 //! generalized `re"…"` — is one balanced episode:
@@ -44,7 +44,7 @@
 //! - [`TokenKind::StrFragment`] is a maximal run of literal text with its
 //!   *original* span — escapes (`\n`, `\u{…}`) and the `{{` / `}}` brace
 //!   escapes stay inside fragments *uncooked*; value construction is
-//!   comptime/sema work (D26), the lexer stays span-honest.
+//!   comptime/sema work, the lexer stays span-honest.
 //! - [`TokenKind::InterpOpen`] (`{`) re-enters normal tokenization; the
 //!   lexer tracks brace/paren/bracket nesting so a depth-0 `}` emits
 //!   [`TokenKind::InterpClose`] and resumes the string. A depth-0 `:`
@@ -100,9 +100,9 @@
 //! | E0107 | stray byte / character (a mid-file BOM, lone `}` in a str) |
 //! | E0108 | string/interpolation nesting deeper than [`MAX_NEST`]      |
 //! | E0109 | unterminated raw or generalized literal                    |
-//! | E0110 | malformed `char` literal (s121, `[gram.lex.char]`)         |
+//! | E0110 | malformed `char` literal (`a900b8c`, `[gram.lex.char]`)         |
 //!
-//! One rule per code (D74, s136 — wolf-lang#230): E0103 is the
+//! One rule per code (wolf-lang#236 — wolf-lang#230): E0103 is the
 //! delimiter rule (both the opening `"""` with text after it and the
 //! closing `"""` with text before it — delimiters stand alone), E0104
 //! the margin rule, E0105 the tab/space rule, and E0102 owns the bare
@@ -117,15 +117,15 @@ mod lexer;
 pub use lexer::lex;
 
 /// Diagnostic codes the lexer can emit. Stable: they participate in the
-/// differential protocol (spec/06) and the s10 catalog.
+/// differential protocol (spec/06) and the catalog.
 pub mod codes {
-    // Semantic aliases for the s10 registry entries (`wolf_diag::registry`,
+    // Semantic aliases for the registry entries (`wolf_diag::registry`,
     // the single place a code can be born).
     use wolf_diag::{Code, codes as c};
 
     pub const INVALID_ESCAPE: Code = c::E0101;
     pub const UNTERMINATED_STRING: Code = c::E0102;
-    /// D74: a `"""` delimiter that shares its line with text — the
+    /// a `"""` delimiter that shares its line with text — the
     /// opening one (text after it) or the closing one (text before it).
     pub const DELIMITER_SHARES_LINE: Code = c::E0103;
     pub const UNDER_INDENTED: Code = c::E0104;
@@ -141,7 +141,7 @@ pub mod codes {
 /// E0108 error token instead of unbounded stack growth. (Note: spec/01
 /// §1.5 sets the *semantic* nesting limit at 8 with its own diagnostic —
 /// that friendlier ceiling is enforced by the parser; this is the
-/// lexer's hard safety rail per the s07 contract.)
+/// lexer's hard safety rail per the contract.)
 pub const MAX_NEST: usize = 32;
 
 /// The 50 reserved keywords `[gram.inv.kw]`.
@@ -225,7 +225,7 @@ pub enum TokenKind {
     Underscore,
     Int,
     Float,
-    /// `'a'` — a `char` literal (s121, `[gram.lex.char]`): one Unicode
+    /// `'a'` — a `char` literal (`a900b8c`, `[gram.lex.char]`): one Unicode
     /// scalar value between single quotes; escapes stay uncooked in the
     /// span (value construction is sema work, the lexer stays
     /// span-honest, exactly as string fragments do).
@@ -302,13 +302,13 @@ pub enum TriviaKind {
     /// `//! …` inner doc comment.
     InnerDocComment,
     /// A UTF-8 byte order mark (`EF BB BF`) at byte 0 only — stripped,
-    /// never a diagnostic (D74, s136): an editor that writes one has
+    /// never a diagnostic (wolf-lang#236): an editor that writes one has
     /// not made the file wrong, and the formatter keeps it in place.
     /// Anywhere else the same three bytes are a stray character
     /// (E0107).
     Bom,
     /// `#!…` on the FIRST line of a file only — the interpreter
-    /// directive of an executable script (s53). Trivia, not a comment:
+    /// directive of an executable script (`de9ad24`). Trivia, not a comment:
     /// it is not `//`-shaped, it carries no prose, and it is legal at
     /// exactly one byte offset in a translation unit (`#!` anywhere
     /// else is still the stray-byte error it always was).

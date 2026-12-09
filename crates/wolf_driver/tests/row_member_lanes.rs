@@ -1,10 +1,10 @@
-//! s258 (o1, wolf-lang#879) — a member read and a method call on a `!T`
+//! wolf-lang#880 (o1, wolf-lang#879) — a member read and a method call on a `!T`
 //! are E0409 on every wolfgang machine. `[type.row.operand]`: a `!T` is
 //! two values, never one, and no operator reads it; "a member read
 //! (`r.len`, `r.field`) and a method call (`r.f(…)`) on a `!T` are the
 //! same refusal, E0409 at the base, with the same handle-first note".
 //!
-//! Measured at the control, wolf 0.2.34 (`9da7bdc`, kasumi,
+//! Measured at the control, wolf 0.2.34 (`9da7bdc`,
 //! `docs/s258-row-member.md`): `rows/negative/row_operand_member.lu`
 //! was `unsupported` ("members on this type (the std surface)") and
 //! `row_operand_method.lu` `unsupported` ("methods on builtin types
@@ -15,12 +15,12 @@
 //!
 //! lupin 0.1.55 (the 0.2.34 pairing, record commit `e642f26`) predates
 //! the mirror: its run of the two witnesses is pinned by that version
-//! AND commit (s180's design, raw_align_lanes' shape), so a newer lupin
+//! AND commit (wolf-lang#456's design, raw_align_lanes' shape), so a newer lupin
 //! that still runs them reds by name, and a development build carrying
 //! the mirror (which still reports the last released version, at
 //! another commit) is held to the clause. wolf-interp owes the mirror.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only; this
 //! holds the checked machine (`conform-run --checked`) and release to
 //! the same answer, and the three older `row_operand_*` rows to theirs.
@@ -78,7 +78,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane. `None` is the s59 environment skip, named on
+/// One wolfgang lane. `None` is the `7a77edd` environment skip, named on
 /// stderr — never an ICE (lane_exit), never the checked machine.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -163,7 +163,7 @@ fn corpus(rel: &str) -> PathBuf {
 type Pin = (&'static str, &'static str, &'static str, &'static str);
 
 /// lupin 0.1.55, the 0.2.34 pairing, runs each witness, reading the
-/// payload through the row (measured on kasumi, s258): one pin per row.
+/// payload through the row (measured, wolf-lang#880): one pin per row.
 const MEMBER_PRE_MIRROR: &[Pin] = &[
     ("0.1.55", "e642f26", "exit(0)", "n: 1\n"),
     ("0.1.56", "28547b4", "exit(0)", "n: 1\n"),

@@ -1,10 +1,10 @@
-//! s134 (#219) — a proc may be spawned from any module, on the release
+//! wolf-lang#221 (#219) — a proc may be spawned from any module, on the release
 //! tier, under EVERY partition.
 //!
-//! lobo ws13 measured the shape: `spawn proc` in a non-entry module
+//! lobo measured the shape: `spawn proc` in a non-entry module
 //! built and ran natively and refused on `wolf build --release` with
 //! `func.addr of @work.run.task0.entry outside this object's subset`
-//! — #136's proc twin, one partition over. The s117 `refs=` edge keeps
+//! — #136's proc twin, one partition over. The `dde12aa` `refs=` edge keeps
 //! a spawner and its entry shim in one CLUSTER; the per-module
 //! partition (`WOLF_MIDEND=0`, the measurement mode lobo's gauntlet
 //! runs in while #146 is open) never consulted it: the shim is
@@ -17,7 +17,7 @@
 //! every lane; this test pins the PARTITION that broke, because with
 //! the whole-program phase on a thirty-line program is one cluster
 //! and the refusal cannot fire. Hosts without a release tier skip
-//! loudly (the s59 pattern).
+//! loudly (the `7a77edd` pattern).
 
 mod lane_exit;
 
@@ -102,7 +102,7 @@ fn a_proc_spawned_from_a_leaf_module_runs_on_release_under_both_partitions() {
     }
 }
 
-/// The checked half. Until s226 the checked machine ran no structured
+/// The checked half. Until wolf-lang#657 the checked machine ran no structured
 /// concurrency (C1 deferred) and refused this proc spawn by name, the
 /// construct and its span riding the record as extension keys (#219,
 /// `[proto.record.ext]`). It runs the proc now (`[exec.checked.task]`):

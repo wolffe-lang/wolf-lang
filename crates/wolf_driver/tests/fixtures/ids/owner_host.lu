@@ -1,5 +1,5 @@
 //! member: false
-//! s236 (wolf-lang#701; `[os.fs.owner]`) — what the owner calls answer
+//! wolf-lang#747 (wolf-lang#701; `[os.fs.owner]`) — what the owner calls answer
 //! ON A HOST, where nothing may change an owner: a call that leaves
 //! both ids alone, a call that names the owner the file already has (by
 //! path, on a link itself, and on a handle), the rows for a missing

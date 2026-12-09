@@ -3,7 +3,7 @@
 //! the terminal, so the report caps and then says how many it held back
 //! and how to see them (`--error-limit`).
 //!
-//! Exit statuses here follow `[conf.exit]` (s169): a static
+//! Exit statuses here follow `[conf.exit]` (wolf-lang#427): a static
 //! rejection is **2**, not 1 — 1 is what a program that RAN and
 //! returned an error out of `main` exits with, and the two were
 //! indistinguishable at the process level until the clause ruled.

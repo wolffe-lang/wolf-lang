@@ -49,7 +49,7 @@ impl DiagnosticsBatch {
     }
 }
 
-/// A type-at-position answer (the s13–s17 typed subset).
+/// A type-at-position answer (the typed subset).
 pub struct HoverResult {
     /// Rendered wolf source: `name: ty`, a bare type, or an item
     /// header (`fn count`).
@@ -60,7 +60,7 @@ pub struct HoverResult {
     pub span: Span,
 }
 
-/// A navigation answer (s133): a name token's location — the
+/// A navigation answer (wolf-lang#210): a name token's location — the
 /// declaration for `definition`, one use for `references` — plus the
 /// token at the cursor that asked (`origin`, for `LocationLink`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,7 +123,7 @@ pub(crate) struct PackageAnalysis {
     /// withheld from `diagnostics` while any body is `NotYetCheckable`
     /// (the CLI's conservatism ledger, mirrored).
     pub(crate) typecheck: Option<wolf_sema::Typecheck>,
-    /// Every loaded file's real path (s235). A std or dependency file
+    /// Every loaded file's real path (wolf-lang#726). A std or dependency file
     /// DISPLAYS as `std://…`/`pkg://…` (D7: diagnostics and interfaces
     /// never leak a tree's location), but navigation into it must name
     /// a file an editor can open. Empty before the resolve rung.
@@ -334,7 +334,7 @@ impl Snapshot {
 
         // Rung 3: resolve the single-entry package through the overlay,
         // against the std and dependency trees the host's resolver
-        // names for the package root (s235: `wolf build`'s order).
+        // names for the package root (wolf-lang#726: `wolf build`'s order).
         let roots = self.roots_for(crate::overlay::normalize(entry).parent()?);
         let mut loader = OverlayLoader::new(entry, overlays, &mut sm)?.with_roots(roots);
         let res =
@@ -412,15 +412,15 @@ impl Snapshot {
         self.guard(|| self.type_at_impl(entry, offset))
     }
 
-    /// Def-of-symbol — the s52 name for [`Snapshot::definition`]
-    /// (s133 moved the answer from a by-name lookup onto the binding
+    /// Def-of-symbol — the name for [`Snapshot::definition`]
+    /// (wolf-lang#210 moved the answer from a by-name lookup onto the binding
     /// table; the surface is unchanged).
     pub fn def_of(&self, entry: &Path, offset: u32) -> Result<Option<DefResult>, Cancelled> {
         self.definition(entry, offset)
     }
 
     /// The document outline, from the parse tree alone (answers on
-    /// broken and unresolved code — D22's resilience paying out).
+    /// broken and unresolved code — resilience paying out).
     pub fn document_symbols(&self, path: &Path) -> Result<Option<Vec<DocSymbol>>, Cancelled> {
         self.guard(|| {
             self.begin();
@@ -433,7 +433,7 @@ impl Snapshot {
     }
 
     /// The documentation surface of the package around `entry` — the
-    /// same model `wolf doc` renders and hover reads (s53). `Ok(None)`
+    /// same model `wolf doc` renders and hover reads (`de9ad24`). `Ok(None)`
     /// when the entry never reached resolution.
     pub fn docs(
         &self,
@@ -493,7 +493,7 @@ impl Snapshot {
         // A method call that resolved to a top-level `fn` — a std data
         // type's home-module method (`[type.method.home]`) above all —
         // answers that function's signature and doc comment, read from
-        // its own file (s235). Fields and `impl` methods keep the typed
+        // its own file (wolf-lang#726). Fields and `impl` methods keep the typed
         // answer below.
         if let Some(hit) = tb
             .member_refs
@@ -522,7 +522,7 @@ impl Snapshot {
             .iter()
             .filter(|(s, _)| s.lo <= offset && offset < s.hi)
             .min_by_key(|(s, _)| s.hi - s.lo)?;
-        // A subscript inside a 1-origin scope states the mode (D61,
+        // A subscript inside a 1-origin scope states the mode (
         // `[gram.attr.index]`): the shift is invisible in the source,
         // so the hover is where it becomes visible.
         let doc = if tc.sigs.origins.origin_at(*span) == 1
@@ -601,7 +601,7 @@ fn item_header_at(root: &GreenNode, src: &[u8], offset: u32) -> Option<HoverResu
     if !(name_tok.span.lo <= offset && offset < name_tok.span.hi) {
         return None;
     }
-    // ONE doc-comment model (s53): hover reads what `wolf doc` reads.
+    // ONE doc-comment model (`de9ad24`): hover reads what `wolf doc` reads.
     let doc = crate::docs::first_token(item)
         .and_then(|t| crate::docs::outer_doc(t, src))
         .map(|d| d.text);
@@ -808,7 +808,7 @@ fn symbol_of(node: &GreenNode, src: &[u8], nested: bool) -> Option<DocSymbol> {
             };
             // Binding names live in the pattern; take the first
             // binder's first identifier (a comma group has several —
-            // D63).
+            // a binding group).
             let binders = wolf_ast::binding_binders(node);
             let pat = binders.iter().find_map(|b| b.pattern)?;
             let first = pattern_idents(pat).next()?;

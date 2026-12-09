@@ -1,4 +1,4 @@
-//! kw02 (wolf-lang#513, #521, #514; STATUS #31 K9(b) = B, #32 R1): a
+//! wolf-lang#549 (wolf-lang#513, #521, #514; STATUS #31 K9(b) = B, #32 R1): a
 //! wolf function is called from C, and calls C, by the C ABI on both
 //! compiling tiers, with `*T` crossing in both directions
 //! (`[abi.c.export]`, `[abi.c.import]`, `[abi.c.types]`).
@@ -22,17 +22,17 @@
 //!    bodyless `extern "c" fn`s of the same shapes; two C callees write
 //!    through wolf pointers (a `calloc`'d `*u8` and a `*Big`) and wolf
 //!    reads the writes back. The narrow arguments are the ones clang's
-//!    callees read as already extended (kasumi measured `kc_ints` wrong
+//!    callees read as already extended (measured: `kc_ints` wrong
 //!    under clang and right under gcc before the C plan extended them).
 //!
 //! At trunk 10a16d87 neither fixture built (E1302 on the pointer
 //! parameters); with the pointers removed, `export fn` was a mangled,
 //! wolf-convention symbol and `--release` dropped it, and a call into a
-//! hand-declared extern was refused at codegen (kasumi,
-//! `~/lanes/kw02/evidence/cwit-trunk.log`).
+//! hand-declared extern was refused at codegen (wolf-lang#549's evidence,
+//! `cwit-trunk.log`).
 //!
 //! The link is unix-shaped (`cc`, the platform's pthread/dl/m set), so
-//! windows is a loud skip: its C plan is the s60a BRING-UP (aggregates
+//! windows is a loud skip: its C plan is the wolf-lang#207 BRING-UP (aggregates
 //! by value refused by shape) and its link is a COFF linker's.
 
 mod lane_exit;
@@ -89,7 +89,7 @@ fn cc() -> String {
 /// the release tier's host refusal (a loud skip). Anything else that
 /// stops the build fails the gate: `wolf build` exits 2 for a compile
 /// error too, and at trunk 10a16d87 that exit read as an environment
-/// skip and both witnesses passed vacuously (kasumi,
+/// skip and both witnesses passed vacuously (see
 /// `evidence/red-0fece716-gcc.log`, four `SKIP` lines naming E1302).
 fn wolf_objects(src: &Path, tier: &str, dir: &Path) -> Option<Vec<PathBuf>> {
     let mut cmd = Command::new(wolf());

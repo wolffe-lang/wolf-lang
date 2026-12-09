@@ -1,5 +1,5 @@
-//! Human-renderer snapshots over *real* lexer diagnostics — the s07
-//! shapes the s10 contract names: the dedent-margin two-locus case
+//! Human-renderer snapshots over *real* lexer diagnostics — the
+//! shapes the contract names: the dedent-margin two-locus case
 //! (primary on the offending line, secondary on the margin) and a
 //! machine-applicable suggestion born in the lexer.
 
@@ -25,7 +25,7 @@ fn render_all(src: &str) -> String {
     out
 }
 
-/// The s07 dedent diagnostic: two loci — the under-indented line and
+/// The dedent diagnostic: two loci — the under-indented line and
 /// the closing `"""` whose whitespace sets the margin.
 #[test]
 fn e0104_dedent_two_locus() {

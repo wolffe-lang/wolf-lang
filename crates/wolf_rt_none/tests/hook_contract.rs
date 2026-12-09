@@ -1,4 +1,4 @@
-//! kw12: the freestanding runtime against a recording allocator hook,
+//! wolf-lang#592: the freestanding runtime against a recording allocator hook,
 //! on the host (`[abi.target.none.alloc]`'s hook contract, checked
 //! call by call). The test binary IS the program: it defines
 //! `wolf_alloc`, `wolf_free` and `wolf_trap` the way a kernel would, and

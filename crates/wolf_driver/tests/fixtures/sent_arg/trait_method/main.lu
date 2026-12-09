@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): a trait method through a bound, the channel inside the receiver.
+// wolf-lang#697 (wolf-lang#665): a trait method through a bound, the channel inside the receiver.
 trait Sink {
     fn put(self, s: str)
 }

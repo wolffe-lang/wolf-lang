@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, unsound, refused): the helper is handed a struct and spawns with its string field.
+// wolf-lang#727 (wolf-lang#678, unsound, refused): the helper is handed a struct and spawns with its string field.
 fn child(s: str, n: int) -> int {
     time_sleep_ms(300)
     print("child sees: {s}")

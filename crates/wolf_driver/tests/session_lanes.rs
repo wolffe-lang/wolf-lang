@@ -1,4 +1,4 @@
-//! s290 (`[os.proc.session]`, `[os.term.session]`) — a child started in
+//! wolf-lang#1089 and #1102 (`[os.proc.session]`, `[os.term.session]`) — a child started in
 //! a new session, and this process into a session of its own, on the
 //! checked machine (`conform-run --json --checked`) and as native and
 //! release binaries, linux also under `taskset` on four CPUs.
@@ -61,7 +61,7 @@ fn sibling_lupin() -> Option<PathBuf> {
     None
 }
 
-/// The lupin releases that predate wolf-interp's mirror of s290: each
+/// The lupin releases that predate wolf-interp's mirror of wolf-lang#1089 and #1102: each
 /// answers a program naming the three calls "does not resolve".
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.60"];
 

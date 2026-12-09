@@ -1,5 +1,5 @@
 //! One reviewed insta snapshot per lexer diagnostic code (E0101–E0109) —
-//! the s01 habit, enforcement tightening in s10. Snapshots capture the
+//! a habit from the start, enforced more tightly later. Snapshots capture the
 //! full structured value: code, severity, span, message, notes.
 
 mod util;
@@ -43,7 +43,7 @@ fn e0103_tokens_after_opening_multiline() {
     diag_snapshot("e0103", "let p = \"\"\"oops\n    a\n    \"\"\"\n");
 }
 
-/// D74 (s136, wolf-lang#230): the closing delimiter sharing its line
+/// wolf-lang#236, wolf-lang#230: the closing delimiter sharing its line
 /// is the SAME rule as the opening one — delimiters stand alone — and
 /// answers E0103, not E0104.
 #[test]
@@ -51,7 +51,7 @@ fn e0103_closing_delimiter_shares_line() {
     diag_snapshot("e0103_closing", "let p = \"\"\"\n    a\n    b\"\"\"\n");
 }
 
-/// D74: the bare `{` in a plain string is E0102 (the interpolation it
+/// the bare `{` in a plain string is E0102 (the interpolation it
 /// opened never closes before the line ends), not E0109 for the
 /// generalized literal the `world"` happened to open inside it.
 #[test]
@@ -59,14 +59,14 @@ fn e0102_bare_brace_opens_an_interpolation() {
     diag_snapshot("e0102_bare_brace", "print(\"hello {world\")\nlet t = 1\n");
 }
 
-/// D74: the same bare `{` with plain code after it — the interpolation
+/// the same bare `{` with plain code after it — the interpolation
 /// reaches the line end still open; the next line lexes cleanly.
 #[test]
 fn e0102_bare_brace_code_to_line_end() {
     diag_snapshot("e0102_bare_brace_code", "let s = \"a {b\nlet t = 1\n");
 }
 
-/// D74: a byte order mark in the MIDDLE of a file is a stray character;
+/// a byte order mark in the MIDDLE of a file is a stray character;
 /// at byte 0 it is trivia (`lexer_tests::bom_at_file_start_is_trivia`).
 #[test]
 fn e0107_bom_mid_file() {
@@ -94,8 +94,8 @@ fn e0107_stray_byte() {
     diag_snapshot("e0107", "let $ = 1\n");
 }
 
-/// s252 (wolf-lang#800, yew G11): `~` is not wolf's bitwise not — `!`
-/// on an integer is (`[type.int.not]`, ruling #51 A over B `~`). The
+/// wolf-lang#824 (wolf-lang#800, yew G11): `~` is not wolf's bitwise not — `!`
+/// on an integer is (`[type.int.not]`, chosen over a `~`). The
 /// refusal says so and offers the spelling, machine-applicable; the
 /// fixed source lexes clean (`~~x` becomes `!!x`).
 #[test]
@@ -174,7 +174,7 @@ fn e0110_unterminated() {
 #[test]
 fn e0110_surrogate_escape() {
     // The surrogate gap refused at the literal — the same domain the
-    // trapping `int as char` cast enforces at run time (D58).
+    // trapping `int as char` cast enforces at run time.
     diag_snapshot("e0110_surrogate", "let c = '\\u{D800}'\n");
 }
 

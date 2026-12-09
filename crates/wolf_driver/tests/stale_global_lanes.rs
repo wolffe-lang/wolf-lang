@@ -1,4 +1,4 @@
-//! s214 (wolf-lang#598, P0): a call clobbers the memory its callee may
+//! wolf-lang#607 (wolf-lang#598, P0): a call clobbers the memory its callee may
 //! write. A store to a module `var`, to storage behind `extern "c" let`,
 //! or through any raw pointer is never forwarded across a call, and a
 //! load before a call is never reused after it (`[mem.static.2]`,
@@ -15,8 +15,8 @@
 //! own rule (a call kills every non-exhaustive region's availability)
 //! was right and never saw the load.
 //!
-//! Rows, each seen red at 294d626d on kasumi
-//! (`~/lanes/s214/evidence/`, digests in the PR):
+//! Rows, each seen red at 294d626d
+//! (wolf-lang#607's evidence, digests in the PR):
 //!
 //! 1. the issue's witness and a read-call-read (`corpus/memory/
 //!    static_var_call_writes.lu`): native and release printed `0 0 0`;
@@ -111,7 +111,7 @@ fn rt_staticlib() -> PathBuf {
     rt
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();

@@ -1,8 +1,8 @@
-//! kw01 (K13 and K7, STATUS #31 — wolf-lang#519, #524): the attribute
+//! wolf-lang#543 (K13 and K7, STATUS #31 — wolf-lang#519, #524): the attribute
 //! set is closed on every wolfgang lane, `#[cfg(target = …)]` is
 //! evaluated, and `"c"` is the only ABI string.
 //!
-//! Measured at trunk 12a56b22 (kasumi, `~/lanes/kw01/evidence/
+//! Measured at trunk 12a56b22 (wolf-lang#543's evidence, `
 //! red-trunk-12a56b22-rows.log`): every refused row RAN on `--checked`,
 //! `--native` and `--release` (`exit(0)`; `attr_thread_local` was
 //! refused later, at `mem`, for the module `var`), the two arch-gated
@@ -13,11 +13,11 @@
 //! pre-mirror (the lupin half is wolf-interp#174); a newer lupin
 //! must answer what the compiler answers. 0.1.45 (the 0.2.22 pairing,
 //! r27) still reads none, measured, and is pinned with 0.1.44's answers
-//! but one: is68's wide scalar pass (#138) types the freestanding-gated
+//! but one: wolf-interp#172's wide scalar pass (#138) types the freestanding-gated
 //! code `cfg_target_freestanding.lu` keeps, so 0.1.45 answers
 //! `fail(E0401)` there where 0.1.44 declined it `unsupported` — the same
 //! unread `cfg`, reached one pass sooner. 0.1.46 (the 0.2.23 pairing,
-//! r28) carries is70's mirror (#174): every refused row and both `cfg`
+//! r28) carries wolf-interp#189's mirror (#174): every refused row and both `cfg`
 //! rows answer the compiler's column, so their pins are dropped; the
 //! control `attr_implemented_set.lu` stays `unsupported` (lupin declines
 //! its `comptime fn`) and is carried to 0.1.46, to 0.1.47 (the 0.2.24
@@ -64,7 +64,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// The native and release lanes need `libwolf_rt.a` beside `wolf`;
-/// without it they SKIP and the gate measures one lane (kw01 met this
+/// without it they SKIP and the gate measures one lane (wolf-lang#543 met this
 /// as a vacuous green at trunk). Build it first.
 fn ensure_rt_staticlib() {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -77,7 +77,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip (never an ICE).
+/// One wolfgang lane; `None` is the `7a77edd` environment skip (never an ICE).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
     let out = Command::new(wolf())
@@ -246,13 +246,13 @@ fn an_unimplemented_repr_is_refused() {
     refused("grammar/attr_repr_unimplemented.lu", &["E0817"]);
 }
 
-/// lc00's line: three refusals, one per item.
+/// The bogus `repr` line: three refusals, one per item.
 #[test]
 fn every_item_of_a_bogus_repr_line_is_refused() {
     refused("grammar/attr_repr_bogus.lu", &["E0817", "E0817", "E0817"]);
 }
 
-/// kw09 implemented `#[section]` (`[abi.link.section]`, K6); what stays
+/// wolf-lang#576 implemented `#[section]` (`[abi.link.section]`, K6); what stays
 /// E0817 is the attribute on a `const` (no storage) and Rust's
 /// `link_section` spelling.
 #[test]
@@ -280,7 +280,7 @@ fn a_cfg_predicate_wolf_does_not_decide_is_refused() {
     refused("grammar/cfg_predicate_unknown.lu", &["E0817"]);
 }
 
-/// wolf-lang#524: kw00's interrupt handler.
+/// wolf-lang#524: the audit's interrupt handler.
 #[test]
 fn an_abi_string_other_than_c_is_refused() {
     refused("grammar/extern_abi_interrupt.lu", &["E0818"]);
@@ -394,19 +394,19 @@ fn the_implemented_attributes_still_compile() {
                 verdict: "unsupported",
                 stdout: "",
             },
-            // r40: measured on the published 0.1.56 archive.
+            // wolf-lang#897: measured on the published 0.1.56 archive.
             Pin {
                 version: "0.1.56",
                 verdict: "unsupported",
                 stdout: "",
             },
-            // r41: the published .57 still refuses the same comptime fn.
+            // wolf-lang#973 and #985: the published .57 still refuses the same comptime fn.
             Pin {
                 version: "0.1.57",
                 verdict: "unsupported",
                 stdout: "",
             },
-            // r41 resume: the published .58 still refuses this comptime fn.
+            // wolf-lang#973 and #985 resume: the published .58 still refuses this comptime fn.
             Pin {
                 version: "0.1.58",
                 verdict: "unsupported",
@@ -419,19 +419,19 @@ fn the_implemented_attributes_still_compile() {
                 verdict: "unsupported",
                 stdout: "",
             },
-            // r43: the 0.1.60 candidate at 17bd522 still refuses the comptime fn.
+            // wolf-lang#1067 and #1070: the 0.1.60 candidate at 17bd522 still refuses the comptime fn.
             Pin {
                 version: "0.1.60",
                 verdict: "unsupported",
                 stdout: "",
             },
-            // r44: the 0.1.61 candidate at a10cbe5 still refuses the comptime fn.
+            // wolf-lang#1097: the 0.1.61 candidate at a10cbe5 still refuses the comptime fn.
             Pin {
                 version: "0.1.61",
                 verdict: "unsupported",
                 stdout: "",
             },
-            // r45: so does the 0.1.62 candidate at 72eff3c.
+            // wolf-lang#1106: so does the 0.1.62 candidate at 72eff3c.
             Pin {
                 version: "0.1.62",
                 verdict: "unsupported",

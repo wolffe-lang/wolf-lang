@@ -1,9 +1,9 @@
-//! s169 — the outcome surface (`wolf-lang#150`, `#343`, `#32`).
+//! wolf-lang#427 — the outcome surface (`wolf-lang#150`, `#343`, `#32`).
 //!
 //! The record is what every other tool in this organisation believes:
 //! wolf-book's sample runner, wolf-std's rig, lobo's corpus driver and
 //! boreutils' `difftest` all read `conform-run`'s verdict as the
-//! compiler's answer about a program. Until s169 that verdict could
+//! compiler's answer about a program. Until wolf-lang#427 that verdict could
 //! not say **"this program is fine"** — the default lane completed the
 //! whole static ladder, lowered clean, and stamped `unsupported`,
 //! which is a claim about the PROGRAM (`[proto.record.unsupported]`:
@@ -170,7 +170,7 @@ fn an_illegal_program_is_a_rejection_not_a_refusal() {
 // ------------------------------------------------- the trap message --
 
 /// `[proto.record.trap]`. The program's own words for its fault reach
-/// the record. Before s169 `stdout_inline` — the field that carries a
+/// the record. Before wolf-lang#427 `stdout_inline` — the field that carries a
 /// program's OUTPUT — was the only channel a runner had for this, and
 /// the checked machine evaluated the message and threw it away.
 #[test]
@@ -243,7 +243,7 @@ fn build_status(dir: &Path) -> (i32, String) {
 /// is the whole clause: 1 is what a program that RAN and returned an
 /// error exits with, and the two were indistinguishable at the process
 /// level. wolf-book's runner carried four pin bumps of false-green
-/// `run(exit=1)` fences on exactly this confusion (bs46).
+/// `run(exit=1)` fences on exactly this confusion (wolf-book#51).
 #[test]
 fn a_static_rejection_exits_two_and_never_collides_with_a_run() {
     let bad = fixture("exit-illegal", ILLEGAL);

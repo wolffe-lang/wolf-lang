@@ -1,4 +1,4 @@
-//! s213 (wolf-lang#572, #575, #577, #579): the four gaps PAX worked
+//! `bc173bf` (wolf-lang#572, #575, #577, #579): the four gaps PAX worked
 //! around, on four machines — the checked machine, native, release and
 //! lupin — over the corpus rows each clause names:
 //!
@@ -7,13 +7,13 @@
 //! - `[mem.unsafe.raw.5]` (#577): `memory/raw_field_store*.lu` and
 //!   `memory/raw_ub_misaligned_repr_c_field_store.lu` — a store to a
 //!   field of a raw element, L4 asked of the element;
-//! - `[type.int.not]` (#575, ruling #51 = A): `typecheck/int_not_*.lu` —
+//! - `[type.int.not]` (#575, answer A): `typecheck/int_not_*.lu` —
 //!   `!` on an integer is its complement;
-//! - `[type.fn.never]` (#572, ruling #50 = A): `typecheck/fn_never_*.lu` —
+//! - `[type.fn.never]` (#572, answer A): `typecheck/fn_never_*.lu` —
 //!   a call to a `-> never` fn is bottom.
 //!
-//! Measured at trunk 294d626d = the v0.2.24 archive (kasumi,
-//! `~/lanes/s213/evidence/probes-trunk-archive.log`,
+//! Measured at trunk 294d626d = the v0.2.24 archive (evidence of `bc173bf`,
+//! `probes-trunk-archive.log`,
 //! `probes2-trunk-archive.log`): every qualified read was `unsupported`
 //! on the three compiling machines ("a member access without a recorded
 //! type", "module items in checked execution"); every field store was
@@ -94,7 +94,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -386,7 +386,7 @@ fn a_raw_field_store_outside_unsafe_is_e1301() {
     agree("memory/raw_field_store_outside_unsafe.lu", E1301, &[]);
 }
 
-/// `[mem.unsafe.raw.4]`/`.5` (#577, s209's question): the store asks
+/// `[mem.unsafe.raw.4]`/`.5` (#577, wolf-lang#587's question): the store asks
 /// row L4 of the ELEMENT — a plain `#[repr(c)]` `{u32, u64}` 4 past an
 /// 8-aligned address is L4 at `s[0].a`; the compiled tiers run it
 /// undefined.
@@ -401,7 +401,7 @@ fn a_misaligned_repr_c_element_store_is_row_l4() {
     );
 }
 
-/// `[type.int.not]` (#575, ruling #51 = A): `!` on an integer is its
+/// `[type.int.not]` (#575, A): `!` on an integer is its
 /// complement at the operand's width; a byte widens to `int`; a float
 /// stays E0409.
 #[test]
@@ -420,7 +420,7 @@ fn bang_on_an_integer_is_its_complement() {
     agree("typecheck/int_not_float.lu", E0409, NO_PIN);
 }
 
-/// `[type.fn.never]` (#572, ruling #50 = A): a call to a `-> never` fn is
+/// `[type.fn.never]` (#572, A): a call to a `-> never` fn is
 /// bottom — the issue's witness runs, its trap twin stops at the
 /// callee's `assert(false)`, a bodyless `extern "c" fn` fits the
 /// handler; a reachable end or a `return` is E0401.

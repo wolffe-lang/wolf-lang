@@ -1,7 +1,7 @@
-//! s260 (wolf-lang#642, `[os.fs.copy]`, R-s260-1) — a copy whose write
+//! wolf-lang#896 (wolf-lang#642, `[os.fs.copy]`) — a copy whose write
 //! fails keeps what it read, on every machine.
 //!
-//! Until s260 the read/write rung read up to `max` bytes, the write
+//! Until wolf-lang#896 the read/write rung read up to `max` bytes, the write
 //! failed, and the call answered `io` with the source already past the
 //! bytes: t06 replayed the issue at 0.2.34 (`9da7bdc`) and at trunk
 //! `06cff722`, `copy=-2 os_error=28 (No space left on device)
@@ -19,7 +19,7 @@
 //! the by-path row is that machine's witness).
 //!
 //! lupin 0.1.55 (the 0.2.34 pairing, record commit `e642f26`) loses the
-//! bytes too, measured on kasumi, and so does 0.1.56 (the 0.2.35 pairing,
+//! bytes too, as measured, and so does 0.1.56 (the 0.2.35 pairing,
 //! record commit `28547b4`): each run of the failed-write row is pinned
 //! by version AND commit, so a newer lupin that still loses them
 //! reds by name (wolf-interp owes the mirror). It declines `/dev/full`
@@ -70,7 +70,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane. `None` is the s59 environment skip, named on
+/// One wolfgang lane. `None` is the `7a77edd` environment skip, named on
 /// stderr — never an ICE (lane_exit), never the checked machine.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -168,7 +168,7 @@ fn corpus(rel: &str) -> PathBuf {
 /// (version, record commit, verdict, stdout).
 type Pin = (&'static str, &'static str, &'static str, &'static str);
 
-/// lupin 0.1.55 and 0.1.56 lose the 17 bytes (kasumi, s260): the source
+/// lupin 0.1.55 and 0.1.56 lose the 17 bytes (wolf-lang#896): the source
 /// stands at 17, the retry is `eof` and `main`'s `?` ends the run with it.
 const FAILED_WRITE_PRE_MIRROR: &[Pin] = &[
     (

@@ -1,7 +1,7 @@
-//! s75 acceptance (wolf-lang#77): `List` element access is memory the
+//! `c7b7f02` acceptance (wolf-lang#77): `List` element access is memory the
 //! optimizer can see.
 //!
-//! s44 measured element access at 44–92 ns against C's 0.2–1.0 and
+//! `8e6216b` measured element access at 44–92 ns against C's 0.2–1.0 and
 //! found zero vector instructions in the whole suite, because every
 //! `xs[i]` lowered to `__wolf_rt_list_read(hdr, i, slot)` (named
 //! `__wolf_rt_list32_read` since wolf-lang#1177) — an opaque
@@ -49,7 +49,7 @@ fn write_case(case: &str, src: &str) -> PathBuf {
 
 /// The release tier's whole-module IR for one program; `None` (with a
 /// loud SKIP) where the tier refuses this host by name (linux/x86-64
-/// + macOS/aarch64 since s127 — the s59 pattern).
+/// + macOS/aarch64 since `63454f6` — the `7a77edd` pattern).
 fn release_ir(case: &str, src: &str) -> Option<String> {
     let entry = write_case(case, src);
     let out = entry.with_extension("ll");
@@ -237,7 +237,7 @@ fn main() -> !int {
 }
 
 /// The acceptance clause: a `List` loop LLVM will vectorize. `daxpy`
-/// is the shape family A exists to measure, and s44 measured zero
+/// is the shape family A exists to measure, and `8e6216b` measured zero
 /// vectorized loops across the entire suite.
 #[test]
 fn a_list_loop_reaches_the_vectorizer() {

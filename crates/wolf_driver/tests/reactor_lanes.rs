@@ -1,7 +1,7 @@
-//! s239 (wolf-lang#750, #751) — a park at the descriptor limit, on every
+//! wolf-lang#760 (wolf-lang#750, #751) — a park at the descriptor limit, on every
 //! machine. `[os.net.reactor]`, `[os.fs.error]`.
 //!
-//! Until s239 the native runtime made its readiness set (`epoll_create1`
+//! Until wolf-lang#760 the native runtime made its readiness set (`epoll_create1`
 //! and an `eventfd` on linux, a `kqueue` on macOS) at the first call that
 //! parked, and ASSERTED that the host gave it. A process that had used
 //! its descriptors up before it first parked ended there: a panic in a
@@ -23,14 +23,14 @@
 //! lupin 0.1.52 and 0.1.53 (0.2.30's pairing) predated the mirror: their
 //! net family did not set `os_error()` (#751's lupin half), and their
 //! answers were pinned by version and release commit as pre-mirror
-//! (s180's design). 0.1.54 (0.2.31's pairing) carries it, measured. lupin refuses `os_signal_wait_fd` BY
-//! NAME on every version — ruling #73's R6 (it admits no `unsafe` and
+//! (wolf-lang#456's design). 0.1.54 (0.2.31's pairing) carries it, measured. lupin refuses `os_signal_wait_fd` BY
+//! NAME on every version — answer R6 (it admits no `unsafe` and
 //! std has no `poll`) — so `unsupported` is its ruled answer there, not
 //! a pre-mirror one.
 
 //!
-//! s243 (wolf-lang#763, `[os.signal.hub]`): the signal hub (two pipes
-//! and a drain thread) the same way. Until s243 the first
+//! wolf-lang#772 (wolf-lang#763, `[os.signal.hub]`): the signal hub (two pipes
+//! and a drain thread) the same way. Until wolf-lang#772 the first
 //! `os_signal_listen` or `os_signal_wait` made it and asserted, so a
 //! process at its descriptor limit ended at its first listen. Now a
 //! program that names a call which makes the hub makes it before `main`
@@ -58,7 +58,7 @@ const LIMIT: u64 = 32;
 
 /// The lupin releases that predate #751's mirror, each with the commit
 /// its release archive reports. Empty since the 0.2.31 pairing: 0.1.54
-/// (r36) carries it (wolf-interp is76, #250), measured; 0.1.52 (digest
+/// (r36) carries it (wolf-interp#250), measured; 0.1.52 (digest
 /// f5194b74…, `025428b`) and 0.1.53 (digest 5db55332…, `7896edd`) left
 /// `os_error()` at 0 after the refused accept.
 const PRE_MIRROR_LUPIN: &[(&str, Option<&str>)] = &[];
@@ -359,7 +359,7 @@ fn a_park_at_the_descriptor_limit_does_not_end_the_process() {
 
 /// The signal wait at the limit: `io`, never an abort; once the
 /// descriptors are back, the file it waits on has a byte (0). With ONE
-/// descriptor free (s246, wolf-lang#781) a compiled tier's wait answers
+/// descriptor free (wolf-lang#789, wolf-lang#781) a compiled tier's wait answers
 /// (its wake pipe was made before `main`; the duplicate takes the one),
 /// and the checked machine's, which makes a pipe per wait, is `io`.
 fn assert_wait(stdout: &str, what: &str, one: &str) {
@@ -385,7 +385,7 @@ fn assert_wait(stdout: &str, what: &str, one: &str) {
 /// descriptor it waits with answers `io` — with none free on every
 /// machine; with one free on the checked machine (its pipe cannot be
 /// had), while a compiled tier, whose wake pipe was made before `main`
-/// (s246), answers.
+/// (wolf-lang#789), answers.
 #[test]
 fn a_signal_wait_at_the_descriptor_limit_is_io() {
     let dir = scratch("wait_fd");
@@ -419,7 +419,7 @@ fn a_signal_wait_at_the_descriptor_limit_is_io() {
     assert_wait(&c.stdout, "checked", "row=io value=-1");
     println!("checked: {}", c.stdout.replace('\n', " | "));
     if let Some(l) = lupin(&entry, &dir, LIMIT) {
-        // Ruling #73 R6: lupin refuses the call by name, on every
+        // Answer R6: lupin refuses the call by name, on every
         // version — its ruled answer, not a pre-mirror one.
         assert_eq!(
             l.verdict, "unsupported",
@@ -520,7 +520,7 @@ fn at_rest(exe: &Path) -> (usize, usize) {
     (fds, threads)
 }
 
-/// `[os.net.reactor]` R1's cost, D15's rule: a program that names a
+/// `[os.net.reactor]` R1's cost, the crate-graph rule: a program that names a
 /// parking call carries the set (two descriptors on linux) and the
 /// reactor thread from its start; a program that names none carries
 /// neither, before `main` or after it.
@@ -571,7 +571,7 @@ fn assert_hub(stdout: &str, what: &str) {
     }
 }
 
-/// `[os.signal.hub]` (s243, #763): no machine ends the process at a
+/// `[os.signal.hub]` (wolf-lang#772, #763): no machine ends the process at a
 /// listen at the descriptor limit, and every wolfgang machine answers
 /// the same rows. lupin refuses `os_signal_listen` by name (it has no
 /// signal family).
@@ -682,7 +682,7 @@ fn a_program_that_cannot_make_its_signal_hub_does_not_start() {
     }
 }
 
-/// `[os.signal.hub]`'s cost, D15's rule: a program that names a call
+/// `[os.signal.hub]`'s cost, the crate-graph rule: a program that names a call
 /// which makes the hub carries its two pipes (four descriptors) and the
 /// drain thread from its start; a program that names none carries
 /// neither.

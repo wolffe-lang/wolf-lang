@@ -1,4 +1,4 @@
-// s214 (wolf-lang#598): the freestanding witness. A kernel that keeps
+// wolf-lang#607 (wolf-lang#598): the freestanding witness. A kernel that keeps
 // module state and storage `stale.S` reserves, written by callees
 // between two reads. `kmain`'s result has one bit per shape read right;
 // 31 is every shape:

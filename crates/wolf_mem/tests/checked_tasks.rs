@@ -1,4 +1,4 @@
-//! s226 (C1) — the checked machine's task tier, asked directly
+//! wolf-lang#657 (C1) — the checked machine's task tier, asked directly
 //! (`[exec.checked.task]`, `[exec.checked.sched]`, `[exec.checked.race]`).
 //! The rows held to lupin are the driver's `checked_tasks_lanes`; these
 //! are the answers that are the machine's own: what ends a run from
@@ -179,7 +179,7 @@ fn a_scope_task_allocates_in_the_root_region() {
     assert_eq!(out.stdout, "built 100\ngrew false\n");
 }
 
-/// Ruling #30: a `par` worker allocates in a region of its own, and the
+/// a `par` worker allocates in a region of its own, and the
 /// join transfers that region — its charge included — to the region
 /// the `par` was evaluated in.
 #[test]

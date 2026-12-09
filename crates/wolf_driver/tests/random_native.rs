@@ -1,4 +1,4 @@
-//! s118 — the OS random source (#143), cross-lane.
+//! `54857aa` — the OS random source (#143), cross-lane.
 //!
 //! The signal_native discipline over the entropy surface: every lane
 //! makes the REAL platform call (`getrandom(2)` at this pin — the
@@ -11,7 +11,7 @@
 //! broken, not unlucky); anything stronger is a research instrument,
 //! not a test.
 //!
-//! Hosts the native tier refuses skip loudly at runtime (the s59
+//! Hosts the native tier refuses skip loudly at runtime (the `7a77edd`
 //! pattern: these tests start passing the moment a gate lifts).
 
 mod lane_exit;

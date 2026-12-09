@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): the channel is reached through a list.
+// wolf-lang#697 (wolf-lang#665): the channel is reached through a list.
 fn fwd_l(chs: List[channel[str]], s: str) {
     chs[0].send(s) else {}
 }

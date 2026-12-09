@@ -1,8 +1,8 @@
 //! The declaration grammar (spec/01 §2, §4, §5) — resilient recursive
 //! descent over the event-driven skeleton. Bodies and initializers are
-//! parsed by the expression/statement grammar in [`crate::exprs`] (s09);
+//! parsed by the expression/statement grammar in [`crate::exprs`];
 //! expression-shaped `[…]` type arguments in *type* position still park
-//! as `TypeArgPending` for sema (D29).
+//! as `TypeArgPending` for sema.
 //!
 //! One-token lookahead is the norm; every bounded-lookahead use lives
 //! behind a named helper with a comment saying why.
@@ -81,7 +81,7 @@ fn item_inner(p: &mut Parser<'_>, in_body: bool) {
     // interleaves bindings with expression statements — that is one
     // wreck, not many.
     //
-    // s157 (wolf-lang#285): a spilled body that contains a nested
+    // wolf-lang#358 (wolf-lang#285): a spilled body that contains a nested
     // `fn` is one wreck too. The nested item is indented past the
     // column real declarations sit in, so the fold LOOKS THROUGH it
     // and the stray lines on either side stay one report — the same
@@ -124,7 +124,7 @@ fn item_inner(p: &mut Parser<'_>, in_body: bool) {
         let ok = visibility(p);
         prefixed = true;
         // A broken `pub(…)` whose recovery ran onto a sibling
-        // declaration's line does not own it (s203, the budget-1000
+        // declaration's line does not own it (wolf-lang#546, the budget-1000
         // `typecheck/method_scope/p.lu` case: `pub (` swallowed a struct
         // header and handed its visibility to the `impl` below, which
         // then started 31 bytes early). The wreck is its own item.
@@ -149,12 +149,12 @@ fn item_inner(p: &mut Parser<'_>, in_body: bool) {
         TokenKind::Kw(Keyword::Use) => use_item(p, m),
         TokenKind::Kw(Keyword::Import) => import_c_item(p, m),
         // `error Name = {…}` — the error-set alias
-        // ([gram.item.error], s158 wolf-lang#36). `error` is
+        // ([gram.item.error], wolf-lang#36). `error` is
         // CONTEXTUAL: two tokens of lookahead decide, so `error(x)`,
         // `error.field` and a binding named `error` are untouched.
         TokenKind::Ident if at_error_item(p) => error_item(p, m),
         _ => {
-            // The typo machinery (s10): an identifier in declaration
+            // The typo machinery: an identifier in declaration
             // position within edit distance of a declaration keyword
             // gets "did you mean" plus a machine-applicable edit.
             if p.at(TokenKind::Ident)
@@ -181,9 +181,9 @@ fn item_inner(p: &mut Parser<'_>, in_body: bool) {
             );
             if p.at_punct(Punct::LBrace) {
                 // A stray block: parse it — declarations nested inside
-                // survive intact instead of being skipped raw (D22) —
+                // survive intact instead of being skipped raw —
                 // with its statements' line-end misses folded to one
-                // (s203, the post-s202 budget-300 case: `pub struct Ring
+                // (wolf-lang#546, the post-s202 budget-300 case: `pub struct Ring
                 // {` with `{` and `pub` swapped read the field lines as
                 // four broken statements).
                 let saved = (p.in_stray_block, p.stray_miss_reset());
@@ -256,7 +256,7 @@ pub(crate) fn fn_item(p: &mut Parser<'_>, m: Marker) {
             _ => break,
         }
     }
-    // kw09 `[abi.link.extern]`: `extern "c" let NAME: *T` — a bodyless
+    // wolf-lang#576 `[abi.link.extern]`: `extern "c" let NAME: *T` — a bodyless
     // binding the linker defines. `var` and `const` parse the same way
     // so sema refuses them by name (E0821) instead of a parse cascade.
     if saw_extern {
@@ -293,7 +293,7 @@ pub(crate) fn fn_item(p: &mut Parser<'_>, m: Marker) {
     // A reserved keyword where the name goes was already reported as
     // the name (E0008); with no `(` after it the keyword IS the header's
     // wreck — `if !f fn return 1 }` read a phantom `fn return` — and
-    // "expected `(`" would say the same confusion twice (s203, the
+    // "expected `(`" would say the same confusion twice (wolf-lang#546, the
     // budget-1000 `conc/proc_cap_fault_join.lu` cases; #243's reading).
     let keyword_named = matches!(p.current(), TokenKind::Kw(_));
     let named = name_token(p, "function");
@@ -320,7 +320,7 @@ pub(crate) fn fn_item(p: &mut Parser<'_>, m: Marker) {
     }
     // Body: a block, or TERM for the bodyless form — or the enclosing
     // `}`, which closes a bodyless signature written on one line
-    // (s154, wolf-lang#332). `trait Add { fn add(self, other: Self) ->
+    // (wolf-lang#338, wolf-lang#332). `trait Add { fn add(self, other: Self) ->
     // Self }` is the shape: the reader wrote a member whose whole
     // point is the missing body, and "expected a function body" sent
     // them to write one inside a trait. The multi-line form has always
@@ -358,7 +358,7 @@ pub(crate) fn fn_item(p: &mut Parser<'_>, m: Marker) {
         // terminators. The header is whole and the next declaration
         // starts here; the miss is the earlier wreck's, reported once
         // (folded) — never a Missing body in a declaration the wreck
-        // did not touch (kw02; the blast-radius property found it on
+        // did not touch (wolf-lang#549; the blast-radius property found it on
         // `corpus/membrane/extern_libc.lu`).
         p.expected_line_end("function header");
     } else if params_ok && !p.at_eof() {
@@ -525,7 +525,7 @@ fn param_type(p: &mut Parser<'_>) {
         // that starts here anyway (`fn f(x int)`). Folded per list: a
         // call's arguments re-keyed as a header by a stray `fn` lack
         // every ascription at once, and each is the same confusion
-        // (s203, the budget-1000 `net/inherit_listener.lu` case).
+        // (wolf-lang#546, the budget-1000 `net/inherit_listener.lu` case).
         p.arg_list_error(p.here(), "expected `:` and a type after the parameter name");
         p.missing();
         type_(p);
@@ -586,7 +586,7 @@ fn generic_param_list(p: &mut Parser<'_>) {
     // One MALFORMED_GENERICS report per list (wolf-lang#420). The
     // list is one wreck: saying so once per element makes the cascade
     // grow with the SOURCE rather than with the damage, which is the
-    // blast radius the D22 property bounds. `[]` is the generics
+    // blast radius the containment property bounds. `[]` is the generics
     // bracket, so a stray declaration keyword in front of an array
     // literal re-reads `[4, 1, 3, 2]` as a parameter list — four
     // reports on trunk, and `[0, 1, …, 9]` ten. Recovery still runs
@@ -693,7 +693,7 @@ fn ret_type(p: &mut Parser<'_>) {
             // by name until the spec rules it.
             error_row(p);
         } else if p.at(TokenKind::Ident) {
-            // s158 — `-> T ! IoErrors`: the error-set alias spelling
+            // wolf-lang#357 — `-> T ! IoErrors`: the error-set alias spelling
             // (`[gram.item.error]`). One brace-less `ErrorRow` with a
             // single `RowEntry`, so the alias expands exactly where
             // `{IoErrors}` would (`[type.err.alias.union]`).
@@ -718,14 +718,14 @@ fn ret_type(p: &mut Parser<'_>) {
     m.complete(p, SyntaxKind::RetType);
 }
 
-/// `{ path(payload)?, …, ..? }` — the explicit error row (D30).
+/// `{ path(payload)?, …, ..? }` — the explicit error row.
 fn error_row(p: &mut Parser<'_>) {
     error_row_at(p, &mut None);
 }
 
 /// [`error_row`], reporting the span of the `..` open marker when the
 /// row carries one — the one caller that needs to know is the
-/// error-set alias item (`[gram.item.error]`, s158), which refuses it.
+/// error-set alias item (`[gram.item.error]`, wolf-lang#357), which refuses it.
 fn error_row_at(p: &mut Parser<'_>, open_at: &mut Option<wolf_span::Span>) {
     let m = p.start();
     let opener = p.current_span();
@@ -738,7 +738,7 @@ fn error_row_at(p: &mut Parser<'_>, open_at: &mut Option<wolf_span::Span>) {
         }
         // Row entries are `path (types)` lists — a keyword or `{` here
         // means the row was never closed and this token belongs to the
-        // function body. Escape rather than cascade (D22).
+        // function body. Escape rather than cascade.
         if p.at_eof()
             || p.at_decl_start()
             || p.at_punct(Punct::LBrace)
@@ -771,7 +771,7 @@ fn error_row_at(p: &mut Parser<'_>, open_at: &mut Option<wolf_span::Span>) {
                 // function body: `print("before")` is a perfectly good
                 // row entry until its payload turns out to be a string
                 // rather than a type. That failure is the signal. One
-                // report, then escape (D22) — parsing on read a whole
+                // report, then escape — parsing on read a whole
                 // body as a row and charged a diagnostic per statement.
                 if p.diag_count() > before_payload {
                     unclosed(p, opener, "{");
@@ -805,7 +805,7 @@ fn error_row_at(p: &mut Parser<'_>, open_at: &mut Option<wolf_span::Span>) {
 // ------------------------------------------------------------- bindings --
 
 /// The shape one binder of a `let`/`var` group parsed with — the
-/// group-end report (D63's two teach-notes) is decided over the whole
+/// group-end report (its two teach-notes) is decided over the whole
 /// sequence, so each binder records what it saw.
 struct BinderShape {
     /// A pattern was parsed (a missing one already got its report).
@@ -824,7 +824,7 @@ struct BinderShape {
 /// One `pattern (':' type)? ('=' expr)?` of a `let`/`var`. A missing
 /// `=` before a `,` — and, inside a group, before the statement's end
 /// — is *deferred* to the caller: the right report depends on the
-/// whole group (D63). The zero-width `Missing` placeholder is still
+/// whole group. The zero-width `Missing` placeholder is still
 /// inserted here so the tree keeps its shape. Every other truncation
 /// keeps the single-binder recovery unchanged.
 fn binder(p: &mut Parser<'_>, in_group: bool) -> BinderShape {
@@ -894,7 +894,7 @@ fn binder(p: &mut Parser<'_>, in_group: bool) -> BinderShape {
     shape
 }
 
-/// The group-end report for deferred valueless binders (D63's refusal
+/// The group-end report for deferred valueless binders (the refusal
 /// ladder): the bare tuple by name, one-initializer-for-several-names
 /// with both spellings, or the production's plain letter.
 fn group_report(p: &mut Parser<'_>, kw: Keyword, shapes: &[BinderShape]) {
@@ -911,7 +911,7 @@ fn group_report(p: &mut Parser<'_>, kw: Keyword, shapes: &[BinderShape]) {
     let Some(first_init) = shapes.iter().position(|s| s.has_init) else {
         // `var i, c` — no initializer anywhere: the production's
         // letter, said once for the group, every valueless binder
-        // labelled (s203). One report per binder made a struct body
+        // labelled (wolf-lang#546). One report per binder made a struct body
         // read as a `let` group — `let x: int, y: int, z: int,`, the
         // #544 family — or a call's arguments behind a stray `let`
         // (`kernels/ct_tag_compare.lu`, six binders) one report per
@@ -1031,7 +1031,7 @@ pub(crate) const BINDING_HEADER_NOTE: &str = "write `if let name = value; condit
 pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: SyntaxKind) {
     p.bump(); // let/var/const
     if kw == Keyword::Const {
-        // `const` binds one name — no comma group (D63 is let/var).
+        // `const` binds one name — no comma group (groups are let/var).
         let binder_ok = name_token(p, "constant");
         if p.at_punct(Punct::Colon) {
             p.bump();
@@ -1068,7 +1068,7 @@ pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: Syn
             }
         }
     } else {
-        // `let`/`var`: binder (',' binder)* — D63. A single binder
+        // `let`/`var`: binder (',' binder)*. A single binder
         // keeps the flat shape; a comma wraps every binder in its own
         // `Binder` node.
         let first_m = p.start();
@@ -1101,7 +1101,7 @@ pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: Syn
     m.complete(p, kind);
 }
 
-/// kw09 `[abi.link.extern]`: the binding after `extern "c"` — one
+/// wolf-lang#576 `[abi.link.extern]`: the binding after `extern "c"` — one
 /// binder, an ascription, and NO initializer (the linker supplies the
 /// symbol). An initializer is still parsed, so sema reports the shape
 /// by name (E0821) rather than the parser reporting stray tokens.
@@ -1425,7 +1425,7 @@ fn enum_variant(p: &mut Parser<'_>) {
 // ------------------------------------------------------- error aliases --
 
 /// Is the parser at the contextual `error` of an error-set alias item
-/// (`[gram.item.error]`, s158 wolf-lang#36)?
+/// (`[gram.item.error]`, wolf-lang#36)?
 ///
 /// Two tokens of lookahead, and no more: `error` then a NAME then `=`.
 /// Everything else that starts with the identifier `error` — a call
@@ -1441,7 +1441,7 @@ pub(crate) fn at_error_item(p: &Parser<'_>) -> bool {
 }
 
 /// `error_item ::= 'error' IDENT '=' error_row TERM?`
-/// (`[gram.item.error]`, s158 wolf-lang#36).
+/// (`[gram.item.error]`, wolf-lang#36).
 ///
 /// The right-hand side is exactly [`error_row`], so composition needs
 /// no production of its own: `error ConfigErrors = {IoErrors, parse}`
@@ -1503,7 +1503,7 @@ pub(crate) fn trait_item(p: &mut Parser<'_>, m: Marker) {
         generic_param_list(p);
     }
     if p.at_punct(Punct::Eq) {
-        // The alias form (s155, `[type.trait.op]`): `trait Num = Add +
+        // The alias form (wolf-lang#328, `[type.trait.op]`): `trait Num = Add +
         // Sub` names a bound list, not a member set — a `[T: Num]`
         // bound means every trait in the list. The `=` is the whole
         // difference from the brace form; the list is the same
@@ -1774,7 +1774,7 @@ pub(crate) fn inner_attribute(p: &mut Parser<'_>, misplaced: bool) {
     // A file-wide attribute is parsed before any declaration sets the
     // item floor, so its recovery had none: a `{` in its arguments
     // shielded a skip to the end of the file and the attribute
-    // swallowed every declaration after it (s203, the budget-1000
+    // swallowed every declaration after it (wolf-lang#546, the budget-1000
     // `grammar/index_origin_*.lu` cases). Its own line is its floor.
     let saved = p.item_floor;
     p.item_floor = Some(p.line_indent(opener.lo));
@@ -1946,7 +1946,7 @@ pub(crate) fn path(p: &mut Parser<'_>, what: &str) {
         }
         p.bump();
         // A `.` at a line end continues the path onto the next line —
-        // but never into a sibling declaration (s203, the budget-1000
+        // but never into a sibling declaration (wolf-lang#546, the budget-1000
         // `rows/negative/error_alias_cycle.lu` case: `{B, io .` took the
         // contextual `error` of `error B = …` below as its segment and
         // the second alias vanished into the first).
@@ -1980,7 +1980,7 @@ pub(crate) fn type_(p: &mut Parser<'_>) -> bool {
 fn type_general(p: &mut Parser<'_>, postfix_row: bool) -> bool {
     // A type never starts at a sibling declaration: `type M = distinct`
     // with its operand deleted read the next line's `fn main` as a
-    // function type and swallowed the function (s203, the budget-1000
+    // function type and swallowed the function (wolf-lang#546, the budget-1000
     // `typecheck/cast_set.lu` cases).
     if p.at_sibling_decl() {
         return false;
@@ -2072,7 +2072,7 @@ fn type_general(p: &mut Parser<'_>, postfix_row: bool) -> bool {
     // parser's job is to stop answering a grammar question with
     // E0201.
     //
-    // s158: the tail also admits a bare PATH — `int ! IoErrors`, the
+    // wolf-lang#357: the tail also admits a bare PATH — `int ! IoErrors`, the
     // error-set alias spelling (`[gram.item.error]`,
     // `[type.err.alias]`). It builds the same `ErrorRow` node with one
     // `RowEntry` in it, brace-less, so everything downstream reads one
@@ -2099,11 +2099,11 @@ fn type_general(p: &mut Parser<'_>, postfix_row: bool) -> bool {
 }
 
 /// E0206 at `span`, with the one help line the concurrency keywords
-/// earn (s170, wolf-lang#316).
+/// earn (wolf-lang#430, wolf-lang#316).
 ///
 /// `proc` and `scope` are keywords, so `fn watch(p: proc)` has always
 /// died in the PARSER with "expected a type" and no further advice —
-/// and until s170 there was no advice to give, because the two handle
+/// and until wolf-lang#430 there was no advice to give, because the two handle
 /// kinds had no type name at all. They do now, so the refusal names
 /// them. The note is deliberately not "did you mean `Proc`": a proc
 /// handle's type carries the value its `join` collects
@@ -2282,7 +2282,7 @@ fn type_args(p: &mut Parser<'_>) {
 /// included: a fn-type argument parses through the *type* grammar
 /// (its arrow is behind `fn(…)`), so a bare depth-zero arrow or brace
 /// here belongs to the enclosing header, and stopping keeps an
-/// unclosed `[` from swallowing the function body (D22).
+/// unclosed `[` from swallowing the function body.
 fn type_arg_escape(k: TokenKind) -> bool {
     matches!(
         k,
@@ -2303,7 +2303,7 @@ fn type_arg_escape(k: TokenKind) -> bool {
 }
 
 /// One `[…]` argument: a type, or an expression-shaped token group
-/// (const generics), parked as `TypeArgPending` for sema (D29).
+/// (const generics), parked as `TypeArgPending` for sema.
 fn type_arg(p: &mut Parser<'_>) {
     let starts_type = matches!(
         p.current(),
@@ -2359,7 +2359,7 @@ fn type_arg_pending(p: &mut Parser<'_>) {
 
 /// `[gram.pat]`, or-patterns wrapped via `precede`. Returns `None` if
 /// no pattern can start here (nothing emitted); otherwise the
-/// completed pattern node (callers key shape decisions — the D63
+/// completed pattern node (callers key shape decisions — the group's
 /// bare-tuple teach-note — off its kind).
 pub(crate) fn pattern(p: &mut Parser<'_>) -> Option<crate::parser::CompletedMarker> {
     let first = pattern_atom(p)?;
@@ -2412,7 +2412,7 @@ pub(crate) fn pattern_atom(p: &mut Parser<'_>) -> Option<crate::parser::Complete
             Some(m.complete(p, SyntaxKind::ErrorNode))
         }
         TokenKind::Punct(Punct::DotDot | Punct::DotDotEq) => {
-            // `[gram.pat.range]` (s147, #287): an open range in pattern
+            // `[gram.pat.range]` (wolf-lang#294 and #295, #287): an open range in pattern
             // position — `..hi` is the slice spelling, never a pattern.
             // Refused by NAME (the book's papercut was a diagnostic
             // that never said the word), and the high end is consumed
@@ -2496,11 +2496,11 @@ pub(crate) fn pattern_atom(p: &mut Parser<'_>) -> Option<crate::parser::Complete
             if p.at_punct(Punct::LParen) {
                 pattern_payload(p);
             } else if p.at_punct(Punct::LBrace) {
-                // `[gram.pat.struct]` (s129, #179): `Point { x, y: p, .. }`.
+                // `[gram.pat.struct]` (wolf-lang#186, #179): `Point { x, y: p, .. }`.
                 struct_pat_fields(p);
                 return Some(m.complete(p, SyntaxKind::StructPat));
             }
-            // s157 (wolf-lang#162): a payload-LESS dotted path is a
+            // wolf-lang#358 (wolf-lang#162): a payload-LESS dotted path is a
             // pattern too — `Color.Green =>`, the nullary variant and
             // the payload-less row tag. The parser used to require the
             // parens, so a closed set of names could not be matched at
@@ -2576,7 +2576,7 @@ fn literal_pat(p: &mut Parser<'_>) -> crate::parser::CompletedMarker {
     m.complete(p, SyntaxKind::LiteralPat)
 }
 
-/// `[gram.pat.range]` (s147, #287): a literal followed by `..` or
+/// `[gram.pat.range]` (wolf-lang#294 and #295, #287): a literal followed by `..` or
 /// `..=` is the low end of a range pattern, and the high end must be
 /// a literal too — `lo..` with anything else after the operator is
 /// E0201 with the note that names the form. The high end is parsed
@@ -2624,7 +2624,7 @@ fn at_path_pattern(p: &Parser<'_>) -> bool {
     )
 }
 
-/// The separating comma is REQUIRED between pattern members (D67:
+/// The separating comma is REQUIRED between pattern members (
 /// the production is the law — `(',' pattern)*` never licensed the
 /// comma-less run wolfgang's recovery loop accepted, and lupin
 /// refuses it). Called after each member: a `,` is consumed; the
@@ -2636,7 +2636,7 @@ fn at_path_pattern(p: &Parser<'_>) -> bool {
 /// member and one deleted comma costs exactly one report. The report
 /// latches per LIST (`reported`): a damaged list whose recovery
 /// re-enters the loop must not pay one separator report per member it
-/// chews — the D22 cascade budget measured exactly that wreck
+/// chews — the containment cascade budget measured exactly that wreck
 /// (MUTATE_BUDGET=300, a duplicated `(` in a payload) — while the
 /// well-formed miss keeps its full teach-note.
 fn pattern_separator(p: &mut Parser<'_>, closer: Punct, what: &str, list_diags: &mut usize) {
@@ -2650,7 +2650,7 @@ fn pattern_separator(p: &mut Parser<'_>, closer: Punct, what: &str, list_diags: 
     if p.diag_count() != *list_diags {
         // The list is already a reported wreck (a damaged member, an
         // earlier separator miss, recovery in flight): the comma is
-        // not the lesson, and the D22 budget owns the count.
+        // not the lesson, and the containment budget owns the count.
         return;
     }
     let span = p.here();
@@ -2680,13 +2680,13 @@ fn pattern_separator(p: &mut Parser<'_>, closer: Punct, what: &str, list_diags: 
     // Once per list, and never into a wreck: the sentinel makes every
     // later miss in this list read as "already reported", and the arm
     // latch folds the member wreckage that often follows a real wreck's
-    // first separator miss — the D22 posture damaged members already
+    // first separator miss — the containment posture damaged members already
     // hold (one report per damaged arm region, resynchronize, move on).
     *list_diags = usize::MAX;
     p.arm_error_reported = true;
 }
 
-/// D69's expression-list twin of [`pattern_separator`] (s132): the
+/// The expression-list twin of [`pattern_separator`] (wolf-lang#204): the
 /// separating comma is REQUIRED between struct-literal fields,
 /// closure parameters, and captured names — those productions never
 /// licensed the comma-less run their recovery loops accepted, and
@@ -2701,7 +2701,7 @@ fn pattern_separator(p: &mut Parser<'_>, closer: Punct, what: &str, list_diags: 
 /// production's own trailing layout (`Point {\n  x: 7,\n}`), while
 /// one followed by another member is the newline-separated lax form,
 /// refused like the same-line one. Latches once per list and never
-/// into a reported wreck — [`pattern_separator`]'s D22 discipline,
+/// into a reported wreck — [`pattern_separator`]'s containment discipline,
 /// verbatim.
 pub(crate) fn list_separator(
     p: &mut Parser<'_>,
@@ -2744,7 +2744,7 @@ pub(crate) fn list_separator(
     if p.diag_count() != *list_diags {
         // The list is already a reported wreck (a damaged member, an
         // earlier separator miss, recovery in flight): the comma is
-        // not the lesson, and the D22 budget owns the count.
+        // not the lesson, and the containment budget owns the count.
         return;
     }
     let anchor = p.prev_end().unwrap_or_else(|| p.at_here());
@@ -2805,14 +2805,14 @@ fn pattern_payload(p: &mut Parser<'_>) {
 }
 
 /// `'{' field_pat (',' field_pat)* (',' '..'?)? '}'` after a struct
-/// pattern's path (`[gram.pat.struct]`, s129 #179; the separator
-/// requirement — `..` included — is D67's, measured at #190). Each
+/// pattern's path (`[gram.pat.struct]`, #179; the separator
+/// requirement — `..` included — is the pattern rule's, measured at #190). Each
 /// member is a `FieldPat`: the shorthand wraps a single `IdentPat`
 /// (the binding IS the field name); `IDENT ':' pattern` matches the
 /// field against any pattern. A `..` before the brace closes the list
 /// — nothing may follow it, and a separator precedes it like any
 /// member's. Recovery mirrors [`pattern_payload`]'s discipline (the
-/// D22 budget): one report per damaged member, resynchronize at
+/// containment budget): one report per damaged member, resynchronize at
 /// `,`/`}`/`=`, and a truncation at statement scale reports the
 /// unclosed opener once.
 fn struct_pat_fields(p: &mut Parser<'_>) {
@@ -2956,7 +2956,7 @@ pub(crate) fn opaque_brace_block(p: &mut Parser<'_>) {
 /// keywords are a hard stop at *any* depth: the scan's only client is
 /// `TypeArgPending` (expression-shaped const-generic arguments), where
 /// a declaration keyword can only mean an unclosed delimiter about to
-/// swallow the rest of the file (D22 containment).
+/// swallow the rest of the file (containment).
 fn raw_scan(p: &mut Parser<'_>, stop: impl Fn(TokenKind) -> bool) -> usize {
     let mut stack: Vec<(Punct, Span)> = Vec::new();
     let mut consumed = 0usize;
@@ -2972,7 +2972,7 @@ fn raw_scan(p: &mut Parser<'_>, stop: impl Fn(TokenKind) -> bool) -> usize {
             flush_unclosed(p, &mut stack);
             break;
         }
-        // An attribute opening a sibling's line is that sibling's (s203,
+        // An attribute opening a sibling's line is that sibling's (wolf-lang#546,
         // the budget-1000 `ct/membrane.lu` case: a raw type argument
         // swallowed `#[consttime]` and left `fn leaky` without it).
         if p.at_sibling_decl() {
@@ -3125,7 +3125,7 @@ pub(crate) fn unclosed(p: &mut Parser<'_>, opener: Span, what: &str) {
 /// content is raw tokens, a Missing marker there would be noise).
 fn unclosed_diag(p: &mut Parser<'_>, opener: Span, what: &str) {
     // The escape is this line's error, and every downstream
-    // suppressed-terminator miss is the same wreck (D22 containment).
+    // suppressed-terminator miss is the same wreck (containment).
     p.fold_unclosed();
     // Likewise, delimiters still open when the file ends are one wreck.
     if p.at_eof() {

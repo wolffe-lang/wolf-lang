@@ -1,4 +1,4 @@
-//! s226 — structured concurrency on the checked machine (C1).
+//! wolf-lang#657 — structured concurrency on the checked machine (C1).
 //!
 //! spec/03 §2–§3 executed on [`super::Machine`]: scopes and their
 //! joins, spawned tasks, procs, channels that block, `select`, `when`,
@@ -1425,7 +1425,7 @@ impl<'t> Machine<'t> {
             }],
             decl_depth: Vec::new(),
         };
-        // s255: a capture and a parameter are declared at the frame's
+        // wolf-lang#859: a capture and a parameter are declared at the frame's
         // entry — the caller's current region is the ambient there.
         let entry_depth = self.ambient.len();
         for (name, v) in &inst.captures {
@@ -1629,7 +1629,7 @@ impl<'t> Machine<'t> {
                 if d.params().into_iter().flat_map(|p| p.params()).count() != 0 {
                     return self.refuse("a spawned closure with parameters", arg.span);
                 }
-                // A captured region moves into the task (D14): the
+                // A captured region moves into the task: the
                 // spawner's binding is spent.
                 if arg.kind == SyntaxKind::ClosureExpr {
                     let moved: Vec<String> = self.closures[cid]
@@ -1709,7 +1709,7 @@ impl<'t> Machine<'t> {
                 ..ScopeState::default()
             });
             let sid = self.sched.scopes.len() - 1;
-            // Ruling #30 (wolf-lang#421): each worker allocates in its
+            // wolf-lang#421: each worker allocates in its
             // own region, and the results move back by region transfer.
             let regions: Vec<usize> = (0..k)
                 .map(|_| {
@@ -1785,7 +1785,7 @@ impl<'t> Machine<'t> {
         Ok(Flow::Val(Value::List(id)))
     }
 
-    /// Region transfer (ruling #30): everything `from` owns becomes
+    /// Region transfer: everything `from` owns becomes
     /// `into`'s — its allocations, its lists and maps, and its charge,
     /// which meets `into`'s cap here (`[mem.region.cap.1]`). `from`
     /// is spent, never freed: nothing it held dies.

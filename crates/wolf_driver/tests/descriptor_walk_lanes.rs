@@ -1,4 +1,4 @@
-//! s277 (wolf-lang#707, #1029, #1030, #1031, #1032, #1033) — the descriptor
+//! wolf-lang#1034 (wolf-lang#707, #1029, #1030, #1031, #1032, #1033) — the descriptor
 //! walk: calls relative to a directory the program HOLDS (`openat`,
 //! `fstatat`, `unlinkat`, `mkdirat`, `symlinkat`, `linkat`, a held
 //! directory's listing), an open that refuses a non-directory (bit 32,
@@ -21,12 +21,12 @@
 //!   handle where the path form fails; every refusal by name with the
 //!   host's number.
 //! - LIVE (linux): the privileged forms in a throwaway `--network none`
-//!   container, once as a user (4242) and once as root inside it — s242's
+//!   container, once as a user (4242) and once as root inside it — wolf-lang#771's
 //!   engine (`WOLF_JOBWAIT_ENGINE`, else docker then podman;
 //!   `WOLF_JOBWAIT_IMAGE`, default ubuntu:24.04), and
 //!   `WOLF_JOBWAIT_REQUIRE_CONTAINER=1` makes a missing engine a failure,
 //!   never a skip. boreutils' `tools/roottest` is the shape (read, not
-//!   moved), as s272's container rows are.
+//!   moved), as wolf-lang#1009 and #1023's container rows are.
 //!
 //! **lupin 0.1.58 and 0.1.59** predate every new name: each is pinned
 //! here by version, exactly as measured. **lupin 0.1.60**, **0.1.61**,
@@ -66,10 +66,10 @@ fn fail_row(row: &str, why: &str) -> String {
 /// its measured answers are pinned per row.
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.58", "0.1.59"];
 
-/// r43: the releases that resolve the directory-relative calls, check their
+/// wolf-lang#1067 and #1070: the releases that resolve the directory-relative calls, check their
 /// shapes and decline each by name (wolf-interp#321 still open), measured on
-/// the 0.1.60 candidate at its release head `17bd522`; r44: and on the 0.1.61
-/// candidate at `a10cbe5`; r45: and on the 0.1.62 candidate at `72eff3c`;
+/// the 0.1.60 candidate at its release head `17bd522`; wolf-lang#1097: and on the 0.1.61
+/// candidate at `a10cbe5`; wolf-lang#1106: and on the 0.1.62 candidate at `72eff3c`;
 /// and on the published 0.1.63 at `2becebc`.
 const DECLINED_LUPIN: &[&str] = &["0.1.60", "0.1.61", "0.1.62", "0.1.63"];
 
@@ -84,7 +84,7 @@ fn declined_call(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The pairing on the unix fixtures, measured on nomad: their first call is
+/// The pairing on the unix fixtures, as measured: their first call is
 /// an open with bits 32 and 16, a mode outside 0.1.58's set, so `main`
 /// returns `invalid` before any new name is reached.
 #[cfg(unix)]
@@ -460,7 +460,7 @@ fn answer_of(out: &Output, record: bool, what: &str) -> String {
 
 /// #707: the calls through a held handle reach the directory it names
 /// after its path is renamed — the open, both stats, both removals, the
-/// listing (twice); bu21's census witness `fs_remove_at(3, "name")` is a
+/// listing (twice); boreutils#26's census witness `fs_remove_at(3, "name")` is a
 /// forged handle's `io`. windows: the bit `invalid`, every call
 /// `unsupported`. Red at `0d6b3a64`: E0301.
 #[test]
@@ -693,8 +693,8 @@ fn a_tree_past_path_max_is_made_and_removed_by_handle() {
     assert!(bad.is_empty(), "depth rows:\n{}", bad.join("\n"));
 }
 
-/// Each host's answer to every row of `refusals.lu` (measured on nomad,
-/// Darwin 26.4.1, and on hasu, linux 7.2.4: `notes/s277-evidence/probe/`).
+/// Each host's answer to every row of `refusals.lu` (measured on the Mac,
+/// Darwin 26.4.1, and on linux 7.2.4: wolf-lang#1034's probe).
 #[cfg(unix)]
 fn refusal_rows() -> Vec<(&'static str, String)> {
     let mac = cfg!(target_os = "macos");
@@ -848,7 +848,7 @@ fn image() -> String {
 }
 
 /// The engine that runs a throwaway container here, or a loud skip — a
-/// failure under `WOLF_JOBWAIT_REQUIRE_CONTAINER` (s272's `engine`).
+/// failure under `WOLF_JOBWAIT_REQUIRE_CONTAINER` (wolf-lang#1009 and #1023's `engine`).
 #[cfg(target_os = "linux")]
 fn engine(test: &str) -> Option<String> {
     let required = std::env::var_os("WOLF_JOBWAIT_REQUIRE_CONTAINER").is_some();

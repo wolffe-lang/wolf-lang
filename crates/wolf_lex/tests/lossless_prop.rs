@@ -1,6 +1,6 @@
 //! The lossless round-trip property over arbitrary inputs (strings AND
 //! raw bytes), plus protocol balance. Case count follows proptest's
-//! `PROPTEST_CASES` env var (CI can crank it to 10^6 per the s07
+//! `PROPTEST_CASES` env var (CI can crank it to 10^6 per the lexer's
 //! acceptance bar).
 
 mod util;

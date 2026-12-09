@@ -1,9 +1,9 @@
-//! s260 (wolf-lang#682, `[os.proc.exec]`) — a file without the `#!`
+//! wolf-lang#896 (wolf-lang#682, `[os.proc.exec]`) — a file without the `#!`
 //! line the kernel needs is `io` with `ENOEXEC` in `os_error()`, on
 //! every spawn and on `os_exec`, on every machine; nothing re-runs it
 //! under `/bin/sh`.
 //!
-//! Measured at the control, wolf 0.2.34 (`9da7bdc`, kasumi, in an
+//! Measured at the control, wolf 0.2.34 (`9da7bdc`, in an
 //! archlinux container — `docs/s260-the-three-wrong-answers.md`): every
 //! spawn that installs a `pre_exec` hook RAN the `#!`-less file
 //! (`os_spawn_fds` with a map, `os_spawn_job`, and `os_spawn` once the
@@ -19,7 +19,7 @@
 //! replaces itself through `CommandExt::exec`, the same `execvp`): both
 //! pinned by version and commit, wolf-interp's to mirror. 0.1.56 (the
 //! 0.2.35 pairing, record commit `28547b4`, the same build pin) answers
-//! both the same, measured on kasumi, and is pinned beside it. It declines
+//! both the same, as measured, and is pinned beside it. It declines
 //! `os_signal_ignore` by name (no `unsafe`), a posture.
 //!
 //! The fixtures spawn host programs (`sh` through the control), so this
@@ -218,7 +218,7 @@ marker=false
 const PRE_MIRROR: &[(&str, &str)] = &[("0.1.55", "e642f26"), ("0.1.56", "28547b4")];
 
 /// lupin 0.1.55 and 0.1.56: every spawn `io`, but `os_error()` left 0
-/// (kasumi, s260).
+/// (wolf-lang#896).
 const ROWS_LUPIN_0_1_55: &str = "\
 ./noshebang spawn_fds[1,1]: io os_error=0
 ./noshebang spawn_fds[]: io os_error=0

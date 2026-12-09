@@ -1,5 +1,5 @@
 //! member: false
-//! s272 (wolf-lang#976, `[os.term.mode]`; yew yw08's `onlcr/probe.py`
+//! wolf-lang#1009 and #1023 (wolf-lang#976, `[os.term.mode]`; yew#88's `onlcr/probe.py`
 //! shape) — on its controlling terminal, started with `ONLCR` on or off by
 //! the test: the mode it finds (`RAW_LF`, bit 24, set when `ONLCR` is
 //! off), the terminal set to process output WITH the newline mapping

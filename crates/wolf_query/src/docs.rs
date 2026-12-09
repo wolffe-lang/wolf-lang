@@ -1,6 +1,6 @@
-//! The doc-comment model — ONE model, two consumers (s53).
+//! The doc-comment model — ONE model, two consumers (`de9ad24`).
 //!
-//! Hover (s52) and `wolf doc` (s53) read doc comments through this
+//! Hover and `wolf doc` (`de9ad24`) read doc comments through this
 //! module and nothing else, so a doc comment can never mean one thing
 //! in an editor and another on a documentation page. The contract:
 //!
@@ -29,7 +29,7 @@ use wolf_span::{FileId, Span};
 
 // ------------------------------------------------------------- fences ----
 
-/// A fence directive — the whole language (three words, s01-style).
+/// A fence directive — the whole language (three words).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Directive {
     /// Compile it, never run it.
@@ -520,7 +520,7 @@ impl DocPackage {
 ///
 /// `private` includes items the interface deliberately never carries;
 /// without it the surface is exactly `pub` + `pub(pkg)`, the boundary
-/// s12 already draws.
+/// resolution already draws.
 pub fn doc_package(res: &wolf_sema::Resolution, private: bool) -> DocPackage {
     let pkg = &res.package;
     let mut modules = Vec::new();

@@ -1,4 +1,4 @@
-//! s106 — the net builtin tier, cross-lane (c26's first crossing,
+//! `7b5897b` — the net builtin tier, cross-lane (c26's first crossing,
 //! wolf-lang#118).
 //!
 //! The os_time_native discipline over the net corpus: every witness
@@ -9,7 +9,7 @@
 //! acceptance's ten-run clause is asserted here for the echo
 //! roundtrip on both native tiers; the spawn-accept witness rides
 //! conc_native.rs's X12 ten-run suite (the checked lane runs it since
-//! s226 — C1 was deferred there until then — and its answer is pinned
+//! wolf-lang#657 — C1 was deferred there until then — and its answer is pinned
 //! below).
 //!
 //! lupin (wolf-interp) is the differential's fourth lane and runs
@@ -20,7 +20,7 @@
 //!
 //! Discipline: loopback + port 0 throughout, inherited from the
 //! corpus files themselves. Hosts the native tier refuses skip loudly
-//! at runtime (the s59 pattern).
+//! at runtime (the `7a77edd` pattern).
 
 mod lane_exit;
 
@@ -67,7 +67,7 @@ fn lane(file: &str, flag: &str) -> Option<Obs> {
     );
     let rec: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("observation record parses");
-    // s60a: the native lane refusing THIS construct by name on this
+    // wolf-lang#207: the native lane refusing THIS construct by name on this
     // host (windows without its reactor/task layer) is a loud skip.
     if flag == "--native"
         && rec["verdict"] == "unsupported"
@@ -80,7 +80,7 @@ fn lane(file: &str, flag: &str) -> Option<Obs> {
         return None;
     }
     // The release tier refuses this HOST by name (linux/x86-64 +
-    // macOS/aarch64 since s127): a loud skip, not a verdict (s59).
+    // macOS/aarch64 since `63454f6`): a loud skip, not a verdict (`7a77edd`).
     if flag == "--release"
         && rec["verdict"] == "unsupported"
         && String::from_utf8_lossy(&out.stderr).contains("release tier targets linux/x86-64")
@@ -119,7 +119,7 @@ fn parity(file: &str, want_verdict: &str, want_stdout: &str) {
     }
 }
 
-/// The s39 litmus crosses: listen/port/connect/write/accept/read/
+/// The `dae8ea0` litmus crosses: listen/port/connect/write/accept/read/
 /// close agree on all three lanes, byte for byte.
 #[test]
 fn echo_roundtrip_agrees_on_every_lane() {
@@ -133,8 +133,8 @@ fn refused_row_agrees_on_every_lane() {
     parity("refused_row.lu", "exit(1)", "handled: 0\nerror: refused\n");
 }
 
-/// The s106 timeout witness: `net_deadline` arms the budget and a
-/// read against a silent peer times out — the tag declared at s39,
+/// The `7b5897b` timeout witness: `net_deadline` arms the budget and a
+/// read against a silent peer times out — the tag declared at `dae8ea0`,
 /// witnessed on every lane that can express it (#45's builtin half).
 #[test]
 fn read_deadline_timeout_agrees_on_every_lane() {
@@ -168,7 +168,7 @@ fn echo_roundtrip_is_ten_run_stable_on_both_tiers() {
 /// Blocking honesty: the spawn-accept witness runs on both native
 /// tiers (a parked accept neither deadlocks the dial nor starves the
 /// scheduler — the ten-run half lives in conc_native.rs). The checked
-/// machine runs it too since s226: its one running thread polls the
+/// machine runs it too since wolf-lang#657: its one running thread polls the
 /// socket a millisecond at a time and lets the other task run between
 /// polls (`[exec.checked.task]`), so the owner's `net_read` and the
 /// task's `net_accept` meet. (Until then its honest verdict was

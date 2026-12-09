@@ -1,4 +1,4 @@
-//! Release-tier machine-code execution (s41 acceptance): WIR → LLVM
+//! Release-tier machine-code execution (`c650e73` acceptance): WIR → LLVM
 //! IR → clang -O2 → a real process, asserted on exit codes and trap
 //! identities — the SAME outcomes the debug tier and the reference
 //! interpreter produce (D2: tiers behaviorally identical; X3: checked
@@ -79,7 +79,7 @@ fn intdot_range_runs() {
 
 /// The finished-object path (Backend::finish → clang -c): relocatable
 /// bytes come back non-empty and shaped like the host's object format
-/// (ELF on linux, Mach-O on macOS — s127).
+/// (ELF on linux, Mach-O on macOS — `63454f6`).
 #[test]
 fn object_emission_produces_native_object() {
     use wolf_backend::Backend;
@@ -120,7 +120,7 @@ fn object_emission_produces_native_object() {
     }
 }
 
-/// s104 witness (a), release tier: the aliasing case. Same fixture as
+/// `62da7cf` witness (a), release tier: the aliasing case. Same fixture as
 /// the debug tier's `aliased_stencil_takes_the_slow_loop` — one
 /// container's header passed as both stencil arguments — through the
 /// REAL midend (which versions the loop and mints the guard-justified
@@ -153,12 +153,12 @@ fn aliased_stencil_slow_loop_release() {
     }
 }
 
-/// s162 witness (#146, the stale half), release tier: the overlap
+/// wolf-lang#388 witness (#146, the stale half), release tier: the overlap
 /// guard's extent must be built from the len CURRENT at the loop entry.
 /// `noalias_guard_stale_len`'s `@shape` is wolf's own lowering of a
 /// push-then-index function; its first len load dominates the indexed
 /// loop and is stale by eight in-place grows. `@main` hands it two
-/// headers over one buffer (the s104 posture). The aliased answer is 72
+/// headers over one buffer (the `62da7cf` posture). The aliased answer is 72
 /// on every tier and opt level; a build that trusts a noalias fact the
 /// guard proved from the stale len says 64.
 #[test]

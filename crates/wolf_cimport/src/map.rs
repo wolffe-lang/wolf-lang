@@ -14,7 +14,7 @@
 //!
 //! **Pointers land on the raw-tier floor.** Every C pointer becomes
 //! `*u8` — C's own `void *`/`char *` floor — retyped by `as` at the use
-//! site ([mem.unsafe.raw.1]). This is D11's stance, not a shortcut: an
+//! site ([mem.unsafe.raw.1]). This is the raw tier's stance, not a shortcut: an
 //! importer that inferred `*Foo` from a header comment would be
 //! manufacturing a type guarantee out of prose.
 
@@ -119,7 +119,7 @@ pub fn map_type(a: &Artifact, id: CTypeId) -> Result<WolfTy, Refusal> {
                 .records
                 .get(r.0 as usize)
                 .ok_or_else(|| Refusal::Unmodelled("a record the artifact does not hold".into()))?;
-            // By-value aggregates across the C seam are s29's ABI
+            // By-value aggregates across the C seam are `6bfff9a`'s ABI
             // classification, and passing one wrongly is silent
             // corruption rather than a crash. Until the classifier
             // answers for imported records, they cross by pointer.

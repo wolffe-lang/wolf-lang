@@ -1,4 +1,4 @@
-//! s177 (wolf-lang#444) — `move <place>` empties that place, and the
+//! wolf-lang#445 (wolf-lang#444) — `move <place>` empties that place, and the
 //! checked lane, the native lane and lupin all say so.
 //!
 //! `[mem.tier0.move.2]`: use of a moved-from place is E1001 statically
@@ -9,7 +9,7 @@
 //! does not "fix" one side into the other.
 //!
 //! Why this needs a test of its own rather than the corpus alone
-//! (s171's lesson, wave-45): `cargo xtask corpus` runs every
+//! (wolf-lang#422's lesson, wave-45): `cargo xtask corpus` runs every
 //! `phase: run` entry on the NATIVE lane, and `lane-coverage` counts
 //! which entries the checked lane EXECUTES, not what it answers. A
 //! corpus witness therefore cannot see a checked-lane divergence at
@@ -46,7 +46,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -120,7 +120,7 @@ fn lupin_says(entry: &Path) -> Option<Obs> {
 
 fn program(case: &str, src: &str) -> PathBuf {
     // One program per directory: file boundaries create no scopes
-    // (D32), so two `main`s in one directory are E0302.
+    // so two `main`s in one directory are E0302.
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(case);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mkdir");
@@ -218,7 +218,7 @@ fn main() -> !int {
     print(\"{d.title}, {d.meta.words} words\")
 ";
 
-/// The maintainer's witness: the book's example plus one line that
+/// The witness: the book's example plus one line that
 /// reads the moved leaf. `corpus/memory/move_field_use_after.lu`.
 #[test]
 fn reading_a_moved_field_is_refused_on_every_lane() {

@@ -1,5 +1,5 @@
 //! member: false
-//! kw02 (wolf-lang#513, #514): C calls wolf by the C ABI. `main` calls
+//! wolf-lang#549 (wolf-lang#513, #514): C calls wolf by the C ABI. `main` calls
 //! `kw_c_main` in `export_harness.c`, which calls every `export fn`
 //! below by its C prototype and checks each value against C's own
 //! computation of the same expression; `kx_unused` is called by C only.

@@ -139,7 +139,7 @@ fn type_at_position_honest_subset() {
     );
 }
 
-/// Hover on a subscript inside a 1-origin scope states the mode (D61,
+/// Hover on a subscript inside a 1-origin scope states the mode (
 /// `[gram.attr.index]`); outside it, and on non-subscript expressions
 /// inside it, no note.
 #[test]
@@ -182,7 +182,7 @@ fn type_at_subscript_states_the_origin() {
     );
 }
 
-/// Def-of-symbol from s12 resolution: locals, module items, and
+/// Def-of-symbol from resolution: locals, module items, and
 /// import bindings.
 #[test]
 fn def_of_symbol_resolution() {
@@ -215,7 +215,7 @@ fn def_of_symbol_resolution() {
 }
 
 /// Document symbols come from the parse tree — they answer on broken
-/// files too (D22 resilience).
+/// files too (resilience).
 #[test]
 fn document_symbols_resilient() {
     let pkg = Pkg::new(
@@ -264,17 +264,17 @@ fn format_is_idempotent() {
     assert_eq!(twice.text, once.text, "canonical text is a fixed point");
 }
 
-/// The contract version is the s57 handshake surface. It moved to 2
-/// when the doc-comment model joined the surface (s53), and to 3 when
-/// the completion query joined it (s122) — the daemon that implements
+/// The contract version is the handshake surface. It moved to 2
+/// when the doc-comment model joined the surface (`de9ad24`), and to 3 when
+/// the completion query joined it (`e7abf03`) — the daemon that implements
 /// this contract implements the incomplete-buffer completion
 /// semantics too — and to 4 when the navigation trio joined it
-/// (s133): definition, references and rename answer from the binding
+/// (wolf-lang#210): definition, references and rename answer from the binding
 /// table, and the daemon owes the same table — and to 5 when the
-/// annotating trio joined (s134): signature help, semantic tokens and
+/// annotating trio joined (wolf-lang#221): signature help, semantic tokens and
 /// inlay hints read that table plus the checker's call and local
 /// records — and to 6 when the host learned a package's std and
-/// dependency roots (s235, wolf-lang#724): the daemon owes the same
+/// dependency roots (wolf-lang#726, wolf-lang#724): the daemon owes the same
 /// resolution order `wolf build` uses.
 #[test]
 fn contract_version_is_six() {
@@ -319,7 +319,7 @@ fn docs_query_is_the_model_hover_reads() {
     assert_eq!(hover.doc.as_deref(), Some(doc.text.as_str()));
 }
 
-/// The completion query at the contract level (s122): name position
+/// The completion query at the contract level (`e7abf03`): name position
 /// answers keywords + scope names on a buffer that does not parse;
 /// member position types the receiver through the repaired-text
 /// ladder; an untypeable receiver answers the empty list, never an

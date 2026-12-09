@@ -1,23 +1,23 @@
-//! s254 (wolf-lang#834; pelt sh22, `notes/sh22-evidence/witness/cwdregion`)
+//! wolf-lang#848 (wolf-lang#834; pelt#44's witness, `cwdregion`)
 //! — `os_cwd()`'s answer dies with the region it is asked in.
 //!
 //! pelt's `shape-rss` method, as a row: the witness
-//! (`fixtures/cwd_region/main.lu`, sh22's program) runs N and 2N turns of
+//! (`fixtures/cwd_region/main.lu`, pelt#44's program) runs N and 2N turns of
 //! `region r { let c = os_cwd() …; t += c.len }`, and the turn's cost is
 //! what the extra N turns add to `wait4(2)`'s `ru_maxrss`, divided by N
 //! (kibibytes on linux, bytes on macOS), never a ledger. On Linux this
 //! reading has the harness's high-water floor (#1008): equal readings do
 //! not prove that a smaller leak is absent. This row guards #834's
 //! root-retained cwd answers at 200k/400k turns, not arbitrary sub-floor
-//! growth. The off-line s276 plant restores that allocation's placement.
+//! growth. The off-line wolf-lang#1017 plant restores that allocation's placement.
 //! Two controls beside it: a `str` of the same length built by interpolation
 //! in the same region (the region gives it back), and the loop alone.
 //!
 //! **Red at trunk** (`9da7bdcf`, 0.2.34): the runtime copied the name with
 //! `ambient_copy`, into the PROCESS ROOT whatever region was open, so each
 //! turn kept the name rounded up to the root arena's 16-byte step — 32 B
-//! a turn for kasumi's 28-byte lane directory, 48 B for pelt's 39-byte one
-//! (sh22). The bound is 4 B a turn on both tiers, which a 16-byte step
+//! a turn for one host's 28-byte directory, 48 B for pelt's 39-byte one
+//! (pelt#44). The bound is 4 B a turn on both tiers, which a 16-byte step
 //! can never meet; the controls read 0. Every row prints a `REPORT` line.
 //! linux and macOS (the placement is one function on every host; windows
 //! has no `wait4`, and the row is not asked there).

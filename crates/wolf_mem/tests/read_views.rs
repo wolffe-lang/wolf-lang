@@ -1,4 +1,4 @@
-//! s256: a read activation's move markers never empty the caller's arena.
+//! wolf-lang#869: a read activation's move markers never empty the caller's arena.
 use wolf_mem::ubcheck::{self, Budget, RunOutcome, Verdict};
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
 

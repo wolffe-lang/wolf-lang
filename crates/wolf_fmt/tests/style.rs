@@ -1,9 +1,9 @@
-//! The canonical style, locked as tests (s11 Target 1).
+//! The canonical style, locked as tests.
 //!
 //! Spec/01 §7 `[gram.fmt.*]` is the authority; every decision the spec
 //! leaves open is *encoded here* — this file is the style decision
 //! record. Changing any expectation below is a style change and rides
-//! the D36/RFC-2437 stability policy (edition-gated once settled).
+//! the RFC-2437 stability policy (edition-gated once settled).
 
 fn fmt(src: &str) -> String {
     let out = wolf_fmt::format_text(src.as_bytes());
@@ -72,10 +72,10 @@ fn open_brace_on_construct_line_and_else_on_close_line() {
 fn a_leading_else_is_relaid_onto_the_closing_brace_line() {
     // wolf-lang#276: the parser admits an `else` that starts a line
     // (`[gram.lex.newline]`'s lookahead); `[gram.fmt.brace]` does not
-    // move, so the maintainer's aligned layout formats to the canonical
+    // move, so the aligned layout formats to the canonical
     // `} else` form — and `check` proves the result is a fixed point.
     // The chain does not fit flat at this indent, so it breaks as ONE
-    // (`[gram.fmt.if]`, s154/wolf-lang#303): until s154 each arm chose
+    // (`[gram.fmt.if]`, s154/wolf-lang#303): until wolf-lang#338 each arm chose
     // against the remaining width on its own and this very chain came
     // back inline, inline, exploded.
     check(
@@ -94,7 +94,7 @@ fn a_leading_else_is_relaid_onto_the_closing_brace_line() {
     );
 }
 
-/// `[gram.fmt.if]` (s154, wolf-lang#303): a BRACED chain breaks as
+/// `[gram.fmt.if]` (wolf-lang#338, wolf-lang#303): a BRACED chain breaks as
 /// one. The width is the chain's, not each arm's — a group per arm
 /// measured only its own content and never the chain tail that
 /// follows it on the line, so a chain whose inline head fit and whose
@@ -194,7 +194,7 @@ fn a_call_broken_after_the_dot_is_a_last_resort() {
     // wolf-lang#339 one. The argument break alone brings this inside
     // the width (97 columns), so the receiver stays joined to its
     // method, the argument sits one level past the line `push(` is on,
-    // and the `)` closes at that line's own column. Before s156 the
+    // and the `)` closes at that line's own column. Before wolf-lang#350 the
     // dot broke first: `(mut kw).` / `push(` with the argument at the
     // METHOD's column and the `)` dedented outside both.
     let src = "fn main() {\n    (mut kw).push(word32_le(key[i] as int, key[i + 1] as int, key[i + 2] as int, key[i + 3] as int) as int)\n}\n";
@@ -206,7 +206,7 @@ fn a_call_broken_after_the_dot_is_a_last_resort() {
 
 #[test]
 fn a_braced_block_in_an_argument_list_is_the_lists_break_not_the_dots() {
-    // wolf-lang#809 (s250; yew G22). A bare `if` too wide for its line
+    // wolf-lang#809 (wolf-lang#825; yew G22). A bare `if` too wide for its line
     // is broken to the braced form (`[gram.fmt.if]`) inside the call's
     // argument list, and the chain stays joined. The braced `if` this
     // produces carries hard newlines; read as forcing the CHAIN, they
@@ -504,7 +504,7 @@ fn empty_blocks_close_up() {
 
 // ------------------------------------------------- container bodies ----
 
-/// The alias form (s155) is a one-line header: `=` and `+` spaced as
+/// The alias form (wolf-lang#328) is a one-line header: `=` and `+` spaced as
 /// pairs, no trailing space, no body.
 #[test]
 fn trait_alias_form_is_one_line() {
@@ -534,7 +534,7 @@ fn file_ends_with_exactly_one_newline() {
 
 #[test]
 fn binding_group_fits_on_one_line() {
-    // D63/D34: a comma group is ONE statement; spacing is `a = 1, b = 2`.
+    // A comma group is ONE statement; spacing is `a = 1, b = 2`.
     check(
         "fn main() {\n    var i=0,c=1\n    let a = 2  ,  b = a + 3\n}\n",
         "fn main() {\n    var i = 0, c = 1\n    let a = 2, b = a + 3\n}\n",
@@ -563,7 +563,7 @@ fn binding_group_never_splits_into_statements() {
 
 // ---------------------------------------------------- [gram.fmt.if] ----
 //
-// s151 (wolf-lang#307): the formatter never converts between the braced
+// wolf-lang#317 (wolf-lang#307): the formatter never converts between the braced
 // and the bare `if` — the author's choice stands. Inside a form it
 // normalizes; the one conversion is the width fallback, bare → braced.
 
@@ -698,7 +698,7 @@ fn struct_pattern_with_rest_breaks_and_ends_at_the_rest() {
 
 // --------------------------------------------------- [gram.fmt.list] ----
 
-/// s158 (`[gram.fmt.list]`, wolf-lang#154): a list literal breaks like
+/// wolf-lang#357 (`[gram.fmt.list]`, wolf-lang#154): a list literal breaks like
 /// an argument list — inline while it fits, one space after each comma,
 /// none inside the brackets, no trailing comma; one element per line
 /// with a trailing comma when it does not (`[gram.fmt.commas]`). A
@@ -723,7 +723,7 @@ fn list_literals_break_like_argument_lists() {
     );
 }
 
-/// s158 (`[gram.item.error]`): the error-set alias is a header-only
+/// wolf-lang#357 (`[gram.item.error]`): the error-set alias is a header-only
 /// declaration — the row spaces as a row, and the formatter keeps
 /// whichever of `! IoErrors` / `! {IoErrors}` the author wrote (they
 /// are one type, and relaying either would rewrite a line that already
@@ -759,7 +759,7 @@ fn an_index_store_keeps_its_take() {
 
 // ------------------------------------------------ statement attributes ----
 
-/// kw01: an attribute on an assignment statement prefixes it on its
+/// wolf-lang#543: an attribute on an assignment statement prefixes it on its
 /// own line, as on any other statement. It used to be read as the
 /// assignment's place, and the file fell back unformatted.
 #[test]

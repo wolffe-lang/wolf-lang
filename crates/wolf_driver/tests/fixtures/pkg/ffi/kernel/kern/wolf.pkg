@@ -1,4 +1,4 @@
-// pax's shape (s221): one manifest, an assembly roster, standalone
+// pax's shape (wolf-lang#650): one manifest, an assembly roster, standalone
 // `kmain_*.lu` entries built with `--target x86_64-unknown-none
 // --emit=obj`, and the C declarations in a module the entries use.
 pkg {

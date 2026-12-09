@@ -1,4 +1,4 @@
-//! ABI lowering v0 (s29) — the backend-INDEPENDENT call-boundary
+//! ABI lowering v0 (`6bfff9a`) — the backend-INDEPENDENT call-boundary
 //! contract, done once (QBE's lesson, report 04: ABI lowering belongs
 //! in the backend layer). `wolf_codegen_clif` executes these plans
 //! mechanically today; the owned Tier-F backend (c12) consumes the
@@ -20,11 +20,11 @@
 //!   objects fail to link rather than silently miscompiling (D7).
 //! - **By-value aggregates ≤ 2 eightbytes scalarize into registers**
 //!   regardless of C classification corner cases — internal layout
-//!   owes C nothing (D19, `[abi.native.layout]`). Larger aggregates
+//!   owes C nothing (`[abi.native.layout]`). Larger aggregates
 //!   pass by reference (params) or through a caller-allocated out-slot
 //!   (results). The out-slot pointer is a PLAIN trailing parameter —
 //!   not C's `sret` (no pointer-returned-in-`%rax` obligation).
-//! - **Error unions** (`[abi.err.repr]`, D30): the discriminant rides
+//! - **Error unions** (`[abi.err.repr]`): the discriminant rides
 //!   the FIRST INTEGER return register whenever the union returns —
 //!   in registers when the whole union fits two eightbytes
 //!   ([`RetPass::Split`], tag first: the layout puts it at offset 0),
@@ -32,7 +32,7 @@
 //!   ([`RetPass::Sret`] `disc_in_reg: true`). Either way `?` is a
 //!   compare-and-branch on a register value — never a memory reload,
 //!   never a landing pad.
-//! - **Mode-carrying parameters** at the boundary (the s26 table,
+//! - **Mode-carrying parameters** at the boundary (the table,
 //!   realized in WIR sigs before this module ever runs): `mut` = one
 //!   pointer + one region token (the token erases here —
 //!   [`ParamPass::Token`]); `take` and read/`val` pass by value under
@@ -56,9 +56,9 @@
 //! # Per-target seam (c13)
 //!
 //! The module boundary IS the c13 seam ([`CTarget`]). Implemented:
-//! - **sysv-x64** (linux/freebsd x86-64): the s29 classification
+//! - **sysv-x64** (linux/freebsd x86-64): the `6bfff9a` classification
 //!   above.
-//! - **apple-arm64** (macOS aarch64, s59): AAPCS64 with the Apple
+//! - **apple-arm64** (macOS aarch64, `7a77edd`): AAPCS64 with the Apple
 //!   deltas — 8 GP + 8 FP argument registers; composites ≤ 16 bytes
 //!   in GP registers; HFAs (1–4 same-type float members) in FP
 //!   registers member-wise, exempt from the 16-byte cap; larger
@@ -73,14 +73,14 @@
 //! Still documented stubs, per report 06's ABI table:
 //! - **aapcs64** (linux aarch64): apple-arm64 minus the packing rule
 //!   and with C.8's even-register alignment — ~80% shared with the
-//!   s59 plan (the follow-on files against the s59 contract).
-//! - **win64** (windows x86-64; BRING-UP contract at s60a,
+//!   `7a77edd` plan (the follow-on files against the `7a77edd` contract).
+//! - **win64** (windows x86-64; BRING-UP contract at wolf-lang#207,
 //!   [`CTarget::Win64`]): scalars and pointers direct — the 4 register
 //!   slots shared across GP/XMM and the shadow space for C calls
 //!   (never for wolf-native — `[abi.native.call]`) are cranelift's
 //!   `WindowsFastcall`; aggregates by value (bits-in-register at
 //!   1/2/4/8 bytes, by reference otherwise) are refusal-by-shape
-//!   until the s60 campaign lands them against cl.exe.
+//!   until the wolf-lang#207 and #218 campaign lands them against cl.exe.
 //!
 //! # Reserved divergence room (spec/04 `[abi.native.unstable]`)
 //!
@@ -108,16 +108,16 @@ use crate::layout;
 /// The wolf-native convention version. Part of every mangled symbol's
 /// hash ([`crate::mangle`]): bumping it invalidates every previously
 /// compiled object at link grain — caches rebuild, nothing silently
-/// miscompiles (D7). The s31 driver additionally folds this string
+/// miscompiles (D7). The `0a68e8c` driver additionally folds this string
 /// into its rebuild keys; until then the wolfi interface hash pins the
 /// toolchain version, which can only change together with this one.
 ///
-/// History: `wolf-abi-0` was s29's initial version. s30 bumped to
+/// History: `wolf-abi-0` was `6bfff9a`'s initial version. `8a5747d` bumped to
 /// `wolf-abi-1` when the mangling scheme changed to fold the full
 /// module path into every symbol (issue #26) — a mangling change IS a
-/// symbol-contract change, and the s29 rule says any such change must
+/// symbol-contract change, and the `6bfff9a` rule says any such change must
 /// invalidate stale objects at link grain rather than let two schemes
-/// coexist in one link. s59 bumped to `wolf-abi-2` when the plan
+/// coexist in one link. `7a77edd` bumped to `wolf-abi-2` when the plan
 /// became per-target (macOS/aarch64 joins; `[abi.c.targets]`): the
 /// convention now carries target-dependent lowering, so objects from
 /// different toolchain pins must refuse to link rather than meet a
@@ -141,15 +141,15 @@ pub enum Conv {
 
 /// The per-target C lowering contract a plan executes against
 /// (spec/04 `[abi.c.targets]`; the c13 seam this module's doc
-/// promised, first cashed at s59). The WOLF plan is target-uniform —
+/// promised, first cashed at `7a77edd`). The WOLF plan is target-uniform —
 /// both sides of an internal call come from this compiler — so the
 /// target only steers [`Conv::C`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CTarget {
-    /// SysV AMD64 classification (linux/freebsd x86-64) — the s29
+    /// SysV AMD64 classification (linux/freebsd x86-64) — the `6bfff9a`
     /// implementation.
     SysvX64,
-    /// AAPCS64 with the Apple deltas (macOS aarch64), s59: 8 GP + 8
+    /// AAPCS64 with the Apple deltas (macOS aarch64), `7a77edd`: 8 GP + 8
     /// FP argument registers; composites ≤ 16 bytes in GP registers;
     /// HFAs (1–4 same-type float members) in FP registers, one per
     /// member, even past 16 bytes; larger composites INDIRECT (a
@@ -159,7 +159,7 @@ pub enum CTarget {
     /// natural alignment, not 8-byte slots) is executed by
     /// cranelift's `AppleAarch64` convention underneath the plan.
     AppleArm64,
-    /// The MSVC x64 convention (windows x86-64), s60a's BRING-UP
+    /// The MSVC x64 convention (windows x86-64), wolf-lang#207's BRING-UP
     /// contract: scalars and pointers cross directly — the four
     /// position-indexed slots (RCX/RDX/R8/R9 ⊕ XMM0–XMM3) and the
     /// caller's 32-byte shadow space are executed by cranelift's
@@ -168,7 +168,7 @@ pub enum CTarget {
     /// 1/2/4/8-byte composites as their bits in a register and every
     /// other size by pointer to a caller-owned copy, returns beyond
     /// 8 bytes via a hidden pointer): that lowering lands with the
-    /// s60 campaign's cl.exe differential (s49), never as a plan
+    /// wolf-lang#207 and #218 campaign's cl.exe differential, never as a plan
     /// guessed here and executed silently.
     Win64,
 }
@@ -236,7 +236,7 @@ pub struct SigPlan {
     pub rets: Vec<RetPass>,
     /// Shapes this target's contract reaches but the executing
     /// backend cannot express — refusal-by-shape, NEVER a silently
-    /// wrong lowering (s59's HFA-exhaustion clause). Empty on every
+    /// wrong lowering (`7a77edd`'s HFA-exhaustion clause). Empty on every
     /// plan the backends execute; a backend seeing an entry refuses
     /// the whole signature by name.
     pub refusals: Vec<String>,
@@ -279,7 +279,7 @@ fn scalar_leaves(types: &TypeInterner, ty: TypeId, base: u32, out: &mut Vec<(u32
     let fields: Vec<TypeId> = match types.get(ty) {
         TypeData::Agg(fs) => fs.clone(),
         TypeData::Eu { .. } => layout::eu_fields(types, ty),
-        // s257: a union slot is one INTEGER leaf of its whole size —
+        // wolf-lang#870: a union slot is one INTEGER leaf of its whole size —
         // its bytes may hold any member (a float among them), so the
         // eightbytes it covers are integer units, moved as bits.
         TypeData::Union(_) => {
@@ -342,7 +342,7 @@ pub fn classify_units(types: &TypeInterner, ty: TypeId) -> Option<Vec<Unit>> {
     Some(units)
 }
 
-/// AAPCS64 HFA detection (`[abi.c.targets]`, s59): a Homogeneous
+/// AAPCS64 HFA detection (`[abi.c.targets]`, `7a77edd`): a Homogeneous
 /// Floating-point Aggregate — every scalar leaf the SAME float type,
 /// 1 to 4 of them, packed back-to-back (same-type floats under
 /// natural layout always are) — passes/returns in FP registers, one
@@ -402,7 +402,7 @@ fn gp_units(types: &TypeInterner, ty: TypeId) -> Option<Vec<Unit>> {
 }
 
 /// The [`Conv::C`] plan for [`CTarget::AppleArm64`] (`[abi.c.targets]`
-/// Apple-arm64, s59). Register budget: 8 GP + 8 FP; `x8` (the
+/// Apple-arm64, `7a77edd`). Register budget: 8 GP + 8 FP; `x8` (the
 /// indirect-result register) is NOT drawn from the argument eight, so
 /// an sret consumes nothing here (the SysV `%rdi` delta). Composites:
 /// HFA → FP registers (member-wise); ≤ 16 bytes → GP registers;
@@ -529,7 +529,7 @@ pub fn plan_sig(types: &TypeInterner, sig: &SigData, conv: Conv, target: CTarget
 }
 
 /// The [`Conv::C`] plan for [`CTarget::Win64`] (`[abi.c.targets]`
-/// win64, the s60a bring-up). Scalars and pointers pass direct — the
+/// win64, the wolf-lang#207 bring-up). Scalars and pointers pass direct — the
 /// slot assignment and shadow space are cranelift's `WindowsFastcall`
 /// business, not the plan's. Every aggregate crossing by value, in
 /// either direction, is refusal-by-shape ([`SigPlan::refusals`]):
@@ -586,7 +586,7 @@ fn plan_sig_c_win64(types: &TypeInterner, sig: &SigData) -> SigPlan {
     }
 }
 
-/// The s29 plan: wolf-abi (any target) and SysV x86-64 C.
+/// The `6bfff9a` plan: wolf-abi (any target) and SysV x86-64 C.
 fn plan_sig_sysv(types: &TypeInterner, sig: &SigData, conv: Conv) -> SigPlan {
     let plan_agg = |ty: TypeId| -> Option<Vec<Unit>> {
         if conv == Conv::C {
@@ -675,8 +675,8 @@ fn plan_sig_sysv(types: &TypeInterner, sig: &SigData, conv: Conv) -> SigPlan {
 }
 
 /// A WIR callee in the `c.` namespace → its unmangled C symbol. The
-/// lowerer emits two kinds: the modelled five of `import c` (s22, the
-/// is04 set — native truth since s29) and, since kw02
+/// lowerer emits two kinds: the modelled five of `import c` (the
+/// oracle's set — native truth since `6bfff9a`) and, since wolf-lang#549
 /// (`[abi.c.import]`, wolf-lang#521), every bodyless `extern "c" fn`
 /// the program declares, under its declared prototype. The namespace
 /// IS the membrane: a name without `c.`, or one that is not a C
@@ -693,7 +693,7 @@ pub fn c_import_symbol(callee: &str) -> Option<&str> {
 /// [`c_import_symbol`], asked of a whole module: a callee the module
 /// DEFINES as a wolf function is never a C import, whatever its
 /// spelling (wolf-lang#620). WIR names are module-path qualified
-/// (`[abi.c.export]`'s neighbour, s30), so a function `go` in a
+/// (`[abi.c.export]`'s neighbour, `8a5747d`), so a function `go` in a
 /// module whose path is `c` — a child directory `c/`, or a dependency
 /// under the alias `c` — is `c.go`, the membrane's own spelling. Both
 /// backends ask this before the membrane, and lowering refuses the one
@@ -879,7 +879,7 @@ mod tests {
         let ll = m.types.intern(TypeData::Agg(vec![types::I64, types::I64]));
         // Five scalars leave one INTEGER register: the two-eightbyte
         // aggregate no longer fits and reverts WHOLESALE under C —
-        // while wolf-abi-3 keeps splitting (layout freedom, D19).
+        // while wolf-abi-3 keeps splitting (layout freedom).
         let mut params = vec![Param::val(types::I64); 5];
         params.push(Param::val(ll));
         let sig = m.make_sig(params, vec![types::I64]);
@@ -926,13 +926,13 @@ mod tests {
         );
     }
 
-    /// The Apple-arm64 C plan (s59, `[abi.c.targets]`): HFAs ride FP
+    /// The Apple-arm64 C plan (`7a77edd`, `[abi.c.targets]`): HFAs ride FP
     /// registers member-wise (the 16-byte cap does not apply); mixed
     /// composites ≤ 16 bytes ride GP registers WHOLLY (float fields
     /// included — the delta from SysV's per-eightbyte SSE classes);
     /// larger composites go indirect; the `x8` sret consumes no
     /// argument register.
-    /// The win64 bring-up contract (s60a): scalars and pointers cross
+    /// The win64 bring-up contract (wolf-lang#207): scalars and pointers cross
     /// direct with no register accounting in the plan (cranelift's
     /// `WindowsFastcall` owns the slots); any aggregate by value, in
     /// either direction, is refusal-by-shape — named, never a SysV
@@ -1086,7 +1086,7 @@ mod tests {
         assert!(plan.refusals.is_empty());
     }
 
-    /// The named refusal-by-shape (s59): a composite argument past its
+    /// The named refusal-by-shape (`7a77edd`): a composite argument past its
     /// register class's exhaustion is copied to the stack AS A WHOLE
     /// under AAPCS64 — a shape the executing backend cannot express —
     /// so the plan records a refusal instead of lowering it wrong.
@@ -1127,7 +1127,7 @@ mod tests {
             ("c.free", "free"),
             ("c.memset", "memset"),
             ("c.memcpy", "memcpy"),
-            // kw02: a hand-declared `extern "c" fn`.
+            // wolf-lang#549: a hand-declared `extern "c" fn`.
             ("c.labs", "labs"),
             ("c.kw_outb", "kw_outb"),
             ("c._start2", "_start2"),

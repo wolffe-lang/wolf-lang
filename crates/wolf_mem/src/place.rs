@@ -5,18 +5,18 @@
 //! is a prefix of the other after identical projections; otherwise they
 //! are disjoint.
 //!
-//! Index projections (`[mem.model.place.elem]`, eg01) come in three
+//! Index projections (`[mem.model.place.elem]`, wolf-lang#462) come in three
 //! spellings: a literal index or key (`xs[0]`, `m["a"]`), a plain
-//! local of a `Copy` type (`xs[i]`, `m[k]`, `p[h]` — eg01b widened it
+//! local of a `Copy` type (`xs[i]`, `m[k]`, `p[h]` — wolf-lang#463 widened it
 //! from integer locals), and anything else. Two relations read them:
 //!
 //! - [`PlaceTable::overlap`] / [`PlaceTable::covers`] are the relation
-//!   for CLAIMS (eg02, EGC's EG2): exclusivity (`[mem.tier0.excl]`,
-//!   D39's read and s168's nested call inside a `mut` argument), loans
+//!   for CLAIMS (wolf-lang#473, EGC's EG2): exclusivity (`[mem.tier0.excl]`,
+//!   the read and wolf-lang#428's nested call inside a `mut` argument), loans
 //!   (`[mem.tier0.borrow]`) and iteration (`[mem.iter.excl]`) ask these.
 //!   Two different literals are distinct and the path rule holds (1(a),
 //!   (b)); an index step never meets a member step (1(c): `xs.len` is
-//!   the header, not an element — eg02b, on the maintainer's ruling A
+//!   the header, not an element — wolf-lang#475, under answer A
 //!   for wolf-lang#472); every other index pair is one place (item 2).
 //!   Step for step this is the moves pass's *may* relation.
 //! - The moves pass (`[mem.tier0.move]`) asks [`PlaceTable::overlap_elem`]
@@ -26,12 +26,12 @@
 //!   the moved place: item 3's must-revival, with R3 for a local index
 //!   the caller vouches is unwritten since the move).
 //! - The pairwise check of ONE call's argument surface
-//!   ([`crate::excl`]) asks [`PlaceTable::overlap_call`] (EG3, eg03):
+//!   ([`crate::excl`]) asks [`PlaceTable::overlap_call`] (EG3, wolf-lang#491):
 //!   the claim relation plus R1 (`xs[i + a]` and `xs[i + b]`, `a ≠ b`)
 //!   and R2 (a loop index over literal bounds against a literal outside
 //!   them), each only for a local the caller vouches keeps its value
 //!   through the call's evaluation ([`Proof`]). Moves, loans, iteration
-//!   and s186's nested-access check do not read R1 or R2.
+//!   and wolf-lang#485's nested-access check do not read R1 or R2.
 
 use std::collections::HashMap;
 
@@ -204,7 +204,7 @@ impl PlaceTable {
         covers_must(self.get(a), self.get(b), sym_ok)
     }
 
-    /// EG3 (eg03): the claim relation for the argument surface of ONE
+    /// EG3 (wolf-lang#491): the claim relation for the argument surface of ONE
     /// call, where R1 and R2 may prove two index steps distinct. See
     /// [`overlap_call`].
     pub fn overlap_call(&self, a: PlaceId, b: PlaceId, proof: &Proof<'_>) -> bool {
@@ -373,7 +373,7 @@ mod tests {
     }
 
     /// An `Opaque` index matches every index at its step, itself
-    /// included — and no member step (1(c), eg02b).
+    /// included — and no member step (1(c), wolf-lang#475).
     #[test]
     fn opaque_matches_every_index_at_its_step() {
         let idx = Place {
@@ -440,7 +440,7 @@ mod tests {
         }
     }
 
-    /// 1(c) under a claim (eg02b, wolf-lang#472 ruled A): an element,
+    /// 1(c) under a claim (wolf-lang#475, wolf-lang#472 ruled A): an element,
     /// whatever its index, never meets a member of its container —
     /// `f(mut xs[0], xs.len)`, `f(mut xs[i], xs.len)`, `f(mut g[0][1],
     /// g[0].len)` — and the container itself still covers both.
@@ -549,7 +549,7 @@ mod tests {
         assert!(!covers_must(&ix(0, vec![lit(0)]), &ix(0, vec![]), YES));
     }
 
-    /// EG3 (eg03), R1: two offsets of one stable local are distinct
+    /// EG3 (wolf-lang#491), R1: two offsets of one stable local are distinct
     /// when they differ; equal offsets, another local, an unstable
     /// local, a literal and an `Opaque` index stay one place.
     #[test]
@@ -604,7 +604,7 @@ mod tests {
         ));
     }
 
-    /// EG3 (eg03), R2: a stable loop index over `[lo, hi)` is distinct
+    /// EG3 (wolf-lang#491), R2: a stable loop index over `[lo, hi)` is distinct
     /// from a literal outside it, and one place with a literal inside.
     #[test]
     fn r2_separates_a_loop_index_from_a_literal_outside_its_range() {

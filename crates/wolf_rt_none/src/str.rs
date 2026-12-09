@@ -1,4 +1,4 @@
-//! The process root and the interpolation buffer (kw12).
+//! The process root and the interpolation buffer (wolf-lang#592).
 //!
 //! The root region is where an allocation lands when no `region` is
 //! open (`[mem.region.create.3]`). Hosted, it is a bump arena over

@@ -1,5 +1,5 @@
 //! member: false
-//! s247 (`[os.proc.fork.note]`'s inventory) — the threads of a program that
+//! wolf-lang#803 (`[os.proc.fork.note]`'s inventory) — the threads of a program that
 //! names the signal hub and a parking net call (so both are made before
 //! `main`), counted by the host at each state: linux `/proc/self/task`,
 //! macOS `ps -M` of this process. Then a fork: the child is ONE thread,

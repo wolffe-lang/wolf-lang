@@ -1,4 +1,4 @@
-//! Warning levels and configuration (s67 — the warning system).
+//! Warning levels and configuration (`5fb500e` — the warning system).
 //!
 //! Warnings are a registered, leveled, configurable tier: every warning
 //! rides the same registry/renderer/fixture machinery as errors, and its
@@ -9,7 +9,7 @@
 //!    of the program, so every consumer honors them, including
 //!    `conform-run`),
 //! 2. CLI flags (`wolf build --deny W1301`, `--deny-warnings`),
-//! 3. the manifest's `lints.*` entries in `wolf.pkg` (the s51 stub
+//! 3. the manifest's `lints.*` entries in `wolf.pkg` (the `9107242` stub
 //!    format; CLI flags layer *over* manifest rules).
 //!
 //! Selector precedence is specificity, not source: a per-code rule
@@ -215,8 +215,8 @@ pub fn apply(
         .collect()
 }
 
-/// Parse the `[lints]` entries of a `wolf.pkg` manifest (the s51 stub
-/// format, D33: declarative only — one `lints.<level> = sel, sel` line
+/// Parse the `[lints]` entries of a `wolf.pkg` manifest (the `9107242` stub
+/// format, declarative only — one `lints.<level> = sel, sel` line
 /// per level, repeatable):
 ///
 /// ```text

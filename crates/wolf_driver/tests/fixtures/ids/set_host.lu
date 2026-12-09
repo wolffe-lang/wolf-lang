@@ -1,5 +1,5 @@
 //! member: false
-//! s236 (wolf-lang#742; `[os.proc.ids.set]`) — the drop asked ON A
+//! wolf-lang#747 (wolf-lang#742; `[os.proc.ids.set]`) — the drop asked ON A
 //! HOST, by a user: a process without the privilege may not set its
 //! ids. Asked for the ids it already has, and asked for the
 //! super-user's, the answer is the same row — `denied` on linux, where

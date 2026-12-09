@@ -1,5 +1,5 @@
 //! member: false
-//! s255 (wolf-lang#839, #856; `[mem.region.outer-write]`): yew's editor
+//! wolf-lang#859 (wolf-lang#839, #856; `[mem.region.outer-write]`): yew's editor
 //! loop at its smallest, as `corpus/memory/region_outer_write_call.lu`
 //! has it, taking the turn count from the command line (`x` is 100,000
 //! turns, `xx` 200,000 — the second argument's length, so nothing is

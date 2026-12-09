@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): the closure builds its payload wherever it is called: in the callee's region block.
+// wolf-lang#697 (wolf-lang#665): the closure builds its payload wherever it is called: in the callee's region block.
 fn each(f: fn(int), n: int) {
     region inner {
         f(n)

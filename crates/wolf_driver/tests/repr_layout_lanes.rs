@@ -1,12 +1,12 @@
-//! kw08 (K4, STATUS #31): `[abi.layout.packed]`, `[abi.layout.align]`
+//! wolf-lang#573 (K4, STATUS #31): `[abi.layout.packed]`, `[abi.layout.align]`
 //! and `[abi.layout.query]` on four machines — the checked machine,
-//! native, release and lupin — over kw08's corpus rows. The C side of
+//! native, release and lupin — over wolf-lang#573's corpus rows. The C side of
 //! every layout (gcc and clang, both directions, both compiling tiers)
 //! is `repr_c_raw_layout.rs`'s; these rows are the language's answer on
 //! each machine: the queries' numbers, the refusals by name, and the
 //! raw-pointee bytes where a machine models them.
 //!
-//! Measured at trunk 9bf6a5d5 (kasumi, `~/lanes/kw08/evidence/
+//! Measured at trunk 9bf6a5d5 (wolf-lang#573's evidence, `
 //! rows-trunk-*.log`): `packed` and `align(N)` were E0817 on the three
 //! wolfgang machines, `align_of` and `offset_of` E0301, `size_of` of a
 //! struct E0708.
@@ -20,7 +20,7 @@
 //! to E0817 (its closed attribute set refuses `packed` and `align` by
 //! name; ruled at r28). 0.1.47 (the 0.2.24 pairing, r29) answered as
 //! 0.1.46 did on all nine. 0.1.48 (the 0.2.25 pairing, r30) carries
-//! is73's mirror (#188 closed) and answers all nine as the machines do,
+//! wolf-interp#199's mirror (#188 closed) and answers all nine as the machines do,
 //! measured unpinned; every pin dropped.
 
 mod lane_exit;
@@ -86,7 +86,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -197,9 +197,9 @@ struct Pin<'a> {
 }
 
 /// Every row's pin dropped at the 0.1.48 pairing (r30): lupin answers
-/// as the machines do (is73, #188 closed). 0.1.45 resolved no query and
+/// as the machines do (wolf-interp#199, #188 closed). 0.1.45 resolved no query and
 /// read no attribute; 0.1.46 and 0.1.47 refused `packed` and `align(N)`
-/// E0817 (is70's closed set).
+/// E0817 (wolf-interp#189's closed set).
 const NO_PIN: &[Pin<'static>] = &[];
 
 const fn refused(named: &str) -> Want<'_> {

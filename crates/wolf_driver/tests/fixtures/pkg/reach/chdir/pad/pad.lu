@@ -1,5 +1,5 @@
 /// A `caps=[]` dependency that moves the working directory through the
-/// prelude's `os_chdir` (the `env` capability, ruling #54).
+/// prelude's `os_chdir` (the `env` capability).
 pub fn left(s: str, width: int) -> str {
     os_chdir(".") else |_| { return s }
     var out = s

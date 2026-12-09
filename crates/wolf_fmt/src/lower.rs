@@ -21,7 +21,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-/// The UTF-8 byte order mark: stripped by the lexer at byte 0 (D74),
+/// The UTF-8 byte order mark: stripped by the lexer at byte 0,
 /// kept in place by the formatter — no line of its own.
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
@@ -346,7 +346,7 @@ fn paren_blacklisted(k: K) -> bool {
 fn tier(n: &GreenNode) -> u8 {
     match n.kind {
         K::PathExpr | K::LiteralExpr | K::StringExpr | K::TupleExpr | K::ParenExpr => 1,
-        // `[1, 2, 3]` is a PRIMARY, tier 1 (`[gram.expr.list]`, s158):
+        // `[1, 2, 3]` is a PRIMARY, tier 1 (`[gram.expr.list]`, wolf-lang#357):
         // no parentheses are ever needed around it, and a `[…]` after
         // it is the ordinary tier-2 postfix.
         K::ListLit => 1,
@@ -782,14 +782,14 @@ impl<'a> Fmt<'a> {
     pub(crate) fn source_file(&self, root: &GreenNode) -> Doc {
         let mut out = Vec::new();
 
-        // The `#!` interpreter line (s53) and the `//!` header block
+        // The `#!` interpreter line (`de9ad24`) and the `//!` header block
         // stay at the very top, untouched and in that order.
         let mut header_end: Option<u32> = None;
         if let Some(first) = first_token_of_children(root) {
             let mut consumed = self.consumed.borrow_mut();
             for s in &first.leading {
                 let bytes = self.slice(*s);
-                // A leading byte order mark (D74, s136) stays exactly
+                // A leading byte order mark (wolf-lang#236) stays exactly
                 // where it is: stripped by the lexer, kept by the
                 // formatter — byte 0, no line of its own.
                 if s.lo == 0 && bytes == BOM {
@@ -1021,7 +1021,7 @@ impl<'a> Fmt<'a> {
                 // line, as on every other statement. It used to be
                 // taken for the place, so the place was rendered as
                 // the right-hand side, the self-check failed, and the
-                // file fell back unformatted (kw01).
+                // file fell back unformatted (wolf-lang#543).
                 for a in n.nodes().filter(|m| m.kind == K::Attribute) {
                     self.node(a, out, Ctx::Free);
                     out.push(Doc::Hardline);
@@ -1733,7 +1733,7 @@ impl<'a> Fmt<'a> {
                     self.walk_children(n, out, ctx);
                 }
             }
-            // `[gram.fmt.list]` (s158): a list literal breaks exactly
+            // `[gram.fmt.list]` (wolf-lang#357): a list literal breaks exactly
             // like an argument list — inline while it fits, with one
             // space after each comma and none inside the brackets;
             // one element per line with a trailing comma when it does
@@ -1783,7 +1783,7 @@ impl<'a> Fmt<'a> {
                         );
                     }
                 } else {
-                    // s158 — the brace-less alias spelling `! IoErrors`
+                    // wolf-lang#357 — the brace-less alias spelling `! IoErrors`
                     // (`[gram.item.error]`): one `RowEntry`, no braces.
                     // `!` is tight on its right everywhere else (the
                     // prefix `!x`), so the row supplies its own space,
@@ -1825,7 +1825,7 @@ impl<'a> Fmt<'a> {
                     self.walk_children(n, out, ctx);
                 }
             }
-            // `[gram.pat.struct]` (s129): struct-literal spacing —
+            // `[gram.pat.struct]` (wolf-lang#186): struct-literal spacing —
             // `Point { x, y: p, .. }`. The `..` rest marker is its
             // own node (`RestPat`) precisely so this list machinery
             // treats it as one more member.
@@ -2523,7 +2523,7 @@ impl<'a> Fmt<'a> {
         // One group per CHAIN, not per arm (`[gram.fmt.if]`, #303):
         // an arm that cannot stay inline breaks them all, so the width
         // holds along the whole chain and one shape serves it. The
-        // bare form has read this way since s147; the braced form
+        // bare form has read this way since wolf-lang#294 and #295; the braced form
         // decided per arm, which is how a 101-column line became a
         // fixed point `--check` accepted.
         //
@@ -2941,8 +2941,8 @@ impl<'a> Fmt<'a> {
             K::TraitDecl if n.tokens().any(|t| t.kind == K::LBrace) => self.container_decl(n, out),
             K::ImplDecl => self.container_decl(n, out),
             K::LetDecl | K::VarDecl if n.nodes().any(|m| m.kind == K::Binder) => {
-                // A comma-grouped binding (D63) stays ONE statement
-                // (D34): flat when it fits, one binder per line when it
+                // A comma-grouped binding stays ONE statement:
+                // flat when it fits, one binder per line when it
                 // does not, never rewritten into separate statements.
                 let mut header = true;
                 let mut prev: Option<K> = None;

@@ -1,4 +1,4 @@
-//! s241 (wolf-lang#739, #740, #741, #762; ruling #79) — a signal to a
+//! wolf-lang#768 (wolf-lang#739, #740, #741, #762) — a signal to a
 //! process group and to every process, this process into a group, the
 //! host's own signal numbers and a signal's words, on every machine.
 //! `[os.signal.send.group]`, `[os.signal.send.all]`, `[os.term.group]`,
@@ -19,10 +19,10 @@
 //! - EVERY HOST (windows too): the shape rows (`corpus/os/group_rows.lu`)
 //!   — nothing is sent or moved.
 //! - ON A UNIX HOST: the host's signal table read (`table.lu`), held to
-//!   s240's measured tables — nothing is sent.
+//!   wolf-lang#759's measured tables — nothing is sent.
 //! - LIVE: the group send (`job.lu`) and the move into a group with
 //!   `kill 0` (`pgid.lu`) — on linux each machine in a throwaway
-//!   `--network none --init` container of its own (podman on kasumi,
+//!   `--network none --init` container of its own (podman locally,
 //!   docker on CI), with a pid namespace of its own, every mount
 //!   read-only; on macOS on CI's throwaway runner, where each program
 //!   signals only the groups it started and its own group once it leads
@@ -42,7 +42,7 @@
 //! failure**.
 //!
 //! lupin answers the shape rows and refuses each well-formed call by name
-//! (ruling #79 R8: std has no `kill(-pgid)`, no `setpgid` on itself and
+//! (answer R8: std has no `kill(-pgid)`, no `setpgid` on itself and
 //! no `strsignal`, and lupin admits no `unsafe`). lupin 0.1.53 (the
 //! 0.2.30 pairing) predated the mirror — it resolved none of the six
 //! names; 0.1.54 (the 0.2.31 pairing) carries it, measured.
@@ -59,7 +59,7 @@ fn wolf() -> &'static str {
 
 /// The lupin releases that predate the mirror, with the commit each
 /// archive reports. Empty since the 0.2.31 pairing: 0.1.54 (r36)
-/// carries wolf-interp's s241, measured; 0.1.53 (`7896edd`) did not
+/// carries wolf-interp's wolf-lang#768, measured; 0.1.53 (`7896edd`) did not
 /// ("`os_signal_send_group` does not resolve").
 const PRE_MIRROR_LUPIN: &[(&str, Option<&str>)] = &[];
 
@@ -234,7 +234,7 @@ fn judge_lupin(obs: &Obs, name: &str, lupin: Lupin, check: &dyn Fn(&str, &str)) 
     );
     if pre_mirror(obs) {
         // 0.1.53 resolves a name when the call is reached: a witness
-        // stops at the first s241 name ("does not resolve"), or earlier
+        // stops at the first wolf-lang#768 name ("does not resolve"), or earlier
         // at a call it already refused by name (`os_pgid`, as the mirror
         // does).
         assert_eq!(
@@ -366,12 +366,12 @@ fn the_shape_rows_on_every_host() {
 
 // ------------------------------------------------------- unix --
 
-/// s240's measured table for this host's C library: the words for
+/// wolf-lang#759's measured table for this host's C library: the words for
 /// 1..=last, one `N words` line each. linux under glibc
 /// (`docs/s240/ev/linux/sigtab-glibc-C.txt`, sha256 3f9883723ac7…, on
 /// Ubuntu 24.04's glibc 2.39) and macOS (`sigtab-macos-C.txt`, sha256
 /// 217e600c7db4…, CI's runner, macOS 26.6.2); `None` for a C library
-/// s240 did not measure.
+/// wolf-lang#759 did not measure.
 #[cfg(unix)]
 fn measured_table() -> Option<String> {
     let file = if cfg!(all(target_os = "linux", target_env = "gnu")) {
@@ -385,8 +385,8 @@ fn measured_table() -> Option<String> {
 }
 
 /// The host's table read on every machine: its last number and
-/// real-time range as s240 measured them, the words of every host number
-/// 1..=last line for line as s240's table, each of the 28 meanings'
+/// real-time range as wolf-lang#759 measured them, the words of every host number
+/// 1..=last line for line as wolf-lang#759's table, each of the 28 meanings'
 /// words those of its own number — and the same bytes with `LANG` and
 /// `LC_ALL` naming a German locale (the C locale either way; glibc
 /// translates only after `setlocale`, which wolf never calls, and the
@@ -444,7 +444,7 @@ fn the_hosts_table_and_its_words() {
 
 /// `job.lu`'s output, the one host-dependent row named: a group whose
 /// one member has ended unreaped is `ok` on linux and `denied` on macOS
-/// (`EPERM`; s240 §A; ruling #79 R3), asked by the member's parent and by
+/// (`EPERM`; wolf-lang#759 §A; answer R3), asked by the member's parent and by
 /// another process alike (macOS measured in run 38801738189).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn job_want() -> String {
@@ -857,7 +857,7 @@ signal 0 with nothing of its own left to reach: not_found\n";
     /// `send_all` as user 1000 beside a super-user's process: its own
     /// children end, the super-user's process lives (`denied` to a
     /// signal 0), and with only that process left linux answers `ok`
-    /// (it found one, and may not signal it: s240's measured row).
+    /// (it found one, and may not signal it: wolf-lang#759's measured row).
     #[test]
     fn everything_as_a_user_in_a_container() {
         let want = "as a user, beside the super-user's process: two jobs and a child, started\n\

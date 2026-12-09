@@ -1,4 +1,4 @@
-//! s219 (wolf-lang#622; pelt's H3) — Ctrl-C, process groups and the
+//! wolf-lang#636 (wolf-lang#622; pelt's H3) — Ctrl-C, process groups and the
 //! terminal, driven through a pseudo-terminal on every machine.
 //! `[os.signal.disp]`, `[os.signal.poll]`, `[os.proc.job]`,
 //! `[os.proc.status]`, `[os.term]`, `[os.term.mode]`.
@@ -25,7 +25,7 @@
 //! to standard output, because the checked machine and lupin buffer
 //! standard output into their record.
 //!
-//! `control.lu` uses only s38/s90 calls and dies of Ctrl-C on every
+//! `control.lu` uses only `5be3dd2`/`17ba766` calls and dies of Ctrl-C on every
 //! machine: the harness delivers. lupin (0.1.48, the pairing, and the
 //! mirror alike) refuses the other four by name — it forbids `unsafe`
 //! and links no libc, so it has no `sigaction`, `tcsetpgrp` or
@@ -420,7 +420,7 @@ fn every_lane(
 /// serves the fs tier only inside its working directory and declines
 /// `/dev/tty` by name (`[os.fs.path.domain]`), so it never reaches the
 /// read; its refusal is recorded, and every lupin row below names the
-/// s219 call each program makes before it opens the terminal.
+/// wolf-lang#636 call each program makes before it opens the terminal.
 #[test]
 fn control_dies_of_ctrl_c() {
     every_lane(
@@ -506,9 +506,9 @@ fn raw_mode_reads_one_key_and_restores() {
 }
 
 /// The lupin releases (and the trunk build this gate was first run with)
-/// that predate s219's mirror, with the commit each reports: they resolve
+/// that predate wolf-lang#636's mirror, with the commit each reports: they resolve
 /// none of the eleven names. 0.1.49 (r31, tag `v0.1.49`, `f516a5f`) is
-/// wolf 0.2.26's pairing and predates the mirror too (wolf-interp's s219
+/// wolf 0.2.26's pairing and predates the mirror too (wolf-interp's wolf-lang#636
 /// is unmerged at the tag). A mirrored lupin answers like every machine.
 ///
 /// 0.1.48 (`531bf05`, and the trunk build `17f17c2`) and 0.1.49

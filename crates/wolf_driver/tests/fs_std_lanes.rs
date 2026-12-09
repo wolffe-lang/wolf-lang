@@ -1,4 +1,4 @@
-//! s199 (wolf-lang#426, #424) — a handle's offset, and the three
+//! wolf-lang#512 (wolf-lang#426, #424) — a handle's offset, and the three
 //! descriptors a program did not open. `[os.fs.seek]`, `[os.fs.tell]`,
 //! `[os.fs.read_at]`, `[os.fs.std]`.
 //!
@@ -14,7 +14,7 @@
 //!
 //! - the corpus rows `fs/seek_tell.lu` and `fs/read_at.lu`, run by
 //!   `conform-run` on the checked machine, the native and release tiers
-//!   and lupin — the s171 rule: `cargo xtask corpus` runs a row on the
+//!   and lupin — the wolf-lang#422 rule: `cargo xtask corpus` runs a row on the
 //!   native lane only, and the checked machine and release lowering are
 //!   what this gate watches;
 //! - the fixtures under `fixtures/fs_std/`, run with standard input a
@@ -26,14 +26,14 @@
 //!
 //! lupin 0.1.43 predates the mirror (it does not resolve the three new
 //! names, and its first handle is 1), so its answers are pinned by
-//! version as pre-mirror (s180's design), never widened — with its
+//! version as pre-mirror (wolf-lang#456's design), never widened — with its
 //! release commit, so a development build that still calls itself
 //! 0.1.43 is held to the ruled answers; 0.1.44 (r26, the pairing since
 //! 0.2.21) is pinned beside it with its own release commit: r26 cut it
 //! from a wolf-interp tree whose fs tier is byte-identical to 0.1.43's
 //! (`src/eval/fs.rs` and `src/eval/builtin.rs`, no diff between
 //! `v0.1.43` and `6ce7bc8`), and its answers here were measured equal.
-//! The mirror is wolf-interp's s199 PR (wolf-interp#171).
+//! The mirror is wolf-interp's wolf-lang#512 PR (wolf-interp#171).
 
 mod lane_exit;
 
@@ -142,7 +142,7 @@ fn run_with(mut cmd: Command, dir: &Path, stdin: Stdin, tag: &str) -> Output {
 }
 
 /// One wolfgang lane under `conform-run`. `None` means the host cannot
-/// run that lane (the s59 skip pattern), never a silent pass.
+/// run that lane (the `7a77edd` skip pattern), never a silent pass.
 fn conform(entry: &Path, dir: &Path, flag: &str, stdin: Stdin) -> Option<Obs> {
     let mut cmd = Command::new(wolf());
     cmd.arg("conform-run").arg(entry).arg(flag).arg("--json");

@@ -1,4 +1,4 @@
-//! s226 witness — a deadlock, reported by name. Two tasks each wait for
+//! wolf-lang#657 witness — a deadlock, reported by name. Two tasks each wait for
 //! the other's message before sending their own: every live task is
 //! blocked at a blocking point and no timer is pending
 //! (`[conc.deadlock.def]`), so the run is `trap(deadlock)`

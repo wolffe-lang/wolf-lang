@@ -1,13 +1,13 @@
-//! kw11 (K5 = A, STATUS #31): `[conc.mm.atomic.raw.3]` and
+//! wolf-lang#593 (K5 = A, STATUS #31): `[conc.mm.atomic.raw.3]` and
 //! `[conc.mm.fence]` proved in the object. Each atomic operation is its
 //! atomic instruction(s) of the pointee's width, in place, on the native
 //! tier (Cranelift: every order as `seq_cst`) and the release tier (the
 //! WIR mid-end, then LLVM with the order as written), for the hosted
-//! target and for `x86_64-unknown-none` (kw04), on x86-64 (the linux
+//! target and for `x86_64-unknown-none` (wolf-lang#554), on x86-64 (the linux
 //! host) and aarch64 (the macOS host).
 //!
 //! The functions are `tests/fixtures/atomic/atom.lu`'s `export fn`s
-//! (kw02: unmangled, kept by `--release`): `a_<op>_<T>_<order>` is one
+//! (wolf-lang#549: unmangled, kept by `--release`): `a_<op>_<T>_<order>` is one
 //! operation through the pointer argument, `f_<order>` one fence, and
 //! `spin_*` the scheduler's two loops. For each object the gate
 //! disassembles every function and reduces it to a SIGNATURE: its atomic
@@ -288,7 +288,7 @@ fn every_atomic_function_compiles_in_place_freestanding() {
 
 /// The two hosts whose hosted objects this gate disassembles: the hosted
 /// objects build on both tiers, define every row and import no atomic
-/// helper (windows' release tier is dark by design, s60c).
+/// helper (windows' release tier is dark by design).
 #[cfg(any(
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64")

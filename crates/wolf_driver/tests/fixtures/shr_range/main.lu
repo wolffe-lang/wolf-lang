@@ -1,4 +1,4 @@
-// s214 (wolf-lang#600): the issue's hosted witness, verbatim. `rd.S`
+// wolf-lang#607 (wolf-lang#600): the issue's hosted witness, verbatim. `rd.S`
 // returns 0xffffc04000001000, a value no compiler pass can see; the
 // gate lists it under `asm:` in a scratch wolf.pkg. Release at 0.2.24
 // printed only the first line.

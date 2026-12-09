@@ -1,5 +1,5 @@
 //! member: false
-//! s248 (wolf-lang#796, `[os.fs.sync]`; yew's G3) — the rows of the
+//! wolf-lang#804 (wolf-lang#796, `[os.fs.sync]`; yew's G3) — the rows of the
 //! atomic save's two syncs. `fs_sync` on a handle open for writing is
 //! ok, and on a closed or forged handle `io`; on a pipe the host refuses
 //! (`io`; the row is not asked on windows). `fs_sync_dir` of the working directory is ok, of a missing

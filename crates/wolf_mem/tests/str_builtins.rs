@@ -1,4 +1,4 @@
-//! s37 — the builtin `str` surface under checked execution (D24/D25):
+//! `01ab40c` — the builtin `str` surface under checked execution:
 //! byte-offset slicing with its two defined faults (OOB, split code
 //! point), `^n` end-relative offsets, the recoverable boundary
 //! primitive `get` (wolf-lang#17), the Python method set, the
@@ -106,7 +106,7 @@ fn assert_refuses(src: &str, needle: &str) {
 
 #[test]
 fn len_is_bytes() {
-    // `"é".len == 2` — the honest documentation case (D24).
+    // `"é".len == 2` — the honest documentation case.
     assert_exit(
         "fn main() -> !int {\n\
          let a = \"wolf\"\n\
@@ -133,7 +133,7 @@ fn slicing_shares_bytes() {
 
 #[test]
 fn slicing_from_end() {
-    // `^n` counts bytes from the end (D25): `s[..^1]` drops the last
+    // `^n` counts bytes from the end: `s[..^1]` drops the last
     // byte, `s[^4..]` keeps the last four.
     assert_exit(
         "fn main() -> !int {\n\
@@ -146,7 +146,7 @@ fn slicing_from_end() {
 
 #[test]
 fn slice_oob_traps_bounds() {
-    // D25's first defined fault: an out-of-range byte offset.
+    // The first defined fault: an out-of-range byte offset.
     assert_trap(
         "fn main() -> !int {\n\
          let s = \"wolf\"\n\
@@ -159,7 +159,7 @@ fn slice_oob_traps_bounds() {
 
 #[test]
 fn slice_split_code_point_traps_bounds() {
-    // D25's second defined fault: an offset inside a multi-byte code
+    // The second defined fault: an offset inside a multi-byte code
     // point — deterministic, never a garbled slice.
     assert_trap(
         "fn main() -> !int {\n\
@@ -272,7 +272,7 @@ fn case_count_repeat_replace() {
 }
 
 /// A negative count is a caller contract violation: `assert`, ruled
-/// by [mem.str.repeat] (s71, #57 — previously `bounds`, which no
+/// by [mem.str.repeat] (`3d5cee6`, #57 — previously `bounds`, which no
 /// clause ever defined).
 #[test]
 fn repeat_negative_traps() {
@@ -286,7 +286,7 @@ fn repeat_negative_traps() {
     );
 }
 
-/// [mem.str.empty] (s71, #56): the searching family is defined on an
+/// [mem.str.empty] (`3d5cee6`, #56): the searching family is defined on an
 /// empty needle — count 0, split one whole piece, replace identity.
 /// The checked lane's refusals die here; native always answered this.
 #[test]
@@ -324,7 +324,7 @@ fn words_lines_split_bytes() {
     );
 }
 
-/// s89 (wolf-lang#85): the checked tier modelled two of s77's seven
+/// `17cadba` (wolf-lang#85): the checked tier modelled two of the seven
 /// byte-view consuming positions — iteration and `.len` — and stopped
 /// at `mem` for the other five, which are exactly the ones an indexed
 /// byte algorithm wants. The gap was never the view: it was the
@@ -404,7 +404,7 @@ fn str_ordering_is_byte_lexicographic() {
     );
 }
 
-// ------------------------- s81 / #58: the validating byte source --
+// ------------------------- `e794ea7` / #58: the validating byte source --
 
 /// The helper every test below shares: a `List[int]` built from up to
 /// four elements, decoded through the border post, with the refusal
@@ -424,7 +424,7 @@ const DECODER: &str = "fn decode(bs: List[byte]) -> str {\n\
 #[test]
 fn from_utf8_accepts_text_including_an_interior_nul() {
     // `str_from_utf8` is the one operation that builds a `str` out of
-    // numbers (s77 left the byte tier one-way on purpose). Accepted:
+    // numbers (the byte tier was left one-way on purpose). Accepted:
     // ASCII, two-byte, three-byte, four-byte, empty — and a NUL, which
     // is VALID text: a wolf `str` carries its length, so nothing
     // terminates.
@@ -451,7 +451,7 @@ fn from_utf8_refuses_the_ugly_inputs_as_a_row_not_a_trap() {
     // One named failure mode per column, and every one of them is a
     // VALUE the `else` catches — refusing bytes is an outcome, and a
     // trap here would make `bytes.to_str` unwritable in wolf-std.
-    // (Until s136 three more rows stood here — 256, -1 and a 300
+    // (Until wolf-lang#236 three more rows stood here — 256, -1 and a 300
     // poisoning a sequence; `List[byte]` cannot hold them, so those
     // refusals retired with the type that made them expressible.)
     assert_stdout(
@@ -478,7 +478,7 @@ fn from_utf8_refuses_the_ugly_inputs_as_a_row_not_a_trap() {
 
 #[test]
 fn from_utf8_round_trips_the_byte_view() {
-    // The witness that the s77 view and the s81 source agree: bytes out,
+    // The witness that the view and the `e794ea7` source agree: bytes out,
     // bytes back, same string — and the `?` propagation wolf-std's
     // `bytes.to_str` needs, over a caller that declares its own `utf8`.
     assert_exit(
@@ -551,7 +551,7 @@ fn format_spec_fill_align_width() {
 
 #[test]
 fn format_spec_sign_zero_and_bases() {
-    // s38: the full §7.4 candidate evaluates. `+` marks non-negative
+    // `5be3dd2`: the full §7.4 candidate evaluates. `+` marks non-negative
     // numbers (zero takes `+` — the wolf-std `with_sign` pin); `08`
     // is the zero FLAG plus width, zero-padding after the sign (the
     // `{n:08}` mis-read as width-8-space-fill was #28 item 3);
@@ -658,7 +658,7 @@ fn interpolated_str_as_a_value() {
     );
 }
 
-// --------------------------------------------- multiline dedent (D26) --
+// --------------------------------------------- multiline dedent --
 
 #[test]
 fn multiline_dedents_by_closing_column() {
@@ -724,7 +724,7 @@ fn raise_resolves_declared_row_before_value_namespace() {
     );
 }
 
-// ------------------------------------------ s142: to_int (#263) --
+// ------------------------------------------ wolf-lang#269: to_int (#263) --
 
 /// `str.to_int() -> int ! {parse}` under checked execution: the
 /// value for a trimmed, optionally signed run of ASCII digits in
@@ -780,7 +780,7 @@ fn to_int_parses_a_trimmed_decimal_or_rows() {
     assert_eq!(out.stdout, "error: parse\n");
 }
 
-// ------------------------------ s143: interpolation holes (#268) --
+// ------------------------------ wolf-lang#272: interpolation holes (#268) --
 
 /// `[type.interp.value]` under checked execution: the corpus battery
 /// (`strings/interp_values.lu`) byte for byte — a struct by its name

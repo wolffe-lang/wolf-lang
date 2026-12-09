@@ -1,8 +1,8 @@
 //! Locating, spawning and talking to an importer worker.
 //!
-//! # Why the worker is a separate program (the D33 firewall)
+//! # Why the worker is a separate program (the no-build-scripts firewall)
 //!
-//! D17 names libclang as the v0 bootstrap. D33 says wolf runs no build
+//! libclang is the v0 bootstrap. wolf runs no build
 //! scripts, ever — and the `clang-sys`/`bindgen` route into libclang is
 //! a build script whose job is to go looking around the host for a
 //! shared library. Linking libclang into the compiler would put a

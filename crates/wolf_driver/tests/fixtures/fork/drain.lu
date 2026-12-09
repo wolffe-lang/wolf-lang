@@ -1,6 +1,6 @@
 //! member: false
-//! s275 (wolf-lang#1006, pelt#98) — the hub's drain thread outlives every
-//! fork. pelt lane sh34's witness (`notes/sh34/witness/drain_after_fork.lu`
+//! wolf-lang#1011 (wolf-lang#1006, pelt#98) — the hub's drain thread outlives every
+//! fork. pelt#103's witness (`drain_after_fork.lu`
 //! in pelt), on the intrinsics alone: the program listens for CHILD (256),
 //! then, round after round, forks eight children back to back that end at
 //! once (no wait between the forks, so an earlier child's SIGCHLD comes
@@ -10,7 +10,7 @@
 //! before it parks to reap them. At rest the count is 2: `main` and
 //! `wolf-signal`. argv: the rounds (3,000 when absent).
 //!
-//! Until s275 the drain thread read the poll's errno after its park for
+//! Until wolf-lang#1011 the drain thread read the poll's errno after its park for
 //! the fork's hold, and the park's futex could answer EAGAIN first: the
 //! thread took the interrupted poll for a fatal error and ended, and every
 //! later `os_signal_wait` parked for ever. Exit 1 the round the count

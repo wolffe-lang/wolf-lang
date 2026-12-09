@@ -1,4 +1,4 @@
-//! s171 (wolf-lang#400) — a call through a fn-typed parameter goes to
+//! wolf-lang#422 (wolf-lang#400) — a call through a fn-typed parameter goes to
 //! the parameter, on every lane.
 //!
 //! `[conf.resolve.ambient]` resolves a bare name in call position in
@@ -36,7 +36,7 @@ struct Obs {
 }
 
 /// Run one entry file on one lane. `None` means the host cannot run
-/// the native lane (the s59 skip pattern), never a silent pass.
+/// the native lane (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -136,7 +136,7 @@ fn main() -> !int {
     both_lanes_say(&entry, "false\ntrue\n");
 }
 
-/// The shape sc50 hit through `std.list.sort_by`, and the reason a
+/// The shape wolf-std#43 hit through `std.list.sort_by`, and the reason a
 /// caller cannot defend against the bug: the LIBRARY picks the
 /// parameter's name. The old name-only net searched every module and
 /// took the smallest body index, so the library called the CALLER's

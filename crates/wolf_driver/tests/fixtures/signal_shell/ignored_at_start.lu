@@ -1,5 +1,5 @@
 //! member: false
-//! s232 (wolf-lang#681; pelt's `signal/c_ignored_on_entry`) — what was
+//! wolf-lang#715 (wolf-lang#681; pelt's `signal/c_ignored_on_entry`) — what was
 //! ignored when the program started, read before it sets any
 //! disposition. The harness starts it with `TERMINATE` and `USER`
 //! ignored (and, in a second run, `BROKEN_PIPE` too) and every other

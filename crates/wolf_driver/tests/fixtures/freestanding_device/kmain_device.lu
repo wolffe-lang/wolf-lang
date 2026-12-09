@@ -1,4 +1,4 @@
-// kw06 (K9(a), `[mem.prov.device]`): a kernel that names its device by
+// wolf-lang#565 (K9(a), `[mem.prov.device]`): a kernel that names its device by
 // address. 0xb8000 is the VGA text buffer on a PC; under the gate the
 // link places one page there (dev_window.S, `--section-start`), so the
 // same object runs as a user-space process with no libc. Every spelling

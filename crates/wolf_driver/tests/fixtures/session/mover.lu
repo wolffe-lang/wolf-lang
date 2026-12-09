@@ -1,5 +1,5 @@
 //! member: false
-//! s290 (`[os.term.session]`) — RUN ONLY ON A PSEUDO-TERMINAL A TEST
+//! wolf-lang#1089 and #1102 (`[os.term.session]`) — RUN ONLY ON A PSEUDO-TERMINAL A TEST
 //! OPENED: as the session's leader (the call is `denied`, 1, and nothing
 //! moves) and as a child of the leader's shell in the leader's group (the
 //! call moves the process: its session and group ids become its pid,

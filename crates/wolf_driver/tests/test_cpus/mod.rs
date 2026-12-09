@@ -1,13 +1,13 @@
-//! wolf-lang#925 (s266): the CPUs a gate pins its programs to.
+//! wolf-lang#925 (wolf-lang#949 and #954): the CPUs a gate pins its programs to.
 //!
 //! The process and signal gates run each program again under `taskset`
-//! on a few CPUs (wolf-lang#570: kasumi's sixteen hid a pool starvation a
+//! on a few CPUs (wolf-lang#570: a sixteen-CPU host hid a pool starvation a
 //! four-CPU runner showed), and each spelled the set: `taskset -c 0-3`,
 //! `taskset -c 0`, an absolute `/usr/bin/taskset`. On a shared host a
-//! lane owns a BLOCK of CPUs (kasumi 4-7, hasu 6-11), and an explicit
+//! lane owns a BLOCK of CPUs (4-7 on one, 6-11 on another), and an explicit
 //! `taskset -c 0-3` escapes the lane's own affinity into another lane's
 //! block — rootless podman delegates no cpuset there, so the container
-//! does not stop it (s263 measured it on hasu).
+//! does not stop it (wolf-lang#930 measured it).
 //!
 //! So every request goes through here. The allocation is
 //! `WOLF_TEST_CPUS` (a `taskset -c` list: `4-7`, `6,8-10`, `0-15:2`) or,
@@ -19,7 +19,7 @@
 //! `/usr/bin`). A request that cannot fit an allocation the operator
 //! NAMED (`WOLF_TEST_CPUS`) fails the test by name; with no allocation
 //! named, a host smaller than the request skips the pinned rows loudly,
-//! as the gates did before (R-s266-4).
+//! as the gates did before.
 //!
 //! Included by path (`mod test_cpus;`) in each gate file under
 //! `crates/wolf_driver/tests/` that pins; `test_cpus_helper.rs` tests it.

@@ -1,4 +1,4 @@
-//! kw11 (K5 = A, STATUS #31): the concurrency witness for
+//! wolf-lang#593 (K5 = A, STATUS #31): the concurrency witness for
 //! `[conc.mm.atomic.raw]`. `corpus/conc/atomic_counter.lu` runs four
 //! scope tasks adding 1 to one shared word 100000 times each with
 //! `atomic_add`, then four more adding 1 25000 times each through a
@@ -17,7 +17,7 @@
 //! On linux `taskset` is part of this gate's host (no skip); on macOS
 //! there is no cpu-affinity tool, so only the all-cores set runs there
 //! and the gate says so. The checked machine runs its tasks one at a
-//! time whatever the cpu set (s226) and is `atomic_lanes.rs`'s.
+//! time whatever the cpu set (wolf-lang#657) and is `atomic_lanes.rs`'s.
 //!
 //! At trunk a3465f87 the counter did not build (`unsupported` — "this
 //! raw-pointer operation"); the plain twin built and ran (105556 natively,
@@ -50,7 +50,7 @@ fn ensure_rt_staticlib() {
 
 /// Build `corpus/conc/<row>` on `tier` into its own scratch directory.
 /// `None` only on windows, whose release tier is dark by design (the
-/// s59 environment refusal, named); everywhere else a failed build
+/// `7a77edd` environment refusal, named); everywhere else a failed build
 /// fails the gate.
 fn build(row: &str, tier: &str) -> Option<PathBuf> {
     ensure_rt_staticlib();

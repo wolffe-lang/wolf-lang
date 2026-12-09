@@ -1,4 +1,4 @@
-//! s107 — the json and process builtin tiers, cross-lane (c26's last
+//! `3f4a007` — the json and process builtin tiers, cross-lane (c26's last
 //! crossing, wolf-lang#118: the checked-native builtin split closes).
 //!
 //! The net_native discipline over the two remaining families: every
@@ -22,7 +22,7 @@
 //! the json witnesses did not survive contact with lupin's own
 //! source; the delta is recorded in the sprint closeout.
 //!
-//! Hosts the native tier refuses skip loudly at runtime (the s59
+//! Hosts the native tier refuses skip loudly at runtime (the `7a77edd`
 //! pattern: these tests start passing the moment a gate lifts).
 
 mod lane_exit;
@@ -72,7 +72,7 @@ fn lane(path: &Path, flag: &str) -> Option<Obs> {
     let rec: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("observation record parses");
     // The release tier refuses this HOST by name (linux/x86-64 +
-    // macOS/aarch64 since s127): a loud skip, not a verdict (s59).
+    // macOS/aarch64 since `63454f6`): a loud skip, not a verdict (`7a77edd`).
     if flag == "--release"
         && rec["verdict"] == "unsupported"
         && String::from_utf8_lossy(&out.stderr).contains("release tier targets linux/x86-64")
@@ -122,7 +122,7 @@ fn parity(path: &Path, want_verdict: &str, want_stdout: &str) {
     }
 }
 
-/// The s40 query litmus crosses: valid/get/type/len agree on all
+/// The `73ea338` query litmus crosses: valid/get/type/len agree on all
 /// three lanes, byte for byte — the one parser, witnessed.
 #[test]
 fn json_query_agrees_on_every_lane() {
@@ -159,7 +159,7 @@ fn spawn_rows_agree_on_every_lane() {
 #[test]
 fn live_spawn_wait_kill_agrees_ten_times() {
     // The fixture's platform floor, stated loud: the checked lane
-    // runs on every host since s59, and a host without `/bin/sh`
+    // runs on every host since `7a77edd`, and a host without `/bin/sh`
     // (windows) cannot spawn the child at all — that is the
     // environment, not the verdict.
     if !Path::new("/bin/sh").exists() {
@@ -208,7 +208,7 @@ fn main() -> !int {
     }
 }
 
-/// #129 (s111): the child's stdout/stderr are INHERITED, not
+/// #129 (`21b129e`): the child's stdout/stderr are INHERITED, not
 /// null-wired — the child writes through to whatever the parent's
 /// stdout is. On the native tiers the compiled program runs under
 /// conform-run's pipe, so the child's bytes land in the program's own

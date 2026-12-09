@@ -1,4 +1,4 @@
-// s233 (wolf-lang#678, sound, accepted): the handle is copied and joined through the copy.
+// wolf-lang#727 (wolf-lang#678, sound, accepted): the handle is copied and joined through the copy.
 fn child(s: str, n: int) -> int {
     time_sleep_ms(300)
     print("child sees: {s}")

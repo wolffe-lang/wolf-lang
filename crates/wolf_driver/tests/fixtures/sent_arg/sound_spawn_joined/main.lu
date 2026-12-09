@@ -1,4 +1,4 @@
-// s229 (wolf-lang#678): the proc is joined inside the block that built its argument: sound, and refused — no join is tracked.
+// wolf-lang#697 (wolf-lang#678): the proc is joined inside the block that built its argument: sound, and refused — no join is tracked.
 fn child(s: str, n: int) -> int {
     print("child sees: {s}")
     n

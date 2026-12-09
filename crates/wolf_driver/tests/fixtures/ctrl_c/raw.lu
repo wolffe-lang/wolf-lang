@@ -1,7 +1,7 @@
 //! member: false
-//! (The s219 call comes before the terminal is opened, so a machine that
+//! (The wolf-lang#636 call comes before the terminal is opened, so a machine that
 //! refuses it — lupin, by name — refuses it, not the `/dev/tty` open.)
-//! s219 (wolf-lang#622, `[os.term.mode]`) — raw mode reads one key
+//! wolf-lang#636 (wolf-lang#622, `[os.term.mode]`) — raw mode reads one key
 //! without Enter and the mode reads back as saved: canonical and echo
 //! off, signals kept, VMIN 1 (260); the harness types `x` alone.
 //! Expected: `ready raw=260`, then `key=120 restored=true`.

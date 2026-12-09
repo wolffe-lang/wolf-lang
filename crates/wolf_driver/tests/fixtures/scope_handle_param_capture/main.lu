@@ -6,7 +6,7 @@
 // the frame that holds it is gone.
 //
 // `fan_out` does not open the scope — it receives the handle — so the
-// capture record `s174` found lands in `fan_out`'s own frame slot
+// capture record ``bb6f015`` found lands in `fan_out`'s own frame slot
 // (`pack_task_env`'s `arena: None` arm, `crates/wolf_wir/src/lower.rs`),
 // and `fan_out` returns before the queued task reads it. On the
 // Cranelift tier the task therefore prints an address instead of `7`,

@@ -1,4 +1,4 @@
-//! s267 (wolf-lang#962, `[abi.target.main]`): the hosted entry hands
+//! wolf-lang#963 (wolf-lang#962, `[abi.target.main]`): the hosted entry hands
 //! `argc`/`argv` to the runtime itself, so a static musl link answers the
 //! argv readers exactly as a glibc link does.
 //!

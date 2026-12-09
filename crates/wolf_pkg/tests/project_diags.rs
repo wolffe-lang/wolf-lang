@@ -1,4 +1,4 @@
-//! Resolution + capability diagnostics, snapshot-reviewed (s51):
+//! Resolution + capability diagnostics, snapshot-reviewed (`9107242`):
 //! E1504 (undeclared capability), E1505 (resolution failure), E1506
 //! (ledger mismatch). File snapshots — the diag-catalog fixture rule
 //! counts these as each code's reviewed artifact.
@@ -111,11 +111,11 @@ fn tampered_store_tree_e1506() {
     insta::assert_snapshot!("e1506_tampered_store", render(&project));
 }
 
-// ----------------------------------------------------------- s53 codes ----
+// ----------------------------------------------------------- `de9ad24` codes ----
 
 #[test]
 fn offline_missing_dependency_is_e1509() {
-    // s53 §5: one actionable error naming the package, the version, and
+    // `de9ad24` §5: one actionable error naming the package, the version, and
     // the command that would fetch it. Fails CLOSED — a package that was
     // never verified cannot be used unverified.
     let dir = tmpdir("e1509_offline");
@@ -134,7 +134,7 @@ fn offline_missing_dependency_is_e1509() {
 
 #[test]
 fn frontmatter_drift_under_locked_is_e1508() {
-    // s53 §4: `--locked` asserts the pin still answers the frontmatter.
+    // `de9ad24` §4: `--locked` asserts the pin still answers the frontmatter.
     // The span is the frontmatter block — the thing that moved.
     let text = "#!/usr/bin/env -S wolf run\n//! pkg {\n//!     edition: \"1\",\n//! }\n\nfn main() -> !int { 0 }\n";
     let mut sm = wolf_span::SourceMap::new();
@@ -148,7 +148,7 @@ fn frontmatter_drift_under_locked_is_e1508() {
     insta::assert_snapshot!("e1508_frontmatter_drift", reporter.take_output());
 }
 
-// ------------------------------------------------------ s51 T2: vgo powers --
+// ------------------------------------------------------ `9107242` T2: vgo powers --
 
 /// `exclude` refuses a resolved version, E1510 — and the diagnostic is
 /// this code's reviewed artifact (diag-catalog fixture rule).

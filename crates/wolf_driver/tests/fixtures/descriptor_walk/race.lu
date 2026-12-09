@@ -1,5 +1,5 @@
 //! member: false
-//! s277 (wolf-lang#707; `[os.fs.at]`) — the race row's program. The test
+//! wolf-lang#1034 (wolf-lang#707; `[os.fs.at]`) — the race row's program. The test
 //! lays out `tree/d/x`, `tree/e/y`, `tree/f/z` and `outside/{x,y,z}`, runs
 //! this program in that directory, and is the second process: it waits for
 //! `READY`, moves `d`, `e` and `f` aside and puts a link to `../outside` in

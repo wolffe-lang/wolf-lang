@@ -1,4 +1,4 @@
-// s229 (wolf-lang#665): through two calls.
+// wolf-lang#697 (wolf-lang#665): through two calls.
 fn fwd(ch: channel[str], s: str) {
     ch.send(s) else {}
 }

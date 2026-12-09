@@ -1,5 +1,5 @@
 //! member: false
-//! s218 (wolf-lang#625, #626) — the part of the record and the listing
+//! wolf-lang#637 (wolf-lang#625, #626) — the part of the record and the listing
 //! every tier-1 host answers, on files the program makes itself: a
 //! file's kind, size and modified_ms agree with `fs_fstat`'s words and
 //! `fs_size`/`fs_modified_ms`; stat and lstat agree on a file that is

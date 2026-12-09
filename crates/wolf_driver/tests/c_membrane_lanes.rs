@@ -1,7 +1,7 @@
-//! kw02 (wolf-lang#513, #521, #514; STATUS #31 K9(b) = B, #32 R1): the
+//! wolf-lang#549 (wolf-lang#513, #521, #514; STATUS #31 K9(b) = B, #32 R1): the
 //! membrane rows on every machine.
 //!
-//! Measured at trunk 10a16d87 (kasumi, `~/lanes/kw02/evidence/
+//! Measured at trunk 10a16d87 (wolf-lang#549's evidence, `
 //! rows-trunk.log`): `raw_ptr_private_sig` and `raw_ptr_mut_param` were
 //! E1302 on all four machines; `extern_c_outside_unsafe` was
 //! `unsupported` on all four (the compiled tiers refused the call at
@@ -13,7 +13,7 @@
 //!
 //! lupin 0.1.44 (the 0.2.21 pairing) and 0.1.45 (the 0.2.22 pairing,
 //! r27) applied E1302 to every signature and had no C ABI, each parting
-//! pinned by version. 0.1.46 (the 0.2.23 pairing, r28) carries is70's
+//! pinned by version. 0.1.46 (the 0.2.23 pairing, r28) carries wolf-interp#189's
 //! mirror (wolf-interp#181) and answers what the compiler answers on
 //! every row: the four pins are dropped, and lupin is held to its
 //! column like every other machine.
@@ -73,7 +73,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip (never an ICE).
+/// One wolfgang lane; `None` is the `7a77edd` environment skip (never an ICE).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
     let out = Command::new(wolf())
@@ -284,7 +284,7 @@ fn wolf_reaches_the_c_library_through_hand_declared_externs() {
     );
 }
 
-/// `[abi.c.export]`: kw00's probe — an export called from wolf runs on
+/// `[abi.c.export]`: the audit's probe — an export called from wolf runs on
 /// every machine; the symbol is the gate `c_membrane_link.rs`'s.
 #[test]
 fn an_export_called_from_wolf_runs_everywhere() {

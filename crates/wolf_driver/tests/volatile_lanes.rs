@@ -1,11 +1,11 @@
-//! kw07 (K3 = B, STATUS #31): `[mem.unsafe.volatile]` on four machines —
+//! wolf-lang#564 (K3 = B, STATUS #31): `[mem.unsafe.volatile]` on four machines —
 //! the checked machine, native, release and lupin — over the corpus rows
 //! `corpus/memory/volatile_*.lu`. The compiled tiers' one-access-per-call
 //! promise is `volatile_disasm.rs`'s; these rows are the language's
 //! answer: what the methods read and write on an allocation, where they
 //! need the ring, which pointees they take, and the UB rows they reach.
 //!
-//! Measured at trunk 8e36bc1a (kasumi, `~/lanes/kw07/evidence/
+//! Measured at trunk 8e36bc1a (wolf-lang#564's evidence, `
 //! rows-trunk.log`): every row was `unsupported` on the three wolfgang
 //! machines ("this raw-pointer operation (the surface is is_null/addr/
 //! with_addr/expose/with_exposed)") and on lupin 0.1.45 ("`*T` has no
@@ -18,7 +18,7 @@
 //! open) and answers the same, measured; its pins are carried. So are
 //! 0.1.47 (the 0.2.24 pairing, r29) and 0.1.48 (the 0.2.25 pairing, r30;
 //! #185 still open), measured row by row. 0.1.49 (the 0.2.26 pairing,
-//! r31) carries is74's mirror: the pins are dropped. Its `ub` record
+//! r31) carries wolf-interp#201's mirror: the pins are dropped. Its `ub` record
 //! carries no diagnostic (`[proto.record.verdict]`), so on the UB rows
 //! lupin is held to the verdict, row and clause (wolf-lang#606).
 
@@ -85,7 +85,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane; `None` is the s59 environment skip, named on
+/// One wolfgang lane; `None` is the `7a77edd` environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();
@@ -213,7 +213,7 @@ struct Pin<'a> {
 
 /// lupin 0.1.45 through 0.1.48 had no volatile method: every row was
 /// `unsupported`, by name, measured at each pairing. 0.1.49 (the 0.2.26
-/// pairing, r31) carries is74's mirror (#185): every pin is dropped.
+/// pairing, r31) carries wolf-interp#201's mirror (#185): every pin is dropped.
 const PRE_MIRROR: &[Pin<'static>] = &[];
 
 fn assert_obs(who: &str, row: &str, obs: &Obs, want: Want<'_>) {
@@ -344,12 +344,12 @@ fn a_volatile_read_after_free_is_row_p1() {
 /// `[mem.unsafe.volatile.3]`: a misaligned address is row L3, clause
 /// `mem.unsafe.volatile`. The compiled tiers compile and run it (O11:
 /// one aligned access, no check — undefined); `with_addr` lowers there
-/// since kw06 (F9).
+/// since wolf-lang#565 (F9).
 #[test]
 fn a_misaligned_volatile_read_is_row_l3() {
     let l3 = ub("L3", "mem.unsafe.volatile");
     // lupin 0.1.45 stops one call earlier, at `with_addr` (its half is
-    // wolf-interp#184, kw06's); the mirror needs both issues. 0.1.46
+    // wolf-interp#184, wolf-lang#565's); the mirror needs both issues. 0.1.46
     // carries #184's mirror and reaches the volatile call: still
     // `unsupported`, now naming `read_volatile` (#185; ruled at r28).
     every_machine(

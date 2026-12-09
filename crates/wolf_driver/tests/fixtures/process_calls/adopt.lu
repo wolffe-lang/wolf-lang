@@ -1,9 +1,9 @@
 //! member: false
-//! s253 (wolf-lang#815, `[os.proc.adopt]`) — a program started with
+//! wolf-lang#847 (wolf-lang#815, `[os.proc.adopt]`) — a program started with
 //! descriptor 5 open on a file (`5>out`; the test opens it) adopts 5 as an
 //! fs handle, writes `R` through it and closes it; around that, the rows
 //! of every other number. yew's witness wrote to 5 with `fs_write_chunk(5,
-//! …)` at 0.2.33 and met `io` (`notes/yw02-evidence/witness/inherited-fd`).
+//! …)` at 0.2.33 and met `io` (yew#7's `inherited-fd` witness).
 //! A child spawned before the adoption holds 5 (it was inherited without
 //! close-on-exec) and writes `X` there; one spawned after does not. The
 //! program listens for `INTERRUPT`, so the runtime's own descriptors (the

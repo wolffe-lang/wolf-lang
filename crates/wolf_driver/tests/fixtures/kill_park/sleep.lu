@@ -1,6 +1,6 @@
 //! member: false
-//! s260 (wolf-lang#683, `[conc.proc.kill]` step 1) —
-//! `time_sleep_ms(3000)`: until s260 a host sleep the kill could not
+//! wolf-lang#896 (wolf-lang#683, `[conc.proc.kill]` step 1) —
+//! `time_sleep_ms(3000)`: until wolf-lang#896 a host sleep the kill could not
 //! end — the proc ran on after it and the kill waited it out (`slow`).
 //! The clause: the killed proc runs no further user code, so nothing it
 //! would print after the park appears; the join answers `killed`.

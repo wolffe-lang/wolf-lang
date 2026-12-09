@@ -1,10 +1,10 @@
-//! s196 (wolf-lang#498, ruling #19) — a `?` inside a `defer` or
+//! wolf-lang#509 (wolf-lang#498) — a `?` inside a `defer` or
 //! `errdefer` expression is refused at compile time, E0611, on every
 //! machine (`[type.row.defer]`). A deferred expression runs while the
 //! function is already leaving, so a second error has nowhere to go.
 //!
 //! Before the ruling the machines parted three ways, measured at trunk
-//! cdde128a (kasumi, `~/lanes/s196/evidence/red-trunk-cdde128a-rows.log`):
+//! cdde128a (wolf-lang#509's `red-trunk-cdde128a-rows.log`):
 //! native and release OVERFLOWED THE COMPILER'S STACK (`wolf build` and
 //! `conform-run` both aborted, rc=134, no record — the `?`'s error edge
 //! re-lowered the defer that contains it, without end); the checked
@@ -18,8 +18,8 @@
 //! that each wolfgang lane ANSWERS (a dead compiler is a failed test,
 //! never a skip — the s59/#471 pattern reads an abort as neither exit 2
 //! nor success) and answers E0611 exactly once; lupin 0.1.43 was
-//! pinned by version to its measured bytes (s180's design) until the
-//! 0.1.44 pairing (r26): 0.1.44 carries the mirror (it rode with is67)
+//! pinned by version to its measured bytes (wolf-lang#456's design) until the
+//! 0.1.44 pairing (r26): 0.1.44 carries the mirror (it rode with wolf-interp#168)
 //! and refuses with the same code, as any later lupin must.
 
 mod lane_exit;
@@ -58,7 +58,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass — and never an abort:
+/// (the `7a77edd` skip pattern), never a silent pass — and never an abort:
 /// a compiler that dies by signal has no exit code at all, which is
 /// the first assertion below.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
@@ -210,7 +210,7 @@ fn every_lane_refuses(entry: &Path, lupin_pre_mirror: &[(&str, &str)]) {
             None => assert_eq!(
                 lupin.verdict,
                 want,
-                "lupin {}'s answer on {} (the mirror of ruling #19 rode with wolf-interp's is67); \
+                "lupin {}'s answer on {} (the mirror of ruling #19 rode with wolf-interp#168); \
                  codes {:?}, stdout {:?}",
                 lupin.version,
                 entry.display(),

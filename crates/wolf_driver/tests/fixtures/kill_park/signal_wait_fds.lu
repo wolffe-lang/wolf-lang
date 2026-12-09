@@ -1,5 +1,5 @@
 //! member: false
-//! s260 (wolf-lang#683, `[conc.proc.kill]` step 1) —
+//! wolf-lang#896 (wolf-lang#683, `[conc.proc.kill]` step 1) —
 //! `os_signal_wait_fds` over a pipe nobody writes, no deadline.
 //! The clause: the killed proc runs no further user code, so nothing it
 //! would print after the park appears; the join answers `killed`.

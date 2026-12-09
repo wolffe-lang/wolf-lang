@@ -1,4 +1,4 @@
-//! `wolf doc` — the documentation verb (s53, D34: the name is forever).
+//! `wolf doc` — the documentation verb (`de9ad24`, the name is forever).
 //!
 //! ```text
 //! wolf doc [--private] [--out DIR] [--check] [--open] [--json]
@@ -35,7 +35,7 @@ struct Cli {
     deny_warnings: bool,
     std_root: Option<PathBuf>,
     /// `--std-root` was given AND no entry: document the std tree
-    /// itself, which is s53's proving corpus.
+    /// itself, which is `de9ad24`'s proving corpus.
     doc_std: bool,
 }
 
@@ -118,7 +118,7 @@ fn parse_cli(args: &[String]) -> Cli {
 /// root (so a std module importing another std module resolves).
 ///
 /// This is not the single-package path with a different flag — the std
-/// facade genuinely is a set of independently versioned packages (D31),
+/// facade genuinely is a set of independently versioned packages,
 /// and documenting it as one package would require a root module that
 /// imports every module and uses none, which resolution correctly
 /// refuses (E0305). Modules are documented where they live.
@@ -215,8 +215,8 @@ pub fn doc(args: &[String]) {
     let mut sm = wolf_span::SourceMap::new();
     let mut sources = Sources::new();
 
-    // `wolf doc --std-root <tree>` with no entry: the stdlib docs, s53's
-    // proving corpus (D31 — stdlib docs are a first-class deliverable).
+    // `wolf doc --std-root <tree>` with no entry: the stdlib docs, `de9ad24`'s
+    // proving corpus (stdlib docs are a first-class deliverable).
     if cli.doc_std {
         let root = cli.std_root.clone().expect("--std-root implies a root");
         let (docs, link_diags, refused) = doc_std_tree(&root, cli.private, &mut sources);
@@ -243,7 +243,7 @@ pub fn doc(args: &[String]) {
     };
 
     // The dependency surface: a package's documentation is generated
-    // against the dependency set that resolved (s51's answer), and the
+    // against the dependency set that resolved (`9107242`'s answer), and the
     // index records which one that was.
     let project = if cli.doc_std {
         None
@@ -273,7 +273,7 @@ pub fn doc(args: &[String]) {
         cli.std_root.clone()
     } else {
         // A directory: explicit, then the manifest's `std`, then the
-        // default beside the binary (ruling #29).
+        // default beside the binary.
         crate::std_root_in_order(
             cli.std_root.as_deref(),
             project.as_ref().and_then(|p| p.std_root.as_deref()),
@@ -508,7 +508,7 @@ pub struct DoctestSurface {
     pub std_root: Option<PathBuf>,
 }
 
-/// The doctest surface, for `wolf test` (s53 §1: fences are doctests by
+/// The doctest surface, for `wolf test` (`de9ad24` §1: fences are doctests by
 /// default, and `wolf test` owns running them). Returns the extracted
 /// doctests of the package around `entry`, or a human error.
 pub fn doctests_of(

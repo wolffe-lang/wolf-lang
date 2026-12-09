@@ -1,9 +1,9 @@
-//! s227 (wolf-lang#660) — what a call can keep, it is taken to keep.
+//! wolf-lang#666 (wolf-lang#660) — what a call can keep, it is taken to keep.
 //!
 //! `in r { f(mut outer, s) }` aims what `f` ALLOCATES at `r`; `s`'s
 //! bytes stay in the region block that built them, and `f` may store
 //! them in `outer` (`l.last = copy s` shares a `str`'s bytes, ruling
-//! #35; a `push` or an index store lends them). Until s227 a `mut`
+//! #35; a `push` or an index store lends them). Until wolf-lang#666 a `mut`
 //! argument gained one site, the call's own in the ambient region, so
 //! nothing pinned `outer` to the block: native and release printed the
 //! freed chunk, the checked machine stale bytes, and lupin traps
@@ -17,7 +17,7 @@
 //! first cut refused in the downstream census (wolf-book's `pargrep`,
 //! lobo's reload) — kept bytes are shared, never placed.
 //!
-//! Why a driver test beside the corpus rows (s171's lesson, wave 45):
+//! Why a driver test beside the corpus rows (wolf-lang#422's lesson, wave 45):
 //! `cargo xtask corpus` runs every entry on the NATIVE lane only; this
 //! gate asks checked, native, release and lupin.
 
@@ -77,7 +77,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One wolfgang lane. `None` means the host cannot run the native lane
-/// (the s59 skip pattern), never a silent pass.
+/// (the `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -175,12 +175,12 @@ const RULED_LUPIN: &str = "trap(region-fault)";
 /// and on the published 0.1.54 archive (the 0.2.31 pairing, r36; #232
 /// still open), the same; and on the published 0.1.55 archive (the
 /// 0.2.34 pairing, r39; #232 still open), the same.
-// r40/r41: published 0.1.56/0.1.57 retain these seven measured answers (#232).
-// r41 resume: published .58 re-measured these exact seven rows.
+// wolf-lang#897/wolf-lang#973 and #985: published 0.1.56/0.1.57 retain these seven measured answers (#232).
+// wolf-lang#973 and #985 resume: published .58 re-measured these exact seven rows.
 // Published .59 retains these measured issue-232 outcomes; other helpers stay unchanged.
-// r43: the 0.1.60 candidate at 17bd522 answers the same seven rows (#232 still open).
-// r44: so does the 0.1.61 candidate at a10cbe5.
-// r45: and the 0.1.62 candidate at 72eff3c.
+// wolf-lang#1067 and #1070: the 0.1.60 candidate at 17bd522 answers the same seven rows (#232 still open).
+// wolf-lang#1097: so does the 0.1.61 candidate at a10cbe5.
+// wolf-lang#1106: and the 0.1.62 candidate at 72eff3c.
 // And the published 0.1.63 at 2becebc.
 const LUPIN_MISSES_LIST_ELEMENTS: &[&str] = &[
     "0.1.50", "0.1.51", "0.1.52", "0.1.53", "0.1.54", "0.1.55", "0.1.56", "0.1.57", "0.1.58",
@@ -381,11 +381,11 @@ fn a_result_keeping_its_read_receiver_is_refused() {
     refused_everywhere(&corpus("memory/region_kept_result_method.lu"));
 }
 
-/// No call at all: `copy d` shares the `str` inside `d` — until s255.
+/// No call at all: `copy d` shares the `str` inside `d` — until wolf-lang#859.
 /// Admitted by `[mem.region.outer-write]`: the `copy` at the store into
 /// the outer `o` (`in st { o = copy d }`) is the materializing copy, made
 /// in `st`, so the row runs on checked, native and release and reads its
-/// own bytes back; the sharing copy bound inside the block keeps s227's
+/// own bytes back; the sharing copy bound inside the block keeps wolf-lang#666's
 /// refusal (`e1010_copy_bound_in_block_shares_str`). lupin 0.1.55 shares
 /// the copy's bytes and traps `region-fault` — the is-lane's column,
 /// pinned so a lupin that mirrors the clause moves it on purpose.

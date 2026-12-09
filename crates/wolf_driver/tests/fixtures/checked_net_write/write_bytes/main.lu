@@ -1,6 +1,6 @@
-// s245 (wolf-lang#777): `net_write_bytes`' twin of `write/`: 8 MiB as a
+// wolf-lang#779 (wolf-lang#777): `net_write_bytes`' twin of `write/`: 8 MiB as a
 // `List[byte]` to a spawned task that accepts and reads.
-// s246 (wolf-lang#780): and then 1 MiB at a time, with the same call,
+// wolf-lang#789 (wolf-lang#780): and then 1 MiB at a time, with the same call,
 // until the reader's one byte back is readable (`net_wait`, deadline 0,
 // which hands nothing on): windows' loopback took the 8 MiB whole, so the
 // write never had to wait for its reader there and the gate never saw the
@@ -44,7 +44,7 @@ fn main() -> !int {
                 } else {
                     n = n + part.len
                     if !told {
-                        // s246 (#780): one byte back, the first time this
+                        // wolf-lang#789 (#780): one byte back, the first time this
                         // task runs with something read.
                         net_write(c, "r") else |_| {}
                         told = true

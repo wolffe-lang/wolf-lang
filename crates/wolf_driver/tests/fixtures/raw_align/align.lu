@@ -1,4 +1,4 @@
-// s209 (`[mem.unsafe.raw.4]`, O12): the release IR gate's functions.
+// wolf-lang#587 (`[mem.unsafe.raw.4]`, O12): the release IR gate's functions.
 // Every ordinary raw access is emitted at its pointee's natural
 // alignment; a packed field at the alignment its offset guarantees.
 

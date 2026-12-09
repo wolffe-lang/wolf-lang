@@ -1,6 +1,6 @@
 //! member: false
-//! s230 (wolf-lang#698, #699; `[os.fs.symlink]`, `[os.fs.link]`) — the
-//! two kinds of link, made by the program and read back through s218's
+//! wolf-lang#712 (wolf-lang#698, #699; `[os.fs.symlink]`, `[os.fs.link]`) — the
+//! two kinds of link, made by the program and read back through wolf-lang#637's
 //! calls. A symbolic link stores its target VERBATIM (a relative path,
 //! a path that climbs, a path to nothing — none is resolved or checked),
 //! is kind 3 to `fs_lstat` with the target's length as its size, and is

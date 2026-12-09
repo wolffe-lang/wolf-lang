@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
-# The C header importer INTERFACE (s46, D17). This crate holds the
+# The C header importer INTERFACE (`71817eb`). This crate holds the
 # artifact model, its serialization, the worker process contract and
 # the cache — never a C frontend and never libclang: the worker is a
 # separate executable, discovered at run time (see `worker`).

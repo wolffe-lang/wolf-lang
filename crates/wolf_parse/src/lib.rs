@@ -1,12 +1,12 @@
-//! The parser (s08–s09).
+//! The parser.
 //!
 //! Contract: resilient recursive descent implementing spec/01-grammar.md —
 //! error nodes, panic-mode sync on declaration keywords at brace depth 0
-//! (the D22 architecture bet), expression orientation, `[]` generics via a
+//! (the containment architecture bet), expression orientation, `[]` generics via a
 //! single deferred `BracketApply` node. Recovery is fuzz-tested: a
 //! single-token mutation may not blast more than its enclosing declaration.
 //!
-//! # Scope (s08 + s09)
+//! # Scope
 //!
 //! The full surface grammar: declarations (spec §2, types per §4,
 //! patterns per §5) and the complete expression/statement grammar
@@ -15,7 +15,7 @@
 //! unsafe surface) over an event-driven skeleton (start/token/finish
 //! events, rollback checkpoints; the builder assembles the `wolf_ast`
 //! green tree). Expression-shaped `[…]` type arguments in *type*
-//! position (const generics) park as `TypeArgPending` for sema (D29).
+//! position (const generics) park as `TypeArgPending` for sema.
 //!
 //! The output tree is **complete and lossless for any byte sequence**:
 //! every lexer token lands in the tree exactly once, skipped tokens live
@@ -41,7 +41,7 @@
 //! | E0206 | expected a type                                             |
 //! | E0207 | expected a pattern                                          |
 //! | E0208 | assignment used as an expression                            |
-//! | E0209 | negative integer literal used as an index (D25 `^` hint)    |
+//! | E0209 | negative integer literal used as an index (the `^` hint)    |
 //! | E0210 | moded receiver outside receiver position                    |
 //! | E0211 | file-wide `#![…]` attribute not first in its file           |
 
@@ -55,7 +55,7 @@ mod exprs;
 mod grammar;
 mod parser;
 
-/// Diagnostic codes the parser can emit — semantic aliases for the s10
+/// Diagnostic codes the parser can emit — semantic aliases for the
 /// registry entries (`wolf_diag::registry`, the single place a code can
 /// be born). Stable: they participate in the differential protocol
 /// (spec/06) and the diagnostic catalog. `E000x` codes are fixed by
@@ -90,7 +90,7 @@ pub struct Parse {
     pub root: GreenNode,
     pub diagnostics: Vec<Diagnostic>,
     /// The regions recovery skipped into error nodes — the cascade-
-    /// suppression set (s10). Later phases seed their sink with these
+    /// suppression set. Later phases seed their sink with these
     /// (`wolf_diag::Diagnostics::suppress`) so diagnostics computed
     /// *about* a wrecked region stay quiet; see the `<error>`-unifies-
     /// silently convention in `wolf_diag`'s crate docs.

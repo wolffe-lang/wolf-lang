@@ -1,10 +1,10 @@
-//! s200 (wolf-lang#405, #411, #417, #407) — the byte surface boreutils'
+//! wolf-lang#627 (wolf-lang#405, #411, #417, #407) — the byte surface boreutils'
 //! B4 utilities wait on: bytes on descriptors 0 and 1 through the
 //! descriptors themselves (`[os.fs.std]`), the bulk byte scan
 //! (`[mem.list.bytes]`), the copy the host makes (`[os.fs.copy]`) and the
 //! host's number beside the row (`[os.fs.error]`).
 //!
-//! Before this lane the byte calls answered `io` on 0, 1 and 2 (s199
+//! Before this lane the byte calls answered `io` on 0, 1 and 2 (wolf-lang#512
 //! served only the offset calls there), so `cat` reopened `/dev/stdin`
 //! and `/dev/stdout` — on linux a fresh description that loses the
 //! shell's offset, refuses a socket, and with descriptor 1 closed hands
@@ -33,7 +33,7 @@
 //!   reported with the host's own words, as GNU reports them.
 //!
 //! lupin 0.1.47 and 0.1.48 predated the mirror and were pinned by
-//! version AND release commit as pre-mirror (s180's design, s199's
+//! version AND release commit as pre-mirror (wolf-lang#456's design, wolf-lang#512's
 //! precedent); 0.1.49 (the 0.2.26 pairing, r31) carries the mirror, so
 //! every lupin is held to the ruled answers.
 
@@ -221,7 +221,7 @@ fn run_with(mut cmd: Command, dir: &Path, stdin: Stdin<'_>, stdout: Stdout, tag:
 }
 
 /// One wolfgang lane under `conform-run`. `None` means the host cannot
-/// run that lane (the s59 skip pattern), never a silent pass.
+/// run that lane (the `7a77edd` skip pattern), never a silent pass.
 fn conform(entry: &Path, dir: &Path, flag: &str, stdin: Stdin<'_>) -> Option<(Obs, Ran)> {
     let mut cmd = Command::new(wolf());
     cmd.arg("conform-run").arg(entry).arg(flag).arg("--json");
@@ -642,7 +642,7 @@ fn bytes_after_read_line_continue_where_it_stopped() {
 /// number, also under `taskset` on four CPUs of the allocation, where the tasks really run at once
 /// (strict evidence, wolf-lang#571); lupin, whose machine is one per task,
 /// agrees. The checked machine runs the eight tasks one at a time and
-/// keeps the word with each task's frames (s226, `[exec.checked.task]`;
+/// keeps the word with each task's frames (wolf-lang#657, `[exec.checked.task]`;
 /// it declined the program by name while C1 was deferred), so it counts
 /// 0 as well. Red at trunk: E0301 (`os_error` unknown); a
 /// process-wide word is the defect this catches (seen red locally with the

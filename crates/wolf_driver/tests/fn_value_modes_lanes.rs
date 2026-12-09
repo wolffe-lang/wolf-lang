@@ -1,4 +1,4 @@
-//! s188 (wolf-lang#484) — a module fn with a `mut` or `take` parameter
+//! wolf-lang#489 (wolf-lang#484) — a module fn with a `mut` or `take` parameter
 //! is called by name; read as a VALUE it is refused by name on every
 //! lane.
 //!
@@ -10,10 +10,10 @@
 //! as a `read` (`[mem.tier0.mode.read]`: immutable for the whole call)
 //! into a body that writes it. Neither "the value carries its mode" nor
 //! "the call runs modeless" is a reading the spec allows; the refusal
-//! is by name (`[proto.record.unsupported]`), as s186 refuses a moded
+//! is by name (`[proto.record.unsupported]`), as wolf-lang#485 refuses a moded
 //! NESTED fn used as a value (#466).
 //!
-//! Before s188 the lanes disagreed with no diagnostic, on trunk
+//! Before wolf-lang#489 the lanes disagreed with no diagnostic, on trunk
 //! `e3ae62b5` and the published 0.2.19 alike: the issue's program
 //! printed `2` on checked (the callee grew the caller's list through a
 //! `read` argument) and `1` on native and release; a `take` parameter
@@ -71,7 +71,7 @@ fn program(case: &str, main: &str, extra: &[(&str, &str)]) -> PathBuf {
 }
 
 /// One wolfgang lane. `None` means the host cannot run that lane (the
-/// s59 skip pattern), never a silent pass.
+/// `7a77edd` skip pattern), never a silent pass.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

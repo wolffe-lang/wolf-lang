@@ -1,5 +1,5 @@
 //! member: false
-//! s248 (wolf-lang#794, `[os.term.restore]`; ruling #93 R1 C; yew's G1)
+//! wolf-lang#804 (wolf-lang#794, `[os.term.restore]`; answer R1 C; yew's G1)
 //! — the runtime restores the terminal on every exit it owns. RUN ONLY
 //! ON A PSEUDO-TERMINAL A TEST STARTED (`script`, inside a throwaway
 //! container on linux, on CI's throwaway runner on macOS): some modes

@@ -1,4 +1,4 @@
-//! s30 acceptance — a DEBUGGABLE native binary.
+//! `8a5747d` acceptance — a DEBUGGABLE native binary.
 //!
 //! Three gates over `wolf build`'s output:
 //! 1. **Ledger**: the executable carries wolf's OWN `.debug_line` /
@@ -13,7 +13,7 @@
 //! 3. **Issue #26 end to end**: two modules sharing an item name
 //!    compile natively and run (module-qualified mangling).
 //!
-//! Platforms (s59): the runtime-SKIP pattern — `wolf build` exits 2
+//! Platforms (`7a77edd`): the runtime-SKIP pattern — `wolf build` exits 2
 //! where the environment cannot link, and each transcript runs under
 //! the debugger its host actually has: gdb on linux (not viable on
 //! Apple Silicon), lldb on macOS. The ledger looks in the executable
@@ -145,7 +145,7 @@ fn executable_carries_wolf_debug_sections() {
 /// the wolf `main` is the DWARF subprogram) — the shim hits first,
 /// `continue` lands on the first user statement. Documented v0
 /// behavior; frames display wolf source names (no linkage names until
-/// a demangler exists, s54).
+/// a demangler exists).
 #[test]
 fn gdb_breaks_steps_and_prints() {
     if cfg!(windows) {
@@ -258,12 +258,12 @@ fn native_two_modules_share_an_item_name() {
     assert_eq!(record["verdict"], "exit(0)", "record: {record}");
 }
 
-/// Gate 4 (s31, the M1 debug clause on a REAL corpus program):
+/// Gate 4 (`0a68e8c`, the M1 debug clause on a REAL corpus program):
 /// `corpus/hello.lu` under gdb — `break main` lands on the first user
 /// statement, `next` steps to the print, `bt` shows the wolf frame
 /// with file:line, and the continued program prints its literal
 /// output. (`errors.lu` joins when its sema surface lands — recorded
-/// in the c06 closeout; lldb is s54's second consumer.)
+/// in the c06 closeout; lldb is the second consumer.)
 #[test]
 fn gdb_steps_hello_lu() {
     if Command::new("gdb").arg("--version").output().is_err() {
@@ -324,8 +324,8 @@ fn gdb_steps_hello_lu() {
     );
 }
 
-/// Gate 2, the lldb half (s59 — gdb is not viable on Apple Silicon):
-/// the same stepping fixture under an lldb batch session. The s30
+/// Gate 2, the lldb half (`7a77edd` — gdb is not viable on Apple Silicon):
+/// the same stepping fixture under an lldb batch session. The `8a5747d`
 /// floor and then some: a breakpoint lands with file:line, parameters
 /// and locals read their true values, `next` walks source lines, and
 /// the backtrace shows helper → main with wolf source coordinates.

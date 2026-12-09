@@ -1,10 +1,10 @@
-//! The compiler-side query API for editor tooling (s52, D34/D9).
+//! The compiler-side query API for editor tooling.
 //!
-//! **THIS CRATE IS THE s57 CONTRACT.** `wolf_lsp` (the protocol shim),
-//! `wolf doc` (s53), and every future editor feature are clients of the
-//! API below; when s57's resident daemon lands it implements *this*
-//! interface and nothing above it changes. Any post-s52 change to the
-//! public surface requires a paired PR against s57's plan (sprint
+//! **THIS CRATE IS THE DAEMON'S CONTRACT.** `wolf_lsp` (the protocol shim),
+//! `wolf doc` (`de9ad24`), and every future editor feature are clients of the
+//! API below; when the resident daemon lands it implements *this*
+//! interface and nothing above it changes. Any later change to the
+//! public surface requires a paired PR against the daemon's plan (sprint
 //! acceptance). [`CONTRACT_VERSION`] names the surface; bump it on any
 //! breaking change and record the delta in the campaign closeout.
 //!
@@ -18,7 +18,7 @@
 //!    current state; all queries run against a [`Snapshot`] and are safe
 //!    to call from any number of threads concurrently.
 //! 3. **Writes cancel readers** (the rust-analyzer architecture, frozen
-//!    here for s57 — report 09 §Wolf's answer): [`QueryHost::apply_change`]
+//!    here for the daemon — report 09 §Wolf's answer): [`QueryHost::apply_change`]
 //!    marks every outstanding snapshot cancelled and **blocks until all
 //!    of them drop**; a query that observes the mark unwinds with a
 //!    private sentinel that is caught at exactly one layer — the public
@@ -41,7 +41,7 @@
 //! Non-resident: one analysis pass per request batch, memoized per
 //! package entry until the next change (the host clears the memo on
 //! every [`QueryHost::apply_change`]; interface-hash-bounded reuse is
-//! s57's, D7). Slow is acceptable in v0; wrong process-model
+//! the daemon's). Slow is acceptable in v0; wrong process-model
 //! assumptions are not — overlays, cancellation and concurrent
 //! snapshots above are real and tested, not stubs.
 //!
@@ -70,21 +70,21 @@ pub use queries::{
 };
 
 /// The query-contract version (clause list in the crate docs). Bump on
-/// any breaking change to the public surface; s57 implements the same
+/// any breaking change to the public surface; the daemon implements the same
 /// numbered contract.
 ///
-/// v2 (s53): the [`docs`] model joins the surface — additive, but the
+/// v2 (`de9ad24`): the [`docs`] model joins the surface — additive, but the
 /// version names a surface rather than a compatibility promise, so it
 /// moves. `wolf doc` and hover now read doc comments through one
 /// module, which is the clause-5 "one truth" rule applied to prose.
 ///
-/// v3 (s122): [`Snapshot::completions`] joins the surface — additive.
+/// v3 (`e7abf03`): [`Snapshot::completions`] joins the surface — additive.
 /// Its incomplete-buffer contract (answer from what the frontend
 /// recovered; repaired-text re-analysis for member position; the
 /// empty list, never an error, when a receiver cannot be typed) is
-/// part of the surface the s57 daemon must honor.
+/// part of the surface the daemon must honor.
 ///
-/// v4 (s133): the navigation trio joins the surface — additive.
+/// v4 (wolf-lang#210): the navigation trio joins the surface — additive.
 /// [`Snapshot::definition`], [`Snapshot::references`],
 /// [`Snapshot::prepare_rename`] and [`Snapshot::rename`] answer from
 /// the binding table the resolver and checker keep
@@ -93,7 +93,7 @@ pub use queries::{
 /// (`origin`). Rename's refusal set is part of the surface (the
 /// `navigate` module docs).
 ///
-/// v5 (s134): the annotating trio joins the surface — additive.
+/// v5 (wolf-lang#221): the annotating trio joins the surface — additive.
 /// [`Snapshot::signature_help`], [`Snapshot::semantic_tokens`] and
 /// [`Snapshot::inlay_hints`] answer from the same binding table plus
 /// the checker's call and local records (`TypedBody::calls`,
@@ -101,7 +101,7 @@ pub use queries::{
 /// ([`SemKind`]) is closed and its names are the protocol's standard
 /// legend names (the `annotate` module docs).
 ///
-/// v6 (s235, wolf-lang#724): the host learns where a package's `std`
+/// v6 (wolf-lang#726, wolf-lang#724): the host learns where a package's `std`
 /// and dependency trees are — additive. [`QueryHost::with_roots`] takes
 /// a [`RootsResolver`] (package root directory → [`PackageRoots`]); the
 /// driver's `wolf lsp` hands it the same resolution order `wolf build`

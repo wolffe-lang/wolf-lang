@@ -1,9 +1,9 @@
-//! s237 (wolf-lang#745, `[type.method.resolve]` step 2) — a home-module
+//! wolf-lang#748 (wolf-lang#745, `[type.method.resolve]` step 2) — a home-module
 //! method call runs on the checked machine, and is the free call.
 //!
 //! `recv.name(args)` on a `List`, `Map` or `str` whose `name` is not a
 //! builtin resolves to the home module's `pub fn` and IS
-//! `home.name(recv, args)` (s166). Native, release and lupin ran it;
+//! `home.name(recv, args)` (wolf-lang#409). Native, release and lupin ran it;
 //! the checked machine refused the method spelling by name ("home-module
 //! method calls in checked execution") and ran the free spelling, which
 //! kept every program that writes `m.keys()` off the reference machine
@@ -20,7 +20,7 @@
 //!
 //! Red at trunk `b407c73b`: the method spelling is `unsupported` on the
 //! checked machine (the free spelling and the other three machines
-//! already agreed; `~/lanes/s237/hmfix` on kasumi, wolf 0.2.29's
+//! already agreed; wolf-lang#748's evidence, wolf 0.2.29's
 //! archive).
 
 mod lane_exit;
@@ -83,7 +83,7 @@ fn ensure_rt_staticlib() {
     });
 }
 
-/// One wolfgang lane over the fixture's own std tree; `None` is the s59
+/// One wolfgang lane over the fixture's own std tree; `None` is the `7a77edd`
 /// environment skip, named on stderr (never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     ensure_rt_staticlib();

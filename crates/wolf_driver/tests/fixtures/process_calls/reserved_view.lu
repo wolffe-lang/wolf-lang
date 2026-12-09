@@ -1,5 +1,5 @@
 //! member: false
-//! s253 (wolf-lang#812, `[os.signal.host.reserved]`) — this program's own
+//! wolf-lang#847 (wolf-lang#812, `[os.signal.host.reserved]`) — this program's own
 //! view of which of 32..34 it catches (linux's `/proc/self/status`
 //! `SigCgt`), when it starts and after its first task. It names no
 //! signal call, so nothing makes the runtime's signal hub before main and

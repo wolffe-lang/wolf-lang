@@ -1,6 +1,6 @@
-//! s289: the diagnostics sweep's first change, each row on the checked
+//! wolf-lang#1086, #1087 and #1090: the diagnostics sweep's first change, each row on the checked
 //! machine, native and release, and on the pinned lupin as the fourth
-//! machine (s285's and s287's shape).
+//! machine (wolf-lang#1071's and wolf-lang#1079's shape).
 //!
 //! - wolf-lang#1085: a capitalized name that nothing declares is read as an
 //!   error tag. Where no error row takes it, every compiled tier declined

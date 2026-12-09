@@ -1,5 +1,5 @@
 //! member: false
-//! s260 (wolf-lang#683, `[conc.proc.kill]` step 1) — `net_read` one
+//! wolf-lang#896 (wolf-lang#683, `[conc.proc.kill]` step 1) — `net_read` one
 //! frame down: the read's `else` and the caller after it.
 //! The clause: the killed proc runs no further user code, so nothing it
 //! would print after the park appears; the join answers `killed`.

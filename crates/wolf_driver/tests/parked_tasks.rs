@@ -1,14 +1,14 @@
-//! s231 (wolf-lang#713) — a program that parks one task per connection.
+//! wolf-lang#716 (wolf-lang#713) — a program that parks one task per connection.
 //!
 //! A task parked in a runtime wait (`net_read`, `net_accept`, a channel
 //! `recv`) holds its OS thread (`[conc.task.order]`), and the pool adds a
-//! worker for each one so the program keeps running. Until s231 that
+//! worker for each one so the program keeps running. Until wolf-lang#716 that
 //! compensation stopped at a fixed cap, `max(8 t, t + 4)` workers with
 //! `t = max(2, cpus)`: 16 on one or two cpus, 32 on four, 128 on sixteen.
 //! Once every worker held a parked task, a task that would have woken
 //! them sat in a queue nothing took, and the program stopped.
 //!
-//! Measured at trunk 6143943d on kasumi (16 cpus), the issue's witness
+//! Measured at trunk 6143943d on a 16-cpu host, the issue's witness
 //! (`fixtures/parked_tasks/waitwolf`, `loop 0 N` holds 2N+1 tasks):
 //! `taskset -c 0` passes N = 7 and stalls at 8, `-c 0-3` passes 15 and
 //! stalls at 16, all cores pass 63 and stall at 64 — `2N + 1 > cap`
@@ -119,10 +119,10 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 /// Copy `src` into its own scratch directory as `main.lu` (one module
-/// per directory, D32), replacing `edit.0` with `edit.1` when given.
+/// per directory), replacing `edit.0` with `edit.1` when given.
 ///
 /// The directory is this call's alone: `<dir_name>.<k>`, `k` counted
-/// across the process (s238, #733). libtest runs this file's tests on
+/// across the process (wolf-lang#761, #733). libtest runs this file's tests on
 /// parallel threads of one process and two of them build `waitwolf` on
 /// the same tiers; when both staged into `<fixture>_<tier>` and began by
 /// deleting it, one test removed the other's directory while that one
@@ -148,7 +148,7 @@ fn stage(src: &Path, dir_name: &str, edit: Option<(&str, &str)>) -> PathBuf {
 }
 
 /// Build a fixture on `tier` ("native" or "release"). `None` only where
-/// the host refuses the tier by name (windows release, the s59 skip).
+/// the host refuses the tier by name (windows release, the `7a77edd` skip).
 fn build(name: &str, tier: &str) -> Option<PathBuf> {
     ensure_rt_staticlib();
     let entry = stage(&fixture(name), &format!("{name}_{tier}"), None);
@@ -278,7 +278,7 @@ fn last_line(s: &str) -> &str {
 /// windows runs 256.
 fn loop_n(set: Option<&test_cpus::Pin>, fds: u64) -> usize {
     if cfg!(windows) {
-        // WSAPoll rebuilds its whole armed list on every wake (s60b).
+        // WSAPoll rebuilds its whole armed list on every wake (wolf-lang#218).
         return 256;
     }
     match set {

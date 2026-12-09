@@ -7,7 +7,7 @@
 //!
 //! This program is deliberately separate from the `wolf` binary. See
 //! `wolf_cimport`'s crate docs: the process boundary is what lets a C
-//! importer exist without a build script inside the compiler (D33).
+//! importer exist without a build script inside the compiler.
 
 use std::io::{Read, Write};
 
