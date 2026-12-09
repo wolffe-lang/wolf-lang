@@ -349,6 +349,15 @@ law: `.docs/refs/papers/swift-ownership-manifesto.md`.
   receiver.
   Witnesses `corpus/memory/read_param_return.lu`, `read_param_escape_*`,
   `read_param_rebind_*` and `read_param_move_legal.lu`.
+  A closure's parameter written without a mode (`[gram.expr.closure]`)
+  is a `read` parameter of the closure, lent exactly as a function's is
+  (wolf-lang#1197): a piece of it that the closure answers, at its tail
+  or through a `return`, is E1002, and a write through a binding that
+  holds one is E1014. A capture is not a parameter: what a closure holds
+  of an enclosing `read` parameter it names is `[type.fn.value]`'s copy.
+  Witnesses `corpus/memory/closure_param_escape.lu`,
+  `closure_param_escape_return.lu`, `closure_param_write_holder.lu` and
+  `closure_param_read_legal.lu`.
   **A move out of a `read` parameter still moves, in this frame** (by
   design; wolf-lang#824, wolf-lang#822, yew's fuzz fork): `let tb = run.ec.tb`
   lends the field to `tb` and the caller keeps its value, but
