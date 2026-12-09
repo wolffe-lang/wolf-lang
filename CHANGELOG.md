@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A `match` on a temporary or a call result keeps a region's value in
+  its region** (wolf-lang#1334, `[mem.region.escape]`). Through 0.2.45
+  `region r { let t = [1, 2]; match (t, 0) { (a, _) => a } }` as a
+  function's answer, the same stored into a binding declared outside the
+  block, and the same over a call's result compiled on every machine and
+  read freed memory afterwards; lupin traps `region-fault`, and the `let`
+  spelling was already E1010. A `match` arm's bindings now carry the
+  value's allocation sites, as a `let` pattern's do, so each is E1010.
 - **A `match` on a temporary and an `else` handler keep a `read`
   parameter's lend** (wolf-lang#1198, wolf-lang#1199,
   `[mem.tier0.mode.read]`). Through 0.2.45 `match (xs[0], 1) { (a, n) =>
