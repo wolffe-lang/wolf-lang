@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **`pairs()` answers whole values** (wolf-lang#1204, `[type.map]`,
+  `[mem.model.value]`). Through 0.2.45 every compiling machine copied only
+  each entry's words or handles into `m.pairs()`'s answer, so a map whose
+  values hold lists shared them with the answer: a write through
+  `entries[0].1[0]` changed the map, and a function could hand its `read`
+  map's inner lists back through `pairs()`. A value that reaches heap
+  storage is now copied whole, as `copy` of the map copies it, and the
+  answer charges that copy. A map of flat values costs what it did, and
+  the walk `for pair in m.pairs()` that never names the map still reads
+  the map's own entries and copies nothing.
+
 ## 0.2.45 — 2026-12-05
 
 Pairs with **lupin 0.1.63** again, conformance pin
