@@ -590,6 +590,9 @@ memory/map_trait_override_operator_deferred.lu: lowers
 memory/map_trait_override_qualified.lu: lowers
 memory/map_trait_override_qualified_deferred.lu: lowers
 memory/match_arm_whole_move.lu: not mem-clean (pre-wir rungs own it)
+memory/match_binding_still_moves.lu: not mem-clean (pre-wir rungs own it)
+memory/match_nullary_arm_outer_move.lu: lowers
+memory/match_nullary_arm_reads_scrutinee.lu: not mem-clean (pre-wir rungs own it)
 memory/match_wildcard_reads_scrutinee.lu: lowers
 memory/mode_missing_mut.lu: not mem-clean (pre-wir rungs own it)
 memory/move_field_siblings_ok.lu: lowers
@@ -746,6 +749,7 @@ memory/region_escape_local.lu: not mem-clean (pre-wir rungs own it)
 memory/region_freeze_ok.lu: lowers
 memory/region_freeze_open.lu: not mem-clean (pre-wir rungs own it)
 memory/region_freeze_write.lu: not mem-clean (pre-wir rungs own it)
+memory/region_handler_nullary_arm.lu: lowers
 memory/region_infer_list_builder.lu: lowers
 memory/region_infer_request_handler.lu: lowers
 memory/region_infer_tree_transform.lu: lowers
