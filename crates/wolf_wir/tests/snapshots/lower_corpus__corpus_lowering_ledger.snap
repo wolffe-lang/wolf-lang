@@ -686,11 +686,11 @@ memory/raw_ub_misaligned_u64_write.lu: lowers
 memory/read_lend_frame.lu: lowers
 memory/read_lend_value_and_mut_same_place.lu: not mem-clean (pre-wir rungs own it)
 memory/read_lend_value_semantics.lu: lowers
-memory/read_param_escape_else_handler.lu: lowers
+memory/read_param_escape_else_handler.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_escape_field.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_escape_generic.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_escape_local.lu: not mem-clean (pre-wir rungs own it)
-memory/read_param_escape_match_temp.lu: lowers
+memory/read_param_escape_match_temp.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_escape_mut.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_escape_pattern.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_escape_static.lu: not mem-clean (pre-wir rungs own it)
