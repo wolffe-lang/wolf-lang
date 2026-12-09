@@ -404,6 +404,16 @@ question, left where they were (`[mem.tier0]`'s exclusivity and
 freeze); write a field through a `var`, or build the value complete in
 the `let`.
 
+**A `let` binding is not lent `mut` either** (wolf-lang#1173): a `mut`
+argument lends its place to the callee to write
+(`[mem.tier0.mode.mut]`), so `let x = 1` then `bump(mut x)` is E0410
+at the argument, and so is `bump(mut r.a)` through a field of a `let`
+binding, exactly as the store is. An element reached through an index
+stays where the store leaves it (`bump(mut xs[0])` is accepted). The
+rule names `mut` arguments: a `(mut xs)` receiver on a `let` binding
+and a pattern binding lent `mut` are not refused by it. Declare the
+binding with `var` to lend it.
+
 **Comma groups**: one keyword may carry several *complete* binders
 — `var i = 0, c = 1`, `let a: int = 1, (x, y) = pair()` — each with its
 own pattern, optional ascription, and initializer. Unambiguous by
