@@ -18520,6 +18520,16 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 let out = self
                     .rt_call_foreign("__wolf_rt_map_pairs", &[hdr], None, Some(types::PTR))
                     .expect("hdr");
+                // wolf-lang#1204 (`[type.map]`, `[mem.model.value]`): the
+                // answer is a fresh list of whole values. The runtime copies
+                // each entry's bytes; a value that reaches heap storage is
+                // then replaced by its own copy, as `copy` of the map
+                // replaces each, so no write through the answer reaches the
+                // map. A flat value is the byte copy and nothing more. The
+                // walk `for pair in m.pairs()` never comes here
+                // (`wolf_mem::pairswalk`).
+                let table = self.table;
+                self.deep_copy_pair_values_in(out, table, k, v, e.span, 0)?;
                 Ok(Flow::Val(Some(out)))
             }
             "clear" => {
