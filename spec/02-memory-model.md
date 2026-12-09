@@ -321,7 +321,10 @@ law: `.docs/refs/papers/swift-ownership-manifesto.md`.
   **Enforced 2026-09-15 (wolf-lang#366).** A value reached by a move
   out of a `read` parameter — the parameter itself, a piece of it (an
   element, a field, a match binding, a `let` or `var` pattern
-  binding), or a binding it was moved into —
+  binding, a match binding over a temporary built around a piece,
+  whose every binding holds the temporary's lend as a `let` pattern's
+  does, or an `else |e|` handler's binding of its error payload), or a
+  binding it was moved into —
   is **lent**, and a lent value whose type can reach shared storage (a
   `List`, `Map` or `Pool`, directly or through a field, payload, tuple
   element or row — and a type parameter always can, because a generic
