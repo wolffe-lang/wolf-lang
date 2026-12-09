@@ -1,0 +1,41 @@
+---
+source: crates/wolf_mem/tests/mem_diagnostics.rs
+expression: render_mem(src)
+---
+error[E1002]: `xs` is the caller's value, and it is returned here while the caller still holds it
+ --> mem:///main.lu:4:19
+  |
+2 | fn pick(xs: List[List[int]]) -> List[int] {
+  |         -- `xs` is declared without a mode — that spells `read`: lent for the call, and still the caller's after it
+3 |     match (xs[0], 1) {
+  |            ----- `xs`'s value is moved out here
+4 |         (a, n) => a,
+  |                   ^ this would be a second live path to the value `xs` was lent
+  |
+  = note: a `read` parameter is lent, never given [mem.tier0.mode.read]. Handing it on past the
+    call would leave two places able to write one value, with no `shared` spelled anywhere
+    [mem.tier0.excl.1]. Hand on an independent value with `copy`, or declare the parameter
+    `take` so the caller gives it up (call sites then spell `take`).
+help: to hand on an independent value, copy it at the move
+  |
+3 |     match (copy xs[0], 1) {
+  |
+
+error[E1002]: `xs` is the caller's value, and it is returned here while the caller still holds it
+ --> mem:///main.lu:9:14
+  |
+7 | fn unwrap(xs: List[List[int]]) -> List[int] {
+  |           -- `xs` is declared without a mode — that spells `read`: lent for the call, and still the caller's after it
+8 |     match (Wrap { items: xs[0] }) {
+  |                          ----- `xs`'s value is moved out here
+9 |         w => w.items,
+  |              ^^^^^^^ this would be a second live path to the value `xs` was lent
+  |
+  = note: a `read` parameter is lent, never given [mem.tier0.mode.read]. Handing it on past the
+    call would leave two places able to write one value, with no `shared` spelled anywhere
+    [mem.tier0.excl.1]. Hand on an independent value with `copy`, or declare the parameter
+    `take` so the caller gives it up (call sites then spell `take`).
+help: to hand on an independent value, copy it at the move
+  |
+8 |     match (Wrap { items: copy xs[0] }) {
+  |
