@@ -1769,6 +1769,33 @@ fn e1014_read_param_pattern_piece() {
 }
 
 #[test]
+fn e1010_match_binding_over_a_region_value() {
+    // wolf-lang#1334: a `match` arm's binding over a value that is not a
+    // place carries the value's allocation sites, as a `let` pattern's
+    // does, so the region's value cannot leave its block through it.
+    snap(
+        "e1010_match_binding_over_a_region_value",
+        "fn pair() -> (List[int], int) { ([1, 2], 0) }\n\
+         fn block_value() -> List[int] {\n    \
+             region r {\n        \
+                 let t = [1, 2]\n        \
+                 match (t, 0) {\n            \
+                     (a, _) => a,\n        \
+                 }\n    \
+             }\n\
+         }\n\
+         fn call_result() -> List[int] {\n    \
+             region r {\n        \
+                 match pair() {\n            \
+                     (a, _) => a,\n        \
+                 }\n    \
+             }\n\
+         }\n\
+         fn main() -> !int { 0 }\n",
+    );
+}
+
+#[test]
 fn read_param_moves_that_stay_legal() {
     // s165 (#366): no alias, or no escape — a struct of scalars, a
     // `str`, an `int ! {none}` fallback, a scrutinee piece read in
