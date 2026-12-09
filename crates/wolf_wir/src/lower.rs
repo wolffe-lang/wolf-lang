@@ -78,6 +78,10 @@ struct LoweringContext<'t> {
     /// `[conc.proc.arg]`'s obligation (`wolf_mem::owed_spawns`), whose
     /// procs the runtime records on their spawner.
     owed_spawns: std::collections::HashSet<Span>,
+    /// wolf-lang#1194, wolf-lang#1203 (`[type.fn.value]`): the closures
+    /// whose captures or answers are copied whole
+    /// (`wolf_mem::closure_copies`).
+    closure_copies: wolf_mem::ClosureCopies,
 }
 
 /// The result of lowering one package.
@@ -210,6 +214,7 @@ fn lower_package_impl(
         debug_types: std::cell::RefCell::new(debug_types::Context::new()),
         assertion_details,
         owed_spawns: wolf_mem::owed_spawns(pkg, tc),
+        closure_copies: wolf_mem::closure_copies(pkg, tc),
     };
     // s89: free-function bodies by their qualified WIR name, so a view
     // specialization requested at a call site can find the body to
@@ -1043,6 +1048,7 @@ fn lower_body(
         callees: HashMap::new(),
         straight_line: false,
         capture_binds: 0,
+        answer_copy: None,
         task_captures: tb.task_captures.iter().map(|(s, c)| (*s, &c[..])).collect(),
         pending_tasks: &mut pending,
         foreign: None,
@@ -1214,6 +1220,7 @@ fn lower_task_body<'t>(
         callees: HashMap::new(),
         straight_line: false,
         capture_binds: 0,
+        answer_copy: None,
         task_captures: tb.task_captures.iter().map(|(s, c)| (*s, &c[..])).collect(),
         pending_tasks: pending,
         foreign: None,
@@ -1231,6 +1238,16 @@ fn lower_task_body<'t>(
         && matches!(lo.b.module.types.get(ret), types::TypeData::Eu { .. })
     {
         lo.fn_eu = Some(ret);
+    }
+    // wolf-lang#1203: an answer that may be a piece of a capture is
+    // copied whole (`wolf_mem::closure_copies` lists the closure only
+    // when its answer is not fallible).
+    if lo.fn_eu.is_none()
+        && lender.closure_copies.copies_answer(closure.span)
+        && let Some(fty) = lo.expr_sema_ty(closure.span)
+        && let TyKind::Fn(_, ret) = lo.table.kind(lo.strip_sema(fty)).clone()
+    {
+        lo.answer_copy = Some(ret);
     }
     // Prologue. Task kind: captures are the entry block's params,
     // bound by name (s73/s86 — the shim unpacked the env). Closure
@@ -1389,6 +1406,7 @@ fn lower_task_body<'t>(
         match lo.lower_block(blk, task.body_ret.is_some())? {
             Flow::Diverged => {}
             Flow::Val(v) => {
+                let v = lo.copy_answer(v, closure.span)?;
                 let out = lo.arm_to_merge_ret(v, task.body_ret, closure.span)?;
                 let vals: Vec<Value> = out.into_iter().collect();
                 lo.b.ins_ret(&vals);
@@ -1399,6 +1417,7 @@ fn lower_task_body<'t>(
         match lo.lower_expr(bnode)? {
             Flow::Diverged => {}
             Flow::Val(v) => {
+                let v = lo.copy_answer(v, closure.span)?;
                 let out = lo.arm_to_merge_ret(v, task.body_ret, closure.span)?;
                 let vals: Vec<Value> = out.into_iter().collect();
                 lo.b.ins_ret(&vals);
@@ -1470,6 +1489,7 @@ fn lower_copy_body<'t>(
         callees: HashMap::new(),
         straight_line: false,
         capture_binds: 0,
+        answer_copy: None,
         task_captures: tb.task_captures.iter().map(|(s, c)| (*s, &c[..])).collect(),
         pending_tasks: pending,
         foreign: None,
@@ -3768,6 +3788,11 @@ struct Lowerer<'t, 'b, 'm> {
     /// copy unobservable (the mem tier's shared loans are the other
     /// half of that argument).
     capture_binds: usize,
+    /// wolf-lang#1203 (`[type.fn.value]`): in a closure entry whose answer
+    /// may be a piece of a capture (`wolf_mem::closure_copies`), the
+    /// answer's type: the tail and each `return` copy the answer whole,
+    /// so the caller never holds the closure's own state.
+    answer_copy: Option<TyId>,
     /// s73: spawn-site capture sets by method-call span (sema's
     /// conc-lowering handoff — the closure environment layout input).
     task_captures: HashMap<Span, &'t [wolf_sema::TaskCapture]>,
@@ -5992,7 +6017,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         if self.b.module.sigs[self.b.func.sig].results.is_empty() {
                             None
                         } else {
-                            v
+                            self.copy_answer(v, x.span)?
                         }
                     }
                     (None, Some(eu)) => Some(self.b.ins_eu_make_ok(eu, None)),
@@ -7513,6 +7538,19 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// the ambient region, so a copy of its pointer is as good as the
     /// original — a TASK still refuses it, `[conc.task.spawn]`'s
     /// capture law is a different clause).
+    /// wolf-lang#1203 (`[type.fn.value]`): in a closure entry whose answer
+    /// may be a piece of a capture, the answer copied whole; anywhere else
+    /// the answer itself.
+    fn copy_answer(&mut self, v: Option<Value>, span: Span) -> R<Option<Value>> {
+        match (self.answer_copy, v) {
+            (Some(ty), Some(v)) => {
+                let table = self.table;
+                Ok(Some(self.deep_copy_in(v, table, ty, span, 0)?))
+            }
+            (_, v) => Ok(v),
+        }
+    }
+
     fn capture_value(&mut self, name: &str, closure: bool, span: Span) -> R<Value> {
         Ok(match self.lookup(name) {
             Some(LocalBind::Val { var, .. }) => self.b.use_var(var),
@@ -7604,8 +7642,15 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         // region (the list-element discipline), read by the entry
         // through the foreign header region.
         let r = self.foreign_buf_region();
-        for (i, (name, _)) in caps.iter().enumerate() {
-            let v = self.capture_value(name, true, e.span)?;
+        for (i, (name, sema)) in caps.iter().enumerate() {
+            let mut v = self.capture_value(name, true, e.span)?;
+            // wolf-lang#1194 (`[type.fn.value]`): a capture rooted at the
+            // caller's value is copied whole here, where the closure is
+            // written, so the closure never shares the caller's storage.
+            if self.lender.closure_copies.copies_capture(e.span, name) {
+                let table = self.table;
+                v = self.deep_copy_in(v, table, *sema, e.span, 0)?;
+            }
             let addr = self.field_addr(rec, offs[i]);
             self.store_flat(v, addr, r, e.span)?;
         }
