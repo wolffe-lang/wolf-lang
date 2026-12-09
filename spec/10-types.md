@@ -1166,7 +1166,16 @@ filing left open, not the home).)
   one scan to the key and a shift of the entries after it, nothing
   freed, on both tiers — `corpus/memory/map_remove.lu`); `m.pairs()` answers a fresh
   `List[(K, V)]` of every entry, which `for (k, v) in m.pairs()`
-  destructures. **Iteration order is unspecified and consistent**:
+  destructures. Each pair is a whole value (`[mem.model.value]`,
+  wolf-lang#1204): a value that reaches heap storage is copied into the
+  answer whole, as `copy` of the map copies it, so no write through the
+  answer reaches the map. **The cost, stated:** such a `pairs()` charges a
+  copy of every value in the ambient region, what `copy` of that value
+  charges; a flat value is the entry's bytes, copied as before. A `for`
+  over `m.pairs()` whose body never names `m` walks the map's own entries
+  and copies nothing (wolf-lang#972); a binding it lets out is copied by
+  the `for` binding's own rule (wolf-lang#1169). Witness:
+  `corpus/memory/map_pairs_answer_own_value.lu`. **Iteration order is unspecified and consistent**:
   `pairs()` reports one order for an unmodified map and promises
   nothing else — both machines answer insertion order at this pin,
   and a program that depends on it depends on an implementation.
