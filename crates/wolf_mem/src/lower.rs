@@ -1212,19 +1212,6 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// wolf-lang#1198, wolf-lang#1199: `local` holds the lent set `lent` and
-    /// nothing else of the value it was bound from — the `lent_holds` half
-    /// of [`Self::hold`]. A `Copy` local holds a copy, never the lent value.
-    fn hold_lent(&mut self, local: u32, lent: &[(u32, Span)]) {
-        if lent.is_empty() || self.locals[local as usize].is_copy {
-            return;
-        }
-        let entry = self.lent_holds.entry(local).or_default();
-        for &(p, sp) in lent {
-            entry.entry(p).or_insert(sp);
-        }
-    }
-
     fn hold(&mut self, local: u32, val: &Val, span: Span) {
         // wolf-lang#1115: a row value's payload provenance rides into its
         // binding, so `let res = f(); res?` is judged as `f()?` is.
@@ -7717,16 +7704,43 @@ impl<'t> Lowerer<'t> {
     fn eval_else(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = ElseExpr::cast(e).expect("kind");
         let mut out = Val::none();
-        // wolf-lang#1199 (`[mem.tier0.mode.read]`): the handled value's lent
-        // set, which the handler's bindings hold below. A `read` parameter's
-        // error payload is a piece of the parameter, as its ok value is.
-        let mut handled_lent: Vec<(u32, Span)> = Vec::new();
+        // wolf-lang#1199, wolf-lang#1334: what the handler's bindings hold
+        // below. The binding is the error's payload: it holds the handled
+        // value's lend, since a `read` parameter's error payload is a piece
+        // of the parameter as its ok value is (`[mem.tier0.mode.read]`), and
+        // the sites the payload's provenance names (wolf-lang#1115's
+        // `PayloadFrom`), so a region's payload stays in its region
+        // (`[mem.region.escape]`): a site the payload may share, and for a
+        // payload its callee built in a region, the call's own result site
+        // there. Not the whole handled value's sites: a payload whose bytes
+        // are static names none.
+        let mut handled = Val::none();
         if let Some(s) = d.scrutinized() {
             let mut sv = self.eval_value(s)?;
+            for p in sv.payload.clone() {
+                match p {
+                    PayloadFrom::Site(site) => {
+                        if !handled.sites.contains(&site) {
+                            handled.sites.push(site);
+                        }
+                    }
+                    PayloadFrom::Built { region, call } => {
+                        for &site in sv.sites.iter().chain(sv.views.iter()) {
+                            let a = &self.sites[site.0 as usize];
+                            if a.span == call
+                                && a.region == region
+                                && !handled.sites.contains(&site)
+                            {
+                                handled.sites.push(site);
+                            }
+                        }
+                    }
+                }
+            }
             // wolf-lang#1115: the handled value is the ok one; the
             // error, payload and all, went to the handler.
             sv.payload.clear();
-            handled_lent = sv.lent.clone();
+            handled.lent = sv.lent.clone();
             out.merge(sv);
         }
         let fallback = self.new_block();
@@ -7753,7 +7767,7 @@ impl<'t> Lowerer<'t> {
                     self.locals[local.0 as usize].is_copy,
                 );
                 self.push(Stmt::Init { place, span });
-                self.hold_lent(local.0, &handled_lent);
+                self.hold(local.0, &handled, span);
             }
         }
         if let Some(fb) = d.fallback() {
