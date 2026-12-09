@@ -538,7 +538,13 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   operands' bytes are copied, not shared. A `str` is `Copy` — its
   two-word view copies freely — but the bytes it views live where they
   were built, so a `str` read from a binding carries that binding's
-  sites out with it. A literal's bytes are static and a literal is no
+  sites out with it. A binding carries the sites of the value it is
+  bound from: a `let` or `var` pattern's binding, a `for` binding, and a
+  `match` arm's binding, whether the scrutinee is a place, a temporary
+  or a call's result; as for a `let` pattern, every binding of a value
+  carries all of its sites (wolf-lang#1334: a `match` on a value that
+  was not a place carried none, and a region's value left its block
+  through it unrefused). A literal's bytes are static and a literal is no
   site; a slice and every `[mem.str.view]` product allocate nothing.
   The ambient region of a `spawn proc` entry's body is the proc's own,
   not its spawner's (`[mem.region.proc]`).
