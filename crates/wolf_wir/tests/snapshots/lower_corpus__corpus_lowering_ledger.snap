@@ -766,7 +766,7 @@ memory/region_kept_arg_take.lu: not mem-clean (pre-wir rungs own it)
 memory/region_kept_arg_two_mut.lu: not mem-clean (pre-wir rungs own it)
 memory/region_kept_result_method.lu: not mem-clean (pre-wir rungs own it)
 memory/region_kept_result_read.lu: not mem-clean (pre-wir rungs own it)
-memory/region_match_temp_escape.lu: lowers
+memory/region_match_temp_escape.lu: not mem-clean (pre-wir rungs own it)
 memory/region_match_temp_legal.lu: lowers
 memory/region_move_while_open.lu: not mem-clean (pre-wir rungs own it)
 memory/region_multiopen_ok.lu: lowers
