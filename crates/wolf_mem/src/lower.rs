@@ -7578,6 +7578,17 @@ impl<'t> Lowerer<'t> {
         if let Some(fb) = d.fallback() {
             out.merge(self.eval_value(fb)?);
         }
+        // wolf-lang#1335 (`[mem.tier0.mode.read]`): only a value that can
+        // reach shared storage is an alias when two paths hold it — the
+        // rule `lent_of_place` applies to a place. An `else` whose answer
+        // cannot (`o else |e| 0` over an `int` ok type, or a `str`) hands
+        // back a copy, so the answer carries no lend; `let n = o else |e|
+        // 0; n` already carried none.
+        if let Some(t) = self.expr_ty(e.span)
+            && !self.may_share(t, 0)
+        {
+            out.lent.clear();
+        }
         self.close_scope(end_span(e.span))?;
         self.goto(self.cur, join);
         self.cur = join;
