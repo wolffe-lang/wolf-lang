@@ -1189,6 +1189,19 @@ impl<'t> Lowerer<'t> {
         }
     }
 
+    /// wolf-lang#1198, wolf-lang#1199: `local` holds the lent set `lent` and
+    /// nothing else of the value it was bound from — the `lent_holds` half
+    /// of [`Self::hold`]. A `Copy` local holds a copy, never the lent value.
+    fn hold_lent(&mut self, local: u32, lent: &[(u32, Span)]) {
+        if lent.is_empty() || self.locals[local as usize].is_copy {
+            return;
+        }
+        let entry = self.lent_holds.entry(local).or_default();
+        for &(p, sp) in lent {
+            entry.entry(p).or_insert(sp);
+        }
+    }
+
     fn hold(&mut self, local: u32, val: &Val, span: Span) {
         // wolf-lang#1115: a row value's payload provenance rides into its
         // binding, so `let res = f(); res?` is judged as `f()?` is.
@@ -7224,6 +7237,11 @@ impl<'t> Lowerer<'t> {
 
     fn eval_match(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = MatchExpr::cast(e).expect("kind");
+        // wolf-lang#1198 (`[mem.tier0.mode.read]`): the lent set of a
+        // scrutinee that is not a place, a temporary built around a piece
+        // of a `read` parameter (`match (xs[0], 1)`), which every
+        // non-`Copy` arm binding holds below.
+        let mut temp_lent: Vec<(u32, Span)> = Vec::new();
         let scrut_place = match d.scrutinee() {
             Some(s) => match self.as_place(s) {
                 Some((place, _)) => {
@@ -7231,7 +7249,7 @@ impl<'t> Lowerer<'t> {
                     Some((place, s.span))
                 }
                 None => {
-                    self.eval_value(s)?;
+                    temp_lent = self.eval_value(s)?.lent;
                     None
                 }
             },
@@ -7277,6 +7295,15 @@ impl<'t> Lowerer<'t> {
                     if let Some(sv) = scrut_val.clone() {
                         self.hold(local.0, &sv, span);
                     }
+                    // wolf-lang#1198: a binding over a temporary holds the
+                    // temporary's lend, as a `let` pattern over the same
+                    // temporary does (`bind_pattern_inits`: a
+                    // destructuring conservatively gives every binding the
+                    // whole set), so returning it is E1002 and a write
+                    // through it is E1014. Only the lend: the temporary's
+                    // region sites are not held here, which is narrower
+                    // than `let`.
+                    self.hold_lent(local.0, &temp_lent);
                     // A non-`Copy` binding takes its piece out of a
                     // place scrutinee: field-granular payload paths
                     // are a non-target, so the whole place moves in
@@ -7542,11 +7569,16 @@ impl<'t> Lowerer<'t> {
     fn eval_else(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = ElseExpr::cast(e).expect("kind");
         let mut out = Val::none();
+        // wolf-lang#1199 (`[mem.tier0.mode.read]`): the handled value's lent
+        // set, which the handler's bindings hold below. A `read` parameter's
+        // error payload is a piece of the parameter, as its ok value is.
+        let mut handled_lent: Vec<(u32, Span)> = Vec::new();
         if let Some(s) = d.scrutinized() {
             let mut sv = self.eval_value(s)?;
             // wolf-lang#1115: the handled value is the ok one; the
             // error, payload and all, went to the handler.
             sv.payload.clear();
+            handled_lent = sv.lent.clone();
             out.merge(sv);
         }
         let fallback = self.new_block();
@@ -7573,6 +7605,7 @@ impl<'t> Lowerer<'t> {
                     self.locals[local.0 as usize].is_copy,
                 );
                 self.push(Stmt::Init { place, span });
+                self.hold_lent(local.0, &handled_lent);
             }
         }
         if let Some(fb) = d.fallback() {
