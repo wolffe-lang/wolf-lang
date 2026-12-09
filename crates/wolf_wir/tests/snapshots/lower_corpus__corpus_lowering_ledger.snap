@@ -577,6 +577,7 @@ memory/map_absent_else.lu: lowers
 memory/map_char_bool_keys.lu: lowers
 memory/map_count.lu: lowers
 memory/map_int_keys.lu: lowers
+memory/map_pairs_answer_own_value.lu: lowers
 memory/map_pairs_walk_snapshot.lu: lowers
 memory/map_pairs_walk_view.lu: lowers
 memory/map_remove.lu: lowers
