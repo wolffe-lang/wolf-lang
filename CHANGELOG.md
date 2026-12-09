@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **A `match` arm's nullary name binds nothing in the memory checker
+  either** (`[gram.pat.nullary.scope]`). Through 0.2.45 the memory
+  checker bound a bare arm name that tests a case (`Empty => …`,
+  `gone => …`) as a local holding the scrutinee, where the typechecker
+  binds nothing. A read of the scrutinee in that arm was refused E1001
+  (`match p { Empty => size(p), … }`; lupin answers it), and a move of an
+  outer binding of the same name went unrefused (`gone => eat(take gone)`,
+  then `gone.len`: lupin and the checked machine trap `use-after-move`).
+  The first now runs, and the second is E1001.
+
 ## 0.2.45 — 2026-12-05
 
 Pairs with **lupin 0.1.63** again, conformance pin
