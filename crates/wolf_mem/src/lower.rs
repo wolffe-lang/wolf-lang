@@ -403,6 +403,25 @@ pub struct Lowered {
     /// wolf-lang#1115: what this body's error payloads may name when
     /// they leave it (see [`PayloadOut`]).
     pub(crate) payload_out: PayloadOut,
+    /// wolf-lang#1194, wolf-lang#1203: this body's closure copy facts
+    /// (see [`crate::ClosureCopies`]).
+    pub(crate) closure_copies: crate::ClosureCopies,
+}
+
+/// wolf-lang#1194, wolf-lang#1203 (`[type.fn.value]`): one capturing
+/// closure being walked — what it captured and what its answers carry.
+struct ClosureCtx {
+    /// The sites the captured locals hold: a value carrying one of them is, or
+    /// holds, a piece of a capture.
+    captured_sites: std::collections::BTreeSet<SiteId>,
+    /// The `read` parameters whose lend a capture carries.
+    captured_lent: std::collections::BTreeSet<u32>,
+    /// Whether an answer (the tail or a `return`) may be a piece of a
+    /// capture.
+    answer_copy: bool,
+    /// Whether the machines can copy the answer: not for a fallible
+    /// closure, whose answer is a row value.
+    copyable: bool,
 }
 
 /// s255 (`[mem.region.outer-write]`): the package's ambient-clean
@@ -638,6 +657,10 @@ pub(crate) struct Lowerer<'t> {
     /// leave it (its own exits only: a closure's or a nested fn's
     /// `return` leaves that body), exported for its callers.
     payload_out: PayloadOut,
+    /// wolf-lang#1194, wolf-lang#1203: the capturing closures being
+    /// walked, innermost last, and the copy facts found so far.
+    closure_ctx: Vec<ClosureCtx>,
+    closure_copies: crate::ClosureCopies,
     /// wolf-lang#1115: the callee summaries computed so far (see
     /// [`PayloadOut`]); a callee it does not know is assumed to build.
     payload_table: Option<&'t PayloadTable>,
@@ -5511,7 +5534,22 @@ impl<'t> Lowerer<'t> {
             SyntaxKind::ReturnExpr => {
                 let d = ReturnExpr::cast(e).expect("kind");
                 if let Some(v) = d.value() {
-                    let val = self.eval_value(v)?;
+                    let mut val = self.eval_value(v)?;
+                    // wolf-lang#1194, wolf-lang#1203: a `return` in a
+                    // capturing closure answers the closure's caller. A
+                    // piece of a capture it answers is copied by the
+                    // machines, so a captured `read` parameter's lend
+                    // does not leave with it (the tail spelling, which
+                    // ran, and this one, which was E1002, now agree).
+                    if let Some(ctx) = self.closure_ctx.last_mut()
+                        && ctx.copyable
+                    {
+                        if Self::carries_capture(ctx, &val) {
+                            ctx.answer_copy = true;
+                        }
+                        let captured_lent = ctx.captured_lent.clone();
+                        val.lent.retain(|(p, _)| !captured_lent.contains(p));
+                    }
                     self.demand_outlives_frame(&val, v.span);
                 }
                 self.emit_defers(self.ret_depth, false)?;
@@ -6470,10 +6508,26 @@ impl<'t> Lowerer<'t> {
             .map(|(_, caps)| caps.iter().map(|c| c.name.clone()).collect())
             .unwrap_or_default();
         let mut borrowed: Vec<PlaceId> = Vec::new();
+        // wolf-lang#1194, wolf-lang#1203 (`[type.fn.value]`): what this
+        // closure captures, and which captures the machines copy whole
+        // where it is built.
+        let mut ctx = ClosureCtx {
+            captured_sites: std::collections::BTreeSet::new(),
+            captured_lent: std::collections::BTreeSet::new(),
+            answer_copy: false,
+            copyable: !self.expr_ty(e.span).is_some_and(|t| match t.kind() {
+                TyKind::Fn(_, ret) => {
+                    matches!(t.table.kind(*ret), TyKind::ErrUnion(..))
+                }
+                _ => false,
+            }),
+        };
+        let mut copy_names: Vec<String> = Vec::new();
         for name in &cap_names {
             let Some(local) = self.lookup(name) else {
                 continue; // not a frame local (module state): no place
             };
+            self.note_capture(&mut ctx, &mut copy_names, name, local.0);
             let place = self.places.intern(
                 Place {
                     base: Base::Local(local.0),
@@ -6527,6 +6581,7 @@ impl<'t> Lowerer<'t> {
                 }
             }
         }
+        self.closure_ctx.push(ctx);
         let tail = match d.body() {
             Some(b) if b.kind == SyntaxKind::Block => {
                 let blk = AstBlock::cast(b).expect("kind");
@@ -6540,6 +6595,16 @@ impl<'t> Lowerer<'t> {
         // by that exit, its captured values demanded to outlive the
         // frame, exactly as a function's return claims one.
         self.claim_closure_leaving(&tail, e.span);
+        // wolf-lang#1203: an answer that is, or holds, a piece of a
+        // capture is copied by the machines (see `ClosureCtx`).
+        let ctx = self.closure_ctx.pop().expect("pushed above");
+        let answer_copy = ctx.copyable && (ctx.answer_copy || Self::carries_capture(&ctx, &tail));
+        if !copy_names.is_empty() {
+            self.closure_copies.captures.push((e.span, copy_names));
+        }
+        if answer_copy {
+            self.closure_copies.answers.push(e.span);
+        }
         // wolf-lang#1197: the tail is the closure's answer, so a lent
         // piece of the closure's own parameter leaving through it is
         // E1002, as at a nested fn's tail (a `return` reaches the same
@@ -6583,6 +6648,51 @@ impl<'t> Lowerer<'t> {
             sends,
             payload: Vec::new(),
         })
+    }
+
+    /// wolf-lang#1194 (`[type.fn.value]`): record one capture of the
+    /// closure being built. A capture rooted at the caller's value — a
+    /// `read` or `mut` parameter, or a binding that holds a `read`
+    /// parameter's value — whose type can reach shared storage is copied
+    /// whole into the closure where it is built; a capture of a value this
+    /// frame owns keeps the header copy, since the closure is its only
+    /// holder once the frame ends.
+    fn note_capture(
+        &self,
+        ctx: &mut ClosureCtx,
+        copy_names: &mut Vec<String>,
+        name: &str,
+        local: u32,
+    ) {
+        if let Some(h) = self.holds.get(&local) {
+            ctx.captured_sites.extend(h.keys().copied());
+        }
+        if let Some(h) = self.shares.get(&local) {
+            ctx.captured_sites.extend(h.keys().copied());
+        }
+        if self.lent_params.contains(&local) {
+            ctx.captured_lent.insert(local);
+        }
+        let held = self.lent_holds.get(&local);
+        if let Some(m) = held {
+            ctx.captured_lent.extend(m.keys().copied());
+        }
+        let callers = self.lent_params.contains(&local)
+            || held.is_some_and(|m| !m.is_empty())
+            || self.locals[local as usize].param_mode == Some(Some(wolf_ast::ParamMode::Mut));
+        let shares = self.tys[local as usize].is_none_or(|t| self.may_share(t, 0));
+        if callers && shares && !self.locals[local as usize].is_copy {
+            copy_names.push(name.to_string());
+        }
+    }
+
+    /// wolf-lang#1203: is this answer, or does it hold, a piece of one of
+    /// the closure's captures — a site a captured local holds, or a
+    /// `read` parameter's lend a capture carries?
+    fn carries_capture(ctx: &ClosureCtx, v: &Val) -> bool {
+        v.sites.iter().any(|s| ctx.captured_sites.contains(s))
+            || v.views.iter().any(|s| ctx.captured_sites.contains(s))
+            || v.lent.iter().any(|(p, _)| ctx.captured_lent.contains(p))
     }
 
     /// `select { … }` — arms are alternative branches (exactly one
@@ -9121,6 +9231,9 @@ impl<'t> Lowerer<'t> {
                     // (#268): its own exit join and defer depth, as
                     // `eval_closure`.
                     let (saved_exit, saved_depth) = (self.exit, self.ret_depth);
+                    // A nested fn's `return` leaves the nested fn, not an
+                    // enclosing closure.
+                    let saved_ctx = std::mem::take(&mut self.closure_ctx);
                     let fn_exit = self.new_block();
                     self.exit = fn_exit;
                     self.push_scope();
@@ -9153,6 +9266,7 @@ impl<'t> Lowerer<'t> {
                         self.refuse_lent_escape(&tail, at, "returned");
                     }
                     self.close_scope(end_span(stmt.span))?;
+                    self.closure_ctx = saved_ctx;
                     self.nested_exits.push((fn_exit, param_locals));
                     self.goto(self.cur, fn_exit);
                     self.cur = fn_exit;
@@ -9986,6 +10100,8 @@ impl<'t> Lowerer<'t> {
             lent_holds: BTreeMap::new(),
             payload_holds: BTreeMap::new(),
             payload_out: PayloadOut::default(),
+            closure_ctx: Vec::new(),
+            closure_copies: crate::ClosureCopies::default(),
             payload_table: None,
             fn_exit: None,
             lent_escapes: std::collections::HashSet::new(),
@@ -10335,6 +10451,7 @@ impl<'t> Lowerer<'t> {
             procs: self.procs,
             mut_clean,
             payload_out: self.payload_out,
+            closure_copies: self.closure_copies,
         }
     }
 }

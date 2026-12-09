@@ -305,6 +305,60 @@ pub fn owed_spawns(pkg: &Package, tc: &Typecheck) -> std::collections::HashSet<S
         .collect()
 }
 
+/// wolf-lang#1194, wolf-lang#1203 (`[type.fn.value]`): the capturing
+/// closures whose captures or answers the machines copy whole. What a
+/// closure holds is a COPY of each captured value, taken once, where the
+/// closure is written; and a piece of a capture the closure answers is a
+/// copy of the closure's own state. A capture of a value the building frame
+/// owns needs no copy (the frame's end leaves the closure its only holder),
+/// so only a capture rooted at the caller's value is listed; an answer is
+/// listed when it may be a piece of any capture. Read by `wolf_wir`'s
+/// lowering and by the checked machine, as [`owed_spawns`] is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClosureCopies {
+    /// Per capturing closure (its span): the captures copied whole where
+    /// the closure is built.
+    pub captures: Vec<(Span, Vec<String>)>,
+    /// The capturing closures whose answer is copied whole where it is
+    /// answered (at the tail and at each `return`).
+    pub answers: Vec<Span>,
+}
+
+impl ClosureCopies {
+    /// Is the capture `name` of the closure at `closure` copied whole?
+    pub fn copies_capture(&self, closure: Span, name: &str) -> bool {
+        self.captures
+            .iter()
+            .any(|(sp, names)| *sp == closure && names.iter().any(|n| n == name))
+    }
+
+    /// Is the answer of the closure at `closure` copied whole?
+    pub fn copies_answer(&self, closure: Span) -> bool {
+        self.answers.contains(&closure)
+    }
+}
+
+/// wolf-lang#1194, wolf-lang#1203: the package's [`ClosureCopies`]. A
+/// package whose bodies build no capturing closure lowers nothing.
+pub fn closure_copies(pkg: &Package, tc: &Typecheck) -> ClosureCopies {
+    let captures = tc.bodies.iter().any(|outcome| match &outcome.result {
+        BodyResult::Checked(tb) => tb.task_captures.iter().any(|(_, caps)| !caps.is_empty()),
+        _ => false,
+    });
+    if !captures {
+        return ClosureCopies::default();
+    }
+    let statics = strres::static_str_fns(pkg, tc);
+    let mut out = ClosureCopies::default();
+    for (_, lowered) in lower_all(pkg, tc, &statics) {
+        if let Ok(l) = lowered {
+            out.captures.extend(l.closure_copies.captures);
+            out.answers.extend(l.closure_copies.answers);
+        }
+    }
+    out
+}
+
 /// Run every path-sensitive pass over one check CFG (the moves, call
 /// exclusivity, and loan analyses) and return its diagnostics. The
 /// fuzz/property surface: deterministic for a given CFG, never
