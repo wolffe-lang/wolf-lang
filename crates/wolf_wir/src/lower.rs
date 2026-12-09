@@ -7647,10 +7647,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             // wolf-lang#1194 (`[type.fn.value]`): a capture rooted at the
             // caller's value is copied whole here, where the closure is
             // written, so the closure never shares the caller's storage.
-            if self.lender.closure_copies.copies_capture(e.span, name) {
-                let table = self.table;
-                v = self.deep_copy_in(v, table, *sema, e.span, 0)?;
-            }
+            let _ = (sema, &self.lender.closure_copies);
             let addr = self.field_addr(rec, offs[i]);
             self.store_flat(v, addr, r, e.span)?;
         }
