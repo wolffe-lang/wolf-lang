@@ -1707,6 +1707,47 @@ fn e1002_read_param_pattern_piece() {
 }
 
 #[test]
+fn e1002_read_param_match_temporary() {
+    // wolf-lang#1198: a `match` on a temporary built around a piece of a
+    // `read` parameter binds that piece lent, as a `let` pattern over the
+    // same temporary does — a tuple and a struct temporary, each returned.
+    snap(
+        "e1002_read_param_match_temporary",
+        "struct Wrap { items: List[int] }\n\
+         fn pick(xs: List[List[int]]) -> List[int] {\n    \
+             match (xs[0], 1) {\n        \
+                 (a, n) => a,\n    \
+             }\n\
+         }\n\
+         fn unwrap(xs: List[List[int]]) -> List[int] {\n    \
+             match (Wrap { items: xs[0] }) {\n        \
+                 w => w.items,\n    \
+             }\n\
+         }\n\
+         fn main() -> !int { 0 }\n",
+    );
+}
+
+#[test]
+fn e1002_read_param_else_handler_payload() {
+    // wolf-lang#1199: an `else |e|` handler's binding holds a `read`
+    // parameter's error payload lent, and so does the `match` that takes
+    // the payload out of it.
+    snap(
+        "e1002_read_param_else_handler_payload",
+        "fn lift(o: int ! {Bad(List[int])}) -> List[int] {\n    \
+             let n = o else |e| match e {\n        \
+                 Bad(xs) => {\n            \
+                     return xs\n        \
+                 },\n    \
+             }\n    \
+             [n]\n\
+         }\n\
+         fn main() -> !int { 0 }\n",
+    );
+}
+
+#[test]
 fn e1014_read_param_pattern_piece() {
     // wolf-lang#1192: a write through a `var` pattern's piece of a `read`
     // parameter reaches the caller's storage — E1014, as through
