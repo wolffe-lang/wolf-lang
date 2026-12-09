@@ -7237,11 +7237,10 @@ impl<'t> Lowerer<'t> {
 
     fn eval_match(&mut self, e: &'t GreenNode) -> R<Val> {
         let d = MatchExpr::cast(e).expect("kind");
-        // wolf-lang#1198 (`[mem.tier0.mode.read]`): the lent set of a
-        // scrutinee that is not a place, a temporary built around a piece
-        // of a `read` parameter (`match (xs[0], 1)`), which every
-        // non-`Copy` arm binding holds below.
-        let mut temp_lent: Vec<(u32, Span)> = Vec::new();
+        // wolf-lang#1198, wolf-lang#1334: the value of a scrutinee that is
+        // not a place — a temporary (`match (xs[0], 1)`, `match (t, 0)`)
+        // or a call's result — which every arm binding holds below.
+        let mut temp_val: Option<Val> = None;
         let scrut_place = match d.scrutinee() {
             Some(s) => match self.as_place(s) {
                 Some((place, _)) => {
@@ -7249,7 +7248,7 @@ impl<'t> Lowerer<'t> {
                     Some((place, s.span))
                 }
                 None => {
-                    temp_lent = self.eval_value(s)?.lent;
+                    temp_val = Some(self.eval_value(s)?);
                     None
                 }
             },
@@ -7295,15 +7294,18 @@ impl<'t> Lowerer<'t> {
                     if let Some(sv) = scrut_val.clone() {
                         self.hold(local.0, &sv, span);
                     }
-                    // wolf-lang#1198: a binding over a temporary holds the
-                    // temporary's lend, as a `let` pattern over the same
-                    // temporary does (`bind_pattern_inits`: a
-                    // destructuring conservatively gives every binding the
-                    // whole set), so returning it is E1002 and a write
-                    // through it is E1014. Only the lend: the temporary's
-                    // region sites are not held here, which is narrower
-                    // than `let`.
-                    self.hold_lent(local.0, &temp_lent);
+                    // wolf-lang#1198, wolf-lang#1334: a binding over a value
+                    // that is not a place holds that whole value, as a
+                    // `let` pattern over the same value does
+                    // (`bind_pattern_inits`: a destructuring conservatively
+                    // gives every binding the whole set). Its lend makes a
+                    // return E1002 and a write through it E1014
+                    // (`[mem.tier0.mode.read]`); its allocation sites keep
+                    // a region's value in its region (`[mem.region.escape]`,
+                    // E1010).
+                    if let Some(tv) = temp_val.clone() {
+                        self.hold(local.0, &tv, span);
+                    }
                     // A non-`Copy` binding takes its piece out of a
                     // place scrutinee: field-granular payload paths
                     // are a non-target, so the whole place moves in
