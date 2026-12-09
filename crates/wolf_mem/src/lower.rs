@@ -7653,11 +7653,6 @@ impl<'t> Lowerer<'t> {
         // cannot (`o else |e| 0` over an `int` ok type, or a `str`) hands
         // back a copy, so the answer carries no lend; `let n = o else |e|
         // 0; n` already carried none.
-        if let Some(t) = self.expr_ty(e.span)
-            && !self.may_share(t, 0)
-        {
-            out.lent.clear();
-        }
         self.close_scope(end_span(e.span))?;
         self.goto(self.cur, join);
         self.cur = join;
