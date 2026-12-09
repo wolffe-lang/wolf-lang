@@ -7741,6 +7741,7 @@ impl<'t> Lowerer<'t> {
             // error, payload and all, went to the handler.
             sv.payload.clear();
             handled.lent = sv.lent.clone();
+            handled.sites.clear();
             out.merge(sv);
         }
         let fallback = self.new_block();
