@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A `let` binding lent `mut` is E0410** (wolf-lang#1173,
+  `[gram.item.let]`). Through 0.2.45 `let x = 1` then `bump(mut x)`, and
+  `bump(mut r.a)` through a field of a `let` binding, compiled and ran on
+  every machine, and the callee wrote the `let` binding. Each is now
+  E0410 at the argument, as the store `x = 2` is, with `var` as the fix.
+  An element through an index (`bump(mut xs[0])`), a `(mut xs)` receiver
+  and a pattern binding are not refused. **Breaking:** a program that
+  lends a `let` binding `mut` stops compiling; declare the binding with
+  `var`.
 - **A `match` arm's nullary name binds nothing in the memory checker
   either** (`[gram.pat.nullary.scope]`). Through 0.2.45 the memory
   checker bound a bare arm name that tests a case (`Empty => …`,
