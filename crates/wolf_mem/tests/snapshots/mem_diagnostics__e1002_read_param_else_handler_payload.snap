@@ -1,0 +1,23 @@
+---
+source: crates/wolf_mem/tests/mem_diagnostics.rs
+expression: render_mem(src)
+---
+error[E1002]: `o` is the caller's value, and it is returned here while the caller still holds it
+ --> mem:///main.lu:4:20
+  |
+1 | fn lift(o: int ! {Bad(List[int])}) -> List[int] {
+  |         - `o` is declared without a mode — that spells `read`: lent for the call, and still the caller's after it
+2 |     let n = o else |e| match e {
+  |             - `o`'s value is moved out here
+3 |         Bad(xs) => {
+4 |             return xs
+  |                    ^^ this would be a second live path to the value `o` was lent
+  |
+  = note: a `read` parameter is lent, never given [mem.tier0.mode.read]. Handing it on past the
+    call would leave two places able to write one value, with no `shared` spelled anywhere
+    [mem.tier0.excl.1]. Hand on an independent value with `copy`, or declare the parameter
+    `take` so the caller gives it up (call sites then spell `take`).
+help: to hand on an independent value, copy it at the move
+  |
+2 |     let n = copy o else |e| match e {
+  |
