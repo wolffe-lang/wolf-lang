@@ -385,7 +385,7 @@ impl Walk<'_> {
                     && a.mode() == Some(ParamMode::Mut)
                     && let Some(v) = a.value()
                 {
-                    self.check_lend(v);
+                    let _ = v;
                 }
             }
             // Patterns bind nothing assignable-through and hold no
