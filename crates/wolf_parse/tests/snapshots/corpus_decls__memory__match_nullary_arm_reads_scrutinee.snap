@@ -1,0 +1,7 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+EnumDecl 581..626 name=Pick variants=2
+FnDecl 628..723 name=size body=Block
+FnDecl 725..983 name=main body=Block

@@ -1,0 +1,7 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 612..660 name=eat body=Block
+FnDecl 662..885 name=code body=Block
+FnDecl 887..939 name=main body=Block
