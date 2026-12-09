@@ -1,0 +1,10 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 727..789 name=code body=Block
+FnDecl 791..868 name=bound body=Block
+FnDecl 870..937 name=name body=Block
+FnDecl 939..1013 name=mk body=Block
+FnDecl 1015..1093 name=mk_str body=Block
+FnDecl 1095..1326 name=main body=Block
