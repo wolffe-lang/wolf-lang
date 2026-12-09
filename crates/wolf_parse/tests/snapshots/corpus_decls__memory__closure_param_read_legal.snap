@@ -1,0 +1,8 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 948..1027 name=via body=Block
+FnDecl 1029..1125 name=via_list body=Block
+FnDecl 1127..1199 name=first_of body=Block
+FnDecl 1201..1562 name=main body=Block
