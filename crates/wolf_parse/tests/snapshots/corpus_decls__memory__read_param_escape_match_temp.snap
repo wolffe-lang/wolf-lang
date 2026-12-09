@@ -1,0 +1,11 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 957..994 name=Wrap fields=1
+FnDecl 996..1144 name=pick body=Block
+FnDecl 1146..1312 name=unwrap body=Block
+FnDecl 1314..1476 name=held body=Block
+FnDecl 1478..1620 name=pick_of body=Block
+FnDecl 1622..1797 name=beside body=Block
+FnDecl 1799..1922 name=main body=Block

@@ -1,0 +1,12 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 881..971 name=count body=Block
+FnDecl 973..1066 name=size body=Block
+FnDecl 1068..1169 name=fresh body=Block
+FnDecl 1171..1268 name=own body=Block
+FnDecl 1270..1394 name=payload_len body=Block
+FnDecl 1396..1556 name=own_row body=Block
+FnDecl 1558..1632 name=mk body=Block
+FnDecl 1634..1931 name=main body=Block
