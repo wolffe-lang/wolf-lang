@@ -756,6 +756,8 @@ memory/region_copyout_map.lu: lowers
 memory/region_copyout_raw_ub.lu: lowers
 memory/region_copyout_return.lu: not mem-clean (pre-wir rungs own it)
 memory/region_copyout_struct.lu: lowers
+memory/region_else_handler_escape.lu: lowers
+memory/region_else_handler_legal.lu: lowers
 memory/region_escape_container.lu: not mem-clean (pre-wir rungs own it)
 memory/region_escape_local.lu: not mem-clean (pre-wir rungs own it)
 memory/region_freeze_ok.lu: lowers
