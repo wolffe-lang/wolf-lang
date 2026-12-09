@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **An `else` whose answer cannot reach shared storage is no longer
+  refused** (wolf-lang#1335, `[mem.tier0.mode.read]`). Through 0.2.45
+  `fn code(o: int ! {Bad(List[int])}) -> int { o else |e| 0 }` was E1002
+  on every compiling machine, while the same expression bound first,
+  `let n = o else |e| 0; n`, was accepted. The answer is an `int`, a copy,
+  so it is no second path to the caller's value: a refusal becomes a
+  defined result, the ok value or the handler's. An `else` whose answer
+  can share, such as a `List` ok type, is still E1002.
+
 ## 0.2.45 — 2026-12-05
 
 Pairs with **lupin 0.1.63** again, conformance pin
