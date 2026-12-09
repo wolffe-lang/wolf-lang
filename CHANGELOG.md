@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **An `else` handler keeps a region's error payload in its region**
+  (wolf-lang#1334, `[mem.region.escape]`). Through 0.2.45 an `else |e|`
+  handler's binding carried none of its payload's sites, so
+  `region r { let t = [1, 2]; let o: int ! {Bad(List[int])} = Bad(t); let
+  n = o else |e| match e { Bad(xs) => { out = xs; 0 } } }`, with `out`
+  declared outside the block, compiled on every machine and read freed
+  memory afterwards; lupin traps `region-fault`. The binding now carries
+  the sites its payload may share or was built at, so this is E1010. A
+  payload whose bytes are static, such as a literal, names no site and
+  may still leave the block.
 - **A closure owns its captures, and answers copies of them**
   (wolf-lang#1194, wolf-lang#1203, `[type.fn.value]`). Through 0.2.45 the
   compiling machines copied only a capture's header, so a closure built
