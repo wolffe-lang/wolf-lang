@@ -7340,7 +7340,7 @@ impl<'t> Lowerer<'t> {
                     // a region's value in its region (`[mem.region.escape]`,
                     // E1010).
                     if let Some(tv) = temp_val.clone() {
-                        self.hold(local.0, &tv, span);
+                        self.hold_lent(local.0, &tv.lent);
                     }
                     // A non-`Copy` binding takes its piece out of a
                     // place scrutinee: field-granular payload paths
