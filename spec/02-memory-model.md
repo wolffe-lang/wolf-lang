@@ -337,7 +337,9 @@ law: `.docs/refs/papers/swift-ownership-manifesto.md`.
   field, `r.pos = n`, which replaces inline words of this frame's
   aggregate and nothing of the caller's);
   a value that cannot reach shared storage (a struct of scalars, an
-  `int ! {none}`, a `str`, whose view is immutable); and every `take`
+  `int ! {none}`, a `str`, whose view is immutable), the answer of an
+  `else` included (`o else |e| 0` over an `int` ok type answers a copy,
+  wolf-lang#1335); and every `take`
   parameter, which is the callee's own. The fix is `copy` at the move,
   or `take` in the signature. **Cost:** none at runtime — the rule is
   static, and a program pays only for the `copy` it then spells
