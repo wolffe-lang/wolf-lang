@@ -11,12 +11,20 @@
   wolf`. **This can surprise you** on a machine that keeps both `wolf` and
   `ligature` in one directory, such as `~/.local/bin`: builds there change
   linker. `WOLF_LD=cc` keeps the old link. A `ligature` there that cannot be
-  run is passed over, and so is one when `--strip` is asked, which ligature
-  cannot do yet; the build names it and says why. Where that ligature is the
-  only linker installed, a `--strip` build stops with "ligature cannot strip
-  yet; no other linker is installed". wolf's release archives do
-  not ship ligature, so an ordinary install is unchanged. macOS and Windows
-  are unchanged.
+  run is passed over; the build names it and says why. wolf's release
+  archives do not ship ligature, so an ordinary install is unchanged. macOS
+  and Windows are unchanged.
+- **A link through ligature takes the stable function layout.** ligature
+  orders input sections (ligature#51), so a selected ligature, or the one
+  beside wolf, now receives the section sort and the `hot.ld` and `cold.ld`
+  scripts every other ELF linker gets, and wolf checks its output's function
+  order the same way. `--cold-function` links through it instead of being
+  refused, and `--verbose` no longer notes that the guarantee does not
+  apply. ligature also strips (ligature#55), so `--strip=debug|all` passes
+  `-Wl,--strip-debug` or `-Wl,--strip-all` to it, where `--strip` used to be
+  refused for a selected ligature and to pass the default one over. A
+  ligature older than those changes refuses the new arguments itself, by
+  name. The CI's test ligature is pinned at `38f080e7`.
 - **A failed link no longer advises the linker that failed.** The note
   after a default link used to suggest `WOLF_LD=cc`, which on an image whose
   `cc` is the failing link step leads back to the same failure. A failed
