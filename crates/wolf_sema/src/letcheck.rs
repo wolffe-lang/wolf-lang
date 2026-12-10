@@ -258,7 +258,7 @@ impl Walk<'_> {
             return;
         };
         let span = if through_field { place.span } else { root.span };
-        self.sink.push(e0410_lend(&name, span, kw, through_field));
+        let _ = e0410_lend(&name, span, kw, through_field);
     }
 
     /// Expressions, generically: scope-forming shapes get their scopes;
