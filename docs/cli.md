@@ -39,7 +39,9 @@ build rather than silently losing the policy. An external consumer of
 
 ligature, selected (through `--linker` or `WOLF_LD`) or the default one installed beside `wolf` on Linux, is
 one more such driver: it orders input sections (ligature#51), so it receives the same arguments and its output is
-checked the same way, and `--cold-function` links through it.
+checked the same way, and `--cold-function` links through it. A ligature older than ligature#51 refuses every link
+with `ligature: unsupported linker option --sort-section=name (ld.lld 17 options)`; update it, or select another
+linker with `--linker` or `WOLF_LD`.
 
 On Mach-O, an order file arranges function atoms across objects and
 `__TEXT,__wolf_cold` holds selected bodies. Native cold definitions can add an
@@ -106,7 +108,9 @@ The trap report comes from sites compiled into the program, not from DWARF, so e
 
 A selected linker (`--linker`, `WOLF_LD`) and the default ligature beside `wolf` receive `-Wl,--strip-debug` or
 `-Wl,--strip-all` (ligature strips since ligature#55). A freestanding target and the hosted Windows link refuse
-`--strip` by name. On Linux,
+`--strip` by name. `--strip` through ligature needs one at or after ligature#55 (ligature `38f080e7` has it); an older
+one stops the link itself with `ligature: unsupported linker option --strip-all (ld.lld 17 options)` (or
+`--strip-debug`), and the build fails naming the linker. On Linux,
 `--strip=all` leaves no symbols to check the stable function layout against, so that check is skipped
 (`--verbose` says so); the layout arguments are still passed.
 
