@@ -7612,7 +7612,7 @@ impl<'t> Lowerer<'t> {
                     self.locals[local.0 as usize].is_copy,
                 );
                 self.push(Stmt::Init { place, span });
-                self.hold_lent(local.0, &handled_lent);
+                self.hold_lent(local.0, &handled_lent[..0]);
             }
         }
         if let Some(fb) = d.fallback() {
