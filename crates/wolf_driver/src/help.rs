@@ -106,10 +106,10 @@ from startup sections. `--emit=wir` exposes lowered names; `--codegen-report`
 lists optimized survivors. Missing names and conflicts with `#[section]` are errors. Cold placement can change
 hot geometry and increase RSS: measure enabled and disabled paths on the
 actual program. The layout version and selection key the object cache.
-COFF, and a link through a selected ligature, keep the existing placement
-(`--verbose` notes that the layout guarantee does not apply); cold requests
-are refused there by name. Freestanding builds use their own sections and
-linker scripts. See docs/cli.md for the layout rules.
+ligature takes the layout like any other ELF linker. COFF keeps the
+existing placement (`--verbose` notes that the layout guarantee does not
+apply); cold requests are refused there by name. Freestanding builds use
+their own sections and linker scripts. See docs/cli.md for the layout rules.
 
 `--one-unit`, with `--release`, builds the program as one codegen unit.
 The release tier splits a program into up to eight units that clang
@@ -126,8 +126,9 @@ addr2line then show no source lines or variables; the symbol table
 stays, and wolf's trap reports keep their `at file:line:col`, which come
 from the program, not from DWARF. `--strip=all` also drops the symbol
 table, so profiles, backtraces and `nm` show no function names. A selected
-ligature, a freestanding target and the hosted Windows link refuse it by
-name.
+linker, ligature included, receives `-Wl,--strip-debug` or
+`-Wl,--strip-all`. A freestanding target and the hosted Windows link refuse
+it by name.
 
 `--assembler PATH` (or `--assembler=PATH`) overrides `WOLF_AS` for
 root-manifest assembly sources. The selected program receives `--64`
@@ -141,14 +142,13 @@ for native Linux ELF links. The selected tool receives section-ordering
 arguments and generated supplemental linker scripts, then the cc-shaped
 link line: `-o OUTPUT OBJECTS RUNTIME -lpthread -ldl -lm
 -Wl,--gc-sections`, and trap aliases when needed. Unsupported layout
-arguments or an incorrect linked layout fail the build. An executable named
-`ligature` receives only the cc-shaped line, since it cannot order input
-sections yet. It is one executable
+arguments or an incorrect linked layout fail the build; ligature receives
+the same line. It is one executable
 path, not shell text or a raw ld command. Failure or malformed/foreign
 ELF output is final. Without either choice, on Linux an executable named
 `ligature` beside `wolf` (in its directory) links, and the build names it
-and its version once; one that cannot run, or a `--strip` build, is passed
-over by name, and a `--strip` build with no other linker is refused. Otherwise the existing CC/cc, macOS and Windows link tool
+and its version once, with the same line a selected linker receives; one
+that cannot run is passed over by name. Otherwise the existing CC/cc, macOS and Windows link tool
 selections are unchanged: on Linux the cc link asks for lld
 (`-fuse-ld=lld`) whenever an `ld.lld` is on PATH, and the build names
 that ld.lld and its version in a note, since the output's bytes depend
