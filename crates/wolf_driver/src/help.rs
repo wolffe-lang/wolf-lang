@@ -145,8 +145,11 @@ arguments or an incorrect linked layout fail the build. An executable named
 `ligature` receives only the cc-shaped line, since it cannot order input
 sections yet. It is one executable
 path, not shell text or a raw ld command. Failure or malformed/foreign
-ELF output is final. Without either choice, the existing CC/cc, macOS
-and Windows link tool selections are unchanged: on Linux the cc link asks for lld
+ELF output is final. Without either choice, on Linux an executable named
+`ligature` beside `wolf` (in its directory) links, and the build names it
+and its version once; one that cannot run, or a `--strip` build, is passed
+over by name. Otherwise the existing CC/cc, macOS and Windows link tool
+selections are unchanged: on Linux the cc link asks for lld
 (`-fuse-ld=lld`) whenever an `ld.lld` is on PATH, and the build names
 that ld.lld and its version in a note, since the output's bytes depend
 on it; `WOLF_LD=cc` (or `--linker cc`) keeps the system linker. macOS

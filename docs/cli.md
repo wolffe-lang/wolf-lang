@@ -37,8 +37,8 @@ arguments, an incorrect final order, or shared cold/startup pages fail the
 build rather than silently losing the policy. An external consumer of
 `--emit=obj` must provide equivalent ordering when it links the objects.
 
-A selected executable named `ligature` (through `--linker` or `WOLF_LD`) is
-the exception, because ligature cannot order input sections yet. It receives
+An executable named `ligature`, selected (through `--linker` or `WOLF_LD`) or
+the default one installed beside `wolf` on Linux, is the exception, because ligature cannot order input sections yet. It receives
 the cc-shaped link line without the ordering arguments, the objects keep the
 existing placement, `--verbose` notes that the stable layout guarantee does
 not apply, and `--cold-function` is refused by name.
