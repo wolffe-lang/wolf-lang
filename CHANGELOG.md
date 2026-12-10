@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **On Linux, `wolf build` links with a ligature installed beside it.**
+  When neither `--linker` nor `WOLF_LD` names a linker and an executable
+  named `ligature` sits in the same directory as `wolf` (where wolf already
+  finds its runtime archive and std), the hosted link goes through that
+  ligature instead of `cc`. The build says so once, with the ligature's
+  version: `wolf build: note: linking with PATH (VERSION), installed beside
+  wolf`. **This can surprise you** on a machine that keeps both `wolf` and
+  `ligature` in one directory, such as `~/.local/bin`: builds there change
+  linker. `WOLF_LD=cc` keeps the old link. A `ligature` there that cannot be
+  run is passed over, and so is one when `--strip` is asked, which ligature
+  cannot do yet; the build names it and says why. wolf's release archives do
+  not ship ligature, so an ordinary install is unchanged. macOS and Windows
+  are unchanged.
+- **A failed link no longer advises the linker that failed.** The note
+  after a default link used to suggest `WOLF_LD=cc`, which on an image whose
+  `cc` is the failing link step leads back to the same failure. A failed
+  link now names the ligature beside wolf, when there is one, as the linker
+  to try.
 - **A `match` on a temporary and an `else` handler keep a `read`
   parameter's lend** (wolf-lang#1198, wolf-lang#1199,
   `[mem.tier0.mode.read]`). Through 0.2.45 `match (xs[0], 1) { (a, n) =>
