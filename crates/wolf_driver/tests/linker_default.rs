@@ -4,9 +4,9 @@
 //! of the running `wolf` (where its runtime archive and std are found too),
 //! then today's `cc`. The default says once which ligature it used and its
 //! version, because a binary's bytes depend on the linker. A file named
-//! `ligature` that cannot be run is passed over, and the build says so. So is
-//! the ligature for a `--strip` build, which it cannot do yet, while another
-//! linker is installed; when none is, the build stops with a named line.
+//! `ligature` that cannot be run is passed over, and the build says so. The
+//! default ligature gets what any selected linker gets: the stable layout's
+//! ordering block (ligature#51) and, for `--strip`, the strip flag (#55).
 //!
 //! Each row copies the `wolf` under test into its own directory, since wolf
 //! finds the ligature through `current_exe`, and puts fakes there. The fake
@@ -255,56 +255,69 @@ fn a_ligature_beside_wolf_that_cannot_run_is_named_and_passed_over() {
     assert_eq!(runs(&case), Some(7), "the program runs");
 }
 
-/// `--strip` with a ligature beside wolf and a `cc` installed: ligature
-/// cannot strip yet, so the build passes it over by name and `cc` links.
+/// The default ligature receives the stable layout's ordering block ahead of
+/// the cc-shaped line, as any selected linker does (ligature#51).
 #[test]
-fn a_strip_build_passes_the_ligature_over_by_name_while_cc_exists() {
+fn the_ligature_beside_wolf_takes_the_stable_layout() {
+    let case = staged("ligature_layout", Beside::Ligature);
+    let out = build(&case, &[]);
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(0), "the build links:\n{err}");
+    let links: Vec<_> = log(&case.ligature_log)
+        .lines()
+        .filter(|l| *l != "--version")
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(links.len(), 1, "one link:\n{}", log(&case.ligature_log));
+    let line = &links[0];
+    assert!(
+        line.starts_with("-Wl,--sort-section=name -Xlinker -T -Xlinker /")
+            && line.contains("/hot.ld -o prog "),
+        "the ordering block, then the cc-shaped line:\n{line}"
+    );
+    assert_eq!(runs(&case), Some(7), "the program runs");
+}
+
+/// `--strip` with a ligature beside wolf and a `cc` installed: the ligature
+/// links, with the strip flag, as it does every other default link.
+#[test]
+fn a_strip_build_links_with_the_ligature_beside_wolf_while_cc_exists() {
     let case = staged("strip_with_cc", Beside::Ligature);
     let out = build_with(&case, &["--strip=all"], &[]);
     let err = stderr(&out);
     assert_eq!(out.status.code(), Some(0), "the build links:\n{err}");
     assert!(
-        !log(&case.cc_log).is_empty(),
-        "cc linked the program:\n{err}"
+        log(&case.cc_log).is_empty(),
+        "cc was not the linker:\n{}",
+        log(&case.cc_log)
     );
     assert!(
-        log(&case.ligature_log).is_empty(),
-        "the ligature was not run:\n{}",
+        log(&case.ligature_log)
+            .lines()
+            .any(|l| l.split(' ').any(|a| a == "-Wl,--strip-all")),
+        "the ligature linked with -Wl,--strip-all:\n{}\nstderr:\n{err}",
         log(&case.ligature_log)
     );
-    let ligature = std::fs::canonicalize(&case.ligature).expect("canonical ligature");
-    assert!(
-        err.lines().any(|l| l.starts_with("wolf build: note: ")
-            && l.contains(&ligature.display().to_string())
-            && l.contains("cannot strip yet")),
-        "names {} and says it cannot strip yet:\n{err}",
-        ligature.display()
-    );
+    assert!(!err.contains("cannot strip"), "{err}");
     assert_eq!(runs(&case), Some(7), "the program runs");
 }
 
 /// `--strip` where the ligature beside wolf is the only linker (PAX once cc
-/// and ld.lld leave the image): the build stops with a named line, not a
-/// missing-`cc` error, and writes nothing.
+/// and ld.lld leave the image): the ligature links, with the strip flag.
 #[test]
-fn a_strip_build_with_only_the_ligature_says_it_cannot_strip_yet() {
+fn a_strip_build_with_only_the_ligature_links_with_it() {
     let case = staged_with("strip_ligature_only", Beside::Ligature, false);
     let bin = case.bin.display().to_string();
     let out = build_with(&case, &["--strip=all"], &[("PATH", bin.as_str())]);
     let err = stderr(&out);
-    assert_eq!(out.status.code(), Some(2), "the build stops:\n{err}");
+    assert_eq!(out.status.code(), Some(0), "the build links:\n{err}");
     assert!(
-        err.contains("ligature cannot strip yet; no other linker is installed"),
-        "says why, by name:\n{err}"
-    );
-    assert!(
-        !err.contains("cannot run `cc`"),
-        "not a missing-cc error:\n{err}"
-    );
-    assert!(
-        log(&case.ligature_log).is_empty(),
-        "the ligature was not run:\n{}",
+        log(&case.ligature_log)
+            .lines()
+            .any(|l| l.split(' ').any(|a| a == "-Wl,--strip-all")),
+        "the ligature linked with -Wl,--strip-all:\n{}\nstderr:\n{err}",
         log(&case.ligature_log)
     );
-    assert!(!case.dir.join("prog").exists(), "no program was written");
+    assert!(!err.contains("cannot strip"), "{err}");
+    assert_eq!(runs(&case), Some(7), "the program runs");
 }
