@@ -101,8 +101,8 @@ class LinkInputs(unittest.TestCase):
 
     def test_real_linker_pin_and_bootstrap_are_isolated(self):
         builder = (ROOT / "ci/build-test-ligature").read_text()
-        self.assertIn("pin=c8ca1be4b3ccb7f8c425638e2d1145d21a62ee5a", builder)
-        self.assertIn("wolf 0.2.36 (wolfgang, pin 5adf3d9)", builder)
+        self.assertIn("pin=38f080e70e5381237d755b8744fe9a3a2eafb55e", builder)
+        self.assertIn("wolf 0.2.38 (wolfgang, pin 95ae082)", builder)
         self.assertIn("target/test-ligature-$pin", builder)
         self.assertIn("env -u WOLF_STD -u WOLF_RT_LIB -u WOLF_LD -u WOLF_AS", builder)
         self.assertIn("wolf-0.2.35", (ROOT / "ci/build-test-clef").read_text())
