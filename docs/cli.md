@@ -37,11 +37,9 @@ arguments, an incorrect final order, or shared cold/startup pages fail the
 build rather than silently losing the policy. An external consumer of
 `--emit=obj` must provide equivalent ordering when it links the objects.
 
-An executable named `ligature`, selected (through `--linker` or `WOLF_LD`) or
-the default one installed beside `wolf` on Linux, is the exception, because ligature cannot order input sections yet. It receives
-the cc-shaped link line without the ordering arguments, the objects keep the
-existing placement, `--verbose` notes that the stable layout guarantee does
-not apply, and `--cold-function` is refused by name.
+ligature, selected (through `--linker` or `WOLF_LD`) or the default one installed beside `wolf` on Linux, is
+one more such driver: it orders input sections (ligature#51), so it receives the same arguments and its output is
+checked the same way, and `--cold-function` links through it.
 
 On Mach-O, an order file arranges function atoms across objects and
 `__TEXT,__wolf_cold` holds selected bodies. Native cold definitions can add an
@@ -106,8 +104,9 @@ What each level loses:
 
 The trap report comes from sites compiled into the program, not from DWARF, so every level keeps it.
 
-A selected linker (`--linker`, `WOLF_LD`) receives `-Wl,--strip-debug` or `-Wl,--strip-all`; a selection named
-`ligature` refuses `--strip` by name. A freestanding target and the hosted Windows link refuse it too. On Linux,
+A selected linker (`--linker`, `WOLF_LD`) and the default ligature beside `wolf` receive `-Wl,--strip-debug` or
+`-Wl,--strip-all` (ligature strips since ligature#55). A freestanding target and the hosted Windows link refuse
+`--strip` by name. On Linux,
 `--strip=all` leaves no symbols to check the stable function layout against, so that check is skipped
 (`--verbose` says so); the layout arguments are still passed.
 
