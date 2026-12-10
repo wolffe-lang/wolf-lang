@@ -92,7 +92,7 @@ fn build_help_names_the_lld_selection_and_its_override() {
 }
 
 /// With an `ld.lld` on PATH, the build says which one, once, with its
-/// version line and the override.
+/// version line and how to choose another.
 #[test]
 fn a_build_that_picks_lld_from_path_says_which_once() {
     let Some(dir) = staged("lld_note") else {
@@ -125,7 +125,13 @@ fn a_build_that_picks_lld_from_path_says_which_once() {
         notes[0].contains(&line),
         "the note carries {line:?}:\n{err}"
     );
-    assert!(notes[0].contains("WOLF_LD=cc"), "{err}");
+    // W1: the note names the way to choose, never `cc` as the way out (on PAX
+    // 6.9 `cc` was the link step that failed).
+    assert!(!notes[0].contains("WOLF_LD=cc"), "{err}");
+    assert!(
+        notes[0].contains("--linker or WOLF_LD selects another linker"),
+        "{err}"
+    );
 }
 
 /// `WOLF_LD=cc` keeps the system linker, and there is nothing to note.
