@@ -91,7 +91,10 @@ linker or the release compiler's LLVM path. See `wolf build --help` and
 On native Linux, `--linker PATH` (or `WOLF_LD`) selects a cc-shaped
 linker such as ligature. CLI selection wins over the environment; a
 failed tool or invalid ELF output is not retried through cc. Without
-selection the platform's default link tool selection remains unchanged: on Linux
+either, a `ligature` installed beside `wolf` (in the same directory) is the
+default, and the build names it and its version in a note. On a machine that
+keeps `wolf` and `ligature` side by side, such as in `~/.local/bin`, builds
+therefore link with ligature; `WOLF_LD=cc` keeps the old link. Without one,
 the cc link asks for lld whenever an `ld.lld` is on PATH, and the build
 names that ld.lld in a note; `WOLF_LD=cc` keeps the system linker. Ligature
 needs a matching musl runtime (`WOLF_RT_LIB`) and sysroot
