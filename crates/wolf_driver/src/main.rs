@@ -1646,45 +1646,22 @@ fn compile_native_inner(
         // here, once the target is known to be hosted, and never by the
         // host alone: a freestanding build refuses it above on every host
         // and whatever linker is selected. The hosted Windows link has no
-        // strip level yet; ligature keeps its own cc-shaped line, as it
-        // does for `--cold-function`.
-        if opts.strip != Strip::Keep {
-            if cfg!(windows) {
-                return Err(BuildStop::Environment(
-                    "--strip is not supported for the hosted Windows link".into(),
-                ));
-            }
-            if link::selection(opts.linker.as_deref(), std::env::var_os("WOLF_LD"))
-                .as_deref()
-                .is_some_and(link::is_ligature)
-            {
-                return Err(BuildStop::Environment(
-                    "stripping with ligature is not supported (`--strip`)".into(),
-                ));
-            }
+        // strip level yet. Every ELF linker receives the strip flag,
+        // ligature included (ligature#55).
+        if opts.strip != Strip::Keep && cfg!(windows) {
+            return Err(BuildStop::Environment(
+                "--strip is not supported for the hosted Windows link".into(),
+            ));
         }
-        // A link through ligature, selected or the one beside wolf, keeps
-        // its cc-shaped line and today's objects until it can order input
-        // sections (ligature#38).
-        let ligature = opts.emit == Emit::Bin
-            && link::effective(
-                opts.linker.as_deref(),
-                std::env::var_os("WOLF_LD"),
-                opts.strip != Strip::Keep,
-            )
-            .as_deref()
-            .is_some_and(link::is_ligature);
-        let existing = code_layout::prepare(
-            &mut module,
-            &res.package,
-            !opts.cold_functions.is_empty(),
-            ligature,
-        )
-        .map_err(|reason| BuildStop::Refused {
-            phase: "wir",
-            reason,
-            span: None,
-        })?;
+        // Every ELF link takes the stable layout, through ligature too, the
+        // selected one or the one beside wolf (ligature#51).
+        let existing =
+            code_layout::prepare(&mut module, &res.package, !opts.cold_functions.is_empty())
+                .map_err(|reason| BuildStop::Refused {
+                    phase: "wir",
+                    reason,
+                    span: None,
+                })?;
         // Informational only, so an ordinary build stays silent on stderr;
         // a refused cold request is reported above whatever the verbosity.
         if let Some(name) = existing
@@ -1839,7 +1816,7 @@ fn compile_native_inner(
         pgo_comp,
     );
     // Ordered objects (sections and definition order) differ from today's,
-    // which COFF and ligature keep: a cached object never crosses between them.
+    // which COFF keeps: a cached object never crosses between them.
     env_comp.push_str(&format!(
         " {} ordered={}",
         code_layout::cache_tag(&opts.cold_functions),
@@ -2633,18 +2610,7 @@ fn link_objects(
     shim: Option<wolf_wir::FuncId>,
     strip: Strip,
 ) -> Result<(), BuildStop> {
-    let selected = link::effective(linker, std::env::var_os("WOLF_LD"), strip != Strip::Keep);
-    if selected.is_none()
-        && let link::DefaultLinker::CannotStrip(ligature) =
-            link::default_linker(strip != Strip::Keep)
-    {
-        return Err(BuildStop::Environment(format!(
-            "{} (`--strip`): the ligature beside wolf, {}, is the only linker, and no `cc` \
-             is on PATH; build without `--strip`",
-            link::CANNOT_STRIP,
-            ligature.display()
-        )));
-    }
+    let selected = link::effective(linker, std::env::var_os("WOLF_LD"));
     if selected.is_some() {
         link::supported().map_err(BuildStop::Environment)?;
     }
@@ -3561,7 +3527,7 @@ fn build(args: &[String]) {
         && link::selection(cli.opts.linker.as_deref(), std::env::var_os("WOLF_LD")).is_none()
         && cli.opts.emit == Emit::Bin
     {
-        Some(link::default_linker(cli.opts.strip != Strip::Keep))
+        Some(link::default_linker())
     } else {
         None
     };
@@ -3809,7 +3775,7 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
                 std::env::var_os("WOLF_LD"),
                 std::env::var_os("WOLF_CLANG"),
                 std::env::var_os("WOLF_RT_LIB"),
-                link::default_linker(cli.opts.strip != Strip::Keep),
+                link::default_linker(),
             ),
             (&cli.opts.profile_gen, &cli.opts.profile_use, profile_hash),
             code_layout::cache_tag(&cli.opts.cold_functions),
