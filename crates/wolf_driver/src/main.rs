@@ -2651,6 +2651,15 @@ fn link_objects(
     }
     let layout_args =
         code_layout::link_args(module, shim, &dir, objects).map_err(BuildStop::Environment)?;
+    // Plant: a linker named `ligature` gets no ordering block (objects still ordered).
+    let layout_args = if selected
+        .as_deref()
+        .is_some_and(|p| p.file_name() == Some(std::ffi::OsStr::new("ligature")))
+    {
+        Vec::new()
+    } else {
+        layout_args
+    };
     let result = if let Some(linker) = selected {
         link::selected(
             &linker,
