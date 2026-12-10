@@ -994,7 +994,8 @@ struct BuildOpts {
     test_entry: Option<String>,
     /// Explicit as-shaped assembler; otherwise WOLF_AS then the legacy driver.
     assembler: Option<PathBuf>,
-    /// Explicit cc-shaped linker; otherwise WOLF_LD then the platform path.
+    /// Explicit cc-shaped linker; otherwise WOLF_LD, then on Linux the
+    /// ligature beside wolf, then the platform path.
     linker: Option<PathBuf>,
 }
 
@@ -1662,12 +1663,17 @@ fn compile_native_inner(
                 ));
             }
         }
-        // A link through ligature keeps its cc-shaped line and today's
-        // objects until it can order input sections (ligature#38).
+        // A link through ligature, selected or the one beside wolf, keeps
+        // its cc-shaped line and today's objects until it can order input
+        // sections (ligature#38).
         let ligature = opts.emit == Emit::Bin
-            && link::selection(opts.linker.as_deref(), std::env::var_os("WOLF_LD"))
-                .as_deref()
-                .is_some_and(link::is_ligature);
+            && link::effective(
+                opts.linker.as_deref(),
+                std::env::var_os("WOLF_LD"),
+                opts.strip != Strip::Keep,
+            )
+            .as_deref()
+            .is_some_and(link::is_ligature);
         let existing = code_layout::prepare(
             &mut module,
             &res.package,
@@ -2627,7 +2633,7 @@ fn link_objects(
     shim: Option<wolf_wir::FuncId>,
     strip: Strip,
 ) -> Result<(), BuildStop> {
-    let selected = link::selection(linker, std::env::var_os("WOLF_LD"));
+    let selected = link::effective(linker, std::env::var_os("WOLF_LD"), strip != Strip::Keep);
     if selected.is_some() {
         link::supported().map_err(BuildStop::Environment)?;
     }
@@ -3540,10 +3546,41 @@ fn build(args: &[String]) {
     // a heads-up.
     // Where lld IS found it is used, and the build says which one, once
     // (wolf-lang#1082): the binary's bytes depend on it.
-    if !cfg!(any(target_os = "macos", windows))
+    let default = if !cfg!(any(target_os = "macos", windows))
         && link::selection(cli.opts.linker.as_deref(), std::env::var_os("WOLF_LD")).is_none()
         && cli.opts.emit == Emit::Bin
     {
+        Some(link::default_linker(cli.opts.strip != Strip::Keep))
+    } else {
+        None
+    };
+    // W1: a ligature installed beside wolf is the default linker; the build
+    // names it and its version once, as it names a picked lld, and names a
+    // `ligature` it passes over and why.
+    match &default {
+        Some(link::DefaultLinker::Ligature(ligature)) => {
+            let version = link::version_line(ligature);
+            eprintln!(
+                "wolf build: note: linking with {} ({}), installed beside wolf; --linker or \
+                 WOLF_LD selects another linker",
+                ligature.display(),
+                if version.is_empty() {
+                    "no version line"
+                } else {
+                    version.as_str()
+                }
+            );
+        }
+        Some(link::DefaultLinker::PassedOver(ligature, why)) => eprintln!(
+            "wolf build: note: {} is beside wolf but not used: {why}",
+            ligature.display()
+        ),
+        _ => {}
+    }
+    if matches!(
+        default,
+        Some(link::DefaultLinker::Platform | link::DefaultLinker::PassedOver(..))
+    ) {
         match path_lld() {
             None => eprintln!(
                 "wolf build: note: ld.lld not found on PATH — linking with the system \
@@ -3760,7 +3797,8 @@ fn run_script(cli: &mut BuildCli, text: &str) -> ! {
                 std::env::var_os("WOLF_AS"),
                 std::env::var_os("WOLF_LD"),
                 std::env::var_os("WOLF_CLANG"),
-                std::env::var_os("WOLF_RT_LIB")
+                std::env::var_os("WOLF_RT_LIB"),
+                link::default_linker(cli.opts.strip != Strip::Keep),
             ),
             (&cli.opts.profile_gen, &cli.opts.profile_use, profile_hash),
             code_layout::cache_tag(&cli.opts.cold_functions),
