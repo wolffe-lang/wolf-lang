@@ -7,6 +7,78 @@ pub fn selection(cli: Option<&Path>, env: Option<std::ffi::OsString>) -> Option<
         .or_else(|| env.filter(|value| !value.is_empty()).map(PathBuf::from))
 }
 
+/// What a hosted Linux link uses when neither `--linker` nor `WOLF_LD` names
+/// a linker: the ligature installed beside `wolf`, where its runtime archive
+/// and std are found too (W1). Elsewhere, and without one, today's link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DefaultLinker {
+    /// Link with the ligature beside wolf.
+    Ligature(PathBuf),
+    /// A `ligature` is beside wolf but is not used, for the reason given; the
+    /// link is today's.
+    PassedOver(PathBuf, &'static str),
+    /// Nothing beside wolf, or not Linux: today's link.
+    Platform,
+}
+
+/// The default for a hosted link; `strip` is whether `--strip` was asked,
+/// which ligature cannot do yet, so the link keeps today's tool for it.
+pub fn default_linker(strip: bool) -> DefaultLinker {
+    if !cfg!(target_os = "linux") {
+        return DefaultLinker::Platform;
+    }
+    let Some(candidate) = beside_wolf() else {
+        return DefaultLinker::Platform;
+    };
+    if std::fs::symlink_metadata(&candidate).is_err() {
+        return DefaultLinker::Platform;
+    }
+    if !executable(&candidate) {
+        return DefaultLinker::PassedOver(candidate, "not executable");
+    }
+    if strip {
+        return DefaultLinker::PassedOver(candidate, "ligature cannot strip yet (`--strip`)");
+    }
+    DefaultLinker::Ligature(candidate)
+}
+
+/// The linker a hosted link runs, if not today's: `--linker`, then
+/// `WOLF_LD`, then the ligature beside wolf (on Linux).
+pub fn effective(
+    cli: Option<&Path>,
+    env: Option<std::ffi::OsString>,
+    strip: bool,
+) -> Option<PathBuf> {
+    selection(cli, env).or_else(|| match default_linker(strip) {
+        DefaultLinker::Ligature(path) => Some(path),
+        DefaultLinker::PassedOver(..) | DefaultLinker::Platform => None,
+    })
+}
+
+/// The first line of `tool --version`, for the note that names the linker
+/// (empty when it prints none).
+pub fn version_line(tool: &Path) -> String {
+    std::process::Command::new(tool)
+        .arg("--version")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
+fn beside_wolf() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.parent()?.join("ligature"))
+}
+
 /// ligature, the linker this seam was built for, cannot order input sections
 /// yet (ligature#38). A selection whose executable is named `ligature` gets
 /// the cc-shaped line below unchanged and objects in today's layout; any other
@@ -19,8 +91,7 @@ pub fn is_ligature(path: &Path) -> bool {
 /// `current_exe`, where the runtime archive and the std are found too (no PATH
 /// search, no ancestor walk). A failed link names it as the linker to use.
 pub fn ligature_beside() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let candidate = exe.parent()?.join("ligature");
+    let candidate = beside_wolf()?;
     executable(&candidate).then_some(candidate)
 }
 
