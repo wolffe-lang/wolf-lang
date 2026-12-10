@@ -17,6 +17,9 @@ pub enum DefaultLinker {
     /// A `ligature` is beside wolf but is not used, for the reason given; the
     /// link is today's.
     PassedOver(PathBuf, &'static str),
+    /// `--strip` was asked, which ligature cannot do yet, and it is the only
+    /// linker installed: the build stops by name (CANNOT_STRIP).
+    CannotStrip(PathBuf),
     /// Nothing beside wolf, or not Linux: today's link.
     Platform,
 }
@@ -37,6 +40,9 @@ pub fn default_linker(strip: bool) -> DefaultLinker {
         return DefaultLinker::PassedOver(candidate, "not executable");
     }
     if strip {
+        if !cc_installed() {
+            return DefaultLinker::CannotStrip(candidate);
+        }
         return DefaultLinker::PassedOver(candidate, "ligature cannot strip yet (`--strip`)");
     }
     DefaultLinker::Ligature(candidate)
@@ -51,8 +57,28 @@ pub fn effective(
 ) -> Option<PathBuf> {
     selection(cli, env).or_else(|| match default_linker(strip) {
         DefaultLinker::Ligature(path) => Some(path),
-        DefaultLinker::PassedOver(..) | DefaultLinker::Platform => None,
+        DefaultLinker::PassedOver(..) | DefaultLinker::CannotStrip(_) | DefaultLinker::Platform => {
+            None
+        }
     })
+}
+
+/// Why a `--strip` build stops where the ligature beside wolf is the only
+/// linker (PAX once cc and ld.lld leave the image).
+pub const CANNOT_STRIP: &str = "ligature cannot strip yet; no other linker is installed";
+
+/// Whether today's hosted link has a C driver to run: `CC` (a path, or a name
+/// on PATH), else `cc` on PATH.
+fn cc_installed() -> bool {
+    let cc = std::env::var_os("CC")
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "cc".into());
+    let cc = PathBuf::from(cc);
+    if cc.components().count() > 1 {
+        return executable(&cc);
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| executable(&dir.join(&cc))))
 }
 
 /// The first line of `tool --version`, for the note that names the linker

@@ -2634,6 +2634,17 @@ fn link_objects(
     strip: Strip,
 ) -> Result<(), BuildStop> {
     let selected = link::effective(linker, std::env::var_os("WOLF_LD"), strip != Strip::Keep);
+    if selected.is_none()
+        && let link::DefaultLinker::CannotStrip(ligature) =
+            link::default_linker(strip != Strip::Keep)
+    {
+        return Err(BuildStop::Environment(format!(
+            "{} (`--strip`): the ligature beside wolf, {}, is the only linker, and no `cc` \
+             is on PATH; build without `--strip`",
+            link::CANNOT_STRIP,
+            ligature.display()
+        )));
+    }
     if selected.is_some() {
         link::supported().map_err(BuildStop::Environment)?;
     }

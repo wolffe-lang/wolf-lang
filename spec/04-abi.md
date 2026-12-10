@@ -901,7 +901,9 @@ on native Linux only, an executable named `ligature` in the directory of
 the running `wolf` (no PATH search), then the existing platform path. The
 ligature beside `wolf` is passed over, by name, when it is not executable
 or when the build strips (`--strip`); `wolf build` names the one it uses
-and the first line of its `--version` once. A selected linker is one executable path,
+and the first line of its `--version` once. A stripping build whose only
+installed linker is that ligature (no `CC` and no `cc` on `PATH`) is
+refused by name before the link. A selected linker is one executable path,
 not shell text; spaces remain inside an argv element. On native Linux
 it receives the cc-shaped protocol: `-o OUTPUT`, staged module and
 root-manifest assembly objects in order, the runtime archive, then
