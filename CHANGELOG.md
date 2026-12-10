@@ -22,9 +22,16 @@
   refused, and `--verbose` no longer notes that the guarantee does not
   apply. ligature also strips (ligature#55), so `--strip=debug|all` passes
   `-Wl,--strip-debug` or `-Wl,--strip-all` to it, where `--strip` used to be
-  refused for a selected ligature and to pass the default one over. A
-  ligature older than those changes refuses the new arguments itself, by
-  name. The CI's test ligature is pinned at `38f080e7`.
+  refused for a selected ligature and to pass the default one over.
+  **These need a recent ligature.** The layout needs one at or after
+  ligature#51, and `--strip` one at or after ligature#55 (both are in
+  ligature `38f080e7`). An older one refuses wolf's line itself and the
+  build fails with the linker's own message: before ligature#51 every link
+  stops with `ligature: unsupported linker option --sort-section=name
+  (ld.lld 17 options)`; between the two, a `--strip` build stops with
+  `ligature: unsupported linker option --strip-all (ld.lld 17 options)`
+  (`--strip-debug` for `--strip=debug`). Update the ligature beside wolf, or
+  set `WOLF_LD=cc`. The CI's test ligature is pinned at `38f080e7`.
 - **A failed link no longer advises the linker that failed.** The note
   after a default link used to suggest `WOLF_LD=cc`, which on an image whose
   `cc` is the failing link step leads back to the same failure. A failed
