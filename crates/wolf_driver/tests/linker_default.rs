@@ -4,7 +4,9 @@
 //! of the running `wolf` (where its runtime archive and std are found too),
 //! then today's `cc`. The default says once which ligature it used and its
 //! version, because a binary's bytes depend on the linker. A file named
-//! `ligature` that cannot be run is passed over, and the build says so.
+//! `ligature` that cannot be run is passed over, and the build says so. So is
+//! the ligature for a `--strip` build, which it cannot do yet, while another
+//! linker is installed; when none is, the build stops with a named line.
 //!
 //! Each row copies the `wolf` under test into its own directory, since wolf
 //! finds the ligature through `current_exe`, and puts fakes there. The fake
@@ -51,6 +53,11 @@ struct Case {
 /// A case directory: `install/` holds a copy of wolf (and, as asked, a
 /// ligature beside it), `bin/` a recording `cc`, `main.lu` the program.
 fn staged(case: &str, beside: Beside) -> Case {
+    staged_with(case, beside, true)
+}
+
+/// As [`staged`]; without `with_cc`, `bin/` holds no `cc`.
+fn staged_with(case: &str, beside: Beside, with_cc: bool) -> Case {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("linker_default")
         .join(case);
@@ -62,15 +69,17 @@ fn staged(case: &str, beside: Beside) -> Case {
     let cc = real_cc();
     let cc_log = dir.join("cc.log");
     let ligature_log = dir.join("ligature.log");
-    write_exe(
-        &bin.join("cc"),
-        &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
-            cc_log.display(),
-            cc.display()
-        ),
-        0o755,
-    );
+    if with_cc {
+        write_exe(
+            &bin.join("cc"),
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+                cc_log.display(),
+                cc.display()
+            ),
+            0o755,
+        );
+    }
     let wolf = install.join("wolf");
     std::fs::copy(env!("CARGO_BIN_EXE_wolf"), &wolf).expect("copy wolf");
     let ligature = install.join("ligature");
@@ -105,6 +114,11 @@ fn rt_lib() -> PathBuf {
 }
 
 fn build(case: &Case, env: &[(&str, &str)]) -> Output {
+    build_with(case, &[], env)
+}
+
+/// `wolf build` with `extra` flags; an `env` PATH replaces the case's PATH.
+fn build_with(case: &Case, extra: &[&str], env: &[(&str, &str)]) -> Output {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut paths = vec![case.bin.clone()];
     paths.extend(std::env::split_paths(&path));
@@ -114,7 +128,9 @@ fn build(case: &Case, env: &[(&str, &str)]) -> Output {
         .env_remove("CC")
         .env("PATH", std::env::join_paths(paths).expect("PATH"))
         .env("WOLF_RT_LIB", rt_lib())
-        .args(["build", "main.lu", "--no-cache", "-o", "prog"]);
+        .arg("build")
+        .args(extra)
+        .args(["main.lu", "--no-cache", "-o", "prog"]);
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -237,4 +253,58 @@ fn a_ligature_beside_wolf_that_cannot_run_is_named_and_passed_over() {
         ligature.display()
     );
     assert_eq!(runs(&case), Some(7), "the program runs");
+}
+
+/// `--strip` with a ligature beside wolf and a `cc` installed: ligature
+/// cannot strip yet, so the build passes it over by name and `cc` links.
+#[test]
+fn a_strip_build_passes_the_ligature_over_by_name_while_cc_exists() {
+    let case = staged("strip_with_cc", Beside::Ligature);
+    let out = build_with(&case, &["--strip=all"], &[]);
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(0), "the build links:\n{err}");
+    assert!(
+        !log(&case.cc_log).is_empty(),
+        "cc linked the program:\n{err}"
+    );
+    assert!(
+        log(&case.ligature_log).is_empty(),
+        "the ligature was not run:\n{}",
+        log(&case.ligature_log)
+    );
+    let ligature = std::fs::canonicalize(&case.ligature).expect("canonical ligature");
+    assert!(
+        err.lines().any(|l| l.starts_with("wolf build: note: ")
+            && l.contains(&ligature.display().to_string())
+            && l.contains("cannot strip yet")),
+        "names {} and says it cannot strip yet:\n{err}",
+        ligature.display()
+    );
+    assert_eq!(runs(&case), Some(7), "the program runs");
+}
+
+/// `--strip` where the ligature beside wolf is the only linker (PAX once cc
+/// and ld.lld leave the image): the build stops with a named line, not a
+/// missing-`cc` error, and writes nothing.
+#[test]
+fn a_strip_build_with_only_the_ligature_says_it_cannot_strip_yet() {
+    let case = staged_with("strip_ligature_only", Beside::Ligature, false);
+    let bin = case.bin.display().to_string();
+    let out = build_with(&case, &["--strip=all"], &[("PATH", bin.as_str())]);
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(2), "the build stops:\n{err}");
+    assert!(
+        err.contains("ligature cannot strip yet; no other linker is installed"),
+        "says why, by name:\n{err}"
+    );
+    assert!(
+        !err.contains("cannot run `cc`"),
+        "not a missing-cc error:\n{err}"
+    );
+    assert!(
+        log(&case.ligature_log).is_empty(),
+        "the ligature was not run:\n{}",
+        log(&case.ligature_log)
+    );
+    assert!(!case.dir.join("prog").exists(), "no program was written");
 }
