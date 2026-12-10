@@ -233,10 +233,15 @@ mod linux {
         assert!(!dir.join("output program").exists());
     }
 
+    /// The tool writes `bad output` where `-o` names, wherever `-o` falls:
+    /// a tool named `ligature` gets the ordering block ahead of it.
     fn corrupt_output(case: &str, bytes: &[u8]) {
         let dir = package(case);
         std::fs::write(dir.join("bad output"), bytes).unwrap();
-        let path = tool(&dir, "cp 'bad output' \"$2\"");
+        let path = tool(
+            &dir,
+            "while [ $# -gt 1 ]; do [ \"$1\" = -o ] && exec cp 'bad output' \"$2\"; shift; done\nexit 1",
+        );
         refused(
             build(&dir)
                 .env("CC", fallback(&dir))

@@ -83,9 +83,15 @@ fn staged_with(case: &str, beside: Beside, with_cc: bool) -> Case {
     let wolf = install.join("wolf");
     std::fs::copy(env!("CARGO_BIN_EXE_wolf"), &wolf).expect("copy wolf");
     let ligature = install.join("ligature");
+    // The fake stands in for a linker that needs no PATH, so it hands the
+    // link to the real `cc` with this process's PATH, whatever PATH the row
+    // gives wolf (the real `cc` finds its own `ld` through it).
+    let host_path = std::env::var("PATH").expect("PATH");
+    assert!(!host_path.contains('\''), "{host_path}");
     let fake = format!(
         "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n\
-         [ \"$1\" = --version ] && {{ echo '{VERSION}'; exit 0; }}\nexec '{}' \"$@\"\n",
+         [ \"$1\" = --version ] && {{ echo '{VERSION}'; exit 0; }}\n\
+         PATH='{host_path}'\nexport PATH\nexec '{}' \"$@\"\n",
         ligature_log.display(),
         cc.display()
     );
