@@ -106,6 +106,8 @@ fn a_failed_cc_link_names_the_ligature_beside_wolf() {
     let out = build(&wolf, &dir, &bin, &[("WOLF_LD", "cc")]);
     let err = stderr(&out);
     assert_eq!(out.status.code(), Some(2), "the link fails:\n{err}");
+    // wolf finds it through current_exe, which the kernel reports canonical.
+    let ligature = std::fs::canonicalize(&ligature).expect("canonical ligature");
     assert!(
         err.contains(&format!("WOLF_LD={}", ligature.display())),
         "names the ligature beside wolf, {}:\n{err}",
