@@ -91,9 +91,9 @@ mod linux {
     }
 
     /// The seam's own tool: an executable named `ligature`, under a
-    /// directory whose name has spaces and a quote. ligature cannot order
-    /// input sections yet (ligature#38), so it receives exactly the
-    /// cc-shaped argv these rows assert, and objects in today's layout.
+    /// directory whose name has spaces and a quote. ligature orders input
+    /// sections (ligature#51), so it receives the stable layout's ordering
+    /// block ahead of the cc-shaped argv, as any selected driver does.
     fn tool(dir: &Path, body: &str) -> PathBuf {
         script(&dir.join("linker with spaces and 'quote"), "ligature", body)
     }
@@ -119,15 +119,9 @@ mod linux {
         let dir = package("argv");
         let path = tool(&dir, "printf '%s\\n' \"$@\" > argv.txt\nexec cc \"$@\"");
         success(build(&dir).arg("--linker").arg(path).output().unwrap());
-        let argv = std::fs::read_to_string(dir.join("argv.txt")).unwrap();
-        let args: Vec<_> = argv.lines().collect();
-        assert_eq!(&args[..2], &["-o", "output program"]);
-        assert!(args[2].ends_with("00-root.o"), "{argv}");
-        assert!(args[3].ends_with("libwolf_rt.a"), "{argv}");
-        assert_eq!(
-            &args[4..],
-            &["-lpthread", "-ldl", "-lm", "-Wl,--gc-sections"]
-        );
+        let args = argv(&dir);
+        let all = args.join("\n");
+        assert_cc_shaped(after_layout(&args, false, &all), &all);
         assert_eq!(
             Command::new(dir.join("output program"))
                 .status()
@@ -334,17 +328,20 @@ mod linux {
                 c.arg("--release");
             }
             success(c.output().unwrap());
-            let argv = std::fs::read_to_string(dir.join("argv.txt")).unwrap();
-            let args: Vec<_> = argv.lines().collect();
+            let args = argv(&dir);
+            let all = format!("release={release}\n{}", args.join("\n"));
+            let args = after_layout(&args, false, &all);
             let module = if release { "00-c00.o" } else { "00-root.o" };
-            assert!(args[2].ends_with(module), "{argv}");
-            assert!(args[3].ends_with("01-asm-seven source.o"), "{argv}");
+            assert_eq!(&args[..2], ["-o", "output program"], "{all}");
+            assert!(args[2].ends_with(module), "{all}");
+            assert!(args[3].ends_with("01-asm-seven source.o"), "{all}");
             assert_eq!(
                 &args[args.len() - 2..],
-                &[
+                [
                     "-Wl,--undefined=__wolf_rt_trap_at",
                     "-Wl,--defsym=wolf_trap=__wolf_rt_trap_at"
-                ]
+                ],
+                "{all}"
             );
         }
     }
@@ -390,6 +387,70 @@ mod linux {
         );
     }
 
+    /// The ordering block wolf puts ahead of every ELF link line, a
+    /// selected ligature's included: section sorting, hot.ld, then cold.ld
+    /// when functions are marked cold. Returns the line after it.
+    fn after_layout<'a>(args: &'a [String], cold: bool, all: &str) -> &'a [String] {
+        assert!(args.len() > 5, "no ordering block:\n{all}");
+        assert_eq!(
+            &args[..4],
+            ["-Wl,--sort-section=name", "-Xlinker", "-T", "-Xlinker"],
+            "the ordering block first:\n{all}"
+        );
+        assert!(args[4].ends_with("/hot.ld"), "{all}");
+        let mut rest = &args[5..];
+        if cold {
+            assert_eq!(&rest[..3], ["-Xlinker", "-T", "-Xlinker"], "{all}");
+            assert!(rest[3].ends_with("/cold.ld"), "{all}");
+            rest = &rest[4..];
+        }
+        rest
+    }
+
+    /// The linked image's `.wolf.cold`: whole 4 KiB pages, holding `helper`.
+    fn cold_pages(exe: &Path, all: &str) {
+        use object::{Object, ObjectSection, ObjectSymbol};
+        let bytes = std::fs::read(exe).unwrap();
+        let file = object::File::parse(&*bytes).unwrap();
+        let cold = file
+            .section_by_name(".wolf.cold")
+            .unwrap_or_else(|| panic!("no .wolf.cold in the image:\n{all}"));
+        let (start, size) = (cold.address(), cold.size());
+        assert!(
+            size > 0 && start.is_multiple_of(4096) && size.is_multiple_of(4096),
+            ".wolf.cold at {start:#x}, {size:#x} bytes:\n{all}"
+        );
+        assert!(
+            file.symbols()
+                .any(|s| s.name().is_ok_and(|n| n.starts_with("_Whelper$"))
+                    && (start..start + size).contains(&s.address())),
+            "helper is not in .wolf.cold:\n{all}"
+        );
+    }
+
+    /// The linked image's `.text.wolf`, where the keyed functions went.
+    fn text_wolf(exe: &Path, all: &str) {
+        use object::{Object, ObjectSection};
+        let bytes = std::fs::read(exe).unwrap();
+        let file = object::File::parse(&*bytes).unwrap();
+        assert!(
+            file.section_by_name(".text.wolf")
+                .is_some_and(|s| s.size() > 0),
+            "no .text.wolf in the image:\n{all}"
+        );
+    }
+
+    /// Stable-layout input sections over every staged object the recording
+    /// driver kept.
+    fn ordered_in_seen(dir: &Path) -> usize {
+        std::fs::read_dir(dir.join("seen"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "o"))
+            .map(|p| ordered_sections(&p))
+            .sum()
+    }
+
     /// Stable-layout input sections (hot or cold) in one staged object.
     fn ordered_sections(path: &Path) -> usize {
         use object::{Object, ObjectSection};
@@ -413,11 +474,14 @@ mod linux {
         );
     }
 
+    /// A cold request through ligature links (ligature#51 owns whole pages
+    /// for `.wolf.cold`), selected through `--linker` or `WOLF_LD`, quiet or
+    /// verbose, with no note that the guarantee does not apply.
     #[test]
-    fn ligature_refuses_cold_requests_by_name_whatever_the_verbosity() {
+    fn ligature_links_cold_requests_whatever_the_verbosity() {
         let dir = package("ligature cold");
         std::fs::write(dir.join("main.lu"), HELPER).unwrap();
-        let path = tool(&dir, "touch ligature-was-called\nexec cc \"$@\"");
+        let path = tool(&dir, RECORD);
         for (verbose, environment) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut c = build(&dir);
             c.args(["--cold-function", "helper"])
@@ -431,58 +495,55 @@ mod linux {
                 c.arg("--verbose");
             }
             let out = c.output().unwrap();
-            let err = String::from_utf8_lossy(&out.stderr);
-            assert_eq!(
-                out.status.code(),
-                Some(4),
-                "verbose={verbose} environment={environment}: {err}"
+            let err = String::from_utf8_lossy(&out.stderr).into_owned();
+            let leg = format!("verbose={verbose} environment={environment}");
+            assert!(
+                out.status.success(),
+                "{leg}: exit {:?}: {err}",
+                out.status.code()
             );
             assert!(
-                err.contains(
-                    "cold function placement with ligature is not supported (`--cold-function`)"
-                ),
-                "{err}"
+                !err.contains("stable layout guarantee does not apply"),
+                "{leg}: {err}"
             );
-            assert!(!dir.join("ligature-was-called").exists());
-            assert!(!dir.join("cc-was-called").exists());
-            assert!(!dir.join("output program").exists());
+            let args = argv(&dir);
+            let all = format!("{leg}\n{}", args.join("\n"));
+            assert_cc_shaped(after_layout(&args, true, &all), &all);
+            assert!(!dir.join("cc-was-called").exists(), "{leg}");
+            cold_pages(&dir.join("output program"), &all);
+            runs_seven(&dir);
         }
     }
 
+    /// ligature receives the stable layout like any selected driver: ordered
+    /// objects and the ordering scripts, through the object cache both ways
+    /// (a system driver's cached objects are ligature's too), and an ordinary
+    /// or verbose build says nothing about the guarantee.
     #[test]
-    fn ligature_keeps_todays_layout_and_notes_it_only_under_verbose() {
+    fn ligature_takes_the_stable_layout_and_says_nothing() {
         let dir = package("ligature layout");
         std::fs::write(dir.join("main.lu"), HELPER).unwrap();
         let ligature = tool(&dir, RECORD);
         let system = script(&dir.join("system driver"), "system cc", RECORD);
-        // Through the object cache, both ways: a system driver's ordered
-        // objects never reach ligature, and ligature's never reach the driver.
         for round in 0..2 {
-            success(cached(&dir).arg("--linker").arg(&system).output().unwrap());
-            assert!(
-                ordered_sections(&dir.join("seen/00-root.o")) > 0,
-                "round {round}: a system driver links ordered objects"
-            );
-            let out = cached(&dir)
-                .arg("--linker")
-                .arg(&ligature)
-                .output()
-                .unwrap();
-            let err = String::from_utf8_lossy(&out.stderr).into_owned();
-            assert!(out.status.success(), "{err}");
-            assert_eq!(
-                err, "",
-                "round {round}: an ordinary ligature build is silent"
-            );
-            let args = argv(&dir);
-            assert_cc_shaped(&args, &args.join("\n"));
-            assert_eq!(
-                ordered_sections(&dir.join("seen/00-root.o")),
-                0,
-                "round {round}: ligature receives today's layout"
-            );
-            assert!(!dir.join("seen/hot.ld").exists() && !dir.join("seen/cold.ld").exists());
-            runs_seven(&dir);
+            for (name, driver) in [("system cc", &system), ("ligature", &ligature)] {
+                let out = cached(&dir).arg("--linker").arg(driver).output().unwrap();
+                let err = String::from_utf8_lossy(&out.stderr).into_owned();
+                assert!(out.status.success(), "{err}");
+                assert_eq!(err, "", "round {round}: an ordinary {name} build is silent");
+                let args = argv(&dir);
+                let all = format!("round {round}, {name}\n{}", args.join("\n"));
+                assert_cc_shaped(after_layout(&args, false, &all), &all);
+                assert!(
+                    ordered_sections(&dir.join("seen/00-root.o")) > 0,
+                    "{name} links ordered objects:\n{all}"
+                );
+                assert!(
+                    dir.join("seen/hot.ld").exists() && !dir.join("seen/cold.ld").exists(),
+                    "{all}"
+                );
+                runs_seven(&dir);
+            }
         }
         let out = build(&dir)
             .arg("--verbose")
@@ -492,10 +553,8 @@ mod linux {
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
         assert!(out.status.success(), "{err}");
-        assert_eq!(
-            err.matches("wolf build: note: the stable layout guarantee does not apply to ligature")
-                .count(),
-            1,
+        assert!(
+            !err.contains("stable layout guarantee does not apply"),
             "{err}"
         );
         runs_seven(&dir);
@@ -505,24 +564,46 @@ mod linux {
     fn system_linker_paths_receive_the_ordering_scripts() {
         let dir = package("system layout");
         std::fs::write(dir.join("main.lu"), HELPER).unwrap();
-        let driver = script(
+        let system = script(
             &dir.join("linker with spaces and 'quote"),
             "system cc",
             RECORD,
         );
-        for (default_path, cold) in [(false, false), (false, true), (true, false), (true, true)] {
+        // A driver named `ligature` is one more selected driver (ligature#51).
+        let ligature = tool(&dir, RECORD);
+        for (driver, how, cold) in [
+            (&system, "CC", false),
+            (&system, "CC", true),
+            (&system, "--linker", false),
+            (&system, "--linker", true),
+            (&ligature, "--linker", false),
+            (&ligature, "--linker", true),
+            (&ligature, "WOLF_LD", false),
+            (&ligature, "WOLF_LD", true),
+        ] {
+            let default_path = how == "CC";
             let mut c = build(&dir);
-            if default_path {
-                c.env("CC", &driver);
-            } else {
-                c.arg("--linker").arg(&driver).env("CC", "/missing/cc");
+            match how {
+                "CC" => {
+                    c.env("CC", driver);
+                }
+                "--linker" => {
+                    c.arg("--linker").arg(driver).env("CC", "/missing/cc");
+                }
+                _ => {
+                    c.env("WOLF_LD", driver).env("CC", "/missing/cc");
+                }
             }
             if cold {
                 c.args(["--cold-function", "helper"]);
             }
             success(c.output().unwrap());
             let args = argv(&dir);
-            let all = format!("default={default_path} cold={cold}\n{}", args.join("\n"));
+            let all = format!(
+                "{} through {how}, cold={cold}\n{}",
+                driver.display(),
+                args.join("\n")
+            );
             // The ordering block first: section sorting, then each script.
             assert_eq!(
                 &args[..4],
@@ -652,6 +733,130 @@ mod linux {
                 );
                 eprintln!("PASS: real ligature root-manifest program {name}, release={release}");
             }
+        }
+    }
+
+    /// The real ligature `ci/build-test-ligature` pins, and its matching
+    /// musl runtime (`ci/fetch-test-link-bundle`).
+    fn real_ligature() -> (std::ffi::OsString, std::ffi::OsString) {
+        let linker = std::env::var_os("WOLF_TEST_LIGATURE")
+            .expect("real ligature is required: run ci/build-test-ligature and ci/fetch-test-link-bundle (ligature#13)");
+        let rt = std::env::var_os("WOLF_TEST_LIGATURE_RT").expect("matching musl runtime required");
+        assert!(Path::new(&linker).is_file());
+        assert!(Path::new(&rt).is_file());
+        (linker, rt)
+    }
+
+    /// A recording driver named `ligature` in front of the real one: its argv
+    /// and copies of the staged objects and scripts, then the real link.
+    fn real_wrapper(dir: &Path, real: &std::ffi::OsStr) -> PathBuf {
+        let real = Path::new(real).display().to_string();
+        assert!(!real.contains('\''), "{real}");
+        tool(
+            dir,
+            &format!(
+                "printf '%s\\n' \"$@\" > argv.txt\nrm -rf seen\nmkdir seen\nfor a in \"$@\"; do case $a in *.o|*.ld) cp \"$a\" \"seen/${{a##*/}}\";; esac; done\nexec '{real}' \"$@\""
+            ),
+        )
+    }
+
+    /// wolf-lang#1355's witness: the pinned ligature receives the stable
+    /// layout's line, links the ordered objects, and its image passes wolf's
+    /// own check of the function symbols (the build fails otherwise), on both
+    /// tiers, with and without a cold function.
+    #[test]
+    fn the_pinned_ligature_takes_the_stable_layout_and_passes_its_check() {
+        let (real, rt) = real_ligature();
+        for release in [false, true] {
+            for cold in [false, true] {
+                let dir = package(&format!("real layout release={release} cold={cold}"));
+                std::fs::write(dir.join("main.lu"), HELPER).unwrap();
+                let wrapper = real_wrapper(&dir, &real);
+                let mut c = build(&dir);
+                c.arg("--linker")
+                    .arg(&wrapper)
+                    .env("WOLF_RT_LIB", &rt)
+                    .env("CC", "/missing/cc");
+                if release {
+                    c.arg("--release");
+                }
+                if cold {
+                    c.args(["--cold-function", "helper"]);
+                }
+                let out = c.output().unwrap();
+                let err = String::from_utf8_lossy(&out.stderr).into_owned();
+                let args = argv(&dir);
+                let all = format!(
+                    "release={release} cold={cold}\n{}\nstderr:\n{err}",
+                    args.join("\n")
+                );
+                let rest = after_layout(&args, cold, &all);
+                assert_eq!(&rest[..2], ["-o", "output program"], "{all}");
+                assert!(out.status.success(), "exit {:?}:\n{all}", out.status.code());
+                assert!(ordered_in_seen(&dir) > 0, "ordered objects:\n{all}");
+                let exe = dir.join("output program");
+                text_wolf(&exe, &all);
+                if cold {
+                    cold_pages(&exe, &all);
+                }
+                success(
+                    Command::new(&real)
+                        .arg("verify")
+                        .arg(&exe)
+                        .output()
+                        .unwrap(),
+                );
+                runs_seven(&dir);
+                eprintln!("PASS: the pinned ligature, release={release} cold={cold}");
+            }
+        }
+    }
+
+    /// The pinned ligature strips (ligature#55): `--strip=debug` leaves no
+    /// `.debug_*` section and keeps the symbol table, `--strip=all` leaves
+    /// neither, and the program runs.
+    #[test]
+    fn the_pinned_ligature_strips() {
+        let (real, rt) = real_ligature();
+        for (level, flag, symtab) in [
+            ("--strip=debug", "-Wl,--strip-debug", true),
+            ("--strip=all", "-Wl,--strip-all", false),
+        ] {
+            let dir = package(&format!("real strip {level}"));
+            std::fs::write(dir.join("main.lu"), HELPER).unwrap();
+            let wrapper = real_wrapper(&dir, &real);
+            let out = build(&dir)
+                .arg(level)
+                .arg("--linker")
+                .arg(&wrapper)
+                .env("WOLF_RT_LIB", &rt)
+                .env("CC", "/missing/cc")
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert!(
+                out.status.success(),
+                "{level}: exit {:?}: {err}",
+                out.status.code()
+            );
+            let args = argv(&dir);
+            assert!(
+                args.iter().any(|a| a == flag),
+                "{level}: {flag} not passed:\n{}",
+                args.join("\n")
+            );
+            use object::{Object, ObjectSection};
+            let bytes = std::fs::read(dir.join("output program")).unwrap();
+            let file = object::File::parse(&*bytes).unwrap();
+            let debug: Vec<_> = file
+                .sections()
+                .filter_map(|s| s.name().ok().map(str::to_owned))
+                .filter(|n| n.starts_with(".debug_"))
+                .collect();
+            assert!(debug.is_empty(), "{level}: {debug:?}");
+            assert_eq!(file.section_by_name(".symtab").is_some(), symtab, "{level}");
+            runs_seven(&dir);
+            eprintln!("PASS: the pinned ligature, {level}");
         }
     }
 }
