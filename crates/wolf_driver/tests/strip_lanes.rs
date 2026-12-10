@@ -6,8 +6,8 @@
 //!   function name in the symbol table.
 //! - Every level keeps wolf's own trap report (`at file:line:col`), which comes from sites compiled
 //!   into the program, not from DWARF.
-//! - A selected linker receives the strip flag; a selection named `ligature` refuses `--strip` by
-//!   name for a hosted build, before codegen.
+//! - A selected linker receives the strip flag, a selection named `ligature` included (ligature
+//!   strips since ligature#55).
 //! - A freestanding target refuses `--strip` by name, as it refuses `--cold-function`; so does the
 //!   hosted Windows link, which has no strip level yet.
 //!
@@ -344,8 +344,7 @@ fn recording_linker(dir: &Path, name: &str) -> PathBuf {
     path
 }
 
-/// A selected linker receives the strip flag on its cc-shaped line; a selection named `ligature`
-/// refuses `--strip` by name for a hosted build, before codegen and before any link.
+/// A selected linker receives the strip flag on its cc-shaped line.
 #[test]
 fn a_selected_linker_receives_the_strip_flag() {
     if !cfg!(target_os = "linux") {
@@ -381,31 +380,42 @@ fn a_selected_linker_receives_the_strip_flag() {
     }
 }
 
+/// A selection named `ligature` receives the strip flag as any selected linker does: ligature
+/// strips since ligature#55, so wolf no longer refuses `--strip` for it.
 #[test]
-fn a_selected_ligature_refuses_strip_by_name() {
+fn a_selected_ligature_receives_the_strip_flag() {
     if !cfg!(target_os = "linux") {
         eprintln!("SKIP: a selected linker serves native Linux ELF links only");
         return;
     }
-    let dir = scratch("ligature", &repo("corpus/hello.lu"));
-    let linker = recording_linker(&dir, "ligature");
-    let out = wolf(
-        &dir,
-        &[
-            "build",
-            "--strip=debug",
-            "--linker",
-            linker.to_str().unwrap(),
-            "p.lu",
-            "-o",
-            "p",
-        ],
-    );
-    let err = text(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{err}");
-    assert!(err.contains("--strip") && err.contains("ligature"), "{err}");
-    assert!(!dir.join("linker-args").exists(), "the linker ran");
-    assert!(!dir.join("p").exists(), "a program was built");
+    ensure_rt_staticlib();
+    for (level, flag) in [
+        ("--strip=debug", "-Wl,--strip-debug"),
+        ("--strip=all", "-Wl,--strip-all"),
+    ] {
+        let dir = scratch("ligature", &repo("corpus/hello.lu"));
+        let linker = recording_linker(&dir, "ligature");
+        let out = wolf(
+            &dir,
+            &[
+                "build",
+                "--no-cache",
+                level,
+                "--linker",
+                linker.to_str().unwrap(),
+                "p.lu",
+                "-o",
+                "p",
+            ],
+        );
+        assert!(out.status.success(), "{level}: {}", text(&out.stderr));
+        let args = std::fs::read_to_string(dir.join("linker-args")).expect("the linker ran");
+        assert!(
+            args.lines().any(|a| a == flag),
+            "{level}: {flag} not passed:\n{args}"
+        );
+        assert!(dir.join("p").is_file(), "{level}: no program");
+    }
 }
 
 /// A bare `--strip` or an unknown level is refused, naming the two levels.
