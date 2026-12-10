@@ -15,6 +15,48 @@ pub fn is_ligature(path: &Path) -> bool {
     path.file_name() == Some(std::ffi::OsStr::new("ligature"))
 }
 
+/// The ligature installed beside the running `wolf`: the directory of
+/// `current_exe`, where the runtime archive and the std are found too (no PATH
+/// search, no ancestor walk). A failed link names it as the linker to use.
+pub fn ligature_beside() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let candidate = exe.parent()?.join("ligature");
+    executable(&candidate).then_some(candidate)
+}
+
+fn executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
+/// What a failed link adds after its own message: the ligature beside `wolf`,
+/// unless that ligature is the linker that failed. It never names `cc`: on an
+/// image whose `cc` is the link step that failed, that advice leads straight
+/// back to the same failure (PAX 6.9's default note did exactly that).
+pub fn failure_hint(failed: &Path) -> String {
+    match ligature_beside() {
+        Some(ligature) if !same_file(&ligature, failed) => format!(
+            "; a ligature is installed beside wolf: WOLF_LD={} links with it",
+            ligature.display()
+        ),
+        _ => String::new(),
+    }
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
 pub fn supported() -> Result<(), String> {
     if cfg!(windows) {
         Err("selected linker: hosted Windows is unsupported by the cc-shaped ELF seam; use the existing WOLF_LINKER COFF path".into())
@@ -60,8 +102,9 @@ pub fn selected(
         .map_err(|e| format!("selected linker: cannot run {command:?}: {e}"))?;
     if !status.success() {
         return Err(format!(
-            "selected linker: {command:?} failed linking {} ({status})",
-            out.display()
+            "selected linker: {command:?} failed linking {} ({status}){}",
+            out.display(),
+            failure_hint(linker)
         ));
     }
     use object::{Object, ObjectSegment};
