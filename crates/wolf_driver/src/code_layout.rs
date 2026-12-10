@@ -40,18 +40,15 @@ pub fn cache_tag(selected: &BTreeSet<String>) -> String {
 }
 
 /// Gives every function its stable layout home, or names what keeps today's
-/// placement instead: COFF, or a link through ligature, which cannot order
-/// input sections yet (ligature#38). Either one refuses a cold request by name.
+/// placement instead: COFF, which refuses a cold request by name. Every ELF
+/// link takes the layout, ligature's included (ligature#51).
 pub fn prepare(
     module: &mut Module,
     package: &wolf_sema::Package,
     cold_requested: bool,
-    ligature: bool,
 ) -> Result<Option<&'static str>, String> {
     let existing = if cfg!(windows) {
         Some(("COFF", "on COFF"))
-    } else if ligature {
-        Some(("ligature", "with ligature"))
     } else {
         None
     };
