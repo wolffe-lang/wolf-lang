@@ -12,7 +12,9 @@
   `ligature` in one directory, such as `~/.local/bin`: builds there change
   linker. `WOLF_LD=cc` keeps the old link. A `ligature` there that cannot be
   run is passed over, and so is one when `--strip` is asked, which ligature
-  cannot do yet; the build names it and says why. wolf's release archives do
+  cannot do yet; the build names it and says why. Where that ligature is the
+  only linker installed, a `--strip` build stops with "ligature cannot strip
+  yet; no other linker is installed". wolf's release archives do
   not ship ligature, so an ordinary install is unchanged. macOS and Windows
   are unchanged.
 - **A failed link no longer advises the linker that failed.** The note
