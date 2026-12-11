@@ -50,7 +50,7 @@ fn lane(entry: &Path, flag: &str) -> Option<Obs> {
         .arg("--json")
         .output()
         .expect("wolf runs");
-    if lane_exit::environment_refusal(&out, &format!("wolf {flag}")) && flag != "--checked" {
+    if lane_exit::skipped(&out, flag, &format!("wolf {flag}")) && flag != "--checked" {
         assert!(
             std::env::var_os("WOLF_TEST_NATIVE_REQUIRE").is_none(),
             "required tier {flag} unavailable: {}",

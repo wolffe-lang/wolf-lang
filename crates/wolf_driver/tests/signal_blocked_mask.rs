@@ -58,7 +58,7 @@ fn build(case: &str, src: &str, release: bool) -> Option<PathBuf> {
     if out.status.success() {
         return Some(exe);
     }
-    if lane_exit::environment_refusal(&out, &format!("wolf build ({tier})")) {
+    if lane_exit::skipped(&out, tier, &format!("wolf build ({tier})")) {
         eprintln!(
             "SKIP: this host cannot build the {tier} tier: {}",
             String::from_utf8_lossy(&out.stderr).trim()

@@ -56,7 +56,7 @@ fn lane(dir: &str, flag: &str, midend: bool) -> Option<serde_json::Value> {
     }
     let out = cmd.output().expect("wolf runs");
     let what = format!("wolf conform-run {flag} ({dir})");
-    if lane_exit::environment_refusal(&out, &what) {
+    if lane_exit::skipped(&out, flag, &what) {
         eprintln!(
             "SKIP: environment cannot run {what}: {}",
             String::from_utf8_lossy(&out.stderr).trim()

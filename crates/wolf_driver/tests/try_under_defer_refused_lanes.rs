@@ -77,7 +77,7 @@ fn lane(entry: &Path, flag: &str) -> Option<Obs> {
         out.status,
         String::from_utf8_lossy(&out.stderr)
     );
-    if lane_exit::environment_refusal(&out, &format!("wolf {flag}")) && flag != "--checked" {
+    if lane_exit::skipped(&out, flag, &format!("wolf {flag}")) && flag != "--checked" {
         eprintln!(
             "SKIP: environment cannot run the {flag} lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()

@@ -80,7 +80,7 @@ fn lane(entry: &Path, flag: &str) -> Option<Obs> {
         .arg("--json")
         .output()
         .expect("wolf runs");
-    if lane_exit::environment_refusal(&out, &format!("wolf {flag}")) && flag != "--checked" {
+    if lane_exit::skipped(&out, flag, &format!("wolf {flag}")) && flag != "--checked" {
         assert!(
             std::env::var_os("WOLF_TEST_NATIVE_REQUIRE").is_none(),
             "required tier {flag} unavailable: {}",
@@ -342,7 +342,7 @@ fn build(dir: &Path, name: &str, src: &str, release: bool) -> Option<PathBuf> {
         cmd.arg("--release");
     }
     let out = cmd.output().expect("wolf build runs");
-    if lane_exit::environment_refusal(&out, "wolf build") {
+    if lane_exit::skipped(&out, lane_exit::Machine::tier(release), "wolf build") {
         assert!(
             std::env::var_os("WOLF_TEST_NATIVE_REQUIRE").is_none(),
             "required tier unavailable: {}",

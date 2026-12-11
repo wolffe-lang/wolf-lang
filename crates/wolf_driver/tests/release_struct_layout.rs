@@ -56,7 +56,7 @@ fn lane(src: &Path, flag: &str) -> Option<(String, String)> {
         .args([flag, "--json"])
         .output()
         .expect("wolf runs");
-    if lane_exit::environment_refusal(&out, &format!("wolf {flag}")) {
+    if lane_exit::skipped(&out, flag, &format!("wolf {flag}")) {
         eprintln!(
             "SKIP: environment cannot run {flag}: {}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -116,7 +116,7 @@ fn release_layout_matches_the_checked_lane() {
         .arg(&exe)
         .output()
         .expect("wolf runs");
-    if lane_exit::environment_refusal(&out, "wolf build") {
+    if lane_exit::skipped(&out, flag, "wolf build") {
         eprintln!(
             "SKIP: environment cannot build the release tier: {}",
             String::from_utf8_lossy(&out.stderr).trim()

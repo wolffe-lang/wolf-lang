@@ -87,7 +87,7 @@ fn build(entry: &Path, dir: &Path, release: bool) -> Option<PathBuf> {
         "wolf build {} refused the program (a compile error is the defect, never a skip):\n{stderr}",
         entry.display()
     );
-    if lane_exit::environment_refusal(&out, "wolf build") {
+    if lane_exit::skipped(&out, tier, "wolf build") {
         loud(&format!(
             "SKIP: {} --{tier}: this host cannot build the tier: {}",
             entry.display(),

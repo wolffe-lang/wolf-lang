@@ -107,7 +107,7 @@ fn lane(entry: &Path, flag: &str) -> Option<Obs> {
         .arg("--json")
         .output()
         .expect("wolf runs");
-    if flag != "--checked" && lane_exit::environment_refusal(&out, &format!("wolf {flag}")) {
+    if flag != "--checked" && lane_exit::skipped(&out, flag, &format!("wolf {flag}")) {
         eprintln!(
             "SKIP: environment cannot run the {flag} lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -271,7 +271,7 @@ fn c_writes_between_two_wolf_reads_on_both_tiers() {
             .arg(dir.join("prog.o"));
         let out = cmd.output().expect("wolf runs");
         let stderr = String::from_utf8_lossy(&out.stderr);
-        if lane_exit::environment_refusal(&out, &format!("wolf build ({tier})"))
+        if lane_exit::skipped(&out, tier, &format!("wolf build ({tier})"))
             && tier == "release"
             && stderr.contains("release tier targets")
         {

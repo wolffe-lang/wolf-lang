@@ -63,7 +63,7 @@ fn build(row: &str, tier: &str) -> Option<PathBuf> {
         cmd.arg("--release");
     }
     let out = cmd.output().expect("wolf runs");
-    if cfg!(windows) && lane_exit::environment_refusal(&out, &format!("wolf build ({tier})")) {
+    if cfg!(windows) && lane_exit::skipped(&out, tier, &format!("wolf build ({tier})")) {
         eprintln!(
             "SKIP: this host cannot build the {tier} tier: {}",
             text(&out.stderr).trim()

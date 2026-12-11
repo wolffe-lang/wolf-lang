@@ -171,7 +171,7 @@ fn indexed_map_observations_agree_with_checked_and_lupin() {
     }
     for (tier, mut cmd) in commands {
         let out = cmd.output().expect("run map semantics");
-        if tier != "--checked" && tier != "lupin" && lane_exit::environment_refusal(&out, tier) {
+        if tier != "--checked" && tier != "lupin" && lane_exit::skipped(&out, tier, tier) {
             eprintln!(
                 "SKIP map-index semantics {tier}: {}",
                 String::from_utf8_lossy(&out.stderr)

@@ -57,7 +57,7 @@ fn wolfgang(dir: &Path, file: &str, flag: &str) -> Option<Obs> {
     if let Some(obs) = parse(&out.stdout) {
         return Some(obs);
     }
-    if flag != "--checked" && lane_exit::environment_refusal(&out, &format!("wolf {flag} {file}")) {
+    if flag != "--checked" && lane_exit::skipped(&out, flag, &format!("wolf {flag} {file}")) {
         eprintln!(
             "SKIP {file} {flag}: {}",
             String::from_utf8_lossy(&out.stderr).trim()

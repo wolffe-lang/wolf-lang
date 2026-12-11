@@ -235,7 +235,7 @@ fn conform_run_verdicts_are_unchanged_by_the_site_line() {
             .args([flag, "--json"])
             .output()
             .expect("wolf runs");
-        if lane_exit::environment_refusal(&out, &format!("wolf {flag}")) {
+        if lane_exit::skipped(&out, flag, &format!("wolf {flag}")) {
             eprintln!(
                 "SKIP: environment cannot run {flag}: {}",
                 String::from_utf8_lossy(&out.stderr).trim()

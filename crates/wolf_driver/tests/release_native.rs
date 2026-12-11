@@ -69,7 +69,7 @@ fn lane(file: &Path, flag: &str) -> Option<(String, String)> {
         cmd.arg("--std-root").arg(root);
     }
     let out = cmd.output().expect("wolf runs");
-    if lane_exit::environment_refusal(&out, &format!("wolf {flag}")) {
+    if lane_exit::skipped(&out, flag, &format!("wolf {flag}")) {
         eprintln!(
             "SKIP: environment cannot run {flag} on {}: {}",
             file.display(),

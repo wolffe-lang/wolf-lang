@@ -11,7 +11,7 @@ fn root() -> PathBuf {
 }
 
 fn unavailable(out: &Output, tier: &str) -> bool {
-    if !lane_exit::environment_refusal(out, tier) {
+    if !lane_exit::skipped(out, tier, tier) {
         return false;
     }
     let msg = String::from_utf8_lossy(&out.stderr);

@@ -58,7 +58,7 @@ fn record(entry: &Path, flag: &str) -> Option<Obs> {
         .arg("--json")
         .output()
         .expect("wolf runs");
-    if lane_exit::environment_refusal(&out, &format!("wolf {flag}")) && flag != "--checked" {
+    if lane_exit::skipped(&out, flag, &format!("wolf {flag}")) && flag != "--checked" {
         eprintln!(
             "SKIP: environment cannot run the {flag} lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -91,7 +91,7 @@ fn screen(entry: &Path, release: bool) -> Option<String> {
         let end = code.find(']').expect("a closed code bracket");
         return Some(format!("fail({})", &code[..end]));
     }
-    if lane_exit::environment_refusal(&out, "wolf run") {
+    if lane_exit::skipped(&out, lane_exit::Machine::tier(release), "wolf run") {
         eprintln!(
             "SKIP: environment cannot link for `wolf run`: {}",
             stderr.trim()

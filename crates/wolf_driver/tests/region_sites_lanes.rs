@@ -140,7 +140,7 @@ fn build(entry: &Path, dir: &Path, release: bool) -> Built {
     if stderr.contains("error[") {
         return Built::Refused(stderr);
     }
-    if lane_exit::environment_refusal(&out, "wolf build") {
+    if lane_exit::skipped(&out, tier, "wolf build") {
         loud(&format!(
             "SKIP: {} --{tier}: this host cannot build the tier: {}",
             entry.display(),

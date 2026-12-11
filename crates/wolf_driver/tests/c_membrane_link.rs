@@ -88,7 +88,7 @@ fn wolf_objects(src: &Path, tier: &str, dir: &Path) -> Option<Vec<PathBuf>> {
     }
     let out = cmd.output().expect("wolf runs");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    let refusal = lane_exit::environment_refusal(&out, &format!("wolf build --emit=obj ({tier})"));
+    let refusal = lane_exit::skipped(&out, tier, &format!("wolf build --emit=obj ({tier})"));
     if refusal && tier == "release" && stderr.contains("release tier targets") {
         eprintln!(
             "SKIP: the release tier refuses this host: {}",

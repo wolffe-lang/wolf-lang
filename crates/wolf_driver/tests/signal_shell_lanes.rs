@@ -225,7 +225,7 @@ fn build(entry: &Path, dir: &Path, release: bool) -> Option<PathBuf> {
         "wolf build {} refused the program (a compile error is the defect, never a skip):\n{stderr}",
         entry.display()
     );
-    if lane_exit::environment_refusal(&out, "wolf build") {
+    if lane_exit::skipped(&out, lane_exit::Machine::tier(release), "wolf build") {
         eprintln!(
             "SKIP: environment cannot build the {} tier: {}",
             if release { "release" } else { "native" },
@@ -417,7 +417,7 @@ number_interrupt: true\nnumber_kill: true\npid: true\nppid: true\n";
         let mut cmd = Command::new(wolf());
         cmd.arg("conform-run").arg(&entry).arg(flag).arg("--json");
         let out = run(cmd, &dir);
-        if flag != "--checked" && lane_exit::environment_refusal(&out, &format!("wolf {flag}")) {
+        if flag != "--checked" && lane_exit::skipped(&out, flag, &format!("wolf {flag}")) {
             eprintln!(
                 "SKIP: environment cannot run the {flag} lane: {}",
                 String::from_utf8_lossy(&out.stderr).trim()

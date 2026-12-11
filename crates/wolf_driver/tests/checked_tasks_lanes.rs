@@ -146,7 +146,11 @@ fn compiled(entry: &Path, release: bool) -> Option<Obs> {
     }
     let out = cmd.output().expect("wolf runs");
     let what = if release { "--release" } else { "--native" };
-    if lane_exit::environment_refusal(&out, &format!("wolf {what}")) {
+    if lane_exit::skipped(
+        &out,
+        lane_exit::Machine::tier(release),
+        &format!("wolf {what}"),
+    ) {
         eprintln!(
             "SKIP: environment cannot run the {what} lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()

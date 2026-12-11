@@ -70,7 +70,7 @@ fn lane(entry: &Path, flag: &str) -> Option<Obs> {
         .arg("--json")
         .output()
         .expect("wolf runs");
-    if flag != "--checked" && lane_exit::environment_refusal(&out, &format!("wolf {flag}")) {
+    if flag != "--checked" && lane_exit::skipped(&out, flag, &format!("wolf {flag}")) {
         eprintln!(
             "SKIP: environment cannot run the {flag} lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -131,7 +131,7 @@ fn lupin_says(entry: &Path) -> Option<Obs> {
 /// never one. (Only the linux witness builds a program itself.)
 #[cfg(target_os = "linux")]
 fn unavailable(out: &std::process::Output, tier: &str) -> bool {
-    if !lane_exit::environment_refusal(out, tier) {
+    if !lane_exit::skipped(out, tier, tier) {
         return false;
     }
     let msg = String::from_utf8_lossy(&out.stderr);

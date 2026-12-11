@@ -49,7 +49,7 @@ fn compiled(row: &str) -> Vec<(&'static str, serde_json::Value, String)> {
             .arg(entry(row))
             .output()
             .expect("run wolf");
-        if machine != "--checked" && lane_exit::environment_refusal(&out, machine) {
+        if machine != "--checked" && lane_exit::skipped(&out, machine, machine) {
             assert!(
                 std::env::var_os("WOLF_TEST_NATIVE_REQUIRE").is_none(),
                 "required {machine} unavailable: {}",

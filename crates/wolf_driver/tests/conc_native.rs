@@ -73,7 +73,7 @@ fn native_tier(file: &str, seed: Option<u64>, midend: bool, release: bool) -> Op
         cmd.arg(format!("--seed={s}"));
     }
     let out = cmd.output().expect("wolf runs");
-    if lane_exit::environment_refusal(&out, "wolf conform-run") {
+    if lane_exit::skipped(&out, lane_exit::Machine::tier(release), "wolf conform-run") {
         eprintln!(
             "SKIP: environment cannot run the native lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()

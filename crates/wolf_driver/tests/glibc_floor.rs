@@ -82,7 +82,7 @@ fn build_and_run(src: &Path, release: bool) -> Option<PathBuf> {
     cmd.env_remove("WOLF_LD");
     let built = cmd.output().expect("wolf runs");
     if !built.status.success() {
-        if lane_exit::environment_refusal(&built, "wolf build") {
+        if lane_exit::skipped(&built, tier, "wolf build") {
             eprintln!(
                 "SKIP: {stem} on the {tier} tier: this host cannot build it: {}",
                 String::from_utf8_lossy(&built.stderr).trim()

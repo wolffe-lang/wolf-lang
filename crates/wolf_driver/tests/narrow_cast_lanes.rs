@@ -194,7 +194,7 @@ fn wolfgang(dir: &Path, flag: &str) -> Lane {
     if let Some(obs) = parse(&out.stdout) {
         return Lane::Ran(obs);
     }
-    if flag != "--checked" && lane_exit::environment_refusal(&out, &format!("wolf {flag}")) {
+    if flag != "--checked" && lane_exit::skipped(&out, flag, &format!("wolf {flag}")) {
         return Lane::Skip(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     panic!(

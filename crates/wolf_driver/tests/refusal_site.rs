@@ -45,7 +45,7 @@ fn record(entry: &Path, lane: &str, std: Option<&Path>) -> Option<serde_json::Va
         cmd.arg("--std-root").arg(std);
     }
     let out = cmd.output().expect("wolf runs");
-    if lane != "--checked" && lane_exit::environment_refusal(&out, lane) {
+    if lane != "--checked" && lane_exit::skipped(&out, lane, lane) {
         eprintln!(
             "SKIP: {lane} is unavailable: {}",
             String::from_utf8_lossy(&out.stderr)

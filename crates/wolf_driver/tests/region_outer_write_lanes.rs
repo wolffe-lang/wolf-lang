@@ -135,7 +135,7 @@ fn lane(entry: &Path, flag: &str) -> Option<Obs> {
         .arg("--json")
         .output()
         .expect("wolf runs");
-    if lane_exit::environment_refusal(&out, &format!("wolf {flag}")) && flag != "--checked" {
+    if lane_exit::skipped(&out, flag, &format!("wolf {flag}")) && flag != "--checked" {
         eprintln!(
             "SKIP: environment cannot run the {flag} lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -578,7 +578,7 @@ fn build(dir: &Path, release: bool) -> Option<PathBuf> {
         cmd.arg("--release");
     }
     let out = cmd.output().expect("wolf build runs");
-    if lane_exit::environment_refusal(&out, "wolf build") {
+    if lane_exit::skipped(&out, tier, "wolf build") {
         eprintln!(
             "SKIP: the {tier} tier cannot build here: {}",
             String::from_utf8_lossy(&out.stderr).trim()

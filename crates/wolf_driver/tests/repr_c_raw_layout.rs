@@ -169,7 +169,7 @@ fn lane(src: &Path, flag: &str) -> Option<(String, String, String)> {
         .args([flag, "--json"])
         .output()
         .expect("wolf runs");
-    if lane_exit::environment_refusal(&out, &format!("wolf {flag}")) && flag != "--checked" {
+    if lane_exit::skipped(&out, flag, &format!("wolf {flag}")) && flag != "--checked" {
         eprintln!(
             "SKIP: environment cannot run {flag}: {}",
             String::from_utf8_lossy(&out.stderr).trim()

@@ -78,7 +78,7 @@ fn run_in(mut cmd: Command, dir: &Path) -> Output {
 /// The environment skip, strictly (#550, #571): an exit 2 is a skip
 /// only when the host cannot run the tier; a compile error never is.
 fn unavailable(out: &Output, tier: &str) -> bool {
-    if !lane_exit::environment_refusal(out, tier) {
+    if !lane_exit::skipped(out, tier, tier) {
         return false;
     }
     let msg = String::from_utf8_lossy(&out.stderr);

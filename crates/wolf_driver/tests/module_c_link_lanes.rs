@@ -51,7 +51,7 @@ fn wolfgang(dir: &Path, flag: &str) -> Option<serde_json::Value> {
         return Some(r);
     }
     let what = format!("wolf conform-run {flag} in {}", dir.display());
-    if flag != "--checked" && lane_exit::environment_refusal(&out, &what) {
+    if flag != "--checked" && lane_exit::skipped(&out, flag, &what) {
         eprintln!(
             "SKIP {what}: {}",
             String::from_utf8_lossy(&out.stderr).trim()

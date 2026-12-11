@@ -421,7 +421,7 @@ fn run_built(entry: &Path, release: bool, deadline: Duration) -> Option<(Option<
         !stderr.contains("error["),
         "wolf build ({tier}): the witness does not compile: {stderr}"
     );
-    if lane_exit::environment_refusal(&out, &format!("wolf build ({tier})")) {
+    if lane_exit::skipped(&out, tier, &format!("wolf build ({tier})")) {
         eprintln!(
             "SKIP: environment cannot build the {tier} lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()

@@ -91,7 +91,7 @@ fn collect(tier: &str) -> Option<Runs> {
                 .env("WOLF_RT_LIB", rt.expect("matching static runtime required"));
         }
         let out = b.output().expect("wolf build");
-        if tier == "release" && lane_exit::environment_refusal(&out, tier) {
+        if tier == "release" && lane_exit::skipped(&out, tier, tier) {
             eprintln!("SKIP: release: {}", String::from_utf8_lossy(&out.stderr));
             return None;
         }

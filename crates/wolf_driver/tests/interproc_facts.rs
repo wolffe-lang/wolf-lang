@@ -81,7 +81,7 @@ fn run(dir: &Path, release: bool) -> Option<(i32, String)> {
         args.insert(1, "--release".to_string());
     }
     let st = Command::new(wolf()).args(&args).output().expect("spawn");
-    if lane_exit::environment_refusal(&st, "wolf build") {
+    if lane_exit::skipped(&st, lane_exit::Machine::tier(release), "wolf build") {
         return None;
     }
     assert!(
