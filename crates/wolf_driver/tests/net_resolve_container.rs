@@ -454,18 +454,18 @@ fn every_machine(
                 .stdin(Stdio::null())
                 .output()
                 .expect("wolf build");
-            assert!(
-                built.status.success() || std::env::var_os("WOLF_TEST_NATIVE_REQUIRE").is_none(),
-                "required {machine} build failed: {}",
-                String::from_utf8_lossy(&built.stderr)
-            );
-            if !built.status.success() {
+            if lane_exit::skipped(&built, machine, "wolf build") {
                 loud(&format!(
                     "SKIP: {row} {machine}: {}",
                     String::from_utf8_lossy(&built.stderr).trim()
                 ));
                 continue;
             }
+            assert!(
+                built.status.success(),
+                "{machine} build failed: {}",
+                String::from_utf8_lossy(&built.stderr)
+            );
             contained(engine, dir, &[], &[&format!("/w/a-{machine}")])
         };
         ran += 1;
