@@ -114,7 +114,11 @@ not move is still tested in full at least every seventh night.
   them (`--refuse-skips`, `--require=native,release`), and `cargo xtask ci`
   refuses a test step in which a machine the host serves ran no row.
   `lanes_census.rs` fails any test file that gets `wolf`, builds the runtime
-  or judges a refusal on its own.
+  or judges a refusal on its own. A test that runs `wolf` from a directory of
+  its own places it there with `lane_exit::wolf_in(dir)`, and a fake tool
+  with `lane_exit::write_exe`: both write the file through a `cp` child, so a
+  test thread that forks meanwhile cannot hold it open for writing, which
+  Linux would refuse to run (`Text file busy`, #928).
 
 ## Toolchain
 - Pinned in `rust-toolchain.toml` (rustup/CI) and `rust-version` (everyone).
