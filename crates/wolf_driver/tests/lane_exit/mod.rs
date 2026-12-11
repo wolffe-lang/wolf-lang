@@ -27,6 +27,12 @@
 //! archive is replaced at most once per `wolf` build, while every reader
 //! that came through [`wolf`] waits.
 //!
+//! **1b. `wolf` in a directory of a test's own** ([`wolf_in`], and
+//! [`write_exe`] for a fake tool `wolf` runs). The copy is written by a `cp`
+//! child, never by this process (wolf-lang#928): a child that another test
+//! thread forks keeps this process's descriptors until its exec, and Linux
+//! refuses to run a file held open for writing.
+//!
 //! **2. A skip is asked for by name** ([`skipped`]). `wolf` exits 2 when a
 //! host cannot run a machine, and also on an internal compiler error
 //! (wolf-lang#471), a link error (wolf-lang#620) and a compile error. A
@@ -59,7 +65,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -466,17 +472,43 @@ pub fn write_exe(path: &Path, text: &str, mode: u32) {
         .unwrap_or_else(|e| panic!("lane_exit: cannot chmod {}: {e}", path.display()));
 }
 
-/// `src` copied to `dest` (replaced), with `src`'s permissions, `during`
-/// called while the bytes are written: in this process, as
-/// `std::fs::copy` does. [`wolf_in`] and [`write_exe`] place through it.
+/// `src` copied to `dest` (replaced), with `src`'s mode less the umask, and
+/// `during` called while the bytes are written. [`wolf_in`] and
+/// [`write_exe`] place through it. On unix the copy is a `cp` child's, so
+/// this process never holds `dest` open for writing: a child that another
+/// test thread forks keeps every descriptor this process has until its own
+/// exec, and Linux refuses to run a file that any process holds open for
+/// writing (`Text file busy`, wolf-lang#928). Windows starts a child
+/// without a fork and opens files uninheritable, so it copies in this
+/// process.
 pub fn place(src: &Path, dest: &Path, during: &mut dyn FnMut()) -> std::io::Result<()> {
     let _ = std::fs::remove_file(dest);
-    let mut from = File::open(src)?;
-    let mut to = File::create(dest)?;
-    std::io::copy(&mut from, &mut to)?;
-    to.set_permissions(from.metadata()?.permissions())?;
-    during();
-    drop(to);
+    #[cfg(unix)]
+    {
+        let cp = Command::new("cp")
+            .arg(src)
+            .arg(dest)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        during();
+        let out = cp.wait_with_output()?;
+        if !out.status.success() {
+            return Err(std::io::Error::other(format!(
+                "`cp {} {}`: {}: {}",
+                src.display(),
+                dest.display(),
+                out.status,
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::copy(src, dest)?;
+        during();
+    }
     Ok(())
 }
 
