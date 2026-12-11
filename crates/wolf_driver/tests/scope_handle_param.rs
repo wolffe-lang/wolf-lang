@@ -277,6 +277,8 @@ struct Bounded {
     elapsed: Duration,
     stdout: String,
     stderr: String,
+    /// `None` when the run hung and was killed.
+    status: Option<std::process::ExitStatus>,
 }
 
 /// One `wolf` invocation, bounded by [`CAP`], reporting whether it
@@ -326,12 +328,13 @@ fn bounded(wolf: &Path, args: &[&str]) -> Bounded {
     // child from a zombie into nothing, which matters here more than
     // most because the thing being killed is a deadlocked program
     // (`clippy::zombie_processes` asks for exactly this).
-    let _ = child.wait();
+    let status = child.wait().ok().filter(|_| !hung);
     Bounded {
         hung,
         elapsed,
         stdout: std::fs::read_to_string(&op).unwrap_or_default(),
         stderr: std::fs::read_to_string(&ep).unwrap_or_default(),
+        status,
     }
 }
 
@@ -355,18 +358,20 @@ fn kill_tree(child: &mut Child) {
 }
 
 /// A lane this HOST does not serve refuses BY NAME and is a loud skip,
-/// not a verdict — the s59 pattern every conc test uses, so this gate
-/// starts passing the moment a port lands rather than needing an edit.
-/// A skip is only ever read off a record that ARRIVED: a lane that hung
-/// is a failure whatever its stderr would have said.
-fn refused_by_name(b: &Bounded) -> bool {
-    [
-        "native codegen targets",
-        "windows-native serves no",
-        "release tier targets linux/x86-64",
-    ]
-    .iter()
-    .any(|m| b.stderr.contains(m))
+/// not a verdict, so this gate starts passing the moment a port lands
+/// rather than needing an edit; `lane_exit` decides it against the host
+/// (wolf-lang#1366). A skip is only ever read off a record that ARRIVED:
+/// a lane that hung is a failure whatever its stderr would have said.
+fn refused_by_name(b: &Bounded, lane: &str) -> bool {
+    let Some(status) = b.status else {
+        return false;
+    };
+    let out = std::process::Output {
+        status,
+        stdout: b.stdout.clone().into_bytes(),
+        stderr: b.stderr.clone().into_bytes(),
+    };
+    lane_exit::skipped(&out, lane, lane)
 }
 
 /// **wolf-lang#431**, as the program behaves: every lane REACHES a
@@ -416,7 +421,7 @@ fn every_lane_bounds_a_scope_handle_passed_as_a_parameter() {
             hung.push(format!("{lane} (killed at {}s)", b.elapsed.as_secs()));
             continue;
         }
-        if refused_by_name(&b) {
+        if refused_by_name(&b, lane) {
             eprintln!(
                 "SKIP: the {lane} lane refuses this host by name: {}",
                 b.stderr.trim()
@@ -486,7 +491,7 @@ fn a_task_capture_survives_a_scope_handle_passed_as_a_parameter() {
             !b.hung,
             "{lane}: the capture witness must not hang (wolf-lang#431)"
         );
-        if refused_by_name(&b) {
+        if refused_by_name(&b, lane) {
             eprintln!("SKIP: the {lane} lane refuses this host by name");
             continue;
         }

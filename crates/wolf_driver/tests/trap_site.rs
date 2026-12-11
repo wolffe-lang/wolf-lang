@@ -69,16 +69,21 @@ fn build_and_run(dir: &Path, release: bool) -> Option<(String, Option<i32>)> {
         cmd.arg("--release");
     }
     let out = cmd.output().expect("wolf runs");
+    if lane_exit::skipped(&out, lane_exit::Machine::tier(release), "wolf build") {
+        eprintln!(
+            "SKIP: environment cannot build (release={release}): {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        return None;
+    }
     if !out.status.success() {
         let msg = String::from_utf8_lossy(&out.stderr);
         assert!(
-            msg.contains("cannot compile this yet")
-                || msg.contains("not found")
-                || msg.contains("release tier targets linux/x86-64"),
+            msg.contains("cannot compile this yet"),
             "wolf build failed for a non-environment reason:\n{msg}"
         );
         eprintln!(
-            "SKIP: environment cannot build (release={release}): {}",
+            "SKIP: the compiler refuses this construct (release={release}): {}",
             msg.trim()
         );
         return None;
@@ -185,16 +190,21 @@ fn cached_release_rebuild_reports_the_shifted_site() {
             .arg(&exe)
             .output()
             .expect("wolf runs");
+        if lane_exit::skipped(&out, lane_exit::Machine::Release, "wolf build --release") {
+            eprintln!(
+                "SKIP: environment cannot build the release tier: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+            return false;
+        }
         if !out.status.success() {
             let msg = String::from_utf8_lossy(&out.stderr);
             assert!(
-                msg.contains("cannot compile this yet")
-                    || msg.contains("not found")
-                    || msg.contains("release tier targets linux/x86-64"),
+                msg.contains("cannot compile this yet"),
                 "wolf build failed for a non-environment reason:\n{msg}"
             );
             eprintln!(
-                "SKIP: environment cannot build the release tier: {}",
+                "SKIP: the compiler refuses this construct on the release tier: {}",
                 msg.trim()
             );
             return false;
@@ -248,16 +258,6 @@ fn conform_run_verdicts_are_unchanged_by_the_site_line() {
             String::from_utf8_lossy(&out.stderr)
         );
         let rec: serde_json::Value = serde_json::from_slice(&out.stdout).expect("record parses");
-        // The release tier refuses this HOST by name (linux/x86-64
-        // only): a loud skip, not a verdict (the s59 shape shared
-        // with release_native.rs).
-        if flag == "--release"
-            && rec["verdict"] == "unsupported"
-            && String::from_utf8_lossy(&out.stderr).contains("release tier targets linux/x86-64")
-        {
-            eprintln!("SKIP: the release tier refuses this host");
-            continue;
-        }
         assert_eq!(
             rec["verdict"].as_str(),
             Some("trap(bounds)"),

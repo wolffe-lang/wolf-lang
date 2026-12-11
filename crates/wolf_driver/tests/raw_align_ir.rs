@@ -51,13 +51,11 @@ fn release_ir(case: &str, src: &Path) -> Option<String> {
         .output()
         .expect("wolf runs");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    let off_matrix = !(cfg!(all(target_os = "linux", target_arch = "x86_64"))
-        || cfg!(all(target_os = "macos", target_arch = "aarch64")));
-    if off_matrix && !out.status.success() {
-        assert!(
-            stderr.contains("this host cannot run the release tier"),
-            "off the release tier's matrix the build must be refused by name: {stderr}"
-        );
+    if lane_exit::skipped(
+        &out,
+        lane_exit::Machine::Release,
+        "wolf build --emit=llvm-ir",
+    ) {
         eprintln!(
             "SKIP: the release tier does not target this host: {}",
             stderr.trim()
