@@ -42,27 +42,11 @@ fn witness(dir: &str) -> PathBuf {
         .join("main.lu")
 }
 
-fn ensure_rt_staticlib() {
-    let bin_dir = Path::new(wolf()).parent().unwrap().to_path_buf();
-    let lib = bin_dir.join("libwolf_rt.a");
-    if lib.exists() {
-        return;
-    }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let st = Command::new("cargo")
-        .args(["build", "-p", "wolf_rt", "--quiet"])
-        .current_dir(&root)
-        .status()
-        .expect("cargo runs");
-    assert!(st.success(), "building wolf_rt");
-}
-
 /// One conform-run of `dir` on `lane` (`--native` or `--release`);
 /// `midend` selects the whole-program phase or the per-module
 /// partition (`WOLF_MIDEND=0`). `None` only on an environment refusal
 /// (exit 2 naming no ICE and no symbol), reported loudly.
 fn lane(dir: &str, flag: &str, midend: bool) -> Option<serde_json::Value> {
-    ensure_rt_staticlib();
     let mut cmd = Command::new(wolf());
     cmd.arg("conform-run")
         .arg(witness(dir))

@@ -8,11 +8,6 @@ use std::process::{Command, Output};
 
 #[test]
 fn script_cache_distinguishes_cold_selections_and_compilation_tiers() {
-    let status = Command::new(env!("CARGO"))
-        .args(["build", "-p", "wolf_rt"])
-        .status()
-        .unwrap();
-    assert!(status.success());
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "script-layout-{}-{}",
         std::process::id(),

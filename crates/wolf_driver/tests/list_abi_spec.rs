@@ -227,24 +227,14 @@ fn the_chapter_states_the_runtime_header_layout() {
     );
 }
 
-/// `libwolf_rt.a` beside the test's `wolf`, built by cargo as the other
-/// link tests build it, unless `WOLF_RT_ARCHIVE` names another.
+/// The runtime archive the test's `wolf` links (`lane_exit::runtime()`),
+/// unless `WOLF_RT_ARCHIVE` names another.
 #[cfg(unix)]
 fn archive() -> PathBuf {
     if let Some(p) = std::env::var_os("WOLF_RT_ARCHIVE") {
         return PathBuf::from(p);
     }
-    let status = Command::new(env!("CARGO"))
-        .args(["build", "--quiet", "-p", "wolf_rt"])
-        .status()
-        .expect("cargo builds wolf_rt");
-    assert!(status.success(), "wolf_rt staticlib build failed");
-    let rt = Path::new(lane_exit::wolf())
-        .parent()
-        .expect("wolf has a directory")
-        .join("libwolf_rt.a");
-    assert!(rt.is_file(), "libwolf_rt.a beside wolf: {}", rt.display());
-    rt
+    lane_exit::runtime().to_path_buf()
 }
 
 /// The list entries the archive DEFINES (text symbols), with a Mach-O

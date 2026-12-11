@@ -80,9 +80,6 @@ fn read_lends_do_not_reserve_a_struct_sized_frame() {
         );
         return;
     }
-    run(Command::new(env!("CARGO"))
-        .current_dir(root())
-        .args(["build", "-j4", "-p", "wolf_rt"]));
     let dir = std::env::temp_dir().join(format!("wolf-read-lend-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("scratch directory");
     for release in [false, true] {

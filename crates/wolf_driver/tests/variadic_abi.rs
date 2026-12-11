@@ -69,20 +69,7 @@ fn objects(dir: &Path, release: bool, none: bool) -> Vec<PathBuf> {
     objects
 }
 fn rt_archive() -> PathBuf {
-    let directory = Path::new(wolf()).parent().unwrap();
-    let mut command = Command::new(env!("CARGO"));
-    command.args(["build", "-p", "wolf_rt"]);
-    if directory.file_name().is_some_and(|n| n == "release") {
-        command.arg("--release");
-    }
-    checked(&mut command);
-    let archive = directory.join("libwolf_rt.a");
-    assert!(
-        archive.is_file(),
-        "runtime archive missing: {}",
-        archive.display()
-    );
-    archive
+    lane_exit::runtime().to_path_buf()
 }
 fn supported_host() -> bool {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {

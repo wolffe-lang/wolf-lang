@@ -41,13 +41,6 @@ fn dense_dispatch_preserves_holes_defaults_widths_and_boundaries() {
     source.push_str("}\n");
     let entry = dir.join("main.lu");
     std::fs::write(&entry, source).unwrap();
-    assert!(
-        Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .unwrap()
-            .success()
-    );
     for tier in ["--checked", "--native", "--release"] {
         let out = Command::new(lane_exit::wolf())
             .arg("conform-run")

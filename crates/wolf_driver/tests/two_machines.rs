@@ -101,11 +101,6 @@ fn fault_run(dir: &Path, exe: &str, depth: &str, fallback: bool) -> Option<Outpu
 #[test]
 #[cfg(unix)]
 fn stack_overflow_is_named_on_both_tiers_and_threads() {
-    let status = Command::new(env!("CARGO"))
-        .args(["build", "-p", "wolf_rt"])
-        .status()
-        .unwrap();
-    assert!(status.success());
     let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("s256-overflow");
     for (fixture, fallback) in [("deep", false), ("task", false), ("task", true)] {
         let dir = base.join(format!("{fixture}-{fallback}"));

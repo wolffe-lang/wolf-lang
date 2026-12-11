@@ -11,11 +11,6 @@ use std::process::Command;
 
 #[test]
 fn ordinary_coff_still_runs_and_cold_requests_are_refused_by_name() {
-    let status = Command::new(env!("CARGO"))
-        .args(["build", "-p", "wolf_rt"])
-        .status()
-        .unwrap();
-    assert!(status.success());
     let root =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("coff-layout-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();

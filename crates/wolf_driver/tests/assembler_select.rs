@@ -391,13 +391,6 @@ mod linux {
     #[test]
     fn fresh_package_links_and_runs_with_real_clef() {
         let Some(clef) = clef() else { return };
-        assert!(
-            Command::new(env!("CARGO"))
-                .args(["build", "-p", "wolf_rt"])
-                .status()
-                .unwrap()
-                .success()
-        );
         let dir = package("fresh real clef package");
         for release in [false, true] {
             let mut c = Command::new(lane_exit::wolf());
