@@ -27,7 +27,7 @@ fn four_machines(row: &str, stdout: &str) {
         .join("../../corpus")
         .join(row);
     for machine in ["--checked", "--native", "--release"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["conform-run", "--json", machine])
             .arg(&entry)
             .output()
@@ -236,7 +236,7 @@ fn compiled_records(row: &str) -> Vec<(&'static str, serde_json::Value)> {
         .join(row);
     let mut records = Vec::new();
     for machine in ["--checked", "--native", "--release"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["conform-run", "--json", machine])
             .arg(&entry)
             .output()

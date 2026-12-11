@@ -45,7 +45,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn fixture(name: &str) -> PathBuf {

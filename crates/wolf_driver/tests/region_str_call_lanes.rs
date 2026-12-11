@@ -45,7 +45,7 @@ fn the_copy_pin_names_only_the_measured_release_records() {
 }
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 #[derive(Debug)]

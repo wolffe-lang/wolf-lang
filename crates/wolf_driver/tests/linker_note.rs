@@ -13,6 +13,8 @@
 //! are Linux's: the hosted ELF link is the only one that runs `cc` this way.
 #![cfg(target_os = "linux")]
 
+mod lane_exit;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -47,7 +49,7 @@ fn staged(case: &str) -> (PathBuf, PathBuf) {
 
 /// The runtime archive the test binary links with, wherever the copy runs from.
 fn rt_lib() -> PathBuf {
-    Path::new(env!("CARGO_BIN_EXE_wolf"))
+    Path::new(lane_exit::wolf())
         .parent()
         .expect("wolf's directory")
         .join("libwolf_rt.a")
@@ -78,7 +80,7 @@ fn stderr(out: &Output) -> String {
 #[test]
 fn a_failed_default_link_never_recommends_cc() {
     let (dir, bin) = staged("default_cc_fails");
-    let out = build(Path::new(env!("CARGO_BIN_EXE_wolf")), &dir, &bin, &[]);
+    let out = build(Path::new(lane_exit::wolf()), &dir, &bin, &[]);
     let err = stderr(&out);
     assert_eq!(out.status.code(), Some(2), "the link fails:\n{err}");
     assert!(err.contains("failed linking"), "{err}");
@@ -97,7 +99,7 @@ fn a_failed_cc_link_names_the_ligature_beside_wolf() {
     let install = dir.join("install");
     std::fs::create_dir_all(&install).expect("mkdir install");
     let wolf = install.join("wolf");
-    std::fs::copy(env!("CARGO_BIN_EXE_wolf"), &wolf).expect("copy wolf");
+    std::fs::copy(lane_exit::wolf(), &wolf).expect("copy wolf");
     let ligature = install.join("ligature");
     write_exe(
         &ligature,

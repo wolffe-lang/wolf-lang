@@ -51,7 +51,7 @@ fn record_of(out: &Output, row: &str, machine: &str) -> serde_json::Value {
 fn compiled(row: &str) -> Vec<(&'static str, serde_json::Value, String)> {
     let mut runs = Vec::new();
     for machine in ["--checked", "--native", "--release"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["conform-run", "--json", machine])
             .arg(entry(row))
             .output()
@@ -341,7 +341,7 @@ fn wolf_test_rejects_a_module_that_forgot_a_constant() {
     for f in ["dialog_test.lu", "dialog/dialog.lu"] {
         std::fs::copy(src.join(f), dir.join(f)).expect("copy fixture");
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .arg("test")
         .arg("dialog_test.lu")
         .current_dir(&dir)
@@ -461,7 +461,7 @@ fn a_bare_variant_keeps_its_e0301() {
 fn the_unit_discard_decline_keeps_its_words() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/unit_tail_if/bare_tag.lu");
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .args(["conform-run", "--json", "--checked"])
         .arg(&fixture)
         .output()

@@ -5,10 +5,12 @@
 //! after `--version` answered with an error and no next step, and
 //! `wolf build --help` did not exist at all.
 
+mod lane_exit;
+
 use std::process::{Command, Output};
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn run(args: &[&str]) -> Output {

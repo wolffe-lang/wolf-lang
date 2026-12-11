@@ -35,7 +35,7 @@ pub struct LspChild {
 impl LspChild {
     /// `wolf lsp` from this build, environment inherited.
     pub fn start() -> LspChild {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+        let mut cmd = Command::new(super::lane_exit::wolf());
         cmd.arg("lsp");
         LspChild::spawn(cmd)
     }

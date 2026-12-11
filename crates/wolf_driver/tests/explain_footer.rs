@@ -4,11 +4,13 @@
 //! the parser's entry — worse than silence for the one reader the line
 //! exists to help, who has no way to tell they were misdirected.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 /// A fresh directory under the target tmpdir holding the named files.

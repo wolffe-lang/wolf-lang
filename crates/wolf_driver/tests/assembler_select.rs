@@ -1,6 +1,8 @@
 //! as02a: an explicit assembler is a program path, not a C driver or shell
 //! command. Failures are final. Real-clef rows are strict when
 //! WOLF_TEST_CLEF_REQUIRE=1; ordinary platform runs report their skip loudly.
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -17,7 +19,7 @@ fn package(name: &str) -> PathBuf {
 }
 
 fn build(dir: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_wolf"));
+    let mut c = Command::new(lane_exit::wolf());
     c.current_dir(dir).env_remove("WOLF_AS").args([
         "build",
         "main.lu",
@@ -398,7 +400,7 @@ mod linux {
         );
         let dir = package("fresh real clef package");
         for release in [false, true] {
-            let mut c = Command::new(env!("CARGO_BIN_EXE_wolf"));
+            let mut c = Command::new(lane_exit::wolf());
             c.current_dir(&dir)
                 .env("WOLF_AS", "/missing/env-tool")
                 .args([

@@ -25,7 +25,7 @@ fn unavailable(out: &Output, tier: &str) -> bool {
 #[test]
 fn indexed_read_keeps_the_callers_field() {
     for lane in ["--checked", "--native", "--release"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["conform-run", "--json", lane])
             .arg(root().join("corpus/memory/read_param_indexed_caller.lu"))
             .output()
@@ -117,7 +117,7 @@ fn stack_overflow_is_named_on_both_tiers_and_threads() {
         };
         std::fs::copy(source, dir.join("main.lu")).unwrap();
         for tier in ["native", "release"] {
-            let mut build = Command::new(env!("CARGO_BIN_EXE_wolf"));
+            let mut build = Command::new(lane_exit::wolf());
             build
                 .current_dir(&dir)
                 .args(["build", "main.lu", "-o", tier]);

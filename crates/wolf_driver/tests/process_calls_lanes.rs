@@ -65,7 +65,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 /// A `REPORT` line for the CI log even when the test passes: the

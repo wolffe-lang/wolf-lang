@@ -2,6 +2,7 @@
 //! These use the debug tier; the release tier has no source DWARF yet.
 #[path = "support/dwarf_variant_bytes.rs"]
 mod dwarf_variant_bytes;
+mod lane_exit;
 #[path = "support/oracle_gate.rs"]
 mod oracle_gate;
 
@@ -28,7 +29,7 @@ fn fixture(row: &str, src: &str, debug_frame: bool) -> Option<PathBuf> {
     let entry = dir.join("probe.lu");
     std::fs::write(&entry, src).unwrap();
     let exe = dir.join("probe");
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+    let mut cmd = Command::new(lane_exit::wolf());
     cmd.arg("build").arg("--no-cache");
     if debug_frame {
         cmd.arg("-g");

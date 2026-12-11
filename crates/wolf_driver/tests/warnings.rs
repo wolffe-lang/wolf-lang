@@ -12,11 +12,13 @@
 //! returned an error out of `main` exits with, and the two were
 //! indistinguishable at the process level until the clause ruled.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 /// A body whose dead `match` arm fires the E0802 warning.

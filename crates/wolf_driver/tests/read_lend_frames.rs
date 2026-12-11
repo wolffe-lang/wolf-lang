@@ -2,6 +2,8 @@
 //! A functional test alone cannot see this copy: the old compiler gave
 //! the right answer while reserving kilobytes for each read lend.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -90,7 +92,7 @@ fn read_lends_do_not_reserve_a_struct_sized_frame() {
             ("read_lend_value_semantics", "read-lend-values: ok\n"),
         ] {
             let bin = dir.join(format!("{file}-{tier}"));
-            let mut build = Command::new(env!("CARGO_BIN_EXE_wolf"));
+            let mut build = Command::new(lane_exit::wolf());
             build
                 .current_dir(root())
                 .arg("build")

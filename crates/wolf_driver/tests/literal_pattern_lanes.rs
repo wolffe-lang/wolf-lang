@@ -44,7 +44,7 @@ fn record_of(out: &Output, row: &str, machine: &str) -> serde_json::Value {
 fn compiled(row: &str) -> Vec<(&'static str, serde_json::Value, String)> {
     let mut runs = Vec::new();
     for machine in ["--checked", "--native", "--release"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["conform-run", "--json", machine])
             .arg(entry(row))
             .output()

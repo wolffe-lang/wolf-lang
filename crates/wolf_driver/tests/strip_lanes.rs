@@ -14,6 +14,8 @@
 //! Each host runs the rows for its own format and says why it stops on the others. The release
 //! tier runs where it targets the host (linux/x86-64 and macOS/aarch64).
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -70,7 +72,7 @@ fn scratch(tag: &str, src: &Path) -> PathBuf {
 }
 
 fn wolf(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_wolf"))
+    Command::new(lane_exit::wolf())
         .current_dir(dir)
         .args(args)
         .env("SHELL", "/bin/sh")
@@ -457,7 +459,7 @@ fn a_warm_script_does_not_ignore_strip() {
     std::fs::write(&source, "#!/usr/bin/env wolf\nfn main() -> int { 0 }\n")
         .expect("write the script");
     let call = |flags: &[&str]| -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["run", "--verbose"])
             .args(flags)
             .arg(&source)
@@ -506,7 +508,7 @@ fn a_freestanding_build_refuses_strip_by_name() {
     std::fs::write(dir.join("f.lu"), "export fn helper(x: i64) -> i64 { x }\n").unwrap();
     for level in ["--strip=debug", "--strip=all"] {
         for ld in [None, Some("ligature")] {
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+            let mut cmd = Command::new(lane_exit::wolf());
             cmd.current_dir(&dir)
                 .args([
                     "build",

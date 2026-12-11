@@ -18,6 +18,8 @@
 //! host by name, so there the rows read the same report from a refused
 //! build: every claim is still checked, and only that refusal is accepted.
 
+mod lane_exit;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -53,7 +55,7 @@ fn build(name: &str) -> (bool, String) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch directory");
     std::fs::copy(fixture(name), dir.join("p.lu")).expect("copy the fixture");
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .current_dir(&dir)
         .args([
             "build",

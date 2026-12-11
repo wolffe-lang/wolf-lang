@@ -1,4 +1,6 @@
 //! ld02b: opt-in cc-shaped linker protocol and process-level refusal witnesses.
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -18,7 +20,7 @@ fn package(name: &str) -> PathBuf {
 }
 
 fn build(dir: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_wolf"));
+    let mut c = Command::new(lane_exit::wolf());
     c.current_dir(dir)
         .env_remove("WOLF_LD")
         .env_remove("CC")
@@ -298,7 +300,7 @@ mod linux {
     #[test]
     fn run_uses_selected_linker_before_entry() {
         let dir = package("run");
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .current_dir(&dir)
             .env("WOLF_LD", "/missing/env")
             .args(["run", "--linker=cc", "main.lu"])
@@ -374,7 +376,7 @@ mod linux {
 
     /// `build` with the object cache on.
     fn cached(dir: &Path) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_wolf"));
+        let mut c = Command::new(lane_exit::wolf());
         c.current_dir(dir)
             .env_remove("WOLF_LD")
             .env_remove("CC")

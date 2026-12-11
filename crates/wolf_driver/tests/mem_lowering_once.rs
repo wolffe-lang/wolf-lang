@@ -10,6 +10,8 @@
 //! (a `spawn proc` and capturing closures) to WIR, the checked bodies have
 //! exactly as many `mem/lower` rows as `mem/check` rows.
 
+mod lane_exit;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
@@ -22,7 +24,7 @@ fn a_native_build_lowers_each_body_once() {
     let entry = dir.join("procs.lu");
     std::fs::copy(&src, &entry).expect("copy corpus/procs.lu");
     let timings = dir.join("timings.json");
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .arg("build")
         .arg(&entry)
         .arg("--emit=wir")

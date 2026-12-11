@@ -13,6 +13,8 @@
 //!   builds, or the archive named by `WOLF_RT_ARCHIVE` (a shipped
 //!   release's `libwolf_rt.a`, any target `nm` can read).
 
+mod lane_exit;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -237,7 +239,7 @@ fn archive() -> PathBuf {
         .status()
         .expect("cargo builds wolf_rt");
     assert!(status.success(), "wolf_rt staticlib build failed");
-    let rt = Path::new(env!("CARGO_BIN_EXE_wolf"))
+    let rt = Path::new(lane_exit::wolf())
         .parent()
         .expect("wolf has a directory")
         .join("libwolf_rt.a");

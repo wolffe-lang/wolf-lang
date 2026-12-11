@@ -31,13 +31,15 @@
 //! need a unix C driver (`cc`) and are compiled only on unix; rows that
 //! link and run need the matching host and are compiled only there.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const TARGET: &str = "x86_64-unknown-none";
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn fixture(dir: &str, name: &str) -> PathBuf {

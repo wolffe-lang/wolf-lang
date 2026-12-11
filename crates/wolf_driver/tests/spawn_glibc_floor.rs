@@ -80,7 +80,7 @@ const NO_SPAWN: &str = r#"fn main() -> !int {
 const ANCHOR: &str = "__wolf_rt_pidfd_absent_anchor";
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn scratch(test: &str) -> PathBuf {

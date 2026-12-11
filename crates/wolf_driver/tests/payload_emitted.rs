@@ -2,6 +2,8 @@
 //! Marker callbacks expose no counts to the Wolf source and add no runtime ABI.
 #![cfg(feature = "payload-observe")]
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -85,7 +87,7 @@ fn run(release: bool) {
         .join(format!("payload-observer-{tier}-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::copy(fixture("main.lu"), directory.join("main.lu")).unwrap();
-    let mut build = Command::new(env!("CARGO_BIN_EXE_wolf"));
+    let mut build = Command::new(lane_exit::wolf());
     build
         .current_dir(&directory)
         .args(["build", "main.lu", "--emit=obj", "-o", "wolf.o"]);

@@ -31,7 +31,7 @@ fn lu_path(p: &Path) -> String {
 }
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 struct Obs {

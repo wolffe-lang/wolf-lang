@@ -32,7 +32,7 @@ use std::process::Command;
 use std::sync::Mutex;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 const ISSUE: &str = "wolf-lang#533";

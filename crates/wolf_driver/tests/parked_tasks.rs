@@ -47,7 +47,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn text(b: &[u8]) -> String {

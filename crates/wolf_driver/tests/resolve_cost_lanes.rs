@@ -16,6 +16,8 @@
 //! linear resolution red, and one disturbed child cannot move the median.
 #![cfg(unix)]
 
+mod lane_exit;
+
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -77,7 +79,7 @@ fn seconds(t: libc::timeval) -> f64 {
 fn resolve_cpu(dir: &Path) -> f64 {
     let stderr_path = dir.join("stderr.txt");
     let stderr = std::fs::File::create(&stderr_path).expect("create stderr file");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let mut child = Command::new(lane_exit::wolf())
         .args([
             "conform-run",
             "--deny-warnings",

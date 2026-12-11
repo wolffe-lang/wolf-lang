@@ -35,6 +35,8 @@
 //! WOLF_RT_NONE_REQUIRE=1, which every CI job sets. A failed build
 //! FAILS here, whatever its exit status (wolf-lang#550).
 
+mod lane_exit;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -45,7 +47,7 @@ use wolf_backend::target::{
 };
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn text(b: &[u8]) -> String {

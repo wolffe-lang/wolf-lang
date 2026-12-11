@@ -21,11 +21,13 @@
 //! refused BY NAME, which the gate asserts before it skips loudly; any
 //! other failure, and any refusal on linux or macOS, is red.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 /// `src` alone in a scratch directory (D32: a directory is one module),

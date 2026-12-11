@@ -1,6 +1,8 @@
 //! Whole-script cache hits must not bypass a changed layout request or tier.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+mod lane_exit;
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -28,7 +30,7 @@ fn script_cache_distinguishes_cold_selections_and_compilation_tiers() {
     )
     .unwrap();
     let call = |flags: &[&str]| -> Output {
-        Command::new(env!("CARGO_BIN_EXE_wolf"))
+        Command::new(lane_exit::wolf())
             .args(["run", "--verbose"])
             .args(flags)
             .arg(&source)

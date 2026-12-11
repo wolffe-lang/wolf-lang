@@ -20,11 +20,13 @@
 //! spelled bare, and nothing needs a linker except the halves that
 //! say so.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 /// The linking half needs `libwolf_rt.a` NEXT TO the `wolf` binary —

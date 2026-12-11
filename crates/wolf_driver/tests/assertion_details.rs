@@ -1,8 +1,10 @@
 //! #970/#958: failures retain their message and source coordinates.
+mod lane_exit;
+
 use std::process::Command;
 
 fn wolf() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_wolf"));
+    let mut command = Command::new(lane_exit::wolf());
     command
         .env_remove("WOLF_STD")
         .env_remove("WOLF_LD")

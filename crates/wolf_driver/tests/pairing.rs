@@ -28,6 +28,8 @@
 //!    the gate's teeth are exercised on every run of this suite, sibling
 //!    or not.
 
+mod lane_exit;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -70,7 +72,7 @@ fn the_pairing_file_is_well_formed() {
 #[test]
 fn version_output_prints_the_pairing_file() {
     let (version, pin) = pairing_fields();
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .arg("--version")
         .output()
         .expect("wolf --version runs");
@@ -286,7 +288,7 @@ fn an_absent_sibling_is_a_skip_on_a_bare_box_and_a_red_where_one_was_arranged() 
 /// alike, while a malformed line fails everywhere.
 #[test]
 fn the_first_version_line_tells_the_build_truth() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .arg("--version")
         .output()
         .expect("wolf --version runs");

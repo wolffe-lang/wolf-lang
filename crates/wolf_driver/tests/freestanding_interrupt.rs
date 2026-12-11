@@ -39,6 +39,8 @@
 //! clause it holds the trampoline to (`[abi.interrupt]` did not exist).
 //! A failed build FAILS here, whatever its exit status (wolf-lang#550).
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 
 /// The frame's fields, lowest address first ([abi.interrupt] (3)).
@@ -145,7 +147,7 @@ mod objects {
     pub const TARGET: &str = "x86_64-unknown-none";
 
     fn wolf() -> &'static str {
-        env!("CARGO_BIN_EXE_wolf")
+        lane_exit::wolf()
     }
 
     fn text(b: &[u8]) -> String {

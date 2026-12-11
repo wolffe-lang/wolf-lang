@@ -9,6 +9,8 @@
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+mod lane_exit;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -49,7 +51,7 @@ fn placement(tier: &str, cold: bool, linker: Option<&str>, cache: bool) {
         .arg("-I")
         .arg(probe)
         .arg("--wolf")
-        .arg(env!("CARGO_BIN_EXE_wolf"))
+        .arg(lane_exit::wolf())
         .arg("--output")
         .arg(&root)
         .args(["--tier", tier]);
@@ -152,7 +154,7 @@ fn invalid_cold_requests_are_named_errors_not_ignored() {
         vec!["--cold-function="],
         vec!["--cold-function", "absent"],
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .arg("build")
             .arg(&src)
             .args(flags)
@@ -167,7 +169,7 @@ fn invalid_cold_requests_are_named_errors_not_ignored() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("--cold-function"));
     }
     std::fs::write(&src, "#[section(\".text.custom\")]\nfn helper(x: int) -> int { x }\nfn main() -> int { helper(0) }\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .arg("build")
         .arg(&src)
         .args(["--cold-function", "helper"])
@@ -176,7 +178,7 @@ fn invalid_cold_requests_are_named_errors_not_ignored() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("conflicts with its explicit section"));
     std::fs::write(&src, "export fn helper(x: i64) -> i64 { x }\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .arg("build")
         .arg(&src)
         .args([
@@ -202,7 +204,7 @@ fn cold_exports_and_callable_slots_cross_emission_objects() {
     std::fs::write(&source, "export fn foreign(x: i64) -> i64 { x + 1 }\nfn helper(x: int) -> int { x + 1 }\nfn main() { let f = helper; let a = f(3); let b = foreign(4); print(\"{a} {b}\") }\n").unwrap();
     for release in [false, true] {
         let exe = root.join(if release { "release" } else { "native" });
-        let mut command = Command::new(env!("CARGO_BIN_EXE_wolf"));
+        let mut command = Command::new(lane_exit::wolf());
         command.arg("build").arg(&source).arg("-o").arg(&exe).args([
             "--cold-function",
             "foreign",

@@ -29,7 +29,7 @@ fn scratch(name: &str) -> PathBuf {
 
 fn build(dir: &Path) -> Option<PathBuf> {
     let exe = dir.join("map-index");
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .arg("build")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/map_index/main.lu"))
         .arg("--no-cache")
@@ -154,7 +154,7 @@ fn indexed_map_observations_agree_with_checked_and_lupin() {
     let want = "0 128 299 -1 300 298 true 46322 901 -1 1\n";
     let mut commands = Vec::new();
     for tier in ["--checked", "--native", "--release"] {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+        let mut cmd = Command::new(lane_exit::wolf());
         cmd.args(["conform-run", "--json", tier]).arg(&fixture);
         commands.push((tier, cmd));
     }

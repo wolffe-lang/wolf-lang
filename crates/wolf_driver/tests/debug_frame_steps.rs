@@ -2,6 +2,8 @@
 //! Only opt-in, nonallocated .debug_frame is promised here, not .eh_frame or
 //! release-tier DWARF. Debuggers are independent instruction/unwind oracles;
 //! no compiler decoder is reused. Raw output and API records remain in fixtures.
+mod lane_exit;
+
 use object::{Object, ObjectSection, ObjectSymbol};
 use serde_json::{Value, json};
 use std::fs::{self, File};
@@ -243,7 +245,7 @@ fn fixture(name: &str, shape: Shape) -> Check<Fixture> {
     };
     fs::write(&source, body).map_err(|e| e.to_string())?;
     let (status, text) = run(
-        Command::new(env!("CARGO_BIN_EXE_wolf"))
+        Command::new(lane_exit::wolf())
             .args(["build", "-g", "--no-cache"])
             .arg(&source)
             .arg("-o")
@@ -430,7 +432,7 @@ fn ledger(fixture: &Fixture, row: &str) -> Check<bool> {
     // Linked FDE ranges above are still checked against the executable symbols.
     let object = fixture.dir.join("probe.o");
     let (status, text) = run(
-        Command::new(env!("CARGO_BIN_EXE_wolf"))
+        Command::new(lane_exit::wolf())
             .args(["build", "-g", "--no-cache", "--emit=obj"])
             .arg(fixture.dir.join("probe.lu"))
             .arg("-o")
@@ -930,7 +932,7 @@ fn x64_return_sequences_leave_no_cfi_gap() {
         let source = dir.join("probe.lu");
         fs::write(&source, PRESSURE_SOURCE).map_err(|e| e.to_string())?;
         let (status, text) = run(
-            Command::new(env!("CARGO_BIN_EXE_wolf"))
+            Command::new(lane_exit::wolf())
                 .args(["build", "-g", "--no-cache", "--emit=obj"])
                 .args(["--target", "x86_64-unknown-none"])
                 .arg(&source)

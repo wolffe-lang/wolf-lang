@@ -1,4 +1,6 @@
 //! #616: a maybe suggestion is visible, and an invalid file never succeeds.
+mod lane_exit;
+
 use std::process::Command;
 
 #[test]
@@ -9,7 +11,7 @@ fn maybe_fixes_are_reported_and_invalid_files_fail_even_with_apply() {
     let file = dir.join("main.lu");
     for apply in [false, true] {
         std::fs::write(&file, src).unwrap();
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+        let mut cmd = Command::new(lane_exit::wolf());
         cmd.arg("fix").arg(&file).env_remove("WOLF_STD");
         if apply {
             cmd.arg("--apply");
@@ -41,7 +43,7 @@ fn apply_rechecks_for_errors_uncovered_by_the_edits() {
         "fn main() {\n    let s = \"abc\"\n    let b = s[-1]\n    missing_name()\n}\n",
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .args(["fix", "--apply"])
         .arg(&file)
         .output()
@@ -62,7 +64,7 @@ fn invalid_without_a_suggestion_is_not_nothing_to_fix() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("main.lu");
     std::fs::write(&file, "fn main() {\n    missing_name()\n}\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .arg("fix")
         .arg(&file)
         .output()

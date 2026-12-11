@@ -4,6 +4,8 @@
 //! request is refused by name whatever the verbosity.
 #![cfg(windows)]
 
+mod lane_exit;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -24,7 +26,7 @@ fn ordinary_coff_still_runs_and_cold_requests_are_refused_by_name() {
     )
     .unwrap();
     let exe = root.join("ordinary.exe");
-    let built = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let built = Command::new(lane_exit::wolf())
         .arg("build")
         .arg(&source)
         .arg("-o")
@@ -45,7 +47,7 @@ fn ordinary_coff_still_runs_and_cold_requests_are_refused_by_name() {
     assert!(run.status.success());
     assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "17");
     // The object path runs through the same placement decision: silent.
-    let object = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let object = Command::new(lane_exit::wolf())
         .arg("build")
         .arg(&source)
         .arg("--emit=obj")
@@ -59,7 +61,7 @@ fn ordinary_coff_still_runs_and_cold_requests_are_refused_by_name() {
         "",
         "an ordinary build is silent"
     );
-    let verbose = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let verbose = Command::new(lane_exit::wolf())
         .arg("build")
         .arg(&source)
         .arg("-o")
@@ -76,7 +78,7 @@ fn ordinary_coff_still_runs_and_cold_requests_are_refused_by_name() {
     );
     for verbose in [false, true] {
         let rejected = root.join("cold.exe");
-        let mut command = Command::new(env!("CARGO_BIN_EXE_wolf"));
+        let mut command = Command::new(lane_exit::wolf());
         command
             .arg("build")
             .arg(&source)

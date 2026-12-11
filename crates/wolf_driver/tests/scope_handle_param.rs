@@ -79,6 +79,8 @@
 //! `tests/fixtures/scope_handle_param_capture/main.lu` (the same
 //! defect with a value to read instead of a deadlock to wait out).
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -202,7 +204,7 @@ fn spawn_env_operands(body: &str) -> Vec<String> {
 #[test]
 fn the_capture_record_outlives_the_scope_it_is_spawned_into() {
     let out = scratch().join("capture.wir");
-    let st = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let st = Command::new(lane_exit::wolf())
         .arg("build")
         .arg(fixture("scope_handle_param_capture"))
         .arg("--emit=wir")
@@ -532,7 +534,7 @@ fn a_task_capture_survives_a_scope_handle_passed_as_a_parameter() {
 #[test]
 fn the_gate_passes_a_scope_spawned_into_by_its_own_frame() {
     let out = scratch().join("local.wir");
-    let st = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let st = Command::new(lane_exit::wolf())
         .arg("build")
         .arg(fixture("scope_handle_local"))
         .arg("--emit=wir")

@@ -23,11 +23,13 @@
 //! why 473 corpus entries never found the bug. A test that writes its
 //! own fixture can.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 /// One `let` whose annotation and whose failing arm sit far apart on a

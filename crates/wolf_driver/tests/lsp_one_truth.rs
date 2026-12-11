@@ -4,6 +4,7 @@
 //! that makes "the compiler *is* the language server" (D34) a claim
 //! rather than a slogan (report 09 §conformance).
 
+mod lane_exit;
 mod lsp_client;
 
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use std::process::Command;
 use lsp_client::{LspChild, file_uri};
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn fixture(rel: &str) -> PathBuf {

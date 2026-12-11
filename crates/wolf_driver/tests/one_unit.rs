@@ -9,6 +9,8 @@
 //! the partition rows still read that report, and the rows that need a
 //! built program say so and stop.
 
+mod lane_exit;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -63,7 +65,7 @@ fn scratch(tag: &str, src: &Path) -> PathBuf {
 }
 
 fn wolf(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_wolf"))
+    Command::new(lane_exit::wolf())
         .current_dir(dir)
         .args(args)
         .output()
@@ -352,7 +354,7 @@ fn a_warm_script_does_not_ignore_the_flag() {
     )
     .expect("write the script");
     let call = |flags: &[&str]| -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["run", "--release", "--verbose"])
             .args(flags)
             .arg(&source)

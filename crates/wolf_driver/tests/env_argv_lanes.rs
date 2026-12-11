@@ -3,6 +3,8 @@
 //! Local runs belong inside the lane's own container; CI's runner is
 //! disposable. No signals, process groups or host process table probes.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -55,7 +57,7 @@ fn isolated(test: &str) -> bool {
 }
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 fn root(case: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("s261-{case}"));

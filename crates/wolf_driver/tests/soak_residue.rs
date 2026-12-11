@@ -43,7 +43,6 @@
 //! windows has no `net_listen_unix` (`[os.net.unix]`) — skipped there
 //! by name.
 
-#[cfg(unix)]
 mod lane_exit;
 
 #[cfg(unix)]
@@ -56,7 +55,7 @@ mod soak {
     use std::time::Duration;
 
     fn wolf() -> &'static str {
-        env!("CARGO_BIN_EXE_wolf")
+        lane_exit::wolf()
     }
 
     const DEFAULT_CYCLES: u64 = 1_000_000;

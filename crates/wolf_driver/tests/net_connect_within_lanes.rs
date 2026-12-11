@@ -119,7 +119,7 @@ fn finish(mut child: Child) -> (Option<Output>, Duration) {
 /// loud SKIP, refused under `WOLF_TEST_NATIVE_REQUIRE`), `Err` for a stall
 /// or a run with no record.
 fn conform(entry: &Path, machine: &str) -> Result<Option<serde_json::Value>, String> {
-    let child = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let child = Command::new(lane_exit::wolf())
         .args(["conform-run", "--json", machine])
         .arg(entry)
         .stdout(Stdio::piped())

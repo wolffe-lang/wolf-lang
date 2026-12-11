@@ -1,4 +1,6 @@
 //! Generic fields use their instantiated types when making an owned copy.
+mod lane_exit;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -22,7 +24,7 @@ fn check(case: &str, source: &str, expected: &str) {
     let runs: Vec<_> = ["--checked", "--native", "--release"]
         .into_iter()
         .map(|machine| {
-            let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+            let out = Command::new(lane_exit::wolf())
                 .args(["conform-run", "--json", machine])
                 .arg(&entry)
                 .output()
@@ -33,7 +35,7 @@ fn check(case: &str, source: &str, expected: &str) {
         .collect();
     let program = dir.join("program");
     let _ = std::fs::remove_file(&program);
-    let build = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let build = Command::new(lane_exit::wolf())
         .args(["build", "--release", "--one-unit", "--deny-warnings"])
         .arg(&entry)
         .arg("-o")

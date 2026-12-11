@@ -70,7 +70,7 @@ fn build_and_run(src: &Path, release: bool) -> Option<PathBuf> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch directory");
     let exe = dir.join(&stem);
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+    let mut cmd = Command::new(lane_exit::wolf());
     cmd.arg("build")
         .arg(src)
         .arg("--no-cache")

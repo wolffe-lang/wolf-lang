@@ -4,6 +4,8 @@
 //! Each witness must first fail on a compiler without the new builtins. The
 //! execution backends are selected explicitly; a compile error is never a skip.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -39,7 +41,7 @@ fn witness(name: &str, source: &str, setup: impl Fn(&Path)) {
             matches!(lane, "native" | "release" | "checked"),
             "unknown tier {lane}"
         );
-        let wolf = env!("CARGO_BIN_EXE_wolf");
+        let wolf = lane_exit::wolf();
         let out = if lane == "checked" {
             run(
                 Command::new(wolf)
@@ -607,7 +609,7 @@ fn main() -> !int {
         assert!(matches!(tier, "native" | "release" | "checked"));
         let binary = base.join(format!("race-{tier}"));
         if tier != "checked" {
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+            let mut cmd = Command::new(lane_exit::wolf());
             cmd.arg("build")
                 .arg(&entry)
                 .arg("--no-cache")
@@ -659,7 +661,7 @@ fn main() -> !int {
                 }
             });
             let mut cmd = if tier == "checked" {
-                let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+                let mut cmd = Command::new(lane_exit::wolf());
                 cmd.args(["conform-run", "--json", "--checked"]).arg(&entry);
                 cmd
             } else {

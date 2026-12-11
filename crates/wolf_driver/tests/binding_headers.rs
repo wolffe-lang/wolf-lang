@@ -1,5 +1,7 @@
 //! Execute scoped headers on the checked and native machines.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -26,7 +28,7 @@ fn fixture(name: &str, source: &str) -> PathBuf {
 }
 
 fn observe(path: &Path, flags: &[&str]) -> serde_json::Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .args(["conform-run", "--json"])
         .args(flags)
         .arg(path)
@@ -240,7 +242,7 @@ fn main() -> !int {
     let effects = |name: &str, source: &str| {
         let path = fixture(name, source);
         let output = path.with_extension("wir");
-        let result = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let result = Command::new(lane_exit::wolf())
             .arg("build")
             .arg(&path)
             .args(["--emit=wir", "--no-cache", "-o"])

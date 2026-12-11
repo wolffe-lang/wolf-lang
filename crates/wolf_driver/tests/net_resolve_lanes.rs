@@ -94,7 +94,7 @@ fn finish(mut child: Child) -> (Option<Output>, Duration) {
 }
 
 fn conform(entry: &Path, machine: &str) -> Result<Option<serde_json::Value>, String> {
-    let child = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let child = Command::new(lane_exit::wolf())
         .args(["conform-run", "--json", machine])
         .arg(entry)
         .stdout(Stdio::piped())

@@ -29,7 +29,7 @@ impl Drop for Scratch {
 }
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn corpus(rel: &str) -> PathBuf {

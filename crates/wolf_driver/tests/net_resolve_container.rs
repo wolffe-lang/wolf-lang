@@ -27,6 +27,8 @@
 //! prints `RAN <row> on N of 3 machines` on stderr.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
+mod lane_exit;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -38,7 +40,7 @@ fn loud(line: &str) {
 }
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn fixtures() -> PathBuf {

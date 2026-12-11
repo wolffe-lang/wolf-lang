@@ -44,7 +44,7 @@ const CHECKED_LIMIT: Duration = Duration::from_secs(20);
 const NATIVE_LIMIT: Duration = Duration::from_secs(60);
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn ensure_rt_staticlib() {

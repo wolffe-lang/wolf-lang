@@ -40,12 +40,14 @@
 //! - windows: `K32GetProcessMemoryInfo`'s `PeakWorkingSetSize` on the
 //!   child's handle, read after it exits and before the handle closes.
 
+mod lane_exit;
+
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 const MIB: u64 = 1 << 20;

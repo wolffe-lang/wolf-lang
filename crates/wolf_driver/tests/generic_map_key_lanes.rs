@@ -1,4 +1,6 @@
 //! Instantiating a generic wrapper does not widen Map's closed key set.
+mod lane_exit;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -18,7 +20,7 @@ fn reject(case: &str, source: &str) {
     let runs: Vec<_> = ["--checked", "--native", "--release"]
         .into_iter()
         .map(|machine| {
-            let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+            let out = Command::new(lane_exit::wolf())
                 .args(["conform-run", "--json", machine])
                 .arg(&entry)
                 .output()
@@ -29,7 +31,7 @@ fn reject(case: &str, source: &str) {
         .collect();
     let program = entry.with_file_name("program");
     let _ = std::fs::remove_file(&program);
-    let build = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let build = Command::new(lane_exit::wolf())
         .args(["build", "--release", "--one-unit", "--deny-warnings"])
         .arg(&entry)
         .arg("-o")
@@ -162,7 +164,7 @@ fn all_four_wrapped_keys_and_unconstrained_payloads_stay_valid() {
         ),
     );
     for machine in ["--checked", "--native", "--release"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["conform-run", "--json", machine])
             .arg(&entry)
             .output()
@@ -190,7 +192,7 @@ fn accepts(case: &str, source: &str) {
     );
     let entry = fixture(case, source);
     for machine in ["--checked", "--native", "--release"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["conform-run", "--json", machine])
             .arg(&entry)
             .output()

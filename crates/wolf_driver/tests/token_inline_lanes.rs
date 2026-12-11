@@ -7,6 +7,8 @@
 //! release rows say so and stop; the frame row reads a disassembly on
 //! Linux and macOS only.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -42,7 +44,7 @@ fn scratch(tag: &str) -> PathBuf {
 }
 
 fn wolf(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_wolf"))
+    Command::new(lane_exit::wolf())
         .current_dir(dir)
         .args(args)
         .output()

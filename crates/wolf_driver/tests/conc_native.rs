@@ -31,7 +31,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 struct Obs {

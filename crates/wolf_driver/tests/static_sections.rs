@@ -19,6 +19,8 @@
 //! `let`/`var`/`const` stopped the build at `item-initializer lowering
 //! (globals)`.
 
+mod lane_exit;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -26,7 +28,7 @@ use std::process::{Command, Output};
 const TARGET: &str = "x86_64-unknown-none";
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn fixture(name: &str) -> PathBuf {

@@ -16,7 +16,7 @@ use std::process::{Command, Output};
 const NOTE: &str = "wolf build: note: linking through ";
 
 fn wolf() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_wolf"))
+    Command::new(lane_exit::wolf())
 }
 
 fn stderr(out: &Output) -> String {

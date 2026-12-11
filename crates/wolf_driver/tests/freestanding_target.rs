@@ -34,6 +34,8 @@
 //! and refusal rows run on every host (the native tier emits the target
 //! from any host).
 
+mod lane_exit;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -45,7 +47,7 @@ const TARGET: &str = "x86_64-unknown-none";
 const HOOKS: &[&str] = &["wolf_trap", "memcpy", "memmove", "memset", "memcmp"];
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn fixture(name: &str) -> PathBuf {

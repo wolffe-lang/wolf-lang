@@ -16,6 +16,8 @@
 
 #![cfg(unix)]
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -166,7 +168,7 @@ fn program(dir: &Path, stem: &str, helpers: bool, body: &str) -> PathBuf {
 fn build(row: &str, entry: &Path, dir: &Path, stem: &str, release: bool) -> PathBuf {
     let tier = if release { "release" } else { "native" };
     let exe = dir.join(format!("{stem}-{tier}"));
-    let mut c = command(Path::new(env!("CARGO_BIN_EXE_wolf")), dir);
+    let mut c = command(Path::new(lane_exit::wolf()), dir);
     c.arg("build")
         .arg(entry)
         .arg("--no-cache")
@@ -192,7 +194,7 @@ fn build(row: &str, entry: &Path, dir: &Path, stem: &str, release: bool) -> Path
 
 /// The checked machine's stdout for `entry`, held to exit 0.
 fn checked(row: &str, entry: &Path, dir: &Path) -> String {
-    let o = command(Path::new(env!("CARGO_BIN_EXE_wolf")), dir)
+    let o = command(Path::new(lane_exit::wolf()), dir)
         .args(["conform-run", "--json", "--checked"])
         .arg(entry)
         .output()
@@ -472,7 +474,7 @@ fn fs_cursor_raw_names() {
     fs_close(root)?
 "#;
     let entry = program(&d, "main", true, body);
-    let checked_shape = command(Path::new(env!("CARGO_BIN_EXE_wolf")), &d)
+    let checked_shape = command(Path::new(lane_exit::wolf()), &d)
         .args(["conform-run", "--json", "--phase=typecheck"])
         .arg(&entry)
         .output()

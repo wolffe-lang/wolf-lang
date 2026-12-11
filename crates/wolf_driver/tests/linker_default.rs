@@ -15,6 +15,8 @@
 //! Linux's: the hosted ELF link is the only one ligature makes.
 #![cfg(target_os = "linux")]
 
+mod lane_exit;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -81,7 +83,7 @@ fn staged_with(case: &str, beside: Beside, with_cc: bool) -> Case {
         );
     }
     let wolf = install.join("wolf");
-    std::fs::copy(env!("CARGO_BIN_EXE_wolf"), &wolf).expect("copy wolf");
+    std::fs::copy(lane_exit::wolf(), &wolf).expect("copy wolf");
     let ligature = install.join("ligature");
     // The fake stands in for a linker that needs no PATH, so it hands the
     // link to the real `cc` with this process's PATH, whatever PATH the row
@@ -113,7 +115,7 @@ fn staged_with(case: &str, beside: Beside, with_cc: bool) -> Case {
 
 /// The runtime archive the test binary links with, wherever the copy runs from.
 fn rt_lib() -> PathBuf {
-    Path::new(env!("CARGO_BIN_EXE_wolf"))
+    Path::new(lane_exit::wolf())
         .parent()
         .expect("wolf's directory")
         .join("libwolf_rt.a")

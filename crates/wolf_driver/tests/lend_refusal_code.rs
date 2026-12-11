@@ -1,9 +1,11 @@
 //! #947: an exit-4 lend refusal has a code a reader can explain.
+mod lane_exit;
+
 use std::process::Command;
 
 #[test]
 fn the_lend_refusal_has_an_explanation_with_both_workarounds() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .args(["--explain", "E1016"])
         .output()
         .unwrap();

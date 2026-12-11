@@ -7,11 +7,13 @@
 //!
 //! Everything stops before codegen (`--emit=wir`), so it runs on every host.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 const BINDS: &str = "enum Kind { Drink, Food, Gratuity }\n\n\

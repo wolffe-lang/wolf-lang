@@ -58,7 +58,7 @@ fn record(out: &Output, row: &str, machine: &str) -> serde_json::Value {
 /// One compiled machine's record, or `None` when the host cannot run
 /// that tier (a loud SKIP, refused under `WOLF_TEST_NATIVE_REQUIRE`).
 fn conform(row: &str, machine: &str) -> Option<serde_json::Value> {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+    let mut cmd = Command::new(lane_exit::wolf());
     cmd.args(["conform-run", "--json", machine]);
     if let Some(root) = std_root(row) {
         cmd.arg("--std-root").arg(root);

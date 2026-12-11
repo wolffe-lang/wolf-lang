@@ -1,4 +1,5 @@
 //! Framed stdio witness for enum navigation in an open package context.
+mod lane_exit;
 mod lsp_client;
 
 use lsp_client::{LspChild, file_uri};

@@ -29,11 +29,13 @@
 //! linux-gnu only: the threshold is glibc's. Elsewhere each row says SKIP by
 //! name and asserts nothing.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 const WITNESS: &str = r#"

@@ -18,11 +18,13 @@
 //! with the toolchain message and this gate skips LOUDLY (the
 //! `bench_hatches` rule): any other failure is a failure.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn out_dir() -> PathBuf {

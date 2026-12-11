@@ -9,11 +9,13 @@
 //! Everything runs on the checked lane — no `cc`, no `libwolf_rt.a`,
 //! every host.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 const PASSING: &str = "fn test_math() {\n    assert(1 + 1 == 2)\n}\n\n\

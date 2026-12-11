@@ -10,13 +10,15 @@
 //! paths as a quiet exit 0 and every other write failure as the failure
 //! it is; this test is the pipe, closed before the child can write.
 
+mod lane_exit;
+
 use std::process::{Command, Stdio};
 
 /// Run `wolf <args>` with its stdout piped and the reading end closed
 /// BEFORE the child has written anything — from the child's first
 /// byte on, every write is EPIPE.
 fn into_a_closed_pipe(args: &[&str]) -> std::process::Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let mut child = Command::new(lane_exit::wolf())
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -57,7 +59,7 @@ fn the_toolchains_own_text_exits_quietly_on_a_closed_pipe() {
 /// for EPIPE, not a license to print less.
 #[test]
 fn the_open_pipe_still_gets_both_version_lines() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+    let out = Command::new(lane_exit::wolf())
         .arg("--version")
         .output()
         .expect("wolf runs");

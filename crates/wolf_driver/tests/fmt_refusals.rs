@@ -1,4 +1,6 @@
 //! #506: invalid source is not "formatted", in either CLI mode.
+mod lane_exit;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -34,7 +36,7 @@ fn every_parser_counterexample_refuses_with_its_parser_codes() {
             continue;
         }
         refusals += 1;
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .args(["fmt", "--check"])
             .arg(file)
             .output()
@@ -73,7 +75,7 @@ fn parser_refusals_keep_their_codes_in_check_and_write_modes() {
         let path = dir.join(file);
         for check in [true, false] {
             std::fs::write(&path, &src).unwrap();
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_wolf"));
+            let mut cmd = Command::new(lane_exit::wolf());
             cmd.arg("fmt");
             if check {
                 cmd.arg("--check");

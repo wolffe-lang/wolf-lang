@@ -68,7 +68,7 @@ fn stage(tier: &str) -> PathBuf {
 
 fn collect(tier: &str) -> Option<Runs> {
     let d = stage(tier);
-    let wolf = env!("CARGO_BIN_EXE_wolf");
+    let wolf = lane_exit::wolf();
     let exe = d.join("probe");
     if tier != "checked" {
         if tier != "fully_static" {

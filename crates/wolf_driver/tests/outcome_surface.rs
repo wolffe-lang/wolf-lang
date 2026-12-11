@@ -23,11 +23,13 @@
 //! Everything here stops before codegen, so it runs on every host — no
 //! `cc`, no `libwolf_rt.a`. The native half lives in `trap_site.rs`.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 /// A program with nothing wrong with it.

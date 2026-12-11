@@ -28,13 +28,15 @@
 //! At the base every fixture is E0301 at `wolf build` (exit 2): a red,
 //! never a skip.
 
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod test_cpus;
 
 fn wolf() -> &'static str {
-    env!("CARGO_BIN_EXE_wolf")
+    lane_exit::wolf()
 }
 
 fn workspace() -> PathBuf {

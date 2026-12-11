@@ -49,7 +49,7 @@ fn dense_dispatch_preserves_holes_defaults_widths_and_boundaries() {
             .success()
     );
     for tier in ["--checked", "--native", "--release"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wolf"))
+        let out = Command::new(lane_exit::wolf())
             .arg("conform-run")
             .arg(&entry)
             .args([tier, "--json"])

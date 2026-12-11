@@ -8,13 +8,15 @@
 //! and `spec/prelude.json` — the copy a vendoring consumer and `cargo
 //! xtask prelude-diff` read at a tag — is byte-for-byte the output.
 
+mod lane_exit;
+
 use std::path::Path;
 use std::process::{Command, Output};
 
 use wolf_sema::prelude;
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_wolf"))
+    Command::new(lane_exit::wolf())
         .args(args)
         .output()
         .expect("wolf runs")
