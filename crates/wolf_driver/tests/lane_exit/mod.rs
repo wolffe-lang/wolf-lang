@@ -261,7 +261,8 @@ pub struct Layout {
     pub archive: PathBuf,
     pub lock: PathBuf,
     pub stamp: PathBuf,
-    /// The cargo target directory (the one holding `CACHEDIR.TAG`).
+    /// The cargo target directory (the one holding `CACHEDIR.TAG`, or the
+    /// one this test binary was built in).
     pub target_dir: PathBuf,
     /// The profile directory's name: `debug`, `release`, or a custom one.
     pub profile: String,
@@ -273,12 +274,21 @@ impl Layout {
     /// The layout around a cargo-built `wolf`: `<target>/<profile>/wolf` or
     /// `<target>/<triple>/<profile>/wolf`.
     pub fn of(wolf: &Path) -> Result<Layout, String> {
+        Layout::of_in(wolf, built_in())
+    }
+
+    /// [`Layout::of`], where `built_in` is the target directory this test
+    /// binary was built in. Cargo writes `CACHEDIR.TAG` only into a target
+    /// directory it creates itself; one made before cargo ran (a `mkdir`, a
+    /// restored cache) has none, and is still found when it is `built_in`.
+    pub fn of_in(wolf: &Path, built_in: &Path) -> Result<Layout, String> {
         let bad = |why: &str| {
             format!(
                 "lane_exit: cannot place the runtime beside {}: {why} (set WOLF_RT_LIB)",
                 wolf.display()
             )
         };
+        let is_root = |r: &Path| r.join("CACHEDIR.TAG").is_file() || r == built_in;
         let dir = wolf.parent().ok_or_else(|| bad("no parent directory"))?;
         let profile = dir
             .file_name()
@@ -286,13 +296,16 @@ impl Layout {
             .to_string_lossy()
             .into_owned();
         let up = dir.parent().ok_or_else(|| bad("no target directory"))?;
-        let (target_dir, triple) = if up.join("CACHEDIR.TAG").is_file() {
+        let (target_dir, triple) = if is_root(up) {
             (up.to_path_buf(), None)
         } else {
-            let root = up
-                .parent()
-                .filter(|r| r.join("CACHEDIR.TAG").is_file())
-                .ok_or_else(|| bad("no cargo target directory (CACHEDIR.TAG) above it"))?;
+            let root = up.parent().filter(|r| is_root(r)).ok_or_else(|| {
+                bad(&format!(
+                    "no cargo target directory above it (none holds CACHEDIR.TAG, and this test \
+                     was built in {})",
+                    built_in.display()
+                ))
+            })?;
             let triple = up.file_name().map(|t| t.to_string_lossy().into_owned());
             (root.to_path_buf(), triple)
         };
@@ -316,6 +329,14 @@ impl Layout {
             triple: None,
         }
     }
+}
+
+/// The target directory this test binary was built in: the parent of
+/// `CARGO_TARGET_TMPDIR` (`<target>/tmp`).
+fn built_in() -> &'static Path {
+    Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .parent()
+        .expect("CARGO_TARGET_TMPDIR has a parent")
 }
 
 /// What [`ensure`] did.

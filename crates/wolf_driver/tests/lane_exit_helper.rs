@@ -472,6 +472,37 @@ fn the_layout_is_cargos_own() {
     assert!(e.contains("CACHEDIR.TAG"), "{e}");
 }
 
+/// A target directory made before cargo ran (a `mkdir`, a restored cache)
+/// holds no `CACHEDIR.TAG`; it is found when this test was built in it.
+#[test]
+fn a_target_directory_cargo_did_not_make_is_found_when_it_built_this_test() {
+    let dir = scratch("untagged");
+    let target = dir.join("target");
+    std::fs::create_dir_all(target.join("debug")).unwrap();
+    std::fs::create_dir_all(target.join("x86_64-unknown-linux-musl/debug")).unwrap();
+    let wolf = target.join("debug/wolf");
+    let e = Layout::of_in(&wolf, &dir.join("another")).unwrap_err();
+    assert!(e.contains("CACHEDIR.TAG"), "{e}");
+    let l = Layout::of_in(&wolf, &target).unwrap();
+    assert_eq!(
+        (
+            l.target_dir.as_path(),
+            l.profile.as_str(),
+            l.triple.as_deref()
+        ),
+        (target.as_path(), "debug", None)
+    );
+    let l = Layout::of_in(
+        &target.join("x86_64-unknown-linux-musl/debug/wolf"),
+        &target,
+    )
+    .unwrap();
+    assert_eq!(
+        (l.target_dir.as_path(), l.triple.as_deref()),
+        (target.as_path(), Some("x86_64-unknown-linux-musl"))
+    );
+}
+
 /// The race, across processes: four copies of this binary, started a
 /// second apart, each ensure the archive and then watch it for three
 /// seconds. Guarded, one builds and no watcher ever finds it missing;
