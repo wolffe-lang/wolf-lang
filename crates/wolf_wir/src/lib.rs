@@ -227,6 +227,7 @@ pub use ir::{
 };
 pub use lower::{
     Build, SurveyReason, lower_package, lower_package_survey, lower_package_with_assertion_details,
+    lower_package_with_facts,
 };
 pub use ops::{FloatCc, IntCc, Opcode};
 pub use parse::{ParseError, parse_module};

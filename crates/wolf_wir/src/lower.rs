@@ -121,14 +121,28 @@ pub struct SurveyReason {
 /// on `tc.not_yet`/`mem` cleanliness for the rung verdict — this
 /// function lowers whatever is lowerable and refuses the rest.
 pub fn lower_package(pkg: &Package, tc: &Typecheck) -> Build {
-    lower_package_impl(pkg, tc, None, false)
+    lower_package_impl(pkg, tc, None, false, None)
 }
 
 /// Lower test executables with assertion details for their trap reporter.
 /// Ordinary builds and freestanding trap hooks keep their existing
 /// evaluation and allocation behavior, without test-reporting calls.
 pub fn lower_package_with_assertion_details(pkg: &Package, tc: &Typecheck, enabled: bool) -> Build {
-    lower_package_impl(pkg, tc, None, enabled)
+    lower_package_impl(pkg, tc, None, enabled, None)
+}
+
+/// [`lower_package_with_assertion_details`] for a caller that has run the
+/// mem rung: `facts` is its check's [`wolf_mem::MemCheck::package_facts`],
+/// collected from the memory lowering the check already did, so this
+/// lowering does not lower the package's memory again to learn them
+/// (wolf-lang#1194, wolf-lang#1203: a native build lowers each body once).
+pub fn lower_package_with_facts(
+    pkg: &Package,
+    tc: &Typecheck,
+    assertion_details: bool,
+    facts: wolf_mem::PackageFacts,
+) -> Build {
+    lower_package_impl(pkg, tc, None, assertion_details, Some(facts))
 }
 
 /// [`lower_package`] with the survey lens on (the c19 closeout's
@@ -146,15 +160,19 @@ pub fn lower_package_with_assertion_details(pkg: &Package, tc: &Typecheck, enabl
 /// `cargo xtask peel` drives that over the corpus.
 pub fn lower_package_survey(pkg: &Package, tc: &Typecheck) -> (Build, Vec<SurveyReason>) {
     let mut reasons = Vec::new();
-    let build = lower_package_impl(pkg, tc, Some(&mut reasons), false);
+    let build = lower_package_impl(pkg, tc, Some(&mut reasons), false, None);
     (build, reasons)
 }
 
+/// `facts`: the mem check's [`wolf_mem::PackageFacts`] when the caller has
+/// them; `None` computes them here (one more memory lowering of the package
+/// for each fact the package needs).
 fn lower_package_impl(
     pkg: &Package,
     tc: &Typecheck,
     mut survey: Option<&mut Vec<SurveyReason>>,
     assertion_details: bool,
+    facts: Option<wolf_mem::PackageFacts>,
 ) -> Build {
     let mut module = Module::new();
     let mut not_yet = Vec::new();
@@ -209,12 +227,16 @@ fn lower_package_impl(
     // `wolf_mem::byteview` is the single authority, and since
     // wolf-lang#387 retired W1004 this lowering is its only consumer
     // (see this crate's Cargo comment).
+    let facts = facts.unwrap_or_else(|| wolf_mem::PackageFacts {
+        owed_spawns: wolf_mem::owed_spawns(pkg, tc),
+        closure_copies: wolf_mem::closure_copies(pkg, tc),
+    });
     let lender = LoweringContext {
         byteviews: Lender::new(pkg, &tc.sigs),
         debug_types: std::cell::RefCell::new(debug_types::Context::new()),
         assertion_details,
-        owed_spawns: wolf_mem::owed_spawns(pkg, tc),
-        closure_copies: wolf_mem::closure_copies(pkg, tc),
+        owed_spawns: facts.owed_spawns,
+        closure_copies: facts.closure_copies,
     };
     // s89: free-function bodies by their qualified WIR name, so a view
     // specialization requested at a call site can find the body to
