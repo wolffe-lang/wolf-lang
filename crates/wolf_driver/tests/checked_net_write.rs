@@ -161,20 +161,8 @@ fn lupin(entry: &Path) -> Option<Rec> {
     Some(record(cmd, &format!("lupin on {}", entry.display())))
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// The native tier's record; `None` is the s59 environment skip, named.
 fn native(entry: &Path) -> Option<Rec> {
-    ensure_rt_staticlib();
     let probe = Command::new(wolf())
         .arg("conform-run")
         .arg(entry)

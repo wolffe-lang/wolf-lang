@@ -98,17 +98,6 @@ fn fixture(name: &str) -> PathBuf {
     dir
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// One conform-run lane: (verdict, stdout), `None` on a loud skip.
 fn lane(src: &Path, flag: &str) -> Option<(String, String)> {
     let out = Command::new(wolf())
@@ -147,7 +136,6 @@ fn lane(src: &Path, flag: &str) -> Option<(String, String)> {
 
 #[test]
 fn release_overlap_guard_agrees_with_native_on_a_grown_list() {
-    ensure_rt_staticlib();
     let dir = fixture("agree");
     let src = dir.join("prog.lu");
     let Some(native) = lane(&src, "--native") else {
@@ -250,7 +238,6 @@ fn operands(rhs: &str) -> Vec<&str> {
 /// entry block.
 #[test]
 fn the_overlap_guard_extent_reads_the_len_current_at_the_loop() {
-    ensure_rt_staticlib();
     let dir = fixture("extent");
     let src = dir.join("prog.lu");
     let Some(module) = release_module_dump(&src, &dir.join("prog.bin")) else {

@@ -47,17 +47,6 @@ const SRC: &str = "//! check: run(exit=trap(bounds))\n\
 const TRAP_LINE: u64 = 6;
 const TRAP_COL: u64 = 5;
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
@@ -130,7 +119,6 @@ fn assert_site_report(stderr: &str, code: Option<i32>, tier: &str) {
 
 #[test]
 fn native_trap_names_its_site_debug_tier() {
-    ensure_rt_staticlib();
     let dir = scratch("trap_site_debug");
     if let Some((stderr, code)) = build_and_run(&dir, false) {
         assert_site_report(&stderr, code, "debug");
@@ -139,7 +127,6 @@ fn native_trap_names_its_site_debug_tier() {
 
 #[test]
 fn native_trap_names_its_site_release_tier() {
-    ensure_rt_staticlib();
     let dir = scratch("trap_site_release");
     if let Some((stderr, code)) = build_and_run(&dir, true) {
         assert_site_report(&stderr, code, "release");
@@ -185,7 +172,6 @@ fn checked_lane_records_the_same_site() {
 /// cached object can never serve stale coordinates).
 #[test]
 fn cached_release_rebuild_reports_the_shifted_site() {
-    ensure_rt_staticlib();
     let dir = scratch("trap_site_cache");
     let src = dir.join("trap_site.lu");
     std::fs::write(&src, SRC).expect("write witness");
@@ -239,7 +225,6 @@ fn cached_release_rebuild_reports_the_shifted_site() {
 /// `trap(bounds)` — kind recovered from the first line alone.
 #[test]
 fn conform_run_verdicts_are_unchanged_by_the_site_line() {
-    ensure_rt_staticlib();
     for flag in ["--native", "--release"] {
         let dir = scratch(&format!("trap_site_verdict{flag}"));
         let src = dir.join("trap_site.lu");

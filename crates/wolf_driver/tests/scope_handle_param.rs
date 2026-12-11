@@ -98,21 +98,6 @@ fn scratch() -> PathBuf {
     d
 }
 
-/// The native lanes link `libwolf_rt.a` found next to the `wolf`
-/// binary, and `cargo test` alone does not produce the staticlib on a
-/// fresh target — `conc_native.rs` carries the same helper for the
-/// same reason (CI's release-parity lane once skipped silently on it).
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 // ---- the gate: the compiler's own output ------------------------------
 
 /// The function bodies of a `--emit=wir` dump, in order, as
@@ -401,7 +386,6 @@ fn refused_by_name(b: &Bounded) -> bool {
 #[test]
 fn every_lane_bounds_a_scope_handle_passed_as_a_parameter() {
     let Some(wolf) = release_wolf() else { return };
-    ensure_rt_staticlib();
     let f = fixture("scope_handle_param");
     let f = f.to_str().expect("utf-8 fixture path");
 
@@ -488,7 +472,6 @@ fn every_lane_bounds_a_scope_handle_passed_as_a_parameter() {
 #[test]
 fn a_task_capture_survives_a_scope_handle_passed_as_a_parameter() {
     let Some(wolf) = release_wolf() else { return };
-    ensure_rt_staticlib();
     let f = fixture("scope_handle_param_capture");
     let f = f.to_str().expect("utf-8 fixture path");
     let mut checked = 0usize;

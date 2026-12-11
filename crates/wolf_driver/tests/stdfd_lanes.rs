@@ -63,20 +63,6 @@ enum Tier {
     Release,
 }
 
-/// The runtime library the binaries link, built from this tree first
-/// (`wolf build` links the `libwolf_rt.a` beside `wolf`; a test build of
-/// the driver alone leaves whatever staticlib an earlier build made).
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// The binary `wolf build` makes of `entry` on `tier`, against the
 /// stand-in std. A compile error FAILS the gate; `None` is a host that
 /// cannot build the tier (loud).
@@ -90,7 +76,6 @@ fn build(entry: &Path, dir: &Path, tier: Tier) -> Option<PathBuf> {
         },
         std::env::consts::EXE_SUFFIX
     ));
-    ensure_rt_staticlib();
     let mut cmd = Command::new(wolf());
     cmd.arg("build")
         .arg(entry)

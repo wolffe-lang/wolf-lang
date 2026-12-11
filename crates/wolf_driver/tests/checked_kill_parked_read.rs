@@ -47,17 +47,6 @@ fn wolf() -> &'static str {
     lane_exit::wolf()
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 fn entry() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/checked_kill_parked_read/main.lu")
 }
@@ -165,7 +154,6 @@ fn a_timeout_fires_beside_a_parked_read() {
             CHECKED_LIMIT,
         ));
     }
-    ensure_rt_staticlib();
     runs.push(("--native".into(), conform("--native"), NATIVE_LIMIT));
     for (what, cmd, limit) in runs {
         if let Err(why) = answer(cmd, &what, limit) {

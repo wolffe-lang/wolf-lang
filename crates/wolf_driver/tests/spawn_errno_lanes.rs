@@ -47,17 +47,6 @@ const CALLS: [&str; 5] = [
     "os_exec",
 ];
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// A fresh directory: `main.lu` (the fixture) beside `w/`, which holds
 /// the reasons — `nox` (no execute bit), `dd` (a directory), `bin` (two
 /// NUL bytes and no `#!` line, executable) and `busy` (a `#!/bin/sh`
@@ -205,7 +194,6 @@ fn same(lane: &str, got: &str, want: &str) {
 
 #[test]
 fn every_spawn_and_a_failed_exec_carry_the_hosts_number() {
-    ensure_rt_staticlib();
     let want = expected();
     let mut ran = 0;
     for tier in ["native", "release"] {

@@ -52,17 +52,6 @@ fn wolf() -> &'static str {
     lane_exit::wolf()
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// Raise this process's open-file limit as far as the host allows; the
 /// programs run below inherit it. `loop 0 130` holds 261 sockets, past
 /// macOS's default of 256.
@@ -227,9 +216,7 @@ fn dials_past_the_backlog_before_accept() {
     let entry = stage(N);
     let mut wrong = Vec::new();
     for (machine, limit) in [("--checked", CHECKED_LIMIT), ("--native", NATIVE_LIMIT)] {
-        if machine == "--native" {
-            ensure_rt_staticlib();
-        }
+        if machine == "--native" {}
         match conform(&entry, machine, limit) {
             Err(why) => wrong.push(why),
             Ok(None) => {}

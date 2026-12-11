@@ -21,19 +21,6 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// `cargo test -p wolf_driver` does not build the runtime's staticlib,
-/// and every native link needs it.
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 fn scratch(tag: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("token_inline")
@@ -64,7 +51,6 @@ fn an_early_return_mut_helper_inlines_and_every_tier_agrees() {
         eprintln!("SKIP: the release tier does not target this host");
         return;
     }
-    ensure_rt_staticlib();
     let dir = scratch("early");
     std::fs::copy(fixture("early_return.lu"), dir.join("p.lu")).expect("copy the fixture");
     let report = wolf(
@@ -161,7 +147,6 @@ fn a_lending_holder_copies_no_more_than_its_twin() {
         eprintln!("SKIP: the frame reading runs on the release tier's Linux and macOS hosts");
         return;
     }
-    ensure_rt_staticlib();
     let dir = scratch("holder");
     std::fs::copy(fixture("holder.lu"), dir.join("p.lu")).expect("copy the fixture");
     for (tier, flags) in [("native", &[][..]), ("release", &["--release"][..])] {

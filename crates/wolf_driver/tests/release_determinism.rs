@@ -90,20 +90,6 @@ fn main() -> !int {
 }
 ";
 
-/// The binary witness links `libwolf_rt.a` from next to the `wolf`
-/// binary; `cargo test` alone does not build the staticlib on a fresh
-/// target (the `release_native` rule). Build it once.
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// Stage the witness for one caller, in a directory of its own:
 /// `four_lists.<k>/four_lists.lu`, `k` counted across the process (s243,
 /// #765, as s238 did for #733). libtest runs this file's tests on
@@ -230,7 +216,6 @@ fn four_list_witness_release_ir_is_identical_across_three_builds() {
 
 #[test]
 fn four_list_witness_binary_is_identical_across_three_builds() {
-    ensure_rt_staticlib();
     assert_three_identical(&witness_path(), "four_lists_bin", None);
 }
 

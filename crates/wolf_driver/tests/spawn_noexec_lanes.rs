@@ -41,17 +41,6 @@ fn wolf() -> &'static str {
 
 const ISSUE: &str = "wolf-lang#682";
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// A fresh directory with `main.lu` (the fixture) and the issue's three
 /// files: `noshebang` (writes `ran-marker` if anything runs it), `junk`
 /// (four NUL bytes) and `control` (`#!/bin/sh`, `exit 7`).
@@ -102,7 +91,6 @@ fn unavailable(out: &Output, tier: &str) -> bool {
 
 /// What the program printed on each wolfgang lane: (lane, stdout).
 fn wolfgang_runs(fixture: &str) -> Vec<(String, String)> {
-    ensure_rt_staticlib();
     let mut seen = Vec::new();
     for tier in ["native", "release"] {
         let dir = stage(fixture, tier);

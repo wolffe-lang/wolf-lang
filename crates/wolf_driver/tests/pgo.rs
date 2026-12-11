@@ -111,17 +111,6 @@ fn fixture(case: &str, src: &str) -> PathBuf {
     dir
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// One `wolf build`; `None` is the environment SKIP. Returns stderr.
 fn build(dir: &Path, out: &str, extra: &[&str]) -> Option<String> {
     let o = Command::new(wolf())
@@ -176,7 +165,6 @@ fn sha(p: &Path) -> String {
 /// what the program prints.
 #[test]
 fn the_round_trip_produces_a_profile_that_applies() {
-    ensure_rt_staticlib();
     let dir = fixture("pgo_round_trip", MAIN);
     let gen_dir = dir.join("prof");
     std::fs::create_dir_all(&gen_dir).expect("mkdir prof");
@@ -232,7 +220,6 @@ fn the_round_trip_produces_a_profile_that_applies() {
 /// The whole point of the block counts: LLVM sees the measured weights.
 #[test]
 fn measured_branch_weights_reach_the_llvm_ir() {
-    ensure_rt_staticlib();
     let dir = fixture("pgo_branch_weights", MAIN);
     let gen_arg = format!("--profile-gen={}", dir.display());
     let Some(_) = build(&dir, "gen", &[&gen_arg]) else {
@@ -301,7 +288,6 @@ fn measured_branch_weights_reach_the_llvm_ir() {
 /// byte-identical to it, plus exactly one summary line.
 #[test]
 fn no_profile_is_a_normal_build_and_a_stale_one_is_the_same_binary() {
-    ensure_rt_staticlib();
     let dir = fixture("pgo_never_required", MAIN);
     // Byte-identity compares SAME-NAMED outputs in sibling directories:
     // Mach-O's linker signature folds the output basename in as the
@@ -351,7 +337,6 @@ fn no_profile_is_a_normal_build_and_a_stale_one_is_the_same_binary() {
 /// keep their profile across a recompilation of the program.
 #[test]
 fn an_edit_invalidates_exactly_what_it_changed() {
-    ensure_rt_staticlib();
     let dir = fixture("pgo_stale_precision", RECURSIVE);
     let gen_arg = format!("--profile-gen={}", dir.display());
     let Some(_) = build(&dir, "gen", &[&gen_arg]) else {
@@ -488,7 +473,6 @@ fn the_pgo_flags_refuse_outside_the_release_tier() {
 /// is not, and no instrumented object reaches the release object cache.
 #[test]
 fn instrumented_builds_are_marked_and_never_cached() {
-    ensure_rt_staticlib();
     let dir = fixture("pgo_stamp", MAIN);
     // A plain release build first, so the cache exists and is warm.
     let Some(_) = build(&dir, "plain", &[]) else {
@@ -531,7 +515,6 @@ fn instrumented_builds_are_marked_and_never_cached() {
 /// component; and a cached hit is byte-identical to a cold build.
 #[test]
 fn a_profile_is_an_input_and_keys_the_rebuild() {
-    ensure_rt_staticlib();
     let dir = fixture("pgo_cache_key", MAIN);
     let gen_arg = format!("--profile-gen={}", dir.display());
     let Some(_) = build(&dir, "gen", &[&gen_arg]) else {

@@ -82,21 +82,9 @@ fn parse_obs(bytes: &[u8], stderr: &[u8], what: &str) -> Obs {
     }
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// One wolfgang lane; `None` is the s59 environment skip, named on
 /// stderr (never an ICE, never the checked machine).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
-    ensure_rt_staticlib();
     let out = Command::new(wolf())
         .arg("conform-run")
         .arg(entry)
@@ -479,7 +467,6 @@ fn a_failed_comptime_assert_under_a_module_const_is_one_record() {
          fn main() -> !int {\n    0\n}\n",
     )
     .expect("write the assert program");
-    ensure_rt_staticlib();
     for flag in ["--checked", "--native", "--release"] {
         let out = Command::new(wolf())
             .arg("conform-run")

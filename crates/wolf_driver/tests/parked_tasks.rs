@@ -54,17 +54,6 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// The witness's last line for `loop 0 n`.
 fn want(n: usize) -> String {
     format!(
@@ -150,7 +139,6 @@ fn stage(src: &Path, dir_name: &str, edit: Option<(&str, &str)>) -> PathBuf {
 /// Build a fixture on `tier` ("native" or "release"). `None` only where
 /// the host refuses the tier by name (windows release, the s59 skip).
 fn build(name: &str, tier: &str) -> Option<PathBuf> {
-    ensure_rt_staticlib();
     let entry = stage(&fixture(name), &format!("{name}_{tier}"), None);
     let dir = entry.parent().expect("staged dir").to_path_buf();
     let exe = dir.join(if cfg!(windows) { "w.exe" } else { "w" });

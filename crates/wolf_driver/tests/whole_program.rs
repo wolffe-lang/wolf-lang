@@ -56,17 +56,6 @@ fn fixture(case: &str) -> PathBuf {
     dir
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// One build; returns `(unit, verdict)` pairs off `--verbose`, or
 /// `None` on the environment SKIP.
 fn build(dir: &Path, out: &str, extra: &[&str]) -> Option<Vec<(String, String)>> {
@@ -128,7 +117,6 @@ fn cached_objects(dir: &Path) -> Vec<String> {
 /// proof — one fixture, one cache, walked through its states.
 #[test]
 fn release_clusters_and_the_coarse_cache() {
-    ensure_rt_staticlib();
     let dir = fixture("wp_clusters");
     // Debug tier: per-module units, D7 granularity untouched.
     let Some(debug) = build(&dir, "prog-debug", &[]) else {
@@ -217,7 +205,6 @@ fn release_clusters_and_the_coarse_cache() {
 /// twice, at different thread counts.
 #[test]
 fn release_builds_are_reproducible() {
-    ensure_rt_staticlib();
     let dir = fixture("wp_reproducible");
     // Same basename (`prog`) in sibling directories: the Mach-O linker
     // signature folds the output basename in as the code-signing
@@ -262,7 +249,6 @@ fn release_builds_are_reproducible() {
 /// surface, reserved slots included.
 #[test]
 fn codegen_report_dumps_the_frozen_summary() {
-    ensure_rt_staticlib();
     let dir = fixture("wp_report");
     let out = Command::new(wolf())
         .arg("build")

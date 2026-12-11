@@ -71,19 +71,6 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// The hosted runtime archive the hosted links need (as every lanes
-/// gate builds it first).
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// `wolf build <src> [--target T] --emit=obj [--release]` beside the
 /// source; the whole output, for the caller to judge.
 fn build(src: &Path, tier: &str, target: Option<&str>, emit: &str) -> (Output, PathBuf) {
@@ -225,7 +212,6 @@ fn the_kernel_object_places_module_state_and_sections_on_every_host() {
 /// host it does not serve); an ELF host builds and runs the program.
 #[test]
 fn a_hosted_program_places_or_is_refused_by_name() {
-    ensure_rt_staticlib();
     let elf = cfg!(target_os = "linux");
     for tier in ["native", "release"] {
         let src = staged(&format!("hosted_{tier}"), "hosted_sections.lu");

@@ -59,21 +59,9 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
     }
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// One wolfgang lane. `None` is the s59 environment skip, named on
 /// stderr — never an ICE (lane_exit), never the checked machine.
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
-    ensure_rt_staticlib();
     let out = Command::new(wolf())
         .current_dir(root())
         .arg("conform-run")
@@ -252,7 +240,6 @@ fn a_copy_into_dev_full_keeps_its_bytes_on_every_lane() {
 #[cfg(target_os = "linux")]
 #[test]
 fn t06_witness_into_dev_full_keeps_its_bytes() {
-    ensure_rt_staticlib();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("s260-copy-witness");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

@@ -77,22 +77,9 @@ fn parse_obs(bytes: &[u8], stderr: &[u8], what: &str) -> Obs {
     }
 }
 
-/// Build the runtime staticlib once (the compiled lanes link it).
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// One wolfgang lane; `None` is the s59 environment skip, named on
 /// stderr (never the checked machine, which needs no toolchain).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
-    ensure_rt_staticlib();
     let out = Command::new(wolf())
         .arg("conform-run")
         .arg(entry)

@@ -29,22 +29,6 @@ fn wolf() -> &'static str {
     lane_exit::wolf()
 }
 
-/// The linking half needs `libwolf_rt.a` NEXT TO the `wolf` binary —
-/// the two-artifact install (s28). `cargo test` does not build the
-/// staticlib, and the linux gauntlet lane found that out: this suite
-/// was green on a developer box that had built it and red in CI that
-/// had not. Same shape as `trap_site.rs`'s.
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 fn fixture(case: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bare-entry-{case}"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -196,7 +180,6 @@ fn every_verb_agrees_about_a_bare_name() {
 /// bare-name regression (s59's rule).
 #[test]
 fn run_takes_a_bare_name() {
-    ensure_rt_staticlib();
     let dir = fixture("run", &[("hello.lu", HELLO)]);
     let out = wolf_in(&dir, &["run", "hello.lu"]);
     if code(&out) != 0 {

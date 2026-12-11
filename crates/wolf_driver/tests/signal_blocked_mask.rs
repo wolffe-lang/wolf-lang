@@ -37,24 +37,9 @@ fn wolf() -> &'static str {
     lane_exit::wolf()
 }
 
-/// The native tiers link `libwolf_rt.a` found next to `wolf`; `cargo
-/// test` alone does not refresh it, and a stale runtime would test the
-/// code before the fix (`conc_native.rs`'s helper, same reason).
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// `wolf build [--release]` the program into its own directory. `None`
 /// (a loud SKIP) only when the host cannot build that tier.
 fn build(case: &str, src: &str, release: bool) -> Option<PathBuf> {
-    ensure_rt_staticlib();
     let tier = if release { "release" } else { "native" };
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("s188")

@@ -41,19 +41,6 @@ fn repo(rel: &str) -> PathBuf {
     p
 }
 
-/// `cargo test -p wolf_driver` does not build the runtime's staticlib,
-/// and every native link needs it.
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 
 /// A fresh directory holding `src` as `p.lu`.
@@ -132,7 +119,6 @@ fn strip_debug_drops_the_dwarf_and_keeps_the_symbols() {
         eprintln!("SKIP: the ELF rows run on Linux; this host's format has its own rows");
         return;
     }
-    ensure_rt_staticlib();
     for (tier, flags) in tiers() {
         let dir = scratch("debug", &repo("corpus/hello.lu"));
         let plain = build(&dir, "plain", flags, &[]);
@@ -162,7 +148,6 @@ fn strip_all_drops_the_symbol_table_too() {
         eprintln!("SKIP: the ELF rows run on Linux; this host's format has its own rows");
         return;
     }
-    ensure_rt_staticlib();
     for (tier, flags) in tiers() {
         let dir = scratch("all", &repo("corpus/hello.lu"));
         let plain = build(&dir, "plain", flags, &[]);
@@ -189,7 +174,6 @@ fn a_stripped_program_still_reports_its_trap_site() {
         eprintln!("SKIP: the strip rows run on Linux and macOS");
         return;
     }
-    ensure_rt_staticlib();
     for (tier, flags) in tiers() {
         let dir = scratch("trap", &repo("corpus/overflow.lu"));
         let plain = run(&build(&dir, "plain", flags, &[]));
@@ -230,7 +214,6 @@ fn macos_strip_debug_writes_no_dsym() {
         eprintln!("SKIP: the Mach-O rows run on macOS");
         return;
     }
-    ensure_rt_staticlib();
     for (tier, flags) in tiers() {
         let dir = scratch("mdebug", &repo("corpus/hello.lu"));
         let plain = build(&dir, "plain", flags, &[]);
@@ -260,7 +243,6 @@ fn macos_strip_all_leaves_no_function_names() {
         eprintln!("SKIP: the Mach-O rows run on macOS");
         return;
     }
-    ensure_rt_staticlib();
     let defined = |exe: &Path| -> Vec<String> {
         nm(&["-U"], exe)
             .lines()
@@ -309,7 +291,6 @@ fn the_default_build_keeps_its_debug_info() {
         eprintln!("SKIP: the strip rows run on Linux and macOS");
         return;
     }
-    ensure_rt_staticlib();
     for (tier, flags) in tiers() {
         let dir = scratch("default", &repo("corpus/hello.lu"));
         let exe = build(&dir, "plain", flags, &[]);
@@ -353,7 +334,6 @@ fn a_selected_linker_receives_the_strip_flag() {
         eprintln!("SKIP: a selected linker serves native Linux ELF links only");
         return;
     }
-    ensure_rt_staticlib();
     for (level, flag) in [
         ("--strip=debug", "-Wl,--strip-debug"),
         ("--strip=all", "-Wl,--strip-all"),
@@ -390,7 +370,6 @@ fn a_selected_ligature_receives_the_strip_flag() {
         eprintln!("SKIP: a selected linker serves native Linux ELF links only");
         return;
     }
-    ensure_rt_staticlib();
     for (level, flag) in [
         ("--strip=debug", "-Wl,--strip-debug"),
         ("--strip=all", "-Wl,--strip-all"),
@@ -444,7 +423,6 @@ fn a_warm_script_does_not_ignore_strip() {
         eprintln!("SKIP: the strip rows run on Linux and macOS");
         return;
     }
-    ensure_rt_staticlib();
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("strip_lanes")
         .join(format!(

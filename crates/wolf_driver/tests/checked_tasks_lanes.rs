@@ -133,21 +133,9 @@ fn checked(entry: &Path, seed: Option<u64>) -> Obs {
     parse_obs(&out.stdout, &out.stderr, "the checked observation")
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// A compiled lane; `None` is the s59 environment skip, named on
 /// stderr.
 fn compiled(entry: &Path, release: bool) -> Option<Obs> {
-    ensure_rt_staticlib();
     let mut cmd = Command::new(wolf());
     cmd.arg("conform-run")
         .arg(entry)

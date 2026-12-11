@@ -34,19 +34,6 @@ fn fixture() -> PathBuf {
     repo("crates/wolf_driver/tests/fixtures/cluster_stability/base.lu")
 }
 
-/// `cargo test -p wolf_driver` does not build the runtime's staticlib,
-/// and every native link needs it.
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 
 /// A fresh directory holding `src` as `p.lu`.
@@ -124,7 +111,6 @@ fn codegen_units(err: &str) -> Option<usize> {
 /// under the flag, which holds every function the report lists.
 #[test]
 fn the_flag_builds_one_unit() {
-    ensure_rt_staticlib();
     let dir = scratch("flag", &fixture());
     let default = wolf(
         &dir,
@@ -194,7 +180,6 @@ fn one_unit_runs_as_the_default_build_does() {
         eprintln!("SKIP: the release tier does not target this host; no program can be built");
         return;
     }
-    ensure_rt_staticlib();
     let programs = [
         repo("corpus/hello.lu"),
         repo("corpus/projects/wordtree.lu"),
@@ -278,7 +263,6 @@ fn switching_rebuilds_once() {
         eprintln!("SKIP: the release tier does not target this host; no object is cached");
         return;
     }
-    ensure_rt_staticlib();
     let dir = scratch("cache", &fixture());
     let unit_lines = |out: &Output| -> Vec<String> {
         stderr(out)
@@ -336,7 +320,6 @@ fn a_warm_script_does_not_ignore_the_flag() {
         eprintln!("SKIP: the release tier does not target this host; no script can be built");
         return;
     }
-    ensure_rt_staticlib();
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("one_unit")
         .join(format!(

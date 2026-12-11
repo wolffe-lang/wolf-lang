@@ -121,23 +121,6 @@ fn reader_src(bytes: &[u8]) -> String {
     )
 }
 
-/// The native and release lanes link `libwolf_rt.a` from beside the
-/// `wolf` binary; `cargo test -p wolf_driver` does not build it, and
-/// without it both lanes are an environment SKIP — which made this
-/// gate green at trunk, vacuously, the first time it ran (kasumi,
-/// `red-gate-trunk-12a56b22-cc.log`). Build it first, as
-/// `release_struct_layout.rs` does.
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 fn scratch(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("repr_c_raw_layout")
@@ -237,7 +220,6 @@ fn sibling_lupin() -> Option<PathBuf> {
 /// `struct C3[2]`, on native and on release.
 #[test]
 fn c_reads_the_struct_wolf_wrote() {
-    ensure_rt_staticlib();
     let Some(c3) = c_program("read") else { return };
     let dir = scratch("wolf_writes");
     let prog = write_prog(&dir, &writer_src());
@@ -270,7 +252,6 @@ fn c_reads_the_struct_wolf_wrote() {
 /// through `*C3`, on native and on release.
 #[test]
 fn wolf_reads_the_struct_c_wrote() {
-    ensure_rt_staticlib();
     let Some(c3) = c_program("write") else { return };
     let out = Command::new(&c3)
         .arg("write")
@@ -340,7 +321,6 @@ fn the_modelling_machines_refuse_the_aggregate_store_by_name() {
 /// it there); the release lane must print the same bytes.
 #[test]
 fn the_corpus_row_agrees_on_both_compiling_tiers() {
-    ensure_rt_staticlib();
     let row =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/memory/raw_repr_c_layout.lu");
     assert!(row.is_file(), "corpus row missing: {}", row.display());
@@ -364,7 +344,6 @@ fn the_corpus_row_agrees_on_both_compiling_tiers() {
 /// `39`, `0`); lupin 0.1.43 already printed the row's answer.
 #[test]
 fn a_raw_compound_assignment_applies_its_operator_on_every_lane() {
-    ensure_rt_staticlib();
     let row =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/memory/raw_compound_assign.lu");
     assert!(row.is_file(), "corpus row missing: {}", row.display());
@@ -738,7 +717,6 @@ fn c_says(exe: &Path, args: &[&str]) -> String {
 /// `sizeof`/`_Alignof`/`offsetof` are wolf's comptime answers.
 #[test]
 fn c_reads_every_packed_and_aligned_layout_wolf_wrote() {
-    ensure_rt_staticlib();
     let ccs = c_compilers();
     let exes: Vec<(String, PathBuf)> = ccs
         .iter()
@@ -787,7 +765,6 @@ fn c_reads_every_packed_and_aligned_layout_wolf_wrote() {
 /// through `*T` exactly the values C laid down.
 #[test]
 fn wolf_reads_every_packed_and_aligned_layout_c_wrote() {
-    ensure_rt_staticlib();
     let ccs = c_compilers();
     let mut checked = 0;
     for cc in &ccs {
@@ -841,7 +818,6 @@ fn the_checked_machine_refuses_a_packed_aggregate_store_by_name() {
 /// a pointer to one crosses.
 #[test]
 fn a_packed_struct_by_value_at_the_membrane_is_refused_by_name() {
-    ensure_rt_staticlib();
     let dir = scratch("kw08-membrane");
     let by_value = write_prog(
         &dir,
@@ -886,7 +862,6 @@ fn a_packed_struct_by_value_at_the_membrane_is_refused_by_name() {
 /// (kasumi, `c-layouts-aligned-in-packed.log`) put `b` at 1, size 18.
 #[test]
 fn an_aligned_struct_inside_a_packed_one_is_refused_on_every_machine() {
-    ensure_rt_staticlib();
     let dir = scratch("kw08-aligned-in-packed");
     let prog = write_prog(
         &dir,

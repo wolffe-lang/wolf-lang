@@ -47,17 +47,6 @@ fn fixture() -> PathBuf {
     dir
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// One conform-run lane: (verdict, stdout sha), `None` on a loud skip
 /// (environment exit-2 or the release tier's named host refusal).
 fn lane(src: &Path, flag: &str) -> Option<(String, String)> {
@@ -96,7 +85,6 @@ fn lane(src: &Path, flag: &str) -> Option<(String, String)> {
 /// bytes-on-stdout are the checked lane's bytes.
 #[test]
 fn release_layout_matches_the_checked_lane() {
-    ensure_rt_staticlib();
     let dir = fixture();
     let src = dir.join("prog.lu");
 

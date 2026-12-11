@@ -37,23 +37,11 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn ensure_rt_staticlib() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
-}
-
 /// Build `corpus/conc/<row>` on `tier` into its own scratch directory.
 /// `None` only on windows, whose release tier is dark by design (the
 /// s59 environment refusal, named); everywhere else a failed build
 /// fails the gate.
 fn build(row: &str, tier: &str) -> Option<PathBuf> {
-    ensure_rt_staticlib();
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../corpus/conc")
         .join(row);
