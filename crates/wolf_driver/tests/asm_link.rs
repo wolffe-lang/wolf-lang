@@ -236,13 +236,6 @@ fn hosted_package(case: &str) -> PathBuf {
     )
 }
 
-/// The hosted rows link against `libwolf_rt.a`, which `cargo test` does
-/// not build on its own (the staticlib is no dependency of the binary).
-#[cfg(any(
-    all(target_os = "linux", target_arch = "x86_64"),
-    all(target_os = "macos", target_arch = "aarch64")
-))]
-
 /// Row 4: a hosted build hands the listed object to its link.
 #[cfg(any(
     all(target_os = "linux", target_arch = "x86_64"),
