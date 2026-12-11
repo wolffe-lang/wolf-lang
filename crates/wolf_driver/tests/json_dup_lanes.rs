@@ -49,7 +49,12 @@ fn parse(bytes: &[u8]) -> Option<Obs> {
 /// skip (named on stderr). An ICE or a link error fails (`lane_exit`),
 /// and an exit with no record is never a skip (#550).
 fn wolfgang(dir: &Path, file: &str, flag: &str) -> Option<Obs> {
-    let out = Command::new(wolf())
+    let mut cmd = Command::new(wolf());
+    if flag == "--release" {
+        // PLANT (do not merge): the release machine cannot find clang.
+        cmd.env("WOLF_CLANG", "/nonexistent/planted-clang");
+    }
+    let out = cmd
         .current_dir(dir)
         .args(["conform-run", file, flag, "--json"])
         .output()
