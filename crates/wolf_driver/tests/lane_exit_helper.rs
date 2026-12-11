@@ -544,3 +544,96 @@ fn race_child() {
     }
     println!("RACE-CHILD {k} {ensured:?} gaps={gaps}");
 }
+
+// ---------------------------------------------------------------------------
+// wolf-lang#928: a test that runs `wolf`, or a fake tool, from a directory
+// of its own places a copy there. Another test thread can fork at any
+// moment, and its child keeps every descriptor of this process until its
+// own exec; Linux refuses to run a file that any process holds open for
+// writing ("Text file busy"). The hook below forks at the worst moment of a
+// placement, while its bytes are written, and the child stays between fork
+// and exec until the copy has been run.
+
+#[cfg(target_os = "linux")]
+mod placement {
+    use super::{lane_exit, scratch};
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixStream;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+    use std::time::Duration;
+
+    /// Fork a child that says so and then waits `hold` before its exec,
+    /// keeping every descriptor this process had open at the fork. Returns
+    /// once the child exists.
+    fn fork_and_hold(hold: Duration) -> std::thread::JoinHandle<()> {
+        let (mut ours, theirs) = UnixStream::pair().unwrap();
+        let fd = theirs.as_raw_fd();
+        let h = std::thread::spawn(move || {
+            let mut cmd = Command::new("/bin/sh");
+            cmd.args(["-c", ":"]);
+            // SAFETY: the closure runs in the child between fork and exec and
+            // calls only write(2) and nanosleep(2), both async-signal-safe.
+            unsafe {
+                cmd.pre_exec(move || {
+                    libc::write(fd, b"f".as_ptr().cast(), 1);
+                    std::thread::sleep(hold);
+                    Ok(())
+                });
+            }
+            let _ = cmd.status();
+            drop(theirs);
+        });
+        let mut b = [0u8; 1];
+        ours.read_exact(&mut b).unwrap();
+        h
+    }
+
+    fn script(path: &std::path::Path) {
+        std::fs::write(path, "#!/bin/sh\necho placed\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn a_placed_tool_runs_though_a_fork_held_the_placement_open() {
+        let dir = scratch("placement");
+        // The control: this kernel refuses to run a file this process
+        // holds open for writing. Where it does not, the race cannot
+        // happen and the row has nothing to show.
+        let probe = dir.join("probe");
+        let mut held = std::fs::File::create(&probe).unwrap();
+        held.write_all(b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let refused = matches!(
+            Command::new(&probe).status(),
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY)
+        );
+        drop(held);
+        if !refused {
+            let _ = std::io::stderr().write_all(
+                b"wolf-lanes: NOTE this kernel runs a file held open for writing; \
+                  the placement row has no race to show here (wolf-lang#928)\n",
+            );
+            return;
+        }
+        let src = dir.join("tool.src");
+        script(&src);
+        let dest = dir.join("tool");
+        let mut child = None;
+        lane_exit::place(&src, &dest, &mut || {
+            child = Some(fork_and_hold(Duration::from_millis(1500)))
+        })
+        .unwrap();
+        let run = Command::new(&dest).output();
+        child.expect("the hook ran").join().unwrap();
+        let out = run.unwrap_or_else(|e| {
+            panic!(
+                "the placed tool does not run while a child forked during its \
+                 placement waits for its exec: {e} (wolf-lang#928)"
+            )
+        });
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "placed\n");
+    }
+}
