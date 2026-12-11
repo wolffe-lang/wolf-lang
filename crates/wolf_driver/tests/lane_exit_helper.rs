@@ -174,3 +174,361 @@ fn every_msvc_spelling_of_a_symbol_defect_fails() {
         assert!(r.is_err(), "{text:?} was read as an environment refusal");
     }
 }
+
+// ---------------------------------------------------------------------------
+// wolf-lang#1366: a refused machine fails unless the run names it.
+
+use lane_exit::{Ensured, Layout, Machine, Policy, ensure, judge};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+const NO_CC: &str = "wolf conform-run: cannot run `cc`: No such file or directory (os error 2)";
+
+fn none() -> Policy {
+    Policy::parse(None, None).unwrap()
+}
+
+fn skipping(list: &str) -> Policy {
+    Policy::parse(Some(list), None).unwrap()
+}
+
+fn require() -> Policy {
+    Policy::parse(None, Some("1")).unwrap()
+}
+
+fn fails(f: impl FnOnce() -> bool + std::panic::UnwindSafe) -> String {
+    match std::panic::catch_unwind(f) {
+        Ok(v) => panic!("expected a failure, got {v}"),
+        Err(e) => e
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+#[test]
+fn machines_come_from_flags_words_and_tiers() {
+    assert_eq!(Machine::of("--checked"), Machine::Checked);
+    assert_eq!(Machine::of("--native"), Machine::Native);
+    assert_eq!(Machine::of("release"), Machine::Release);
+    assert_eq!(Machine::tier(true), Machine::Release);
+    assert_eq!(Machine::tier(false), Machine::Native);
+    assert!(Machine::Checked.served());
+    let r = std::panic::catch_unwind(|| Machine::of("--fast"));
+    assert!(r.is_err(), "an unknown machine fails the test");
+}
+
+#[test]
+fn the_skip_list_names_a_machine_and_a_reason() {
+    let p = Policy::parse(Some("release=no clang 15 here; native=no cc"), None).unwrap();
+    assert_eq!(p.reason(Machine::Release), Some("no clang 15 here"));
+    assert_eq!(p.reason(Machine::Native), Some("no cc"));
+    assert!(!p.require);
+    assert_eq!(Policy::parse(Some(""), None).unwrap(), none());
+    assert_eq!(Policy::parse(None, Some("0")).unwrap(), none());
+    for (skip, require, why) in [
+        (Some("release"), None, "names no reason"),
+        (Some("release="), None, "empty reason"),
+        (Some("release=  "), None, "empty reason"),
+        (Some("checked=x"), None, "never skipped"),
+        (Some("fast=x"), None, "is not a machine"),
+        (Some("native=a;native=b"), None, "named twice"),
+        (Some("release=x;"), None, "names no reason"),
+        (Some("release=x"), Some("1"), "allows no skip"),
+        (None, Some("yes"), "`1`, `0` or unset"),
+    ] {
+        let e = Policy::parse(skip, require).expect_err(&format!("{skip:?} {require:?}"));
+        assert!(e.contains(why), "{skip:?} {require:?}: {e}");
+    }
+}
+
+#[test]
+fn a_row_that_ran_is_never_a_skip() {
+    for code in [0, 1, 3, 4, 101] {
+        assert!(!judge(&out(code, NO_CC), Machine::Native, "t", &none()));
+    }
+    assert!(!judge(&out(2, NO_CC), Machine::Checked, "t", &none()));
+}
+
+#[test]
+fn an_unnamed_refusal_fails() {
+    for m in [Machine::Native, Machine::Release] {
+        let e = fails(|| judge(&out(2, NO_CC), m, "t", &none()));
+        assert!(e.contains("no skip was asked for by name"), "{e}");
+        assert!(
+            e.contains(&format!("WOLF_TEST_SKIP='{}=<reason>'", m.name())),
+            "{e}"
+        );
+    }
+    let e = fails(|| judge(&out(2, NO_CC), Machine::Release, "t", &skipping("native=x")));
+    assert!(e.contains("no skip was asked for by name"), "{e}");
+}
+
+#[test]
+fn a_named_refusal_skips() {
+    assert!(judge(
+        &out(2, NO_CC),
+        Machine::Native,
+        "t",
+        &skipping("native=no cc here")
+    ));
+    assert!(judge(
+        &out(2, NO_CC),
+        Machine::Release,
+        "t",
+        &skipping("release=x")
+    ));
+}
+
+#[test]
+fn require_allows_no_skip() {
+    let e = fails(|| judge(&out(2, NO_CC), Machine::Native, "t", &require()));
+    assert!(e.contains("allows no skip"), "{e}");
+}
+
+#[test]
+fn no_name_hides_a_missing_runtime_a_compile_error_an_ice_or_a_link_error() {
+    let all = skipping("native=x;release=y");
+    for text in [
+        "wolf conform-run: libwolf_rt.a not found next to the `wolf` binary (build it with \
+         `cargo build -p wolf_rt`, or point WOLF_RT_LIB at it)",
+        "wolf build: the package does not compile; fix the errors above",
+        "wolf build: ICE: backend: bad",
+        "ld.lld: error: undefined symbol: go",
+        "02-root.obj : error LNK2019: unresolved external symbol go referenced in function main",
+    ] {
+        for m in [Machine::Native, Machine::Release] {
+            let r = std::panic::catch_unwind(|| judge(&out(2, text), m, "t", &all));
+            assert!(r.is_err(), "{text:?} on {m:?} was skipped by name");
+        }
+    }
+}
+
+/// The backend's own refusal of a host it does not serve is a counted
+/// skip there, and a failure on a host it serves; never the test's guess.
+#[test]
+fn a_platform_refusal_is_judged_against_this_host() {
+    for (tier, text) in [
+        (
+            Machine::Release,
+            "wolf conform-run: this host cannot run the release tier: the release tier \
+             targets linux/x86-64 and macOS/aarch64",
+        ),
+        (
+            Machine::Native,
+            "wolf conform-run: this host cannot run the native tier: native codegen targets \
+             linux/x86-64, macOS/aarch64, and windows/x86-64",
+        ),
+    ] {
+        for code in [2, 0] {
+            if tier.served() {
+                let e = fails(|| judge(&out(code, text), tier, "t", &none()));
+                assert!(e.contains("this host is one it serves"), "{e}");
+            } else {
+                assert!(judge(&out(code, text), tier, "t", &none()));
+                let e = fails(|| judge(&out(code, text), tier, "t", &require()));
+                assert!(e.contains("allows no skip"), "{e}");
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// wolf-lang#1366, wolf-lang#1369: the runtime is built once, and never
+// replaced under a reader. A slow builder stretches cargo's own window
+// (it removes the archive, waits, writes it again: a no-op `cargo build
+// -p wolf_rt` replaces the archive too).
+
+fn scratch(name: &str) -> PathBuf {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("lane-exit-helper")
+        .join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn stub_layout(dir: &Path) -> Layout {
+    let wolf = dir.join("wolf-stub");
+    if !wolf.exists() {
+        std::fs::write(&wolf, b"wolf").unwrap();
+    }
+    Layout::in_dir(dir, &wolf, "rt-stub.a")
+}
+
+/// Remove the archive after `before`, write it again after `gap`.
+fn slow_build(layout: &Layout, before: u64, gap: u64, tag: &str) -> Result<(), String> {
+    std::thread::sleep(Duration::from_millis(before));
+    let _ = std::fs::remove_file(&layout.archive);
+    std::thread::sleep(Duration::from_millis(gap));
+    std::fs::write(&layout.archive, tag).map_err(|e| e.to_string())
+}
+
+#[test]
+fn threads_that_ask_at_once_build_once() {
+    let dir = scratch("threads");
+    let layout = stub_layout(&dir);
+    let builds = AtomicUsize::new(0);
+    let answers: Vec<Ensured> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..4)
+            .map(|i| {
+                let (layout, builds) = (&layout, &builds);
+                s.spawn(move || {
+                    ensure(layout, &mut || {
+                        builds.fetch_add(1, Ordering::SeqCst);
+                        slow_build(layout, 100, 300, &format!("thread {i}"))
+                    })
+                    .unwrap()
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(builds.load(Ordering::SeqCst), 1, "{answers:?}");
+    assert_eq!(answers.iter().filter(|a| **a == Ensured::Built).count(), 1);
+    assert!(layout.archive.is_file());
+}
+
+#[test]
+fn a_changed_wolf_or_archive_builds_again() {
+    let dir = scratch("stamp");
+    let layout = stub_layout(&dir);
+    let mut n = 0;
+    let mut build = || {
+        n += 1;
+        std::fs::write(&layout.archive, format!("build {n}")).map_err(|e| e.to_string())
+    };
+    assert_eq!(ensure(&layout, &mut build).unwrap(), Ensured::Built);
+    assert_eq!(ensure(&layout, &mut build).unwrap(), Ensured::Current);
+    std::fs::write(&layout.wolf, b"wolf, relinked").unwrap();
+    assert_eq!(ensure(&layout, &mut build).unwrap(), Ensured::Built);
+    std::fs::write(&layout.archive, b"replaced by hand, longer").unwrap();
+    assert_eq!(ensure(&layout, &mut build).unwrap(), Ensured::Built);
+    std::fs::remove_file(&layout.archive).unwrap();
+    assert_eq!(ensure(&layout, &mut build).unwrap(), Ensured::Built);
+    assert_eq!(ensure(&layout, &mut build).unwrap(), Ensured::Current);
+}
+
+#[test]
+fn a_build_that_leaves_no_archive_fails() {
+    let dir = scratch("no-archive");
+    let layout = stub_layout(&dir);
+    let e = ensure(&layout, &mut || Ok(())).unwrap_err();
+    assert!(e.contains("is not beside"), "{e}");
+    let e = ensure(&layout, &mut || Err("cargo said no".into())).unwrap_err();
+    assert_eq!(e, "cargo said no");
+}
+
+#[test]
+fn the_layout_is_cargos_own() {
+    let dir = scratch("layout");
+    let target = dir.join("target");
+    std::fs::create_dir_all(target.join("debug")).unwrap();
+    std::fs::create_dir_all(target.join("x86_64-unknown-linux-musl/release")).unwrap();
+    std::fs::write(
+        target.join("CACHEDIR.TAG"),
+        b"Signature: 8a477f597d28d172789f06886806bc55",
+    )
+    .unwrap();
+    let l = Layout::of(&target.join("debug/wolf")).unwrap();
+    assert_eq!(
+        (
+            l.target_dir.as_path(),
+            l.profile.as_str(),
+            l.triple.as_deref()
+        ),
+        (target.as_path(), "debug", None)
+    );
+    assert_eq!(l.archive, target.join("debug").join(lane_exit::RT_LIB_NAME));
+    let l = Layout::of(&target.join("x86_64-unknown-linux-musl/release/wolf")).unwrap();
+    assert_eq!(
+        (
+            l.target_dir.as_path(),
+            l.profile.as_str(),
+            l.triple.as_deref()
+        ),
+        (
+            target.as_path(),
+            "release",
+            Some("x86_64-unknown-linux-musl")
+        )
+    );
+    let e = Layout::of(&dir.join("elsewhere/debug/wolf")).unwrap_err();
+    assert!(e.contains("CACHEDIR.TAG"), "{e}");
+}
+
+/// The race, across processes: four copies of this binary, started a
+/// second apart, each ensure the archive and then watch it for three
+/// seconds. Guarded, one builds and no watcher ever finds it missing;
+/// with no lock and no stamp, each later build's removal lands inside an
+/// earlier copy's watch.
+#[test]
+fn processes_never_see_the_archive_missing() {
+    let dir = scratch("processes");
+    stub_layout(&dir);
+    let exe = std::env::current_exe().unwrap();
+    let children: Vec<_> = (0..4)
+        .map(|k| {
+            std::process::Command::new(&exe)
+                .args(["race_child", "--exact", "--nocapture", "--test-threads=1"])
+                .env("LANE_EXIT_RACE", format!("{k}:{}", dir.display()))
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let mut reports = Vec::new();
+    for c in children {
+        let o = c.wait_with_output().unwrap();
+        let text = String::from_utf8_lossy(&o.stdout).into_owned();
+        assert!(
+            o.status.success(),
+            "{text}\n{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        let line = text
+            .lines()
+            .find(|l| l.starts_with("RACE-CHILD "))
+            .unwrap_or_else(|| panic!("no RACE-CHILD line:\n{text}"))
+            .to_string();
+        reports.push(line);
+    }
+    let built = reports.iter().filter(|l| l.contains(" Built ")).count();
+    let gaps: usize = reports
+        .iter()
+        .map(|l| l.rsplit("gaps=").next().unwrap().parse::<usize>().unwrap())
+        .sum();
+    assert_eq!((built, gaps), (1, 0), "{reports:#?}");
+}
+
+/// One copy's part in [`processes_never_see_the_archive_missing`]; a
+/// plain run (no `LANE_EXIT_RACE`) does nothing.
+#[test]
+fn race_child() {
+    let Ok(spec) = std::env::var("LANE_EXIT_RACE") else {
+        return;
+    };
+    let (k, dir) = spec.split_once(':').unwrap();
+    let k: u64 = k.parse().unwrap();
+    std::thread::sleep(Duration::from_millis(1000 * k));
+    let layout = stub_layout(Path::new(dir));
+    let ensured = ensure(&layout, &mut || {
+        slow_build(&layout, 200, 600, &format!("child {k}"))
+    })
+    .unwrap();
+    let mut gaps = 0;
+    let mut was_there = true;
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_millis(3000) {
+        let there = layout.archive.is_file();
+        if was_there && !there {
+            gaps += 1;
+        }
+        was_there = there;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!("RACE-CHILD {k} {ensured:?} gaps={gaps}");
+}
