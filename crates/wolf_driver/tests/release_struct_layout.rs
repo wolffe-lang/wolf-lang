@@ -110,7 +110,7 @@ fn release_layout_matches_the_checked_lane() {
         .arg(&exe)
         .output()
         .expect("wolf runs");
-    if lane_exit::skipped(&out, flag, "wolf build") {
+    if lane_exit::skipped(&out, lane_exit::Machine::Release, "wolf build") {
         eprintln!(
             "SKIP: environment cannot build the release tier: {}",
             String::from_utf8_lossy(&out.stderr).trim()
