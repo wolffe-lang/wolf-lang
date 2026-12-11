@@ -366,11 +366,8 @@ pub fn ensure(
         .truncate(false)
         .open(&layout.lock)
         .map_err(|e| io("open", &layout.lock, e))?;
-    lock.lock().map_err(|e| io("lock", &layout.lock, e))?;
-    let now = stamp_of(layout);
-    if now.is_some() && std::fs::read_to_string(&layout.stamp).ok() == now {
-        return Ok(Ensured::Current);
-    }
+    // PLANT (do not merge): no lock and no stamp.
+    let _ = (&lock, stamp_of(layout));
     build()?;
     if !layout.archive.is_file() {
         return Err(format!(
