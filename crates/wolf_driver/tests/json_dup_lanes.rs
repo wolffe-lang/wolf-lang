@@ -54,15 +54,15 @@ fn wolfgang(dir: &Path, file: &str, flag: &str) -> Option<Obs> {
         .args(["conform-run", file, flag, "--json"])
         .output()
         .expect("wolf runs");
-    if let Some(obs) = parse(&out.stdout) {
-        return Some(obs);
-    }
     if flag != "--checked" && lane_exit::skipped(&out, flag, &format!("wolf {flag} {file}")) {
         eprintln!(
             "SKIP {file} {flag}: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         );
         return None;
+    }
+    if let Some(obs) = parse(&out.stdout) {
+        return Some(obs);
     }
     panic!(
         "conform-run {flag} {file} left no record (exit {:?}): {}",

@@ -55,15 +55,15 @@ fn build(case: &str, src: &str, release: bool) -> Option<PathBuf> {
         cmd.arg("--release");
     }
     let out = cmd.arg("-o").arg(&exe).output().expect("wolf runs");
-    if out.status.success() {
-        return Some(exe);
-    }
     if lane_exit::skipped(&out, tier, &format!("wolf build ({tier})")) {
         eprintln!(
             "SKIP: this host cannot build the {tier} tier: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         );
         return None;
+    }
+    if out.status.success() {
+        return Some(exe);
     }
     panic!(
         "wolf build ({tier}) failed on {case}: {}",
