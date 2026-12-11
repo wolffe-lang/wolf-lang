@@ -516,11 +516,43 @@ pub fn policy() -> &'static Policy {
 /// outcome). Every other refusal FAILS the calling test here. See the
 /// module doc for the order; `what` names the run in messages.
 pub fn skipped(out: &Output, machine: impl Into<Machine>, what: &str) -> bool {
-    judge(out, machine.into(), what, policy())
+    let machine = machine.into();
+    match verdict(out, machine, what, policy()) {
+        Verdict::Ran => {
+            if machine != Machine::Checked {
+                record(&["row", machine.name(), "ran", "-", &test_name(), what]);
+            }
+            false
+        }
+        Verdict::Skipped(tier, reason) => {
+            let test = test_name();
+            uncaptured(&format!(
+                "wolf-lanes: SKIP {} ({reason}) in {test}: {what}",
+                tier.name()
+            ));
+            record(&["row", tier.name(), "skipped", &reason, &test, what]);
+            true
+        }
+    }
 }
 
-/// [`skipped`] under an explicit policy (the helper's own tests).
+/// [`skipped`] under an explicit policy, writing nothing (the helper's
+/// own tests): `true` for a skip.
 pub fn judge(out: &Output, machine: Machine, what: &str, policy: &Policy) -> bool {
+    matches!(verdict(out, machine, what, policy), Verdict::Skipped(..))
+}
+
+/// What [`skipped`] decided about one run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// The row ran: the caller reads its outcome.
+    Ran,
+    /// The machine was refused and the skip is allowed, with the reason.
+    Skipped(Machine, String),
+}
+
+/// The decision itself; every refusal that is not allowed fails here.
+pub fn verdict(out: &Output, machine: Machine, what: &str, policy: &Policy) -> Verdict {
     let stderr = String::from_utf8_lossy(&out.stderr);
     let stdout = String::from_utf8_lossy(&out.stdout);
     let full = || format!("full stderr:\n{}", stderr.trim());
@@ -546,19 +578,15 @@ pub fn judge(out: &Output, machine: Machine, what: &str, policy: &Policy) -> boo
                 tier.name(),
                 full()
             );
-            allow(tier, "platform: the tier does not serve this host", what);
-            return true;
+            return Verdict::Skipped(tier, "platform: the tier does not serve this host".into());
         }
     }
     if out.status.code() != Some(2) {
-        if machine != Machine::Checked {
-            record(&["row", machine.name(), "ran", "-", &test_name(), what]);
-        }
-        return false;
+        return Verdict::Ran;
     }
     judge_failures(out, what);
     if machine == Machine::Checked {
-        return false;
+        return Verdict::Ran;
     }
     if let Some(line) = stderr.lines().find(|l| l.contains(NO_RUNTIME_MARKER)) {
         panic!(
@@ -576,10 +604,7 @@ pub fn judge(out: &Output, machine: Machine, what: &str, policy: &Policy) -> boo
         full()
     );
     match policy.reason(machine) {
-        Some(reason) => {
-            allow(machine, &format!("asked: {reason}"), what);
-            true
-        }
+        Some(reason) => Verdict::Skipped(machine, format!("asked: {reason}")),
         None => panic!(
             "{what}: the {m} machine refused (exit 2) and no skip was asked for by name. A \
              refused machine fails the gate unless the run names it and why: \
@@ -620,15 +645,6 @@ fn judge_failures(out: &Output, what: &str) {
             stderr.trim()
         );
     }
-}
-
-fn allow(machine: Machine, reason: &str, what: &str) {
-    let test = test_name();
-    uncaptured(&format!(
-        "wolf-lanes: SKIP {} ({reason}) in {test}: {what}",
-        machine.name()
-    ));
-    record(&["row", machine.name(), "skipped", reason, &test, what]);
 }
 
 // ---------------------------------------------------------------------------
