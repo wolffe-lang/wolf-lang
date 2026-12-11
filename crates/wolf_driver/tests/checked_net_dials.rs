@@ -216,7 +216,6 @@ fn dials_past_the_backlog_before_accept() {
     let entry = stage(N);
     let mut wrong = Vec::new();
     for (machine, limit) in [("--checked", CHECKED_LIMIT), ("--native", NATIVE_LIMIT)] {
-        if machine == "--native" {}
         match conform(&entry, machine, limit) {
             Err(why) => wrong.push(why),
             Ok(None) => {}
