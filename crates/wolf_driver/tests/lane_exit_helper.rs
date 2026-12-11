@@ -138,3 +138,39 @@ fn a_missing_linker_or_runtime_is_still_a_refusal() {
         assert!(environment_refusal(&out(2, text), "test"), "{text:?}");
     }
 }
+
+/// wolf-lang#1366: `wolf` exits 2 on a compile error too (EXIT_REJECTED,
+/// the same code as a tool error). A program that does not compile is
+/// never a host that cannot run a machine, so no skip, asked for by name
+/// or not, may hide it.
+#[test]
+#[should_panic(expected = "the package does not compile")]
+fn a_compile_error_fails() {
+    environment_refusal(
+        &out(
+            2,
+            "error[E0201]: unknown name `x`\n\
+             wolf build: the package does not compile; fix the errors above \
+             (`wolf --explain E0201` explains this code, or any other, by name)",
+        ),
+        "wolf build",
+    );
+}
+
+/// wolf-lang#1366: MSVC's `link.exe` names a symbol defect in its own
+/// words; it is the compiler's defect on windows as `undefined reference
+/// to` is on linux (wolf-lang#620).
+#[test]
+fn every_msvc_spelling_of_a_symbol_defect_fails() {
+    for text in [
+        "02-root.obj : error LNK2019: unresolved external symbol go referenced in function main\n\
+         prog.exe : fatal error LNK1120: 1 unresolved externals\n\
+         wolf build: `link.exe` (MSVC link.exe) failed linking prog.exe",
+        "02-root.obj : error LNK2001: unresolved external symbol go",
+        "02-root.obj : error LNK2005: go already defined in 01-a.obj\n\
+         prog.exe : fatal error LNK1169: one or more multiply defined symbols found",
+    ] {
+        let r = std::panic::catch_unwind(|| environment_refusal(&out(2, text), "test"));
+        assert!(r.is_err(), "{text:?} was read as an environment refusal");
+    }
+}
