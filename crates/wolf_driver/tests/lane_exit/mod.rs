@@ -424,6 +424,63 @@ fn cargo_build(layout: &Layout) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
+// 1b. `wolf`, and the fakes it runs, in a directory of a test's own.
+
+/// `wolf`, with its runtime ready ([`wolf`]), placed as `dir/wolf`
+/// (`wolf.exe` on windows), for a test that runs it from a directory of its
+/// own: `wolf` finds a ligature, its runtime and `std` beside its own
+/// binary. Panics naming both paths when it cannot.
+pub fn wolf_in(dir: &Path) -> PathBuf {
+    place_wolf(dir, &mut || {})
+}
+
+/// [`wolf_in`], calling `during` while the copy's bytes are written
+/// (`lane_exit_helper.rs` forks there).
+pub fn place_wolf(dir: &Path, during: &mut dyn FnMut()) -> PathBuf {
+    let src = Path::new(wolf());
+    let dest = dir.join(src.file_name().expect("wolf has a file name"));
+    if let Err(e) = place(src, &dest, during) {
+        panic!(
+            "lane_exit: cannot place {} as {}: {e}",
+            src.display(),
+            dest.display()
+        );
+    }
+    dest
+}
+
+/// An executable script at `path`, a fake tool a test hands to `wolf`,
+/// written as [`wolf_in`] writes its copy and then given `mode`.
+#[cfg(unix)]
+pub fn write_exe(path: &Path, text: &str, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let name = path.file_name().expect("a file name").to_string_lossy();
+    let src = path.with_file_name(format!(".{name}.lane-exit"));
+    std::fs::write(&src, text)
+        .unwrap_or_else(|e| panic!("lane_exit: cannot write {}: {e}", src.display()));
+    if let Err(e) = place(&src, path, &mut || {}) {
+        panic!("lane_exit: cannot place {}: {e}", path.display());
+    }
+    let _ = std::fs::remove_file(&src);
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+        .unwrap_or_else(|e| panic!("lane_exit: cannot chmod {}: {e}", path.display()));
+}
+
+/// `src` copied to `dest` (replaced), with `src`'s permissions, `during`
+/// called while the bytes are written: in this process, as
+/// `std::fs::copy` does. [`wolf_in`] and [`write_exe`] place through it.
+pub fn place(src: &Path, dest: &Path, during: &mut dyn FnMut()) -> std::io::Result<()> {
+    let _ = std::fs::remove_file(dest);
+    let mut from = File::open(src)?;
+    let mut to = File::create(dest)?;
+    std::io::copy(&mut from, &mut to)?;
+    to.set_permissions(from.metadata()?.permissions())?;
+    during();
+    drop(to);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // 2. The skip.
 
 /// What a run may skip: parsed once from `WOLF_TEST_SKIP` and
