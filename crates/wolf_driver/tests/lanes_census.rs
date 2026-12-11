@@ -82,6 +82,12 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
          codegen report it reads; no row is skipped",
     ),
     (
+        "one_unit.rs",
+        "C5",
+        "off the release tier's hosts a refused build is the outcome its report row \
+         accepts, after the report it reads; no row is skipped",
+    ),
+    (
         "lane_exit_helper.rs",
         "C5",
         "the module's own test hands it the refusal texts",
