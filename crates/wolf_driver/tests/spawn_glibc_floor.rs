@@ -164,11 +164,7 @@ fn build_program(dir: &Path, line: Line, source: &str, name: &str) -> Option<Pat
     }
     let out = cmd.output().expect("wolf build runs");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if lane_exit::environment_refusal(&out, "wolf build") {
-        assert!(
-            std::env::var_os("WOLF_TEST_NATIVE_REQUIRE").is_none(),
-            "required tier unavailable: {stderr}"
-        );
+    if lane_exit::skipped(&out, lane_exit::Machine::Native, "wolf build") {
         eprintln!(
             "SKIP: {}: this host cannot build the native tier: {}",
             line.name(),

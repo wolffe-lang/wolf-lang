@@ -32,10 +32,9 @@
 //! `wolf`), and the `test_*` fn calling `os_exe()` passed.
 //!
 //! The native rows need the native tier: a host that cannot build it
-//! skips them loudly (the s59 pattern, `lane_exit::environment_refusal`),
-//! on both streams, and `WOLF_TEST_NATIVE_REQUIRE=1` (CI's linux and
-//! macOS gauntlets) makes that skip a failure; the checked rows run
-//! everywhere.
+//! fails them unless the run names the skip (`lane_exit::skipped`,
+//! wolf-lang#1366), and a named skip is printed on both streams; the
+//! checked rows run everywhere.
 
 mod lane_exit;
 
@@ -98,16 +97,8 @@ fn native_tier(dir: &Path, entry: &str) -> bool {
         .output()
         .expect("wolf build runs");
     let _ = std::fs::remove_file(&exe);
-    if lane_exit::environment_refusal(&out, "wolf build") {
+    if lane_exit::skipped(&out, lane_exit::Machine::Native, "wolf build") {
         let why = String::from_utf8_lossy(&out.stderr);
-        // CI's linux and macOS gauntlets build the runtime before these
-        // run (`cargo test --workspace`), so a refusal there is a broken
-        // job, never a quiet skip (#571).
-        assert!(
-            std::env::var_os("WOLF_TEST_NATIVE_REQUIRE").is_none_or(|v| v != "1"),
-            "WOLF_TEST_NATIVE_REQUIRE=1 and the native tier cannot build: {}",
-            why.trim()
-        );
         println!("SKIP: the native tier cannot build here: {}", why.trim());
         eprintln!("SKIP: the native tier cannot build here: {}", why.trim());
         return false;

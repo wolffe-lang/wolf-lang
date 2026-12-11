@@ -44,7 +44,11 @@ fn release_lane(midend: bool) -> Option<serde_json::Value> {
         cmd.env("WOLF_MIDEND", "0");
     }
     let out = cmd.output().expect("wolf runs");
-    if lane_exit::environment_refusal(&out, "wolf conform-run --release") {
+    if lane_exit::skipped(
+        &out,
+        lane_exit::Machine::Release,
+        "wolf conform-run --release",
+    ) {
         eprintln!(
             "SKIP: environment cannot run the release lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()

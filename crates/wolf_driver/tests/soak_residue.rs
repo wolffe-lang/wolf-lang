@@ -231,7 +231,7 @@ fn main() -> int {
             !stderr.contains("error["),
             "the soak program does not compile: {stderr}"
         );
-        if lane_exit::environment_refusal(&out, "wolf build --release") {
+        if lane_exit::skipped(&out, lane_exit::Machine::Release, "wolf build --release") {
             eprintln!(
                 "SKIP: environment cannot build the release lane: {}",
                 stderr.trim()

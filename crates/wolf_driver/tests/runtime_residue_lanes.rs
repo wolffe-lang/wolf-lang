@@ -80,7 +80,12 @@ fn lane(entry: &Path, flags: &[&str]) -> Option<Obs> {
         .current_dir(entry.parent().expect("an entry has a directory"))
         .output()
         .expect("wolf runs");
-    if flags != ["--checked"] && lane_exit::environment_refusal(&out, &what) {
+    let machine = if flags.contains(&"--release") {
+        lane_exit::Machine::Release
+    } else {
+        lane_exit::Machine::of(flags[0])
+    };
+    if flags != ["--checked"] && lane_exit::skipped(&out, machine, &what) {
         eprintln!(
             "SKIP: environment cannot run the {} lane: {}",
             flags.join(" "),

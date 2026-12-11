@@ -295,7 +295,7 @@ fn verdict_with(exe: &Path, entry: &Path, extra: &[&str], env: &[(&str, &str)]) 
     if err.contains("error[E0301]") {
         return Some("fail(E0301)".to_string());
     }
-    if lane_exit::environment_refusal(&out, "std root precedence") {
+    if lane_exit::skipped(&out, lane_exit::Machine::Native, "std root precedence") {
         eprintln!("SKIP std root precedence: {}", err.trim());
         return None;
     }

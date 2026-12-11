@@ -174,15 +174,11 @@ fn release_module_dump(src: &Path, out: &Path) -> Option<String> {
         .output()
         .expect("wolf runs");
     let stderr = String::from_utf8_lossy(&run.stderr).to_string();
-    if lane_exit::environment_refusal(&run, "wolf build --release") {
+    if lane_exit::skipped(&run, lane_exit::Machine::Release, "wolf build --release") {
         eprintln!(
             "SKIP: environment cannot build the release tier: {}",
             stderr.trim()
         );
-        return None;
-    }
-    if !run.status.success() && stderr.contains("release tier targets") {
-        eprintln!("SKIP: the release tier refuses this host");
         return None;
     }
     assert!(

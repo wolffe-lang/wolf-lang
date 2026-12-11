@@ -95,7 +95,11 @@ fn build(entry: &Path, dir: &Path, tier: Tier) -> Option<PathBuf> {
         "wolf build {} refused the program (a compile error is the defect, never a skip):\n{stderr}",
         entry.display()
     );
-    if lane_exit::environment_refusal(&out, "wolf build") {
+    if lane_exit::skipped(
+        &out,
+        lane_exit::Machine::tier(matches!(tier, Tier::Release)),
+        "wolf build",
+    ) {
         // The one tier a host may not have: windows' release lane, dark by
         // design (s60c). Anywhere else a refusal FAILS the gate, so a green
         // run on linux and macOS is both tiers run, and on windows the dev
