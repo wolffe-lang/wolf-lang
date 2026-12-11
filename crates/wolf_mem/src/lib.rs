@@ -178,6 +178,24 @@ pub struct MemCheck {
     /// Per-function region inference records (s19): the reviewable
     /// dump surface behind `wolf conform-run --dump=regions`.
     pub regions: Vec<RegionSummary>,
+    /// The facts `wolf_wir`'s lowering reads from the memory lowering of
+    /// every body, collected from this check's own lowering, so a native
+    /// build lowers each body once.
+    pub package_facts: PackageFacts,
+}
+
+/// wolf-lang#730, wolf-lang#1194, wolf-lang#1203: the package facts
+/// `wolf_wir`'s lowering reads from the memory lowering of every body: the
+/// owed `spawn proc`s ([`owed_spawns`]) and the closure copies
+/// ([`closure_copies`]). [`check_package`] collects them from the lowering
+/// it already does; the two functions compute the same facts standalone,
+/// for a caller that runs no check.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PackageFacts {
+    /// See [`owed_spawns`].
+    pub owed_spawns: std::collections::HashSet<Span>,
+    /// See [`closure_copies`].
+    pub closure_copies: ClosureCopies,
 }
 
 /// Check every fully-typed body of the package. `tc` must come from
