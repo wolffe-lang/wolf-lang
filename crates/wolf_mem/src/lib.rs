@@ -229,6 +229,9 @@ pub fn check_package(pkg: &Package, tc: &Typecheck) -> MemCheck {
             Ok(lowered) => lowered_all.push((outcome, lowered)),
         }
     }
+    // wolf-lang#730, wolf-lang#1194, wolf-lang#1203: the facts WIR lowering
+    // reads, from this lowering, so a native build lowers each body once.
+    out.package_facts = package_facts(pkg, tc, lowered_all.iter().map(|(_, l)| l));
     let must_join = procjoin::solve(
         &lowered_all
             .iter()
@@ -309,10 +312,7 @@ pub fn check_package(pkg: &Package, tc: &Typecheck) -> MemCheck {
 /// the obligation (a trap ends a path anywhere). A package with no
 /// `spawn proc` lowers nothing.
 pub fn owed_spawns(pkg: &Package, tc: &Typecheck) -> std::collections::HashSet<Span> {
-    fn spawns(node: &GreenNode) -> bool {
-        node.kind == SyntaxKind::SpawnExpr || node.nodes().any(spawns)
-    }
-    if !pkg.files.iter().any(|f| spawns(&f.parse.root)) {
+    if !spawns_procs(pkg) {
         return std::collections::HashSet::new();
     }
     let statics = strres::static_str_fns(pkg, tc);
@@ -359,11 +359,7 @@ impl ClosureCopies {
 /// wolf-lang#1194, wolf-lang#1203: the package's [`ClosureCopies`]. A
 /// package whose bodies build no capturing closure lowers nothing.
 pub fn closure_copies(pkg: &Package, tc: &Typecheck) -> ClosureCopies {
-    let captures = tc.bodies.iter().any(|outcome| match &outcome.result {
-        BodyResult::Checked(tb) => tb.task_captures.iter().any(|(_, caps)| !caps.is_empty()),
-        _ => false,
-    });
-    if !captures {
+    if !builds_capturing_closures(tc) {
         return ClosureCopies::default();
     }
     let statics = strres::static_str_fns(pkg, tc);
@@ -372,6 +368,53 @@ pub fn closure_copies(pkg: &Package, tc: &Typecheck) -> ClosureCopies {
         if let Ok(l) = lowered {
             out.captures.extend(l.closure_copies.captures);
             out.answers.extend(l.closure_copies.answers);
+        }
+    }
+    out
+}
+
+/// [`owed_spawns`]'s gate: does any file of the package write a `spawn
+/// proc`?
+fn spawns_procs(pkg: &Package) -> bool {
+    fn spawns(node: &GreenNode) -> bool {
+        node.kind == SyntaxKind::SpawnExpr || node.nodes().any(spawns)
+    }
+    pkg.files.iter().any(|f| spawns(&f.parse.root))
+}
+
+/// [`closure_copies`]'s gate: does any body build a capturing closure?
+fn builds_capturing_closures(tc: &Typecheck) -> bool {
+    tc.bodies.iter().any(|outcome| match &outcome.result {
+        BodyResult::Checked(tb) => tb.task_captures.iter().any(|(_, caps)| !caps.is_empty()),
+        _ => false,
+    })
+}
+
+/// The [`PackageFacts`] of bodies already lowered, under the same gates as
+/// [`owed_spawns`] and [`closure_copies`]: [`check_package`] collects them
+/// from its own lowering, in body order, so they equal the standalone facts.
+fn package_facts<'a>(
+    pkg: &Package,
+    tc: &Typecheck,
+    lowered: impl Iterator<Item = &'a Lowered>,
+) -> PackageFacts {
+    let (spawns, captures) = (spawns_procs(pkg), builds_capturing_closures(tc));
+    let mut out = PackageFacts::default();
+    if !spawns && !captures {
+        return out;
+    }
+    for l in lowered {
+        if spawns {
+            out.owed_spawns
+                .extend(l.procs.spawns.iter().map(|s| s.span));
+        }
+        if captures {
+            out.closure_copies
+                .captures
+                .extend(l.closure_copies.captures.iter().cloned());
+            out.closure_copies
+                .answers
+                .extend(l.closure_copies.answers.iter().copied());
         }
     }
     out
