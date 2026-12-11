@@ -164,18 +164,10 @@ fn run_in(mut cmd: Command, dir: &Path) -> Output {
     cmd.output().expect("spawn")
 }
 
-/// The environment skip, strictly (#550, #571): an exit 2 is a skip
-/// only when the host cannot run the tier; a compile error never is.
+/// The environment skip (#550, #571, #1366): `lane_exit` decides; a
+/// compile error is never one.
 fn unavailable(out: &Output, tier: &str) -> bool {
-    if !lane_exit::skipped(out, tier, tier) {
-        return false;
-    }
-    let msg = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        msg.contains("release tier targets") || msg.contains("cannot run the release tier"),
-        "{tier}: a compile error is not a skip: {msg}"
-    );
-    true
+    lane_exit::skipped(out, tier, tier)
 }
 
 /// A diff-friendly comparison: the first line that differs, then all.

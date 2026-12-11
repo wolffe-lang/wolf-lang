@@ -119,12 +119,6 @@ fn lane(src: &Path, flag: &str) -> Option<(String, String)> {
         String::from_utf8_lossy(&out.stderr)
     );
     let rec: serde_json::Value = serde_json::from_slice(&out.stdout).expect("record parses");
-    if rec["verdict"] == "unsupported"
-        && String::from_utf8_lossy(&out.stderr).contains("release tier targets")
-    {
-        eprintln!("SKIP: the release tier refuses this host");
-        return None;
-    }
     Some((
         rec["verdict"].as_str().unwrap_or("").to_string(),
         rec["stdout_inline"]
