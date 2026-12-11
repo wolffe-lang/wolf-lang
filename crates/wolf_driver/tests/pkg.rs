@@ -81,7 +81,7 @@ fn stdout(out: &Output) -> String {
 /// exactly like the other native suites — unless it names an internal
 /// compiler error, which fails the test (wolf-lang#471, `lane_exit`).
 fn env_skip(out: &Output, what: &str) -> bool {
-    if lane_exit::environment_refusal(out, what) {
+    if lane_exit::skipped(out, lane_exit::Machine::Native, what) {
         eprintln!("SKIP {what}: {}", stderr(out).trim());
         return true;
     }

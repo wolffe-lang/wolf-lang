@@ -452,16 +452,11 @@ fn wolf_test_schedules_explores_a_native_body() {
         .expect("wolf test runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if lane_exit::environment_refusal(&out, "wolf test") && stderr.contains("cannot") {
+    // A host the native tier refuses by name has no schedule lane to
+    // explore; under `--json` that refusal is the test record's `detail`
+    // on stdout, and lane_exit reads both streams.
+    if lane_exit::skipped(&out, lane_exit::Machine::Native, "wolf test") {
         eprintln!("SKIP: environment cannot run the native test lane");
-        return;
-    }
-    // A host the native tier refuses by name (windows/freebsd until
-    // c13 reaches them) has no schedule lane to explore — loud skip.
-    // Under `--json` the refusal is the test record's `detail` on
-    // stdout, not a stderr line.
-    if stderr.contains("native codegen targets") || stdout.contains("native codegen targets") {
-        eprintln!("SKIP: the native tier refuses this host");
         return;
     }
     if stderr.contains("windows-native serves no") || stdout.contains("windows-native serves no") {

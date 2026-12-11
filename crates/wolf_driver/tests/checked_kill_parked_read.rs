@@ -101,12 +101,7 @@ fn answer(mut cmd: Command, what: &str, limit: Duration) -> Result<Option<()>, S
         eprintln!("REPORT {why}");
         return Err(why);
     };
-    if what.starts_with("--native") && lane_exit::environment_refusal(&out, what) {
-        assert!(
-            std::env::var_os("WOLF_TEST_NATIVE_REQUIRE").is_none(),
-            "required {what} unavailable: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+    if what.starts_with("--native") && lane_exit::skipped(&out, lane_exit::Machine::Native, what) {
         eprintln!("SKIP: {what}: {}", String::from_utf8_lossy(&out.stderr));
         return Ok(None);
     }

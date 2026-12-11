@@ -187,7 +187,7 @@ fn main() -> !int {
         .arg("--json")
         .output()
         .expect("wolf runs");
-    if lane_exit::environment_refusal(&out, "wolf conform-run") {
+    if lane_exit::skipped(&out, lane_exit::Machine::Release, "wolf conform-run") {
         eprintln!(
             "SKIP: environment cannot run the release lane: {}",
             String::from_utf8_lossy(&out.stderr).trim()

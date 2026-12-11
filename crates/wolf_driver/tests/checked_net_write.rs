@@ -170,7 +170,7 @@ fn native(entry: &Path) -> Option<Rec> {
         .arg("--json")
         .output()
         .expect("wolf runs");
-    if lane_exit::environment_refusal(&probe, "wolf --native") {
+    if lane_exit::skipped(&probe, lane_exit::Machine::Native, "wolf --native") {
         eprintln!(
             "SKIP: this host cannot run the native lane: {}",
             String::from_utf8_lossy(&probe.stderr).trim()

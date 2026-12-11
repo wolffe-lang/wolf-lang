@@ -126,18 +126,18 @@ fn assert_refused(out: &Output, head: &str) -> String {
 /// An honest build: no diagnostic error of any kind. Exit 0, or a
 /// diagnostic-free environment refusal (no linker), skipped loudly.
 /// `true` when it built.
-fn assert_builds(out: &Output, what: &str) -> bool {
+fn assert_builds(out: &Output, machine: lane_exit::Machine, what: &str) -> bool {
     let err = stderr(out);
     assert!(
         !err.lines().any(|l| l.starts_with("error[")),
         "{what} must build with no error:\n{err}"
     );
-    if out.status.code() == Some(0) {
-        return true;
-    }
-    if lane_exit::environment_refusal(out, what) {
+    if lane_exit::skipped(out, machine, what) {
         eprintln!("SKIP {what}: {}", err.trim());
         return false;
+    }
+    if out.status.code() == Some(0) {
+        return true;
     }
     panic!("{what}: exit {:?}\n{err}", out.status.code());
 }
@@ -314,7 +314,11 @@ fn declaring_ffi_builds_and_the_audit_gives_the_reason() {
     if cfg!(unix) {
         for release in [false, true] {
             let what = if release { "root --release" } else { "root" };
-            if assert_builds(&build(&dir, release), what) {
+            if assert_builds(
+                &build(&dir, release),
+                lane_exit::Machine::tier(release),
+                what,
+            ) {
                 let ran = Command::new(exe(&dir)).output().expect("the program runs");
                 assert_eq!(stdout(&ran).trim_end(), "pid true", "{what}");
             }
@@ -347,7 +351,11 @@ fn import_c_is_charged_exactly_as_before() {
     // Declared, it builds where `cc` links the C library's malloc.
     declare_ffi(&dir.join("app/wolf.pkg"));
     if cfg!(unix) {
-        assert_builds(&build(&dir, false), "importc declared");
+        assert_builds(
+            &build(&dir, false),
+            lane_exit::Machine::Native,
+            "importc declared",
+        );
     } else {
         let out = audit(&dir, "app", true);
         assert_eq!(out.status.code(), Some(0), "stdout:\n{}", stdout(&out));
@@ -360,7 +368,7 @@ fn wolf_code_c_calls_charges_nothing() {
     let out = audit(&dir, "app", true);
     assert_eq!(out.status.code(), Some(0), "stdout:\n{}", stdout(&out));
     assert!(stdout(&out).contains("effective: []\n"), "{}", stdout(&out));
-    if assert_builds(&build(&dir, false), "body") {
+    if assert_builds(&build(&dir, false), lane_exit::Machine::Native, "body") {
         let ran = Command::new(exe(&dir)).output().expect("the program runs");
         assert_eq!(stdout(&ran).trim_end(), "42 42");
     }

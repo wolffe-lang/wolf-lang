@@ -104,11 +104,11 @@ fn assert_builds(out: &Output, what: &str) {
         !err.lines().any(|l| l.starts_with("error[")),
         "{what} must build with no error:\n{err}"
     );
-    if out.status.code() == Some(0) {
+    if lane_exit::skipped(out, lane_exit::Machine::Native, what) {
+        eprintln!("SKIP {what}: {}", err.trim());
         return;
     }
-    if lane_exit::environment_refusal(out, what) {
-        eprintln!("SKIP {what}: {}", err.trim());
+    if out.status.code() == Some(0) {
         return;
     }
     panic!("{what}: exit {:?}\n{err}", out.status.code());
