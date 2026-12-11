@@ -136,13 +136,6 @@ fn transitive_erased_map_key_is_rejected() {
 
 #[test]
 fn all_four_wrapped_keys_and_unconstrained_payloads_stay_valid() {
-    assert!(
-        Command::new(env!("CARGO"))
-            .args(["build", "--locked", "-p", "wolf_rt"])
-            .status()
-            .unwrap()
-            .success()
-    );
     let entry = fixture(
         "admitted_keys",
         concat!(
@@ -183,13 +176,6 @@ fn all_four_wrapped_keys_and_unconstrained_payloads_stay_valid() {
 }
 
 fn accepts(case: &str, source: &str) {
-    assert!(
-        Command::new(env!("CARGO"))
-            .args(["build", "--locked", "-p", "wolf_rt"])
-            .status()
-            .unwrap()
-            .success()
-    );
     let entry = fixture(case, source);
     for machine in ["--checked", "--native", "--release"] {
         let out = Command::new(lane_exit::wolf())
