@@ -103,15 +103,15 @@ fn a_foreign_throw_through_a_wolf_frame_ends_the_process() {
         .arg(&exe)
         .output()
         .expect("wolf runs");
+    if lane_exit::skipped(&built, lane_exit::Machine::Native, "wolf build") {
+        eprintln!(
+            "SKIP: environment cannot link native binaries: {}",
+            String::from_utf8_lossy(&built.stderr).trim()
+        );
+        return;
+    }
     match built.status.code() {
         Some(0) => {}
-        Some(2) if lane_exit::environment_refusal(&built, "wolf build") => {
-            eprintln!(
-                "SKIP: environment cannot link native binaries: {}",
-                String::from_utf8_lossy(&built.stderr).trim()
-            );
-            return;
-        }
         other => panic!(
             "wolf build failed (exit {other:?}): {}",
             String::from_utf8_lossy(&built.stderr)

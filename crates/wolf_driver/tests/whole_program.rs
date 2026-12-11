@@ -69,18 +69,16 @@ fn build(dir: &Path, out: &str, extra: &[&str]) -> Option<Vec<(String, String)>>
         .output()
         .expect("wolf runs");
     let stderr = String::from_utf8_lossy(&o.stderr).into_owned();
+    if lane_exit::skipped(
+        &o,
+        lane_exit::Machine::tier(extra.contains(&"--release")),
+        "wolf build",
+    ) {
+        eprintln!("SKIP: environment cannot build natively: {}", stderr.trim());
+        return None;
+    }
     match o.status.code() {
         Some(0) => {}
-        Some(2) if lane_exit::environment_refusal(&o, "wolf build") => {
-            eprintln!("SKIP: environment cannot build natively: {}", stderr.trim());
-            return None;
-        }
-        _ if stderr.contains("release tier targets linux/x86-64") => {
-            // The tier's named host refusal (linux/x86-64 +
-            // macOS/aarch64 since s127) — a loud skip (s59).
-            eprintln!("SKIP: the release tier refuses this host");
-            return None;
-        }
         other => panic!("wolf build failed (exit {other:?}): {stderr}"),
     }
     let mut acct = Vec::new();
@@ -260,13 +258,8 @@ fn codegen_report_dumps_the_frozen_summary() {
         .output()
         .expect("wolf runs");
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    if lane_exit::environment_refusal(&out, "wolf build") {
+    if lane_exit::skipped(&out, lane_exit::Machine::Release, "wolf build") {
         eprintln!("SKIP: environment cannot build natively: {}", stderr.trim());
-        return;
-    }
-    if stderr.contains("release tier targets linux/x86-64") {
-        // The tier's named host refusal — a loud skip (s59).
-        eprintln!("SKIP: the release tier refuses this host");
         return;
     }
     assert_eq!(out.status.code(), Some(0), "{stderr}");

@@ -65,15 +65,15 @@ fn build_verbose(dir: &Path, extra: &[&str]) -> Option<Vec<(String, String)>> {
         .output()
         .expect("wolf runs");
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    if lane_exit::skipped(&out, lane_exit::Machine::Native, "wolf build") {
+        eprintln!(
+            "SKIP: environment cannot link native binaries: {}",
+            stderr.trim()
+        );
+        return None;
+    }
     match out.status.code() {
         Some(0) => {}
-        Some(2) if lane_exit::environment_refusal(&out, "wolf build") => {
-            eprintln!(
-                "SKIP: environment cannot link native binaries: {}",
-                stderr.trim()
-            );
-            return None;
-        }
         other => panic!("wolf build failed (exit {other:?}): {stderr}"),
     }
     let mut acct = Vec::new();
@@ -246,15 +246,15 @@ fn hello_prints_natively() {
         .arg(dir.join("hello"))
         .output()
         .expect("wolf runs");
+    if lane_exit::skipped(&out, lane_exit::Machine::Native, "wolf build") {
+        eprintln!(
+            "SKIP: environment cannot link native binaries: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        return;
+    }
     match out.status.code() {
         Some(0) => {}
-        Some(2) if lane_exit::environment_refusal(&out, "wolf build") => {
-            eprintln!(
-                "SKIP: environment cannot link native binaries: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-            return;
-        }
         other => panic!(
             "wolf build failed (exit {other:?}): {}",
             String::from_utf8_lossy(&out.stderr)

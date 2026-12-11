@@ -65,21 +65,15 @@ fn build_release(case: &str, kernel: &str) -> Option<PathBuf> {
         .arg(&exe)
         .output()
         .expect("wolf runs");
-    if String::from_utf8_lossy(&out.stderr).contains("release tier targets linux/x86-64") {
-        // The tier's named host refusal (linux/x86-64 + macOS/aarch64
-        // since s127; the message names both) — a loud skip (s59).
-        eprintln!("SKIP: the release tier refuses this host");
+    if lane_exit::skipped(&out, lane_exit::Machine::Release, "wolf build") {
+        eprintln!(
+            "SKIP: environment cannot drive the release tier: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
         return None;
     }
     match out.status.code() {
         Some(0) => Some(exe),
-        Some(2) if lane_exit::environment_refusal(&out, "wolf build") => {
-            eprintln!(
-                "SKIP: environment cannot drive the release tier: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-            None
-        }
         other => panic!(
             "wolf build --release failed (exit {other:?}): {}",
             String::from_utf8_lossy(&out.stderr)

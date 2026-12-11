@@ -124,18 +124,12 @@ fn build(dir: &Path, out: &str, extra: &[&str]) -> Option<String> {
         .output()
         .expect("wolf runs");
     let stderr = String::from_utf8_lossy(&o.stderr).into_owned();
+    if lane_exit::skipped(&o, lane_exit::Machine::Release, "wolf build") {
+        eprintln!("SKIP: environment cannot build natively: {}", stderr.trim());
+        return None;
+    }
     match o.status.code() {
         Some(0) => Some(stderr),
-        Some(2) if lane_exit::environment_refusal(&o, "wolf build") => {
-            eprintln!("SKIP: environment cannot build natively: {}", stderr.trim());
-            None
-        }
-        _ if stderr.contains("release tier targets linux/x86-64") => {
-            // The tier's named host refusal (linux/x86-64 +
-            // macOS/aarch64 since s127) — a loud skip (s59).
-            eprintln!("SKIP: the release tier refuses this host");
-            None
-        }
         other => panic!("wolf build failed (exit {other:?}): {stderr}"),
     }
 }
