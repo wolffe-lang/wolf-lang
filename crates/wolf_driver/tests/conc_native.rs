@@ -87,16 +87,7 @@ fn native_tier(file: &str, seed: Option<u64>, midend: bool, release: bool) -> Op
     );
     let rec: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("observation record parses");
-    // Either tier refusing this HOST by name (linux/x86-64 + macOS/
-    // aarch64; windows and freebsd are still c13's) is a loud skip,
-    // not a verdict — the parity stays pinned by the lanes that run
-    // it (s59 pattern). The debug tier's refusal reaches here as a
-    // conform-run `unsupported` record, exactly like the release one.
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if rec["verdict"] == "unsupported" && stderr.contains("native codegen targets") {
-        eprintln!("SKIP: the native tier refuses this host");
-        return None;
-    }
     // s60a: a host whose native tier serves the language but not THIS
     // construct yet (windows without its task layer) refuses by name —
     // the same loud skip; lane-coverage counts the row in its residue.
@@ -105,13 +96,6 @@ fn native_tier(file: &str, seed: Option<u64>, midend: bool, release: bool) -> Op
             "SKIP: the native lane refuses this construct by name on this host: {}",
             stderr.trim()
         );
-        return None;
-    }
-    if release
-        && rec["verdict"] == "unsupported"
-        && stderr.contains("release tier targets linux/x86-64")
-    {
-        eprintln!("SKIP: the release tier refuses this host");
         return None;
     }
     Some(Obs {

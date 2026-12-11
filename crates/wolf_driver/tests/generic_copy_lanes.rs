@@ -38,7 +38,7 @@ fn check(case: &str, source: &str, expected: &str) {
         .success()
         .then(|| Command::new(&program).output().unwrap());
     for (machine, out) in runs {
-        if machine == "--release" && release_unavailable(&out) {
+        if lane_exit::skipped(&out, machine, case) {
             continue;
         }
         assert!(out.status.success(), "{machine}: {out:?}");
@@ -47,7 +47,7 @@ fn check(case: &str, source: &str, expected: &str) {
         assert_eq!(rec["verdict"], "exit(0)", "{machine}: {rec}");
         assert_eq!(rec["stdout_inline"], expected, "{machine}: {rec}");
     }
-    if release_unavailable(&build) {
+    if lane_exit::skipped(&build, lane_exit::Machine::Release, "wolf build --release") {
         return;
     }
     assert!(build.status.success(), "{build:?}");
@@ -213,15 +213,4 @@ fn generic_scalar_tuple_copy_runs() {
         ),
         "7 7\n",
     );
-}
-
-fn release_unavailable(out: &std::process::Output) -> bool {
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    if stderr.contains("this host cannot run the release tier") {
-        assert!(!stderr.contains(": ICE:"), "{stderr}");
-        eprintln!("SKIP: release backend is not implemented for this host: {stderr}");
-        true
-    } else {
-        false
-    }
 }

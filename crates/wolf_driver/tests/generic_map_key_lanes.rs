@@ -162,10 +162,9 @@ fn all_four_wrapped_keys_and_unconstrained_payloads_stay_valid() {
             .arg(&entry)
             .output()
             .unwrap();
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        if machine == "--release" && stderr.contains("this host cannot run the release tier") {
-            assert!(!stderr.contains(": ICE:"), "{stderr}");
-            eprintln!("SKIP: release backend is not implemented for this host: {stderr}");
+        if lane_exit::skipped(&out, machine, "conform-run") {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            eprintln!("SKIP: {machine} cannot run here: {stderr}");
             continue;
         }
         assert!(out.status.success(), "{machine}: {out:?}");
@@ -183,9 +182,9 @@ fn accepts(case: &str, source: &str) {
             .arg(&entry)
             .output()
             .unwrap();
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        if machine == "--release" && stderr.contains("this host cannot run the release tier") {
-            eprintln!("SKIP: release backend is not implemented for this host: {stderr}");
+        if lane_exit::skipped(&out, machine, "conform-run") {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            eprintln!("SKIP: {machine} cannot run here: {stderr}");
             continue;
         }
         assert!(out.status.success(), "{machine}: {out:?}");

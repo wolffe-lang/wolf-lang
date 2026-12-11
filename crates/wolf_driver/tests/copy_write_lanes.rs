@@ -126,20 +126,11 @@ fn lupin_says(entry: &Path) -> Option<Obs> {
     Some(parse_obs(&out.stdout, "lupin's observation"))
 }
 
-/// The environment skip, strictly (#550, #571): an exit 2 is a skip
-/// only when the host cannot run the tier at all; a compile error is
-/// never one. (Only the linux witness builds a program itself.)
+/// The environment skip (#550, #571, #1366): `lane_exit` decides; a
+/// compile error is never one. (Only the linux witness builds a program itself.)
 #[cfg(target_os = "linux")]
 fn unavailable(out: &std::process::Output, tier: &str) -> bool {
-    if !lane_exit::skipped(out, tier, tier) {
-        return false;
-    }
-    let msg = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        msg.contains("release tier targets") || msg.contains("cannot run the release tier"),
-        "{tier}: a compile error is not a skip: {msg}"
-    );
-    true
+    lane_exit::skipped(out, tier, tier)
 }
 
 fn root() -> PathBuf {

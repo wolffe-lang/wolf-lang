@@ -62,7 +62,11 @@ fn release_ir(case: &str, src: &str) -> Option<String> {
         .arg(&out)
         .output()
         .expect("wolf runs");
-    if String::from_utf8_lossy(&res.stderr).contains("release tier targets linux/x86-64") {
+    if lane_exit::skipped(
+        &res,
+        lane_exit::Machine::Release,
+        "wolf build --emit=llvm-ir",
+    ) {
         eprintln!("SKIP: the release tier refuses this host");
         return None;
     }
