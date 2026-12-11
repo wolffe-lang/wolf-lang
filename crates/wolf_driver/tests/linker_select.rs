@@ -363,6 +363,11 @@ mod linux {
     const LIVE_HELPER: &str =
         "fn helper(n: int) -> int { n + 7 }\nfn main() -> int { helper(env_args().len) }\n";
 
+    /// [`LIVE_HELPER`]'s package: `env_args` reaches the `env` capability,
+    /// which a package declares or does not compile (I13, E1504).
+    const LIVE_MANIFEST: &str =
+        "pkg {\n name: \"ld02b/test\"\n version: \"0.0.1\"\n capabilities: [env]\n}\n";
+
     /// A recording driver: its argv, a copy of each staged object and each
     /// generated linker script (they exist only during the link), then cc.
     const RECORD: &str = "printf '%s\\n' \"$@\" > argv.txt\nrm -rf seen\nmkdir seen\nfor a in \"$@\"; do case $a in *.o|*.ld) cp \"$a\" \"seen/${a##*/}\";; esac; done\nexec cc \"$@\"";
@@ -784,6 +789,7 @@ mod linux {
         for release in [false, true] {
             for cold in [false, true] {
                 let dir = package(&format!("real layout release={release} cold={cold}"));
+                std::fs::write(dir.join("wolf.pkg"), LIVE_MANIFEST).unwrap();
                 std::fs::write(dir.join("main.lu"), LIVE_HELPER).unwrap();
                 let wrapper = real_wrapper(&dir, &real);
                 let mut c = build(&dir);
@@ -799,6 +805,12 @@ mod linux {
                 }
                 let out = c.output().unwrap();
                 let err = String::from_utf8_lossy(&out.stderr).into_owned();
+                // A build that stops before its link leaves no argv.txt: say so with wolf's own words.
+                assert!(
+                    dir.join("argv.txt").exists(),
+                    "release={release} cold={cold}: the build never ran the linker, exit {:?}:\n{err}",
+                    out.status.code()
+                );
                 let args = argv(&dir);
                 let all = format!(
                     "release={release} cold={cold}\n{}\nstderr:\n{err}",
