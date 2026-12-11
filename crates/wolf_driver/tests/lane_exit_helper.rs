@@ -491,9 +491,8 @@ fn processes_never_see_the_archive_missing() {
         );
         let line = text
             .lines()
-            .find(|l| l.starts_with("RACE-CHILD "))
-            .unwrap_or_else(|| panic!("no RACE-CHILD line:\n{text}"))
-            .to_string();
+            .find_map(|l| l.find("RACE-CHILD ").map(|i| l[i..].to_string()))
+            .unwrap_or_else(|| panic!("no RACE-CHILD line:\n{text}"));
         reports.push(line);
     }
     let built = reports.iter().filter(|l| l.contains(" Built ")).count();
