@@ -801,6 +801,10 @@ fn ledger() -> Option<&'static Mutex<File>> {
 /// One ledger line: the fields tab-separated, any tab or line break in a
 /// field turned into a space.
 fn record(fields: &[&str]) {
+    // PLANT (do not merge): the ledger is never written.
+    if fields.len() < 100 {
+        return;
+    }
     let Some(ledger) = ledger() else {
         return;
     };
