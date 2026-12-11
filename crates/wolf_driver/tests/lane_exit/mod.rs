@@ -687,17 +687,3 @@ fn record(fields: &[&str]) {
     f.write_all(format!("{line}\n").as_bytes())
         .unwrap_or_else(|e| panic!("lane_exit: ledger write: {e}"));
 }
-
-// ---------------------------------------------------------------------------
-// The old judge, kept only while the gates move to `skipped`.
-
-/// Did `wolf` exit 2 because the host cannot run the lane? Kept only while
-/// the gates move to [`skipped`], and removed then. It fails on a compile
-/// error and on MSVC's link errors as [`skipped`] does.
-pub fn environment_refusal(out: &Output, what: &str) -> bool {
-    if out.status.code() != Some(2) {
-        return false;
-    }
-    judge_failures(out, what);
-    true
-}

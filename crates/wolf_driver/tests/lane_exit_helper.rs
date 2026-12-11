@@ -1,14 +1,26 @@
-//! wolf-lang#471: `lane_exit::environment_refusal`, the test every
-//! native/release gate asks before it reads an exit 2 as "this host
-//! cannot run the lane". An environment refusal skips; an internal
-//! compiler error (the driver's `wolf <command>: ICE: …` line, then
-//! exit 2) fails the test. The stderr texts below are the driver's own
+//! `lane_exit`, the module every driver test goes through for the
+//! compiled machines. wolf-lang#471, #620: an exit 2 that names an
+//! internal compiler error or a link error fails, never skips. #1366: a
+//! compile error fails too, and any other refusal fails unless the run
+//! names the machine; the runtime is built once per process tree (#1369).
+//! The stderr texts below are the driver's own
 //! (`crates/wolf_driver/src/main.rs`).
 
 mod lane_exit;
 
-use lane_exit::environment_refusal;
 use std::process::{ExitStatus, Output};
+
+/// The rows that predate #1366 judge a native run under a policy that
+/// names the native machine, so every refusal the old judge skipped still
+/// reads as a skip here, and every failure still fails.
+fn named_native(o: &Output, what: &str) -> bool {
+    judge(
+        o,
+        Machine::Native,
+        what,
+        &skipping("native=the rows name it"),
+    )
+}
 
 #[cfg(unix)]
 fn status(code: i32) -> ExitStatus {
@@ -31,7 +43,7 @@ fn out(code: i32, stderr: &str) -> Output {
 }
 
 #[test]
-fn an_exit_two_with_no_ice_is_an_environment_refusal() {
+fn an_exit_two_with_no_ice_is_a_refusal() {
     for text in [
         "wolf conform-run: cannot run `cc`: No such file or directory (os error 2)",
         "wolf build: the release tier targets linux/x86-64 and macOS/aarch64",
@@ -39,14 +51,14 @@ fn an_exit_two_with_no_ice_is_an_environment_refusal() {
         "wolf build: write /tmp/x: No space left on DEVICE",
         "",
     ] {
-        assert!(environment_refusal(&out(2, text), "test"), "{text:?}");
+        assert!(named_native(&out(2, text), "test"), "{text:?}");
     }
 }
 
 #[test]
 fn any_other_exit_is_not_a_refusal() {
     for code in [0, 1, 3, 65, 101] {
-        assert!(!environment_refusal(
+        assert!(!named_native(
             &out(code, "wolf build: ICE: backend: x"),
             "test"
         ));
@@ -56,7 +68,7 @@ fn any_other_exit_is_not_a_refusal() {
 #[test]
 #[should_panic(expected = "internal compiler error")]
 fn a_mid_end_ice_fails() {
-    environment_refusal(
+    named_native(
         &out(
             2,
             "wolf build: ICE: mid-end broke the module\ntoken-linearity",
@@ -68,13 +80,13 @@ fn a_mid_end_ice_fails() {
 #[test]
 #[should_panic(expected = "wolf build: ICE: backend: bad")]
 fn a_backend_ice_fails_and_names_itself() {
-    environment_refusal(&out(2, "wolf build: ICE: backend: bad"), "wolf build");
+    named_native(&out(2, "wolf build: ICE: backend: bad"), "wolf build");
 }
 
 #[test]
 #[should_panic(expected = "internal compiler error")]
 fn a_conform_run_ice_fails() {
-    environment_refusal(
+    named_native(
         &out(
             2,
             "warning: x\nwolf conform-run: ICE: native binary died without an exit code",
@@ -89,7 +101,7 @@ fn a_conform_run_ice_fails() {
 #[test]
 #[should_panic(expected = "failed to LINK")]
 fn a_gnu_ld_undefined_reference_fails() {
-    environment_refusal(
+    named_native(
         &out(
             2,
             "ld: /tmp/wolf-link-1/02-root.o: in function `main':\n\
@@ -104,7 +116,7 @@ fn a_gnu_ld_undefined_reference_fails() {
 #[test]
 #[should_panic(expected = "undefined symbol: go")]
 fn an_lld_undefined_symbol_fails_and_names_itself() {
-    environment_refusal(
+    named_native(
         &out(
             2,
             "ld.lld: error: undefined symbol: go\ncollect2: error: ld returned 1 exit status",
@@ -121,21 +133,22 @@ fn every_linker_spelling_of_a_symbol_defect_fails() {
         "ld: b.o: multiple definition of `go'; a.o: first defined here",
         "ld.lld: error: duplicate symbol: go",
     ] {
-        let r = std::panic::catch_unwind(|| environment_refusal(&out(2, text), "test"));
+        let r = std::panic::catch_unwind(|| named_native(&out(2, text), "test"));
         assert!(r.is_err(), "{text:?} was read as an environment refusal");
     }
 }
 
-/// A host that cannot link at all still skips: no symbol is named.
+/// A host that cannot link at all is a refusal (a skip only by name): no
+/// symbol is named. The runtime missing beside `wolf` is never one (see
+/// `no_name_hides_a_missing_runtime_a_compile_error_an_ice_or_a_link_error`).
 #[test]
-fn a_missing_linker_or_runtime_is_still_a_refusal() {
+fn a_missing_linker_is_still_a_refusal() {
     for text in [
         "wolf run: cannot run `cc`: No such file or directory (os error 2)",
         "/usr/bin/ld: cannot find -lwolf_rt: No such file or directory\n\
          collect2: error: ld returned 1 exit status",
-        "wolf build: libwolf_rt.a not found beside the compiler",
     ] {
-        assert!(environment_refusal(&out(2, text), "test"), "{text:?}");
+        assert!(named_native(&out(2, text), "test"), "{text:?}");
     }
 }
 
@@ -146,7 +159,7 @@ fn a_missing_linker_or_runtime_is_still_a_refusal() {
 #[test]
 #[should_panic(expected = "the package does not compile")]
 fn a_compile_error_fails() {
-    environment_refusal(
+    named_native(
         &out(
             2,
             "error[E0201]: unknown name `x`\n\
@@ -170,7 +183,7 @@ fn every_msvc_spelling_of_a_symbol_defect_fails() {
         "02-root.obj : error LNK2005: go already defined in 01-a.obj\n\
          prog.exe : fatal error LNK1169: one or more multiply defined symbols found",
     ] {
-        let r = std::panic::catch_unwind(|| environment_refusal(&out(2, text), "test"));
+        let r = std::panic::catch_unwind(|| named_native(&out(2, text), "test"));
         assert!(r.is_err(), "{text:?} was read as an environment refusal");
     }
 }
