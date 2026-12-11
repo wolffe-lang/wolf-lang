@@ -104,6 +104,16 @@ fn main() -> ExitCode {
         Some("peel") => peel_cmd(&args[1..]),
         Some("audit-surface") => audit_surface(),
         Some("prelude-diff") => prelude_diff_cmd(&args[1..]),
+        Some("lanes-ledger") => match xtask::lanes_ledger::cmd(&args[1..]) {
+            Ok(report) => {
+                eprint!("{report}");
+                ExitCode::SUCCESS
+            }
+            Err(why) => {
+                eprintln!("{why}");
+                ExitCode::FAILURE
+            }
+        },
         _ => {
             eprintln!(
                 "usage: cargo xtask <ci [--shard <name>] [--plan]|deps-check|corpus|peel|bench|bench-gates|fuzz-smoke|fmt-fuzz|dist|dist-rt|release-readback|release-notes|spec-extract|conformance|differ|lane-coverage|print-gate|diag-catalog|doc-catalog|fmt-lu|fmt-fixpoint|audit-surface|midend-rate|prelude-diff>"
@@ -115,6 +125,11 @@ fn main() -> ExitCode {
             );
             eprintln!(
                 "       cargo xtask lane-coverage [--json]   (the [proto.cmp.coverage] gate)"
+            );
+            eprintln!(
+                "       cargo xtask lanes-ledger DIR [--refuse-skips] [--require=native,release|served]\n\
+                 \x20                        (the rows the driver tests ran and skipped per machine,\n\
+                 \x20                        from WOLF_TEST_LEDGER=DIR, #1366)"
             );
             eprintln!(
                 "       cargo xtask prelude-diff <tagA> <tagB> [--markdown]\n\
@@ -380,13 +395,23 @@ fn ci(args: &[String]) -> ExitCode {
             continue;
         }
         eprintln!("== xtask ci: {name}");
-        let ok = Command::new("cargo")
-            .args(*args)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
+        let mut cmd = Command::new("cargo");
+        cmd.args(*args);
+        // wolf-lang#1366: the driver tests' ledger, fresh for this step; a
+        // step in which a machine this host serves ran no row is refused.
+        let ledger = (*name == "test").then(fresh_ledger_dir);
+        if let Some(dir) = &ledger {
+            cmd.env("WOLF_TEST_LEDGER", dir);
+        }
+        let ok = cmd.status().map(|s| s.success()).unwrap_or(false);
         if !ok {
             eprintln!("xtask ci: step `{name}` failed");
+            return ExitCode::FAILURE;
+        }
+        if let Some(dir) = &ledger
+            && !ledger_gate(dir)
+        {
+            eprintln!("xtask ci: step `{name}` failed: its ledger is refused");
             return ExitCode::FAILURE;
         }
     }
@@ -395,6 +420,41 @@ fn ci(args: &[String]) -> ExitCode {
         None => eprintln!("xtask ci: all steps green"),
     }
     ExitCode::SUCCESS
+}
+
+/// A new, empty directory for one `test` step's lanes ledger, under the
+/// target directory: `wolf-test-ledger/<unix seconds>-<pid>`.
+fn fresh_ledger_dir() -> PathBuf {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let dir = xtask::wolf_bin::target_dir()
+        .join("wolf-test-ledger")
+        .join(format!("{secs}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)
+        .unwrap_or_else(|e| panic!("xtask ci: create {}: {e}", dir.display()));
+    dir
+}
+
+/// The `test` step's ledger, printed, and refused when a machine this host
+/// serves ran no row (wolf-lang#1366). Skips are printed, not refused:
+/// `lane_exit` already failed every skip the run did not name.
+fn ledger_gate(dir: &Path) -> bool {
+    let sum = match xtask::lanes_ledger::read(dir) {
+        Ok(sum) => sum,
+        Err(e) => {
+            eprintln!("xtask ci: {e}");
+            return false;
+        }
+    };
+    eprint!("{}", sum.render());
+    eprintln!("  (ledger: {})", dir.display());
+    let why = xtask::lanes_ledger::refusals(&sum, &xtask::lanes_ledger::served(), false);
+    for w in &why {
+        eprintln!("xtask ci: refused: {w}");
+    }
+    why.is_empty()
 }
 
 #[cfg(test)]
