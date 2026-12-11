@@ -203,14 +203,6 @@ fn native_objects_import_the_hook_list_and_nothing_else_on_every_host() {
 /// program that calls it traps as its own code does — on both tiers.
 #[test]
 fn the_hosted_runtime_defines_the_trap_hook() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("cargo builds wolf_rt");
-        assert!(status.success(), "wolf_rt staticlib build failed");
-    });
     let dir = scratch("hosted_hook");
     std::fs::write(
         dir.join("h.lu"),

@@ -14,17 +14,6 @@ mod lane_exit;
 use std::path::Path;
 use std::process::Command;
 
-fn ensure_runtime() {
-    static RUNTIME: std::sync::Once = std::sync::Once::new();
-    RUNTIME.call_once(|| {
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "-p", "wolf_rt"])
-            .status()
-            .expect("build the hosted runtime");
-        assert!(status.success(), "hosted runtime build failed");
-    });
-}
-
 /// The directory one probe run owns, under `target/tmp`. The probe refuses
 /// one that exists, so no two runs in this process may share a name: the
 /// clock alone does not part them (macOS reads microseconds), a count kept
@@ -43,7 +32,7 @@ fn probe_root(tier: &str) -> std::path::PathBuf {
 }
 
 fn placement(tier: &str, cold: bool, linker: Option<&str>, cache: bool) {
-    ensure_runtime();
+    lane_exit::runtime();
     let root = probe_root(tier);
     let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layout/probe.py");
     let mut command = Command::new("python3");
@@ -86,7 +75,7 @@ fn placement(tier: &str, cold: bool, linker: Option<&str>, cache: bool) {
     );
 }
 
-/// wolf-lang#1163: the tests leave `ensure_runtime`'s `Once` together, and
+/// wolf-lang#1163: the tests leave `lane_exit::runtime()` together, and
 /// three of them start on the native tier, so their directories are named
 /// in the same instant; on macOS the clock reads microseconds. A name asked
 /// for again at once must still be a new one.
@@ -196,7 +185,7 @@ fn invalid_cold_requests_are_named_errors_not_ignored() {
 
 #[test]
 fn cold_exports_and_callable_slots_cross_emission_objects() {
-    ensure_runtime();
+    lane_exit::runtime();
     let root =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("cold-calls-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();

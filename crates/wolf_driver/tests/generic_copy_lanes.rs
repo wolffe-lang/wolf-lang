@@ -5,16 +5,6 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn check(case: &str, source: &str, expected: &str) {
-    static RUNTIME: std::sync::Once = std::sync::Once::new();
-    RUNTIME.call_once(|| {
-        assert!(
-            Command::new(env!("CARGO"))
-                .args(["build", "--locked", "-p", "wolf_rt"])
-                .status()
-                .unwrap()
-                .success()
-        );
-    });
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("generic_copy")
         .join(case);

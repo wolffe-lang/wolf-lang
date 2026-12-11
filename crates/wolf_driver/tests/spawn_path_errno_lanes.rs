@@ -71,18 +71,6 @@ fn collect(tier: &str) -> Option<Runs> {
     let wolf = lane_exit::wolf();
     let exe = d.join("probe");
     if tier != "checked" {
-        if tier != "fully_static" {
-            static RT: OnceLock<()> = OnceLock::new();
-            RT.get_or_init(|| {
-                success(
-                    Command::new(env!("CARGO"))
-                        .args(["build", "-p", "wolf_rt"])
-                        .output()
-                        .expect("build runtime"),
-                    "runtime build",
-                );
-            });
-        }
         let mut b = command(wolf, &d);
         b.args(["build", "main.lu", "--no-cache", "-o"]).arg(&exe);
         if tier == "release" {
