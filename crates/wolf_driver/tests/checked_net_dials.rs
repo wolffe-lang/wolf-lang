@@ -156,8 +156,8 @@ fn finish(mut child: Child, limit: Duration) -> (Option<Output>, Duration) {
 }
 
 /// One machine's conform-run record for `entry`: `Ok(None)` when the
-/// host cannot run that tier (a loud SKIP, refused under
-/// `WOLF_TEST_NATIVE_REQUIRE`), `Err` for a run past `limit` or one with
+/// host cannot run that tier (a loud SKIP, allowed only when
+/// `WOLF_TEST_SKIP` names it), `Err` for a run past `limit` or one with
 /// no record.
 fn conform(
     entry: &Path,

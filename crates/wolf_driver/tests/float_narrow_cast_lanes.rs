@@ -47,7 +47,7 @@ fn record(out: &Output, row: &str, machine: &str) -> Result<serde_json::Value, S
 }
 
 /// One machine's record: `Ok(None)` when the host cannot run that tier (a
-/// loud SKIP, refused under `WOLF_TEST_NATIVE_REQUIRE`).
+/// loud SKIP, allowed only when `WOLF_TEST_SKIP` names it).
 fn conform(row: &str, machine: &str) -> Result<Option<serde_json::Value>, String> {
     let out = Command::new(lane_exit::wolf())
         .args(["conform-run", "--json", machine])

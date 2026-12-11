@@ -71,7 +71,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One machine's observation of `entry`; `None` where the host cannot run
-/// a compiled tier (a loud skip, refused under `WOLF_TEST_NATIVE_REQUIRE`).
+/// a compiled tier (a loud skip, allowed only when `WOLF_TEST_SKIP` names it).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")
@@ -319,7 +319,7 @@ fn a_per_file_walk_that_pushes_a_struct_charges_what_pushing_the_element_does() 
 }
 
 /// `src` built on one tier; `None` where the host cannot build it (a loud
-/// skip, refused under `WOLF_TEST_NATIVE_REQUIRE`).
+/// skip, allowed only when `WOLF_TEST_SKIP` names it).
 #[cfg(unix)]
 fn build(dir: &Path, name: &str, src: &str, release: bool) -> Option<PathBuf> {
     let at = dir.join(name);

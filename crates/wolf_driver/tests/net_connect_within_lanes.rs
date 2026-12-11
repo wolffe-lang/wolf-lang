@@ -116,7 +116,7 @@ fn finish(mut child: Child) -> (Option<Output>, Duration) {
 }
 
 /// One machine's record: `Ok(None)` when the host cannot run that tier (a
-/// loud SKIP, refused under `WOLF_TEST_NATIVE_REQUIRE`), `Err` for a stall
+/// loud SKIP, allowed only when `WOLF_TEST_SKIP` names it), `Err` for a stall
 /// or a run with no record.
 fn conform(entry: &Path, machine: &str) -> Result<Option<serde_json::Value>, String> {
     let child = Command::new(lane_exit::wolf())

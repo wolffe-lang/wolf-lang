@@ -41,7 +41,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
 }
 
 /// One machine's observation of `entry`; `None` where the host cannot run
-/// a compiled tier (a loud skip, refused under `WOLF_TEST_NATIVE_REQUIRE`).
+/// a compiled tier (a loud skip, allowed only when `WOLF_TEST_SKIP` names it).
 fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     let out = Command::new(wolf())
         .arg("conform-run")

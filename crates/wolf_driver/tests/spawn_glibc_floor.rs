@@ -123,8 +123,8 @@ fn on_path(tool: &str) -> bool {
 }
 
 /// The fixture built on `line` into `dir`; `None` where this host cannot
-/// build the native tier (a loud skip, refused under
-/// `WOLF_TEST_NATIVE_REQUIRE`).
+/// build the native tier (a loud skip, allowed only when
+/// `WOLF_TEST_SKIP` names it).
 fn build(dir: &Path, line: Line) -> Option<PathBuf> {
     build_program(dir, line, FIXTURE, "spawner")
 }

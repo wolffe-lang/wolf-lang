@@ -87,7 +87,7 @@ fn finish(mut child: Child, limit: Duration) -> (Option<Output>, Duration) {
 }
 
 /// One machine's answer: `Ok(None)` when the host cannot run that tier
-/// (a loud SKIP, refused under `WOLF_TEST_NATIVE_REQUIRE`), `Err` for a
+/// (a loud SKIP, allowed only when `WOLF_TEST_SKIP` names it), `Err` for a
 /// wrong answer, a run past `limit` or one with no record.
 fn answer(mut cmd: Command, what: &str, limit: Duration) -> Result<Option<()>, String> {
     let child = cmd

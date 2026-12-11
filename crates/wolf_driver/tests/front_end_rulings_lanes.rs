@@ -34,8 +34,7 @@ fn record_of(out: &Output, row: &str, machine: &str) -> serde_json::Value {
 }
 
 /// The compiled tiers' records and rendered stderr for `row`; a tier the
-/// host cannot run is a loud SKIP, refused when `WOLF_TEST_NATIVE_REQUIRE`
-/// is set.
+/// host cannot run is a loud SKIP, allowed only when `WOLF_TEST_SKIP` names it.
 fn compiled(row: &str) -> Vec<(&'static str, serde_json::Value, String)> {
     let mut runs = Vec::new();
     for machine in ["--checked", "--native", "--release"] {

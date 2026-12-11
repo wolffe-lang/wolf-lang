@@ -224,7 +224,7 @@ fn lupin_binary() -> Option<PathBuf> {
 }
 
 /// The compiled tiers' records for `row`, or `None` for a tier the host
-/// cannot run (a SKIP, refused when `WOLF_TEST_NATIVE_REQUIRE` is set).
+/// cannot run (a SKIP, allowed only when `WOLF_TEST_SKIP` names it).
 fn compiled_records(row: &str) -> Vec<(&'static str, serde_json::Value)> {
     let entry = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../corpus")

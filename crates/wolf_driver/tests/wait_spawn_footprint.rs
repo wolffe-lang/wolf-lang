@@ -38,7 +38,7 @@ fn scratch(test: &str) -> PathBuf {
 }
 
 /// `src` built as `dir/<name>/main.lu` on one tier; `None` where the host
-/// cannot build the tier (a loud skip, refused under `WOLF_TEST_NATIVE_REQUIRE`).
+/// cannot build the tier (a loud skip, allowed only when `WOLF_TEST_SKIP` names it).
 fn build(dir: &Path, name: &str, src: &str, release: bool) -> Option<PathBuf> {
     let at = dir.join(name);
     std::fs::create_dir_all(&at).expect("program dir");
