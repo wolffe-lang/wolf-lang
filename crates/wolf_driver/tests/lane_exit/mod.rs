@@ -65,7 +65,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -503,33 +503,14 @@ pub fn write_exe(path: &Path, text: &str, mode: u32) {
 /// without a fork and opens files uninheritable, so it copies in this
 /// process.
 pub fn place(src: &Path, dest: &Path, during: &mut dyn FnMut()) -> std::io::Result<()> {
+    // Plant (wolf-lang#928): copied in this process again, as std::fs::copy does.
     let _ = std::fs::remove_file(dest);
-    #[cfg(unix)]
-    {
-        let cp = Command::new("cp")
-            .arg(src)
-            .arg(dest)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        during();
-        let out = cp.wait_with_output()?;
-        if !out.status.success() {
-            return Err(std::io::Error::other(format!(
-                "`cp {} {}`: {}: {}",
-                src.display(),
-                dest.display(),
-                out.status,
-                String::from_utf8_lossy(&out.stderr).trim()
-            )));
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::copy(src, dest)?;
-        during();
-    }
+    let mut from = File::open(src)?;
+    let mut to = File::create(dest)?;
+    std::io::copy(&mut from, &mut to)?;
+    to.set_permissions(from.metadata()?.permissions())?;
+    during();
+    drop(to);
     Ok(())
 }
 
