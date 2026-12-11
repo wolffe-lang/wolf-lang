@@ -99,6 +99,22 @@ not move is still tested in full at least every seventh night.
   N≥10 runs). Reference kernels live in `bench/kernels/`.
 - Fuzz targets live in `fuzz/`. `cargo xtask fuzz-smoke` builds them where
   cargo-fuzz (nightly) is available, and skips loudly where it is not.
+- Driver tests (`crates/wolf_driver/tests/`) get the `wolf` binary from
+  `lane_exit::wolf()`, which builds the runtime archive beside it once per
+  test run, and judge every native or release outcome with
+  `lane_exit::skipped`. A machine the host refuses fails the test unless the
+  run names it and why: `WOLF_TEST_SKIP='release=no clang 15 here'`
+  (`;`-separated `machine=reason` entries, the machine `native` or
+  `release`). The backend's own refusal of a host it does not serve, such as
+  the release tier on windows, is a counted skip without it, and
+  `WOLF_TEST_NATIVE_REQUIRE=1` allows no skip at all. Every skip prints a
+  `wolf-lanes: SKIP` line even when its test passes. With
+  `WOLF_TEST_LEDGER=<dir>` each test process records the rows each machine
+  ran and skipped; `cargo xtask lanes-ledger <dir>` sums them and can refuse
+  them (`--refuse-skips`, `--require=native,release`), and `cargo xtask ci`
+  refuses a test step in which a machine the host serves ran no row.
+  `lanes_census.rs` fails any test file that gets `wolf`, builds the runtime
+  or judges a refusal on its own.
 
 ## Toolchain
 - Pinned in `rust-toolchain.toml` (rustup/CI) and `rust-version` (everyone).
