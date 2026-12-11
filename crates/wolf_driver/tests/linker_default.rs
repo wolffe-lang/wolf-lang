@@ -9,7 +9,9 @@
 //! ordering block (ligature#51) and, for `--strip`, the strip flag (#55).
 //!
 //! Each row copies the `wolf` under test into its own directory, since wolf
-//! finds the ligature through `current_exe`, and puts fakes there. The fake
+//! finds the ligature through `current_exe`, and puts fakes there, both
+//! through `lane_exit` (`wolf_in`, `write_exe`), which never holds a copy
+//! open for writing while another test thread forks (wolf-lang#928). The fake
 //! ligature and the recording `cc` log every call, then hand the link to the
 //! host's real `cc`, so every program is really linked and run. The rows are
 //! Linux's: the hosted ELF link is the only one ligature makes.
@@ -17,16 +19,11 @@
 
 mod lane_exit;
 
-use std::os::unix::fs::PermissionsExt;
+use lane_exit::write_exe;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const VERSION: &str = "ligature 0.1.0 (static ELF; x86-64, AArch64 subset)";
-
-fn write_exe(path: &Path, text: &str, mode: u32) {
-    std::fs::write(path, text).expect("write fake");
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("chmod fake");
-}
 
 /// The host's `cc`, as PATH resolves it before any fake is put in front.
 fn real_cc() -> PathBuf {
@@ -82,8 +79,7 @@ fn staged_with(case: &str, beside: Beside, with_cc: bool) -> Case {
             0o755,
         );
     }
-    let wolf = install.join("wolf");
-    std::fs::copy(lane_exit::wolf(), &wolf).expect("copy wolf");
+    let wolf = lane_exit::wolf_in(&install);
     let ligature = install.join("ligature");
     // The fake stands in for a linker that needs no PATH, so it hands the
     // link to the real `cc` with this process's PATH, whatever PATH the row

@@ -15,13 +15,11 @@
 
 mod lane_exit;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn write_exe(path: &Path, text: &str) {
-    std::fs::write(path, text).expect("write fake");
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod fake");
+    lane_exit::write_exe(path, text, 0o755);
 }
 
 /// A case directory: `bin/` holds the fakes, `main.lu` the program.
@@ -98,8 +96,7 @@ fn a_failed_cc_link_names_the_ligature_beside_wolf() {
     let (dir, bin) = staged("selected_cc_fails_ligature_beside");
     let install = dir.join("install");
     std::fs::create_dir_all(&install).expect("mkdir install");
-    let wolf = install.join("wolf");
-    std::fs::copy(lane_exit::wolf(), &wolf).expect("copy wolf");
+    let wolf = lane_exit::wolf_in(&install);
     let ligature = install.join("ligature");
     write_exe(
         &ligature,
