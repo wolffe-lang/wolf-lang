@@ -1360,7 +1360,7 @@ fn compile_native_inner(
     }
     drop(phase_progress);
     phase_progress = wolf_span::progress::span("package", &progress_unit, "mem", "");
-    let mem = wolf_mem::check_package(&res.package, &tc);
+    let mut mem = wolf_mem::check_package(&res.package, &tc);
     if let Some(nyc) = mem.not_yet.first() {
         // A rung that declines ends the front end early: a promoted
         // W1002 still waiting stops the build, as it did before #469's
@@ -1381,10 +1381,13 @@ fn compile_native_inner(
     }
     drop(phase_progress);
     phase_progress = wolf_span::progress::span("package", &progress_unit, "WIR lowering", "");
-    let build = wolf_wir::lower_package_with_assertion_details(
+    // wolf-lang#1194, wolf-lang#1203: the facts this lowering reads come from
+    // the mem rung's own lowering, so a native build lowers each body once.
+    let build = wolf_wir::lower_package_with_facts(
         &res.package,
         &tc,
         opts.test_entry.is_some() && !target.is_freestanding(),
+        std::mem::take(&mut mem.package_facts),
     );
     if let Some(nyc) = build.not_yet.first() {
         return Err(BuildStop::Refused {
