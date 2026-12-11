@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **A driver test that cannot run native or release fails, unless the run
+  names the skip** (wolf-lang#1366, wolf-lang#1369). The lanes gates read any
+  `wolf` exit 2 that named no internal compiler error or link error as "this
+  host cannot run the machine" and passed. `cargo test` never builds
+  `libwolf_rt.a`, so a run in a fresh target passed having compared only the
+  checked machine; a compile error, which also exits 2, skipped the same way.
+  And the tests that did build the runtime rebuilt it while others ran, and
+  even a build that compiles nothing replaces the archive, so a test could
+  find it missing. Now every driver test gets `wolf` from
+  `lane_exit::wolf()`, which builds the runtime once per test run under a file
+  lock, and a refused machine fails unless `WOLF_TEST_SKIP` names it and a
+  reason. A compile error or a link error (MSVC's included) is never a skip.
+  The backend's own refusal of a host it does not serve, as the release tier
+  refuses windows, is still a skip, counted. `WOLF_TEST_LEDGER` records the
+  rows each machine ran and skipped, and `cargo xtask ci` refuses a test step
+  in which a machine the host serves ran none.
 - **On Linux, `wolf build` links with a ligature installed beside it.**
   When neither `--linker` nor `WOLF_LD` names a linker and an executable
   named `ligature` sits in the same directory as `wolf` (where wolf already
