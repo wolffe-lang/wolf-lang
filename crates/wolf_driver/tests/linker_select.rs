@@ -354,6 +354,15 @@ mod linux {
     /// Two functions, so a cold request names something besides the entry.
     const HELPER: &str = "fn helper() -> int { 7 }\nfn main() -> int { helper() }\n";
 
+    /// As [`HELPER`], but the call survives the release tier: the argument is
+    /// the argument count, which no optimizer knows, so `helper` (a cold
+    /// function is never inlined) stays called and its section stays live
+    /// under `--gc-sections`. With no arguments the program exits 7. A
+    /// constant `helper` is folded into `main` on the release tier, and its
+    /// section is collected: no cold page is left to check.
+    const LIVE_HELPER: &str =
+        "fn helper(n: int) -> int { n + 7 }\nfn main() -> int { helper(env_args().len) }\n";
+
     /// A recording driver: its argv, a copy of each staged object and each
     /// generated linker script (they exist only during the link), then cc.
     const RECORD: &str = "printf '%s\\n' \"$@\" > argv.txt\nrm -rf seen\nmkdir seen\nfor a in \"$@\"; do case $a in *.o|*.ld) cp \"$a\" \"seen/${a##*/}\";; esac; done\nexec cc \"$@\"";
@@ -768,14 +777,14 @@ mod linux {
     /// wolf-lang#1355's witness: the pinned ligature receives the stable
     /// layout's line, links the ordered objects, and its image passes wolf's
     /// own check of the function symbols (the build fails otherwise), on both
-    /// tiers, with and without a cold function.
+    /// tiers, with and without a cold function that is still called there.
     #[test]
     fn the_pinned_ligature_takes_the_stable_layout_and_passes_its_check() {
         let (real, rt) = real_ligature();
         for release in [false, true] {
             for cold in [false, true] {
                 let dir = package(&format!("real layout release={release} cold={cold}"));
-                std::fs::write(dir.join("main.lu"), HELPER).unwrap();
+                std::fs::write(dir.join("main.lu"), LIVE_HELPER).unwrap();
                 let wrapper = real_wrapper(&dir, &real);
                 let mut c = build(&dir);
                 c.arg("--linker")
