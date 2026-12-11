@@ -257,16 +257,16 @@ fn the_child_module_row_answers_on_four_machines() {
             .args(["conform-run", "module_c.lu", flag, "--json"])
             .output()
             .expect("wolf runs");
-        if let Some(r) = record(&out.stdout) {
-            return Some(stdout_of(&r));
-        }
         let what = format!("module_c.lu {flag}");
-        if flag != "--checked" && lane_exit::environment_refusal(&out, &what) {
+        if flag != "--checked" && lane_exit::skipped(&out, flag, &what) {
             eprintln!(
                 "SKIP {what}: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             );
             return None;
+        }
+        if let Some(r) = record(&out.stdout) {
+            return Some(stdout_of(&r));
         }
         panic!(
             "{what} left no record: {}",
@@ -301,9 +301,11 @@ fn the_split_fixture_puts_c_go_in_its_own_cluster() {
         .arg(dir.join("rel"))
         .output()
         .expect("wolf runs");
-    if out.status.code() != Some(0)
-        && lane_exit::environment_refusal(&out, "wolf build --release (split)")
-    {
+    if lane_exit::skipped(
+        &out,
+        lane_exit::Machine::Release,
+        "wolf build --release (split)",
+    ) {
         eprintln!(
             "SKIP split report: {}",
             String::from_utf8_lossy(&out.stderr).trim()

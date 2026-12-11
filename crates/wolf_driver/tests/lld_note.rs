@@ -70,7 +70,7 @@ fn build(dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> Option<Output> {
         cmd.env(k, v);
     }
     let out = cmd.output().expect("run wolf build");
-    if lane_exit::environment_refusal(&out, "build") {
+    if lane_exit::skipped(&out, lane_exit::Machine::Native, "build") {
         eprintln!("SKIP: build: {}", stderr(&out));
         return None;
     }

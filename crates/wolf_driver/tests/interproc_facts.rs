@@ -47,17 +47,11 @@ fn release_ir(dir: &Path) -> Option<String> {
         ])
         .output()
         .expect("spawn wolf");
-    if lane_exit::environment_refusal(&st, "wolf build") {
+    if lane_exit::skipped(&st, lane_exit::Machine::Release, "wolf build") {
         eprintln!(
             "SKIP (environment): {}",
             String::from_utf8_lossy(&st.stderr)
         );
-        return None;
-    }
-    if String::from_utf8_lossy(&st.stderr).contains("release tier targets linux/x86-64") {
-        // The tier's own named host refusal (linux/x86-64 +
-        // macOS/aarch64 since s127) — a loud skip, never a verdict (s59).
-        eprintln!("SKIP: the release tier refuses this host");
         return None;
     }
     assert!(
@@ -238,7 +232,7 @@ fn a_list_never_reaches_the_c_membrane() {
         .args(["build", dir.join("main.lu").to_str().unwrap(), "--release"])
         .output()
         .expect("spawn wolf");
-    if lane_exit::environment_refusal(&st, "wolf build") {
+    if lane_exit::skipped(&st, lane_exit::Machine::Release, "wolf build") {
         return;
     }
     let err = String::from_utf8_lossy(&st.stderr);

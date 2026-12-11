@@ -37,7 +37,7 @@ fn build(dir: &Path) -> Option<PathBuf> {
         .arg(&exe)
         .output()
         .expect("build map-index");
-    if lane_exit::environment_refusal(&out, "map-index native build") {
+    if lane_exit::skipped(&out, lane_exit::Machine::Native, "map-index native build") {
         eprintln!(
             "SKIP map-index: native environment refused: {}",
             String::from_utf8_lossy(&out.stderr)
