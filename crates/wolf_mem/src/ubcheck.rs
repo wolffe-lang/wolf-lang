@@ -15551,7 +15551,7 @@ impl<'t> Machine<'t> {
                                 self.lists[id][to + k] = v;
                             }
                         } else if to > a {
-                            for k in (0..n).rev() {
+                            for k in 0..n {
                                 let v = self.lists[id][a + k].clone();
                                 self.lists[id][to + k] = v;
                             }
