@@ -1453,7 +1453,16 @@ what was matched (`[mem.tier0.move]`), never a place in it, so no
 write to it could reach the scrutinee: under `fn bump(mut v: E)`,
 `match v { A(x) => { x = x + 1 } }` reads as an update to `v` and was
 one to the arm's own copy. The fix is to shadow the name with a `var`
-at the start of the body, `var x = x`, and update that. An unmarked
+at the start of the body, `var x = x`, and update that. Assigning the
+binding is what this rule refuses; a write that steps through a
+container the binding holds (`xs[0] = 5`, `(mut xs).push(9)`) assigns
+nothing of the binding and is not refused by it. Where what was
+matched is a `read` parameter or a piece of one, the binding holds the
+caller's value lent, and `[mem.tier0.mode.read]` governs over this
+paragraph's "own value" (wolf-lang#1258): such a write reaches the
+caller's storage and is E1014, through the `var` shadow too, so there
+the shadow is `var xs = copy xs`, or the arm matches `copy v`
+(`memory/read_param_match_binding_write.lu`). An unmarked
 binding in wolf is already immutable: an item or a statement is `let`
 unless it says `var`, and a parameter is `read` unless it says `mut`
 or `take` (`[mem.tier0.mode.read]`). A bare arm name that tests a case
