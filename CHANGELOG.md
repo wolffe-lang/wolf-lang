@@ -1,6 +1,50 @@
 # Changelog
 
-## Unreleased
+## 0.2.46
+
+The tag day is pending. Pairs with **lupin 0.1.63** again, conformance pin
+`5f1f1c949582f53121e4047bc83c86f23ff72240`, and bundles **wolf-std
+`20e8daba49745fa56d92bfd3d6a3c76de0457f4d`**, unchanged from 0.2.45.
+See [the release note](docs/releases/0.2.46.md).
+
+### Read this before you bump the pin
+
+- **Linux may select a different linker.** When neither `--linker` nor
+  `WOLF_LD` is set, a runnable ligature beside wolf becomes the default
+  (wolf-lang#1360). The archives do not bundle ligature; ordinary archive
+  installs are unchanged. `WOLF_LD=cc` retains the old link. Stable layout
+  and stripping require a recent ligature, as detailed below.
+- **Memory checks tighten.** A `let` binding lent `mut` is now E0410.
+  A closure's `read` parameter and pieces bound by `match` or `else` retain
+  their lends; region-backed pieces cannot escape through those bindings.
+  A closure owns copied captures and copied answers; `pairs()` owns its
+  values. See the individual entries below for the copying cost and fixes.
+- **`List.copy_within` adds one runtime entry and E1017** (wolf-lang#1378).
+  The native ABI remains `wolf-abi-3`; `__wolf_rt_list32_copy_block` is added,
+  with no entry removed. Use this release's runtime with its compiler.
+  The paired lupin 0.1.63 does not have `copy_within`; an interpreter release
+  carrying it comes later.
+- **Known open:** the runtime readiness test has a timing race
+  (wolf-lang#1379). Native division and remainder by constant divisors
+  still use a runtime divisor check and hardware divide (wolf-lang#1380).
+  Neither is fixed in this release.
+
+### The changes
+
+- **Scoped binding headers are available.** `if let n = read(); n > 0 { … }`
+  binds across the else chain, and `while var n = read(); n > 0 { … }`
+  makes a fresh binding before each test, including after `continue`.
+  There is one binder, a literal semicolon, and a braced body. This is not
+  a pattern test or an assignment expression; logical operators remain
+  boolean-only and short-circuit (`[gram.expr.if.head]`).
+- **Owned copies and Map key admission are checked more closely.** Copies
+  of instantiated generic collection fields substitute the concrete field
+  types. Closed Map key requirements are enforced through generic
+  instantiation, selected trait implementations and defaults. Portable Map
+  iteration order remains unspecified; sort when order matters.
+- **Payload-copy coverage observes the checked and emitted paths.** The
+  coverage inventory declares receiver methods, targets and exclusions,
+  and refuses missing measurements rather than treating them as coverage.
 
 - **A block of a list's elements can be copied inside the list in one move**
   (wolf-lang#1377). `(mut xs).copy_within(a..b, to)` copies `xs[a..b]` to
