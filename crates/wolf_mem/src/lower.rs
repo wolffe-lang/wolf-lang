@@ -7174,6 +7174,67 @@ impl<'t> Lowerer<'t> {
         }
     }
 
+    /// wolf-lang#1377 (`[mem.list.copy-within]`): `List`'s range copy
+    /// moves its elements as bytes, which is a whole copy only of an
+    /// element that reaches no storage ([`Self::scalar_only`],
+    /// `[mem.region.scalar]`). Any other element type — a type parameter
+    /// included, which `scalar_only` answers no for — is E1017 at the
+    /// method name. The builtin answers this name on every `List`
+    /// (`[type.method.resolve]` step (1)), so the receiver's type alone
+    /// decides that this is the builtin.
+    fn copy_within_class(&mut self, d: &CallExpr<'t>) {
+        let Some(m) = d.callee().and_then(MemberExpr::cast) else {
+            return;
+        };
+        let Some(name) = m.member() else {
+            return;
+        };
+        if self.text(name.span) != wolf_sema::prelude::LIST_COPY_WITHIN {
+            return;
+        }
+        let Some(base) = m.base() else {
+            return;
+        };
+        let recv = ParenExpr::cast(base).and_then(|p| p.expr()).unwrap_or(base);
+        let Some(t) = self.expr_ty(recv.span) else {
+            return;
+        };
+        let TyKind::List(el) = t.kind() else {
+            return;
+        };
+        let elem = Ty {
+            table: t.table,
+            id: *el,
+        };
+        if self.scalar_only(elem, 0) {
+            return;
+        }
+        let shown = render(elem.table, elem.id, &|_| Err("_"));
+        let method = wolf_sema::prelude::LIST_COPY_WITHIN;
+        self.diags.push(
+            Diagnostic::error(
+                codes::E1017,
+                name.span,
+                format!(
+                    "`{method}` copies elements as their bytes, and a `{shown}` may hold \
+                     storage elsewhere"
+                ),
+            )
+            .with_label("two slots of the list would share that storage")
+            .with_note(
+                "only an element that reaches no storage is whole as its bytes: an integer, \
+                 a float, a `bool`, a `char`, a `byte`, or a tuple, struct, enum or row made \
+                 only of those. A `str`'s bytes, a container's buffer, a closure, a handle and \
+                 a type parameter all reach storage [mem.region.scalar].",
+            )
+            .with_note(
+                "copy these elements with a loop of index stores, `xs[to + k] = copy \
+                 xs[from + k]`, in the order that reads each element before it is \
+                 overwritten [mem.list.copy-within].",
+            ),
+        );
+    }
+
     /// s216 (wolf-lang#618): the receiver's type of a method call
     /// spelled `recv.m(…)` / `(mut recv).m(…)`.
     fn expr_ty_of_receiver(&self, d: &CallExpr<'t>) -> Option<Ty<'_>> {
@@ -7843,6 +7904,7 @@ impl<'t> Lowerer<'t> {
             }
             return Ok(Val::none());
         }
+        self.copy_within_class(&d);
         // Sites whose data the callee receives by `take`/`mut`: it
         // may embed them in the result (the conservative carry).
         let mut carry: Vec<SiteId> = Vec::new();

@@ -692,8 +692,8 @@ impl Walk<'_, '_, '_> {
     }
 
     /// Is `m` (on the lent receiver `b`) a builtin mutator: `push`, `pop`,
-    /// `clear`, `reserve` or `reset` on a `List`, `clear` or `remove` on a
-    /// `Map`? The checker resolves these names on such a receiver to the
+    /// `clear`, `reserve`, `reset` or the range copy (`[mem.list.copy-within]`)
+    /// on a `List`, `clear` or `remove` on a `Map`? The checker resolves these names on such a receiver to the
     /// builtin before any home-module or declared method
     /// (`[type.method.resolve]`), so the receiver's recorded type decides it;
     /// an unrecorded type answers no.
@@ -708,7 +708,12 @@ impl Walk<'_, '_, '_> {
             Some(TyKind::List(_)) => {
                 matches!(
                     name.as_str(),
-                    "push" | "pop" | "clear" | "reserve" | "reset"
+                    "push"
+                        | "pop"
+                        | "clear"
+                        | "reserve"
+                        | "reset"
+                        | wolf_sema::prelude::LIST_COPY_WITHIN
                 )
             }
             Some(TyKind::Map(..)) => matches!(name.as_str(), "clear" | "remove"),
