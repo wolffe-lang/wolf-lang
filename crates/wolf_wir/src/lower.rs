@@ -18411,7 +18411,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     let reaches = if out {
                         z.copy_out_reaches(ftab, fty, 0)
                     } else {
-                        z.copy_reaches_heap(ftab, fty, 0)
+                        false
                     };
                     if !reaches {
                         parts.push(x);
