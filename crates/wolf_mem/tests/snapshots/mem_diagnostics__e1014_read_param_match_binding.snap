@@ -1,0 +1,142 @@
+---
+source: crates/wolf_mem/tests/mem_diagnostics.rs
+expression: render_mem(src)
+---
+error[E1014]: `xs[0]` reaches `self`'s value through `xs`, and `self` is `read` for the whole call, so it cannot be assigned through
+ --> mem:///main.lu:8:17
+  |
+5 |     fn poke(self) -> int {
+  |             ---- `self` is declared without a mode — that spells `read`, immutable for the call
+6 |         match self.e {
+  |               ------ `self` is moved here, but the caller still holds it — `xs` is a second name for the caller's value
+7 |             A(xs) => {
+8 |                 xs[0] = 5
+  |                 ^^^^^ a write to `self`'s value, through `xs`
+  |
+  = note: moving a `read` parameter into another binding does not make it this function's own: the
+    caller kept it [mem.tier0.mode.read]. Write `copy` at the move to get an independent
+    value, or declare the parameter `mut` (to change the caller's value, spelled at call
+    sites) or `take` (to consume it).
+help: to get a value of this function's own, copy it at the move
+  |
+6 |         match copy self.e {
+  |
+
+error[E1014]: `xs[0]` reaches `v`'s value through `xs`, and `v` is `read` for the whole call, so it cannot be assigned through
+  --> mem:///main.lu:18:13
+   |
+15 | fn param(v: E) -> int {
+   |          - `v` is declared without a mode — that spells `read`, immutable for the call
+16 |     match v {
+   |           - `v` is moved here, but the caller still holds it — `xs` is a second name for the caller's value
+17 |         A(xs) => {
+18 |             xs[0] = 5
+   |             ^^^^^ a write to `v`'s value, through `xs`
+   |
+   = note: moving a `read` parameter into another binding does not make it this function's own: the
+     caller kept it [mem.tier0.mode.read]. Write `copy` at the move to get an independent
+     value, or declare the parameter `mut` (to change the caller's value, spelled at call
+     sites) or `take` (to consume it).
+help: to get a value of this function's own, copy it at the move
+   |
+16 |     match copy v {
+   |
+
+error[E1014]: `xs[0]` reaches `r`'s value through `xs`, and `r` is `read` for the whole call, so it cannot be assigned through
+  --> mem:///main.lu:27:13
+   |
+24 | fn field(r: R) -> int {
+   |          - `r` is declared without a mode — that spells `read`, immutable for the call
+25 |     match r.e {
+   |           --- `r` is moved here, but the caller still holds it — `xs` is a second name for the caller's value
+26 |         A(xs) => {
+27 |             xs[0] = 5
+   |             ^^^^^ a write to `r`'s value, through `xs`
+   |
+   = note: moving a `read` parameter into another binding does not make it this function's own: the
+     caller kept it [mem.tier0.mode.read]. Write `copy` at the move to get an independent
+     value, or declare the parameter `mut` (to change the caller's value, spelled at call
+     sites) or `take` (to consume it).
+help: to get a value of this function's own, copy it at the move
+   |
+25 |     match copy r.e {
+   |
+
+error[E1014]: `xs[0]` reaches `es`'s value through `xs`, and `es` is `read` for the whole call, so it cannot be assigned through
+  --> mem:///main.lu:36:13
+   |
+33 | fn element(es: List[E]) -> int {
+   |            -- `es` is declared without a mode — that spells `read`, immutable for the call
+34 |     match es[0] {
+   |           ----- `es` is moved here, but the caller still holds it — `xs` is a second name for the caller's value
+35 |         A(xs) => {
+36 |             xs[0] = 5
+   |             ^^^^^ a write to `es`'s value, through `xs`
+   |
+   = note: moving a `read` parameter into another binding does not make it this function's own: the
+     caller kept it [mem.tier0.mode.read]. Write `copy` at the move to get an independent
+     value, or declare the parameter `mut` (to change the caller's value, spelled at call
+     sites) or `take` (to consume it).
+help: to get a value of this function's own, copy it at the move
+   |
+34 |     match copy es[0] {
+   |
+
+error[E1014]: `xs[0]` reaches `v`'s value through `xs`, and `v` is `read` for the whole call, so it cannot be assigned through
+  --> mem:///main.lu:45:13
+   |
+42 | fn temporary(v: E) -> int {
+   |              - `v` is declared without a mode — that spells `read`, immutable for the call
+43 |     match (v, 1) {
+   |            - `v` is moved here, but the caller still holds it — `xs` is a second name for the caller's value
+44 |         (A(xs), _) => {
+45 |             xs[0] = 5
+   |             ^^^^^ a write to `v`'s value, through `xs`
+   |
+   = note: moving a `read` parameter into another binding does not make it this function's own: the
+     caller kept it [mem.tier0.mode.read]. Write `copy` at the move to get an independent
+     value, or declare the parameter `mut` (to change the caller's value, spelled at call
+     sites) or `take` (to consume it).
+help: to get a value of this function's own, copy it at the move
+   |
+43 |     match (copy v, 1) {
+   |
+
+error[E1014]: `xs[0]` reaches `o`'s value through `xs`, and `o` is `read` for the whole call, so it cannot be assigned through
+  --> mem:///main.lu:54:13
+   |
+51 | fn handler(o: int ! {Bad(List[int])}) -> int {
+   |            - `o` is declared without a mode — that spells `read`, immutable for the call
+52 |     o else |e| match e {
+   |     - `o` is moved here, but the caller still holds it — `xs` is a second name for the caller's value
+53 |         Bad(xs) => {
+54 |             xs[0] = 5
+   |             ^^^^^ a write to `o`'s value, through `xs`
+   |
+   = note: moving a `read` parameter into another binding does not make it this function's own: the
+     caller kept it [mem.tier0.mode.read]. Write `copy` at the move to get an independent
+     value, or declare the parameter `mut` (to change the caller's value, spelled at call
+     sites) or `take` (to consume it).
+help: to get a value of this function's own, copy it at the move
+   |
+52 |     copy o else |e| match e {
+   |
+
+error[E1014]: `xs[0]` reaches `v`'s value through `xs`, and `v` is `read` for the whole call, so it cannot be assigned through
+  --> mem:///main.lu:65:13
+   |
+63 |     let n = via(E.A([1]), fn(v) match v {
+   |                              - `v` is declared without a mode — that spells `read`, immutable for the call
+   |                                       - `v` is moved here, but the caller still holds it — `xs` is a second name for the caller's value
+64 |         A(xs) => {
+65 |             xs[0] = 5
+   |             ^^^^^ a write to `v`'s value, through `xs`
+   |
+   = note: moving a `read` parameter into another binding does not make it this function's own: the
+     caller kept it [mem.tier0.mode.read]. Write `copy` at the move to get an independent
+     value, or declare the parameter `mut` (to change the caller's value, spelled at call
+     sites) or `take` (to consume it).
+help: to get a value of this function's own, copy it at the move
+   |
+63 |     let n = via(E.A([1]), fn(v) match copy v {
+   |
