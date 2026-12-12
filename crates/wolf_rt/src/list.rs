@@ -381,11 +381,13 @@ pub unsafe extern "C" fn __wolf_rt_list32_copy_block(
             return;
         }
         crate::observe_payload_copy(n as u64);
-        core::ptr::copy(
-            h.data.add((lo * elem) as usize),
-            h.data.add((to * elem) as usize),
-            (n * elem) as usize,
-        );
+        for k in 0..n {
+            core::ptr::copy_nonoverlapping(
+                h.data.add(((lo + k) * elem) as usize),
+                h.data.add(((to + k) * elem) as usize),
+                elem as usize,
+            );
+        }
     }
 }
 
