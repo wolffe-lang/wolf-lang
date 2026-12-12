@@ -1,8 +1,8 @@
 # An agent's guide to writing good wolf
 
 This guide is for a model (or a person) about to write wolf. Read it before
-the first line. It is current at **wolf 0.2.45**, **lupin 0.1.63** and the
-standard library bundled in the 0.2.45 archive (wolf-std `20e8daba`). No
+the first line. It is current at **wolf 0.2.46**, **lupin 0.1.63** and the
+standard library bundled in the 0.2.46 archive (wolf-std `20e8daba`). No
 model has seen much wolf in training, so what you think you remember about
 it is probably a guess; this file is what the released toolchain actually
 does.
@@ -18,6 +18,8 @@ does.
 - The check is [`agents-guide-check.sh`](agents-guide-check.sh) beside this
   file. Each release runs it with that release's archives before the tag,
   and moves the version line above. At 0.2.45 it ran on macOS arm64.
+  The 0.2.46 archive check is required before its tag; the version line
+  alone is not evidence that the new archive passed.
 
 ```sh
 WOLF=path/to/wolf LUPIN=path/to/lupin docs/agents-guide-check.sh docs/agents-guide.md
@@ -88,7 +90,7 @@ prevents it. They are written to be pasted into a brief.
 | A keyword as a field or function name | There are no raw identifiers; see [Names](#names) for the 50 keywords. |
 | A function with a `mut` parameter used as a value | Not yet compilable (wolf-lang#917). A table of handlers is an id per row and one `match`. |
 | Deep recursion over input | Parse and walk with explicit stacks. Native code traps `stack-overflow`; the checked machine and lupin stop far sooner. |
-| `if let x = e; cond { }` | Specified for a later release and not in 0.2.45. Do not write it until a release carries it. |
+| Treating `if let x = e; cond { }` as a pattern test | From 0.2.46 this initializes one scoped binding, then tests a boolean; the literal semicolon and braces are required. |
 | A checked-machine claim from `wolf run --checked`, or from a `wolf` on `PATH` | The checked machine is `wolf conform-run FILE --json --checked`, run with the pinned binary. Quote the command. |
 | Reading exit 2 or 4 from `wolf build` as a skip | 2 is a rejected program, 4 is "cannot compile this yet". Neither is a skip. |
 | An expected answer computed by code you also wrote | Expected answers come from the reference tool or the spec, never from a second program with the same misunderstanding. |
@@ -494,6 +496,7 @@ fn main() {
 | `sorted_by(less)`, `sorted()` | a sorted copy; `less(a, b)` returns `bool`, not an ordering |
 | `enumerate()` | a new list of `(index, value)` pairs from zero |
 | `zip(ys)` | a new list of pairs, as long as the shorter input |
+| `(mut xs).copy_within(a..b, to)` | from 0.2.46, an overlapping copy inside one list, with no allocation; only elements that reach no storage (otherwise E1017); lupin 0.1.63 does not have it |
 | `(a..b).collect()` | a materialised list; a plain range loop does not need it |
 
 `any`, `all`, `count_where`, `index_where`, `find_where`, `min_by` and
@@ -1616,7 +1619,6 @@ line 2
 | a function with a `mut` or `take` parameter as a value | wolf-lang#917, open |
 | integers past 64 bits | wolf-std#100, open (`std.bigint` or `u128`) |
 | `print` reporting a failed write | wolf-lang#408, open; write through `fs_write_chunk(1, …)` to see `io` |
-| `if let x = e; cond { }` and `while var x = e; cond { }` | specified for a later release, not in 0.2.45 |
 
 Permissions, process ids, `chdir`, `isatty`, symbolic and hard links,
 owners, file times, the directory-relative `*_at` calls, `statfs`,
@@ -1828,7 +1830,7 @@ number came from.
 | Verb | What it does |
 |---|---|
 | `wolf run file.lu [args]` | build with the default backend and run; the exit code is the program's |
-| `wolf build file.lu -o out [--release]` | a native executable; on Linux the build links with `ld.lld` when one is on `PATH` and names it in a note |
+| `wolf build file.lu -o out [--release]` | a native executable; on Linux a ligature beside wolf is the default linker, otherwise cc selects `ld.lld` when available; `WOLF_LD=cc` keeps the system link |
 | `wolf fmt [--check]` | the one canonical layout; sorts `use` lines |
 | `wolf fix [--apply]` | apply the compiler's machine-applicable suggestions |
 | `wolf test [--json] [--nocapture] [--native\|--release] [--schedules=N] [--replay=…]` | run `*_test.lu` files: each top-level `fn test_*` is a test, in a fresh checked machine by default; a test file with a `main` and no `test_*` runs as one test |
@@ -1875,12 +1877,14 @@ verifies at 0.2.40 with the mid-end on.
 - Every example in a README is pasted from the binary, and licence text is
   copied from the official file, byte for byte.
 
-## Not in 0.2.45
+## Scoped binding headers in 0.2.46
 
-- The binding header `if let x = e; cond { }` and `while var x = e; cond
-  { }` (one binder, a literal `;`, braces only) is specified
-  (`[gram.expr.if.head]`) and planned for a later release. The 0.2.45
-  compiler does not accept it.
+The binding header `if let x = e; cond { }` initializes one scoped binding
+that covers the whole else chain. `while var x = e; cond { }` initializes a
+fresh binding before each test, including after `continue`. Both require
+one binder, a literal `;` and braces (`[gram.expr.if.head]`). This is not
+an assignment expression or a pattern test. Read the grammar at your pin;
+the paired lupin version is not evidence of support for new compiler syntax.
 
 Since 0.2.41, `wolf fmt` keeps a one-statement `if c then …` with no `else`
 on one line even past the width (wolf-lang#1125); a file 0.2.40 already
