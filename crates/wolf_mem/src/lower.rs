@@ -7206,7 +7206,7 @@ impl<'t> Lowerer<'t> {
             table: t.table,
             id: *el,
         };
-        if self.scalar_only(elem, 0) {
+        if self.scalar_only(elem, 0) || matches!(elem.kind(), TyKind::Prim(Prim::Str)) {
             return;
         }
         let shown = render(elem.table, elem.id, &|_| Err("_"));
