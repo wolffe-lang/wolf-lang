@@ -7,8 +7,14 @@
 //! 1,840 cells. The checksum keeps the work observable.
 
 struct Cell {
-    base: u32, mark1: u32, mark2: u32, width: u8,
-    flags: u16, foreground: i32, background: i32, written: bool,
+    base: u32,
+    mark1: u32,
+    mark2: u32,
+    width: u8,
+    flags: u16,
+    foreground: i32,
+    background: i32,
+    written: bool,
 }
 
 fn scroll(mut cells: List[Cell], cols: int, rows: int) {
@@ -32,8 +38,16 @@ fn main() -> int {
     var cells = List[Cell]()
     var i = 0
     while i < cols * rows {
-        (mut cells).push(Cell { base: (32 + i % 95) as u32, mark1: 0, mark2: 0, width: 1,
-            flags: 0, foreground: 0 - 1, background: 0 - 1, written: true })
+        (mut cells).push(Cell {
+            base: (32 + i % 95) as u32,
+            mark1: 0,
+            mark2: 0,
+            width: 1,
+            flags: 0,
+            foreground: 0 - 1,
+            background: 0 - 1,
+            written: true,
+        })
         i += 1
     }
     var r = 0
