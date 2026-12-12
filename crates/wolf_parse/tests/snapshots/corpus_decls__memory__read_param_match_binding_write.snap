@@ -1,0 +1,7 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+EnumDecl 811..837 name=E variants=2
+FnDecl 839..1032 name=f body=Block
+FnDecl 1034..1090 name=main body=Block

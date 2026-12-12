@@ -1,0 +1,10 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+EnumDecl 695..721 name=E variants=2
+FnDecl 723..857 name=own body=Block
+FnDecl 859..944 name=first body=Block
+FnDecl 946..1080 name=eat body=Block
+FnDecl 1082..1249 name=grow body=Block
+FnDecl 1251..1439 name=main body=Block
