@@ -718,6 +718,8 @@ memory/read_param_escape_pattern.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_escape_static.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_field_rebound.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_indexed_caller.lu: lowers
+memory/read_param_match_binding_legal.lu: lowers
+memory/read_param_match_binding_write.lu: not mem-clean (pre-wir rungs own it)
 memory/read_param_match_temp_legal.lu: lowers
 memory/read_param_move_legal.lu: lowers
 memory/read_param_pattern_legal.lu: lowers
