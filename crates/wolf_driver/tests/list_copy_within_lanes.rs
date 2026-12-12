@@ -303,7 +303,7 @@ fn imports_and_calls(obj: &Path) -> (Vec<String>, usize) {
 
 /// Build `file` in `dir` to an object on one tier.
 fn object(dir: &Path, file: &str, tier: &str, release: bool) -> PathBuf {
-    let obj = dir.join(format!("{file}-{tier}.o"));
+    let obj = dir.join(format!("scroll-{tier}.o"));
     let o_path = obj.to_str().expect("utf-8 path").to_string();
     let mut args = vec!["build", file, "--emit=obj", "-o", &o_path];
     if release {
@@ -326,18 +326,22 @@ fn object(dir: &Path, file: &str, tier: &str, release: bool) -> PathBuf {
 
 #[test]
 fn a_range_copy_is_one_call_to_the_block_copy_on_both_tiers() {
-    let dir = std::env::temp_dir().join(format!("wolf-copy-within-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir");
-    std::fs::write(dir.join("scroll.lu"), ONE_MOVE).expect("write the program");
-    std::fs::write(dir.join("scroll2.lu"), two_moves()).expect("write the control");
+    let root = std::env::temp_dir().join(format!("wolf-copy-within-{}", std::process::id()));
+    // A directory is a module, so each program has one of its own.
+    let one_dir = root.join("one");
+    let two_dir = root.join("two");
+    for (d, text) in [(&one_dir, ONE_MOVE.to_string()), (&two_dir, two_moves())] {
+        std::fs::create_dir_all(d).expect("scratch dir");
+        std::fs::write(d.join("scroll.lu"), text).expect("write the program");
+    }
     for (tier, release) in [("native", false), ("release", true)] {
         // The answers, built and run.
         let mut answers = Vec::new();
-        for (file, want) in [("scroll.lu", "112 51 51\n"), ("scroll2.lu", "112 66 51\n")] {
+        for (dir, want) in [(&one_dir, "112 51 51\n"), (&two_dir, "112 66 51\n")] {
             let flag = if release { "--release" } else { "--native" };
             let out = Command::new(wolf())
-                .current_dir(&dir)
-                .args(["conform-run", file, "--json", flag])
+                .current_dir(dir)
+                .args(["conform-run", "scroll.lu", "--json", flag])
                 .output()
                 .expect("wolf runs");
             if lane_exit::skipped(
@@ -351,9 +355,10 @@ fn a_range_copy_is_one_call_to_the_block_copy_on_both_tiers() {
             assert_eq!(
                 (o.verdict.as_str(), o.stdout.as_str()),
                 ("exit(0)", want),
-                "{tier} {file}: the scrolled screen"
+                "{tier} {}: the scrolled screen",
+                dir.display()
             );
-            answers.push(file);
+            answers.push(dir);
         }
         // The objects: the block copy, and no element write entry. This
         // file's object reader carries ELF and Mach-O, not COFF: on windows
@@ -361,8 +366,8 @@ fn a_range_copy_is_one_call_to_the_block_copy_on_both_tiers() {
         if answers.len() < 2 || cfg!(windows) {
             continue;
         }
-        let (undefined, one) = imports_and_calls(&object(&dir, "scroll.lu", tier, release));
-        let (_, two) = imports_and_calls(&object(&dir, "scroll2.lu", tier, release));
+        let (undefined, one) = imports_and_calls(&object(&one_dir, "scroll.lu", tier, release));
+        let (_, two) = imports_and_calls(&object(&two_dir, "scroll.lu", tier, release));
         assert!(
             undefined.iter().any(|s| s == BLOCK_COPY),
             "{tier}: the object imports {BLOCK_COPY}: {undefined:?}"
@@ -377,5 +382,5 @@ fn a_range_copy_is_one_call_to_the_block_copy_on_both_tiers() {
             "{tier}: no element write entry: {undefined:?}"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&root);
 }
