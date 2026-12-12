@@ -12,8 +12,14 @@
 //! overlapping copy each.
 
 struct Cell {
-    base: u32, mark1: u32, mark2: u32, width: u8,
-    flags: u16, foreground: i32, background: i32, written: bool,
+    base: u32,
+    mark1: u32,
+    mark2: u32,
+    width: u8,
+    flags: u16,
+    foreground: i32,
+    background: i32,
+    written: bool,
 }
 
 enum Shade {
@@ -27,9 +33,16 @@ fn screen(cols: int, rows: int) -> List[Cell] {
     var cells = List[Cell]()
     var i = 0
     while i < cols * rows {
-        (mut cells).push(Cell { base: (32 + i % 95) as u32, mark1: (i % 7) as u32, mark2: 0,
-            width: (1 + i % 2) as u8, flags: (i % 5) as u16, foreground: (i % 11 - 1) as i32,
-            background: 0 - 1, written: i % 3 == 0 })
+        (mut cells).push(Cell {
+            base: (32 + i % 95) as u32,
+            mark1: (i % 7) as u32,
+            mark2: 0,
+            width: (1 + i % 2) as u8,
+            flags: (i % 5) as u16,
+            foreground: (i % 11 - 1) as i32,
+            background: 0 - 1,
+            written: i % 3 == 0,
+        })
         i += 1
     }
     cells
@@ -53,8 +66,12 @@ fn print_of(cells: List[Cell]) -> int {
     var h = 0
     for c in cells {
         let w = if c.written { 1 } else { 0 }
-        let v = c.base as int + c.mark1 as int * 3 + c.width as int * 5 + c.flags as int * 7 +
-            (c.foreground as int + 1) * 11 + w
+        let v = c.base as int +
+            c.mark1 as int * 3 +
+            c.width as int * 5 +
+            c.flags as int * 7 +
+            (c.foreground as int + 1) * 11 +
+            w
         h = (h * 131 + v) % 1000000007
     }
     h
