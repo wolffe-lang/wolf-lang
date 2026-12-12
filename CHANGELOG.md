@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A block of a list's elements can be copied inside the list in one move**
+  (wolf-lang#1377). `(mut xs).copy_within(a..b, to)` copies `xs[a..b]` to
+  the positions from `to` on; the two ranges may overlap either way, and the
+  answer is a copy through a temporary list. A range outside the list traps
+  `bounds` before any element changes. The element type must reach no
+  storage (integers, floats, `bool`, `char`, `byte`, and tuples, structs,
+  enums and rows of those); any other, a type parameter included, is the new
+  E1017. On the native and release tiers the call is one bounds check and
+  one runtime call that moves the bytes with `memmove`, where the loop
+  `xs[to + k] = xs[a + k]` copied each element field by field with a bounds
+  check apiece. Nothing is allocated or charged. The checked machine copies
+  element by element; lupin 0.1.63 does not have the method yet.
 - **A driver test that cannot run native or release fails, unless the run
   names the skip** (wolf-lang#1366, wolf-lang#1369). The lanes gates read any
   `wolf` exit 2 that named no internal compiler error or link error as "this
