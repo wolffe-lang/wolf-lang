@@ -332,6 +332,7 @@
     "mem.iter.range": "02-memory-model.md",
     "mem.iter.trait": "02-memory-model.md",
     "mem.list.bytes": "02-memory-model.md",
+    "mem.list.copy-within": "02-memory-model.md",
     "mem.list.pop": "02-memory-model.md",
     "mem.list.slice": "02-memory-model.md",
     "mem.map.absent": "02-memory-model.md",
