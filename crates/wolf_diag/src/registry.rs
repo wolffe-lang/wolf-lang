@@ -2107,6 +2107,39 @@ bytes; neither asks for a longer-lived lend. `wolf --explain E1016`
 explains this refusal even when the compiled tier cannot proceed.
 "#);
 
+code!(E1017, "`copy_within` copies only elements that reach no storage", r#"
+`(mut xs).copy_within(a..b, to)` copies a block of a list's elements to
+another place in the same list as their bytes, in one move. That is a
+whole copy only for an element that reaches no storage: an integer, a
+float, a `bool`, a `char`, a `byte`, an adapter of one, or a tuple,
+struct, enum or row made only of those ([mem.region.scalar]).
+
+Any other element holds storage somewhere else. A `str`'s bytes live
+where the string was built; a `List`, a `Map` or a `shared` cell owns a
+buffer; a closure, a handle or a raw pointer names storage too. Copying
+such an element as its bytes would leave two slots of the list holding
+the same storage, and a whole copy of each element is an allocation per
+element, which this operation does not make. A type parameter is refused
+as well, because a generic body is checked once for every element type a
+caller may give it.
+
+For those lists, write the copy as a loop of index stores, in the order
+that reads each element before it is overwritten:
+
+```wolf
+fn shift_left(mut xs: List[str], from: int) {
+    var k = 0
+    while from + k < xs.len {
+        xs[k] = copy xs[from + k]
+        k += 1
+    }
+}
+```
+
+or keep the elements plain, so that the one-move copy applies. See
+[mem.list.copy-within].
+"#);
+
 // ------------------------------------------------------------------------
 // E11xx — the concurrency family (spec/03, D14). The static half of
 // the conc-safety contract: dangerous sharing shapes are rejected at
