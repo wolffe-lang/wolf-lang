@@ -1,0 +1,43 @@
+//! member: false
+//! wolf-lang#1377 micro-benchmark, the LOOP: a 4 KiB `List[byte]` shifts
+//! left by one byte per round, bytes 1 to 4095 copied over bytes 0 to 4094
+//! one at a time by index stores, then the last byte is rewritten. The
+//! argument is the number of rounds (default 100000); each round copies
+//! 4,095 bytes. The checksum keeps the work observable.
+
+fn shift(mut xs: List[byte], n: int) {
+    var to = 0
+    while to < n - 1 {
+        xs[to] = xs[to + 1]
+        to += 1
+    }
+}
+
+fn main() -> int {
+    let args = env_args()
+    var rounds = 100000
+    if args.len >= 1 {
+        rounds = args[args.len - 1].to_int() else |e| {
+            return 2
+        }
+    }
+    let n = 4096
+    var xs = List[byte]()
+    var i = 0
+    while i < n {
+        (mut xs).push((i % 251) as byte)
+        i += 1
+    }
+    var r = 0
+    while r < rounds {
+        shift(mut xs, n)
+        xs[n - 1] = (r % 251) as byte
+        r += 1
+    }
+    var sum = 0
+    for b in xs {
+        sum += b as int
+    }
+    print("{rounds} {sum}")
+    0
+}

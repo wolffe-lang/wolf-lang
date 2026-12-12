@@ -1,0 +1,51 @@
+//! member: false
+//! wolf-lang#1377 micro-benchmark, the RANGE COPY: a terminal screen of 80 x 24
+//! 24-byte cells scrolls up one row per round, rows 2 to 24 copied over
+//! rows 1 to 23 by ONE `copy_within` (`[mem.list.copy-within]`), the same
+//! copy as `cells_loop.lu`, then the bottom row is rewritten. The
+//! argument is the number of rounds (default 100000); each round copies
+//! 1,840 cells. The checksum keeps the work observable.
+
+struct Cell {
+    base: u32, mark1: u32, mark2: u32, width: u8,
+    flags: u16, foreground: i32, background: i32, written: bool,
+}
+
+fn scroll(mut cells: List[Cell], cols: int, rows: int) {
+    (mut cells).copy_within(cols..cols * rows, 0)
+}
+
+fn main() -> int {
+    let args = env_args()
+    var rounds = 100000
+    if args.len >= 1 {
+        rounds = args[args.len - 1].to_int() else |e| {
+            return 2
+        }
+    }
+    let cols = 80
+    let rows = 24
+    var cells = List[Cell]()
+    var i = 0
+    while i < cols * rows {
+        (mut cells).push(Cell { base: (32 + i % 95) as u32, mark1: 0, mark2: 0, width: 1,
+            flags: 0, foreground: 0 - 1, background: 0 - 1, written: true })
+        i += 1
+    }
+    var r = 0
+    while r < rounds {
+        scroll(mut cells, cols, rows)
+        var c = 0
+        while c < cols {
+            cells[cols * (rows - 1) + c].base = (32 + (r + c) % 95) as u32
+            c += 1
+        }
+        r += 1
+    }
+    var sum = 0
+    for cell in cells {
+        sum += cell.base as int
+    }
+    print("{rounds} {sum}")
+    0
+}
