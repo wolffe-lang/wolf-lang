@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **The specification says which clause answers a write through a match
+  binding of a `read` parameter** (wolf-lang#1258). `[gram.pat.let]` says a
+  pattern binding holds its own value; `[mem.tier0.mode.read]` names match
+  bindings among the pieces of a `read` parameter that stay lent to the
+  callee. The second now says it governs for a `read` parameter, and the
+  first says that a write stepping through a container the binding holds
+  (`xs[0] = 5`) is not an assignment of the binding and, for a `read`
+  parameter's piece, reaches the caller's storage: E1014. The compiler
+  already refused these writes on every route, so no program changes its
+  answer. `match copy v`, or `var xs = copy xs` in the arm, writes the
+  arm's own copy. lupin 0.1.63 runs these programs and writes a copy,
+  because it copies a `read` parameter where it crosses into the callee and
+  makes no static memory checks.
+
 ## 0.2.46 — 2026-12-13
 
 Pairs with **lupin 0.1.63** again, conformance pin
