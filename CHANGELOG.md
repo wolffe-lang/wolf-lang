@@ -13,7 +13,10 @@
   one runtime call that moves the bytes with `memmove`, where the loop
   `xs[to + k] = xs[a + k]` copied each element field by field with a bounds
   check apiece. Nothing is allocated or charged. The checked machine copies
-  element by element; lupin 0.1.63 does not have the method yet.
+  element by element; lupin 0.1.63 does not have the method yet. The
+  native runtime gains one list entry, `__wolf_rt_list32_copy_block`,
+  listed with its arguments and contract in the ABI chapter's table of
+  list entries (`[abi.native.list.entries]`).
 - **A driver test that cannot run native or release fails, unless the run
   names the skip** (wolf-lang#1366, wolf-lang#1369). The lanes gates read any
   `wolf` exit 2 that named no internal compiler error or link error as "this
