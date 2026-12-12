@@ -370,7 +370,8 @@ mod linux_x86_64 {
 specs [     385] [385   ] [00000385] [-00385] [+385] [181] [a87] [A87] [110000001] [601] [**ab***] [  true] [é] [ é]\n\
 map wolf=3 pax=2 zzz=99 n=2\n\
 closure 42\n\
-region total=499500 tag-len=9\n";
+region total=499500 tag-len=9\n\
+copy-within 25 81 25 64\n";
 
     /// What only the kernel prints after the report.
     const KERNEL_TAIL: &str = "in scratch 5000\n\
