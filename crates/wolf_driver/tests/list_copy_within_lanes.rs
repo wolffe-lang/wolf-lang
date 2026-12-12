@@ -372,6 +372,7 @@ fn a_range_copy_is_one_call_to_the_block_copy_on_both_tiers() {
             undefined.iter().any(|s| s == BLOCK_COPY),
             "{tier}: the object imports {BLOCK_COPY}: {undefined:?}"
         );
+        eprintln!("{tier}: {one} references to {BLOCK_COPY} for one range copy, {two} for two");
         assert!(
             one >= 1 && two == 2 * one,
             "{tier}: each spelled range copy is one call of {BLOCK_COPY} \
