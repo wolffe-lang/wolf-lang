@@ -113,7 +113,7 @@ needs a matching musl runtime (`WOLF_RT_LIB`) and sysroot
 add hosted Windows, Mach-O or foreign-target linking. See
 [linker control](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/04-abi.md#7-linker-control-abilink).
 
-From 0.2.46, wolf enforces module/name/ABI function order across codegen units
+Wolf enforces module/name/ABI function order across codegen units
 on hosted ELF and Mach-O. `--cold-function <qualified-name>` can be repeated
 to place selected out-of-line functions in a separate region. ELF cold code
 occupies whole pages, separate from startup code. Cold placement can change
