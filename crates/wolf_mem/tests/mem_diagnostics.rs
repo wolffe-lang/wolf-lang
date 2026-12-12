@@ -1769,6 +1769,198 @@ fn e1014_read_param_pattern_piece() {
 }
 
 #[test]
+fn e1014_read_param_match_binding() {
+    // wolf-lang#1258: `[mem.tier0.mode.read]` governs over
+    // `[gram.pat.let]` for a `read` parameter, so a match binding of a
+    // piece of one holds the caller's value lent and a write through it is
+    // E1014, one report per scrutinee: the parameter, a field, an element,
+    // a temporary around it, an `else` handler's payload, a `read`
+    // receiver, and a closure's parameter.
+    snap(
+        "e1014_read_param_match_binding",
+        "enum E { A(List[int]), B }\n\
+         struct R { e: E }\n\
+         struct H { e: E }\n\
+         impl H {\n    \
+             fn poke(self) -> int {\n        \
+                 match self.e {\n            \
+                     A(xs) => {\n                \
+                         xs[0] = 5\n                \
+                         xs[0]\n            \
+                     },\n            \
+                     B => 0,\n        \
+                 }\n    \
+             }\n\
+         }\n\
+         fn param(v: E) -> int {\n    \
+             match v {\n        \
+                 A(xs) => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 B => 0,\n    \
+             }\n\
+         }\n\
+         fn field(r: R) -> int {\n    \
+             match r.e {\n        \
+                 A(xs) => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 B => 0,\n    \
+             }\n\
+         }\n\
+         fn element(es: List[E]) -> int {\n    \
+             match es[0] {\n        \
+                 A(xs) => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 B => 0,\n    \
+             }\n\
+         }\n\
+         fn temporary(v: E) -> int {\n    \
+             match (v, 1) {\n        \
+                 (A(xs), _) => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 _ => 0,\n    \
+             }\n\
+         }\n\
+         fn handler(o: int ! {Bad(List[int])}) -> int {\n    \
+             o else |e| match e {\n        \
+                 Bad(xs) => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n    \
+             }\n\
+         }\n\
+         fn via(v: E, g: fn(E) -> int) -> int {\n    \
+             g(v)\n\
+         }\n\
+         fn main() -> !int {\n    \
+             let n = via(E.A([1]), fn(v) match v {\n        \
+                 A(xs) => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 B => 0,\n    \
+             })\n    \
+             n\n\
+         }\n",
+    );
+}
+
+#[test]
+fn e1014_read_param_match_binding_patterns() {
+    // wolf-lang#1258: the same refusal through every pattern and write
+    // shape: a nested tuple pattern, an `@` binding, an or-pattern, a
+    // guard, a struct pattern in a payload, a compound store, a `mut`
+    // receiver and a `mut` argument, a `var` shadow, and a type parameter.
+    snap(
+        "e1014_read_param_match_binding_patterns",
+        "enum E { A(List[int]), C(List[int]), B }\n\
+         struct In { items: List[int] }\n\
+         enum F { S(In), N }\n\
+         fn bump(mut xs: List[int]) {\n    \
+             xs[0] = 5\n\
+         }\n\
+         fn nested(p: (E, int)) -> int {\n    \
+             match p {\n        \
+                 (A(xs), _) => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 _ => 0,\n    \
+             }\n\
+         }\n\
+         fn at(v: E) -> int {\n    \
+             match v {\n        \
+                 w @ A(xs) => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 _ => 0,\n    \
+             }\n\
+         }\n\
+         fn either(v: E) -> int {\n    \
+             match v {\n        \
+                 A(xs) | C(xs) => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 B => 0,\n    \
+             }\n\
+         }\n\
+         fn guarded(v: E) -> int {\n    \
+             match v {\n        \
+                 A(xs) if xs.len > 0 => {\n            \
+                     xs[0] = 5\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 _ => 0,\n    \
+             }\n\
+         }\n\
+         fn fields(v: F) -> int {\n    \
+             match v {\n        \
+                 S(In { items }) => {\n            \
+                     items[0] = 5\n            \
+                     items[0]\n        \
+                 },\n        \
+                 N => 0,\n    \
+             }\n\
+         }\n\
+         fn compound(v: E) -> int {\n    \
+             match v {\n        \
+                 A(xs) => {\n            \
+                     xs[0] += 4\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 _ => 0,\n    \
+             }\n\
+         }\n\
+         fn grow(v: E) -> int {\n    \
+             match v {\n        \
+                 A(xs) => {\n            \
+                     (mut xs).push(9)\n            \
+                     xs.len\n        \
+                 },\n        \
+                 _ => 0,\n    \
+             }\n\
+         }\n\
+         fn lend(v: E) -> int {\n    \
+             match v {\n        \
+                 A(xs) => {\n            \
+                     bump(mut xs)\n            \
+                     xs[0]\n        \
+                 },\n        \
+                 _ => 0,\n    \
+             }\n\
+         }\n\
+         fn shadow(v: E) -> int {\n    \
+             match v {\n        \
+                 A(xs) => {\n            \
+                     var ys = xs\n            \
+                     ys[0] = 5\n            \
+                     ys[0]\n        \
+                 },\n        \
+                 _ => 0,\n    \
+             }\n\
+         }\n\
+         fn generic[T](v: (List[T], int), x: T) -> int {\n    \
+             match v {\n        \
+                 (xs, _) => {\n            \
+                     xs[0] = x\n            \
+                     xs.len\n        \
+                 },\n    \
+             }\n\
+         }\n\
+         fn main() -> !int { 0 }\n",
+    );
+}
+
+#[test]
 fn e1001_nullary_arm_names_the_outer_binding() {
     // A nullary pattern binds nothing (`[gram.pat.nullary.scope]`): the
     // arm's `gone` tests the tag, so `eat(take gone)` moves the outer
