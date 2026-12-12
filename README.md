@@ -63,6 +63,17 @@ bool-only; write `if ready then action()` for a unit-returning action.
 These headers are not available in the 0.2.45 release. See
 [scoped binding headers](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/01-grammar.md#34-control-flow-as-expressions-gramexprflow).
 
+Source builds can also copy a block of a list's elements to another place
+in the same list in one move: `(mut xs).copy_within(a..b, to)` copies
+`xs[a..b]` to the positions from `to` on, and the two ranges may overlap.
+It works on lists whose elements hold no storage elsewhere: integers,
+floats, `bool`, `char`, `byte`, and tuples, structs and enums made of
+those. A list of any other element type is refused with E1017. On both
+compiled tiers the copy is one `memmove`; a range outside the list traps
+`bounds` before anything moves. This is not available in the 0.2.45
+release. See `[mem.list.copy-within]` in the
+[memory model](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/02-memory-model.md).
+
 There are two compilation tiers. `wolf build` and `wolf run` compile
 `.lu` source to native machine code through the compiler's own backend,
 without LLVM. `wolf build --release` goes through LLVM. The two tiers
