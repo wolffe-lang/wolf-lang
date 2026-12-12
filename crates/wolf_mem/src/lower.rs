@@ -7442,12 +7442,7 @@ impl<'t> Lowerer<'t> {
             None => None,
         };
         let scrut_val = scrut_place.map(|(p, sp)| {
-            let mut v = self.val_of_place(p, sp);
-            // s165 (#366): a non-`Copy` binding moves its piece out
-            // of the scrutinee below — out of the caller's value, when
-            // the scrutinee is a `read` parameter.
-            v.lent = self.lent_of_place(p, sp);
-            v
+            self.val_of_place(p, sp)
         });
         let fan = self.cur;
         let join = self.new_block();
