@@ -13,9 +13,10 @@
 //! - lupin's column. lupin 0.1.63, the pairing when the method landed,
 //!   resolves no `copy_within`: its measured answers are pinned below. Any
 //!   other lupin must answer the row's header.
-//! - one move: a program whose only list work is one range copy imports the
-//!   runtime's block copy and calls it exactly once, on both tiers, and
-//!   never the element write entry. The runtime's own test
+//! - one move: a program scrolling a screen with one range copy imports the
+//!   runtime's block copy on both tiers, references it once per spelled
+//!   range copy (read against a control with two), and never the element
+//!   write entry. The runtime's own test
 //!   (`wolf_rt/tests/payload_observer.rs`) counts the one block copy and no
 //!   allocation; `wolf_rt/tests/list_copy_within.rs` holds the block copy to
 //!   a model and its refusal outside the domain to an unchanged list.
@@ -244,8 +245,26 @@ fn main() -> int {
 }
 "#;
 
+/// The control: the same program with a second range copy spelled in a
+/// function of its own (the scroll back down), so the object's references
+/// to the block copy are counted per spelled call.
+fn two_moves() -> String {
+    ONE_MOVE
+        .replace(
+            "fn main() -> int {",
+            "fn scroll_down(mut cells: List[Cell], cols: int, rows: int) {\n    \
+             (mut cells).copy_within(0..cols * (rows - 1), cols)\n}\n\nfn main() -> int {",
+        )
+        .replace(
+            "    scroll(mut cells, 80, 24)\n",
+            "    scroll(mut cells, 80, 24)\n    scroll_down(mut cells, 80, 24)\n",
+        )
+}
+
 /// The object's undefined symbols (Mach-O's leading `_` stripped) and how
-/// many relocations target the block copy.
+/// many relocations target the block copy. A call site can carry more than
+/// one (a call through the GOT is a page and an offset), so the count is
+/// read against the two-call control, never as a number of calls.
 fn imports_and_calls(obj: &Path) -> (Vec<String>, usize) {
     use object::{Object, ObjectSection, ObjectSymbol, RelocationTarget};
     let bytes = std::fs::read(obj).expect("read object");
@@ -282,63 +301,77 @@ fn imports_and_calls(obj: &Path) -> (Vec<String>, usize) {
     (undefined, calls)
 }
 
+/// Build `file` in `dir` to an object on one tier.
+fn object(dir: &Path, file: &str, tier: &str, release: bool) -> PathBuf {
+    let obj = dir.join(format!("{file}-{tier}.o"));
+    let o_path = obj.to_str().expect("utf-8 path").to_string();
+    let mut args = vec!["build", file, "--emit=obj", "-o", &o_path];
+    if release {
+        args.push("--release");
+    }
+    let out = Command::new(wolf())
+        .current_dir(dir)
+        .args(&args)
+        .output()
+        .expect("wolf runs");
+    assert!(
+        out.status.success() && obj.is_file(),
+        "{tier}: wolf {} must build an object (exit {:?}):\n{}",
+        args.join(" "),
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    obj
+}
+
 #[test]
 fn a_range_copy_is_one_call_to_the_block_copy_on_both_tiers() {
     let dir = std::env::temp_dir().join(format!("wolf-copy-within-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("scratch dir");
     std::fs::write(dir.join("scroll.lu"), ONE_MOVE).expect("write the program");
+    std::fs::write(dir.join("scroll2.lu"), two_moves()).expect("write the control");
     for (tier, release) in [("native", false), ("release", true)] {
-        // The answer, built and run.
-        let mut args = vec!["conform-run", "scroll.lu", "--json"];
-        args.push(if release { "--release" } else { "--native" });
-        let out = Command::new(wolf())
-            .current_dir(&dir)
-            .args(&args)
-            .output()
-            .expect("wolf runs");
-        if lane_exit::skipped(
-            &out,
-            lane_exit::Machine::tier(release),
-            &format!("wolf {tier}"),
-        ) {
+        // The answers, built and run.
+        let mut answers = Vec::new();
+        for (file, want) in [("scroll.lu", "112 51 51\n"), ("scroll2.lu", "112 66 51\n")] {
+            let flag = if release { "--release" } else { "--native" };
+            let out = Command::new(wolf())
+                .current_dir(&dir)
+                .args(["conform-run", file, "--json", flag])
+                .output()
+                .expect("wolf runs");
+            if lane_exit::skipped(
+                &out,
+                lane_exit::Machine::tier(release),
+                &format!("wolf {tier}"),
+            ) {
+                continue;
+            }
+            let o = parse_obs(&out.stdout, "the observation");
+            assert_eq!(
+                (o.verdict.as_str(), o.stdout.as_str()),
+                ("exit(0)", want),
+                "{tier} {file}: the scrolled screen"
+            );
+            answers.push(file);
+        }
+        // The objects: the block copy, and no element write entry. This
+        // file's object reader carries ELF and Mach-O, not COFF: on windows
+        // the answers above are the gate.
+        if answers.len() < 2 || cfg!(windows) {
             continue;
         }
-        let o = parse_obs(&out.stdout, "the observation");
-        assert_eq!(
-            (o.verdict.as_str(), o.stdout.as_str()),
-            ("exit(0)", "112 51 51\n"),
-            "{tier}: the scrolled screen"
-        );
-        // The object: one call to the block copy, no element write entry.
-        // This file's object reader carries ELF and Mach-O, not COFF: on
-        // windows the answer above is the gate.
-        if cfg!(windows) {
-            continue;
-        }
-        let obj = dir.join(format!("scroll-{tier}.o"));
-        let o_path = obj.to_str().expect("utf-8 path").to_string();
-        let mut args = vec!["build", "scroll.lu", "--emit=obj", "-o", &o_path];
-        if release {
-            args.push("--release");
-        }
-        let out = Command::new(wolf())
-            .current_dir(&dir)
-            .args(&args)
-            .output()
-            .expect("wolf runs");
-        assert!(
-            out.status.success() && obj.is_file(),
-            "{tier}: wolf {} must build an object (exit {:?}):\n{}",
-            args.join(" "),
-            out.status.code(),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let (undefined, calls) = imports_and_calls(&obj);
+        let (undefined, one) = imports_and_calls(&object(&dir, "scroll.lu", tier, release));
+        let (_, two) = imports_and_calls(&object(&dir, "scroll2.lu", tier, release));
         assert!(
             undefined.iter().any(|s| s == BLOCK_COPY),
             "{tier}: the object imports {BLOCK_COPY}: {undefined:?}"
         );
-        assert_eq!(calls, 1, "{tier}: one call site of {BLOCK_COPY}");
+        assert!(
+            one >= 1 && two == 2 * one,
+            "{tier}: each spelled range copy is one call of {BLOCK_COPY} \
+             ({one} references for one, {two} for two)"
+        );
         assert!(
             !undefined.iter().any(|s| s == "__wolf_rt_list32_write"),
             "{tier}: no element write entry: {undefined:?}"
