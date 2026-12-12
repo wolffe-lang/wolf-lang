@@ -135,9 +135,11 @@ fn a_range_copy_moves_inside_the_list_and_allocates_nothing() {
     // SAFETY: `h` is a live list of 8-byte elements.
     unsafe { __wolf_rt_list32_copy_block(h, 3, 9, 1, 8) };
     assert_eq!(read_all(), [0, 3, 4, 5, 6, 7, 8, 7, 8, 9], "moved left");
+    // SAFETY: as above.
     unsafe { __wolf_rt_list32_copy_block(h, 0, 6, 4, 8) };
     assert_eq!(read_all(), [0, 3, 4, 5, 0, 3, 4, 5, 6, 7], "moved right");
     for (lo, hi, to) in [(0, 11, 0), (5, 3, 0), (0, 3, 8), (-1, 2, 0), (0, 2, -1)] {
+        // SAFETY: as above; a call outside the domain moves nothing.
         unsafe { __wolf_rt_list32_copy_block(h, lo, hi, to, 8) };
     }
     assert_eq!(
@@ -145,7 +147,8 @@ fn a_range_copy_moves_inside_the_list_and_allocates_nothing() {
         [0, 3, 4, 5, 0, 3, 4, 5, 6, 7],
         "outside the domain: unchanged"
     );
-    assert_eq!(__wolf_rt_list_len(h), 10);
+    // SAFETY: as above.
+    assert_eq!(unsafe { __wolf_rt_list_len(h) }, 10);
     assert_eq!(live(), before, "no block asked for or given back");
 }
 
