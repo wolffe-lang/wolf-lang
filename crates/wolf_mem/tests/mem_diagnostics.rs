@@ -3669,3 +3669,45 @@ fn main() -> int {
 "#,
     );
 }
+
+// ------------------------------------------------------------ E1017 ----
+
+/// wolf-lang#1377 (`[mem.list.copy-within]`): a range copy over a list whose
+/// element type reaches storage — a `str`, a nested list, a type
+/// parameter — is E1017 at the method name, once each; over a struct of
+/// scalars it is clean.
+#[test]
+fn e1017_copy_within_element_reaches_storage() {
+    snap(
+        "e1017_copy_within_element_reaches_storage",
+        r#"
+struct Cell {
+    base: u32,
+    written: bool,
+}
+fn shift[T](mut xs: List[T]) {
+    (mut xs).copy_within(1..xs.len, 0)
+}
+fn main() -> int {
+    var names = List[str]()
+    (mut names).push("a")
+    (mut names).push("b")
+    (mut names).copy_within(1..2, 0)
+    var rows = List[List[int]]()
+    (mut rows).push([1])
+    (mut rows).push([2])
+    (mut rows).copy_within(0..1, 1)
+    var cells = List[Cell]()
+    (mut cells).push(Cell { base: 1, written: true })
+    (mut cells).push(Cell { base: 2, written: false })
+    (mut cells).copy_within(1..2, 0)
+    var ns = List[int]()
+    (mut ns).push(1)
+    (mut ns).push(2)
+    shift(mut ns)
+    print("{names[0]} {rows[1].len} {cells[0].base as int} {ns[0]}")
+    0
+}
+"#,
+    );
+}
