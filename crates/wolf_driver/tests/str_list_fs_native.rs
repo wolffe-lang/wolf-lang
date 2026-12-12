@@ -900,6 +900,8 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_main_start",
         // s255 (#844): `[type.list.reserve]`.
         "__wolf_rt_list32_reserve",
+        // wolf-lang#1377: `[mem.list.copy-within]`.
+        "__wolf_rt_list32_copy_block",
         // wolf-lang#1177: an aimed copy enters a list's region by its header.
         "__wolf_rt_list32_enter",
         // s261 (#899, #406): the name and all byte arguments.
@@ -922,7 +924,7 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     }
     assert_eq!(
         wolf_codegen_clif::RT_SYMBOLS.len(),
-        310,
+        311,
         "RT_SYMBOLS count moved — keep the s40/s73 families in sync with wolf_rt"
     );
 }

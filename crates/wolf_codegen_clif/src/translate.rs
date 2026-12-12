@@ -54,7 +54,7 @@ use wolf_wir::types::{TypeData, TypeId};
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
 /// exits 1, the documented D30 process behavior for a `main` that
 /// returns an error value.
-pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
+pub const RT_SYMBOLS: [(&str, usize, bool); 311] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
@@ -172,6 +172,10 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 310] = [
     // the header, the count and the element size; grows the buffer in
     // the list's birth region, a no-op when the capacity is already there.
     ("__wolf_rt_list32_reserve", 3, false),
+    // wolf-lang#1377 (`[mem.list.copy-within]`): the range copy inside one
+    // list — the header, the source's two ends, the destination and the
+    // element size; one `memmove`, nothing allocated, nothing answered.
+    ("__wolf_rt_list32_copy_block", 5, false),
     // wolf-lang#1177: an aimed copy into an outer list enters the list's
     // birth region by its header (the previous ambient handle back);
     // compiled code does not read a list's region word.

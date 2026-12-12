@@ -14,8 +14,9 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use wolf_rt_none::list::{
-    __wolf_rt_list_len, __wolf_rt_list32_copy, __wolf_rt_list32_enter, __wolf_rt_list32_new,
-    __wolf_rt_list32_pop, __wolf_rt_list32_push, __wolf_rt_list32_read, __wolf_rt_list32_reserve,
+    __wolf_rt_list_len, __wolf_rt_list32_copy, __wolf_rt_list32_copy_block, __wolf_rt_list32_enter,
+    __wolf_rt_list32_new, __wolf_rt_list32_pop, __wolf_rt_list32_push, __wolf_rt_list32_read,
+    __wolf_rt_list32_reserve,
 };
 use wolf_rt_none::map::{
     __wolf_rt_map_clear, __wolf_rt_map_copy, __wolf_rt_map_get, __wolf_rt_map_new,
@@ -101,6 +102,51 @@ fn interpolate(f: impl FnOnce(i64)) -> Vec<u8> {
     unsafe { __wolf_rt_strbuf_finish(h, out.as_mut_ptr() as i64) };
     assert_eq!(out[0] % 16, 0, "a finished str is a 16-aligned grant");
     unsafe { std::slice::from_raw_parts(out[0] as *const u8, out[1] as usize) }.to_vec()
+}
+
+/// wolf-lang#1377 (`[mem.list.copy-within]`), on the freestanding runtime
+/// (the same `list.rs`): the range copy moves a block inside the list,
+/// overlapping in either direction, through the C `memmove` this archive
+/// defines weak, and asks the hook for nothing; a call outside the
+/// domain moves nothing.
+#[test]
+fn a_range_copy_moves_inside_the_list_and_allocates_nothing() {
+    let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let h = __wolf_rt_list32_new(8);
+    unsafe {
+        for v in 0i64..10 {
+            __wolf_rt_list32_push(h, 8, &v as *const i64 as i64);
+        }
+    }
+    let read_all = || -> Vec<i64> {
+        (0..10)
+            .map(|i| {
+                let mut v = 0i64;
+                // SAFETY: `h` holds ten 8-byte elements.
+                assert_eq!(
+                    unsafe { __wolf_rt_list32_read(h, i, 8, &mut v as *mut i64 as i64) },
+                    1
+                );
+                v
+            })
+            .collect()
+    };
+    let before = live();
+    // SAFETY: `h` is a live list of 8-byte elements.
+    unsafe { __wolf_rt_list32_copy_block(h, 3, 9, 1, 8) };
+    assert_eq!(read_all(), [0, 3, 4, 5, 6, 7, 8, 7, 8, 9], "moved left");
+    unsafe { __wolf_rt_list32_copy_block(h, 0, 6, 4, 8) };
+    assert_eq!(read_all(), [0, 3, 4, 5, 0, 3, 4, 5, 6, 7], "moved right");
+    for (lo, hi, to) in [(0, 11, 0), (5, 3, 0), (0, 3, 8), (-1, 2, 0), (0, 2, -1)] {
+        unsafe { __wolf_rt_list32_copy_block(h, lo, hi, to, 8) };
+    }
+    assert_eq!(
+        read_all(),
+        [0, 3, 4, 5, 0, 3, 4, 5, 6, 7],
+        "outside the domain: unchanged"
+    );
+    assert_eq!(__wolf_rt_list_len(h), 10);
+    assert_eq!(live(), before, "no block asked for or given back");
 }
 
 /// wolf-lang#1177, on the freestanding runtime (the same `list.rs`): a

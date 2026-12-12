@@ -89,6 +89,7 @@ pub const NONE_RT_SYMBOLS: &[&str] = &[
     "__wolf_rt_list_len",
     "__wolf_rt_list_clear",
     "__wolf_rt_list32_reserve",
+    "__wolf_rt_list32_copy_block",
     "__wolf_rt_list32_copy",
     "__wolf_rt_list32_slice",
     "__wolf_rt_list32_enter",
