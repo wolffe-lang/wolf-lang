@@ -354,6 +354,17 @@ law: `.docs/refs/papers/swift-ownership-manifesto.md`.
   receiver.
   Witnesses `corpus/memory/read_param_return.lu`, `read_param_escape_*`,
   `read_param_rebind_*` and `read_param_move_legal.lu`.
+  **This clause governs over `[gram.pat.let]` for a `read` parameter**
+  (decided 2026-12-09, wolf-lang#1258). That clause says a pattern
+  binding holds its own value, never a place in what was matched; a
+  value moved out of a `read` parameter is still the caller's value,
+  lent, so a match binding of a piece of it holds that lend. Under
+  `fn f(v: E)`, `match v { A(xs) => { xs[0] = 5 } }` is E1014, as the
+  same write through a `let` or `var` pattern binding is, and so is a
+  write through a `var` shadow of the binding (`var ys = xs`).
+  `match copy v` writes the arm's own copy. Witnesses
+  `corpus/memory/read_param_match_binding_write.lu` and
+  `read_param_match_binding_legal.lu`.
   A closure's parameter written without a mode (`[gram.expr.closure]`)
   is a `read` parameter of the closure, lent exactly as a function's is
   (wolf-lang#1197): a piece of it that the closure answers, at its tail
