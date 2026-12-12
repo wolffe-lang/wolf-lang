@@ -46,32 +46,32 @@ installs the same two ways (`lupin`, `lupin-bin`).
 
 ## What runs today
 
-The current release is v0.2.45, under the codename wolfgang. See the
-[0.2.45 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.45.md)
-for a directory read through one fixed buffer, three exact file
-operations, a bounded inventory of a held directory, `wolf lsp` finding an
-imported module's package with its importer closed, and the known cost and
-the known issue it still carries.
+The current release is v0.2.46, under the codename wolfgang. See the
+[0.2.46 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.46.md)
+for overlapping list copies, scoped binding headers, Linux's default link
+through a ligature beside wolf, tighter ownership checks and explicit
+driver-test skips. The pairing stays at lupin 0.1.63, which does not have
+`copy_within`; an interpreter release carrying it comes later. The note
+also names the open runtime-test race and native constant-divisor gap.
 
-Source builds also accept scoped binding headers:
+From 0.2.46, wolf accepts scoped binding headers:
 `if let n = read(); n > 0 { ... }` and
 `while var n = read(); n > 0 { ... }`. An if binding covers the whole
 else chain; a while binding is fresh before every test, including after
 continue. The literal semicolon and braced body are required. This is not
 an assignment expression or a pattern test. Logical operators remain
 bool-only; write `if ready then action()` for a unit-returning action.
-These headers are not available in the 0.2.45 release. See
+See
 [scoped binding headers](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/01-grammar.md#34-control-flow-as-expressions-gramexprflow).
 
-Source builds can also copy a block of a list's elements to another place
+From 0.2.46, wolf can also copy a block of a list's elements to another place
 in the same list in one move: `(mut xs).copy_within(a..b, to)` copies
 `xs[a..b]` to the positions from `to` on, and the two ranges may overlap.
 It works on lists whose elements hold no storage elsewhere: integers,
 floats, `bool`, `char`, `byte`, and tuples, structs and enums made of
 those. A list of any other element type is refused with E1017. On both
 compiled tiers the copy is one `memmove`; a range outside the list traps
-`bounds` before anything moves. This is not available in the 0.2.45
-release. See `[mem.list.copy-within]` in the
+`bounds` before anything moves. See `[mem.list.copy-within]` in the
 [memory model](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/02-memory-model.md).
 
 There are two compilation tiers. `wolf build` and `wolf run` compile
@@ -113,7 +113,7 @@ needs a matching musl runtime (`WOLF_RT_LIB`) and sysroot
 add hosted Windows, Mach-O or foreign-target linking. See
 [linker control](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/04-abi.md#7-linker-control-abilink).
 
-Source builds now enforce module/name/ABI function order across codegen units
+From 0.2.46, wolf enforces module/name/ABI function order across codegen units
 on hosted ELF and Mach-O. `--cold-function <qualified-name>` can be repeated
 to place selected out-of-line functions in a separate region. ELF cold code
 occupies whole pages, separate from startup code. Cold placement can change
@@ -218,7 +218,7 @@ mistaken for the release. `cargo xtask dist` stamps the commit; a plain
 `cargo build` cannot verify one and prints `+dev.unknown`.
 
 [`CHANGELOG.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/CHANGELOG.md)
-tells the history of v0.2.45 by campaign, and
+tells the history of v0.2.46 by campaign, and
 [`docs/release/NOTES-v0.1.0.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/release/NOTES-v0.1.0.md)
 describes the first release feature by feature.
 
