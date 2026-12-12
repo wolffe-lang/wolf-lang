@@ -1,0 +1,6 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 390..506 name=shift_left body=Block
+FnDecl 508..632 name=main body=Block

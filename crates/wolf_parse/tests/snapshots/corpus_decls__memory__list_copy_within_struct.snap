@@ -1,0 +1,13 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 817..947 name=Cell fields=8
+EnumDecl 949..995 name=Shade variants=2
+TypeDecl 997..1021 name=Col def=PrefixType
+FnDecl 1022..1414 name=screen body=Block
+FnDecl 1416..1677 name=by_hand body=Block
+FnDecl 1679..1994 name=print_of body=Block
+FnDecl 1996..2338 name=scroll body=Block
+FnDecl 2340..2481 name=shade body=Block
+FnDecl 2483..3718 name=main body=Block
