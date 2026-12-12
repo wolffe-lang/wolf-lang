@@ -14322,7 +14322,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         // because the loan forbids writes while the closure lives;
         // writes from inside are the one spelling left, refused by
         // name (borrow-only closures).
-        if matches!(mname, "push" | "pop" | "clear" | "reset" | "reserve") {
+        if matches!(
+            mname,
+            "push" | "pop" | "clear" | "reset" | "reserve" | wolf_sema::prelude::LIST_COPY_WITHIN
+        ) {
             self.check_capture_write(recv_place, "mutating")?;
         }
         let Some(ewty) = wir_ty(
@@ -14589,8 +14592,96 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 self.rt_call_foreign("__wolf_rt_list32_reserve", &[hdr, n, sz], None, None);
                 Ok(Flow::Val(None))
             }
+            // wolf-lang#1377 (`[mem.list.copy-within]`): the range copy
+            // inside one list. The receiver, then the source range, then
+            // the destination; then the domain, inline (the trap's site
+            // is the call's), and only then the runtime, which moves the
+            // block as ONE `memmove` of `n * esize` bytes. The element
+            // class (reaches no storage) is wolf_mem's E1017, so the
+            // bytes are the whole values. The call threads the list's
+            // header and buffer tokens, so element loads after it read
+            // the copy.
+            wolf_sema::prelude::LIST_COPY_WITHIN => {
+                let (Some(sx), Some(tx)) = (arg_exprs.first(), arg_exprs.get(1)) else {
+                    return Err(refuse(
+                        "a range copy without its range and destination",
+                        e.span,
+                    ));
+                };
+                let src = match self.lower_expr(sx)? {
+                    Flow::Val(Some(v)) => v,
+                    Flow::Val(None) => return Err(refuse("a unit-typed source range", sx.span)),
+                    Flow::Diverged => return Ok(Flow::Diverged),
+                };
+                let to = match self.lower_expr(tx)? {
+                    Flow::Val(Some(v)) => v,
+                    Flow::Val(None) => return Err(refuse("a unit-typed destination", tx.span)),
+                    Flow::Diverged => return Ok(Flow::Diverged),
+                };
+                let lo = self
+                    .b
+                    .ins(Opcode::AggGet, &[src], &[types::I64], Aux::Int(0))
+                    .one();
+                let hi = self
+                    .b
+                    .ins(Opcode::AggGet, &[src], &[types::I64], Aux::Int(1))
+                    .one();
+                if self.list_copy_domain_trap(hdr, lo, hi, to) {
+                    return Ok(Flow::Diverged);
+                }
+                let sz = self.b.iconst(types::I64, esize as i64);
+                self.rt_call_foreign(
+                    "__wolf_rt_list32_copy_block",
+                    &[hdr, lo, hi, to, sz],
+                    None,
+                    None,
+                );
+                Ok(Flow::Val(None))
+            }
             _ => Err(refuse("this List method", e.span)),
         }
+    }
+
+    /// wolf-lang#1377 (`[mem.list.copy-within]`): the range copy's domain,
+    /// `0 <= lo <= hi <= len` and `0 <= to <= len - (hi - lo)`, as the
+    /// slice's unsigned compares (a negative operand reads as a huge one)
+    /// over WRAPPING differences, so no operand traps `overflow` where the
+    /// clause says `bounds`: when `lo <=u hi <=u len` holds, `hi - lo` and
+    /// `len - (hi - lo)` are in `0..=len`, and when it does not, the
+    /// conjunction is false whatever the differences wrapped to. Emits
+    /// `trap(bounds)` unless the domain holds; true when the trap is
+    /// unconditional (the rest of the block is dead).
+    fn list_copy_domain_trap(&mut self, hdr: Value, lo: Value, hi: Value, to: Value) -> bool {
+        let len = self.list_len_of(hdr);
+        let ule = |z: &mut Self, a: Value, b: Value| -> Value {
+            z.b.ins(
+                Opcode::Icmp,
+                &[a, b],
+                &[types::BOOL],
+                Aux::IntCc(IntCc::Ule),
+            )
+            .one()
+        };
+        let lo_ok = ule(self, lo, hi);
+        let hi_ok = ule(self, hi, len);
+        let n = self
+            .b
+            .ins(Opcode::IsubWrap, &[hi, lo], &[types::I64], Aux::None)
+            .one();
+        let room = self
+            .b
+            .ins(Opcode::IsubWrap, &[len, n], &[types::I64], Aux::None)
+            .one();
+        let to_ok = ule(self, to, room);
+        let src_ok = self
+            .b
+            .ins(Opcode::Band, &[lo_ok, hi_ok], &[types::BOOL], Aux::None)
+            .one();
+        let ok = self
+            .b
+            .ins(Opcode::Band, &[src_ok, to_ok], &[types::BOOL], Aux::None)
+            .one();
+        self.trap_unless(ok, TrapKind::Bounds)
     }
 
     /// The s38 io/fs builtin family, natively (s40): each call is one
@@ -20487,7 +20578,12 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             // one. Refusing is the honest answer — the alternative is
             // materializing silently, which would make `push` write a
             // copy nobody can read.
-            "push" | "pop" | "clear" | "reset" | "reserve" => Err(refuse(
+            "push"
+            | "pop"
+            | "clear"
+            | "reset"
+            | "reserve"
+            | wolf_sema::prelude::LIST_COPY_WITHIN => Err(refuse(
                 "mutation through a `bytes()` view (a byte view is read-only)",
                 e.span,
             )),
