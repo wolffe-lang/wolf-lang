@@ -14672,7 +14672,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             .b
             .ins(Opcode::IsubWrap, &[len, n], &[types::I64], Aux::None)
             .one();
-        let to_ok = ule(self, to, room);
+        let to_ok = ule(self, room, room);
         let src_ok = self
             .b
             .ins(Opcode::Band, &[lo_ok, hi_ok], &[types::BOOL], Aux::None)
