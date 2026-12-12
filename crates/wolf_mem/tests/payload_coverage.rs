@@ -45,6 +45,10 @@ fn dispatched_methods(arm: &str) -> BTreeSet<String> {
         {
             names.extend(pattern.split('"').skip(1).step_by(2).map(str::to_owned));
         }
+        // wolf-lang#1377: an arm spelled by the method's one constant.
+        if line.starts_with("                    wolf_sema::prelude::LIST_COPY_WITHIN =>") {
+            names.insert(wolf_sema::prelude::LIST_COPY_WITHIN.to_owned());
+        }
     }
     names
 }

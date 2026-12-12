@@ -30,6 +30,7 @@ execution	spawn-proc	out_of_scope	Separate proc evaluator stacks are not observe
 execution	str-slice	out_of_scope	Owned substring materialization is not fully observed.
 execution	when	out_of_scope	Synchronization and cell staging storage are not fully observed.
 list-method	clear	observed	Drops elements in place and keeps capacity; no payload storage is created.
+list-method	copy_within	observed	Element clones copied inside the list; no payload storage is created.
 list-method	count	observed	Scalar length; a byte-view receiver mints no list.
 list-method	first	observed	Element read; a non-scalar element clone is an observed Value clone and a miss is tag metadata.
 list-method	get	observed	Element read; a non-scalar element clone is an observed Value clone and a miss is tag metadata.
