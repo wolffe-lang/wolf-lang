@@ -81,6 +81,10 @@ mod payload_observer_tests;
 #[path = "ubcheck/payload_clone.rs"]
 mod payload_clone;
 
+#[cfg(test)]
+#[path = "ubcheck/copy_within_tests.rs"]
+mod copy_within_tests;
+
 // Only language payload vectors use this seam, never frame/AST metadata.
 #[cfg(feature = "payload-observe")]
 macro_rules! clone_payload_vec {
@@ -15341,10 +15345,12 @@ impl<'t> Machine<'t> {
                                         None => none(),
                                     }
                                 }
-                                "push" | "pop" | "clear" => self.refuse(
-                                    "mutating a temporary List (a `bytes()` view is read-only)",
-                                    e.span,
-                                ),
+                                "push" | "pop" | "clear" | wolf_sema::prelude::LIST_COPY_WITHIN => {
+                                    self.refuse(
+                                        "mutating a temporary List (a `bytes()` view is read-only)",
+                                        e.span,
+                                    )
+                                }
                                 _ => self.refuse("this List method", e.span),
                             };
                         }
@@ -15362,8 +15368,15 @@ impl<'t> Machine<'t> {
                 // there is no write path at all (s77: a str's bytes are
                 // immutable, a literal's live in rodata), which is why
                 // `wolf_wir` refuses the same three spellings.
-                if matches!(method, "push" | "pop" | "clear" | "reset" | "reserve")
-                    && recv_place.is_none()
+                if matches!(
+                    method,
+                    "push"
+                        | "pop"
+                        | "clear"
+                        | "reset"
+                        | "reserve"
+                        | wolf_sema::prelude::LIST_COPY_WITHIN
+                ) && recv_place.is_none()
                 {
                     return self.refuse(
                         "mutating a temporary List (a `bytes()` view is read-only)",
@@ -15486,6 +15499,62 @@ impl<'t> Machine<'t> {
                             });
                             #[cfg(not(feature = "payload-observe"))]
                             self.lists[id].reserve((n as usize) - have);
+                        }
+                        Ok(Flow::Val(Value::Unit))
+                    }
+                    // wolf-lang#1377 (`[mem.list.copy-within]`): the range
+                    // copy inside one list, by its definition. The domain
+                    // `0 <= a <= b <= len`, `0 <= to <= len - n` is
+                    // checked once, after both arguments, and a call
+                    // outside it traps `bounds` before any element
+                    // changes. Then each element is copied in the order
+                    // that reads it before it is overwritten (ascending
+                    // when the block moves left, descending when it moves
+                    // right): a copy through a temporary list. The
+                    // element class is static (E1017), so each clone is
+                    // the whole value. No slot is added, so nothing is
+                    // charged. The compiler refuses a list holding a
+                    // moved element (E1001, a whole read); a moved
+                    // element met here traps as any whole read does.
+                    wolf_sema::prelude::LIST_COPY_WITHIN => {
+                        let mut it = args
+                            .into_iter()
+                            .flat_map(|l| l.args())
+                            .filter_map(Arg::value);
+                        let (Some(sx), Some(tx)) = (it.next(), it.next()) else {
+                            return self.refuse(
+                                "List.copy_within without its range and destination",
+                                e.span,
+                            );
+                        };
+                        let Value::Range {
+                            start: a, end: b, ..
+                        } = val!(self.eval(sx))
+                        else {
+                            return self.refuse("List.copy_within with a non-range source", e.span);
+                        };
+                        let Value::Int(to) = val!(self.eval(tx)) else {
+                            return self
+                                .refuse("List.copy_within with a non-int destination", e.span);
+                        };
+                        let len = self.lists[id].len() as i64;
+                        if a < 0 || b < a || b > len || to < 0 || to > len - (b - a) {
+                            return self.trap("bounds", "mem.ub.defined", e.span);
+                        }
+                        if self.lists[id].iter().any(|v| matches!(v, Value::Moved)) {
+                            return self.trap("use-after-move", "mem.tier0.move.2", e.span);
+                        }
+                        let (a, n, to) = (a as usize, (b - a) as usize, to as usize);
+                        if to < a {
+                            for k in 0..n {
+                                let v = self.lists[id][a + k].clone();
+                                self.lists[id][to + k] = v;
+                            }
+                        } else if to > a {
+                            for k in (0..n).rev() {
+                                let v = self.lists[id][a + k].clone();
+                                self.lists[id][to + k] = v;
+                            }
                         }
                         Ok(Flow::Val(Value::Unit))
                     }
