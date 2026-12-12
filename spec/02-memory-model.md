@@ -2018,6 +2018,54 @@ adopt that design and give `for` its desugar.)
   edges, `wolf_rt::bytes`'s crate tests; the speed, the micro-benchmark
   `bench/byte-scan/` measured in the wolf-lang#627 PR. (Written 2026-10-06,
   wolf-lang#627 — wolf-lang#411.)
+- `[mem.list.copy-within]` **A range copy inside one list**
+  (wolf-lang#1377). **`(mut xs).copy_within(src: range[int], to:
+  int)`**, unit-valued, copies `xs[src.start..src.end]` to the
+  positions from `to` on, in the same list: with `n = src.end -
+  src.start`, after the call `xs[to + k]` holds the value
+  `xs[src.start + k]` held before it, for every `0 <= k < n`, and
+  every other element, the length and the capacity are what they
+  were. The two ranges may overlap either way; the answer is the one
+  a copy through a temporary list gives. The domain is `0 <= src.start
+  <= src.end <= xs.len` and `0 <= to <= xs.len - n`; outside it the
+  call traps `bounds` (`[mem.ub.defined]`) before any element
+  changes, the reversed range included, and an empty range with `to`
+  in `0..=xs.len` changes nothing. The arguments are values, not
+  subscripts: `src` is a `range[int]` value (`[type.range]`), so the
+  open and end-relative spellings are not admitted, and both count
+  from 0 inside an `index(1)` scope, as a range value always does
+  (`[gram.expr.index.origin]`). The arguments are evaluated left to
+  right after the receiver (`[mem.model.order]`), and the domain is
+  checked after both. **The element type reaches no storage**
+  (`[mem.region.scalar]`): a list of any other element type, a type
+  parameter included, is **E1017** at the call. Copying such an
+  element is either a second holder of its storage or an allocation
+  per element, and this operation is neither; for those, write the
+  loop `xs[to + k] = copy xs[src.start + k]`, in the order that reads
+  each element before it is overwritten. The receiver is claimed
+  `mut` for the call (`[mem.tier0.excl]`; a later argument may read
+  its header, `[mem.tier0.excl.4]`), the call reads the whole
+  container (`[mem.model.place.elem]` item 1(c): a moved element
+  anywhere in it is E1001), it is a mutating use under a `for` over
+  the list (E1013, `[mem.iter.excl]`), and it stores nothing that
+  names a region, so a `region` or `in` block may call it on a list
+  declared outside the block (`[mem.region.outer-write]`). **The
+  cost, stated:** no allocation and no ledger charge on any machine
+  (`[mem.region.account.1]`). On the native and release tiers the call
+  is one bounds check and one runtime call that moves the `n`
+  elements' bytes as one block (the platform's `memmove`), where the
+  loop `xs[to + k] = xs[src.start + k]` pays a bounds check and a
+  field-by-field copy for every element; for a very short range the
+  call's fixed cost can exceed the loop's. The checked machine and the
+  reference interpreter answer by the definition, element by element.
+  **lupin** 0.1.63 resolves no `copy_within` (`unsupported`):
+  wolf-interp owes it. Witnesses: `corpus/memory/list_copy_within*.lu`,
+  asserted on the checked machine, native, release and lupin by
+  `crates/wolf_driver/tests/list_copy_within_lanes.rs`; the runtime
+  entry against a model at every element size and overlap, and its
+  refusal of a call outside the domain, in `wolf_rt`'s
+  `list_copy_within` tests; the speed, the micro-benchmark
+  `bench/list-move/`.
 - `[mem.map.absent]` **An absent-key `Map` read is the `none` row**
   (ruled 2026-09-11, wolf-lang#324 — wolf-lang#11, #154; the key protocol is
   `[type.map.key]`). `m[k]` is **`V ! {none}`**: a bound key answers

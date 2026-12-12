@@ -1640,6 +1640,7 @@ reaches them. wolf-lang#154 is the book's filing of the same gap.)
   (1) the language's builtin methods on the type (`push`, `pop`,
   `get`, `first`, `last`, `is_empty`, `count`, `clear`, `reserve`,
   `reset` on `List` — the last two `[type.list.storage]`, wolf-lang#859;
+  `copy_within` on `List`, `[mem.list.copy-within]`;
   `pairs`, `is_empty`, `clear` on `Map`; the `[mem.str]` family on
   `str`; `par`, `[conc.task.par]`); (2) the home module's method
   candidates named `name`; (3) trait methods from traits in scope,
