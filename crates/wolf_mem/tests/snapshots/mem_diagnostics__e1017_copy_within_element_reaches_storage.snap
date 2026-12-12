@@ -1,0 +1,42 @@
+---
+source: crates/wolf_mem/tests/mem_diagnostics.rs
+expression: render_mem(src)
+---
+error[E1017]: `copy_within` copies elements as their bytes, and a `T` may hold storage elsewhere
+ --> mem:///main.lu:7:14
+  |
+7 |     (mut xs).copy_within(1..xs.len, 0)
+  |              ^^^^^^^^^^^ two slots of the list would share that storage
+  |
+  = note: only an element that reaches no storage is whole as its bytes: an integer, a float, a
+    `bool`, a `char`, a `byte`, or a tuple, struct, enum or row made only of those. A
+    `str`'s bytes, a container's buffer, a closure, a handle and a type parameter all reach
+    storage [mem.region.scalar].
+  = note: copy these elements with a loop of index stores, `xs[to + k] = copy xs[from + k]`, in
+    the order that reads each element before it is overwritten [mem.list.copy-within].
+
+error[E1017]: `copy_within` copies elements as their bytes, and a `str` may hold storage elsewhere
+  --> mem:///main.lu:13:17
+   |
+13 |     (mut names).copy_within(1..2, 0)
+   |                 ^^^^^^^^^^^ two slots of the list would share that storage
+   |
+   = note: only an element that reaches no storage is whole as its bytes: an integer, a float, a
+     `bool`, a `char`, a `byte`, or a tuple, struct, enum or row made only of those. A
+     `str`'s bytes, a container's buffer, a closure, a handle and a type parameter all reach
+     storage [mem.region.scalar].
+   = note: copy these elements with a loop of index stores, `xs[to + k] = copy xs[from + k]`, in
+     the order that reads each element before it is overwritten [mem.list.copy-within].
+
+error[E1017]: `copy_within` copies elements as their bytes, and a `List[int]` may hold storage elsewhere
+  --> mem:///main.lu:17:16
+   |
+17 |     (mut rows).copy_within(0..1, 1)
+   |                ^^^^^^^^^^^ two slots of the list would share that storage
+   |
+   = note: only an element that reaches no storage is whole as its bytes: an integer, a float, a
+     `bool`, a `char`, a `byte`, or a tuple, struct, enum or row made only of those. A
+     `str`'s bytes, a container's buffer, a closure, a handle and a type parameter all reach
+     storage [mem.region.scalar].
+   = note: copy these elements with a loop of index stores, `xs[to + k] = copy xs[from + k]`, in
+     the order that reads each element before it is overwritten [mem.list.copy-within].
