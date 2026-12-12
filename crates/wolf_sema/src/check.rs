@@ -7878,6 +7878,16 @@ impl<'a> Checker<'a> {
                 let u = self.lo.table.unit();
                 (vec![pm("self", recv_ty)], u)
             }
+            // wolf-lang#1377 (`[mem.list.copy-within]`): the range copy
+            // inside one list — a `mut` receiver, a `range[int]` source
+            // and an `int` destination, unit-valued. The element class
+            // (reaches no storage) is wolf_mem's E1017.
+            (TyKind::List(_), crate::prelude::LIST_COPY_WITHIN) => {
+                let u = self.lo.table.unit();
+                let int_ = self.lo.table.prim(Prim::Int);
+                let src = self.lo.table.intern(TyKind::Range(int_));
+                (vec![pm("self", recv_ty), p("src", src), p("to", int_)], u)
+            }
             // wolf-lang#324 — the `Map` surface (`[type.map]`): the entry
             // count, the emptiness probe, the drain, and `pairs()` —
             // every entry as a `(K, V)` tuple in the map's iteration

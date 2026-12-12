@@ -632,6 +632,11 @@ pub const BUILTIN_TYPES: &[Ambient] = &[
     prim("never", Some("type.fn.never")),
 ];
 
+/// wolf-lang#1377 (`[mem.list.copy-within]`): the spelling of `List`'s range
+/// copy, `(mut xs).copy_within(src, to)`. Every crate that names the method
+/// reads it from here, so a rename is one edit.
+pub const LIST_COPY_WITHIN: &str = "copy_within";
+
 /// `[type.method.home]` (wolf-lang#409, wolf-lang#390) — the home module of each
 /// std data type, as `std.<name>`, beside the builtin method names
 /// `[type.method.resolve]` step (1) answers on that type. The loader's
@@ -642,8 +647,18 @@ pub const HOME_MODULES: &[(&str, &[&str])] = &[
     (
         "list",
         &[
-            "push", "pop", "get", "first", "last", "is_empty", "count", "clear", "par", "reserve",
+            "push",
+            "pop",
+            "get",
+            "first",
+            "last",
+            "is_empty",
+            "count",
+            "clear",
+            "par",
+            "reserve",
             "reset",
+            LIST_COPY_WITHIN,
         ],
     ),
     ("map", &["count", "is_empty", "clear", "pairs"]),
