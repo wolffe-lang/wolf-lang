@@ -344,6 +344,51 @@ pub unsafe extern "C" fn __wolf_rt_list32_reserve(hdr: i64, n: i64, elem: i64) {
     }
 }
 
+/// The range copy inside one list (wolf-lang#1377, `[mem.list.copy-within]`):
+/// elements `lo..hi` copied to the positions from `to` on, as ONE
+/// `memmove` of `(hi - lo) * elem` bytes, so the two ranges may overlap
+/// either way. The length, the capacity and every other element stay as
+/// they were; nothing is allocated and no region is read. The element
+/// type reaches no storage (the compiler's E1017), so an element's bytes
+/// are its whole value.
+///
+/// The domain, `0 <= lo <= hi <= len` and `0 <= to <= len - (hi - lo)`,
+/// is the caller's to check (lowering traps `bounds` at the call's site
+/// before calling here). A call outside it moves nothing, so not even a
+/// direct FFI caller can make this write outside the list or change it
+/// at all.
+///
+/// # Safety
+///
+/// `hdr` from [`__wolf_rt_list32_new`] (or any live list header) of
+/// `elem`-byte elements.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_list32_copy_block(
+    hdr: i64,
+    lo: i64,
+    hi: i64,
+    to: i64,
+    elem: i64,
+) {
+    let elem = elem.max(1);
+    unsafe {
+        let h = &*(hdr as *const ListHdr);
+        if lo < 0 || hi < lo || hi > h.len || to < 0 || to > h.len - (hi - lo) {
+            return;
+        }
+        let n = hi - lo;
+        if n == 0 || to == lo {
+            return;
+        }
+        crate::observe_payload_copy(n as u64);
+        core::ptr::copy(
+            h.data.add((lo * elem) as usize),
+            h.data.add((to * elem) as usize),
+            (n * elem) as usize,
+        );
+    }
+}
+
 /// `copy xs` (wolf-lang#384, `[mem.tier0.move.3]`): a fresh list in
 /// the AMBIENT region holding a byte copy of every live element, at
 /// exact capacity. This is the whole copy for an element type that

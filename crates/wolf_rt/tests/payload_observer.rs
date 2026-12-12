@@ -4,8 +4,8 @@
 
 use std::ffi::c_void;
 use wolf_rt::list::{
-    __wolf_rt_list_len, __wolf_rt_list32_copy, __wolf_rt_list32_new, __wolf_rt_list32_push,
-    __wolf_rt_list32_read, __wolf_rt_list32_write,
+    __wolf_rt_list_len, __wolf_rt_list32_copy, __wolf_rt_list32_copy_block, __wolf_rt_list32_new,
+    __wolf_rt_list32_push, __wolf_rt_list32_read, __wolf_rt_list32_write,
 };
 use wolf_rt::native::{
     __wolf_rt_region_alloc, __wolf_rt_region_ambient_enter, __wolf_rt_region_ambient_leave,
@@ -288,6 +288,33 @@ fn payload_map_copy_control() {
                 allocations: 3,
                 copy_calls: 1,
                 copied_elements: n as u64
+            }
+        );
+    }
+}
+
+/// wolf-lang#1377 (`[mem.list.copy-within]`): a range copy is ONE block
+/// copy of exactly the elements it moves, and allocates nothing, however
+/// many elements move.
+#[test]
+fn payload_range_copy_is_one_block_and_allocates_nothing() {
+    let _region = Region::enter();
+    for n in [4, 64, 4096] {
+        let xs = list(n);
+        let ((), counts) = observe(|| {
+            // SAFETY: `1..n` and `0` are inside the domain of a list of
+            // `n` eight-byte elements.
+            unsafe { __wolf_rt_list32_copy_block(xs, 1, n, 0, 8) }
+        });
+        assert_eq!(read(xs, 0), 1);
+        assert_eq!(read(xs, n - 2), n - 1);
+        assert_eq!(read(xs, n - 1), n - 1);
+        assert_eq!(
+            counts,
+            Counts {
+                allocations: 0,
+                copy_calls: 1,
+                copied_elements: (n - 1) as u64
             }
         );
     }
