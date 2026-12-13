@@ -986,10 +986,7 @@ pub(crate) fn fork_child() {
 /// reactor's thread is made by the first wait (wolf-lang#1396), so a
 /// program that never parks never has it. Idempotent.
 pub fn start() -> std::io::Result<()> {
-    let _making = MAKING
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    make_set().map(|_| ())
+    reactor().map(|_| ())
 }
 
 impl Reactor {
