@@ -1028,6 +1028,42 @@ fn binding_header_one(p: &mut Parser<'_>) -> bool {
 
 pub(crate) const BINDING_HEADER_NOTE: &str = "write `if let name = value; condition { ... }` or `while var name = value; condition { ... }`; a header has one binder and braced branches ([gram.expr.if.head])";
 
+/// Only `= ,` is ambiguous: the initializer is missing, and what
+/// follows could be call arguments rather than another binder. Look
+/// as far as the next separator or statement boundary for a binder's
+/// own `=`, ignoring commas and `=` inside patterns and type arguments.
+fn at_binder_separator(p: &Parser<'_>) -> bool {
+    if !p.at_punct(Punct::Comma) {
+        return false;
+    }
+    if p.prev_kind() != Some(TokenKind::Punct(Punct::Eq)) {
+        return true;
+    }
+    let mut depth = 0usize;
+    for i in 1.. {
+        match p.nth(i) {
+            TokenKind::Eof | TokenKind::Term => return false,
+            TokenKind::Kw(k) if i == 1 && is_decl_keyword(k) => return false,
+            TokenKind::InterpClose
+            | TokenKind::FormatSpecBegin
+            | TokenKind::Punct(Punct::Comma | Punct::RParen | Punct::RBracket | Punct::RBrace)
+                if depth == 0 =>
+            {
+                return false;
+            }
+            TokenKind::Punct(Punct::Eq) if depth == 0 => return true,
+            TokenKind::Punct(Punct::LParen | Punct::LBracket | Punct::LBrace)
+            | TokenKind::StrBegin(_)
+            | TokenKind::InterpOpen => depth += 1,
+            TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace)
+            | TokenKind::StrEnd { .. }
+            | TokenKind::InterpClose => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    unreachable!("lookahead ends at EOF");
+}
+
 pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: SyntaxKind) {
     p.bump(); // let/var/const
     if kw == Keyword::Const {
@@ -1073,10 +1109,10 @@ pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: Syn
         // `Binder` node.
         let first_m = p.start();
         let first = binder(p, false);
-        if p.at_punct(Punct::Comma) {
+        if at_binder_separator(p) {
             first_m.complete(p, SyntaxKind::Binder);
             let mut shapes = vec![first];
-            while p.at_punct(Punct::Comma) {
+            while at_binder_separator(p) {
                 p.bump();
                 let bm = p.start();
                 shapes.push(binder(p, true));
@@ -1085,6 +1121,20 @@ pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: Syn
             group_report(p, kw, &shapes);
         } else {
             first_m.abandon(p);
+        }
+        if p.at_punct(Punct::Comma) {
+            // The stray comma suppressed newline insertion. Restore the
+            // boundary so the next line remains a separate statement.
+            if p.crosses_line(p.current_span().hi, p.nth_span(1).lo) {
+                let junk = p.start();
+                p.bump();
+                junk.complete(p, SyntaxKind::ErrorNode);
+                m.complete(p, kind);
+                return;
+            }
+            // Same-line leftovers belong to the missing expression.
+            // Let normal line recovery consume them without a second error.
+            p.fold_line_end();
         }
     }
     if p.at(TokenKind::Term) {
