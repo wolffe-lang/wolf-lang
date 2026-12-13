@@ -912,7 +912,7 @@ fn reactor() -> std::io::Result<&'static Reactor> {
             })
         {
             THREAD_STATE.store(THREAD_NONE, SeqCst);
-            return Err(e);
+            panic!("the reactor thread: {e}");
         }
         RUNNING.store(true, SeqCst);
     }
