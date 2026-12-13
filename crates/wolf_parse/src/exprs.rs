@@ -1734,26 +1734,7 @@ fn for_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
             return m.complete(p, SyntaxKind::ForExpr);
         }
     }
-    if !p.expect_kw(Keyword::In, "`in` in the for loop") && matches!(p.current(), TokenKind::Kw(_))
-    {
-        // A stray keyword such as `match` can take the loop body for
-        // its own. Skip the damaged header, not the body's statements.
-        p.recover_until(true, |k| {
-            matches!(
-                k,
-                TokenKind::Kw(Keyword::In) | TokenKind::Punct(Punct::LBrace) | TokenKind::Term
-            )
-        });
-        if !p.at_kw(Keyword::In) {
-            if p.at_punct(Punct::LBrace) {
-                block(p);
-            } else {
-                p.fold_line_end();
-            }
-            return m.complete(p, SyntaxKind::ForExpr);
-        }
-        p.bump();
-    }
+    p.expect_kw(Keyword::In, "`in` in the for loop");
     condition_required(p, ctx, "the iterable expression");
     block_required(p);
     m.complete(p, SyntaxKind::ForExpr)
