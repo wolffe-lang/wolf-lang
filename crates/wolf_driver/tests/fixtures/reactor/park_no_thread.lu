@@ -1,0 +1,59 @@
+//! member: false
+//! wolf-lang#1396 (`[os.net.reactor]`): a park when the host will not
+//! give the reactor its thread.
+//!
+//! The readiness set is made before `main`; the reactor's thread at the
+//! first park. The gate runs this program where the host refuses that
+//! thread (a thread limit for this process alone, or a stack the host
+//! cannot map): each park is then the call's `io` with the host's number
+//! in `os_error()`, never an abort, and the next park asks again. Without
+//! the limit both parks are the budget's `timeout`.
+//!
+//! A loopback pair (a listen and a connect; the connection is never
+//! taken), then two reads with a 50 ms budget on a stream whose peer
+//! never writes. Lines: `first` and `second` (the row and `os_error()`
+//! after each), then `done`.
+
+fn read_row(fd: int) -> str {
+    net_deadline(fd, 50) else |e| {
+        return "deadline-io"
+    }
+    var row = "bytes"
+    net_read(fd, 16) else |e| match e {
+        timeout => {
+            row = "timeout"
+            ""
+        },
+        closed => {
+            row = "closed"
+            ""
+        },
+        _ => {
+            row = "io"
+            ""
+        },
+    }
+    row
+}
+
+fn main() -> int {
+    let srv = net_listen("127.0.0.1:0") else |e| {
+        print("listen io errno={os_error()}")
+        return 3
+    }
+    let port = net_port(srv) else |e| {
+        return 3
+    }
+    let cli = net_connect("127.0.0.1:{port}") else |e| {
+        print("connect io errno={os_error()}")
+        return 3
+    }
+    let first = read_row(cli)
+    print("first row={first} errno={os_error()}")
+    let second = read_row(cli)
+    print("second row={second} errno={os_error()}")
+    net_close(cli) else |e| {}
+    net_close(srv) else |e| {}
+    print("done")
+    0
+}

@@ -1,0 +1,74 @@
+//! member: false
+//! wolf-lang#1396 (`[os.net.reactor]`): io that never parks, then a park.
+//!
+//! The program names parking net calls, so its readiness set is made
+//! before `main`. It writes and reads a file, makes a loopback pair (a
+//! listen and a connect) and writes to it: io, but no call that waits for
+//! readiness, so no park. It prints `ready` and sleeps, and the gate counts
+//! its threads: one, since the reactor's thread is made at the first park
+//! and not before `main`. Then it parks for the first time: an accept and
+//! a read of the bytes written (both ready, so neither need park) and a
+//! read with a 50 ms budget on a stream whose peer never writes, which
+//! must. It prints `park` with the row and `os_error()`, and sleeps again;
+//! the gate counts two threads.
+
+fn main() -> int {
+    let path = "first_park.tmp"
+    fs_write_text(path, "abc") else |e| {
+        print("scratch io errno={os_error()}")
+        return 3
+    }
+    let back = fs_read_text(path) else |e| {
+        print("read io errno={os_error()}")
+        return 3
+    }
+    let srv = net_listen("127.0.0.1:0") else |e| {
+        print("listen io errno={os_error()}")
+        return 3
+    }
+    let port = net_port(srv) else |e| {
+        return 3
+    }
+    let cli = net_connect("127.0.0.1:{port}") else |e| {
+        print("connect io errno={os_error()}")
+        return 3
+    }
+    net_write(cli, back) else |e| {
+        print("write io errno={os_error()}")
+        return 3
+    }
+    print("ready")
+    time_sleep_ms(400)
+    let conn = net_accept(srv) else |e| {
+        print("accept io errno={os_error()}")
+        return 3
+    }
+    let got = net_read(conn, 16) else |e| {
+        ""
+    }
+    net_deadline(conn, 50) else |e| {
+        return 3
+    }
+    var row = "bytes"
+    net_read(conn, 16) else |e| match e {
+        timeout => {
+            row = "timeout"
+            ""
+        },
+        closed => {
+            row = "closed"
+            ""
+        },
+        _ => {
+            row = "io"
+            ""
+        },
+    }
+    print("park row={row} errno={os_error()} got={got}")
+    time_sleep_ms(400)
+    net_close(conn) else |e| {}
+    net_close(cli) else |e| {}
+    net_close(srv) else |e| {}
+    fs_remove(path) else |e| {}
+    0
+}
