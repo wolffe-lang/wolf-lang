@@ -1,7 +1,8 @@
 //! member: false
 //! s247 (`[os.proc.fork.note]`'s inventory) — the threads of a program that
 //! names the signal hub and a parking net call (so both are made before
-//! `main`), counted by the host at each state: linux `/proc/self/task`,
+//! `main`; the reactor's thread at the first park, wolf-lang#1396, and this
+//! parent never parks), counted by the host at each state: linux `/proc/self/task`,
 //! macOS `ps -M` of this process. Then a fork: the child is ONE thread,
 //! the caller's (held: `child threads 1`); its first listen makes its drain
 //! thread and its first park its reactor thread, each then counted. The

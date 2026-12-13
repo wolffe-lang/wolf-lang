@@ -1053,9 +1053,11 @@ fn the_child_is_one_thread() {
             3,
             "census.lu {row}: {stdout:?}"
         );
+        // wolf-lang#1396: the set is made before `main`, its thread at the
+        // first park, so main and the hub's drain thread (3 until then).
         assert_eq!(
             count("census: main, the hub and the set made before main, no task: "),
-            3,
+            2,
             "census.lu {row}: {stdout:?}"
         );
         assert!(stdout.ends_with("rc=0\n"), "census.lu {row}: {stdout:?}");
