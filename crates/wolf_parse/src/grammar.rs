@@ -1033,35 +1033,7 @@ pub(crate) const BINDING_HEADER_NOTE: &str = "write `if let name = value; condit
 /// as far as the next separator or statement boundary for a binder's
 /// own `=`, ignoring commas and `=` inside patterns and type arguments.
 fn at_binder_separator(p: &Parser<'_>) -> bool {
-    if !p.at_punct(Punct::Comma) {
-        return false;
-    }
-    if p.prev_kind() != Some(TokenKind::Punct(Punct::Eq)) {
-        return true;
-    }
-    let mut depth = 0usize;
-    for i in 1.. {
-        match p.nth(i) {
-            TokenKind::Eof | TokenKind::Term => return false,
-            TokenKind::Kw(k) if i == 1 && is_decl_keyword(k) => return false,
-            TokenKind::InterpClose
-            | TokenKind::FormatSpecBegin
-            | TokenKind::Punct(Punct::Comma | Punct::RParen | Punct::RBracket | Punct::RBrace)
-                if depth == 0 =>
-            {
-                return false;
-            }
-            TokenKind::Punct(Punct::Eq) if depth == 0 => return true,
-            TokenKind::Punct(Punct::LParen | Punct::LBracket | Punct::LBrace)
-            | TokenKind::StrBegin(_)
-            | TokenKind::InterpOpen => depth += 1,
-            TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace)
-            | TokenKind::StrEnd { .. }
-            | TokenKind::InterpClose => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    unreachable!("lookahead ends at EOF");
+    p.at_punct(Punct::Comma)
 }
 
 pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: SyntaxKind) {
