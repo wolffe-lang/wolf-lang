@@ -50,6 +50,7 @@ pub fn main() {
     if cfg!(target_os = "linux") {
         cases.push("nproc");
     }
+    let mut red = Vec::new();
     for case in cases {
         let mut cmd = Command::new(&exe);
         cmd.env(CHILD, case);
@@ -63,13 +64,16 @@ pub fn main() {
             eprintln!("NOTE: {so}");
             continue;
         }
-        assert!(
-            out.status.success() && so.contains(&format!("{case}: ok")),
-            "case {case}: {:?}\nstdout:\n{so}\nstderr:\n{se}",
-            out.status
-        );
+        // Every case runs before the verdict, so one take names every red.
+        if !(out.status.success() && so.contains(&format!("{case}: ok"))) {
+            eprintln!("case {case}: {:?}\nstdout:\n{so}\nstderr:\n{se}", out.status);
+            println!("FAIL {case}");
+            red.push(case);
+            continue;
+        }
         print!("{so}");
     }
+    assert!(red.is_empty(), "red cases: {red:?}");
     println!(
         "reactor_limit: ok (no abort at the limit; the set and the hub are made once descriptors \
          return)"
