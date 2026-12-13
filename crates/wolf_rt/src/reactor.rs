@@ -9,15 +9,18 @@
 //! A task that must wait for io SUBMITS a wait — an fd interest, a
 //! deadline, or both — and parks in a runtime-owned blocking point
 //! until the reactor delivers the completion. The reactor is one
-//! thread, made by [`start`] or, failing that, by the FIRST submission
-//! (a program that performs no io carries no reactor thread, no
-//! epoll fd, no timer state — the no_io test family holds it),
-//! multiplexing every pending wait through one `epoll_wait`. Since
-//! wolf-lang#760 (wolf-lang#750, `[os.net.reactor]`) a compiled program that
-//! names a parking net call makes it before `main`
-//! (`__wolf_rt_reactor_start`, from the entry shim), so no park ever
-//! asks the host for a descriptor; a refusal at either point is an
-//! answer, never an assert. v0's posture — each net
+//! readiness set, made by [`start`] or, failing that, by the FIRST
+//! submission, and one thread, made by the FIRST submission (a program
+//! that performs no io carries no reactor thread, no epoll fd, no timer
+//! state — the no_io test family holds it), multiplexing every pending
+//! wait through one `epoll_wait`. Since wolf-lang#760 (wolf-lang#750,
+//! `[os.net.reactor]`) a compiled program that names a parking net call
+//! makes the set before `main` (`__wolf_rt_reactor_start`, from the
+//! entry shim), so no park ever asks the host for a descriptor; since
+//! wolf-lang#1396 the thread waits for the first park, so a program that
+//! never parks is never two threads on its account. A refusal at either
+//! point is an answer, never an assert: before `main` the program does
+//! not start, at a park the call is `io`. v0's posture — each net
 //! call kernel-blocked inside its own syscall, invisible to
 //! cancellation and deadlines — becomes: the SYSCALL never blocks
 //! (readiness is awaited first), the wait is a futex park the task
@@ -660,13 +663,15 @@ pub enum IoWait {
     /// (`[conc.cancel.points]`; on a killed proc's unwindable frame
     /// the task terminates instead — callers never see this then).
     Cancelled,
-    /// The readiness set does not exist and could not be made: the
-    /// host refused a descriptor or the reactor's thread (wolf-lang#760,
+    /// The reactor could not be made: the host refused a descriptor for
+    /// the readiness set, or the reactor's thread (wolf-lang#760,
     /// wolf-lang#750). Carries the host's number (0 when it gave none).
     /// Nothing waited; the next wait asks again. A compiled program
     /// that names a parking call makes the set before `main`
-    /// ([`start`]), so it meets this only through a caller of this
-    /// module that did not.
+    /// ([`start`]), so it meets the descriptor case only through a
+    /// caller of this module that did not; the thread is made at the
+    /// first wait (wolf-lang#1396), so a host that refuses it answers
+    /// that wait here.
     Unavailable(i32),
 }
 
@@ -846,14 +851,47 @@ pub fn set_made() -> bool {
     REACTOR.get().is_some()
 }
 
-/// Make the platform poller (epoll or kqueue) with its wake channel,
-/// and the one reactor thread, if they are not made yet — or answer the
-/// host's refusal. Never asserts (wolf-lang#760, wolf-lang#750: until then a
-/// refused `epoll_create1` was a panic in a function that cannot
-/// unwind, so a process at its descriptor limit ended at its first
-/// park). A refusal leaves nothing half-made that a later call cannot
-/// finish: a set made without its thread keeps its two descriptors and
-/// the next call asks for the thread again.
+/// The readiness set — the platform poller (epoll or kqueue) with its
+/// wake channel — made if it is not, or made again in a forked child;
+/// `MAKING` held by the caller. Never asserts (wolf-lang#760,
+/// wolf-lang#750): the host's refusal is the answer.
+fn make_set() -> std::io::Result<&'static Reactor> {
+    match REACTOR.get() {
+        Some(r) => {
+            // wolf-lang#803 (`[os.proc.fork]`): a forked child's own set, at its
+            // first wait.
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            if REMAKE.load(SeqCst) {
+                r.sys.remake()?;
+                REMAKE.store(false, SeqCst);
+            }
+            Ok(r)
+        }
+        None => {
+            let sys = sys::Poller::new()?;
+            Ok(REACTOR.get_or_init(move || Reactor {
+                sys,
+                next_token: AtomicU64::new(0),
+                state: Mutex::new(State {
+                    waiters: HashMap::new(),
+                    timers: BinaryHeap::new(),
+                }),
+            }))
+        }
+    }
+}
+
+/// The reactor for a wait: its set ([`make_set`]) and its one thread, each
+/// made if it is not yet — or the host's refusal. Never asserts
+/// (wolf-lang#760, wolf-lang#750: until then a refused `epoll_create1`
+/// was a panic in a function that cannot unwind, so a process at its
+/// descriptor limit ended at its first park). The thread is made here, at
+/// the first wait, and nowhere else (wolf-lang#1396: until then [`start`]
+/// made it before `main` with the set, so every program that named a
+/// parking call was two threads from its first instruction): a refused
+/// thread is that wait's `Unavailable`, the set kept, and the next wait
+/// asks again. A refusal leaves nothing half-made that a later call
+/// cannot finish.
 fn reactor() -> std::io::Result<&'static Reactor> {
     if RUNNING.load(SeqCst)
         && let Some(r) = REACTOR.get()
@@ -863,29 +901,7 @@ fn reactor() -> std::io::Result<&'static Reactor> {
     let _making = MAKING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let r = match REACTOR.get() {
-        Some(r) => {
-            // wolf-lang#803 (`[os.proc.fork]`): a forked child's own set, at its
-            // first wait.
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            if REMAKE.load(SeqCst) {
-                r.sys.remake()?;
-                REMAKE.store(false, SeqCst);
-            }
-            r
-        }
-        None => {
-            let sys = sys::Poller::new()?;
-            REACTOR.get_or_init(move || Reactor {
-                sys,
-                next_token: AtomicU64::new(0),
-                state: Mutex::new(State {
-                    waiters: HashMap::new(),
-                    timers: BinaryHeap::new(),
-                }),
-            })
-        }
-    };
+    let r = make_set()?;
     if !RUNNING.load(SeqCst) {
         THREAD_STATE.store(THREAD_STARTING, SeqCst);
         if let Err(e) = std::thread::Builder::new()
@@ -964,12 +980,16 @@ pub(crate) fn fork_child() {
     REMAKE.store(true, SeqCst);
 }
 
-/// Make the reactor now rather than at the first wait (wolf-lang#760,
-/// wolf-lang#750, `[os.net.reactor]`): the host's refusal, if any, is
-/// the caller's to report. Idempotent; a second call after success
-/// costs one atomic load.
+/// Make the readiness set now rather than at the first wait
+/// (wolf-lang#760, wolf-lang#750, `[os.net.reactor]`): the host's
+/// refusal, if any, is the caller's to report. The set only: the
+/// reactor's thread is made by the first wait (wolf-lang#1396), so a
+/// program that never parks never has it. Idempotent.
 pub fn start() -> std::io::Result<()> {
-    reactor().map(|_| ())
+    let _making = MAKING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    make_set().map(|_| ())
 }
 
 impl Reactor {
