@@ -363,8 +363,10 @@ pub const START_FAILED_EXIT: i32 = 71;
 /// `[os.net.reactor]`). The entry shim calls this first in a program
 /// that names a call which can park in the reactor (the net calls that
 /// wait: accept, the reads, the writes); a program that names none never
-/// calls it and carries no set and no reactor thread. When the
-/// host refuses the set or its thread the program does not start: one
+/// calls it and carries no set and no reactor thread. The set only: the
+/// reactor's thread is made at the first park (wolf-lang#1396), and a
+/// host that refuses it then answers that park `io`. When the
+/// host refuses the set the program does not start: one
 /// line on stderr, `wolf: …`, and [`START_FAILED_EXIT`]. Until wolf-lang#760 the
 /// set was made at the first park and its refusal asserted, so a
 /// process that had used its descriptors up before it first parked
