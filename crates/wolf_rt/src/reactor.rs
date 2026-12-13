@@ -835,6 +835,17 @@ pub fn initialized() -> bool {
     RUNNING.load(SeqCst)
 }
 
+/// True once the readiness set is made — by [`start`] or a wait — and,
+/// in a forked child, made again (wolf-lang#1396: the set can stand
+/// without its thread, which the first wait makes).
+pub fn set_made() -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if REMAKE.load(SeqCst) {
+        return false;
+    }
+    REACTOR.get().is_some()
+}
+
 /// Make the platform poller (epoll or kqueue) with its wake channel,
 /// and the one reactor thread, if they are not made yet — or answer the
 /// host's refusal. Never asserts (wolf-lang#760, wolf-lang#750: until then a
