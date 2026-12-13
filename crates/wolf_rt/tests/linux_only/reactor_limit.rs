@@ -66,7 +66,10 @@ pub fn main() {
         }
         // Every case runs before the verdict, so one take names every red.
         if !(out.status.success() && so.contains(&format!("{case}: ok"))) {
-            eprintln!("case {case}: {:?}\nstdout:\n{so}\nstderr:\n{se}", out.status);
+            eprintln!(
+                "case {case}: {:?}\nstdout:\n{so}\nstderr:\n{se}",
+                out.status
+            );
             println!("FAIL {case}");
             red.push(case);
             continue;

@@ -799,10 +799,18 @@ fn a_program_that_does_io_and_never_parks_is_one_thread() {
     }
     let lines = format!("ready\n{park}\n");
     let c = checked(&entry, &dir, 1024);
-    assert_eq!((c.verdict.as_str(), c.stdout.as_str()), ("exit(0)", lines.as_str()), "checked: {c:?}");
+    assert_eq!(
+        (c.verdict.as_str(), c.stdout.as_str()),
+        ("exit(0)", lines.as_str()),
+        "checked: {c:?}"
+    );
     println!("checked: {}", c.stdout.replace('\n', " | "));
     if let Some(l) = lupin(&entry, &dir, 1024) {
-        assert_eq!((l.verdict.as_str(), l.stdout.as_str()), ("exit(0)", lines.as_str()), "lupin: {l:?}");
+        assert_eq!(
+            (l.verdict.as_str(), l.stdout.as_str()),
+            ("exit(0)", lines.as_str()),
+            "lupin: {l:?}"
+        );
         println!("lupin {}: {}", l.version, l.stdout.replace('\n', " | "));
     }
 }
@@ -910,7 +918,10 @@ fn a_park_the_host_refuses_a_thread_answers_io() {
             .output()
             .expect("the control runs");
         assert_eq!(
-            (out.status.code(), String::from_utf8_lossy(&out.stdout).as_ref()),
+            (
+                out.status.code(),
+                String::from_utf8_lossy(&out.stdout).as_ref()
+            ),
             (Some(0), control),
             "{tier}: the control: stderr {}",
             String::from_utf8_lossy(&out.stderr)
@@ -934,8 +945,16 @@ fn a_park_the_host_refuses_a_thread_answers_io() {
         }
     }
     let c = checked(&entry, &dir, 1024);
-    assert_eq!((c.verdict.as_str(), c.stdout.as_str()), ("exit(0)", control), "checked: {c:?}");
+    assert_eq!(
+        (c.verdict.as_str(), c.stdout.as_str()),
+        ("exit(0)", control),
+        "checked: {c:?}"
+    );
     if let Some(l) = lupin(&entry, &dir, 1024) {
-        assert_eq!((l.verdict.as_str(), l.stdout.as_str()), ("exit(0)", control), "lupin: {l:?}");
+        assert_eq!(
+            (l.verdict.as_str(), l.stdout.as_str()),
+            ("exit(0)", control),
+            "lupin: {l:?}"
+        );
     }
 }
