@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **The runtime reactor's thread starts at the first park, not before
+  `main`** (wolf-lang#1396, `[os.net.reactor]`). A program that names a
+  parking net call still makes its readiness set (the epoll or kqueue
+  instance and its wake descriptor) before `main`, so a process out of
+  descriptors still gets an answer; the thread that waits in it is now
+  started the first time a task parks. A program that never parks is one
+  thread, where it was two from its first instruction. A host that refuses
+  the thread at that park answers the call's `io` row with its number in
+  `os_error()`, never a panic or an abort, and the next park asks again;
+  until now such a host stopped the program before `main` (exit 71). The
+  checked machine and lupin have no reactor thread and are unchanged.
+
 - **The specification says which clause answers a write through a match
   binding of a `read` parameter** (wolf-lang#1258). `[gram.pat.let]` says a
   pattern binding holds its own value; `[mem.tier0.mode.read]` names match
