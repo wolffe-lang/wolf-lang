@@ -521,9 +521,11 @@ fn at_rest(exe: &Path) -> (usize, usize) {
 }
 
 /// `[os.net.reactor]` R1's cost, D15's rule: a program that names a
-/// parking call carries the set (two descriptors on linux) and the
-/// reactor thread from its start; a program that names none carries
-/// neither, before `main` or after it.
+/// parking call carries the set (two descriptors on linux) from its
+/// start, and no reactor thread until its first park (wolf-lang#1396:
+/// until then the thread was started before `main` too, one more thread
+/// at rest); a program that names none carries neither, before `main` or
+/// after it.
 #[test]
 fn the_readiness_set_costs_a_program_only_when_it_names_a_park() {
     if !cfg!(target_os = "linux") {
@@ -543,7 +545,7 @@ fn the_readiness_set_costs_a_program_only_when_it_names_a_park() {
         let (nf, nt) = at_rest(&none);
         assert_eq!(
             (pf, pt),
-            (nf + 2, nt + 1),
+            (nf + 2, nt),
             "{tier}: names a park (fds {pf}, threads {pt}) against names none (fds {nf}, \
              threads {nt})"
         );
@@ -712,5 +714,228 @@ fn the_signal_hub_costs_a_program_only_when_it_names_a_hub_call() {
         println!(
             "{tier}: names a hub call fds={hf} threads={ht}; names none fds={nf} threads={nt}"
         );
+    }
+}
+
+/// The threads of a running process: linux's `/proc/<pid>/status`, macOS's
+/// `ps -M` (a header line, then one line per thread; census.lu's count).
+fn threads_of(pid: u32) -> usize {
+    if cfg!(target_os = "linux") {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).expect("status");
+        return status
+            .lines()
+            .find_map(|l| l.strip_prefix("Threads:"))
+            .and_then(|n| n.trim().parse().ok())
+            .expect("Threads");
+    }
+    let out = Command::new("ps")
+        .args(["-M", "-p", &pid.to_string()])
+        .output()
+        .expect("ps -M runs");
+    assert!(out.status.success(), "ps -M -p {pid}: {out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
+    assert!(lines >= 2, "ps -M -p {pid} listed no thread:\n{text}");
+    lines - 1
+}
+
+/// wolf-lang#1396 (`[os.net.reactor]`): the reactor's thread is made at the
+/// first park, not before `main`. `first_park.lu` names parking calls, so
+/// its set is made before `main`; it does io that never parks (a file
+/// written and read, a loopback pair made and written to) and prints
+/// `ready`: ONE thread then. Its first park (a 50 ms read on a stream with
+/// no data) answers the budget's `timeout`, as it always has, and the
+/// thread is there after it: two. Until wolf-lang#1396 the thread was
+/// started before `main`, so such a program had two threads from its first
+/// instruction. The checked machine and lupin have no reactor thread (they
+/// wait in blocking calls with timeouts): their rows are held to the same
+/// lines, uncounted.
+#[test]
+fn a_program_that_does_io_and_never_parks_is_one_thread() {
+    let dir = scratch("first_park");
+    let entry = fixture("first_park.lu");
+    let park = "park row=timeout errno=0 got=abc";
+    for release in [false, true] {
+        let tier = if release { "release" } else { "native" };
+        let Some(exe) = build(&entry, &dir, release) else {
+            continue;
+        };
+        let mut child = Command::new(&exe)
+            .current_dir(&dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn");
+        let pid = child.id();
+        let mut out = BufReader::new(child.stdout.take().expect("stdout"));
+        let mut first = String::new();
+        out.read_line(&mut first).expect("the first line");
+        let at_ready = (first.trim() == "ready").then(|| threads_of(pid));
+        let mut second = String::new();
+        out.read_line(&mut second).expect("the second line");
+        let after = (second.trim() == park).then(|| threads_of(pid));
+        let mut rest = String::new();
+        std::io::Read::read_to_string(&mut out, &mut rest).expect("the rest");
+        let st = child.wait_with_output().expect("wait");
+        let stderr = String::from_utf8_lossy(&st.stderr);
+        assert!(
+            st.status.success() && stderr.is_empty(),
+            "{tier}: {:?}; lines {first:?} {second:?} {rest:?}; stderr {stderr}",
+            st.status
+        );
+        assert_eq!(
+            (first.trim(), second.trim()),
+            ("ready", park),
+            "{tier}: the program's lines"
+        );
+        assert_eq!(
+            (at_ready, after),
+            (Some(1), Some(2)),
+            "{tier}: threads at `ready` (io, no park yet) and after the first park \
+             (until wolf-lang#1396: two at `ready`, the reactor's thread made before `main`)"
+        );
+        println!("{tier}: threads at ready 1, after the first park 2; `{park}`");
+    }
+    let lines = format!("ready\n{park}\n");
+    let c = checked(&entry, &dir, 1024);
+    assert_eq!((c.verdict.as_str(), c.stdout.as_str()), ("exit(0)", lines.as_str()), "checked: {c:?}");
+    println!("checked: {}", c.stdout.replace('\n', " | "));
+    if let Some(l) = lupin(&entry, &dir, 1024) {
+        assert_eq!((l.verdict.as_str(), l.stdout.as_str()), ("exit(0)", lines.as_str()), "lupin: {l:?}");
+        println!("lupin {}: {}", l.version, l.stdout.replace('\n', " | "));
+    }
+}
+
+/// `RUST_MIN_STACK` (std::thread's documented knob: the stack of a thread
+/// started without a size of its own, the reactor's among them) at 2^47
+/// bytes, more than a 47-bit user address space holds: the host cannot map
+/// it, so it refuses the thread. Nothing else in the program is touched.
+const NO_STACK: &str = "140737488355328";
+
+/// The ways a witness makes the host refuse the reactor's thread, each for
+/// the child alone: the stack above on every host, and on linux a thread
+/// limit of 0 (`RLIMIT_NPROC`, counted per user, threads included) set in
+/// the child between fork and exec. `None` for the limit where this user is
+/// not held to it (a privileged runner): said loudly, and the stack arm
+/// still measures.
+fn refusals(exe: &Path, dir: &Path) -> Vec<(&'static str, Command)> {
+    let mut arms = Vec::new();
+    let mut stack = Command::new(exe);
+    stack.env("RUST_MIN_STACK", NO_STACK);
+    arms.push(("RUST_MIN_STACK=2^47", stack));
+    if cfg!(target_os = "linux") {
+        let mut probe = no_threads(Command::new("/bin/sh"));
+        probe.args(["-c", "/bin/true & wait $!"]);
+        let held = probe
+            .current_dir(dir)
+            .output()
+            .is_ok_and(|o| !o.status.success());
+        if held {
+            arms.push(("RLIMIT_NPROC=0", no_threads(Command::new(exe))));
+        } else {
+            eprintln!(
+                "NOTE: this user is not held to RLIMIT_NPROC here (a privileged runner): the \
+                 thread-limit arm is not measured; the stack arm is"
+            );
+        }
+    }
+    for (_, c) in &mut arms {
+        c.current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+    }
+    arms
+}
+
+/// `cmd` with the child's `RLIMIT_NPROC` soft limit at 0 (the hard limit
+/// left alone): no new process or thread for it.
+fn no_threads(mut cmd: Command) -> Command {
+    // SAFETY: between fork and exec the closure makes two system calls
+    // and touches nothing else.
+    unsafe {
+        cmd.pre_exec(|| {
+            #[cfg(target_os = "linux")]
+            {
+                let mut r = libc::rlimit {
+                    rlim_cur: 0,
+                    rlim_max: 0,
+                };
+                if libc::getrlimit(libc::RLIMIT_NPROC, &mut r) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                r.rlim_cur = 0;
+                if libc::setrlimit(libc::RLIMIT_NPROC, &r) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    cmd
+}
+
+/// `row=io errno=N` with N the host's refusal (never 0).
+fn assert_refused_park(stdout: &str, key: &str, what: &str) -> i64 {
+    let l = line(stdout, key, what);
+    let n: i64 = l
+        .strip_prefix("row=io errno=")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{what}: `{key}` is not `row=io errno=N`: `{l}`"));
+    assert_ne!(n, 0, "{what}: `{key}` carries no host number");
+    n
+}
+
+/// wolf-lang#1396 (`[os.net.reactor]`): a park the host will not give the
+/// reactor's thread is that call's `io`, the host's number in `os_error()`,
+/// and the next park asks again — never an abort, and the program runs on
+/// to its end. Until wolf-lang#1396 the thread was started before `main`
+/// with the set, so such a program did not start (exit 71, one stderr
+/// line). Without the refusal both parks are the budget's `timeout` on
+/// every machine; the checked machine and lupin have no reactor thread, so
+/// only their control is held.
+#[test]
+fn a_park_the_host_refuses_a_thread_answers_io() {
+    let dir = scratch("no_thread");
+    let entry = fixture("park_no_thread.lu");
+    let control = "first row=timeout errno=0\nsecond row=timeout errno=0\ndone\n";
+    for release in [false, true] {
+        let tier = if release { "release" } else { "native" };
+        let Some(exe) = build(&entry, &dir, release) else {
+            continue;
+        };
+        let out = Command::new(&exe)
+            .current_dir(&dir)
+            .output()
+            .expect("the control runs");
+        assert_eq!(
+            (out.status.code(), String::from_utf8_lossy(&out.stdout).as_ref()),
+            (Some(0), control),
+            "{tier}: the control: stderr {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        for (arm, mut cmd) in refusals(&exe, &dir) {
+            let what = format!("{tier} under {arm}");
+            let out = cmd.output().expect("the witness runs");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(
+                out.status.code(),
+                Some(0),
+                "{what}: the program did not run to its end (until wolf-lang#1396: exit 71, \
+                 `could not make its readiness set`)\nstdout:\n{stdout}\nstderr:\n{stderr}"
+            );
+            assert!(stderr.is_empty(), "{what}: stderr: {stderr}");
+            let first = assert_refused_park(&stdout, "first", &what);
+            let second = assert_refused_park(&stdout, "second", &what);
+            assert!(stdout.ends_with("done\n"), "{what}: {stdout}");
+            println!("{what}: first io errno={first}, second io errno={second}, done");
+        }
+    }
+    let c = checked(&entry, &dir, 1024);
+    assert_eq!((c.verdict.as_str(), c.stdout.as_str()), ("exit(0)", control), "checked: {c:?}");
+    if let Some(l) = lupin(&entry, &dir, 1024) {
+        assert_eq!((l.verdict.as_str(), l.stdout.as_str()), ("exit(0)", control), "lupin: {l:?}");
     }
 }
