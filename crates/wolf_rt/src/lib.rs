@@ -87,6 +87,9 @@ pub mod procattr;
 // only by `--profile-gen` builds — `--gc-sections` drops them from
 // every other binary, so the never-required posture costs nothing.
 pub mod prof;
+// wolf-lang#1273: the two entries published for a second implementation,
+// `[abi.native.host]`; every other entry stays internal until v1.
+pub mod published;
 // The native `Pool[T]` (wolf-lang#442): a generational slot arena and the
 // `handle T` word that names a slot without addressing it.
 pub mod pool;
