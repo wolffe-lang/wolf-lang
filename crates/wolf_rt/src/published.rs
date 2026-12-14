@@ -53,6 +53,13 @@ impl Host1Text {
 /// first argument that is not UTF-8.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_host1_env_args() -> *mut c_void {
+    if crate::os::arguments()
+        .iter()
+        .skip(1)
+        .any(|a| a.to_str().is_none())
+    {
+        return crate::list::new_list(16) as *mut c_void;
+    }
     crate::os::__wolf_rt_env_args() as *mut c_void
 }
 
