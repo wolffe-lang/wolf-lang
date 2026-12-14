@@ -144,7 +144,7 @@ pub(crate) fn record_entry(
 
 /// The program's arguments, argv[0] first: the C entry's record when the
 /// wolf entry ran (unix), the standard library's capture otherwise.
-fn arguments() -> Vec<std::ffi::OsString> {
+pub(crate) fn arguments() -> Vec<std::ffi::OsString> {
     #[cfg(unix)]
     if let Some(argv) = entry::argv() {
         use std::os::unix::ffi::OsStrExt;
