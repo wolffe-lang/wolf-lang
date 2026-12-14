@@ -414,7 +414,7 @@ mod linked {
         let args = [OsStr::new("a"), OsStr::new("b")];
         for which in ["argc0", "null", "only0"] {
             let case = format!("args-absent-{which}");
-            judged(&case, &args, &[case.clone()], &|_| false);
+            judged(&case, &args, std::slice::from_ref(&case), &|_| false);
         }
     }
 
