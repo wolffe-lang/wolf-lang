@@ -1,6 +1,38 @@
 # Changelog
 
-## Unreleased
+## 0.2.47
+
+The tag day is pending. Pairs with **lupin 0.1.63** again, conformance pin
+`5f1f1c949582f53121e4047bc83c86f23ff72240`, and bundles **wolf-std
+`20e8daba49745fa56d92bfd3d6a3c76de0457f4d`**, unchanged from 0.2.46.
+See [the release note](docs/releases/0.2.47.md).
+
+### Read this before you bump the pin
+
+- **The runtime archive defines two published entries** (wolf-lang#1273).
+  `__wolf_rt_host1_env_args` and `__wolf_rt_host1_fs_read_text` are the first
+  runtime entries with a versioned C contract (`[abi.native.host]`). The
+  native ABI remains `wolf-abi-3`; two entries are added and none is removed
+  or renamed. The compiler emits no call to them, and every other runtime
+  entry stays internal; a C caller links them from this release's runtime.
+- **A program that never parks is one thread** (wolf-lang#1396). The
+  reactor's thread now starts at the first park instead of before `main`.
+  A host that refuses that thread answers the parking call's `io` row with
+  its number in `os_error()`; it no longer stops the program before `main`.
+  A refused readiness set still exits 71 before `main`. Check anything that
+  counts a program's threads.
+- **No program changes its answer for the read-clause entry**
+  (wolf-lang#1258). The specification now says which clause governs a
+  write through a `read` parameter's match binding; the compiler already
+  refused every such write with E1014.
+- **The pairing is unchanged.** lupin 0.1.63 still has no `copy_within`,
+  and it has no reactor thread, so the reactor change does not reach it.
+- **Known open:** the runtime readiness test's timing race (wolf-lang#1379),
+  native constant divisors (wolf-lang#1380), and `fs_close` answering
+  success when the host's close fails (wolf-lang#1399). None is fixed in
+  this release.
+
+### The changes
 
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
