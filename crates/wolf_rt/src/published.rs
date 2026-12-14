@@ -56,6 +56,12 @@ pub extern "C" fn __wolf_rt_host1_env_args() -> *mut c_void {
     crate::os::__wolf_rt_env_args() as *mut c_void
 }
 
+/// Not in the chapter.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_host1_env_args_bytes() -> *mut c_void {
+    crate::os::__wolf_rt_env_args_bytes() as *mut c_void
+}
+
 /// `[abi.native.host.fs_read_text]`: `fs_read_text(str) -> str ! {denied,
 /// io, not_found, utf8}`, the text in the process root.
 ///
