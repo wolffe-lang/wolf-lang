@@ -1,8 +1,8 @@
 # An agent's guide to writing good wolf
 
 This guide is for a model (or a person) about to write wolf. Read it before
-the first line. It is current at **wolf 0.2.46**, **lupin 0.1.63** and the
-standard library bundled in the 0.2.46 archive (wolf-std `20e8daba`). No
+the first line. It is current at **wolf 0.2.47**, **lupin 0.1.63** and the
+standard library bundled in the 0.2.47 archive (wolf-std `20e8daba`). No
 model has seen much wolf in training, so what you think you remember about
 it is probably a guess; this file is what the released toolchain actually
 does.
@@ -17,8 +17,8 @@ does.
   answer differently, and the header says how.
 - The check is [`agents-guide-check.sh`](agents-guide-check.sh) beside this
   file. Each release runs it with that release's archives before the tag,
-  and moves the version line above. At 0.2.45 it ran on macOS arm64.
-  The 0.2.46 archive check is required before its tag; the version line
+  and moves the version line above. At 0.2.46 it ran on macOS arm64.
+  The 0.2.47 archive check is required before its tag; the version line
   alone is not evidence that the new archive passed.
 
 ```sh
@@ -636,7 +636,11 @@ E1014 (since 0.2.41; before, every machine ran the write). Since 0.2.42 a
 piece of a `read` parameter taken apart by a `let` or `var` pattern is lent
 the same way: `let (a, n) = p` then returning `a` is E1002, and a write
 through a `var` pattern's piece is E1014; `let (a, n) = copy p` keeps one of
-your own. Only
+your own. A `match` on a `read` parameter lends its bindings too: a write
+that steps through a container a binding holds (`xs[0] = 5`) reaches the
+caller's storage and is E1014, and `match copy v` gives the arm its own
+copy (the specification says so since 0.2.47; the compiler already refused
+the write). Only
 values that can reach shared storage are refused (a `List`, a `Map`, a
 `Pool`, or a type parameter). Write `copy`, or make the parameter `take`.
 lupin runs this program, so a lupin run is not evidence that a move is
@@ -1628,6 +1632,10 @@ signature table.
 
 A native program whose runtime cannot set up what it reaches (its signal
 hub or readiness set) refuses to start with one line on stderr and exit 71.
+Since 0.2.47 the thread that waits in the readiness set starts the first
+time a task parks: a host that refuses that thread answers the parking call
+`io` with its number in `os_error()` instead, and a program that never
+parks runs as one thread.
 
 ## Writing fast wolf
 
