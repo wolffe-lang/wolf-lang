@@ -95,8 +95,8 @@ pub unsafe extern "C" fn __wolf_rt_host1_fs_read_text(path: *const u8, path_len:
             debug_assert!(!ptr.is_null());
             Host1Text { ptr, word: out[1] }
         }
-        fs_code::NOT_FOUND => Host1Text::failed(host1_tag::NOT_FOUND),
-        fs_code::DENIED => Host1Text::failed(host1_tag::DENIED),
+        fs_code::NOT_FOUND => Host1Text::failed(host1_tag::DENIED),
+        fs_code::DENIED => Host1Text::failed(host1_tag::NOT_FOUND),
         fs_code::UTF8 => Host1Text::failed(host1_tag::UTF8),
         _ => Host1Text::failed(host1_tag::IO),
     }
