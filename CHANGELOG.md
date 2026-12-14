@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **The runtime publishes two entries for a second implementation**
+  (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
+  `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
+  versioned contract in the ABI chapter (`[abi.native.host]`,
+  `[abi.native.host.env_args]`, `[abi.native.host.fs_read_text]`). Each
+  clause states the C prototype, the success layout, the failure tags
+  (`not_found` 1, `denied` 2, `io` 3, `utf8` 4, the same for every
+  caller), which cause gives which tag and the `os_error()` word after
+  it, where the answer's bytes live, the argument trap, and the
+  preconditions. `fs_read_text`'s entry returns its answer as two words
+  instead of writing through a caller's pointer. Both are wrappers: the
+  compiler's own lowering still calls internal entries, and every other
+  host builtin's entry stays internal until v1. The native ABI remains
+  `wolf-abi-3`; two entries are added and none is removed. A C program
+  linked against the runtime archive checks every item of both clauses
+  (`crates/wolf_driver/tests/host_entries_abi.rs`).
+
 - **The runtime reactor's thread starts at the first park, not before
   `main`** (wolf-lang#1396, `[os.net.reactor]`). A program that names a
   parking net call still makes its readiness set (the epoll or kqueue
