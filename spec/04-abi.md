@@ -19,7 +19,9 @@ AAPCS64, win64, Apple arm64 deltas).
   code reads a runtime record's words directly only where no later
   convention has moved them, reaching a moved word through a renamed
   entry, so an object compiled against the new contract fails to link
-  against an older runtime. Stability is a post-1.0 question.
+  against an older runtime. Stability is a post-1.0 question, apart
+  from the two host entries `[abi.native.host]` publishes, whose
+  contract is versioned by the same rule.
 - `[abi.native.layout]` Layout freedom is the point (T1): outside
   `#[repr(c)]`, field order is unspecified, niches are packed, and
   **no address identity** exists for value fields (spec 02 §7/O10). Programs
@@ -238,6 +240,174 @@ AAPCS64, win64, Apple arm64 deltas).
   `WOLF_RT_ARCHIVE`, it checks a shipped `libwolf_rt.a` instead.
   (Added for wolf 0.2.42's runtime, wolf-lang#1177: until then the
   chapter stated only the renaming rule.)
+
+### Published host entries `[abi.native.host]`
+
+- `[abi.native.host]` **Two host builtins have a published runtime
+  entry: `env_args` and `fs_read_text`.** A second implementation may
+  call them through a released runtime archive (`libwolf_rt.a`) as the
+  two clauses below state, each in the same eight items. Only these two
+  entries are covered. Every other host builtin's entry, and every
+  other runtime entry this chapter does not table, stays internal until
+  v1: its name, shape and meaning may change in any release, and a
+  second implementation brings its own (wolf-lang#1273). The list
+  entries (`[abi.native.list.entries]`) keep their own terms.
+  - **Versioned by name.** Both entries belong to `wolf-abi-3` and
+    carry their contract's version in their names, `host1`
+    (`[abi.native.unstable]`): a change to either clause renames that
+    entry (`host2`, and so on), so an object compiled against one
+    version fails to link against a runtime without it. Both are first
+    defined by the runtime archive of wolf 0.2.47.
+  - **Wrappers.** The compiler's own lowering of the two builtins calls
+    internal entries, not these. The published entries wrap them, so
+    the internal shapes (a caller's output slot, the fs family's open
+    set of codes) stay free to change while these do not.
+  - **The calling convention** is the target's C convention
+    (`[abi.c.targets]`): SysV AMD64 on Linux x86-64, AAPCS64 with
+    Apple's deltas on macOS arm64. Their C declarations, the prototypes
+    and the three types they use:
+
+  ```c
+  #include <stdint.h>
+
+  /* [abi.native.list]'s 32-byte List header. */
+  typedef struct {
+      void *data;     /* the element buffer; NULL while cap is 0 */
+      int64_t len;    /* the live element count */
+      int64_t cap;    /* the elements the buffer holds */
+      void *region;   /* opaque: never read */
+  } wolf_list32;
+
+  /* A wolf str: len bytes of UTF-8 at ptr, with no terminator. */
+  typedef struct {
+      const uint8_t *ptr;
+      int64_t len;
+  } wolf_str;
+
+  /* fs_read_text's answer. ptr not NULL: the text, word its length.
+     ptr NULL: a failure, word its tag. */
+  typedef struct {
+      const uint8_t *ptr;
+      int64_t word;
+  } wolf_host1_text;
+
+  enum {
+      WOLF_HOST1_NOT_FOUND = 1,
+      WOLF_HOST1_DENIED = 2,
+      WOLF_HOST1_IO = 3,
+      WOLF_HOST1_UTF8 = 4
+  };
+
+  wolf_list32 *__wolf_rt_host1_env_args(void);
+  wolf_host1_text __wolf_rt_host1_fs_read_text(const uint8_t *path,
+                                               int64_t path_len);
+  ```
+
+  Witness: `crates/wolf_driver/tests/host_entries_abi.rs`, which
+  compiles a C program (`tests/fixtures/host_entries/host1.c`) against
+  exactly the declarations above, links it with the runtime archive
+  (the one this workspace builds, or the one `WOLF_RT_ARCHIVE` names),
+  and checks each item of both clauses; and checks that the archive
+  defines exactly the `host1` entries this clause declares.
+- `[abi.native.host.env_args]` **`__wolf_rt_host1_env_args` answers
+  `env_args() -> List[str]`** (`[os.env.argv]`).
+  1. *Symbol.* `__wolf_rt_host1_env_args`, of `wolf-abi-3`, contract
+     `host1`, first defined by wolf 0.2.47's runtime archive.
+  2. *Prototype.* No parameters. The answer is one pointer, returned:
+     the address of a `List` header (`wolf_list32 *`).
+  3. *Success.* The header is `[abi.native.list]`'s, of 16-byte
+     elements. `len` is the number of recorded arguments after argv[0]
+     (0 when the recorded argv is absent or holds only argv[0]), and
+     element `i`, the 16 bytes at `data + 16 × i`, is a `wolf_str`
+     holding argument `i + 1`'s bytes exactly, without the C
+     terminator. The list entries read it with `elem` 16
+     (`__wolf_rt_list_len`, `__wolf_rt_list32_read`).
+  4. *Failure.* None is answered: the one failure is item 7's trap.
+  5. *Causes and tags.* None: `env_args` has no row, and the entry
+     leaves `os_error()`'s word (`[os.fs.error]`) as it was.
+  6. *Storage.* The header, its buffer and every element's bytes are
+     placed in the region ambient on the calling thread at the call
+     (`[mem.region.create.3]`), which is the process root when no
+     region is open. A caller that uses only these entries opens none,
+     so its answers live until the process ends. The caller frees
+     nothing. Every call builds a fresh list, sharing no storage with an
+     earlier answer. The placement charges the ambient region's ledger
+     (`[mem.region.account.1]`; the root keeps none), and when that
+     region's cap (`[mem.region.cap.1]`) would be passed, the entry
+     traps `alloc-contract` inside the call: the report is the single
+     line `wolf-trap: alloc-contract`, with no site line, and the
+     process ends as item 7 says.
+  7. *The trap.* When a recorded argument after argv[0] is not UTF-8,
+     the entry itself raises `trap(argument-utf8)` for the first such
+     argument, before it answers. Standard error receives exactly two
+     lines, `wolf-trap: argument-utf8` and `  argument N is not UTF-8;
+     read it with env_args_bytes()`, N being the argument's index in the
+     recorded argv (argv[0] is 0). No site line is written: the caller
+     passes none, and none is reported. The process then ends with
+     status 134 through the C library's `exit`, so the `atexit` work
+     runs and buffered C output is written. argv[0] is never decoded. On
+     a task inside a proc the trap is contained instead, as every trap
+     is (`[conc.proc.exit]`'s `fault`).
+  8. *Preconditions.* `__wolf_rt_main_start(argc, argv, envp)`
+     (`[abi.target.main]`) has returned before the first call, with the
+     arguments the C library passed to `main` or with an argv the caller
+     built: `argv` NULL or `argc` pointers, each NULL (which ends the
+     list there) or a NUL-terminated string, all alive and unwritten
+     until the process ends. The entry reads that record at every call,
+     on any thread. A call before `__wolf_rt_main_start` is outside this
+     contract: the runtime then reads the C library's own capture, which
+     a static musl link leaves empty.
+- `[abi.native.host.fs_read_text]` **`__wolf_rt_host1_fs_read_text`
+  answers `fs_read_text(str) -> str ! {denied, io, not_found, utf8}`**
+  (`[os.host.sigs]`).
+  1. *Symbol.* `__wolf_rt_host1_fs_read_text`, of `wolf-abi-3`, contract
+     `host1`, first defined by wolf 0.2.47's runtime archive.
+  2. *Prototype.* Two parameters: `path`, the address of the path's
+     first byte, and `path_len`, its length in bytes. The path is a
+     wolf `str` handed over verbatim (`[os.fs.path]`), with no
+     terminator; `path_len` 0 is the empty path, and `path` may then be
+     NULL. The entry reads the bytes during the call only. The answer is
+     a `wolf_host1_text`, two words returned by value (RAX and RDX
+     under SysV AMD64, x0 and x1 under AAPCS64). Nothing is written
+     through a caller's pointer.
+  3. *Success.* `ptr` is not NULL and `word` is the text's length in
+     bytes: the pair is a `wolf_str` holding the whole file, UTF-8, with
+     no terminator. An empty file answers a pointer that is not NULL and
+     the length 0.
+  4. *Failure.* `ptr` is NULL and `word` is the tag, numbered alike for
+     every caller: `not_found` 1, `denied` 2, `io` 3, `utf8` 4. No other
+     value is answered. These numbers are the entry's, not
+     `[abi.native.enum]`'s module-interned ids: a caller that builds a
+     row value maps them to its own tags.
+  5. *Causes and tags.* The entry clears `os_error()`'s word
+     (`[os.fs.error]`) on entry and sets it once. The word is the
+     calling thread's, a wolf task's own; this contract publishes no
+     reader for it. The numbers are the host's `errno` (Linux and macOS
+     agree on these):
+
+     | cause | tag | `os_error()` after |
+     |---|---|---|
+     | the read succeeds, an empty file included | none | 0 |
+     | the path is missing, or a directory on the way is; the empty path | `not_found` | `ENOENT` (2) |
+     | the host refuses the read for permissions (no read permission on the file, no search permission on a directory on the way) | `denied` | `EACCES` (13), or `EPERM` (1) where the host refuses so |
+     | the path is a directory | `io` | `EISDIR` (21) |
+     | the path goes through a file (`data.txt/x`) | `io` | `ENOTDIR` (20) |
+     | any other host refusal | `io` | the host's number |
+     | the file's bytes are not UTF-8 | `utf8` | 0 |
+     | the path holds a NUL byte | `io` | 0: decided before the host is asked |
+     | input no wolf `str` can be: path bytes that are not UTF-8, `path_len` below 0, or `path` NULL with `path_len` above 0 | `io` | 0: decided before the host is asked |
+
+  6. *Storage.* The text's bytes are placed in the process root,
+     whatever region is ambient: they live until the process ends, and
+     the caller frees nothing. Every call answers a fresh copy, sharing
+     no storage with an earlier answer. The entry charges no region's
+     ledger, so no cap can be passed inside it. A failure places
+     nothing.
+  7. *Traps.* The entry raises none.
+  8. *Preconditions.* None from start-up: the entry may be called before
+     `__wolf_rt_main_start` and on any thread. `path` addresses
+     `path_len` readable bytes for the call, apart from the inputs item
+     5's last row answers.
 
 ## §2 C membranes `[abi.c]`
 
