@@ -46,13 +46,18 @@ installs the same two ways (`lupin`, `lupin-bin`).
 
 ## What runs today
 
-The current release is v0.2.46, under the codename wolfgang. See the
+The current release is v0.2.47, under the codename wolfgang. See the
+[0.2.47 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.47.md)
+for the first two runtime entries with a versioned C contract, the
+runtime reactor's thread starting at the first park, and which clause
+answers a write through a `read` parameter's match binding. The pairing
+stays at lupin 0.1.63, which does not have `copy_within`; moving the
+pairing to a newer lupin is left to a later release. The note also names
+the open runtime-test race, the native constant-divisor gap and a close
+failure `fs_close` does not report. The
 [0.2.46 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.46.md)
-for overlapping list copies, scoped binding headers, Linux's default link
-through a ligature beside wolf, tighter ownership checks and explicit
-driver-test skips. The pairing stays at lupin 0.1.63, which does not have
-`copy_within`; an interpreter release carrying it comes later. The note
-also names the open runtime-test race and native constant-divisor gap.
+covers overlapping list copies, scoped binding headers and Linux's default
+link through a ligature beside wolf.
 
 From 0.2.46, wolf accepts scoped binding headers:
 `if let n = read(); n > 0 { ... }` and
@@ -73,6 +78,17 @@ those. A list of any other element type is refused with E1017. On both
 compiled tiers the copy is one `memmove`; a range outside the list traps
 `bounds` before anything moves. See `[mem.list.copy-within]` in the
 [memory model](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/02-memory-model.md).
+
+From 0.2.47, the runtime archive (`libwolf_rt.a`) publishes two entries a
+second implementation may call from C: `__wolf_rt_host1_env_args` answers
+`env_args()` and `__wolf_rt_host1_fs_read_text` answers
+`fs_read_text(path)`. Their prototypes, failure tags and preconditions are
+a versioned contract: a change renames the entry. Every other runtime entry
+stays internal until v1. See `[abi.native.host]` in the
+[ABI chapter](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/04-abi.md).
+From 0.2.47 too, a program that names a parking net call starts the
+runtime reactor's thread the first time a task parks, not before `main`,
+so a program that never parks runs as one thread.
 
 There are two compilation tiers. `wolf build` and `wolf run` compile
 `.lu` source to native machine code through the compiler's own backend,
@@ -218,7 +234,7 @@ mistaken for the release. `cargo xtask dist` stamps the commit; a plain
 `cargo build` cannot verify one and prints `+dev.unknown`.
 
 [`CHANGELOG.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/CHANGELOG.md)
-tells the history of v0.2.46 by campaign, and
+tells the history of v0.2.47 by campaign, and
 [`docs/release/NOTES-v0.1.0.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/release/NOTES-v0.1.0.md)
 describes the first release feature by feature.
 
