@@ -34,7 +34,7 @@
 //!   header-field shape. Anything else on the chain (a variant
 //!   address, an alloc, a freeze) bails.
 //! - **Calls** are discharged three ways, in strength order: a callee
-//!   whose `a3f537f` write set ([`super::memopt::write_sets`]) is
+//!   whose `a3f537f` write set ([`super::memopt::WriteSetCache`]) is
 //!   `Params([])` writes no foreign storage and rides over; a call
 //!   that cannot reach an EXHAUSTIVE local region without its token
 //!   ([`super::memopt::exhaustive_regions`], the `0b6c37e` theorem) rides
@@ -79,8 +79,9 @@ pub(crate) fn run(
     verify_each: bool,
     th: &Thresholds,
     stats: &mut OptStats,
+    ws: &mut super::memopt::WriteSetCache,
 ) -> Result<bool, VerifyError> {
-    let wsets = super::memopt::write_sets(m);
+    let wsets = ws.answers(m, fid, verify_each, stats);
     run_managed(m, fid, "hdrprom", verify_each, |f, view, ctx| {
         let foreign = super::memopt::foreign_roles(f, view);
         let exhaustive = super::memopt::exhaustive_regions(f, view);
