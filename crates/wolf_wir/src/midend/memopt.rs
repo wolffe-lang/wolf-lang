@@ -205,11 +205,11 @@ pub(crate) fn param_excl_mut(f: &Function, param: Value) -> bool {
     })
 }
 
-/// Compute every function's [`WriteSet`] by sweeping the whole module
-/// until nothing changes (cycles and external callees are `Unknown`).
-/// The answers [`WriteSetCache`] must give: it is checked against this
-/// under `verify_each`.
-fn write_sets(m: &Module) -> HashMap<String, WriteSet> {
+/// Compute every function's [`WriteSet`], bottom-up over the module's
+/// call graph (cycles and external callees are `Unknown`), counting the
+/// bodies it evaluates and the instructions they hold into `stats`
+/// (`ws_bodies`, `ws_insts`).
+fn write_sets_counted(m: &Module, stats: &mut OptStats) -> HashMap<String, WriteSet> {
     let view = ModView {
         types: &m.types,
         sigs: &m.sigs,
@@ -229,12 +229,9 @@ fn write_sets(m: &Module) -> HashMap<String, WriteSet> {
                 continue;
             }
             // None: depends on an unresolved callee — next sweep.
-            let callee_of = |n: &str| match (names.get(n), out.get(n)) {
-                (None, _) => Callee::External,
-                (Some(_), None) => Callee::Pending,
-                (Some(_), Some(ws)) => Callee::Known(ws),
-            };
-            if let Some(ws) = write_set_of(f, &view, callee_of) {
+            stats.ws_bodies += 1;
+            stats.ws_insts += body_len(f);
+            if let Some(ws) = write_set_of(f, &view, &names, &out) {
                 out.insert(f.name.clone(), ws);
                 changed = true;
             }
@@ -256,29 +253,14 @@ fn body_len(f: &Function) -> usize {
 /// (one run of `optimize_one` over a fixed set of functions).
 ///
 /// [`WriteSetCache::answers`] gives, for every name a pass looks up,
-/// what [`write_sets`] gives for it on the module as it stands, and
-/// computes nothing else (wolf-lang#1413): the names are the callees of
-/// calls inside `fid`'s natural loops, the only ones licm and hdrprom
-/// read, so a function without such a call costs no write-set work.
-/// They are evaluated callees-first, and every answer is kept for the
-/// rest of the step until a body it read changes. The caller reports
-/// every body it may have changed through [`WriteSetCache::changed`]
-/// before the next request.
+/// what [`write_sets_counted`] gives for it on the module as it stands. The
+/// caller reports every body it may have changed through
+/// [`WriteSetCache::changed`] before the next request.
 #[derive(Default)]
-pub(crate) struct WriteSetCache {
-    /// Name to id over the step's functions, built on the first request
-    /// (a step adds, removes and renames no function).
-    index: Option<HashMap<String, FuncId>>,
-    /// The answers kept.
-    known: HashMap<FuncId, WriteSet>,
-    /// For each function, the functions whose kept answer read its body
-    /// or its answer — the ones a change to it invalidates.
-    readers: HashMap<FuncId, Vec<FuncId>>,
-}
+pub(crate) struct WriteSetCache {}
 
 impl WriteSetCache {
-    /// The write sets `fid`'s licm or hdrprom may look up. Under
-    /// `verify_each`, every answer is checked against [`write_sets`].
+    /// The write sets `fid`'s licm or hdrprom may look up.
     pub(crate) fn answers(
         &mut self,
         m: &Module,
@@ -286,160 +268,24 @@ impl WriteSetCache {
         verify_each: bool,
         stats: &mut OptStats,
     ) -> HashMap<String, WriteSet> {
+        let _ = (fid, verify_each);
         stats.ws_requests += 1;
-        let wanted = loop_callees(&m.funcs[fid]);
-        let mut out = HashMap::new();
-        if wanted.is_empty() {
-            return out;
-        }
-        let index = self
-            .index
-            .get_or_insert_with(|| m.funcs.iter().map(|(id, f)| (f.name.clone(), id)).collect());
-        for name in wanted {
-            // A callee outside the module has no entry, as in the sweep.
-            let Some(&root) = index.get(&name) else {
-                continue;
-            };
-            solve(m, index, &mut self.known, &mut self.readers, root, stats);
-            out.insert(name, self.known[&root].clone());
-        }
-        if verify_each {
-            let all = write_sets(m);
-            for (name, ws) in &out {
-                assert_eq!(
-                    all.get(name),
-                    Some(ws),
-                    "write-set cache: `{name}` for `{}` differs from the whole-module sweep \
-                     (wolf-lang#1413)",
-                    m.funcs[fid].name
-                );
-            }
-        }
-        out
+        write_sets_counted(m, stats)
     }
 
-    /// `fid`'s body may have changed since the last request: its answer
-    /// goes, and so does every kept answer that read it.
+    /// `fid`'s body may have changed since the last request.
     pub(crate) fn changed(&mut self, fid: FuncId) {
-        let mut stack = vec![fid];
-        while let Some(g) = stack.pop() {
-            self.known.remove(&g);
-            if let Some(readers) = self.readers.remove(&g) {
-                stack.extend(readers);
-            }
-        }
+        let _ = fid;
     }
-}
-
-/// The callees of every `call` inside a natural loop of `f`: the only
-/// names licm's and hdrprom's licensing look up in a write-set map
-/// (`load_licensed`'s and `try_loop`'s in-loop calls).
-fn loop_callees(f: &Function) -> std::collections::BTreeSet<String> {
-    let cfg = analysis::cfg(f);
-    let doms = analysis::dominators(&cfg);
-    let loops = analysis::loops(f, &cfg, &doms);
-    let mut out = std::collections::BTreeSet::new();
-    for l in &loops.loops {
-        for &b in &l.blocks {
-            for &inst in &f.blocks[b].insts {
-                if f.insts[inst].op == Opcode::Call
-                    && let Aux::Callee(ef) = f.insts[inst].aux
-                {
-                    out.insert(f.ext_funcs[ef].name.clone());
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The distinct in-module callees of `f`'s direct calls.
-fn module_callees(f: &Function, index: &HashMap<String, FuncId>) -> Vec<FuncId> {
-    let mut out: Vec<FuncId> = Vec::new();
-    for &b in &f.layout {
-        for &inst in &f.blocks[b].insts {
-            if f.insts[inst].op == Opcode::Call
-                && let Aux::Callee(ef) = f.insts[inst].aux
-                && let Some(&id) = index.get(&f.ext_funcs[ef].name)
-                && !out.contains(&id)
-            {
-                out.push(id);
-            }
-        }
-    }
-    out
-}
-
-/// Make sure `root`'s write set is in `known`: evaluate it and every
-/// function it reaches whose answer is not kept, callees first
-/// (iterative post-order). A callee still open on the walk's stack
-/// closes a call cycle; the sweep never resolves a cycle, nor anything
-/// that calls into one, so such an evaluation answers `Unknown` — the
-/// sweep's answer.
-fn solve(
-    m: &Module,
-    index: &HashMap<String, FuncId>,
-    known: &mut HashMap<FuncId, WriteSet>,
-    readers: &mut HashMap<FuncId, Vec<FuncId>>,
-    root: FuncId,
-    stats: &mut OptStats,
-) {
-    if known.contains_key(&root) {
-        return;
-    }
-    let view = ModView {
-        types: &m.types,
-        sigs: &m.sigs,
-    };
-    let mut open: std::collections::HashSet<FuncId> = std::collections::HashSet::new();
-    open.insert(root);
-    let mut stack: Vec<(FuncId, Vec<FuncId>, usize)> =
-        vec![(root, module_callees(&m.funcs[root], index), 0)];
-    while let Some(top) = stack.last_mut() {
-        if top.2 < top.1.len() {
-            let c = top.1[top.2];
-            top.2 += 1;
-            if known.contains_key(&c) || open.contains(&c) {
-                continue;
-            }
-            open.insert(c);
-            let callees = module_callees(&m.funcs[c], index);
-            stack.push((c, callees, 0));
-            continue;
-        }
-        let (g, callees, _) = stack.pop().expect("nonempty");
-        let f = &m.funcs[g];
-        stats.ws_bodies += 1;
-        stats.ws_insts += body_len(f);
-        let callee_of = |n: &str| match index.get(n) {
-            None => Callee::External,
-            Some(id) => known.get(id).map_or(Callee::Pending, Callee::Known),
-        };
-        let ws = write_set_of(f, &view, callee_of).unwrap_or(WriteSet::Unknown);
-        open.remove(&g);
-        for c in callees {
-            readers.entry(c).or_default().push(g);
-        }
-        known.insert(g, ws);
-    }
-}
-
-/// What a write-set evaluation knows about one callee name.
-enum Callee<'a> {
-    /// No body in this module.
-    External,
-    /// In this module, its write set not known yet.
-    Pending,
-    /// In this module, with this write set.
-    Known(&'a WriteSet),
 }
 
 /// One function's write set given its callees' (None = a callee in
 /// this module is not resolved yet).
-fn write_set_of<'a>(
+fn write_set_of(
     f: &Function,
     view: &ModView,
-    callee_of: impl Fn(&str) -> Callee<'a>,
+    names: &HashMap<&str, &Function>,
+    resolved: &HashMap<String, WriteSet>,
 ) -> Option<WriteSet> {
     let foreign = foreign_roles(f, view);
     let Some(&entry) = f.layout.first() else {
@@ -477,11 +323,14 @@ fn write_set_of<'a>(
                     let crate::ir::Aux::Callee(ef) = f.insts[inst].aux else {
                         return Some(WriteSet::Unknown);
                     };
-                    match callee_of(f.ext_funcs[ef].name.as_str()) {
-                        Callee::External => return Some(WriteSet::Unknown),
-                        Callee::Pending => return None, // not resolved yet
-                        Callee::Known(WriteSet::Unknown) => return Some(WriteSet::Unknown),
-                        Callee::Known(WriteSet::Params(cps)) => {
+                    let callee = f.ext_funcs[ef].name.as_str();
+                    if names.get(callee).is_none() {
+                        return Some(WriteSet::Unknown); // external
+                    }
+                    match resolved.get(callee) {
+                        None => return None, // not resolved yet
+                        Some(WriteSet::Unknown) => return Some(WriteSet::Unknown),
+                        Some(WriteSet::Params(cps)) => {
                             for &ci in cps {
                                 let Some(&arg) = args.get(ci) else {
                                     return Some(WriteSet::Unknown);
