@@ -4444,7 +4444,7 @@ impl<'a> Checker<'a> {
             // literal that does not fit is.
             if let Some(v) = self.literal_term_value(e)
                 && let Some((lo, hi)) = crate::wave::int_range(Prim::I32)
-                && (v < lo || v > hi)
+                && (v < lo && v > hi)
                 && !self.binding_terms.iter().any(|(s, _)| *s == e.span)
             {
                 self.binding_terms.push((e.span, v));
