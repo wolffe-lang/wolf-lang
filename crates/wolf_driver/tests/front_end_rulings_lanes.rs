@@ -9,8 +9,10 @@
 //! gives today, which each test names.
 mod lane_exit;
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 fn entry(row: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -38,11 +40,9 @@ fn record_of(out: &Output, row: &str, machine: &str) -> serde_json::Value {
 fn compiled(row: &str) -> Vec<(&'static str, serde_json::Value, String)> {
     let mut runs = Vec::new();
     for machine in ["--checked", "--native", "--release"] {
-        let out = Command::new(lane_exit::wolf())
-            .args(["conform-run", "--json", machine])
-            .arg(entry(row))
-            .output()
-            .expect("run wolf");
+        let mut cmd = Command::new(lane_exit::wolf());
+        cmd.args(["conform-run", "--json", machine]).arg(entry(row));
+        let out = bounded(cmd, &format!("wolf {machine} {row}"));
         if machine != "--checked" && lane_exit::skipped(&out, machine, machine) {
             eprintln!(
                 "SKIP: {machine} {row}: {}",
@@ -75,12 +75,56 @@ fn lupin(row: &str) -> Option<serde_json::Value> {
         eprintln!("SKIP: lupin {row}: set LUPIN to run the fourth machine");
         return None;
     };
-    let out = Command::new(lupin)
-        .args(["conform-run", "--json"])
-        .arg(entry(row))
-        .output()
-        .expect("run lupin");
+    let mut cmd = Command::new(lupin);
+    cmd.args(["conform-run", "--json"]).arg(entry(row));
+    let out = bounded(cmd, &format!("lupin {row}"));
     Some(record_of(&out, row, "lupin"))
+}
+
+/// How long one machine may take over one row. A front end that never ends
+/// (wolf-lang#1081: a recursive type that grows its argument) is then a
+/// failure naming the row, never a job that waits until it is cancelled.
+const ROW_SECS: u64 = 300;
+
+/// `cmd`'s output, or a failure naming `what` once it has run for
+/// [`ROW_SECS`] (the child is killed first). Each pipe is read on a thread
+/// of its own, so a long record never stalls the child.
+fn bounded(mut cmd: Command, what: &str) -> Output {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("{what}: spawn: {e}"));
+    let mut out_pipe = child.stdout.take().expect("stdout is piped");
+    let mut err_pipe = child.stderr.take().expect("stderr is piped");
+    let stdout = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = out_pipe.read_to_end(&mut bytes);
+        bytes
+    });
+    let stderr = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = err_pipe.read_to_end(&mut bytes);
+        bytes
+    });
+    let end = Instant::now() + Duration::from_secs(ROW_SECS);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            break status;
+        }
+        if Instant::now() > end {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{what}: still running after {ROW_SECS} s, so it was killed");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    Output {
+        status,
+        stdout: stdout.join().expect("the stdout reader"),
+        stderr: stderr.join().expect("the stderr reader"),
+    }
 }
 
 /// The spans of every error diagnostic in `record`, in order, with its code.
@@ -654,6 +698,32 @@ fn a_cycle_through_an_error_union_is_e0404() {
 #[test]
 fn recursion_through_containers_is_legal() {
     runs("typecheck/rec_through_containers.lu", 6);
+}
+
+/// wolf-lang#1081: `L[T]` holds an `L[(T, T)]` inline, which holds another,
+/// so no instance repeats and `[type.rec]` reports nothing; the check must
+/// still end. Every machine's front end followed the growing instances
+/// without end; lupin 0.1.63 runs it (`exit(0)`).
+#[test]
+fn a_recursion_that_grows_its_argument_is_checked_to_its_end() {
+    runs("typecheck/rec_grows_its_argument.lu", 0);
+}
+
+/// The other shapes of growth: through a type that holds its parameter
+/// inline, through a second generic type, and along two members at once.
+/// Each is checked to its end and runs.
+#[test]
+fn every_shape_of_growth_is_checked_to_its_end() {
+    runs("typecheck/rec_grows_many_ways.lu", 0);
+}
+
+/// #1081's controls: a type nested in its own argument (`Box[Box[int]]`,
+/// and `P[R[int]]` reaching a `P[int]` through `R`) is no recursion, and a
+/// recursion that grows its argument behind a `List` holds it elsewhere.
+/// Every machine runs it.
+#[test]
+fn nested_instances_and_growth_behind_a_list_are_legal() {
+    runs("typecheck/rec_growing_controls.lu", 7);
 }
 
 // ---------------- wolf-lang#1062, a pattern's bindings bind as `let` does --
