@@ -598,8 +598,7 @@ impl PhaseCtx {
 
     fn census(&mut self, m: &Module, stats: &mut OptStats) -> &inline::Census {
         let work = stats.inline_work();
-        self.census
-            .get_or_insert_with(|| inline::Census::new(m, work))
+        self.census.insert(inline::Census::new(m, work))
     }
 
     /// Keep write-set invalidation conservative. Only a pass that
