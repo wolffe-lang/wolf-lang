@@ -20,6 +20,16 @@ pub enum Event {
     UnitDone {
         reused: bool,
     },
+    /// Counted work for the row (scope, unit, phase, detail): it adds to
+    /// the row's count and to none of its time. Counts are deterministic,
+    /// so two machines agree on them where they would not on seconds.
+    Count {
+        scope: &'static str,
+        unit: String,
+        phase: &'static str,
+        detail: String,
+        n: u64,
+    },
 }
 
 type Listener = Arc<dyn Fn(Event) + Send + Sync>;
@@ -77,6 +87,29 @@ pub fn span(scope: &'static str, unit: &str, phase: &'static str, detail: &str) 
         detail: detail.into(),
     });
     Span(Some((listener, id, Instant::now())))
+}
+
+/// Report `n` units of counted work for the row (scope, unit, phase,
+/// detail). A zero is not reported, so every reported row counts something.
+/// No listener means no allocation.
+pub fn count(scope: &'static str, unit: &str, phase: &'static str, detail: &str, n: u64) {
+    if n == 0 {
+        return;
+    }
+    let Some(listener) = listener() else {
+        return;
+    };
+    listener(Event::Count {
+        scope,
+        unit: if unit.is_empty() {
+            "root".into()
+        } else {
+            unit.into()
+        },
+        phase,
+        detail: detail.into(),
+        n,
+    });
 }
 
 #[cfg(test)]
