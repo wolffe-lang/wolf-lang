@@ -205,3 +205,39 @@ fn a_later_use_still_types_the_binding() {
         "1 60 3 922337203685477580 5000000001 12\n",
     );
 }
+
+/// wolf-lang#1135: a term of literals that each fit `i32` takes `i32` as
+/// they do, and its value must fit. `3600 * 1000000000` as an `int`
+/// argument. Red at trunk 550dff35: every wolfgang lane answers `exit(0)`
+/// `3600000000000`.
+#[test]
+fn a_literal_product_past_i32_is_refused() {
+    every_lane_refuses_the_literal(&corpus("typecheck/numlit_binding_literal_product.lu"));
+}
+
+/// The same product compared with an `int`. Red at trunk 550dff35: every
+/// wolfgang lane answers `exit(0)` `ran`.
+#[test]
+fn a_literal_product_compared_with_an_int_is_refused() {
+    every_lane_refuses_the_literal(&corpus(
+        "typecheck/numlit_binding_literal_product_compare.lu",
+    ));
+}
+
+/// One below `i32`'s minimum by a difference of two fitting literals.
+/// Red at trunk 550dff35: every wolfgang lane answers `exit(0)` `ran`.
+#[test]
+fn a_literal_difference_below_i32_is_refused() {
+    every_lane_refuses_the_literal(&corpus("typecheck/numlit_binding_literal_term_min.lu"));
+}
+
+/// #1135's controls: the annotated product, terms whose value fits `i32`
+/// (its minimum, a step past `i32` on the way, division toward zero), and
+/// a term with an `int` operand. Green at trunk.
+#[test]
+fn a_literal_term_whose_value_fits_still_runs() {
+    every_lane_runs(
+        &corpus("typecheck/numlit_binding_literal_term_fits.lu"),
+        "3600000000000 3600000 -2147483648 1000000000 2147483647 -2147483647 3600000000000\n",
+    );
+}
