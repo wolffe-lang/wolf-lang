@@ -104,7 +104,9 @@ pub struct Thresholds {
     /// Loop-versioning: the most candidate loops one function versions
     /// in one round (spec A.6.1's cap on candidates per function,
     /// wolf-lang#983). Candidates past it keep their checks and count in
-    /// `OptStats::range_cap_hits`.
+    /// `OptStats::range_cap_hits`. The default, 64, is 3.5 times the most
+    /// any function offered when it was set: 18 in yew, 10 in the
+    /// synthetic loops program, 4 in the corpus, 2 in the T1 kernels.
     pub version_max_candidates: u32,
     /// Header promotion (`d27b5c9`): minimum in-loop header-cell accesses
     /// before the loop is worth carrying promoted values for.
@@ -190,7 +192,7 @@ impl Default for Thresholds {
             coalesce_max_bytes: 4096,
             version_max_insts: 48,
             version_min_checks: 1,
-            version_max_candidates: u32::MAX,
+            version_max_candidates: 64,
             hdrprom_min_ops: 2,
             cluster_target_size: 512,
             cluster_max: 8,
