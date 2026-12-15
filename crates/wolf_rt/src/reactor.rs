@@ -724,7 +724,8 @@ impl crate::task::Wake for WaitCell {
 struct Waiter {
     cell: Arc<WaitCell>,
     /// The registered fd, if this wait has an fd interest — removed
-    /// from the epoll set by whoever resolves the wait.
+    /// from the readiness set by whoever resolves the wait, while the
+    /// wait still owns that number's registration ([`State::owners`]).
     fd: Option<RawFd>,
 }
 
@@ -735,6 +736,15 @@ struct State {
     /// Deadlines (earliest first). Entries whose token is no longer
     /// pending are stale and skipped lazily.
     timers: BinaryHeap<Reverse<(Instant, u64)>>,
+    /// wolf-lang#1248: the wait each armed descriptor NUMBER's registration
+    /// belongs to — the last wait that armed it. A registration is keyed on
+    /// the number, and a close drops it with no event, so after a close the
+    /// number can be another file's and armed again by another wait while
+    /// the first is still pending (its deadline, a cancellation, or a
+    /// readiness delivered just before the close resolves it later). Only
+    /// the owner's resolution removes the registration; any other would
+    /// remove the newer wait's, which would then never hear its readiness.
+    owners: HashMap<RawFd, u64>,
 }
 
 struct Reactor {
@@ -982,6 +992,7 @@ pub(crate) fn fork_child() {
         let mut st = r.state.lock().unwrap_or_else(|p| p.into_inner());
         st.waiters.clear();
         st.timers.clear();
+        st.owners.clear();
     }
     r.sys.close_inherited();
     REMAKE.store(true, SeqCst);
@@ -1008,16 +1019,21 @@ impl Reactor {
             state: Mutex::new(State {
                 waiters: HashMap::new(),
                 timers: BinaryHeap::new(),
+                owners: HashMap::new(),
             }),
         }
     }
 
     /// Enter one wait under `token`: its waiter, its deadline, and its fd
     /// interest armed. Waiter first, THEN arm: a completion arriving
-    /// before the waiter is visible would be dropped (lost wakeup).
-    /// `false` when the fd cannot be registered (forged/foreign): the
-    /// wait is withdrawn again, and the caller resolves it as Ready so
-    /// the following syscall surfaces the real error row itself.
+    /// before the waiter is visible would be dropped (lost wakeup); the
+    /// reactor thread's delivery waits on the lock until both are made.
+    /// wolf-lang#1248: armed under the state lock, with the number's
+    /// ownership, as [`Reactor::claim`] removes under it, so no resolution
+    /// lands between this wait's arming and its ownership. `false` when
+    /// the fd cannot be registered (forged/foreign): the wait is withdrawn
+    /// again, and the caller resolves it as Ready so the following syscall
+    /// surfaces the real error row itself.
     fn enter(
         &self,
         token: u64,
@@ -1025,34 +1041,44 @@ impl Reactor {
         fd: Option<(RawFd, Interest)>,
         deadline: Option<Instant>,
     ) -> bool {
-        {
-            let mut st = self.state.lock().unwrap();
-            st.waiters.insert(
-                token,
-                Waiter {
-                    cell,
-                    fd: fd.map(|(f, _)| f),
-                },
-            );
-            if let Some(d) = deadline {
-                st.timers.push(Reverse((d, token)));
-            }
+        let mut st = self.state.lock().unwrap();
+        st.waiters.insert(
+            token,
+            Waiter {
+                cell,
+                fd: fd.map(|(f, _)| f),
+            },
+        );
+        if let Some(d) = deadline {
+            st.timers.push(Reverse((d, token)));
         }
-        if let Some((raw, interest)) = fd
-            && !self.arm(raw, interest, token)
-        {
-            return self.state.lock().unwrap().waiters.remove(&token).is_none();
+        let Some((raw, interest)) = fd else {
+            return true;
+        };
+        if self.arm(raw, interest, token) {
+            st.owners.insert(raw, token);
+            true
+        } else {
+            st.waiters.remove(&token);
+            false
         }
-        true
     }
 
     /// CLAIM `token`'s wait — the one step every resolver takes
     /// (readiness, a due timer, a cancellation): the waiter leaves the
     /// table, so exactly one resolver wins, and its fd interest leaves the
-    /// readiness set. `None` when another resolver claimed it first.
+    /// readiness set while the number's registration is still its own
+    /// (wolf-lang#1248, [`State::owners`]): a newer wait's registration of
+    /// a reused number is left alone. The check and the removal are one
+    /// step under the state lock, as the arming is in [`Reactor::enter`].
+    /// `None` when another resolver claimed it first.
     fn claim(&self, token: u64) -> Option<Arc<WaitCell>> {
-        let w = self.state.lock().unwrap().waiters.remove(&token)?;
-        if let Some(fd) = w.fd {
+        let mut st = self.state.lock().unwrap();
+        let w = st.waiters.remove(&token)?;
+        if let Some(fd) = w.fd
+            && st.owners.get(&fd) == Some(&token)
+        {
+            st.owners.remove(&fd);
             self.del(fd);
         }
         Some(w.cell)
