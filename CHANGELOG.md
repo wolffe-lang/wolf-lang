@@ -181,6 +181,20 @@
   rows on the process's reactor, and a compiled program that closes a
   parked handle and reconnects (`reactor_lanes.rs`).
 
+- **A native frame larger than a page reports a stack exhaustion**
+  (wolf-lang#1280, `[conf.trap.stack]`). The native tier made a frame
+  with one move of the stack pointer and touched it first at its bottom,
+  so a frame larger than the runtime's guard (one page below the main
+  thread's stack, 64 KiB below a task's) could put that touch below the
+  guard: the process died by `SIGSEGV` with nothing on standard error
+  instead of `wolf-trap: stack-overflow` and exit 134 (on the main
+  thread, at 33 of 34 stack sizes on linux x86-64). The native tier now probes every frame larger than 4 KiB inline,
+  a word in each 4 KiB from the top down, on linux, macOS and windows; a
+  smaller frame is unchanged, and the freestanding target and the
+  release tier are not changed. `stack_overflow_native.rs` runs large
+  and small frames on the main thread and in a task at every stack size
+  of a one-frame sweep, native and release.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
