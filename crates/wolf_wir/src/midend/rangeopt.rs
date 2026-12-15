@@ -236,6 +236,28 @@ struct RangeCx<'a> {
     /// Recursion guard for the above (a trip query asks for the
     /// induction variable's range, which asks for the trip count).
     trip_busy: HashSet<Block>,
+    /// The work this context did (wolf-lang#983), added to the pass's
+    /// `OptStats` when the context is done.
+    work: RangeWork,
+}
+
+/// One range context's counted work; see `OptStats::range_seeds` and its
+/// neighbours.
+#[derive(Default)]
+struct RangeWork {
+    seeds: usize,
+    branches: usize,
+    chain_steps: usize,
+    edge_steps: usize,
+}
+
+impl RangeWork {
+    fn add_to(&self, stats: &mut OptStats) {
+        stats.range_seeds += self.seeds;
+        stats.range_branches += self.branches;
+        stats.range_chain_steps += self.chain_steps;
+        stats.range_edge_steps += self.edge_steps;
+    }
 }
 
 fn type_bounds(cx: &RangeCx, v: Value) -> Option<Range> {
@@ -278,6 +300,10 @@ impl<'a> RangeCx<'a> {
             place,
             trip: HashMap::new(),
             trip_busy: HashSet::new(),
+            work: RangeWork {
+                seeds: 1,
+                ..RangeWork::default()
+            },
         };
         cx.seed_facts();
         // The fact seeds are the only memo entries that predate the π
@@ -317,6 +343,7 @@ impl<'a> RangeCx<'a> {
             let Aux::Br(t, e) = self.f.insts[term].aux else {
                 continue;
             };
+            self.work.branches += 1;
             let cond = self.f.vpool.get(self.f.insts[term].args)[0];
             let Some(ci) = analysis::def_inst(self.f, cond) else {
                 continue;
@@ -545,10 +572,11 @@ impl<'a> RangeCx<'a> {
 
     /// Every (block, argument) pair flowing into parameter `idx` of
     /// `b`, split into entry edges and back edges.
-    fn incoming(&self, b: Block, idx: u16) -> (Vec<Value>, Vec<(Block, Value)>) {
+    fn incoming(&mut self, b: Block, idx: u16) -> (Vec<Value>, Vec<(Block, Value)>) {
         let mut entry_args: Vec<Value> = Vec::new();
         let mut back_args: Vec<(Block, Value)> = Vec::new();
         for &pb in &self.f.layout {
+            self.work.edge_steps += 1;
             let Some(&term) = self.f.blocks[pb].insts.last() else {
                 continue;
             };
@@ -569,7 +597,7 @@ impl<'a> RangeCx<'a> {
                 let Some(&arg) = args.get(idx as usize) else {
                     continue;
                 };
-                if self.doms.dominates(b, pb) {
+                if self.dominates_counted(b, pb) {
                     back_args.push((pb, arg));
                 } else {
                     entry_args.push(arg);
@@ -577,6 +605,21 @@ impl<'a> RangeCx<'a> {
             }
         }
         (entry_args, back_args)
+    }
+
+    /// [`Doms::dominates`], counting each dominator step.
+    fn dominates_counted(&mut self, a: Block, b: Block) -> bool {
+        let mut cur = b;
+        loop {
+            self.work.edge_steps += 1;
+            if cur == a {
+                return true;
+            }
+            match self.doms.idom(cur) {
+                Some(d) => cur = d,
+                None => return false,
+            }
+        }
     }
 
     /// A loop-carried parameter's range, as the MEET of three
@@ -1035,6 +1078,7 @@ impl<'a> RangeCx<'a> {
         let mut r = self.def_range(v)?;
         let mut b = block;
         loop {
+            self.work.chain_steps += 1;
             if let Some(&(plo, phi)) = self.pi.get(&(b, v)) {
                 r = (r.0.max(plo), r.1.min(phi));
             }
@@ -1064,6 +1108,7 @@ impl<'a> RangeCx<'a> {
         };
         let mut b = block;
         loop {
+            self.work.chain_steps += 1;
             if let Some(&(plo, phi)) = self.pi.get(&(b, v)) {
                 r = (r.0.max(plo), r.1.min(phi));
             }
@@ -1128,6 +1173,7 @@ impl<'a> RangeCx<'a> {
                 }
             }
             let Some(bb) = cur else { break };
+            self.work.chain_steps += 1;
             pending = self.rel.get(&bb).cloned().unwrap_or_default();
             cur = self.doms.idom(bb);
         }
@@ -1160,6 +1206,7 @@ impl<'a> RangeCx<'a> {
         let mut knowns: Vec<(IntCc, Value, Value)> = self.axioms.clone();
         let mut cur = Some(block);
         while let Some(at) = cur {
+            self.work.chain_steps += 1;
             knowns.extend(self.rel.get(&at).cloned().unwrap_or_default());
             cur = self.doms.idom(at);
         }
@@ -1505,6 +1552,7 @@ fn eliminate_round(
             }
         }
     }
+    cx.work.add_to(stats);
     let changed = !rewrites.is_empty() || !branch_jmps.is_empty();
     for inst in rewrites {
         let op = f.insts[inst].op;
@@ -1667,7 +1715,7 @@ fn version_loops(
     }
     for (li, cands) in plans {
         let l = &loops.loops[li];
-        if let Some((pairs, minted)) = version_one(f, view, &cfg, &doms, l, &cands) {
+        if let Some((pairs, minted)) = version_one(f, view, &cfg, &doms, l, &cands, stats) {
             stats.loops_versioned += 1;
             stats.noalias_guards += minted;
             twins.extend(pairs);
@@ -2025,6 +2073,7 @@ fn version_one(
     doms: &Doms,
     l: &analysis::NaturalLoop,
     cands: &[Inst],
+    stats: &mut OptStats,
 ) -> Option<(Vec<(Inst, Inst)>, usize)> {
     // The CFG as it stands NOW — not the snapshot the plans were made
     // against. version_loops versions several loops in one round, and
@@ -2200,6 +2249,7 @@ fn version_one(
                 provable(&mut cx, view, f, c, b)
             })
             .count();
+        cx.work.add_to(stats);
         if proven == chk_cands.len() {
             best = Some((k_try, proven));
             break; // all proven at the largest K so far — take it
@@ -2255,6 +2305,7 @@ fn version_one(
         }
         .or_else(|| cx.decide_rel(gcc, x, y, b))
         .or_else(|| cx.decide_rel_affine(gcc, x, y, b));
+        cx.work.add_to(stats);
         if decided == Some(true) && !rel_plans.contains(&m) {
             rel_plans.push(m);
         }
