@@ -18,6 +18,18 @@
   (`WOLF_MIDEND_STATS`: seedings, branches seeded, chain steps, edge
   steps) to at most 4.5 times the work per doubling.
 
+- **Loop versioning is capped at 64 candidate loops per function per
+  round** (wolf-lang#983), the form the optimizer specification gives this
+  pass: each candidate seeds the whole function for every what-if, so the
+  cap keeps a function's versioning work linear in its size. Loops past
+  the cap keep their checks, which never changes what a program computes,
+  and `WOLF_MIDEND_STATS` counts them (`over the cap`). The most candidates
+  any one function offered when the cap was set was 18 (yew). Relation
+  queries over a pair now read that pair's own blocks instead of walking
+  the dominator chain. The elimination round's affine relation closure
+  still reads every relation on the chain, and stays quadratic in the
+  loops of one function.
+
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
   `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
