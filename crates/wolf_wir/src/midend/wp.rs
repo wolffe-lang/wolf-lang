@@ -176,14 +176,17 @@ pub fn optimize_whole_program(
             .insert(f.name.clone());
     }
     let modules = by_home.len();
+    // Each function's peers are borrowed, not cloned: a clone per function
+    // copied the whole home module's names (wolf-lang#1415).
+    let no_peers: BTreeSet<String> = BTreeSet::new();
     // One context per step: the function set is fixed inside a step,
     // and dedup changes it between steps (wolf-lang#1413).
     let mut ctx = PhaseCtx::default();
     for fid in super::inline::bottom_up_order(m) {
         let home = homes.home_of(&m.funcs[fid].name).to_string();
-        let peers = by_home.get(&home).cloned().unwrap_or_default();
+        let peers = by_home.get(&home).unwrap_or(&no_peers);
         let scope = Scope {
-            allow: Some(&peers),
+            allow: Some(peers),
             imported: None,
             homes: Some(homes),
             hot: None, // step 1 runs unprofiled — see the module docs
