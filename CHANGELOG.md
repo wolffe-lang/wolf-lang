@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **The release inliner counts calls once per optimization step**
+  (wolf-lang#1414). It used to index every function name and walk the
+  entire program for each function it visited. When a pass replaces a
+  body, the inliner now subtracts that body's old calls and adds the new
+  ones. The single-use bonus still sees the count a fresh walk would
+  give. The bottom-up traversal also collects each function's callees
+  once per walk, not once per outgoing edge (wolf-lang#1415).
+  `WOLF_MIDEND_STATS=1` reports names indexed and instructions walked
+  per step, separating the traversal from the census.
+  `WOLF_VERIFY_EACH_PASS=1` checks the index and counts against a fresh
+  walk before each inline pass.
+
 - **A release build no longer recomputes the whole program's write sets
   for every function** (wolf-lang#1413). The mid-end's loop-invariant
   motion and header promotion each computed every function's write set,
