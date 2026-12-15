@@ -1,0 +1,6 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 245..281 name=H fields=2
+FnDecl 283..350 name=main body=Block
