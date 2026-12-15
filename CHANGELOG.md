@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **`--timings` and `--timings=json` carry the mid-end's counters**
+  (wolf-lang#1418). A release build adds a row of scope `counter` for each
+  nonzero mid-end counter (phase `midend`, the counter's name as the
+  detail). The row's `count` is the counted work and its `seconds` is 0.
+  Counts are the same on every machine, so a check can gate on them where
+  it could not gate on seconds. `wolf_span::progress::count` reports them.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
