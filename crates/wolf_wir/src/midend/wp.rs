@@ -75,7 +75,7 @@ use super::dedup::{self, DedupStats};
 use super::inline::Scope;
 use super::interproc;
 use super::summary::{Homes, ProgramSummary, SUMMARY_FORMAT_VERSION};
-use super::{OptStats, Options, count_insts, dead_function_elim, optimize_one};
+use super::{OptStats, Options, PhaseCtx, count_insts, dead_function_elim, optimize_one};
 
 /// What the whole-program phase produced: the frozen summary index,
 /// the codegen clusters, and the evidence counters.
@@ -176,6 +176,9 @@ pub fn optimize_whole_program(
             .insert(f.name.clone());
     }
     let modules = by_home.len();
+    // One context per step: the function set is fixed inside a step,
+    // and dedup changes it between steps (wolf-lang#1413).
+    let mut ctx = PhaseCtx::default();
     for fid in super::inline::bottom_up_order(m) {
         let home = homes.home_of(&m.funcs[fid].name).to_string();
         let peers = by_home.get(&home).cloned().unwrap_or_default();
@@ -185,7 +188,7 @@ pub fn optimize_whole_program(
             homes: Some(homes),
             hot: None, // step 1 runs unprofiled — see the module docs
         };
-        optimize_one(m, fid, ve, th, &mut stats, scope)?;
+        optimize_one(m, fid, ve, th, &mut stats, scope, &mut ctx)?;
     }
 
     // ---- 2. dedup (D8) -------------------------------------------------
@@ -235,6 +238,7 @@ pub fn optimize_whole_program(
         });
     }
     let none: BTreeSet<String> = BTreeSet::new();
+    let mut ctx = PhaseCtx::default();
     for &fid in &minted {
         let scope = Scope {
             allow: Some(&none), // facts change ranges, not inlining
@@ -242,7 +246,7 @@ pub fn optimize_whole_program(
             homes: Some(homes),
             hot: None, // pre-profile, like step 1 (see the module docs)
         };
-        optimize_one(m, fid, ve, th, &mut stats, scope)?;
+        optimize_one(m, fid, ve, th, &mut stats, scope, &mut ctx)?;
     }
 
     // ---- 3./4. summaries, clusters, imports ----------------------------
@@ -263,6 +267,7 @@ pub fn optimize_whole_program(
     // A single cluster with nothing imported still runs this round:
     // members from different source modules were invisible to each
     // other in phase 1, and inside one cluster they are not.
+    let mut ctx = PhaseCtx::default();
     for c in &clusters {
         let visible = cluster::visible(c);
         let imported: BTreeSet<String> = c.imports.iter().cloned().collect();
@@ -277,7 +282,7 @@ pub fn optimize_whole_program(
                 homes: Some(homes),
                 hot: hot.as_ref(),
             };
-            optimize_one(m, fid, ve, th, &mut stats, scope)?;
+            optimize_one(m, fid, ve, th, &mut stats, scope, &mut ctx)?;
         }
     }
 
