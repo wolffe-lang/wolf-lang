@@ -1,7 +1,7 @@
 # An agent's guide to writing good wolf
 
 This guide is for a model (or a person) about to write wolf. Read it before
-the first line. It is current at **wolf 0.2.47**, **lupin 0.1.63** and the
+the first line. It is current at **wolf 0.2.47**, **lupin 0.1.64** and the
 standard library bundled in the 0.2.47 archive (wolf-std `20e8daba`). No
 model has seen much wolf in training, so what you think you remember about
 it is probably a guess; this file is what the released toolchain actually
@@ -496,7 +496,7 @@ fn main() {
 | `sorted_by(less)`, `sorted()` | a sorted copy; `less(a, b)` returns `bool`, not an ordering |
 | `enumerate()` | a new list of `(index, value)` pairs from zero |
 | `zip(ys)` | a new list of pairs, as long as the shorter input |
-| `(mut xs).copy_within(a..b, to)` | from 0.2.46, an overlapping copy inside one list, with no allocation; only elements that reach no storage (otherwise E1017); lupin 0.1.63 does not have it |
+| `(mut xs).copy_within(a..b, to)` | from 0.2.46, an overlapping copy inside one list, with no allocation; only elements that reach no storage (otherwise E1017); lupin supports it from 0.1.64 |
 | `(a..b).collect()` | a materialised list; a plain range loop does not need it |
 
 `any`, `all`, `count_where`, `index_where`, `find_where`, `min_by` and
@@ -643,10 +643,9 @@ copy (the specification says so since 0.2.47; the compiler already refused
 the write). Only
 values that can reach shared storage are refused (a `List`, a `Map`, a
 `Pool`, or a type parameter). Write `copy`, or make the parameter `take`.
-lupin runs this program, so a lupin run is not evidence that a move is
-legal:
+Both wolf and lupin 0.1.64 refuse this return with E1002:
 
-```wolf expect=fail:E1002 lupin=exit:0
+```wolf expect=fail:E1002
 fn same(xs: List[int]) -> List[int] {
     xs
 }
@@ -1303,7 +1302,7 @@ not use tasks for I/O. They wait in one place for whatever is ready:
   numeric addresses against one end and can answer `unreachable`.
   `net_read_bytes_until` and `net_write_bytes_until` read and write against
   an absolute end on `time_now_ms`'s clock, and a write whose end has passed
-  is `timeout`. lupin 0.1.63 does not resolve these six.
+  is `timeout`. lupin 0.1.64 does not resolve these six.
 - `os_subreaper_set(on)` and `os_subreaper()` make a supervisor adopt the
   orphans its children leave behind, and `os_wait_adopted_poll()` reaps
   them without waiting, answering `(0, 0)` when none has ended. Linux only:
@@ -1775,7 +1774,7 @@ fig=2
 pear=3
 ```
 
-Availability at wolf 0.2.43 and lupin 0.1.63: builtin `List` and `Map`,
+Availability at wolf 0.2.47 and lupin 0.1.64: builtin `List` and `Map`,
 recoverable absent-key reads, generic structs, and a generic Map-backed
 wrapper work. `std.strbuf` is an executable byte-backed builder. The
 `std.deque` module is a contract, not a usable container; generic struct
