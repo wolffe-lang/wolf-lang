@@ -295,9 +295,11 @@ fn a_large_frame_exhausting_main_reports_at_every_stack_size() {
     every_size_reports("s1280_large_main", 16384, false);
 }
 
-/// wolf-lang#1280: the same frame in a task, whose guard is 64 KiB. Not the
-/// red row: measured on linux x86-64 before the probes, it reported at
-/// every size of the sweep too. It holds the task half of the clause.
+/// wolf-lang#1280: the same frame in a task, whose guard is 64 KiB. Not a
+/// predicted red: on linux x86-64 before the probes it reported at all but
+/// one size in four sweeps of 34 (that one died by SIGSEGV with nothing
+/// said), so whether it misses depends on more than the size. It holds the
+/// task half of the clause.
 #[cfg(unix)]
 #[test]
 fn a_large_frame_exhausting_a_task_reports_at_every_stack_size() {
