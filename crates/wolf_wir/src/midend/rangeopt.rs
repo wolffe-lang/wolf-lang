@@ -1793,6 +1793,16 @@ fn version_loops(
         plans.push((li, cands));
     }
     stats.range_max_candidates = stats.range_max_candidates.max(plans.len());
+    // Spec A.6.1's cap on candidates per function (wolf-lang#983): each
+    // candidate seeds the whole function per what-if, so the round's work
+    // is candidates × function. Past the cap, loops keep their checks:
+    // the earliest candidates, in the loop analysis's order, are the ones
+    // versioned. Every candidate left out is counted.
+    let cap = th.version_max_candidates as usize;
+    if plans.len() > cap {
+        stats.range_cap_hits += plans.len() - cap;
+        plans.truncate(cap);
+    }
     for (li, cands) in plans {
         let l = &loops.loops[li];
         if let Some((pairs, minted)) = version_one(f, view, &cfg, &doms, l, &cands, stats) {
