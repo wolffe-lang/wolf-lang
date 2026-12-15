@@ -32,6 +32,7 @@ use wolf_span::Span;
 
 use crate::graph::{BindTarget, Binding, Item, Package};
 use crate::prelude;
+use crate::work;
 
 /// One enum that declares the variant a binder name spells.
 #[derive(Clone, Debug)]
@@ -130,6 +131,7 @@ fn node_variants(node: &GreenNode) -> Option<Vec<EnumVariant<'_>>> {
 }
 
 fn home_in(pkg: &Package, item: &Item, enum_name: &str, name: &str) -> Option<VariantHome> {
+    work::count(|w| w.variant_items += 1);
     let src = &pkg.files[item.file].raw.src;
     enum_variants(pkg, item)?.into_iter().find_map(|v| {
         let t = v.name()?;
@@ -190,6 +192,7 @@ pub(crate) fn module_variant_names(pkg: &Package, module: usize) -> HashSet<Stri
     for &fi in &pkg.modules[module].files {
         let unit = &pkg.files[fi];
         for node in unit.parse.root.nodes().filter(|n| n.kind.is_item()) {
+            work::count(|w| w.variant_items += 1);
             insert_variant_names(node, &unit.raw.src, &mut out);
         }
     }
@@ -209,6 +212,7 @@ pub(crate) fn imported_variant_names(pkg: &Package, bindings: &[Binding]) -> Has
             continue;
         };
         if let Some(item) = pkg.tables[*home].get(item_name) {
+            work::count(|w| w.variant_items += 1);
             let src = &pkg.files[item.file].raw.src;
             insert_variant_names(crate::sig::item_node(pkg, item), src, &mut out);
         }
