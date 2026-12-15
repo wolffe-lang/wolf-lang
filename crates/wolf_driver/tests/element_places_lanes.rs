@@ -49,6 +49,10 @@ fn wolf() -> &'static str {
 /// 0.1.42, which carries the fix and takes the ruled arm on every case.
 const PRE_MIRROR_LUPIN: &[&str] = &[];
 
+/// Published 0.1.63 declines Pool places. 0.1.64 runs all three rows,
+/// including the two distinct handles wolf must conservatively alias.
+const PRE_POOL_LUPIN: &[&str] = &["0.1.63"];
+
 /// lupin releases whose `Map` read copies a non-`Copy` value out rather
 /// than moving it, so a later read of that key sees the original
 /// (wolffe-lang/wolf-interp#144). 0.1.41 is is56's head (`02433a0`),
@@ -451,15 +455,16 @@ fn a_non_literal_range_stays_one_place() {
     not_read_by_the_rules("elem_loop_nonliteral_range_mut.lu", "3 12 13\n");
 }
 
-/// Item 2: `Pool` handles are run-time values; lupin declines `Pool`.
+/// Item 2: `Pool` handles are run-time values. Only the interpreter
+/// sees that these two handles are distinct.
 #[test]
 fn two_pool_handles_are_one_place() {
-    let declines = verdict("unsupported");
-    every_lane(
+    every_lane_pinned(
         "elem_pool_handles_one_place.lu",
+        PRE_POOL_LUPIN,
         verdict("fail(E1002)"),
-        declines,
-        declines,
+        verdict("unsupported"),
+        runs("2 12\n"),
     );
 }
 
@@ -622,14 +627,15 @@ fn a_store_through_a_reassigned_key_revives_nothing() {
     );
 }
 
-/// R3 through a `Pool` handle local; lupin declines `Pool` by name.
+/// R3 through a `Pool` handle local.
 #[test]
 fn a_store_through_the_same_pool_handle_revives_the_element() {
-    every_lane(
+    every_lane_pinned(
         "elem_pool_handle_revive.lu",
+        PRE_POOL_LUPIN,
         runs("2\n"),
         verdict("unsupported"),
-        verdict("unsupported"),
+        runs("2\n"),
     );
 }
 
@@ -873,16 +879,15 @@ fn map_header_methods_run_beside_a_read_out_value() {
     every_lane("elem_header_methods_after_move_map.lu", want, want, want);
 }
 
-/// The `Pool` header: `len()` and `is_empty()` after `move p[h]`; lupin
-/// declines `Pool` by name.
+/// The `Pool` header: `len()` and `is_empty()` after `move p[h]`.
 #[test]
 fn pool_header_methods_run_beside_a_moved_element() {
-    let declines = verdict("unsupported");
-    every_lane(
+    every_lane_pinned(
         "elem_header_methods_after_move_pool.lu",
+        PRE_POOL_LUPIN,
         runs("1 1 false\n"),
-        declines,
-        declines,
+        verdict("unsupported"),
+        runs("1 1 false\n"),
     );
 }
 
