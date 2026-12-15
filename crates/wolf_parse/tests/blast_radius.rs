@@ -1369,8 +1369,22 @@ fn line_leading_else_reaches_exactly_one_statement_back() {
     );
 }
 
-fn assert_nightly_case(rel: &str, probe: &[u8], prefix: &[u8], old: &[u8], new: &[u8]) {
-    let (parse, sites) = pinned_case(rel, probe, prefix.len(), old.len(), new);
+/// A nightly mutation pinned by its splice: `new` over the `old` that
+/// starts `prefix.len()` bytes into `probe`. The wreck stays within the
+/// tight bound; past that, it is one report, at the splice, and the
+/// statement after it (`next`: its kind, and the text it starts with in
+/// the original file) is read clean where the splice moved it.
+fn assert_nightly_case(
+    rel: &str,
+    probe: &[u8],
+    prefix: &[u8],
+    old: &[u8],
+    new: &[u8],
+    next: (wolf_ast::SyntaxKind, &[u8]),
+) {
+    let f = corpus_root().join(rel);
+    let src = std::fs::read(&f).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+    let (parse, sites) = sites_of(&f, &src, probe, prefix.len(), old.len(), new);
     assert!(
         !sites.is_empty(),
         "{rel}: the mutation must still be diagnosed"
@@ -1380,6 +1394,29 @@ fn assert_nightly_case(rel: &str, probe: &[u8], prefix: &[u8], old: &[u8], new: 
         worst <= 3,
         "{rel}: {worst} added cascade diagnostics at one wreck site (max 3): {:?}",
         parse.diagnostics
+    );
+    let splice = src.windows(probe.len()).position(|w| w == probe).unwrap() + prefix.len();
+    let report = &sites[0][0].primary.span;
+    assert!(
+        sites.len() == 1
+            && sites[0].len() == 1
+            && report.lo as usize >= splice
+            && report.hi as usize <= splice + new.len(),
+        "{rel}: one report, at the splice: {:?}",
+        parse.diagnostics
+    );
+    let (kind, text) = next;
+    let at = src
+        .windows(text.len())
+        .position(|w| w == text)
+        .unwrap_or_else(|| panic!("{rel} still spells {:?}", String::from_utf8_lossy(text)));
+    assert!(at >= splice + old.len(), "{rel}: `next` follows the splice");
+    let moved = (at + new.len() - old.len()) as u32;
+    let stmt = find_start(&parse.root, kind, moved)
+        .unwrap_or_else(|| panic!("{rel}: no {kind:?} starts at {moved} after the wreck"));
+    assert!(
+        !has_damage(stmt),
+        "{rel}: the {kind:?} after the wreck is read clean"
     );
 }
 
@@ -1393,6 +1430,10 @@ fn nightly_missing_var_value_does_not_rekey_next_call() {
         b"var valid_handle = ",
         b"false",
         b" , ",
+        (
+            wolf_ast::SyntaxKind::ExprStmt,
+            b"fs_set_times_fd(999999, 0, -1,",
+        ),
     );
 }
 
@@ -1406,6 +1447,7 @@ fn nightly_missing_in_does_not_rekey_for_body() {
         b"for m ",
         b"in",
         b" match ",
+        (wolf_ast::SyntaxKind::AssignStmt, b"m[\"k\"] = 9"),
     );
 }
 
@@ -1419,5 +1461,6 @@ fn nightly_missing_callee_does_not_rekey_arguments() {
         b"let b = ",
         b"tag",
         b" , ",
+        (wolf_ast::SyntaxKind::ExprStmt, b"print(\"{a} {b}\")"),
     );
 }
