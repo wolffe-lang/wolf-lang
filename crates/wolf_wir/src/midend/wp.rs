@@ -176,14 +176,17 @@ pub fn optimize_whole_program(
             .insert(f.name.clone());
     }
     let modules = by_home.len();
+    // Each function's peers are borrowed, not cloned: a clone per function
+    // copied the whole home module's names (wolf-lang#1415).
+    let no_peers: BTreeSet<String> = BTreeSet::new();
     // One context per step: the function set is fixed inside a step,
     // and dedup changes it between steps (wolf-lang#1413).
     let mut ctx = PhaseCtx::default();
     for fid in super::inline::bottom_up_order(m) {
         let home = homes.home_of(&m.funcs[fid].name).to_string();
-        let peers = by_home.get(&home).cloned().unwrap_or_default();
+        let peers = by_home.get(&home).unwrap_or(&no_peers);
         let scope = Scope {
-            allow: Some(&peers),
+            allow: Some(peers),
             imported: None,
             homes: Some(homes),
             hot: None, // step 1 runs unprofiled — see the module docs
@@ -212,9 +215,11 @@ pub fn optimize_whole_program(
     // (Placed at 5.5 first; the pgo suite caught the hash split —
     // a profile recorded against the published index stopped
     // matching step 3.)
-    let pre_index = super::summary::summarize(m, homes);
+    // One analysis serves both: the summary and the minter read the same
+    // module state (wolf-lang#1415).
+    let ipr = interproc::analyze_counted(m, &mut stats.ipr);
+    let pre_index = super::summary::summarize_with(m, homes, &ipr);
     let digest_prefix = u64::from_str_radix(&pre_index.digest()[..16], 16).unwrap_or(0);
-    let ipr = interproc::analyze(m);
     let (minted, ipr_facts) = interproc::mint(m, &ipr, digest_prefix);
     // The audit runs HERE — against the module the fixpoint read and
     // the mint described — not after the re-opt below: a fact may FEED
@@ -250,7 +255,7 @@ pub fn optimize_whole_program(
     }
 
     // ---- 3./4. summaries, clusters, imports ----------------------------
-    let mut summary = super::summary::summarize(m, homes);
+    let mut summary = super::summary::summarize_counted(m, homes, &mut stats.ipr);
     // The profile enters here, by content hash. With no profile this is
     // skipped entirely and every `hot=` stays `-`, so everything below
     // is the unprofiled pipeline unchanged.
@@ -290,7 +295,7 @@ pub fn optimize_whole_program(
     dead_function_elim(m, &mut stats);
     stats.insts_after = count_insts(m);
     verify_module(m)?;
-    let mut summary = super::summary::summarize(m, homes);
+    let mut summary = super::summary::summarize_counted(m, homes, &mut stats.ipr);
     // Re-match against the FINAL bodies: the published index's `hot=`
     // describes what the backend will see, and the coverage reported
     // here is the number `wolf profile show` and the driver's stale
@@ -377,6 +382,23 @@ pub fn owner<'a>(clusters: &'a [Cluster], func: &str) -> Option<&'a Cluster> {
     clusters
         .iter()
         .find(|c| c.members.iter().any(|m| m == func))
+}
+
+/// The functions of `m` no cluster owns, in FuncId order: what the
+/// driver hands to the cluster that owns `main` (functions minted after
+/// clustering). One set of every member answers each function, where
+/// [`owner`] per function searched every cluster's members
+/// (wolf-lang#1415).
+pub fn unowned(m: &Module, clusters: &[Cluster]) -> Vec<FuncId> {
+    let owned: BTreeSet<&str> = clusters
+        .iter()
+        .flat_map(|c| c.members.iter().map(String::as_str))
+        .collect();
+    m.funcs
+        .iter()
+        .filter(|(_, f)| !owned.contains(f.name.as_str()))
+        .map(|(id, _)| id)
+        .collect()
 }
 
 /// Resolve a cluster's members to ids in `m`, in FuncId order.

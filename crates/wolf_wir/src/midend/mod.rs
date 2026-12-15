@@ -66,7 +66,9 @@ use crate::types::TypeInterner;
 use crate::verify::{ErrClass, Invalidation, PassCtx, VerifyError, verify_function, verify_module};
 
 pub use rangeopt::HOT_LOOP_NOTE;
-pub use wp::{WholeProgram, WpStats, branch_weights, member_ids, optimize_whole_program, owner};
+pub use wp::{
+    WholeProgram, WpStats, branch_weights, member_ids, optimize_whole_program, owner, unowned,
+};
 
 /// The ONE tunable table (target 2 + amendment 4): every heuristic
 /// threshold the mid-end consults, in one place, adjusted by `8e6216b`'s
@@ -306,6 +308,8 @@ pub struct OptStats {
     pub ws_bodies: usize,
     /// Instructions those evaluations walked.
     pub ws_insts: usize,
+    /// The interprocedural analysis's work (wolf-lang#1415).
+    pub ipr: interproc::IprWork,
 }
 
 impl OptStats {
@@ -398,6 +402,11 @@ impl std::fmt::Display for OptStats {
             self.header_bail_alias,
             self.header_bail_call,
             self.header_bail_shape
+        )?;
+        write!(
+            f,
+            "\n  interproc: {} run(s), {} name comparison(s), {} call-site visit(s)",
+            self.ipr.runs, self.ipr.name_compares, self.ipr.site_visits
         )?;
         write!(
             f,
