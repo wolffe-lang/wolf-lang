@@ -433,6 +433,21 @@ law: `.docs/refs/papers/swift-ownership-manifesto.md`.
   `mut_claim_operand_read.lu`, `mut_claim_two_phase_reads.lu` (reads
   that run) and `mut_claim_arg_block_write.lu`,
   `mut_claim_arg_block_move.lu` (a write and a move, refused).
+  A non-`Copy` place passed `read` is not two-phase: its lend begins
+  when its argument is evaluated, because the callee reads the value it
+  was given (`[mem.tier0.mode.read]`). A receiver passed `read` is the
+  call's first argument. A later argument may read the lent place, or
+  lend it `read` again one call down, but may not write it, move it, or
+  claim it (`mut`, `take`), directly or in a call it makes: each is
+  E1002, as beside a `mut` claim, so `f(g[0], { (mut g[0]).push(5); 0 })`
+  is refused. An inner call's own `read` lend ends when it returns, and a
+  `Copy` value passed `read` is copied when it is evaluated and lends
+  nothing, so a later argument may write either place. Decided
+  2026-12-09 (wolffe-lang/wolf-lang#1275): through 0.2.46 the compiler
+  ran the program above, the callee seeing the list as the later
+  argument left it, and lupin 0.1.63 trapped `exclusivity`. Witnesses
+  `corpus/memory/read_lend_later_arg_claim.lu` (refused) and
+  `read_lend_later_arg_legal.lu` (what still runs).
 
 ### Local borrows `[mem.tier0.borrow]`
 
