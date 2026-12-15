@@ -531,13 +531,17 @@ pub(crate) fn bindings_for(pkg: &Package, module: usize, file: usize) -> &[Bindi
 
 /// The AST node of a module item (by its recorded decl ordinal).
 pub(crate) fn item_node<'a>(pkg: &'a Package, item: &crate::graph::Item) -> &'a GreenNode {
-    pkg.files[item.file]
+    let mut steps = 0;
+    let node = pkg.files[item.file]
         .parse
         .root
         .nodes()
+        .inspect(|_| steps += 1)
         .filter(|n| n.kind.is_item())
         .nth(item.decl)
-        .expect("item decl index valid")
+        .expect("item decl index valid");
+    crate::work::count(|w| w.item_steps += steps);
+    node
 }
 
 /// Signature-and-type lowering context, shared by [`build_sigs`] and
