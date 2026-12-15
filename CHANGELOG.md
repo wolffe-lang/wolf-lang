@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Release builds of functions with many loops no longer pay the
+  function's dominator depth per range query** (wolf-lang#983). Range
+  analysis's loop versioning seeds a range environment over the whole
+  function for every what-if it tries, and each query in it walked the
+  block's whole dominator chain and scanned every terminator for a
+  parameter's incoming edges, so a function of sequential loops cost
+  loops × branches × depth. Each environment now indexes the edges into
+  every block once, the dominator tree answers dominance by preorder and
+  postorder spans, and the π refinements on a dominator chain are kept
+  per block once they are final. The analysis computes the same ranges
+  and the emitted code is unchanged. Versioning stays quadratic in the
+  loops of one function, the pass's declared bound for now:
+  `crates/wolf_wir/tests/rangeopt_work.rs` holds every rangeopt counter
+  (`WOLF_MIDEND_STATS`: seedings, branches seeded, chain steps, edge
+  steps) to at most 4.5 times the work per doubling.
+
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
   `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
