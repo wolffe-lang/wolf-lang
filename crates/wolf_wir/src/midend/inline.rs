@@ -97,6 +97,10 @@ impl Scope<'_> {
 /// Bottom-up (callees-first) traversal order of the module call graph.
 /// Deterministic: DFS post-order from each function in id order.
 pub(crate) fn bottom_up_order(m: &Module) -> Vec<FuncId> {
+    bottom_up_order_counted(m, &mut 0)
+}
+
+pub(super) fn bottom_up_order_counted(m: &Module, walked: &mut usize) -> Vec<FuncId> {
     let by_name: HashMap<&str, FuncId> = m
         .funcs
         .iter()
@@ -112,7 +116,7 @@ pub(crate) fn bottom_up_order(m: &Module) -> Vec<FuncId> {
             stack.push((root, 0));
         }
         while let Some(&(fid, i)) = stack.last() {
-            let callees = callee_ids(m, fid, &by_name);
+            let callees = callee_ids(m, fid, &by_name, walked);
             if i < callees.len() {
                 stack.last_mut().expect("nonempty").1 += 1;
                 let c = callees[i];
@@ -128,12 +132,18 @@ pub(crate) fn bottom_up_order(m: &Module) -> Vec<FuncId> {
     order
 }
 
-fn callee_ids(m: &Module, fid: FuncId, by_name: &HashMap<&str, FuncId>) -> Vec<FuncId> {
+fn callee_ids(
+    m: &Module,
+    fid: FuncId,
+    by_name: &HashMap<&str, FuncId>,
+    walked: &mut usize,
+) -> Vec<FuncId> {
     let f = &m.funcs[fid];
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
+            *walked += 1;
             if f.insts[inst].op != Opcode::Call {
                 continue;
             }
@@ -207,13 +217,18 @@ pub(crate) fn run(
     scope: Scope<'_>,
 ) -> Result<bool, VerifyError> {
     // ---- phase 1: decide (immutable module) ------------------------------
-    let by_name: HashMap<String, FuncId> =
-        m.funcs.iter().map(|(id, f)| (f.name.clone(), id)).collect();
+    let work = stats.census.last_mut().expect("inline step");
+    let mut by_name = HashMap::with_capacity(m.funcs.len());
+    for (id, f) in m.funcs.iter() {
+        work.names += 1;
+        by_name.insert(f.name.clone(), id);
+    }
     // Module-wide call-site counts (the single-use bonus).
     let mut site_count: HashMap<FuncId, u32> = HashMap::new();
     for (_, f) in m.funcs.iter() {
         for &b in &f.layout {
             for &inst in &f.blocks[b].insts {
+                work.insts += 1;
                 if f.insts[inst].op == Opcode::Call
                     && let Aux::Callee(ef) = f.insts[inst].aux
                     && let Some(&cid) = by_name.get(&f.ext_funcs[ef].name)
