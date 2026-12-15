@@ -106,6 +106,17 @@
   (`2000000000 * 2 / 4`). Annotate the binding (`let hour: int = …`) for
   the wider value.
 
+- **The recursive-type check ends on a type that grows its argument**
+  (wolf-lang#1081, `[type.rec]`). `enum L[T] { Nil, Cons(T, L[(T, T)]) }`
+  holds an `L[(T, T)]` inline, which holds another, and so on, so no
+  instance repeats. The check reports nothing for such a type, as the
+  clause says, but it followed the growing instances without end on every
+  machine, used or not. It now ends: it visits a type once for each member,
+  and it does not expand an instance whose arguments have grown from an
+  earlier instance of the same type. A cycle that repeats a type is
+  reported as before. The driver tests over the front-end rows give each
+  machine 300 s per row.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
