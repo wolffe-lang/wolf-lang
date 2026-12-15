@@ -189,6 +189,31 @@ impl ClifBackend {
         flags
             .set("preserve_frame_pointers", "true")
             .map_err(|e| BackendError::Internal(e.to_string()))?;
+        // wolf-lang#1280 (`[conf.trap.stack]`): a frame larger than 4 KiB
+        // is probed as it is made, a word touched in every 4 KiB of it
+        // from the top down, so the first touch past a thread's stack
+        // lands in the runtime's guard (one page below the main thread's
+        // stack, 64 KiB below a task's) and is reported `stack-overflow`
+        // with exit 134. Unprobed, one move of the stack pointer made the
+        // whole frame and its first touch could land below the guard: a
+        // fault the guard does not own, which the host's default ended as
+        // SIGSEGV with nothing said (or a write into whatever was mapped
+        // below the guard). Inline probes, since the outline strategy
+        // calls a routine the runtime does not carry; 4 KiB is at most a
+        // page on every host the tier serves. A smaller frame is
+        // unchanged. Hosted targets only: the freestanding target's stacks
+        // are its kernel's.
+        if !target.is_freestanding() {
+            for (name, value) in [
+                ("enable_probestack", "true"),
+                ("probestack_strategy", "inline"),
+                ("probestack_size_log2", "12"),
+            ] {
+                flags
+                    .set(name, value)
+                    .map_err(|e| BackendError::Internal(format!("{name}={value}: {e}")))?;
+            }
+        }
         // Actual block boundaries constrain return decoding; metadata only,
         // never a machine-code optimization or an inferred byte pattern.
         flags
