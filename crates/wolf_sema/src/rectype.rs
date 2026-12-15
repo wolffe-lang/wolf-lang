@@ -16,9 +16,15 @@
 //! A generic struct or enum is walked at its arguments: its field types
 //! are substituted (`struct Box[T] { v: T }` makes `Box[L]` hold an `L`
 //! inline, and `struct Bag[T] { items: List[T] }` does not), and a type is
-//! on the cycle when the same instantiation recurs. A recursion that only
-//! grows its arguments (`L[T]` holding `L[(T, T)]`) never recurs exactly;
-//! the walk stops at a fixed depth and reports nothing for it.
+//! on the cycle when the same instantiation recurs. A recursion that grows
+//! its arguments (`L[T]` holding `L[(T, T)]`, wolf-lang#1081) never recurs
+//! exactly, so the declarations are read first: a type whose own
+//! declaration reaches another value of itself inline, at any arguments,
+//! holds one at every instantiation, and a second instance of it on the
+//! walk is a cycle. A type nested in its own argument (`Box[Box[int]]`)
+//! reaches the inner one through the argument, not its declaration, and
+//! is no cycle. Each member's walk visits a type once, so a large
+//! argument is walked in the size of its spelling, not of its expansion.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,6 +44,9 @@ struct Frame {
     ty: TyId,
     node: (usize, String),
     member: Span,
+    /// The types this member's walk has visited: a second visit, with the
+    /// same stack below it, would find the same cycles.
+    seen: BTreeSet<TyId>,
 }
 
 struct Walk<'a> {
@@ -46,6 +55,9 @@ struct Walk<'a> {
     stack: Vec<Frame>,
     reported: BTreeSet<Vec<(usize, String)>>,
     out: Vec<Diagnostic>,
+    /// The types whose own declaration reaches another value of the same
+    /// type inline ([`self_reaching`]).
+    growing: BTreeSet<(usize, String)>,
 }
 
 /// E0404 for every by-value cycle among the package's struct, enum and
@@ -58,6 +70,7 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables) -> Vec<Diagnostic> {
         stack: Vec::new(),
         reported: BTreeSet::new(),
         out: Vec::new(),
+        growing: self_reaching(pkg, sigs),
     };
     for &m in &pkg.topo {
         for item in &pkg.tables[m].items {
@@ -87,6 +100,20 @@ impl Walk<'_> {
     /// type walked with this type on the stack.
     fn nominal(&mut self, ty: TyId, module: usize, name: &str) {
         if let Some(at) = self.stack.iter().position(|f| f.ty == ty) {
+            self.report(at);
+            return;
+        }
+        // wolf-lang#1081: a type whose declaration reaches itself inline
+        // holds another instance of itself at any arguments, so meeting it
+        // again is a cycle unless the walk reached it through the nearer
+        // instance's own arguments (`Box[Box[int]]`).
+        if self.growing.contains(&(module, name.to_string()))
+            && let Some(at) = self
+                .stack
+                .iter()
+                .rposition(|f| f.node.0 == module && f.node.1 == name)
+            && !in_args(&self.table, self.stack[at].ty, ty)
+        {
             self.report(at);
             return;
         }
@@ -121,6 +148,7 @@ impl Walk<'_> {
                 ty,
                 node: (module, name.to_string()),
                 member: span,
+                seen: BTreeSet::new(),
             });
             for t in tys {
                 let t = if map.is_empty() {
@@ -136,6 +164,11 @@ impl Walk<'_> {
 
     /// Walk what a type holds inline.
     fn inline(&mut self, ty: TyId) {
+        if let Some(top) = self.stack.last_mut()
+            && !top.seen.insert(ty)
+        {
+            return;
+        }
         match self.table.kind(ty).clone() {
             TyKind::Nominal { module, name, .. } => self.nominal(ty, module as usize, &name),
             TyKind::Tuple(ts) => {
@@ -197,4 +230,153 @@ impl Walk<'_> {
             )),
         );
     }
+}
+
+/// The inline children of `ty`, as [`Walk::inline`] walks them, with a
+/// nominal's arguments where `params` says which of them it holds inline
+/// (`None`: all of them).
+fn inline_children(
+    table: &TypeTable,
+    ty: TyId,
+    params: impl Fn(usize, &str) -> Option<BTreeSet<usize>>,
+) -> Vec<TyId> {
+    match table.kind(ty) {
+        TyKind::Nominal { module, name, args } => match params(*module as usize, name) {
+            Some(held) => held.iter().filter_map(|&i| args.get(i).copied()).collect(),
+            None => args.clone(),
+        },
+        TyKind::Tuple(ts) => ts.clone(),
+        TyKind::ErrUnion(ok, row) => vec![*ok, *row],
+        TyKind::Row { tags, .. } => tags.iter().flat_map(|(_, p)| p.iter().copied()).collect(),
+        TyKind::Wrapping(t) | TyKind::Distinct(t) | TyKind::Range(t) => vec![*t],
+        _ => Vec::new(),
+    }
+}
+
+/// Does `inner` occur in one of `outer`'s arguments, through the inline
+/// steps and nominal arguments? Then the walk reached it through
+/// `outer`'s arguments (`Box[int]` inside `Box[Box[int]]`).
+fn in_args(table: &TypeTable, outer: TyId, inner: TyId) -> bool {
+    let mut todo = match table.kind(outer) {
+        TyKind::Nominal { args, .. } => args.clone(),
+        _ => return false,
+    };
+    let mut seen = BTreeSet::new();
+    while let Some(t) = todo.pop() {
+        if t == inner {
+            return true;
+        }
+        if seen.insert(t) {
+            todo.extend(inline_children(table, t, |_, _| None));
+        }
+    }
+    false
+}
+
+/// wolf-lang#1081: the struct, enum and `distinct` types whose own
+/// declaration reaches another value of the same type inline, at any
+/// arguments: `enum L[T] { Nil, Cons(T, L[(T, T)]) }`, or `L` holding a
+/// `Box[L[T]]` with `struct Box[T] { v: T }`. Read from the declarations
+/// alone: first which parameters each generic type holds inline (`Box`
+/// holds its `T`, `struct Bag[T] { items: List[T] }` does not), then the
+/// types each declaration reaches inline, through those parameters too.
+/// Such a type holds another instance of itself at every instantiation,
+/// so none has a finite size.
+fn self_reaching(pkg: &Package, sigs: &SigTables) -> BTreeSet<(usize, String)> {
+    type Key = (usize, String);
+    let table = &sigs.table;
+    // Each declaration's parameters and member types.
+    let mut decls: BTreeMap<Key, (Vec<String>, Vec<TyId>)> = BTreeMap::new();
+    for &m in &pkg.topo {
+        for item in &pkg.tables[m].items {
+            let decl = match sigs.get(m, &item.name) {
+                Some(ItemSig::Struct(ss)) => (
+                    ss.generics.clone(),
+                    ss.fields.iter().map(|f| f.ty).collect(),
+                ),
+                Some(ItemSig::Enum {
+                    variants, generics, ..
+                }) => (
+                    generics.clone(),
+                    variants
+                        .iter()
+                        .flat_map(|v| v.payload.iter().copied())
+                        .collect(),
+                ),
+                Some(ItemSig::Distinct { base, .. }) => (Vec::new(), vec![*base]),
+                _ => continue,
+            };
+            decls.insert((m, item.name.clone()), decl);
+        }
+    }
+    // The parameters each declaration holds inline: a least fixpoint, as a
+    // parameter is held through another type only where that type holds
+    // its own.
+    let mut held: BTreeMap<Key, BTreeSet<usize>> = BTreeMap::new();
+    loop {
+        let mut changed = false;
+        for (key, (generics, members)) in &decls {
+            if generics.is_empty() {
+                continue;
+            }
+            let mut todo = members.clone();
+            let mut seen = BTreeSet::new();
+            let mut found = BTreeSet::new();
+            while let Some(t) = todo.pop() {
+                if !seen.insert(t) {
+                    continue;
+                }
+                if let TyKind::Rigid(r) = table.kind(t)
+                    && let Some(i) = generics.iter().position(|g| g == r)
+                {
+                    found.insert(i);
+                }
+                todo.extend(inline_children(table, t, |m, n| {
+                    Some(held.get(&(m, n.to_string())).cloned().unwrap_or_default())
+                }));
+            }
+            let entry = held.entry(key.clone()).or_default();
+            for i in found {
+                changed |= entry.insert(i);
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    // The types each declaration reaches inline.
+    let mut reach: BTreeMap<&Key, BTreeSet<Key>> = BTreeMap::new();
+    for (key, (_, members)) in &decls {
+        let mut todo = members.clone();
+        let mut seen = BTreeSet::new();
+        let mut heads = BTreeSet::new();
+        while let Some(t) = todo.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            if let TyKind::Nominal { module, name, .. } = table.kind(t) {
+                heads.insert((*module as usize, name.clone()));
+            }
+            todo.extend(inline_children(table, t, |m, n| {
+                Some(held.get(&(m, n.to_string())).cloned().unwrap_or_default())
+            }));
+        }
+        reach.insert(key, heads);
+    }
+    // A declaration on a cycle of that relation reaches itself.
+    let mut out = BTreeSet::new();
+    for key in decls.keys() {
+        let mut todo: Vec<&Key> = reach.get(key).into_iter().flatten().collect();
+        let mut seen = BTreeSet::new();
+        while let Some(k) = todo.pop() {
+            if k == key {
+                out.insert(key.clone());
+                break;
+            }
+            if seen.insert(k) {
+                todo.extend(reach.get(k).into_iter().flatten());
+            }
+        }
+    }
+    out
 }
