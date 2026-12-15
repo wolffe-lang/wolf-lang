@@ -1053,6 +1053,11 @@ rows/eu_bind_empty_row.lu: lowers
 rows/eu_bind_empty_row_handled.lu: lowers
 rows/eu_bind_empty_row_unit.lu: lowers
 rows/eu_main_err_exit.lu: lowers
+rows/field_plain_value.lu: lowers
+rows/field_plain_value_assign.lu: lowers
+rows/field_plain_value_init.lu: lowers
+rows/field_plain_value_mismatch.lu: not mem-clean (pre-wir rungs own it)
+rows/field_row_value_control.lu: lowers
 rows/first_list_literal_sum.lu: lowers
 rows/handler_diverge_call.lu: lowers
 rows/handler_diverge_trap.lu: lowers
