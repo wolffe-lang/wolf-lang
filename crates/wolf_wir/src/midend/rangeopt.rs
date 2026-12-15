@@ -130,6 +130,14 @@ const AFFINE_DEPTH: usize = 4;
 /// interval algebra cannot overflow.
 const INF: i128 = 1i128 << 100;
 
+thread_local! {
+    /// The pass's oracle mode (spec A.3.2), on for a run with
+    /// `verify_each`: every range context the run builds checks each
+    /// memoized π chain against the full walk. Off, a query costs what
+    /// the memo costs, which is what row S4 measures.
+    static ORACLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub(crate) fn run(
     m: &mut Module,
     fid: FuncId,
@@ -163,7 +171,8 @@ fn run_with_metrics(
     stats: &mut OptStats,
     count_metrics: bool,
 ) -> Result<bool, VerifyError> {
-    run_managed(m, fid, "rangeopt", verify_each, |f, view, _ctx| {
+    let oracle = ORACLE.replace(verify_each);
+    let result = run_managed(m, fid, "rangeopt", verify_each, |f, view, _ctx| {
         let mut changed = false;
         // Round 1: eliminate what the current ranges prove; count the
         // hot-loop candidates while we are at it.
@@ -194,7 +203,9 @@ fn run_with_metrics(
             }
         }
         changed
-    })
+    });
+    ORACLE.set(oracle);
+    result
 }
 
 // ------------------------------------------------------------ ranges ----
@@ -250,6 +261,8 @@ struct RangeCx<'a> {
     /// Values with a π entry at a block their definition does not
     /// dominate (none in verified SSA): their chain walks go to the root.
     stray: HashSet<Value>,
+    /// Oracle mode ([`ORACLE`]) as the context was built.
+    oracle: bool,
     /// Trip-count bounds per loop header (`76820c5`), memoized: how many
     /// times the header's back edges can be traversed.
     trip: HashMap<Block, Option<i128>>,
@@ -337,6 +350,7 @@ impl<'a> RangeCx<'a> {
             frontier: 0,
             cum: HashMap::new(),
             stray: HashSet::new(),
+            oracle: ORACLE.get(),
             trip: HashMap::new(),
             trip_busy: HashSet::new(),
             work: RangeWork {
@@ -1151,16 +1165,18 @@ impl<'a> RangeCx<'a> {
                 self.cum.insert((b, v), acc);
             }
         }
-        debug_assert_eq!(
-            acc,
-            self.chain_pi_walk(v, block),
-            "rangeopt: the memoized π chain of {v:?} at {block:?} differs from the walk"
-        );
+        if self.oracle {
+            assert_eq!(
+                acc,
+                self.chain_pi_walk(v, block),
+                "rangeopt: the memoized π chain of {v:?} at {block:?} differs from the walk"
+            );
+        }
         acc
     }
 
     /// [`Self::chain_pi`] the long way, uncounted: the whole chain to the
-    /// root. Debug builds check every answer against it.
+    /// root. Oracle mode checks every answer against it.
     fn chain_pi_walk(&self, v: Value, block: Block) -> Range {
         let mut acc: Range = (i128::MIN, i128::MAX);
         let mut cur = Some(block);
@@ -1774,6 +1790,7 @@ fn version_loops(
         }
         plans.push((li, cands));
     }
+    stats.range_max_candidates = stats.range_max_candidates.max(plans.len());
     for (li, cands) in plans {
         let l = &loops.loops[li];
         if let Some((pairs, minted)) = version_one(f, view, &cfg, &doms, l, &cands, stats) {

@@ -321,6 +321,13 @@ pub struct OptStats {
     /// with the dominator steps that sorted them into entry and back
     /// edges.
     pub range_edge_steps: usize,
+    /// The most versioning candidates (call-free innermost loops with an
+    /// unproven check) one function offered in one round: a MAXIMUM over
+    /// the run, not a sum (wolf-lang#983).
+    pub range_max_candidates: usize,
+    /// Candidate loops not versioned because their function's round had
+    /// more candidates than `Thresholds::version_max_candidates`.
+    pub range_cap_hits: usize,
 }
 
 impl OptStats {
@@ -473,6 +480,11 @@ impl std::fmt::Display for OptStats {
             f,
             "\n  rangeopt work: {} seeding(s), {} branch(es) seeded, {} chain step(s), {} edge step(s)",
             self.range_seeds, self.range_branches, self.range_chain_steps, self.range_edge_steps
+        )?;
+        write!(
+            f,
+            "\n  rangeopt versioning: at most {} candidate loop(s) in one function, {} over the cap",
+            self.range_max_candidates, self.range_cap_hits
         )
     }
 }
