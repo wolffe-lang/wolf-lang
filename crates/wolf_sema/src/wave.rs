@@ -57,6 +57,7 @@ use crate::check::{BodyRef, TypedBody};
 use crate::graph::{BindTarget, Package, Vis, pattern_names};
 use crate::prelude;
 use crate::types::{Prim, TyKind, render};
+use crate::work;
 
 // ===================================================== resolve rung ==
 
@@ -125,6 +126,7 @@ impl Wave<'_> {
     // ------------------------------------------------------ items --
 
     fn item(&mut self, node: &GreenNode) {
+        work::count(|w| w.wave_nodes += 1);
         // W0313 — a `pub` item (not `pub(pkg)`) with no `///` above it.
         // Impl blocks are not named exports and stay out of scope.
         if node.kind != SyntaxKind::ImplDecl {
@@ -776,6 +778,7 @@ impl Wave<'_> {
             .collect();
         let last = stmts.len().saturating_sub(1);
         for (i, s) in stmts.iter().enumerate() {
+            work::count(|w| w.wave_nodes += 1);
             match s.kind {
                 SyntaxKind::ExprStmt => {
                     // W0306 — a bare prefix-operator statement (the
@@ -931,6 +934,7 @@ impl Wave<'_> {
     }
 
     fn expr(&mut self, e: &GreenNode) {
+        work::count(|w| w.wave_nodes += 1);
         match e.kind {
             SyntaxKind::Block => {
                 self.block(e);
@@ -1317,6 +1321,7 @@ fn first_token(node: &GreenNode) -> Option<&GreenToken> {
 
 /// Visit every token beneath `node`, depth-first.
 fn all_tokens(node: &GreenNode, f: &mut impl FnMut(&GreenToken)) {
+    work::count(|w| w.wave_nodes += 1);
     for child in &node.children {
         match child {
             wolf_ast::Child::Token(t) => f(t),
@@ -1491,6 +1496,7 @@ pub(crate) fn descendants(node: &GreenNode) -> impl Iterator<Item = &GreenNode> 
     stack.reverse();
     std::iter::from_fn(move || {
         let n = stack.pop()?;
+        work::count(|w| w.wave_nodes += 1);
         let mut kids: Vec<&GreenNode> = n.nodes().collect();
         kids.reverse();
         stack.extend(kids);
