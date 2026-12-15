@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **A packed field is read and written at the alignment its offset
+  keeps** (wolf-lang#1297). A `mut` argument's storage, a list element, a
+  map entry and a closure's captures lay a struct's fields out with no
+  padding, so `struct S { a: int, b: bool, c: int }` puts `c` at byte 9.
+  The release tier's LLVM IR and the native tier's Cranelift loaded and
+  stored such a field as if it were 8-aligned, which LLVM treats as
+  undefined behaviour; the reported program still printed the right
+  answer on arm64, which tolerates the misaligned access. Each field is
+  now accessed with the alignment its
+  offset leaves (`align 1` for `c`), and a field whose address is below
+  its own type's alignment, lent onward as `mut` (`f(mut outer.inner.a)`
+  where `inner` follows a `bool`), is lent through an aligned slot and
+  stored back after the call, so a callee keeps relying on its
+  parameter's natural alignment. A naturally aligned field, and every
+  read lend, is unchanged. Rows: `crates/wolf_driver/tests/packed_access.rs`
+  (the release IR, with the mid-end and without it) and
+  `lower_shapes::packed_field_accesses_state_their_alignment` (the
+  lowered WIR both tiers read).
+
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
   `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
