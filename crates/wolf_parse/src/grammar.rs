@@ -1039,13 +1039,7 @@ pub(crate) const BINDING_HEADER_NOTE: &str = "write `if let name = value; condit
 /// arguments became a broken pattern, three more reports for one
 /// missing value (wolf-lang#1231).
 fn binder_separator(p: &Parser<'_>) -> bool {
-    if !p.at_punct(Punct::Comma) {
-        return false;
-    }
-    if p.prev_kind() != Some(TokenKind::Punct(Punct::Eq)) {
-        return true;
-    }
-    p.nth(1) == TokenKind::Ident && matches!(p.nth(2), TokenKind::Punct(Punct::Eq | Punct::Colon))
+    p.at_punct(Punct::Comma)
 }
 
 pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: SyntaxKind) {
