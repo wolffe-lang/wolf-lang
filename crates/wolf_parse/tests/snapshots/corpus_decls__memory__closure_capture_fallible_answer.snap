@@ -1,0 +1,7 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 534..603 name=check body=Block
+FnDecl 605..741 name=make body=Block
+FnDecl 743..936 name=main body=Block
