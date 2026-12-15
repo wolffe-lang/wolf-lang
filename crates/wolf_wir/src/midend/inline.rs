@@ -208,6 +208,90 @@ struct Plan {
     region_map: HashMap<RegionId, RegionId>,
 }
 
+/// The name index and direct-call counts read by the single-use rule
+/// (wolf-lang#1414). Names and ids are fixed for one pipeline step.
+/// `calls[f]` has one entry per internal direct call in f's layout,
+/// including repeats and self calls, independent of the inline horizon.
+/// Thus the old contribution survives even an in-place body rewrite.
+///
+/// Budget: F names and N instructions on first use, then the old calls
+/// and one scan of each replacement body. At most twelve passes commit
+/// per function per step, so `CensusWork::insts` is at most 13 times
+/// the sum of the functions' peak layout sizes. No iteration or cap.
+pub(super) struct Census {
+    by_name: HashMap<String, FuncId>,
+    site_count: Vec<u32>,
+    calls: Vec<Vec<FuncId>>,
+}
+
+impl Census {
+    pub(super) fn new(m: &Module, work: &mut super::CensusWork) -> Self {
+        let mut by_name = HashMap::with_capacity(m.funcs.len());
+        for (id, f) in m.funcs.iter() {
+            work.names += 1;
+            by_name.insert(f.name.clone(), id);
+        }
+        let mut census = Self {
+            by_name,
+            site_count: vec![0; m.funcs.len()],
+            calls: vec![Vec::new(); m.funcs.len()],
+        };
+        for (id, f) in m.funcs.iter() {
+            census.replace(id, f, work);
+        }
+        census
+    }
+
+    pub(super) fn replace(&mut self, fid: FuncId, f: &Function, work: &mut super::CensusWork) {
+        let calls = &mut self.calls[fid.index()];
+        for cid in calls.drain(..) {
+            self.site_count[cid.index()] -= 1;
+        }
+        for &b in &f.layout {
+            for &inst in &f.blocks[b].insts {
+                work.insts += 1;
+                if f.insts[inst].op == Opcode::Call
+                    && let Aux::Callee(ef) = f.insts[inst].aux
+                    && let Some(&cid) = self.by_name.get(&f.ext_funcs[ef].name)
+                {
+                    self.site_count[cid.index()] += 1;
+                    calls.push(cid);
+                }
+            }
+        }
+    }
+
+    /// Independent oracle: the old full recount, without charging its
+    /// work to the production counters.
+    fn verify(&self, m: &Module, caller: &str) {
+        let by_name: HashMap<String, FuncId> =
+            m.funcs.iter().map(|(id, f)| (f.name.clone(), id)).collect();
+        assert_eq!(self.by_name, by_name, "inline name index for `{caller}`");
+        let mut sites = vec![0u32; m.funcs.len()];
+        for f in m.funcs.values() {
+            for &b in &f.layout {
+                for &inst in &f.blocks[b].insts {
+                    if f.insts[inst].op == Opcode::Call
+                        && let Aux::Callee(ef) = f.insts[inst].aux
+                        && let Some(&cid) = by_name.get(&f.ext_funcs[ef].name)
+                    {
+                        sites[cid.index()] += 1;
+                    }
+                }
+            }
+        }
+        for (id, f) in m.funcs.iter() {
+            assert_eq!(
+                self.site_count[id.index()],
+                sites[id.index()],
+                "inline census for `{caller}`: sites of `{}`",
+                f.name
+            );
+        }
+    }
+}
+
+/// A standalone named pass has no other callers to share a census with.
 pub(crate) fn run(
     m: &mut Module,
     fid: FuncId,
@@ -216,27 +300,26 @@ pub(crate) fn run(
     stats: &mut OptStats,
     scope: Scope<'_>,
 ) -> Result<bool, VerifyError> {
+    let census = Census::new(m, stats.census.last_mut().expect("inline step"));
+    run_with_census(m, fid, verify_each, th, stats, scope, &census)
+}
+
+/// Function pass. Read the caller's CFG, dominators and loops, visible
+/// callees and the step's census. Rewrite only the caller (instructions,
+/// control flow and facts); preserve no body analyses. The manager
+/// updates the census after the splice, never between decisions.
+pub(super) fn run_with_census(
+    m: &mut Module,
+    fid: FuncId,
+    verify_each: bool,
+    th: &Thresholds,
+    stats: &mut OptStats,
+    scope: Scope<'_>,
+    census: &Census,
+) -> Result<bool, VerifyError> {
     // ---- phase 1: decide (immutable module) ------------------------------
-    let work = stats.census.last_mut().expect("inline step");
-    let mut by_name = HashMap::with_capacity(m.funcs.len());
-    for (id, f) in m.funcs.iter() {
-        work.names += 1;
-        by_name.insert(f.name.clone(), id);
-    }
-    // Module-wide call-site counts (the single-use bonus).
-    let mut site_count: HashMap<FuncId, u32> = HashMap::new();
-    for (_, f) in m.funcs.iter() {
-        for &b in &f.layout {
-            for &inst in &f.blocks[b].insts {
-                work.insts += 1;
-                if f.insts[inst].op == Opcode::Call
-                    && let Aux::Callee(ef) = f.insts[inst].aux
-                    && let Some(&cid) = by_name.get(&f.ext_funcs[ef].name)
-                {
-                    *site_count.entry(cid).or_insert(0) += 1;
-                }
-            }
-        }
+    if verify_each {
+        census.verify(m, &m.funcs[fid].name);
     }
     let caller = &m.funcs[fid];
     // c28 [ct.attr.barrier]: a consttime function is an inlining
@@ -268,7 +351,7 @@ pub(crate) fn run(
                 continue;
             };
             let name = &caller.ext_funcs[ef].name;
-            let Some(&cid) = by_name.get(name) else {
+            let Some(&cid) = census.by_name.get(name) else {
                 continue; // external — including every __wolf_rt_* seam
             };
             if cid == fid {
@@ -299,7 +382,7 @@ pub(crate) fn run(
                 inst,
                 &loops,
                 b,
-                site_count[&cid],
+                census.site_count[cid.index()],
                 th,
                 hot,
             ) {
