@@ -64,6 +64,11 @@ pub(crate) fn cfg(f: &Function) -> Cfg {
 /// Immediate dominators (Cooper–Harvey–Kennedy over RPO).
 pub(crate) struct Doms {
     idom: HashMap<Block, Block>,
+    /// Each block of the dominator tree's (preorder, postorder) numbers:
+    /// `a` dominates `b` exactly when `b`'s span sits inside `a`'s, so
+    /// a dominance test is two comparisons, not a walk up the tree
+    /// (wolf-lang#983).
+    span: HashMap<Block, (u32, u32)>,
 }
 
 impl Doms {
@@ -74,6 +79,14 @@ impl Doms {
 
     /// Does `a` dominate `b`? (Reflexive.)
     pub fn dominates(&self, a: Block, b: Block) -> bool {
+        if a == b {
+            return true;
+        }
+        if let (Some(&(apre, apost)), Some(&(bpre, bpost))) = (self.span.get(&a), self.span.get(&b))
+        {
+            return apre < bpre && bpost < apost;
+        }
+        // A block outside the tree: the walk, which answers false.
         let mut cur = b;
         loop {
             if cur == a {
@@ -94,7 +107,10 @@ pub(crate) fn dominators(cfg: &Cfg) -> Doms {
     }
     let mut idom: HashMap<Block, Block> = HashMap::new();
     let Some(&entry) = cfg.rpo.first() else {
-        return Doms { idom };
+        return Doms {
+            idom,
+            span: HashMap::new(),
+        };
     };
     idom.insert(entry, entry);
     let intersect = |idom: &HashMap<Block, Block>, mut a: Block, mut b: Block| -> Block {
@@ -130,7 +146,42 @@ pub(crate) fn dominators(cfg: &Cfg) -> Doms {
             }
         }
     }
-    Doms { idom }
+    let span = tree_spans(&idom, entry);
+    Doms { idom, span }
+}
+
+/// Preorder and postorder numbers over the dominator tree rooted at
+/// `entry`, by an explicit stack (a deep tree must not recurse).
+fn tree_spans(idom: &HashMap<Block, Block>, entry: Block) -> HashMap<Block, (u32, u32)> {
+    let mut kids: HashMap<Block, Vec<Block>> = HashMap::new();
+    for (&b, &d) in idom {
+        if b != d {
+            kids.entry(d).or_default().push(b);
+        }
+    }
+    let mut span: HashMap<Block, (u32, u32)> = HashMap::new();
+    let mut clock = 0u32;
+    let mut stack: Vec<(Block, usize)> = vec![(entry, 0)];
+    span.insert(entry, (clock, 0));
+    while let Some(top) = stack.last_mut() {
+        let (b, next) = (top.0, top.1);
+        match kids.get(&b).and_then(|k| k.get(next)) {
+            Some(&c) => {
+                top.1 += 1;
+                clock += 1;
+                span.insert(c, (clock, 0));
+                stack.push((c, 0));
+            }
+            None => {
+                clock += 1;
+                if let Some(s) = span.get_mut(&b) {
+                    s.1 = clock;
+                }
+                stack.pop();
+            }
+        }
+    }
+    span
 }
 
 /// One natural loop: all back edges to one header, bodies merged.
