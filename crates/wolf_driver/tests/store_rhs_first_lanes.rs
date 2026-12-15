@@ -13,9 +13,7 @@
 //! row can see. Every case here asserts the lanes agree AND agree on
 //! the right answer.
 //!
-//! The pool case has two wolfgang lanes and a lupin that declines
-//! `Pool` by name; the assertion on lupin there is that it says
-//! `unsupported`, not a row and not a different number.
+//! Published lupin 0.1.63 declines `Pool`; 0.1.64 runs this row too.
 
 mod lane_exit;
 
@@ -28,6 +26,7 @@ fn wolf() -> &'static str {
 
 #[derive(Debug)]
 struct Obs {
+    version: String,
     verdict: String,
     stdout: String,
 }
@@ -36,6 +35,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
     let rec: serde_json::Value =
         serde_json::from_slice(bytes).unwrap_or_else(|e| panic!("{what} record parses: {e}"));
     Obs {
+        version: rec["impl_version"].as_str().unwrap_or("").to_string(),
         verdict: rec["verdict"].as_str().unwrap_or("").to_string(),
         stdout: rec["stdout_inline"].as_str().unwrap_or("").to_string(),
     }
@@ -122,9 +122,8 @@ fn corpus(name: &str) -> PathBuf {
     p
 }
 
-/// Every wolfgang lane runs and prints `want`; lupin, when present,
-/// either does the same or (for `lupin_declines`) says `unsupported`.
-fn every_lane_says(entry: &Path, want: &str, lupin_declines: bool) {
+/// Every machine prints `want` except a listed pre-mirror interpreter.
+fn every_lane_says(entry: &Path, want: &str, pre_mirror: &[&str]) {
     let checked = lane(entry, "--checked").expect("the checked lane always runs");
     assert_eq!(
         checked.verdict,
@@ -156,7 +155,7 @@ fn every_lane_says(entry: &Path, want: &str, lupin_declines: bool) {
         );
     }
     if let Some(lupin) = lupin_says(entry) {
-        if lupin_declines {
+        if pre_mirror.contains(&lupin.version.as_str()) {
             assert_eq!(
                 lupin.verdict,
                 "unsupported",
@@ -181,14 +180,14 @@ fn every_lane_says(entry: &Path, want: &str, lupin_declines: bool) {
 /// place. `corpus/memory/store_rhs_first_list.lu`.
 #[test]
 fn a_list_store_lands_after_its_right_hand_side_grew_the_list() {
-    every_lane_says(&corpus("store_rhs_first_list.lu"), "7 65\n5 65\n", false);
+    every_lane_says(&corpus("store_rhs_first_list.lu"), "7 65\n5 65\n", &[]);
 }
 
 /// `m["a"] = grow(mut m)`: the right-hand side inserts 64 keys,
 /// rehashing under the place. `corpus/memory/store_rhs_first_map.lu`.
 #[test]
 fn a_map_store_lands_after_its_right_hand_side_grew_the_map() {
-    every_lane_says(&corpus("store_rhs_first_map.lu"), "7 65\n", false);
+    every_lane_says(&corpus("store_rhs_first_map.lu"), "7 65\n", &[]);
 }
 
 /// s173's witness: `p[a].value = grow(mut p)` reserves 64 slots on the
@@ -198,5 +197,5 @@ fn a_map_store_lands_after_its_right_hand_side_grew_the_map() {
 /// `Pool` by name.
 #[test]
 fn a_pool_store_lands_after_its_right_hand_side_grew_the_pool() {
-    every_lane_says(&corpus("store_rhs_first_pool.lu"), "7 65\n", true);
+    every_lane_says(&corpus("store_rhs_first_pool.lu"), "7 65\n", &["0.1.63"]);
 }
