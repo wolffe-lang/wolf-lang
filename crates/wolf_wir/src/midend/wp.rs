@@ -178,8 +178,8 @@ pub fn optimize_whole_program(
     let modules = by_home.len();
     // One context per step: the function set is fixed inside a step,
     // and dedup changes it between steps (wolf-lang#1413).
-    let mut ctx = PhaseCtx::default();
-    for fid in super::inline::bottom_up_order(m) {
+    let mut ctx = PhaseCtx::start(&mut stats);
+    for fid in super::inline::bottom_up_order_counted(m, &mut stats.inline_work().order_insts) {
         let home = homes.home_of(&m.funcs[fid].name).to_string();
         let peers = by_home.get(&home).cloned().unwrap_or_default();
         let scope = Scope {
@@ -238,7 +238,7 @@ pub fn optimize_whole_program(
         });
     }
     let none: BTreeSet<String> = BTreeSet::new();
-    let mut ctx = PhaseCtx::default();
+    let mut ctx = PhaseCtx::start(&mut stats);
     for &fid in &minted {
         let scope = Scope {
             allow: Some(&none), // facts change ranges, not inlining
@@ -267,12 +267,12 @@ pub fn optimize_whole_program(
     // A single cluster with nothing imported still runs this round:
     // members from different source modules were invisible to each
     // other in phase 1, and inside one cluster they are not.
-    let mut ctx = PhaseCtx::default();
+    let mut ctx = PhaseCtx::start(&mut stats);
     for c in &clusters {
         let visible = cluster::visible(c);
         let imported: BTreeSet<String> = c.imports.iter().cloned().collect();
         let members: BTreeSet<&str> = c.members.iter().map(String::as_str).collect();
-        for fid in super::inline::bottom_up_order(m) {
+        for fid in super::inline::bottom_up_order_counted(m, &mut stats.inline_work().order_insts) {
             if !members.contains(m.funcs[fid].name.as_str()) {
                 continue;
             }
