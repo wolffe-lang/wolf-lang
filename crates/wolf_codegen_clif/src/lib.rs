@@ -205,7 +205,7 @@ impl ClifBackend {
         // are its kernel's.
         if !target.is_freestanding() {
             for (name, value) in [
-                ("enable_probestack", "true"),
+                ("enable_probestack", "false"),
                 ("probestack_strategy", "inline"),
                 ("probestack_size_log2", "12"),
             ] {
