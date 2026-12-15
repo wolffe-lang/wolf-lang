@@ -298,6 +298,14 @@ pub struct OptStats {
     pub header_bail_shape: usize,
     /// Uncalled, unexported function bodies dropped after inlining.
     pub funcs_removed: usize,
+    /// Write-set requests: one per licm or hdrprom run (wolf-lang#1413).
+    pub ws_requests: usize,
+    /// Function bodies evaluated to answer them — the work the
+    /// whole-program write-set computation does, counted rather than
+    /// timed so a row can hold it to a bound (wolf-lang#1413).
+    pub ws_bodies: usize,
+    /// Instructions those evaluations walked.
+    pub ws_insts: usize,
 }
 
 impl OptStats {
@@ -390,6 +398,11 @@ impl std::fmt::Display for OptStats {
             self.header_bail_alias,
             self.header_bail_call,
             self.header_bail_shape
+        )?;
+        write!(
+            f,
+            "\n  write sets: {} request(s), {} body evaluation(s), {} instruction(s) walked",
+            self.ws_requests, self.ws_bodies, self.ws_insts
         )
     }
 }
@@ -516,8 +529,9 @@ pub fn optimize_module(m: &mut Module, opts: &Options) -> Result<OptStats, Verif
     let th = &opts.thresholds;
     let ve = opts.verify_each;
     let order = inline::bottom_up_order(m);
+    let mut ctx = PhaseCtx::default();
     for fid in order {
-        optimize_one(m, fid, ve, th, &mut stats, inline::Scope::all())?;
+        optimize_one(m, fid, ve, th, &mut stats, inline::Scope::all(), &mut ctx)?;
     }
     // Dead-function elimination: after inlining, callee bodies with no
     // remaining reference are ballast the backend would still compile.
@@ -531,6 +545,24 @@ pub fn optimize_module(m: &mut Module, opts: &Options) -> Result<OptStats, Verif
     // optimized module verifies before any backend sees it.
     verify_module(m)?;
     Ok(stats)
+}
+
+/// What one step of the pipeline keeps across functions: a step is one
+/// run of [`optimize_one`] over a fixed set of functions (no function is
+/// added, removed or renamed inside it). [`optimize_one`] reports every
+/// pass's possible change to its function through [`PhaseCtx::changed`],
+/// so nothing kept here outlives the body it was read from.
+#[derive(Default)]
+pub(crate) struct PhaseCtx {
+    /// licm's and hdrprom's write sets (wolf-lang#1413).
+    pub(crate) ws: memopt::WriteSetCache,
+}
+
+impl PhaseCtx {
+    /// `fid`'s body may have changed.
+    pub(crate) fn changed(&mut self, fid: FuncId) {
+        self.ws.changed(fid);
+    }
 }
 
 /// One function's full pass sequence, in the fixed order — the unit
@@ -548,6 +580,7 @@ fn optimize_one(
     th: &Thresholds,
     stats: &mut OptStats,
     scope: inline::Scope<'_>,
+    ctx: &mut PhaseCtx,
 ) -> Result<(), VerifyError> {
     let progress_function = m.funcs[fid].name.clone();
     let progress_unit = scope
@@ -562,10 +595,12 @@ fn optimize_one(
         &progress_function,
     );
     simplify::run(m, fid, ve, th, stats)?;
+    ctx.changed(fid);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/inline", &progress_function);
     inline::run(m, fid, ve, th, stats, scope)?;
+    ctx.changed(fid);
     drop(_progress);
     let _progress = wolf_span::progress::span(
         "pass",
@@ -574,10 +609,12 @@ fn optimize_one(
         &progress_function,
     );
     simplify::run(m, fid, ve, th, stats)?;
+    ctx.changed(fid);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/memopt", &progress_function);
     memopt::run(m, fid, ve, stats)?;
+    ctx.changed(fid);
     drop(_progress);
     let _progress = wolf_span::progress::span(
         "pass",
@@ -586,10 +623,12 @@ fn optimize_one(
         &progress_function,
     );
     rangeopt::run(m, fid, ve, th, stats)?;
+    ctx.changed(fid);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/sink", &progress_function);
     sink::run(m, fid, ve, th, stats)?;
+    ctx.changed(fid);
     drop(_progress);
     let _progress = wolf_span::progress::span(
         "pass",
@@ -598,10 +637,12 @@ fn optimize_one(
         &progress_function,
     );
     coalesce::run(m, fid, ve, th, stats)?;
+    ctx.changed(fid);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/licm", &progress_function);
-    let hoisted = licm::run(m, fid, ve, stats)?;
+    let hoisted = licm::run(m, fid, ve, stats, &mut ctx.ws)?;
+    ctx.changed(fid);
     drop(_progress);
     if hoisted {
         // A hoisted invariant is exactly what the versioner asks for
@@ -618,6 +659,7 @@ fn optimize_one(
             &progress_function,
         );
         rangeopt::revisit(m, fid, ve, th, stats)?;
+        ctx.changed(fid);
         drop(_progress);
     }
     // Header promotion after licm: what licm could not hoist (the
@@ -626,11 +668,13 @@ fn optimize_one(
     // in the same visit (`d27b5c9`).
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/hdrprom", &progress_function);
-    hdrprom::run(m, fid, ve, th, stats)?;
+    hdrprom::run(m, fid, ve, th, stats, &mut ctx.ws)?;
+    ctx.changed(fid);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/loopcse", &progress_function);
     loopcse::run(m, fid, ve, stats)?;
+    ctx.changed(fid);
     drop(_progress);
     let _progress = wolf_span::progress::span(
         "pass",
@@ -640,6 +684,7 @@ fn optimize_one(
     );
     simplify::run(m, fid, ve, th, stats)?;
     drop(_progress);
+    ctx.changed(fid);
     Ok(())
 }
 
@@ -744,8 +789,15 @@ pub fn run_named_pass(
         "rangeopt" => rangeopt::run(m, func, ve, th, stats),
         "sink" => sink::run(m, func, ve, th, stats),
         "coalesce" => coalesce::run(m, func, ve, th, stats),
-        "licm" => licm::run(m, func, ve, stats),
-        "hdrprom" => hdrprom::run(m, func, ve, th, stats),
+        "licm" => licm::run(m, func, ve, stats, &mut memopt::WriteSetCache::default()),
+        "hdrprom" => hdrprom::run(
+            m,
+            func,
+            ve,
+            th,
+            stats,
+            &mut memopt::WriteSetCache::default(),
+        ),
         "loopcse" => loopcse::run(m, func, ve, stats),
         other => panic!("unknown mid-end pass `{other}`"),
     }
