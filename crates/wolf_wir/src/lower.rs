@@ -1729,7 +1729,8 @@ fn build_task_shim(module: &mut Module, task: &PendingTask<'_>) -> R<()> {
 }
 
 /// [`Lowerer::load_flat`]'s raw twin for shim building (no `Lowerer`
-/// in scope): scalars load directly, aggregates rebuild field-wise.
+/// in scope): scalars load directly, aggregates rebuild field-wise,
+/// from an address aligned to the value's own type.
 fn load_flat_raw(
     b: &mut FuncBuilder<'_>,
     ty: TypeId,
@@ -1737,7 +1738,29 @@ fn load_flat_raw(
     region: RegionId,
     span: Span,
 ) -> R<Value> {
-    if scalar_size(ty).is_some() || b.module.types.is_union(ty) {
+    let known = flat_align(&b.module.types, ty).max(1);
+    load_flat_raw_at(b, ty, known, ptr, region, span)
+}
+
+/// [`load_flat_raw`] from an address guaranteed `known` alignment:
+/// each field at the alignment its packed offset keeps, stated where it
+/// is below the field's own ([`Lowerer::load_flat_at`], wolf-lang#1297).
+fn load_flat_raw_at(
+    b: &mut FuncBuilder<'_>,
+    ty: TypeId,
+    known: u64,
+    ptr: Value,
+    region: RegionId,
+    span: Span,
+) -> R<Value> {
+    if let Some(nat) = scalar_size(ty) {
+        return Ok(if known < nat {
+            b.ins_load_under(ty, ptr, region, known)
+        } else {
+            b.ins_load(ty, ptr, region)
+        });
+    }
+    if b.module.types.is_union(ty) {
         return Ok(b.ins_load(ty, ptr, region));
     }
     let types::TypeData::Agg(fields) = b.module.types.get(ty).clone() else {
@@ -1754,7 +1777,8 @@ fn load_flat_raw(
             let i = b.iconst(types::I64, offs[k] as i64);
             b.ins_ptr_off(ptr, i, 1)
         };
-        parts.push(load_flat_raw(b, fty, addr, region, span)?);
+        let at = align_at(known, offs[k]);
+        parts.push(load_flat_raw_at(b, fty, at, addr, region, span)?);
     }
     Ok(b.ins(Opcode::AggMake, &parts, &[ty], Aux::None).one())
 }
@@ -1814,7 +1838,30 @@ fn store_flat_raw(
     span: Span,
 ) -> R<()> {
     let ty = b.func.value_ty(val);
-    if scalar_size(ty).is_some() || b.module.types.is_union(ty) {
+    let known = flat_align(&b.module.types, ty).max(1);
+    store_flat_raw_at(b, val, known, ptr, region, span)
+}
+
+/// [`store_flat_raw`] to an address guaranteed `known` alignment, as
+/// [`load_flat_raw_at`] reads one.
+fn store_flat_raw_at(
+    b: &mut FuncBuilder<'_>,
+    val: Value,
+    known: u64,
+    ptr: Value,
+    region: RegionId,
+    span: Span,
+) -> R<()> {
+    let ty = b.func.value_ty(val);
+    if let Some(nat) = scalar_size(ty) {
+        if known < nat {
+            b.ins_store_under(val, ptr, region, known);
+        } else {
+            b.ins_store(val, ptr, region);
+        }
+        return Ok(());
+    }
+    if b.module.types.is_union(ty) {
         b.ins_store(val, ptr, region);
         return Ok(());
     }
@@ -1834,7 +1881,7 @@ fn store_flat_raw(
             let i = b.iconst(types::I64, offs[k] as i64);
             b.ins_ptr_off(ptr, i, 1)
         };
-        store_flat_raw(b, part, addr, region, span)?;
+        store_flat_raw_at(b, part, align_at(known, offs[k]), addr, region, span)?;
     }
     Ok(())
 }
@@ -26863,10 +26910,38 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         self.b.ins_ptr_off(ptr, i, 1)
     }
 
-    /// Load a flat value (scalar, or aggregate rebuilt field-wise).
+    /// Load a flat value (scalar, or aggregate rebuilt field-wise) from
+    /// an address aligned to the value's own type: a slot, a container
+    /// element, a `mut` parameter's pointee.
     fn load_flat(&mut self, ty: TypeId, ptr: Value, region: RegionId, span: Span) -> R<Value> {
-        // s257: a union slot is one blob (`load.union`).
-        if scalar_size(ty).is_some() || self.b.module.types.is_union(ty) {
+        let known = flat_align(&self.b.module.types, ty).max(1);
+        self.load_flat_at(ty, known, ptr, region, span)
+    }
+
+    /// [`Lowerer::load_flat`] from an address guaranteed `known`
+    /// alignment (wolf-lang#1297). The flat layout packs the fields with
+    /// no padding, so `{int, bool, int}`'s last field sits at offset 9:
+    /// each field is reached at the alignment its offset keeps
+    /// ([`align_at`]), and a scalar whose natural alignment exceeds that
+    /// loads with it stated, as a packed raw field does
+    /// ([`Lowerer::load_c`]), so no backend assumes more.
+    fn load_flat_at(
+        &mut self,
+        ty: TypeId,
+        known: u64,
+        ptr: Value,
+        region: RegionId,
+        span: Span,
+    ) -> R<Value> {
+        if let Some(nat) = scalar_size(ty) {
+            return Ok(if known < nat {
+                self.b.ins_load_under(ty, ptr, region, known)
+            } else {
+                self.b.ins_load(ty, ptr, region)
+            });
+        }
+        // s257: a union slot is one blob (`load.union`), copied by bytes.
+        if self.b.module.types.is_union(ty) {
             return Ok(self.b.ins_load(ty, ptr, region));
         }
         let types::TypeData::Agg(fields) = self.b.module.types.get(ty).clone() else {
@@ -26878,7 +26953,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         let mut parts = Vec::with_capacity(fields.len());
         for (k, &fty) in fields.iter().enumerate() {
             let addr = self.field_addr(ptr, offs[k]);
-            parts.push(self.load_flat(fty, addr, region, span)?);
+            let at = align_at(known, offs[k]);
+            parts.push(self.load_flat_at(fty, at, addr, region, span)?);
         }
         Ok(self.b.ins(Opcode::AggMake, &parts, &[ty], Aux::None).one())
     }
@@ -26961,10 +27037,35 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     }
 
     /// Store a flat value field-wise (scalar loads/stores only — the
-    /// text format's typed mnemonics are scalar).
+    /// text format's typed mnemonics are scalar) to an address aligned
+    /// to the value's own type, as [`Lowerer::load_flat`] reads one.
     fn store_flat(&mut self, val: Value, ptr: Value, region: RegionId, span: Span) -> R<()> {
         let ty = self.b.func.value_ty(val);
-        if scalar_size(ty).is_some() || self.b.module.types.is_union(ty) {
+        let known = flat_align(&self.b.module.types, ty).max(1);
+        self.store_flat_at(val, known, ptr, region, span)
+    }
+
+    /// [`Lowerer::load_flat_at`]'s write twin: each field at the
+    /// alignment its packed offset keeps, stated where it is below the
+    /// field's own (wolf-lang#1297).
+    fn store_flat_at(
+        &mut self,
+        val: Value,
+        known: u64,
+        ptr: Value,
+        region: RegionId,
+        span: Span,
+    ) -> R<()> {
+        let ty = self.b.func.value_ty(val);
+        if let Some(nat) = scalar_size(ty) {
+            if known < nat {
+                self.b.ins_store_under(val, ptr, region, known);
+            } else {
+                self.b.ins_store(val, ptr, region);
+            }
+            return Ok(());
+        }
+        if self.b.module.types.is_union(ty) {
             self.b.ins_store(val, ptr, region);
             return Ok(());
         }
@@ -26980,7 +27081,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 .ins(Opcode::AggGet, &[val], &[fty], Aux::Int(k as i64))
                 .one();
             let addr = self.field_addr(ptr, offs[k]);
-            self.store_flat(part, addr, region, span)?;
+            self.store_flat_at(part, align_at(known, offs[k]), addr, region, span)?;
         }
         Ok(())
     }
