@@ -1,12 +1,16 @@
 //! wolf-lang#1413: the write sets licm and hdrprom read cost work in
 //! proportion to the program, never functions × program.
 //!
-//! Counted work, not time: `OptStats`' write-set counters over generated
-//! modules at doubling sizes. Inlining is off in every row, so the call
-//! graph the passes see is the one written here.
+//! wolf-lang#1414: the inliner indexes names and counts direct calls
+//! once per step, updating only the bodies that change. Its bottom-up
+//! traversal collects each body's callees once per walk (#1415).
+//!
+//! Counted work, not time: `OptStats` over generated modules at doubling
+//! sizes. The scaling rows disable inlining to hold the call graph fixed;
+//! the last two rows exercise changes to it.
 
 use wolf_wir::midend::summary::Homes;
-use wolf_wir::midend::{OptStats, Options, Thresholds, optimize_whole_program};
+use wolf_wir::midend::{OptStats, Options, Thresholds, optimize_module, optimize_whole_program};
 use wolf_wir::parse_module;
 
 fn no_inlining(verify_each: bool) -> Options {
@@ -251,4 +255,105 @@ fn cached_write_sets_answer_what_the_sweep_answers() {
             "{what}: licm and hdrprom ran: {stats}"
         );
     }
+}
+
+#[test]
+fn inline_order_walks_each_body_once() {
+    // main has n distinct callees. Rebuilding its list for every DFS
+    // edge used to scan this growing body n + 1 times in a single walk.
+    let runs = [32, 64, 128].map(|n| {
+        let mut m = parse_module(&flat(n)).unwrap();
+        let stats = optimize_module(&mut m, &no_inlining(false)).unwrap();
+        let walked = stats.census[0].order_insts;
+        println!(
+            "inline order: flat {n}: N={} walked={walked}",
+            stats.insts_before
+        );
+        (stats.insts_before, walked)
+    });
+    for (size, walked) in runs {
+        assert_eq!(walked, size, "one visit per layout instruction");
+    }
+    for pair in runs.windows(2) {
+        assert!(pair[1].1 * 4 <= pair[0].1 * 9, "doubling: {pair:?}");
+    }
+}
+
+#[test]
+fn inline_census_visits_each_name_once_per_step() {
+    let stats = optimize(&flat(64), false);
+    assert_eq!(stats.census.len(), 3);
+    assert_eq!(stats.census[0].names, stats.funcs, "{stats}");
+    for step in &stats.census {
+        assert!(step.names <= stats.funcs, "{stats}");
+    }
+}
+
+#[test]
+fn inline_census_work_is_linear() {
+    let runs = [32, 64, 128].map(|n| {
+        let stats = optimize(&flat(n), false);
+        println!(
+            "inline census: flat {n}: N={} {:?}",
+            stats.insts_before, stats.census
+        );
+        stats
+    });
+    for stats in &runs {
+        assert_eq!(stats.census.len(), 3);
+        assert!(stats.census[0].insts >= stats.insts_before, "{stats}");
+        for step in &stats.census {
+            // One initial scan, then at most twelve pass commits per
+            // body. These rows have no inlining or growing bodies.
+            assert!(step.insts <= 13 * stats.insts_before, "{stats}");
+        }
+    }
+    for pair in runs.windows(2) {
+        for (a, b) in pair[0].census.iter().zip(&pair[1].census) {
+            assert!(b.insts * 4 <= a.insts * 9, "doubling: {a:?} -> {b:?}");
+        }
+    }
+}
+
+#[test]
+fn inline_census_grants_single_use_after_simplify_drops_a_call() {
+    // Both arms call leaf. Simplification deletes one, so the three
+    // instructions in leaf fit the single-use budget, and only that one.
+    let src = leaf()
+        + "fn @choose(i64) -> i64 {\n\
+           b0(%x: i64):\n  \
+           %c = bconst true\n  \
+           br %c, b1, b2\n\
+           b1:\n  \
+           %a = call @leaf(%x)\n  \
+           ret %a\n\
+           b2:\n  \
+           %b = call @leaf(%x)\n  \
+           ret %b\n\
+           }\n";
+    for verify_each in [false, true] {
+        let mut opts = no_inlining(verify_each);
+        opts.thresholds.inline_single_use = 3;
+        let stats = optimize_module(&mut parse_module(&src).unwrap(), &opts).unwrap();
+        assert_eq!(stats.inlined_calls, 1, "{stats}");
+    }
+}
+
+#[test]
+fn inline_census_includes_calls_copied_from_a_callee() {
+    // Only the two-instruction wrapper fits. After its splice, leaf
+    // has two sites, wrap has none. The next visit checks both counts
+    // against a fresh walk, before dead-function elimination runs.
+    let src = leaf()
+        + "fn @wrap(i64) -> i64 {\n\
+           b0(%x: i64):\n  \
+           %r = call @leaf(%x)\n  \
+           ret %r\n\
+           }\n\n"
+        + &straight("caller", 3, &["wrap"])
+        + &main_calling(&["caller".to_string()]);
+    let mut opts = no_inlining(true);
+    opts.thresholds.inline_always = 2;
+    let stats = optimize_module(&mut parse_module(&src).unwrap(), &opts).unwrap();
+    assert_eq!(stats.inlined_calls, 1, "{stats}");
 }
