@@ -1531,10 +1531,6 @@ fn compile_native_inner(
         if mid_stats {
             eprintln!("{}", wp.stats);
         }
-        // Counted work beside the times: one row per nonzero counter.
-        for (name, n) in wp.stats.opt.counters() {
-            wolf_span::progress::count("counter", &progress_unit, "midend", name, n as u64);
-        }
         if opts.codegen_report {
             eprint!("{}", codegen_report(&wp));
         }

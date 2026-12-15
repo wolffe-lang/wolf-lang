@@ -313,51 +313,6 @@ pub struct OptStats {
 }
 
 impl OptStats {
-    /// Every counter by its field name: what `--timings=json` reports as
-    /// rows of scope `counter`, phase `midend`. A counter added to the
-    /// struct is added here.
-    pub fn counters(&self) -> Vec<(&'static str, usize)> {
-        vec![
-            ("funcs", self.funcs),
-            ("insts_before", self.insts_before),
-            ("insts_after", self.insts_after),
-            ("rule_table_len", self.rule_table_len),
-            ("folds", self.folds),
-            ("rule_hits", self.rule_hits),
-            ("gvn_hits", self.gvn_hits),
-            ("branch_folds", self.branch_folds),
-            ("trivial_params", self.trivial_params),
-            ("dce_removed", self.dce_removed),
-            ("inlined_calls", self.inlined_calls),
-            ("cross_module_inlined", self.cross_module_inlined),
-            ("cross_cluster_inlined", self.cross_cluster_inlined),
-            ("loads_eliminated", self.loads_eliminated),
-            ("stores_forwarded", self.stores_forwarded),
-            ("dead_stores", self.dead_stores),
-            ("checks_rewritten", self.checks_rewritten),
-            ("loop_checks_seen", self.loop_checks_seen),
-            ("loop_checks_eliminated", self.loop_checks_eliminated),
-            ("loops_versioned", self.loops_versioned),
-            ("noalias_guards", self.noalias_guards),
-            ("bounds_checks_seen", self.bounds_checks_seen),
-            ("bounds_checks_eliminated", self.bounds_checks_eliminated),
-            ("regions_promoted", self.regions_promoted),
-            ("allocs_promoted", self.allocs_promoted),
-            ("allocs_coalesced", self.allocs_coalesced),
-            ("loads_hoisted", self.loads_hoisted),
-            ("invariants_hoisted", self.invariants_hoisted),
-            ("loops_cse", self.loops_cse),
-            ("headers_promoted", self.headers_promoted),
-            ("header_cells", self.header_cells),
-            ("header_loads_promoted", self.header_loads_promoted),
-            ("header_stores_deferred", self.header_stores_deferred),
-            ("header_bail_alias", self.header_bail_alias),
-            ("header_bail_call", self.header_bail_call),
-            ("header_bail_shape", self.header_bail_shape),
-            ("funcs_removed", self.funcs_removed),
-        ]
-    }
-
     /// The X3 elimination rate over hot loops (the ≥80% gate's metric).
     pub fn elimination_rate(&self) -> Option<f64> {
         if self.loop_checks_seen == 0 {
