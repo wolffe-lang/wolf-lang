@@ -34,6 +34,7 @@ use wolf_diag::{Applicability, Diagnostic, Diagnostics, Suggestion, codes};
 use wolf_span::Span;
 
 use crate::graph::{Package, pattern_names};
+use crate::work;
 
 /// One lexical binding the walk knows about: its name and, when it was
 /// bound with `let`, the keyword's span (E0410's secondary label and
@@ -164,6 +165,7 @@ impl Walk<'_> {
 
     /// One statement inside a block, in order.
     fn stmt(&mut self, s: &GreenNode) {
+        work::count(|w| w.letcheck_nodes += 1);
         match s.kind {
             SyntaxKind::LetDecl => {
                 let let_kw = s
@@ -264,6 +266,7 @@ impl Walk<'_> {
     /// Expressions, generically: scope-forming shapes get their scopes;
     /// everything else recurses in child order.
     fn expr(&mut self, e: &GreenNode) {
+        work::count(|w| w.letcheck_nodes += 1);
         match e.kind {
             SyntaxKind::Block => {
                 self.scopes.push(Vec::new());
