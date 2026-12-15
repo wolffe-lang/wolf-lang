@@ -6,6 +6,8 @@
 //! ASTs, lowered and checked for verifier-cleanliness, fixpoint, and
 //! the no-trivial-params invariant (the acceptance proptest).
 
+use std::collections::HashMap;
+
 use wolf_wir::entity::EntityRef;
 use wolf_wir::ir::{Aux, ValueDef};
 use wolf_wir::{lower_package, print_module, verify_module};
@@ -309,6 +311,116 @@ fn mut_param_aggregate_writes_are_fieldwise() {
         "no aggregate store may survive lowering: {out}"
     );
     insta::assert_snapshot!(out);
+}
+
+/// A scalar's natural alignment, by its WIR spelling.
+fn natural_align(ty: &str) -> Option<u64> {
+    match ty {
+        "i8" | "bool" => Some(1),
+        "i16" => Some(2),
+        "i32" | "f32" => Some(4),
+        "i64" | "f64" | "ptr" => Some(8),
+        _ => None,
+    }
+}
+
+/// #1297: a `mut` argument's storage packs its fields in declaration
+/// order, so `S`'s `c` sits at offset 9, and so does a list element's
+/// and a `Map[bool, int]` entry's value at offset 1. Every base here
+/// is aligned to its own type (a slot, an element, a `mut` parameter),
+/// so a scalar access at a constant offset from one states an
+/// alignment that divides the offset; both backends read it (LLVM's
+/// `align`, Cranelift's `aligned` flag). A field the layout leaves
+/// under-aligned for its type is lent onward through an aligned slot,
+/// so a callee keeps its pointee's natural alignment.
+#[test]
+fn packed_field_accesses_state_their_alignment() {
+    let out = dump(
+        "struct S { a: int, b: bool, c: int }\n\
+         struct Outer { tag: bool, inner: S }\n\
+         fn pick(mut s: S) -> int {\n\
+         \x20   let v = s.c\n\
+         \x20   s.c = s.a\n\
+         \x20   s.a = v\n\
+         \x20   v\n\
+         }\n\
+         fn replace(mut n: int) -> int {\n\
+         \x20   let v = n\n\
+         \x20   n = 7\n\
+         \x20   v\n\
+         }\n\
+         fn nested(mut outer: Outer) -> int {\n\
+         \x20   replace(mut outer.inner.a)\n\
+         }\n\
+         fn main() -> !int {\n\
+         \x20   var s = S { a: 1, b: true, c: 3 }\n\
+         \x20   let r = pick(mut s)\n\
+         \x20   var outer = Outer { tag: true, inner: S { a: 3, b: false, c: 2 } }\n\
+         \x20   let prev = nested(mut outer)\n\
+         \x20   var xs = [S { a: 4, b: false, c: 5 }]\n\
+         \x20   xs[0].c += 1\n\
+         \x20   var m = Map[bool, int]()\n\
+         \x20   m[true] = 6\n\
+         \x20   let got = m[true] else 0\n\
+         \x20   r + s.a + prev + outer.inner.a + xs[0].c + got - 28\n\
+         }\n",
+    );
+    let mut bad = Vec::new();
+    let mut odd = 0;
+    let mut lend = None;
+    for f in out.split("\nfn @").skip(1) {
+        let mut consts: HashMap<&str, u64> = HashMap::new();
+        let mut offsets: HashMap<&str, u64> = HashMap::new();
+        let mut slots = Vec::new();
+        for line in f.lines().map(str::trim) {
+            let Some((lhs, rhs)) = line.split_once(" = ") else {
+                continue;
+            };
+            let name = lhs.split([':', ',']).next().unwrap_or(lhs);
+            let (op, args) = rhs.split_once(' ').unwrap_or((rhs, ""));
+            let args: Vec<&str> = args.split(", ").collect();
+            match op {
+                "iconst.i64" => {
+                    if let Ok(k) = args[0].parse() {
+                        consts.insert(name, k);
+                    }
+                }
+                "ptr.off" => {
+                    if let (Some(&k), Ok(scale)) = (consts.get(args[1]), args[2].parse::<u64>()) {
+                        offsets.insert(name, k * scale);
+                    }
+                }
+                "stack.alloc" => slots.push(name),
+                "call" if f.starts_with("nested(") && args[0].starts_with("@replace(") => {
+                    let arg = args[0].trim_start_matches("@replace(");
+                    lend = Some((line.to_string(), slots.contains(&arg)));
+                }
+                _ => {
+                    let (ty, addr, stated) = if let Some(ty) = op.strip_prefix("load.") {
+                        (ty, args[0], args.get(2))
+                    } else if let Some(ty) = op.strip_prefix("store.") {
+                        (ty, args[1], args.get(3))
+                    } else {
+                        continue;
+                    };
+                    let (Some(nat), Some(&k)) = (natural_align(ty), offsets.get(addr)) else {
+                        continue;
+                    };
+                    let align = stated.map_or(nat, |a| a.parse().expect("an alignment"));
+                    odd += usize::from(k % 8 != 0);
+                    if k % align != 0 {
+                        bad.push(line.to_string());
+                    }
+                }
+            }
+        }
+    }
+    assert!(odd >= 4, "too few packed accesses seen ({odd}): {out}");
+    let (lend, aligned) = lend.expect("nested calls replace");
+    assert!(
+        bad.is_empty() && aligned,
+        "packed alignment: {bad:#?}\nlend: {lend}\n{out}"
+    );
 }
 
 /// #66 (s74): an INCLUSIVE `for` whose body can exit early, followed by
