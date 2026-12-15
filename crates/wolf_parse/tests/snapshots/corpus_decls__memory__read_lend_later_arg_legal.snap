@@ -1,0 +1,9 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 695..746 name=f body=Block
+FnDecl 748..792 name=len_of body=Block
+FnDecl 794..837 name=add body=Block
+FnDecl 839..898 name=grow body=Block
+FnDecl 900..1294 name=main body=Block
