@@ -1368,3 +1368,56 @@ fn line_leading_else_reaches_exactly_one_statement_back() {
         "the declaration grew to absorb the `else`, not the other way round"
     );
 }
+
+fn assert_nightly_case(rel: &str, probe: &[u8], prefix: &[u8], old: &[u8], new: &[u8]) {
+    let (parse, sites) = pinned_case(rel, probe, prefix.len(), old.len(), new);
+    assert!(
+        !sites.is_empty(),
+        "{rel}: the mutation must still be diagnosed"
+    );
+    let worst = sites.iter().map(Vec::len).max().unwrap();
+    assert!(
+        worst <= 3,
+        "{rel}: {worst} added cascade diagnostics at one wreck site (max 3): {:?}",
+        parse.diagnostics
+    );
+}
+
+// Nightly budget 300: without the newline terminator after the stray
+// comma, the next statement's call arguments look like group binders.
+#[test]
+fn nightly_missing_var_value_does_not_rekey_next_call() {
+    assert_nightly_case(
+        "fs/set_times_fd.lu",
+        b"var valid_handle = false",
+        b"var valid_handle = ",
+        b"false",
+        b" , ",
+    );
+}
+
+// #1231: with `in` replaced by `match`, the body of the for loop
+// gets read as arms of a match expression in the iterable slot.
+#[test]
+fn nightly_missing_in_does_not_rekey_for_body() {
+    assert_nightly_case(
+        "memory/for_binding_store_map.lu",
+        b"for m in maps",
+        b"for m ",
+        b"in",
+        b" match ",
+    );
+}
+
+// #1231: replacing the callee with a comma makes the parenthesized
+// arguments look like another binder, rather than a broken initializer.
+#[test]
+fn nightly_missing_callee_does_not_rekey_arguments() {
+    assert_nightly_case(
+        "net/connect_within_invalid.lu",
+        b"let b = tag(",
+        b"let b = ",
+        b"tag",
+        b" , ",
+    );
+}
