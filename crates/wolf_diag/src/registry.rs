@@ -629,7 +629,10 @@ would have no finite size. A named struct or enum may mention itself,
 but only through a container that holds its element elsewhere:
 `Cons(int, List[L])`, a `Map[K, L]`, or a `handle L` into a pool. The
 error is reported once per cycle, where the type is declared, used or
-not, with the cycle named in full.
+not, with the cycle named in full. A generic type that holds another
+instance of itself at other arguments is infinite too, though no
+instance repeats: `enum L[T] { Nil, Cons(T, L[(T, T)]) }` holds an
+`L[(T, T)]`, which holds an `L[((T, T), (T, T))]`, and so on.
 "#);
 
 code!(E0405, "the type here cannot be inferred", r#"
