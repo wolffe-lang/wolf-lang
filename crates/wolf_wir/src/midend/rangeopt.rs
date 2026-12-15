@@ -1867,7 +1867,6 @@ fn version_loops(
     let cap = th.version_max_candidates as usize;
     if plans.len() > cap {
         stats.range_cap_hits += plans.len() - cap;
-        plans.truncate(cap);
     }
     for (li, cands) in plans {
         let l = &loops.loops[li];
