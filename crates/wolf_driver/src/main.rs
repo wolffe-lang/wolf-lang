@@ -1845,12 +1845,7 @@ fn compile_native_inner(
     if let Some(wp) = &whole {
         // Functions minted AFTER clustering (the entry shim) belong to
         // no cluster; they ride the one that owns `main`.
-        let extras: Vec<wolf_wir::FuncId> = module
-            .funcs
-            .iter()
-            .filter(|(_, f)| wolf_wir::midend::owner(&wp.clusters, &f.name).is_none())
-            .map(|(fid, _)| fid)
-            .collect();
+        let extras: Vec<wolf_wir::FuncId> = wolf_wir::midend::unowned(&module, &wp.clusters);
         let extra_owner = wp
             .clusters
             .iter()
