@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **A literal term whose value does not fit `i32` is refused at an
+  unannotated binding** (wolf-lang#1135, `[type.numlit.value]`). `let
+  hour = 3600 * 1000000000` followed by an `int` use of `hour` ran as
+  `int` and printed `3600000000000` on checked, native and release,
+  because only each literal of the term was checked against `i32`. The
+  term's value takes `i32` with its literals, so this is now E0415 at
+  the term on all three, as the reference interpreter traps it. The value
+  is the term's own arithmetic on exact integers, so a term whose value
+  fits runs as before, a step past `i32` on the way included
+  (`2000000000 * 2 / 4`). Annotate the binding (`let hour: int = …`) for
+  the wider value.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
