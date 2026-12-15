@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A fallible closure answers a copy of a piece of its capture**
+  (wolf-lang#1344, `[type.fn.value]`). A capturing closure whose result is
+  fallible, and which answered a piece of what it captured (`rows[0]` of a
+  captured `List[List[int]]`), handed out its own state: a write through
+  the answer changed what every later call answered. Since wolf-lang#1194
+  and wolf-lang#1203 an infallible closure answers a copy; now a fallible
+  one copies its ok value where it answers it, at its tail and at each
+  `return`, on the ok path only. An error it raises is answered as it is,
+  and an answer it builds itself is not copied. Every compiling machine
+  printed `9` for the reported program; each prints lupin's `1` now.
+
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
   `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
