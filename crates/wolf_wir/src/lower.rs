@@ -2029,6 +2029,10 @@ struct MapLayout {
     key_kind: i64,
     key_size: u64,
     val_off: u64,
+    /// The alignment `val_off` keeps in an entry-aligned slot: the
+    /// value follows the key with no padding, so a `bool` key leaves
+    /// an `int` value at offset 1 (wolf-lang#1297).
+    val_align: u64,
     val_size: u64,
     stride: u64,
 }
@@ -17878,7 +17882,13 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     hit,
                     |z| {
                         let vp = z.field_addr(slot, lay.val_off);
-                        Ok(Some(z.load_flat(lay.vwty, vp, region, e.span)?))
+                        Ok(Some(z.load_flat_at(
+                            lay.vwty,
+                            lay.val_align,
+                            vp,
+                            region,
+                            e.span,
+                        )?))
                     },
                     |z| Ok(z.none_tag()),
                 )?;
@@ -17981,12 +17991,14 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             return Err(refuse("Map entries without a flat layout", span));
         };
         let str_key = matches!(self.table.kind(self.strip_sema(k)), TyKind::Prim(Prim::Str));
+        let val_align = align_at(flat_align(&self.b.module.types, pair).max(1), key_size);
         Ok(MapLayout {
             pair,
             vwty,
             key_kind: i64::from(str_key),
             key_size,
             val_off: key_size,
+            val_align,
             val_size,
             stride,
         })
@@ -18043,7 +18055,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         let (region, slot) = self.rt_slot(lay.stride);
         self.store_flat(kval, slot, region, kx.span)?;
         let vp = self.field_addr(slot, lay.val_off);
-        self.store_flat(vval, vp, region, vx.span)?;
+        self.store_flat_at(vval, lay.val_align, vp, region, vx.span)?;
         self.rt_call_foreign("__wolf_rt_map_set", &[hdr], Some((slot, region)), None);
         Ok(Flow::Val(None))
     }
@@ -18800,7 +18812,13 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     hit,
                     |z| {
                         let vp = z.field_addr(slot, lay.val_off);
-                        Ok(Some(z.load_flat(lay.vwty, vp, region, e.span)?))
+                        Ok(Some(z.load_flat_at(
+                            lay.vwty,
+                            lay.val_align,
+                            vp,
+                            region,
+                            e.span,
+                        )?))
                     },
                     |z| Ok(z.none_tag()),
                 )?;
