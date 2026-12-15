@@ -213,6 +213,11 @@ struct Ctx {
     /// it — `(f() else 0)` is how a defaulting `else` is written in a
     /// bare branch.
     no_default_else: bool,
+    /// The iterable of a `for` whose `in` is missing, and it starts with
+    /// `match`: that `match` may stand where the `in` should be, so the
+    /// brace after its scrutinee may be the loop's body
+    /// ([`match_expr`]). Only the climb's first primary reads it.
+    match_after_missing_in: bool,
     /// How many string literals enclose this position (E0007 fires at 9;
     /// the lexer's hard rail at 32 is E0108).
     str_depth: u8,
@@ -226,6 +231,7 @@ impl Ctx {
             no_struct_lit: false,
             stmt_head: false,
             no_default_else: false,
+            match_after_missing_in: false,
             str_depth: self.str_depth,
         }
     }
@@ -236,6 +242,7 @@ impl Ctx {
             no_struct_lit: true,
             stmt_head: false,
             no_default_else: false,
+            match_after_missing_in: false,
             str_depth: self.str_depth,
         }
     }
@@ -598,8 +605,11 @@ fn expr_bp(p: &mut Parser<'_>, min_bp: u8, ctx: Ctx) -> Option<CompletedMarker> 
     result
 }
 
-fn expr_bp_inner(p: &mut Parser<'_>, min_bp: u8, ctx: Ctx) -> Option<CompletedMarker> {
+fn expr_bp_inner(p: &mut Parser<'_>, min_bp: u8, mut ctx: Ctx) -> Option<CompletedMarker> {
     let (mut lhs, mut path_shaped) = primary(p, ctx)?;
+    // Only the first primary can be the `match` that stands for a
+    // missing `in`; operands and arguments after it are ordinary.
+    ctx.match_after_missing_in = false;
     // Comparisons are non-associative and do not chain (E0003): track
     // whether the current lhs is itself a comparison application.
     let mut lhs_is_cmp = false;
@@ -909,11 +919,13 @@ fn else_body(p: &mut Parser<'_>, ctx: Ctx) {
     }
 }
 
-/// A required condition/scrutinee/iterable expression. On failure: one
-/// report, then sync to the construct's block (or end of line) so a
-/// wrecked condition cannot cascade into body diagnostics.
+/// A required condition/scrutinee/iterable expression, read in `ctx`:
+/// the caller's [`Ctx::condition`], which a `for` loop marks when its
+/// `in` is missing. On failure: one report, then sync to the
+/// construct's block (or end of line) so a wrecked condition cannot
+/// cascade into body diagnostics.
 fn condition_required(p: &mut Parser<'_>, ctx: Ctx, what: &str) {
-    if expr_bp(p, 0, ctx.condition()).is_some() {
+    if expr_bp(p, 0, ctx).is_some() {
         return;
     }
     p.error(
@@ -1007,7 +1019,7 @@ fn primary(p: &mut Parser<'_>, ctx: Ctx) -> Option<(CompletedMarker, bool)> {
             let m = p.start();
             p.bump();
             grammar::binding_header(p);
-            condition_required(p, ctx, "the `while` condition");
+            condition_required(p, ctx.condition(), "the `while` condition");
             block_required(p);
             m.complete(p, SyntaxKind::WhileExpr)
         }
@@ -1027,7 +1039,7 @@ fn primary(p: &mut Parser<'_>, ctx: Ctx) -> Option<(CompletedMarker, bool)> {
         TokenKind::Kw(Keyword::In) => {
             let m = p.start();
             p.bump();
-            condition_required(p, ctx, "the target region of `in`");
+            condition_required(p, ctx.condition(), "the target region of `in`");
             block_required(p);
             m.complete(p, SyntaxKind::InBlock)
         }
@@ -1508,6 +1520,7 @@ fn string_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
                     no_struct_lit: false,
                     stmt_head: false,
                     no_default_else: false,
+                    match_after_missing_in: false,
                     str_depth: depth,
                 };
                 interp(p, inner);
@@ -1597,7 +1610,7 @@ fn if_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
     let m = p.start();
     p.bump(); // if
     let header = grammar::binding_header(p);
-    condition_required(p, ctx, "the `if` condition");
+    condition_required(p, ctx.condition(), "the `if` condition");
     let then = p.at(TokenKind::Ident) && p.current_text() == b"then";
     if then {
         p.bump_as(SyntaxKind::ThenKw);
@@ -1734,8 +1747,12 @@ fn for_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
             return m.complete(p, SyntaxKind::ForExpr);
         }
     }
-    p.expect_kw(Keyword::In, "`in` in the for loop");
-    condition_required(p, ctx, "the iterable expression");
+    let has_in = p.expect_kw(Keyword::In, "`in` in the for loop");
+    let iterable = Ctx {
+        match_after_missing_in: !has_in && p.at_kw(Keyword::Match),
+        ..ctx.condition()
+    };
+    condition_required(p, iterable, "the iterable expression");
     block_required(p);
     m.complete(p, SyntaxKind::ForExpr)
 }
@@ -1743,7 +1760,8 @@ fn for_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
 /// Do the braces at the current position (`p` at `{`) enclose
 /// arm-shaped content — a `=>` at nesting depth 1 before the matching
 /// `}`? Lookahead, bounded by the brace's own extent, used only on the
-/// wreck path (a `match` whose scrutinee is missing): committing such
+/// wreck path (a `match` whose scrutinee is missing, or one that may
+/// stand where a `for` loop's `in` should be): committing such
 /// a brace to the arm grammar when its content is statement-shaped
 /// misreads every statement as a pattern and over-cascades recovery
 /// (#109's neighbor case), while refusing a genuine arm list would
@@ -1786,6 +1804,20 @@ fn match_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
             k == TokenKind::Punct(Punct::LBrace) || k == TokenKind::Term
         });
         p.fold_line_end();
+    }
+    // `for m match maps { m["k"] = 9 }` (wolf-lang#1231): this `match`
+    // stands where the loop's `in` should be, and the missing `in` is
+    // already reported. A statement-shaped brace is the loop's body, so
+    // leave it to the loop: read as arms, each statement in it became a
+    // broken arm. A brace of real arms still makes this `match` the
+    // iterable of a loop that only lost its `in`.
+    if scrutinee_ok
+        && ctx.match_after_missing_in
+        && p.at_punct(Punct::LBrace)
+        && !braces_enclose_arms(p)
+    {
+        p.missing();
+        return m.complete(p, SyntaxKind::MatchExpr);
     }
     if !p.at_punct(Punct::LBrace) || (!scrutinee_ok && !braces_enclose_arms(p)) {
         p.error_unless_folded(
