@@ -11,8 +11,8 @@
 //!   at the call, never after it. `cargo xtask corpus` runs entries on the
 //!   native lane only, hence this test.
 //! - lupin's column. lupin 0.1.63, the pairing when the method landed,
-//!   resolves no `copy_within`: its measured answers are pinned below. Any
-//!   other lupin must answer the row's header.
+//!   resolves no `copy_within`. 0.1.64 serves it, with three departures
+//!   from the headers pinned below. An unlisted release gets no exception.
 //! - one move: a program scrolling a screen with one range copy imports the
 //!   runtime's block copy on both tiers, references it once per spelled
 //!   range copy (read against a control with two), and never the element
@@ -138,14 +138,18 @@ fn lupin(entry: &Path) -> Option<(String, Obs)> {
     Some((version, parse_obs(&out.stdout, "lupin's observation")))
 }
 
-/// What lupin 0.1.63 answers, measured: no builtin and no `std.list`
-/// function answers `copy_within`, so every row is `unsupported`, except
-/// the moved row, where the read of the moved element traps first.
-fn lupin_0_1_63(row: &str) -> &'static str {
-    if row == "list_copy_within_moved" {
-        "trap(use-after-move)"
-    } else {
-        "unsupported"
+/// Measured on the published interpreters. At 0.1.63 the moved read
+/// traps before the missing method is reached. At 0.1.64 the iteration
+/// and move checks are dynamic (wolf's E1013 and E1001), and the struct
+/// witness overflows in its checksum, not the copy (wolf-interp#173).
+/// None of these exceptions prints anything.
+fn lupin_exception(version: &str, row: &str) -> Option<&'static str> {
+    match (version, row) {
+        ("0.1.63" | "0.1.64", "list_copy_within_moved") => Some("trap(use-after-move)"),
+        ("0.1.63", _) => Some("unsupported"),
+        ("0.1.64", "list_copy_within_iter") => Some("trap(exclusivity)"),
+        ("0.1.64", "list_copy_within_struct") => Some("trap(overflow)"),
+        _ => None,
     }
 }
 
@@ -202,15 +206,14 @@ fn every_row_answers_its_header_on_every_machine() {
             }
         }
         if let Some((version, o)) = lupin(&entry) {
-            let want = if version == "0.1.63" {
-                lupin_0_1_63(row).to_string()
-            } else {
-                verdict.clone()
+            let (want, bytes) = match lupin_exception(&version, row) {
+                Some(v) => (v, ""),
+                None if trap => (verdict.as_str(), "before 0 9\n"),
+                None => (verdict.as_str(), stdout.as_deref().unwrap_or_default()),
             };
-            let out_ok = version == "0.1.63" || stdout.as_ref().is_none_or(|s| &o.stdout == s);
-            if o.verdict != want || !out_ok {
+            if o.verdict != want || o.stdout != bytes {
                 wrong.push(format!(
-                    "{row} lupin {version}: {} {:?}, wanted {want}",
+                    "{row} lupin {version}: {} {:?}, wanted {want} {bytes:?}",
                     o.verdict, o.stdout
                 ));
             }
