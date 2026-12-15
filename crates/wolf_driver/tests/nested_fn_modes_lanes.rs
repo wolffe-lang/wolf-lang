@@ -264,7 +264,14 @@ fn a_nested_fn_read_parameter_returned_is_e1002() {
     let e = verdict("fail(E1002)");
     wolfgang(&entry, e, e);
     only(&entry, "E1002");
-    oracle(&entry, runs("1 2\n"));
+    if let Some((version, lupin)) = lupin_says(&entry) {
+        // Published 0.1.63 runs the return. 0.1.64 refuses it like wolf.
+        let want = match version.as_str() {
+            "0.1.63" => runs("1 2\n"),
+            _ => e,
+        };
+        check(&format!("lupin {version}"), &entry, &lupin, want);
+    }
 }
 
 /// A moded nested fn read as a value: its fn type would erase the
