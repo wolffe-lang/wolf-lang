@@ -1270,14 +1270,16 @@ fn lower_task_body<'t>(
         lo.fn_eu = Some(ret);
     }
     // wolf-lang#1203: an answer that may be a piece of a capture is
-    // copied whole (`wolf_mem::closure_copies` lists the closure only
-    // when its answer is not fallible).
-    if lo.fn_eu.is_none()
-        && lender.closure_copies.copies_answer(closure.span)
+    // copied whole. wolf-lang#1344: a fallible closure's answer is its row
+    // value, so the type copied is its ok type, on the ok path only.
+    if lender.closure_copies.copies_answer(closure.span)
         && let Some(fty) = lo.expr_sema_ty(closure.span)
         && let TyKind::Fn(_, ret) = lo.table.kind(lo.strip_sema(fty)).clone()
     {
-        lo.answer_copy = Some(ret);
+        lo.answer_copy = Some(match lo.table.kind(lo.strip_sema(ret)) {
+            TyKind::ErrUnion(ok, _) => *ok,
+            _ => ret,
+        });
     }
     // Prologue. Task kind: captures are the entry block's params,
     // bound by name (s73/s86 — the shim unpacked the env). Closure
@@ -4586,6 +4588,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         && let Some(eu) = self.fn_eu
                     {
                         let v = flow_val!(self.lower_fallible_expr(e, eu));
+                        let v = self.copy_answer(v, e.span)?;
                         self.emit_return(v)?;
                         return Ok(Flow::Diverged);
                     }
@@ -6099,7 +6102,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 let d = ReturnExpr::cast(e).expect("kind");
                 let v = match (d.value(), self.fn_eu) {
                     (Some(x), Some(eu)) => match self.lower_fallible_expr(x, eu)? {
-                        Flow::Val(v) => v,
+                        Flow::Val(v) => self.copy_answer(v, x.span)?,
                         Flow::Diverged => return Ok(Flow::Diverged),
                     },
                     // s207 (wolf-lang#541): in a unit fn the operand
@@ -7693,15 +7696,73 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// capture law is a different clause).
     /// wolf-lang#1203 (`[type.fn.value]`): in a closure entry whose answer
     /// may be a piece of a capture, the answer copied whole; anywhere else
-    /// the answer itself.
+    /// the answer itself. wolf-lang#1344: a fallible closure's answer is a
+    /// row value, and only its ok value is copied, on the ok path; an
+    /// error is answered as it is.
     fn copy_answer(&mut self, v: Option<Value>, span: Span) -> R<Option<Value>> {
         match (self.answer_copy, v) {
             (Some(ty), Some(v)) => {
+                if matches!(
+                    self.b.module.types.get(self.b.func.value_ty(v)),
+                    types::TypeData::Eu { .. }
+                ) {
+                    return Ok(Some(self.copy_ok_answer(v, ty, span)?));
+                }
                 let table = self.table;
                 Ok(Some(self.deep_copy_in(v, table, ty, span, 0)?))
             }
             (_, v) => Ok(v),
         }
+    }
+
+    /// wolf-lang#1344: `v`, a fallible closure's row value, with its ok
+    /// value (of sema type `ok`) copied whole on the ok path. The error
+    /// path keeps `v` itself, tag and payloads; an ok type that reaches
+    /// no heap needs no copy and no branch.
+    fn copy_ok_answer(&mut self, v: Value, ok: TyId, span: Span) -> R<Value> {
+        let eu = self.b.func.value_ty(v);
+        let types::TypeData::Eu { ok: Some(_), .. } = self.b.module.types.get(eu).clone() else {
+            return Ok(v);
+        };
+        let table = self.table;
+        if !self.copy_reaches_heap(table, ok, 0) {
+            return Ok(v);
+        }
+        let is_err = self.b.ins_eu_is_err(v);
+        if let Some(c) = self.b.as_bool_const(is_err) {
+            if c {
+                return Ok(v);
+            }
+            let okv = self.b.ins_eu_ok(v);
+            let copy = self.deep_copy_in(okv, table, ok, span, 0)?;
+            return Ok(self.b.ins_eu_make_ok(eu, Some(copy)));
+        }
+        let err_bb = self.b.create_block();
+        let ok_bb = self.b.create_block();
+        let merge = self.b.create_block();
+        let out = self.b.add_block_param(merge, eu);
+        self.b.ins_br(is_err, err_bb, &[], ok_bb, &[]);
+        self.b.seal_block(err_bb);
+        self.b.seal_block(ok_bb);
+        self.b.switch_to_block(err_bb);
+        self.b.ins_jmp(merge, &[v]);
+        self.b.switch_to_block(ok_bb);
+        self.b.gvn_push_scope();
+        let okv = self.b.ins_eu_ok(v);
+        let copy = self.deep_copy_in(okv, table, ok, span, 0);
+        let copy = match copy {
+            Ok(c) => c,
+            Err(x) => {
+                self.b.gvn_pop_scope();
+                return Err(x);
+            }
+        };
+        let rv = self.b.ins_eu_make_ok(eu, Some(copy));
+        self.b.ins_jmp(merge, &[rv]);
+        self.b.gvn_pop_scope();
+        self.b.seal_block(merge);
+        self.b.switch_to_block(merge);
+        Ok(out)
     }
 
     fn capture_value(&mut self, name: &str, closure: bool, span: Span) -> R<Value> {
