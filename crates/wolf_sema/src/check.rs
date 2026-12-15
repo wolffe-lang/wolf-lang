@@ -761,6 +761,12 @@ struct Checker<'a> {
     /// cross a binding), so it takes `i32` and must fit it, whatever a
     /// later use of the binding decides for the VALUE.
     binding_lits: HashSet<Span>,
+    /// wolf-lang#1135: each such literal term whose exact value does not
+    /// fit `i32` though every literal in it does (its span and its
+    /// value). The term has its literals' missing context, so its value
+    /// takes `i32` as theirs do, whatever a later use decides for the
+    /// binding: [`Checker::check_literal_fit`] reports each as E0415.
+    binding_terms: Vec<(Span, i128)>,
     /// wolf-lang#1058 (`[gram.pat.lit]`): every integer literal pattern
     /// and range end, as it was checked — the `{integer}` var it took
     /// (unified with the scrutinee) and its value.
@@ -983,6 +989,7 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
         raise_operand: None,
         literal_default_miss: HashMap::new(),
         binding_lits: HashSet::new(),
+        binding_terms: Vec::new(),
         lit_pats: Vec::new(),
         defaulted_ints: HashSet::new(),
         when_stack: Vec::new(),
@@ -1187,6 +1194,7 @@ pub(crate) fn collect_body_rows(
         raise_operand: None,
         literal_default_miss: HashMap::new(),
         binding_lits: HashSet::new(),
+        binding_terms: Vec::new(),
         lit_pats: Vec::new(),
         defaulted_ints: HashSet::new(),
         when_stack: Vec::new(),
@@ -4430,6 +4438,61 @@ impl<'a> Checker<'a> {
         let mut lits = Vec::new();
         if self.literal_term(e, &mut lits) {
             self.binding_lits.extend(lits);
+            // wolf-lang#1135: the term's VALUE takes `i32` as its literals
+            // do, so a term whose value does not fit is refused as a
+            // literal that does not fit is.
+            if let Some(v) = self.literal_term_value(e)
+                && let Some((lo, hi)) = crate::wave::int_range(Prim::I32)
+                && (v < lo || v > hi)
+                && !self.binding_terms.iter().any(|(s, _)| *s == e.span)
+            {
+                self.binding_terms.push((e.span, v));
+            }
+        }
+    }
+
+    /// wolf-lang#1135: the exact value of a literal term (see
+    /// [`Checker::literal_term`]), each operation applied in the term's
+    /// own order to exact integers, division and remainder truncating
+    /// toward zero as the checked operations do, so `2147483647 / 2 * 2`
+    /// is `2147483646`. `None` when the term has a literal that is not
+    /// an integer or does not fit `i32` (E0415 reports that literal
+    /// itself), a zero divisor (the program's own `div-zero`), or a step
+    /// past `i128`.
+    fn literal_term_value(&self, e: &GreenNode) -> Option<i128> {
+        let (lo, hi) = crate::wave::int_range(Prim::I32)?;
+        match e.kind {
+            SyntaxKind::LiteralExpr | SyntaxKind::PrefixExpr
+                if crate::wave::literal_value(Some(e), self.src()).is_some() =>
+            {
+                crate::wave::literal_value(Some(e), self.src()).filter(|v| lo <= *v && *v <= hi)
+            }
+            SyntaxKind::PrefixExpr => {
+                let minus = e
+                    .tokens()
+                    .next()
+                    .is_some_and(|t| t.kind == SyntaxKind::Minus);
+                if !minus {
+                    return None;
+                }
+                self.literal_term_value(e.nodes().next()?)?.checked_neg()
+            }
+            SyntaxKind::ParenExpr => self.literal_term_value(e.nodes().next()?),
+            SyntaxKind::BinExpr => {
+                let d = BinExpr::cast(e).expect("kind");
+                let op = d.op()?.kind;
+                let a = self.literal_term_value(d.lhs()?)?;
+                let b = self.literal_term_value(d.rhs()?)?;
+                match op {
+                    SyntaxKind::Plus => a.checked_add(b),
+                    SyntaxKind::Minus => a.checked_sub(b),
+                    SyntaxKind::Star => a.checked_mul(b),
+                    SyntaxKind::Slash => a.checked_div(b),
+                    SyntaxKind::Percent => a.checked_rem(b),
+                    _ => None,
+                }
+            }
+            _ => None,
         }
     }
 
@@ -14762,6 +14825,24 @@ impl<'a> Checker<'a> {
                          ([type.numlit.default]) — annotate a type that holds \
                          the value (`let n: i64 = …`)",
                     ),
+                );
+            }
+        }
+        // wolf-lang#1135: a literal term whose value does not fit `i32`.
+        if let Some((ilo, ihi)) = crate::wave::int_range(Prim::I32) {
+            for (span, value) in std::mem::take(&mut self.binding_terms) {
+                let term = self.text(span);
+                self.diags.push(
+                    Diagnostic::error(codes::E0415, span, format!("`{term}` does not fit `i32`"))
+                        .with_label(format!("this is {value}; i32 holds {ilo}..={ihi}"))
+                        .with_note(
+                            "a term made only of literals, written as an unannotated \
+                             binding's value, has no context of its own, so its value takes \
+                             `i32` as its literals do ([type.numlit.value]); a later use can \
+                             decide the binding's type, never the term's \
+                             ([type.numlit.propagate]) — annotate the binding \
+                             (`let n: int = …`)",
+                        ),
                 );
             }
         }
