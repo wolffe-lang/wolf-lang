@@ -529,15 +529,19 @@ pub(crate) fn bindings_for(pkg: &Package, module: usize, file: usize) -> &[Bindi
     &md.bindings[slot]
 }
 
-/// The AST node of a module item (by its recorded decl ordinal), read
-/// from the file's item index in one step: a scan from the file's first
-/// item cost every call site a walk over the items before its callee, so
-/// one large file resolved in work quadratic in its items (wolf-lang#1416).
+/// The AST node of a module item (by its recorded decl ordinal).
 pub(crate) fn item_node<'a>(pkg: &'a Package, item: &crate::graph::Item) -> &'a GreenNode {
-    crate::work::count(|w| w.item_steps += 1);
-    pkg.files[item.file]
-        .item_node(item.decl)
-        .expect("item decl index valid")
+    let mut steps = 0;
+    let node = pkg.files[item.file]
+        .parse
+        .root
+        .nodes()
+        .inspect(|_| steps += 1)
+        .filter(|n| n.kind.is_item())
+        .nth(item.decl)
+        .expect("item decl index valid");
+    crate::work::count(|w| w.item_steps += steps);
+    node
 }
 
 /// Signature-and-type lowering context, shared by [`build_sigs`] and
