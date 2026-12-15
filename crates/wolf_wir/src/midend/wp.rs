@@ -384,6 +384,23 @@ pub fn owner<'a>(clusters: &'a [Cluster], func: &str) -> Option<&'a Cluster> {
         .find(|c| c.members.iter().any(|m| m == func))
 }
 
+/// The functions of `m` no cluster owns, in FuncId order: what the
+/// driver hands to the cluster that owns `main` (functions minted after
+/// clustering). One set of every member answers each function, where
+/// [`owner`] per function searched every cluster's members
+/// (wolf-lang#1415).
+pub fn unowned(m: &Module, clusters: &[Cluster]) -> Vec<FuncId> {
+    let owned: BTreeSet<&str> = clusters
+        .iter()
+        .flat_map(|c| c.members.iter().map(String::as_str))
+        .collect();
+    m.funcs
+        .iter()
+        .filter(|(_, f)| !owned.contains(f.name.as_str()))
+        .map(|(id, _)| id)
+        .collect()
+}
+
 /// Resolve a cluster's members to ids in `m`, in FuncId order.
 pub fn member_ids(m: &Module, c: &Cluster) -> Vec<FuncId> {
     let want: BTreeSet<&str> = c.members.iter().map(String::as_str).collect();
