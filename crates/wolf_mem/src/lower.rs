@@ -782,7 +782,7 @@ pub(crate) struct Lowerer<'t> {
     /// (the capture, which is, is its own `Read` at the closure).
     deferred_depth: u32,
     /// Every statement pushed while `deferred_depth > 0`, as
-    /// (block, index) — what [`Self::check_nested_claims_after_mut`]'s
+    /// (block, index) — what [`Self::check_nested_claims_after_lends`]'s
     /// access scan skips.
     deferred_stmts: std::collections::HashSet<(usize, usize)>,
     /// s192 (wolf-lang#487): the spans of `mut` receivers, which seed a
@@ -4122,16 +4122,39 @@ impl<'t> Lowerer<'t> {
     /// claims, because the receiver is the first argument:
     /// `(mut xs).push({ xs = [9]; 5 })` is the twin of the block write
     /// above and printed `1 9` on every lane through 0.2.19.
-    fn check_nested_claims_after_mut(
+    ///
+    /// wolf-lang#1275 (`[mem.tier0.mode.read]`, decided 2026-12-09) — a
+    /// non-`Copy` place passed `read` is lent from the moment its argument
+    /// is evaluated, so `arg_reads`, the `read` lends of the arguments
+    /// before this one (a receiver's first), forbid the same accesses:
+    /// `f(g[0], { (mut g[0]).push(5); 0 })` ran on every compiling machine
+    /// through 0.2.46, the callee seeing the list as the later argument
+    /// left it. A read of the place stays legal, as beside a `mut` claim.
+    /// A place both claimed and lent is reported once, as claimed.
+    fn check_nested_claims_after_lends(
         &mut self,
         from: Mark,
         arg_muts: &[(PlaceId, Span)],
+        arg_reads: &[(PlaceId, Span)],
         own: &[Span],
     ) {
-        if arg_muts.is_empty() {
+        if arg_muts.is_empty() && arg_reads.is_empty() {
             return;
         }
-        let mut hits: Vec<(PlaceId, Span, PlaceId, Span, &'static str)> = Vec::new();
+        // The earlier argument `p` meets, and whether it claimed `mut`.
+        let lend_of = |this: &Self, p: PlaceId| {
+            arg_muts
+                .iter()
+                .find(|&&(m, _)| this.places.overlap(m, p))
+                .map(|&(m, s)| (m, s, true))
+                .or_else(|| {
+                    arg_reads
+                        .iter()
+                        .find(|&&(m, _)| this.places.overlap(m, p))
+                        .map(|&(m, s)| (m, s, false))
+                })
+        };
+        let mut hits: Vec<(PlaceId, Span, bool, PlaceId, Span, &'static str)> = Vec::new();
         let mut accesses: Vec<(PlaceId, Span, &'static str)> = Vec::new();
         for (bi, block) in self.blocks.iter().enumerate() {
             // s178 (#449): the extent is what THIS argument emitted,
@@ -4157,10 +4180,8 @@ impl<'t> Lowerer<'t> {
                             .map(|&(p, s)| (p, s, "goes `mut`"))
                             .chain(c.take_args.iter().map(|&(p, s)| (p, s, "moves away")));
                         for (p, s, word) in claims {
-                            if let Some(&(m, mspan)) =
-                                arg_muts.iter().find(|&&(m, _)| self.places.overlap(m, p))
-                            {
-                                hits.push((m, mspan, p, s, word));
+                            if let Some((m, mspan, claimed)) = lend_of(self, p) {
+                                hits.push((m, mspan, claimed, p, s, word));
                             }
                         }
                     }
@@ -4176,19 +4197,19 @@ impl<'t> Lowerer<'t> {
         // One report per access site: a nested claim above already
         // covers its own span (a `take` argument is also a `Move`), and
         // the argument's own place is answered elsewhere.
-        let mut seen: std::collections::HashSet<Span> = hits.iter().map(|h| h.3).collect();
+        let mut seen: std::collections::HashSet<Span> = hits.iter().map(|h| h.4).collect();
         seen.extend(own.iter().copied());
-        let mut found: Vec<(PlaceId, Span, PlaceId, Span, &'static str)> = Vec::new();
+        let mut found: Vec<(PlaceId, Span, bool, PlaceId, Span, &'static str)> = Vec::new();
         for (p, s, word) in accesses {
             if seen.contains(&s) {
                 continue;
             }
-            if let Some(&(m, mspan)) = arg_muts.iter().find(|&&(m, _)| self.places.overlap(m, p)) {
+            if let Some((m, mspan, claimed)) = lend_of(self, p) {
                 seen.insert(s);
-                found.push((m, mspan, p, s, word));
+                found.push((m, mspan, claimed, p, s, word));
             }
         }
-        for (m, mspan, p, s, word) in found {
+        for (m, mspan, claimed, p, s, word) in found {
             let (a, b) = (self.show_place_now(m), self.show_place_now(p));
             let receiver = self.receiver_claims.contains(&mspan);
             let relation = if m == p {
@@ -4200,6 +4221,25 @@ impl<'t> Lowerer<'t> {
             } else {
                 format!("`{a}` and `{b}` can reach the same memory.")
             };
+            if !claimed {
+                self.diags.push(
+                    Diagnostic::error(
+                        codes::E1002,
+                        s,
+                        format!("`{b}` {word} while `{a}` is lent to the call being evaluated"),
+                    )
+                    .with_label("an access inside the outer call's lend")
+                    .with_secondary(mspan, lent_here(&a, receiver))
+                    .with_note(format!(
+                        "{relation} A `read` argument is lent from the moment it is evaluated, \
+                         so a later argument may read the place but may not write or move it: \
+                         the callee reads the value it was given for the whole call \
+                         [mem.tier0.mode.read].{} Make the change before the call.",
+                        receiver_lend_is_first(receiver)
+                    )),
+                );
+                continue;
+            }
             self.diags.push(
                 Diagnostic::error(
                     codes::E1002,
@@ -4216,7 +4256,7 @@ impl<'t> Lowerer<'t> {
                 )),
             );
         }
-        for (m, mspan, p, s, word) in hits {
+        for (m, mspan, claimed, p, s, word) in hits {
             let (a, b) = (self.show_place_now(m), self.show_place_now(p));
             let receiver = self.receiver_claims.contains(&mspan);
             let relation = if m == p {
@@ -4228,6 +4268,25 @@ impl<'t> Lowerer<'t> {
             } else {
                 format!("`{a}` and `{b}` can reach the same memory.")
             };
+            if !claimed {
+                self.diags.push(
+                    Diagnostic::error(
+                        codes::E1002,
+                        s,
+                        format!("`{b}` {word} in a call evaluated while `{a}` is lent to the call"),
+                    )
+                    .with_label("a claim inside the outer call's lend")
+                    .with_secondary(mspan, lent_here(&a, receiver))
+                    .with_note(format!(
+                        "{relation} A `read` argument is lent from the moment it is evaluated, \
+                         and the arguments after it are evaluated inside that lend \
+                         [mem.tier0.excl.4].{} Evaluate the inner call into a local BEFORE the \
+                         outer one.",
+                        receiver_lend_is_first(receiver)
+                    )),
+                );
+                continue;
+            }
             self.diags.push(
                 Diagnostic::error(
                     codes::E1002,
@@ -7954,6 +8013,9 @@ impl<'t> Lowerer<'t> {
         // s255: each `mut` argument's place with the callee's declared
         // index for it (the receiver is 0), for the ambient-clean table.
         let mut mut_arg_index: Vec<(PlaceId, u32)> = Vec::new();
+        // wolf-lang#1275: a `read` receiver's lend, when the receiver is a
+        // place; it begins before the first argument is evaluated.
+        let mut recv_reads: Vec<(PlaceId, Span)> = Vec::new();
         if let Some(cs) = cs
             && cs.has_self
             && let Some(callee) = d.callee()
@@ -7981,6 +8043,9 @@ impl<'t> Lowerer<'t> {
                     &mut recv_sites,
                     &mut arg_views,
                 )?;
+                if selfp.mode.is_none() && self.as_place(recv_expr).is_some() {
+                    recv_reads = surface.read_args.clone();
+                }
                 recv_views = arg_views.len();
                 // s227 (#660): the receiver is the call's first
                 // argument in the kept-argument rule too.
@@ -8225,6 +8290,13 @@ impl<'t> Lowerer<'t> {
         let mut arg_muts: Vec<(PlaceId, Span)> = surface.mut_args.clone();
         self.receiver_claims
             .extend(arg_muts.iter().map(|&(_, s)| s));
+        // wolf-lang#1275: the `read` lends of the arguments seen so far,
+        // each begun when its argument was evaluated; a later argument may
+        // read them but not write, move or claim them. A `read` receiver's
+        // seeds the list, and a report against it names the receiver.
+        let mut arg_reads: Vec<(PlaceId, Span)> = recv_reads;
+        self.receiver_claims
+            .extend(arg_reads.iter().map(|&(_, s)| s));
         for (i, arg) in args.iter().enumerate() {
             let Some(v) = Arg::value(*arg) else { continue };
             if atomic_orders.contains(&i) {
@@ -8271,6 +8343,7 @@ impl<'t> Lowerer<'t> {
                         &mut read_sites,
                         &mut arg_views,
                         &mut arg_muts,
+                        &mut arg_reads,
                         chan_send,
                     );
                     self.copy_target = None;
@@ -9044,6 +9117,7 @@ impl<'t> Lowerer<'t> {
         read_sites: &mut Vec<SiteId>,
         arg_views: &mut Vec<SiteId>,
         arg_muts: &mut Vec<(PlaceId, Span)>,
+        arg_reads: &mut Vec<(PlaceId, Span)>,
         sent: bool,
     ) -> R<()> {
         // wolf-lang#385, ruled option 3: a builtin container STORE
@@ -9063,8 +9137,10 @@ impl<'t> Lowerer<'t> {
         // lands after it.
         let mark = self.mark();
         // Only claims spelled by EARLIER arguments: an argument is
-        // never checked against its own.
+        // never checked against its own. wolf-lang#1275: and the `read`
+        // lends they made, which began when each was evaluated.
         let prior_muts: Vec<(PlaceId, Span)> = arg_muts.clone();
+        let prior_reads: Vec<(PlaceId, Span)> = arg_reads.clone();
         // s186 (#476): the argument's own top-level place, whose access
         // the call surface answers (`excl`); the nested scan skips it.
         let mut own: Option<Span> = None;
@@ -9111,6 +9187,9 @@ impl<'t> Lowerer<'t> {
                         // the read has ended, as the receiver's
                         // always did (`xs.push(xs.len)`).
                         surface.read_args.push((place, v.span));
+                        // wolf-lang#1275: and the lend begins here, so a
+                        // later argument may not write, move or claim it.
+                        arg_reads.push((place, v.span));
                     }
                 } else {
                     let av = self.eval_value(v)?;
@@ -9185,7 +9264,7 @@ impl<'t> Lowerer<'t> {
             .chain(surface.read_args[surface_mark.0..].iter().map(|&(_, s)| s))
             .chain(surface.take_args[surface_mark.1..].iter().map(|&(_, s)| s))
             .collect();
-        self.check_nested_claims_after_mut(mark, &prior_muts, &answered);
+        self.check_nested_claims_after_lends(mark, &prior_muts, &prior_reads, &answered);
         Ok(())
     }
 
@@ -10609,6 +10688,24 @@ fn claimed_here(a: &str, receiver: bool) -> String {
         format!("`{a}` is the call's `mut` receiver here")
     } else {
         format!("`{a}` is passed `mut` here")
+    }
+}
+
+/// wolf-lang#1275: where a `read` lend a later argument met was made.
+fn lent_here(a: &str, receiver: bool) -> String {
+    if receiver {
+        format!("`{a}` is the call's receiver here, lent for the whole call")
+    } else {
+        format!("`{a}` is passed here, lent for the whole call")
+    }
+}
+
+/// wolf-lang#1275: the sentence a `read` receiver's report adds.
+fn receiver_lend_is_first(receiver: bool) -> &'static str {
+    if receiver {
+        " A receiver is the call's first argument."
+    } else {
+        ""
     }
 }
 
