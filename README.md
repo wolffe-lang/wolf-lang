@@ -50,9 +50,9 @@ The current release is v0.2.47, under the codename wolfgang. See the
 [0.2.47 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.47.md)
 for the first two runtime entries with a versioned C contract, the
 runtime reactor's thread starting at the first park, and which clause
-answers a write through a `read` parameter's match binding. The pairing
-stays at lupin 0.1.63, which does not have `copy_within`; moving the
-pairing to a newer lupin is left to a later release. The note also names
+answers a write through a `read` parameter's match binding. Wolf 0.2.47
+shipped with lupin 0.1.63 as its reference interpreter. Trunk is tested
+against lupin 0.1.64, which adds `copy_within`. The note also names
 the open runtime-test race, the native constant-divisor gap and a close
 failure `fs_close` does not report. The
 [0.2.46 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.46.md)
