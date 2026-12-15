@@ -57,7 +57,7 @@
 //! the storage this load reads?" with role- and call-granularity. But
 //! the c04 mode theorems are finer: a callee whose WRITE SET is
 //! provably confined to the object graphs of its `mut` parameters
-//! ([`super::memopt::write_sets`], #91 absorbed exactly this far)
+//! ([`super::memopt::WriteSetCache`], #91 absorbed exactly this far)
 //! cannot write a load whose chain roots at a DIFFERENT entry
 //! parameter — `mut` is exclusive, which is the theorem G7 records as
 //! "buffer disjointness is a checker theorem nobody spends". So a
@@ -83,8 +83,9 @@ pub(crate) fn run(
     fid: FuncId,
     verify_each: bool,
     stats: &mut OptStats,
+    ws: &mut super::memopt::WriteSetCache,
 ) -> Result<bool, VerifyError> {
-    let wsets = super::memopt::write_sets(m);
+    let wsets = ws.answers(m, fid, verify_each, stats);
     run_managed(m, fid, "licm", verify_each, |f, view, _ctx| {
         let foreign = super::memopt::foreign_roles(f, view);
         let exhaustive = super::memopt::exhaustive_regions(f, view);

@@ -204,8 +204,10 @@ pub(crate) fn param_excl_mut(f: &Function, param: Value) -> bool {
 }
 
 /// Compute every function's [`WriteSet`], bottom-up over the module's
-/// call graph (cycles and external callees are `Unknown`).
-pub(crate) fn write_sets(m: &Module) -> HashMap<String, WriteSet> {
+/// call graph (cycles and external callees are `Unknown`), counting the
+/// bodies it evaluates and the instructions they hold into `stats`
+/// (`ws_bodies`, `ws_insts`).
+fn write_sets_counted(m: &Module, stats: &mut OptStats) -> HashMap<String, WriteSet> {
     let view = ModView {
         types: &m.types,
         sigs: &m.sigs,
@@ -225,6 +227,8 @@ pub(crate) fn write_sets(m: &Module) -> HashMap<String, WriteSet> {
                 continue;
             }
             // None: depends on an unresolved callee — next sweep.
+            stats.ws_bodies += 1;
+            stats.ws_insts += body_len(f);
             if let Some(ws) = write_set_of(f, &view, &names, &out) {
                 out.insert(f.name.clone(), ws);
                 changed = true;
@@ -236,6 +240,41 @@ pub(crate) fn write_sets(m: &Module) -> HashMap<String, WriteSet> {
         out.entry(f.name.clone()).or_insert(WriteSet::Unknown);
     }
     out
+}
+
+/// Instructions in `f`'s reachable layout.
+fn body_len(f: &Function) -> usize {
+    f.layout.iter().map(|&b| f.blocks[b].insts.len()).sum()
+}
+
+/// The write sets licm and hdrprom read, for one step of the pipeline
+/// (one run of `optimize_one` over a fixed set of functions).
+///
+/// [`WriteSetCache::answers`] gives, for every name a pass looks up,
+/// what [`write_sets_counted`] gives for it on the module as it stands. The
+/// caller reports every body it may have changed through
+/// [`WriteSetCache::changed`] before the next request.
+#[derive(Default)]
+pub(crate) struct WriteSetCache {}
+
+impl WriteSetCache {
+    /// The write sets `fid`'s licm or hdrprom may look up.
+    pub(crate) fn answers(
+        &mut self,
+        m: &Module,
+        fid: FuncId,
+        verify_each: bool,
+        stats: &mut OptStats,
+    ) -> HashMap<String, WriteSet> {
+        let _ = (fid, verify_each);
+        stats.ws_requests += 1;
+        write_sets_counted(m, stats)
+    }
+
+    /// `fid`'s body may have changed since the last request.
+    pub(crate) fn changed(&mut self, fid: FuncId) {
+        let _ = fid;
+    }
 }
 
 /// One function's write set given its callees' (None = a callee in
