@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **A plain value in a struct field of a row type compiles**
+  (wolf-lang#1263). `H { r: 1, n: 2 }` with `r: int ! {none}`, and a later
+  `h.r = 7`, stopped `wolf build` with "lowered WIR failed verification":
+  the value reached the struct as an `int` where the field holds the row
+  type. Each value now takes its field's type after every field is
+  evaluated, as a call argument and a declaration's initializer do, so the
+  plain value becomes the ok half. A value that already has the field's
+  type is stored as it is, and a value of another type is still E0401 at
+  the value.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
