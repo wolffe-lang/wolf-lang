@@ -361,6 +361,17 @@ impl Reporter {
                     s.view.done += 1;
                     s.view.reused += usize::from(reused);
                 }
+                Event::Count {
+                    scope,
+                    unit,
+                    phase,
+                    detail,
+                    n,
+                } => {
+                    if collect {
+                        s.rows.entry((scope, unit, phase, detail)).or_default().0 += n;
+                    }
+                }
             }
         })));
         *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::downgrade(&shared));
