@@ -1028,6 +1028,26 @@ fn binding_header_one(p: &mut Parser<'_>) -> bool {
 
 pub(crate) const BINDING_HEADER_NOTE: &str = "write `if let name = value; condition { ... }` or `while var name = value; condition { ... }`; a header has one binder and braced branches ([gram.expr.if.head])";
 
+/// Does the comma here continue a `let`/`var` binder group (D63)? After
+/// a binder that has its value, or has none at all (`var i, c`, `let a,
+/// b = 1, 2`, each refused later by name), it does. Right after an `=`
+/// whose value is missing, the comma stands where the value should be
+/// (`let b = , ("…", 0 - 5)`, a callee turned into a comma): it
+/// continues the group only before a plain `name =` or `name:` binder.
+/// Read on regardless, the group took the rest of the line (or, past a
+/// line-ending comma, the next line) as another binder: a call and its
+/// arguments became a broken pattern, three more reports for one
+/// missing value (wolf-lang#1231).
+fn binder_separator(p: &Parser<'_>) -> bool {
+    if !p.at_punct(Punct::Comma) {
+        return false;
+    }
+    if p.prev_kind() != Some(TokenKind::Punct(Punct::Eq)) {
+        return true;
+    }
+    p.nth(1) == TokenKind::Ident && matches!(p.nth(2), TokenKind::Punct(Punct::Eq | Punct::Colon))
+}
+
 pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: SyntaxKind) {
     p.bump(); // let/var/const
     if kw == Keyword::Const {
@@ -1073,10 +1093,10 @@ pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: Syn
         // `Binder` node.
         let first_m = p.start();
         let first = binder(p, false);
-        if p.at_punct(Punct::Comma) {
+        if binder_separator(p) {
             first_m.complete(p, SyntaxKind::Binder);
             let mut shapes = vec![first];
-            while p.at_punct(Punct::Comma) {
+            while binder_separator(p) {
                 p.bump();
                 let bm = p.start();
                 shapes.push(binder(p, true));
@@ -1087,9 +1107,24 @@ pub(crate) fn binding_item(p: &mut Parser<'_>, m: Marker, kw: Keyword, kind: Syn
             first_m.abandon(p);
         }
     }
+    // A comma `binder_separator` refused stands where a missing value
+    // should be, and that value is already reported. The comma also
+    // withheld the line's terminator. When it ends the line, the next
+    // line is a statement of its own and is left alone; otherwise the
+    // rest of this line is the value's wreck, skipped as one.
+    let stray_comma = kw != Keyword::Const && p.at_punct(Punct::Comma);
+    if stray_comma {
+        if p.crosses_line(p.current_span().hi, p.nth_span(1).lo) {
+            let junk = p.start();
+            p.bump();
+            junk.complete(p, SyntaxKind::ErrorNode);
+        } else {
+            p.recover_until(true, |k| k == TokenKind::Term);
+        }
+    }
     if p.at(TokenKind::Term) {
         p.bump();
-    } else if !p.at_eof() && !p.at_punct(Punct::RBrace) {
+    } else if !stray_comma && !p.at_eof() && !p.at_punct(Punct::RBrace) {
         // The initializer expression stops only at TERM / `}` / EOF or
         // an unconsumable token — the latter means junk on this line.
         p.expected_line_end("initializer");
