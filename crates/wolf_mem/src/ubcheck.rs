@@ -7728,14 +7728,19 @@ impl<'t> Machine<'t> {
                 let Some(fd) = int_arg(0) else {
                     return self.refuse("this fs call shape", span);
                 };
-                match usize::try_from(fd).ok().and_then(|i| self.files.get_mut(i)) {
-                    Some(slot @ Some(_)) => {
-                        *slot = None; // drop closes; double close is `io`
-                        // s290 (`[os.ready.set]`): it leaves every set.
-                        self.ready_forget(false, fd);
-                        Ok(Flow::Val(Value::Unit))
-                    }
-                    _ => Ok(tag("io")),
+                let Some(file) = usize::try_from(fd)
+                    .ok()
+                    .and_then(|i| self.files.get_mut(i))
+                    .and_then(Option::take)
+                else {
+                    return Ok(tag("io")); // a double close, or forged
+                };
+                // s290 (`[os.ready.set]`): it leaves every set.
+                self.ready_forget(false, fd);
+                // wolf-lang#1399: the host's close, with its answer.
+                match close_reporting(file) {
+                    Ok(()) => Ok(Flow::Val(Value::Unit)),
+                    Err(e) => Ok(tag(&errtag(&e, &["io"]))),
                 }
             }
             "fs_remove" => {
@@ -21260,6 +21265,30 @@ thread_local! {
 /// Note the host's number for `e` (0 when std built the error itself).
 fn fs_host_error(e: &std::io::Error) {
     FS_HOST_ERROR.with(|c| c.set(e.raw_os_error().map_or(0, i64::from)));
+}
+
+/// wolf-lang#1399 (`[os.fs.error]`): `fs_close`'s close, with the host's
+/// answer — `wolf_rt::fs`'s `close_file`, mirrored (the runtime is not a
+/// dependency of this crate, D15). A `File`'s drop discards the answer, and
+/// some write errors arrive only there. Made once and never retried,
+/// `EINTR` included. Windows keeps the drop.
+#[cfg(unix)]
+fn close_reporting(file: std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::IntoRawFd as _;
+    let fd = file.into_raw_fd();
+    // SAFETY: `into_raw_fd` took the descriptor out of the `File`, so
+    // nothing else closes it; it is closed here once.
+    if unsafe { libc::close(fd) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(unix))]
+fn close_reporting(file: std::fs::File) -> std::io::Result<()> {
+    drop(file);
+    Ok(())
 }
 
 /// `os_error_text(code)`: `wolf_rt::fs::os_error_text`'s answer — std's
