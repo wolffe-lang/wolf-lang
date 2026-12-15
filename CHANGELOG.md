@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **A release build no longer recomputes the whole program's write sets
+  for every function** (wolf-lang#1413). The mid-end's loop-invariant
+  motion and header promotion each computed every function's write set,
+  by sweeping the whole module until nothing changed, once for every
+  function they visited, and then read only the callees of calls inside
+  that function's loops. They now ask for exactly those callees, which are
+  evaluated callees first and kept for the rest of the step until a body
+  they read changes. The emitted code is unchanged: with `verify_each`
+  every answer is checked against the old sweep. On yew's release build
+  the two passes went from about 3,600 s to about 30 s. `WOLF_MIDEND_STATS`
+  prints the work they do (`write sets: requests, body evaluations,
+  instructions walked`), and `crates/wolf_wir/tests/midend_work.rs` holds
+  it to the size of the program.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
