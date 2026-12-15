@@ -1849,10 +1849,13 @@ has promised `totals.pairs().sorted_by(…)` since early on, and
   mutexes and function types are not inline, so `enum Value { …,
   Arr(List[Value]) }` is legal, and that is how recursion is written.
   `shared T` is not a way out either: a strong cycle through it is
-  E1006 (`[mem.shared.rc.2]`). A recursion that only grows its
-  arguments (`L[T]` holding `L[(T, T)]`) never repeats one type, and the
-  check, which follows a fixed depth of inline members, does not report
-  it. Before this clause the checked machine and the reference
+  E1006 (`[mem.shared.rc.2]`). A recursion that grows its arguments
+  (`enum L[T] { Nil, Cons(T, L[(T, T)]) }`) never repeats one type, but
+  every `L[…]` holds another `L[…]` inline, so none has a finite size
+  either: it is E0404 at the member through which `L` reaches itself. A
+  type nested in its own argument (`Box[Box[int]]`) is not a recursion:
+  the inner one is the argument, not part of `Box`'s declaration. Before
+  this clause the checked machine and the reference
   interpreter ran a by-value recursive enum while native and release
   refused it at `mem` as "cannot compile this yet", and every
   implementation accepted an unused one. Files:
@@ -1860,8 +1863,14 @@ has promised `totals.pairs().sorted_by(…)` since early on, and
   `typecheck/rec_by_value_mutual.lu`, `typecheck/rec_by_value_unused.lu`,
   `typecheck/rec_by_value_generic.lu`,
   `typecheck/rec_by_value_errunion.lu`,
-  `typecheck/rec_through_containers.lu`, with
-  `typecheck/enum_union_tree.lu` as the legal counterpart.
+  `typecheck/rec_by_value_growing.lu`,
+  `typecheck/rec_through_containers.lu`,
+  `typecheck/rec_growing_controls.lu`, with
+  `typecheck/enum_union_tree.lu` as the legal counterpart. (Corrected
+  2026-12-14 for wolf-lang#1081: this clause said the check did not
+  report a recursion that grows its arguments, and the check followed
+  one without end on every machine; lupin 0.1.63 stops its walk and runs
+  it.)
 
 ## §18 The prelude's `min` `[type.min]`
 
