@@ -570,13 +570,15 @@ pub(crate) mod close_adapter {
 
 /// `fs_close(fd) -> () ! {io}` — the handle leaves the table for good
 /// (its number is never answered again, its storage is reused); double
-/// close is `io`.
+/// close is `io`. wolf-lang#1399 (`[os.fs.error]`): a close the host
+/// refuses is `io` with the host's number in `os_error()`; the handle has
+/// left the table all the same.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_fs_close(fd: i64) -> i64 {
     os_error_clear();
     let mut files = FILES.lock().unwrap_or_else(|p| p.into_inner());
     // The table gives the entry up under its lock; the host's close
-    // (the `File`'s drop) runs after the lock is released.
+    // runs after the lock is released.
     let gone = files.remove(fd);
     drop(files);
     match gone {
@@ -584,11 +586,43 @@ pub extern "C" fn __wolf_rt_fs_close(fd: i64) -> i64 {
             // wolf-lang#1102 (`[os.ready.set]`): the handle leaves every readiness set
             // while its descriptor is still open.
             crate::ready::forget(crate::ready::Table::Fs, fd);
-            drop(file);
-            fs_code::OK
+            match close_file(file) {
+                Ok(()) => fs_code::OK,
+                Err(e) => code_of(&e),
+            }
         }
         None => fs_code::IO,
     }
+}
+
+/// wolf-lang#1399: the host's close of a file the table gave up, with the
+/// host's answer. A `File`'s drop closes its descriptor and discards that
+/// answer, and some write errors arrive only there (a network file
+/// system's delayed write-back, `EIO`, `ENOSPC`). The close is made ONCE
+/// and never retried, `EINTR` included: whatever it answers, the
+/// descriptor is no longer this file's, and a second close could close
+/// whatever file took the number meanwhile. Windows keeps the drop.
+#[cfg(unix)]
+fn close_file(file: File) -> std::io::Result<()> {
+    use std::os::fd::IntoRawFd as _;
+    let fd = file.into_raw_fd();
+    #[cfg(test)]
+    if let Some(adapter) = close_adapter::ADAPTER.with(std::cell::Cell::get) {
+        return adapter(fd);
+    }
+    // SAFETY: `into_raw_fd` took the descriptor out of the `File`, so
+    // nothing else closes it; it is closed here once.
+    if unsafe { libc::close(fd) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(unix))]
+fn close_file(file: File) -> std::io::Result<()> {
+    drop(file);
+    Ok(())
 }
 
 /// `fs_remove(path) -> () ! {not_found, denied, io}`.
