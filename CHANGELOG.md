@@ -16,6 +16,21 @@
   instructions walked`), and `crates/wolf_wir/tests/midend_work.rs` holds
   it to the size of the program.
 
+- **The whole-program range analysis no longer searches the program for
+  every callee** (wolf-lang#1415). It found each callee by comparing its
+  name against every function, and its self-recursion repair and grants
+  walked every call site in the program for every function they met. It
+  now indexes functions by name and call sites by callee, once per run,
+  and reads them in the same order, so its answers are unchanged. The
+  release phase runs it 3 times instead of 4: the summary that keys the
+  minted facts and the minter share one run. Step 1 borrows each
+  function's peers instead of copying its module's names, and the release
+  driver finds the functions no cluster owns from one set of members.
+  `WOLF_MIDEND_STATS` prints the analysis's work (`interproc: runs, name
+  comparisons, call-site visits`), and
+  `crates/wolf_wir/tests/program_analysis_work.rs` holds it to the size of
+  the program.
+
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
   `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
