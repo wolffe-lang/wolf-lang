@@ -1,0 +1,14 @@
+//! check: fail(E0404)
+//! phase: resolve
+//! conforms: type.rec
+//!
+//! wolf-lang#1081: a recursion that grows its argument. `L[T]` holds an
+//! `L[(T, T)]` inline, which holds an `L[((T, T), (T, T))]`, and so on:
+//! the instances are all different, so no one of them repeats, but
+//! every `L[…]` holds another, so none has a finite size ([type.rec]).
+//! E0404 at `Cons`. The front end's walk followed the growing
+//! instances without end on every machine.
+
+enum L[T] { Nil, Cons(T, L[(T, T)]) }
+
+fn main() -> int { 0 }
