@@ -6259,7 +6259,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 return Err(refuse("struct literals with defaulted fields", e.span));
             };
             let v = match field_tys.get(i) {
-                Some(&fty) => self.adjust_for_place(*v, fty, e.span)?,
+                Some(&fty) => {
+                    let _ = fty;
+                    *v
+                }
                 None => *v,
             };
             parts.push(v);
