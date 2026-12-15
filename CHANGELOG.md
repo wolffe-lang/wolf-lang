@@ -168,6 +168,19 @@
   that refuses one file's close with `EIO` holds every machine to it
   (`crates/wolf_driver/tests/fs_close_lanes.rs`).
 
+- **A park's end no longer removes a newer park's registration of the
+  same descriptor number** (wolf-lang#1248, `[os.net.reactor]`). A handle
+  closed under a park leaves that park pending until its deadline,
+  cancellation or kill, and its descriptor number is free for the next
+  socket. When a park on that socket armed the number again, the first
+  park's end removed the new registration, so the new park was never told
+  its socket was ready: it timed out, or with no deadline stayed parked.
+  The reactor now records which park armed each number last, and only
+  that park's end removes the registration. Rows: the deadline, the
+  cancellation and a late readiness on a private reactor, two bounded
+  rows on the process's reactor, and a compiled program that closes a
+  parked handle and reconnects (`reactor_lanes.rs`).
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
