@@ -33,6 +33,7 @@ use crate::graph::{
     AliasTable, BindTarget, Binding, ModuleLoader, Package, Vis, load_package, pattern_names,
 };
 use crate::prelude;
+use crate::work::{self, ResolveWork};
 
 /// The environment variable that forces single-threaded resolution.
 pub const SINGLE_THREAD_ENV: &str = "WOLF_SEMA_SINGLE_THREAD";
@@ -58,6 +59,7 @@ pub(crate) fn lexical_row_tags(
         seen: &mut Vec<(usize, String)>,
         out: &mut BTreeSet<String>,
     ) {
+        work::count(|w| w.resolver_nodes += 1);
         if node.kind == SyntaxKind::ErrorRow
             && let Some(row) = wolf_ast::ErrorRow::cast(node)
         {
@@ -264,6 +266,8 @@ pub struct Resolution {
     /// typing (member access, error-row tags, pattern paths) are not
     /// here — the checker's `TypedBody::member_refs` carries those.
     pub refs: Vec<Vec<NameRef>>,
+    /// The work every module's resolution did, counted (wolf-lang#1416).
+    pub work: ResolveWork,
 }
 
 /// Load and resolve a package. Reads [`SINGLE_THREAD_ENV`] to pick the
@@ -300,7 +304,9 @@ pub fn resolve_package_with(
     }
     diagnostics.extend(package.diagnostics.iter().cloned());
     let mut refs: Vec<Vec<NameRef>> = package.files.iter().map(|_| Vec::new()).collect();
+    let mut work = ResolveWork::default();
     for m in per_module {
+        work += m.work;
         diagnostics.extend(m.diagnostics);
         for (file, file_refs) in m.refs {
             refs[file] = file_refs;
@@ -322,20 +328,24 @@ pub fn resolve_package_with(
         package,
         diagnostics,
         refs,
+        work,
     })
 }
 
-/// One module's resolve output: its diagnostics and, per member file,
-/// the binding table.
+/// One module's resolve output: its diagnostics, per member file the
+/// binding table, and the work it took.
 struct ModuleResolved {
     diagnostics: Vec<Diagnostic>,
     refs: Vec<(usize, Vec<NameRef>)>,
+    work: ResolveWork,
 }
 
 /// Resolve one module's files (independent of every other module once
-/// pass A has run — the parallel unit).
+/// pass A has run — the parallel unit). It runs on one thread from start
+/// to end, so the work counted on that thread meanwhile is its own.
 fn resolve_module(pkg: &Package, module: usize) -> ModuleResolved {
     let _progress = wolf_span::progress::span("unit", &pkg.modules[module].dotted(), "resolve", "");
+    let start = work::now();
     let mut sink = Diagnostics::new();
     let mut refs = Vec::new();
     for &fi in &pkg.modules[module].files {
@@ -382,6 +392,7 @@ fn resolve_module(pkg: &Package, module: usize) -> ModuleResolved {
     ModuleResolved {
         diagnostics: sink.into_vec(),
         refs,
+        work: work::now() - start,
     }
 }
 
@@ -456,7 +467,9 @@ impl Resolver<'_> {
     /// the alias must not follow an item rename) and records the
     /// path's item segment as the `Item` ref.
     fn record_declarations(&mut self, root: &GreenNode) {
-        for item in self.pkg.tables[self.module].items.iter() {
+        let items = &self.pkg.tables[self.module].items;
+        work::count(|w| w.resolver_nodes += items.len() as u64);
+        for item in items.iter() {
             if item.file == self.file {
                 self.record(
                     item.name_span,
@@ -530,6 +543,7 @@ impl Resolver<'_> {
     // ------------------------------------------------------ items ------
 
     fn resolve_item(&mut self, node: &GreenNode) {
+        work::count(|w| w.resolver_nodes += 1);
         match node.kind {
             SyntaxKind::FnDecl => self.resolve_fn(node),
             SyntaxKind::StructDecl => {
@@ -1100,6 +1114,7 @@ impl Resolver<'_> {
     }
 
     fn resolve_stmt(&mut self, stmt: &GreenNode) {
+        work::count(|w| w.resolver_nodes += 1);
         match stmt.kind {
             SyntaxKind::ExprStmt
             | SyntaxKind::AssignStmt
@@ -1186,6 +1201,7 @@ impl Resolver<'_> {
     // -------------------------------------------------- expressions ----
 
     fn resolve_expr(&mut self, node: &GreenNode) {
+        work::count(|w| w.resolver_nodes += 1);
         match node.kind {
             SyntaxKind::PathExpr => {
                 if let Some(t) = PathExpr::cast(node).and_then(|p| p.ident()) {
@@ -1591,6 +1607,7 @@ impl Resolver<'_> {
     // ------------------------------------------------------- types -----
 
     fn resolve_type(&mut self, node: &GreenNode) {
+        work::count(|w| w.resolver_nodes += 1);
         match node.kind {
             SyntaxKind::PathType => {
                 if let Some(t) = PathType::cast(node) {
@@ -1657,6 +1674,7 @@ impl Resolver<'_> {
     /// the lookup is module-local; a span something else already
     /// claimed (a generic tail) keeps its binding.
     fn record_row_aliases(&mut self, node: &GreenNode) {
+        work::count(|w| w.resolver_nodes += 1);
         if node.kind == SyntaxKind::ErrorRow
             && let Some(row) = ErrorRow::cast(node)
         {
@@ -1776,6 +1794,7 @@ impl Resolver<'_> {
 /// delete a used import errs toward "used".
 fn operator_traits_spelled(root: &GreenNode) -> BTreeSet<&'static str> {
     fn walk(n: &GreenNode, out: &mut BTreeSet<&'static str>) {
+        work::count(|w| w.resolver_nodes += 1);
         for t in n.tokens() {
             match t.kind {
                 SyntaxKind::Plus => {

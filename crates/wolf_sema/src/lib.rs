@@ -229,6 +229,7 @@ pub mod typecheck;
 pub mod types;
 pub mod unify;
 pub(crate) mod wave;
+pub mod work;
 
 pub use check::{
     BodyRef, BodyResult, CallSig, CastKind, Dispatch, ELSE_FALLBACK_RANGE, NotYet, TaskCapture,
@@ -257,3 +258,4 @@ pub use sig::{
 pub use traits::{DynReport, ImplDef, TraitDef, TraitRef};
 pub use typecheck::{BodyOutcome, Typecheck, typecheck_package, typecheck_package_with};
 pub use types::{MetaTy, Prim, TyId, TyKind, TypeTable};
+pub use work::ResolveWork;
