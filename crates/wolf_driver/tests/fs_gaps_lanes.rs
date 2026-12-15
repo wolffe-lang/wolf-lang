@@ -214,6 +214,7 @@ fn measured_pre_mirror(version: &str, name: &str, calls: &[&str]) -> bool {
         "0.1.61" => MEASURED_061,
         "0.1.62" => MEASURED_062,
         "0.1.63" => MEASURED_063,
+        "0.1.64" => MEASURED_064,
         _ => &[],
     };
     PRE_MIRROR_LUPIN.contains(&version)
@@ -267,6 +268,10 @@ const MEASURED_062: &[(&str, &[&str])] = MEASURED_060;
 /// directly on their fixtures; it mirrors no new name.
 const MEASURED_063: &[(&str, &[&str])] = MEASURED_060;
 
+/// Published 0.1.64 at `2c8aa5e`: the same four fixtures, run directly,
+/// still stop at `fs_lock`, `fs_mkfifo` or `fs_set_nonblock` during resolution.
+const MEASURED_064: &[(&str, &[&str])] = MEASURED_060;
+
 /// The calls each container row's lupin leg names, shared by the row and
 /// the predicate's test so the two cannot drift apart.
 const LOCK_CALLS: &[&str] = &["fs_lock", "fs_unlock"];
@@ -295,11 +300,11 @@ fn published_059_keeps_the_six_measured_fs_gap_cells() {
     ] {
         assert!(measured_pre_mirror("0.1.59", name, calls), "{name}");
         assert!(!measured_pre_mirror("0.1.59+dev", name, calls), "{name}");
-        assert!(!measured_pre_mirror("0.1.64", name, calls), "{name}");
+        assert!(!measured_pre_mirror("0.1.65", name, calls), "{name}");
     }
     // r43: 0.1.60 keeps exactly the four container cells; r44: so does 0.1.61;
-    // r45: and 0.1.62; and the published 0.1.63.
-    for version in ["0.1.60", "0.1.61", "0.1.62", "0.1.63"] {
+    // r45: and 0.1.62; and published 0.1.63 and 0.1.64.
+    for version in ["0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64"] {
         for (name, calls) in [
             ("lock_rows.lu", LOCK_CALLS),
             ("fifo_rows.lu", FIFO_CALLS),
