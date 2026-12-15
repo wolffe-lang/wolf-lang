@@ -121,7 +121,13 @@ a binding), so it takes `i32` and must fit it: `let big = 5000000000`
 followed by `take_int(big)` is **E0415** at the literal, because the
 call decides `big`'s type but never the literal's. The same holds when
 the initializer is a term made only of literals (`3000000000 + 1`,
-`-3000000000 * 2`, `0 - 9223372036854775807 - 1`). A term with any other
+`-3000000000 * 2`, `0 - 9223372036854775807 - 1`), and the term's value
+takes `i32` with its literals, so it must fit as well: `let hour = 3600 *
+1000000000` followed by `take_int(hour)` is E0415 at the term, though
+both literals fit. That value is the term's own arithmetic on exact
+integers, in the term's order, dividing toward zero, so a step past
+`i32` on the way to a value that fits is not refused (`2000000000 * 2 /
+4` is `1000000000`). A term with any other
 operand has that operand's type as its own context, so `packed /
 10000000000` with `packed: int` is an `int` division; and a literal in
 a call argument, a comparison operand or a block inside the
@@ -155,7 +161,17 @@ use still types the binding, so `let n = 0; take_int(n)` and `var i =
 boreutils or lobo build moved. Witnesses:
 `typecheck/numlit_binding_literal.lu`, `numlit_binding_literal_call.lu`,
 `numlit_binding_literal_term.lu`, and the control
-`numlit_binding_value_later_use.lu`.)
+`numlit_binding_value_later_use.lu`.
+Corrected 2026-12-14 for wolf-lang#1135: the compiler checked each
+literal of such a term and not the term's value, so `3600 * 1000000000`
+used as an `int` ran as `int` and printed `3600000000000` on checked,
+native and release, where lupin 0.1.62 traps `overflow`. The value is
+now E0415 at the term on all three, which is lupin's answer; a term
+whose value fits runs as before. Witnesses:
+`typecheck/numlit_binding_literal_product.lu`,
+`numlit_binding_literal_product_compare.lu`,
+`numlit_binding_literal_term_min.lu`, and the control
+`numlit_binding_literal_term_fits.lu`.)
 
 **The countdown this makes** (by design; wolf-lang#824, wolf-lang#822, yew's
 `wrapping-infer` witness): `var i = 15` whose first deciding use is
