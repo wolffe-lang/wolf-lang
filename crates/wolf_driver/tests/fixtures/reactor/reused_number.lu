@@ -1,0 +1,52 @@
+//! member: false
+//! wolf-lang#1248 (`[os.net.reactor]`): a park on a handle that another
+//! task closes, and a park on the socket that takes its descriptor number.
+//!
+//! `old` parks in a read with a 1 s budget. `main` closes its handle under
+//! it (the close does not wake it) and connects again at once: the new
+//! socket takes the lowest free descriptor, the number `old` is parked on.
+//! `new` parks in a read of it with a 10 s budget. `old`'s budget ends
+//! while `new` is parked; then the peer writes to `new`. `new` must read
+//! the bytes, not wait out its own budget: the old park's end may not
+//! remove the new park's registration of the number.
+
+fn row(sock: int, budget: int) -> str {
+    net_deadline(sock, budget) else |_| {}
+    net_read(sock, 16) else |e| match e {
+        timeout => "timeout",
+        closed => "closed",
+        io => "io",
+        utf8 => "utf8",
+    }
+}
+
+fn old_park(sock: int) -> int {
+    print("old: {row(sock, 1000)}")
+    0
+}
+
+fn new_park(sock: int) -> int {
+    print("new: {row(sock, 10000)}")
+    0
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let a = net_connect("127.0.0.1:{p}")?
+    let a_peer = net_accept(l)?
+    let old = spawn proc old_park(a)
+    time_sleep_ms(200)
+    net_close(a)?
+    let b = net_connect("127.0.0.1:{p}")?
+    let b_peer = net_accept(l)?
+    let new = spawn proc new_park(b)
+    time_sleep_ms(1300)
+    net_write(b_peer, "ready")?
+    let _o = old.join() else |_| { 1 }
+    let _n = new.join() else |_| { 1 }
+    net_close(b)?
+    net_close(a_peer)?
+    net_close(b_peer)?
+    0
+}
