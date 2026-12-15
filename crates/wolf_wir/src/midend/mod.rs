@@ -298,6 +298,17 @@ pub struct OptStats {
     pub header_bail_shape: usize,
     /// Uncalled, unexported function bodies dropped after inlining.
     pub funcs_removed: usize,
+    /// rangeopt's range environments seeded: one per context, so one per
+    /// elimination round and one per versioning what-if (wolf-lang#983).
+    pub range_seeds: usize,
+    /// Conditional branches those seedings refined.
+    pub range_branches: usize,
+    /// Dominator-chain steps the range and relation queries walked.
+    pub range_chain_steps: usize,
+    /// Edges examined finding a block parameter's incoming arguments,
+    /// with the dominator steps that sorted them into entry and back
+    /// edges.
+    pub range_edge_steps: usize,
 }
 
 impl OptStats {
@@ -390,6 +401,11 @@ impl std::fmt::Display for OptStats {
             self.header_bail_alias,
             self.header_bail_call,
             self.header_bail_shape
+        )?;
+        write!(
+            f,
+            "\n  rangeopt work: {} seeding(s), {} branch(es) seeded, {} chain step(s), {} edge step(s)",
+            self.range_seeds, self.range_branches, self.range_chain_steps, self.range_edge_steps
         )
     }
 }
