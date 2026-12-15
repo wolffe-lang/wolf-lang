@@ -869,14 +869,7 @@ fn make_set() -> std::io::Result<&'static Reactor> {
         }
         None => {
             let sys = sys::Poller::new()?;
-            Ok(REACTOR.get_or_init(move || Reactor {
-                sys,
-                next_token: AtomicU64::new(0),
-                state: Mutex::new(State {
-                    waiters: HashMap::new(),
-                    timers: BinaryHeap::new(),
-                }),
-            }))
+            Ok(REACTOR.get_or_init(move || Reactor::new(sys)))
         }
     }
 }
@@ -993,6 +986,64 @@ pub fn start() -> std::io::Result<()> {
 }
 
 impl Reactor {
+    /// A reactor over `sys` with no wait pending.
+    fn new(sys: sys::Poller) -> Reactor {
+        Reactor {
+            sys,
+            next_token: AtomicU64::new(0),
+            state: Mutex::new(State {
+                waiters: HashMap::new(),
+                timers: BinaryHeap::new(),
+            }),
+        }
+    }
+
+    /// Enter one wait under `token`: its waiter, its deadline, and its fd
+    /// interest armed. Waiter first, THEN arm: a completion arriving
+    /// before the waiter is visible would be dropped (lost wakeup).
+    /// `false` when the fd cannot be registered (forged/foreign): the
+    /// wait is withdrawn again, and the caller resolves it as Ready so
+    /// the following syscall surfaces the real error row itself.
+    fn enter(
+        &self,
+        token: u64,
+        cell: Arc<WaitCell>,
+        fd: Option<(RawFd, Interest)>,
+        deadline: Option<Instant>,
+    ) -> bool {
+        {
+            let mut st = self.state.lock().unwrap();
+            st.waiters.insert(
+                token,
+                Waiter {
+                    cell,
+                    fd: fd.map(|(f, _)| f),
+                },
+            );
+            if let Some(d) = deadline {
+                st.timers.push(Reverse((d, token)));
+            }
+        }
+        if let Some((raw, interest)) = fd
+            && !self.arm(raw, interest, token)
+        {
+            return self.state.lock().unwrap().waiters.remove(&token).is_none();
+        }
+        true
+    }
+
+    /// CLAIM `token`'s wait — the one step every resolver takes
+    /// (readiness, a due timer, a cancellation): the waiter leaves the
+    /// table, so exactly one resolver wins, and its fd interest leaves the
+    /// readiness set. `None` when another resolver claimed it first.
+    fn claim(&self, token: u64) -> Option<Arc<WaitCell>> {
+        let w = self.state.lock().unwrap().waiters.remove(&token)?;
+        if let Some(fd) = w.fd {
+            self.del(fd);
+        }
+        Some(w.cell)
+    }
+
     /// Arm an fd interest (oneshot) under `token`. `false` when the
     /// fd cannot be registered (forged/foreign) — the caller resolves
     /// the wait as Ready so the following syscall surfaces the real
@@ -1034,20 +1085,18 @@ impl Reactor {
     /// resolve as TimedOut.
     fn fire_due_timers(&self) {
         loop {
-            let mut st = self.state.lock().unwrap();
-            let due = matches!(st.timers.peek(), Some(&Reverse((d, _))) if d <= Instant::now());
-            if !due {
-                return;
-            }
-            let Reverse((_, token)) = st.timers.pop().expect("peeked above");
-            let w = st.waiters.remove(&token);
-            drop(st);
-            if let Some(w) = w {
-                if let Some(fd) = w.fd {
-                    self.del(fd);
+            let token = {
+                let mut st = self.state.lock().unwrap();
+                let due = matches!(st.timers.peek(), Some(&Reverse((d, _))) if d <= Instant::now());
+                if !due {
+                    return;
                 }
+                let Reverse((_, token)) = st.timers.pop().expect("peeked above");
+                token
+            };
+            if let Some(cell) = self.claim(token) {
                 sched_point(SchedEvent::TimerFire);
-                w.cell.complete(IoWait::TimedOut);
+                cell.complete(IoWait::TimedOut);
             }
         }
     }
@@ -1067,16 +1116,12 @@ fn reactor_main(r: &'static Reactor) {
             // Claim the wait; a missing token is a stale oneshot
             // whose waiter already resolved (cancel/timeout race) —
             // dropped, correctly.
-            let w = r.state.lock().unwrap().waiters.remove(&token);
-            if let Some(w) = w {
-                if let Some(fd) = w.fd {
-                    r.del(fd);
-                }
+            if let Some(cell) = r.claim(token) {
                 // The completion-arrival decision (spec/07
                 // `io.arrive`): delivery order and timing route
                 // through the one seam.
                 sched_point(SchedEvent::IoArrive { token });
-                w.cell.complete(IoWait::Ready);
+                cell.complete(IoWait::Ready);
             }
         });
         r.fire_due_timers();
@@ -1117,11 +1162,7 @@ fn wait_on(cell: &Arc<WaitCell>, token: u64, r: &'static Reactor, cancellable: b
         // Cancellation (or kill) requested: try to CLAIM the wait.
         // Losing the claim means delivery is in flight — loop; the
         // cell resolves shortly (exactly-once either way).
-        let claimed = r.state.lock().unwrap().waiters.remove(&token);
-        if let Some(w) = claimed {
-            if let Some(fd) = w.fd {
-                r.del(fd);
-            }
+        if r.claim(token).is_some() {
             sched_point(SchedEvent::CancelCheck {
                 scope: scope.as_ref().map_or(0, |s| s.id()),
                 cancelled: true,
@@ -1143,30 +1184,11 @@ fn submit(fd: Option<(RawFd, Interest)>, deadline: Option<Instant>, cancellable:
     };
     let token = r.next_token.fetch_add(1, SeqCst);
     let cell = Arc::new(WaitCell::new());
-    {
-        // Waiter first, THEN arm: a completion arriving before the
-        // waiter is visible would be dropped (lost wakeup).
-        let mut st = r.state.lock().unwrap();
-        st.waiters.insert(
-            token,
-            Waiter {
-                cell: cell.clone(),
-                fd: fd.map(|(f, _)| f),
-            },
-        );
-        if let Some(d) = deadline {
-            st.timers.push(Reverse((d, token)));
-        }
-    }
-    if let Some((raw, interest)) = fd
-        && !r.arm(raw, interest, token)
-    {
+    if !r.enter(token, cell.clone(), fd, deadline) {
         // Unregistrable fd: resolve as Ready so the caller's syscall
         // surfaces the real error itself (a bad handle is a row,
         // never a hang).
-        if r.state.lock().unwrap().waiters.remove(&token).is_some() {
-            cell.complete(IoWait::Ready);
-        }
+        cell.complete(IoWait::Ready);
     }
     if deadline.is_some() {
         // A new deadline may be earlier than the reactor's current
