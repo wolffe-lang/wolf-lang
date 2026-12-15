@@ -234,6 +234,22 @@ struct RangeCx<'a> {
     /// and true-edge first: what [`Self::incoming`] reads instead of
     /// scanning every terminator per query (wolf-lang#983).
     edges_into: HashMap<Block, Vec<(Block, BlockCall)>>,
+    /// Each seeded block's position in the reverse postorder π seeding
+    /// walks, and the position seeding has reached (`usize::MAX` once it
+    /// is done). A block at or before the frontier is COMPLETE: every π
+    /// entry on its dominator chain is final, because an entry lands on a
+    /// single-entry target while its only predecessor is seeded, and both
+    /// come before anything the target dominates.
+    rpo_pos: HashMap<Block, usize>,
+    frontier: usize,
+    /// The π entries for a value on a complete block's dominator chain,
+    /// intersected, from the block up to the value's defining block (or
+    /// the root): what [`Self::range_at`] and [`Self::pi_at`] read instead
+    /// of walking the whole chain per query (wolf-lang#983).
+    cum: HashMap<(Block, Value), Range>,
+    /// Values with a π entry at a block their definition does not
+    /// dominate (none in verified SSA): their chain walks go to the root.
+    stray: HashSet<Value>,
     /// Trip-count bounds per loop header (`76820c5`), memoized: how many
     /// times the header's back edges can be traversed.
     trip: HashMap<Block, Option<i128>>,
@@ -317,6 +333,10 @@ impl<'a> RangeCx<'a> {
             visiting: HashSet::new(),
             place,
             edges_into,
+            rpo_pos: cfg.rpo.iter().enumerate().map(|(i, &b)| (b, i)).collect(),
+            frontier: 0,
+            cum: HashMap::new(),
+            stray: HashSet::new(),
             trip: HashMap::new(),
             trip_busy: HashSet::new(),
             work: RangeWork {
@@ -357,7 +377,8 @@ impl<'a> RangeCx<'a> {
     /// π refinements: for each conditional branch, each edge target
     /// with that edge as its only entry refines the compared values.
     fn seed_pi(&mut self, cfg: &analysis::Cfg) {
-        for &b in &cfg.rpo {
+        for (pos, &b) in cfg.rpo.iter().enumerate() {
+            self.frontier = pos;
             let Some(&term) = self.f.blocks[b].insts.last() else {
                 continue;
             };
@@ -393,6 +414,7 @@ impl<'a> RangeCx<'a> {
                 self.refine_edge(b, target, cc, holds, a, bb);
             }
         }
+        self.frontier = usize::MAX;
     }
 
     fn refine_edge(
@@ -493,6 +515,12 @@ impl<'a> RangeCx<'a> {
             }
         }
         for (v, r) in puts {
+            if !self
+                .def_block(v)
+                .is_some_and(|d| self.doms.dominates(d, target))
+            {
+                self.stray.insert(v);
+            }
             let e = self.pi.entry((target, v)).or_insert((i128::MIN, i128::MAX));
             e.0 = e.0.max(r.0);
             e.1 = e.1.min(r.1);
@@ -1064,19 +1092,9 @@ impl<'a> RangeCx<'a> {
     /// Range of `v` as observed inside `block`: def range intersected
     /// with every π refinement on the dominator chain.
     fn range_at(&mut self, v: Value, block: Block) -> Option<Range> {
-        let mut r = self.def_range(v)?;
-        let mut b = block;
-        loop {
-            self.work.chain_steps += 1;
-            if let Some(&(plo, phi)) = self.pi.get(&(b, v)) {
-                r = (r.0.max(plo), r.1.min(phi));
-            }
-            match self.doms.idom(b) {
-                Some(d) => b = d,
-                None => break,
-            }
-        }
-        Some(r)
+        let r = self.def_range(v)?;
+        let p = self.chain_pi(v, block);
+        Some((r.0.max(p.0), r.1.min(p.1)))
     }
 
     /// The π-ONLY view of `v` inside `block`: type bounds intersected
@@ -1091,22 +1109,76 @@ impl<'a> RangeCx<'a> {
     /// then memoize the answer, so the ordering of the first query
     /// would decide the precision of every later one.
     fn pi_at(&mut self, v: Value, block: Block) -> Option<Range> {
-        let mut r = match self.hypo.get(&v) {
+        let r = match self.hypo.get(&v) {
             Some(&h) => h,
             None => type_bounds(self, v)?,
         };
-        let mut b = block;
-        loop {
-            self.work.chain_steps += 1;
-            if let Some(&(plo, phi)) = self.pi.get(&(b, v)) {
-                r = (r.0.max(plo), r.1.min(phi));
+        let p = self.chain_pi(v, block);
+        Some((r.0.max(p.0), r.1.min(p.1)))
+    }
+
+    /// Every π refinement of `v` on `block`'s dominator chain,
+    /// intersected (the whole range when there are none). The walk stops
+    /// at a memoized block, at `v`'s defining block (no entry for `v`
+    /// sits above it, see [`Self::stray`]), or at the root; every
+    /// complete block it passes is memoized on the way down.
+    fn chain_pi(&mut self, v: Value, block: Block) -> Range {
+        let stop = if self.stray.contains(&v) {
+            None
+        } else {
+            self.def_block(v)
+        };
+        let mut path: Vec<Block> = Vec::new();
+        let mut acc: Range = (i128::MIN, i128::MAX);
+        let mut cur = Some(block);
+        while let Some(b) = cur {
+            if let Some(&m) = self.cum.get(&(b, v)) {
+                acc = m;
+                break;
             }
-            match self.doms.idom(b) {
-                Some(d) => b = d,
-                None => break,
+            self.work.chain_steps += 1;
+            path.push(b);
+            if Some(b) == stop {
+                break;
+            }
+            cur = self.doms.idom(b);
+        }
+        for &b in path.iter().rev() {
+            if let Some(&(lo, hi)) = self.pi.get(&(b, v)) {
+                acc = (acc.0.max(lo), acc.1.min(hi));
+            }
+            if self.rpo_pos.get(&b).is_some_and(|&p| p <= self.frontier) {
+                self.cum.insert((b, v), acc);
             }
         }
-        Some(r)
+        debug_assert_eq!(
+            acc,
+            self.chain_pi_walk(v, block),
+            "rangeopt: the memoized π chain of {v:?} at {block:?} differs from the walk"
+        );
+        acc
+    }
+
+    /// [`Self::chain_pi`] the long way, uncounted: the whole chain to the
+    /// root. Debug builds check every answer against it.
+    fn chain_pi_walk(&self, v: Value, block: Block) -> Range {
+        let mut acc: Range = (i128::MIN, i128::MAX);
+        let mut cur = Some(block);
+        while let Some(b) = cur {
+            if let Some(&(lo, hi)) = self.pi.get(&(b, v)) {
+                acc = (acc.0.max(lo), acc.1.min(hi));
+            }
+            cur = self.doms.idom(b);
+        }
+        acc
+    }
+
+    /// The block defining `v`, when it is one the context placed.
+    fn def_block(&self, v: Value) -> Option<Block> {
+        match self.f.values[v].def {
+            ValueDef::Param(b, _) => Some(b),
+            ValueDef::Result(inst, _) => self.place.get(&inst).copied(),
+        }
     }
 
     /// Is `icmp.cc a, b` decided by a comparison over the SAME pair
