@@ -5757,7 +5757,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         };
         let op = d.op().map(|t| t.kind).unwrap_or(SyntaxKind::Eq);
         let newval = if op == SyntaxKind::Eq {
-            rhs
+            self.adjust_for_place(rhs, p.wty, value_expr.span)?
         } else {
             let cur = self.place_load(&p, span)?;
             let Some(bin) = Self::compound_bin(op) else {
@@ -6247,16 +6247,43 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             // Zero-field struct: unit-shaped, no value.
             return Ok(Flow::Val(None));
         };
+        // wolf-lang#1263: each value takes its field's type, after every
+        // field is evaluated, so the conversions reorder nothing.
+        let field_tys = match self.b.module.types.get(wty) {
+            types::TypeData::Agg(fields) => fields.clone(),
+            _ => Vec::new(),
+        };
         let mut parts = Vec::with_capacity(declared.len());
-        for fname in &declared {
+        for (i, fname) in declared.iter().enumerate() {
             let Some((_, v)) = by_name.iter().find(|(n, _)| n == fname) else {
                 return Err(refuse("struct literals with defaulted fields", e.span));
             };
-            parts.push(*v);
+            let v = match field_tys.get(i) {
+                Some(&fty) => self.adjust_for_place(*v, fty, e.span)?,
+                None => *v,
+            };
+            parts.push(v);
         }
         Ok(Flow::Val(Some(
             self.b.ins(Opcode::AggMake, &parts, &[wty], Aux::None).one(),
         )))
+    }
+
+    /// wolf-lang#1263: a value written into a place whose type is an error
+    /// union (a struct field, by a literal or an assignment) takes the
+    /// adjustment a call argument and a fallible return operand take (D30's
+    /// ok-injection, s15's row widening): a plain value becomes the ok half
+    /// and a narrower union widens. A value already of the place's type, or
+    /// a place of any other type, is left as it is.
+    fn adjust_for_place(&mut self, v: Value, want: TypeId, span: Span) -> R<Value> {
+        if self.b.func.value_ty(v) == want
+            || !matches!(self.b.module.types.get(want), types::TypeData::Eu { .. })
+        {
+            return Ok(v);
+        }
+        Ok(self
+            .arm_to_merge(Some(v), Some(want), span)?
+            .expect("a union-typed place has a value"))
     }
 
     /// `(a, b, c)` — by-value tuple construction.
