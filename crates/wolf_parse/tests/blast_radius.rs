@@ -1507,7 +1507,9 @@ fn a_match_iterable_keeps_its_arms_when_the_in_is_missing() {
 /// The comma after a missing value still continues a binder group when
 /// a plain binder follows it: `let a = , b = 2` reports the missing
 /// value once and keeps `b = 2` in the group, so `b` is still declared.
-/// The #1231 recovery stops the group only before what is not a binder.
+/// After such a comma only a plain `name =` or `name:` keeps the group
+/// going; anything else, a destructuring binder included, is skipped
+/// with the rest of the line under the missing value's one report.
 #[test]
 fn a_binder_after_a_missing_value_stays_in_the_group() {
     let source = b"fn f() -> int {\n    let a = 1, b = 2\n    b\n}\n";
