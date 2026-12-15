@@ -232,6 +232,9 @@ pub struct CensusWork {
     pub names: usize,
     /// Instructions visited, including scans of replacement bodies.
     pub insts: usize,
+    /// Separate from the census: instructions scanned to discover DFS
+    /// edges, across all bottom-up traversals in this step (#1415).
+    pub order_insts: usize,
 }
 
 /// Per-run counters — the evidence surface (`WOLF_MIDEND_STATS=1`
@@ -322,6 +325,10 @@ pub struct OptStats {
 }
 
 impl OptStats {
+    fn inline_work(&mut self) -> &mut CensusWork {
+        self.census.last_mut().expect("inline step")
+    }
+
     /// The X3 elimination rate over hot loops (the ≥80% gate's metric).
     pub fn elimination_rate(&self) -> Option<f64> {
         if self.loop_checks_seen == 0 {
@@ -367,10 +374,11 @@ impl std::fmt::Display for OptStats {
         for (i, work) in self.census.iter().enumerate() {
             writeln!(
                 f,
-                "  inline census: step {}: {} name(s) indexed, {} instruction(s) walked",
+                "  inline census: step {}: {} name(s) indexed, {} instruction(s) walked; {} for DFS",
                 i + 1,
                 work.names,
-                work.insts
+                work.insts,
+                work.order_insts
             )?;
         }
         writeln!(
@@ -550,8 +558,8 @@ pub fn optimize_module(m: &mut Module, opts: &Options) -> Result<OptStats, Verif
     };
     let th = &opts.thresholds;
     let ve = opts.verify_each;
-    let order = inline::bottom_up_order(m);
     let mut ctx = PhaseCtx::start(&mut stats);
+    let order = inline::bottom_up_order_counted(m, &mut stats.inline_work().order_insts);
     for fid in order {
         optimize_one(m, fid, ve, th, &mut stats, inline::Scope::all(), &mut ctx)?;
     }
