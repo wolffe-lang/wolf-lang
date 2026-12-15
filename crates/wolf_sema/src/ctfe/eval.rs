@@ -517,12 +517,7 @@ impl<'a> Engine<'a> {
     // ---------------------------------------------------- infrastructure --
 
     fn item_node(&self, file: usize, decl: usize) -> Option<&'a GreenNodeAlias> {
-        self.pkg.files[file]
-            .parse
-            .root
-            .nodes()
-            .filter(|n| n.kind.is_item())
-            .nth(decl)
+        self.pkg.files[file].item_node(decl)
     }
 
     fn src(&self, file: usize) -> &'a [u8] {
