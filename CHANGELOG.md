@@ -187,8 +187,9 @@
   so a frame larger than the runtime's guard (one page below the main
   thread's stack, 64 KiB below a task's) could put that touch below the
   guard: the process died by `SIGSEGV` with nothing on standard error
-  instead of `wolf-trap: stack-overflow` and exit 134 (on the main
-  thread, at 33 of 34 stack sizes on linux x86-64). The native tier now probes every frame larger than 4 KiB inline,
+  instead of `wolf-trap: stack-overflow` and exit 134 (on linux x86-64,
+  the main thread at 32 to 34 of 34 stack sizes in four sweeps; a task
+  once in four). The native tier now probes every frame larger than 4 KiB inline,
   a word in each 4 KiB from the top down, on linux, macOS and windows; a
   smaller frame is unchanged, and the freestanding target and the
   release tier are not changed. `stack_overflow_native.rs` runs large
