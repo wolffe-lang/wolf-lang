@@ -236,7 +236,17 @@ read-mode write barrier), `region-fault`
   distinct from the checked machine's 128-frame instrument budget below:
   that remains `unsupported` (`call depth budget exhausted`), not a
   program trap. The bound of a native stack is host-dependent, not 128.
-  Witness: the driver's `two_machines` recursive main and task rows.
+  A frame of any size is held to this: the native tier probes a frame
+  larger than 4 KiB as it makes it, a word in every 4 KiB from the top
+  down, so the first touch past a stack is inside its guard however far
+  the frame reaches below it (wolf-lang#1280: unprobed, a frame larger
+  than the guard could make its first touch below it, and the process
+  died by the host's `SIGSEGV` with nothing said). The release tier
+  is not changed by this: its frames in the witness rows are a few
+  words (their locals fold away). Witnesses: the driver's
+  `two_machines` recursive main and task rows, and
+  `stack_overflow_native`'s large and small frames on the main thread
+  and in a task at every stack size of a sweep.
 - `[conf.trap.exit]` A trap terminates the process with a nonzero,
   implementation-specified exit status — unless it fires on a task
   inside a proc, where `[conc.proc.exit]`'s containment (wolf-lang#204)
