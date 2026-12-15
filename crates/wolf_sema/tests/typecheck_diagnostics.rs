@@ -898,6 +898,49 @@ fn e0404_struct_and_enum_contain_each_other_by_value() {
     );
 }
 
+/// `render_types` on a thread of its own, given `secs` to answer: the
+/// recursive-type check once followed a growing recursion without end
+/// (wolf-lang#1081), and a test that never ends answers nothing.
+fn render_within(src: &'static str, secs: u64) -> String {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(render_types(&[(&[], "main.lu", src)]));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(secs))
+        .unwrap_or_else(|_| panic!("the checker did not answer within {secs} s"))
+}
+
+/// wolf-lang#1081: a recursion that grows its argument never repeats one
+/// type, so `[type.rec]` reports nothing for it, and the check ends:
+/// directly (`L[T]` holding `L[(T, T)]`), through a type that holds its
+/// parameter inline (`M` in a `Box`), through a second generic type (`A`
+/// and `B`), and along two members at once (`W`).
+#[test]
+fn a_recursion_that_grows_its_argument_is_checked_to_its_end() {
+    assert_eq!(
+        render_within(
+            "enum L[T] { Nil, Cons(T, L[(T, T)]) }\n\nstruct Box[T] { v: T }\n\nenum M[T] { End, More(Box[M[(T, T)]]) }\n\nenum A[T] { Stop, X(B[(T, T)]) }\n\nstruct B[T] { a: A[T] }\n\nenum W[T] { Leaf(T), Two(W[(T, T)], W[(T, int)]) }\n\nfn main() -> int { 0 }\n",
+            60,
+        ),
+        ""
+    );
+}
+
+/// #1081's controls: a type nested in its own argument is no recursion
+/// (`Box[Box[int]]`, and `P[R[int]]` reaching a `P[int]` through `R`), and
+/// a recursion that grows its argument behind a `List` holds it elsewhere.
+/// Neither is E0404.
+#[test]
+fn nested_instances_and_growth_behind_a_list_are_not_e0404() {
+    assert_eq!(
+        render_within(
+            "struct Box[T] { v: T }\n\nstruct P[T] { v: T }\n\nstruct R[T] { q: P[T] }\n\nstruct S { x: P[R[int]], y: Box[Box[int]] }\n\nenum G[T] { Nil, Cons(T, List[G[(T, T)]]) }\n\nfn main() -> int { 0 }\n",
+            60,
+        ),
+        ""
+    );
+}
+
 #[test]
 fn e0418_wrapped_key_in_signature() {
     snap_one(
