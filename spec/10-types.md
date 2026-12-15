@@ -1851,8 +1851,11 @@ has promised `totals.pairs().sorted_by(…)` since early on, and
   `shared T` is not a way out either: a strong cycle through it is
   E1006 (`[mem.shared.rc.2]`). A recursion that only grows its
   arguments (`L[T]` holding `L[(T, T)]`) never repeats one type, and the
-  check, which follows a fixed depth of inline members, does not report
-  it. Before this clause the checked machine and the reference
+  check does not report it. The check ends for every program: it follows
+  a fixed depth of inline members, and it does not expand an instance
+  whose arguments have grown from an earlier instance of the same type
+  (`L[(T, T)]` after `L[T]`), so a growing recursion costs it no more than
+  the spelling of the types. Before this clause the checked machine and the reference
   interpreter ran a by-value recursive enum while native and release
   refused it at `mem` as "cannot compile this yet", and every
   implementation accepted an unused one. Files:
@@ -1860,8 +1863,14 @@ has promised `totals.pairs().sorted_by(…)` since early on, and
   `typecheck/rec_by_value_mutual.lu`, `typecheck/rec_by_value_unused.lu`,
   `typecheck/rec_by_value_generic.lu`,
   `typecheck/rec_by_value_errunion.lu`,
-  `typecheck/rec_through_containers.lu`, with
-  `typecheck/enum_union_tree.lu` as the legal counterpart.
+  `typecheck/rec_through_containers.lu`,
+  `typecheck/rec_grows_its_argument.lu`,
+  `typecheck/rec_grows_many_ways.lu`,
+  `typecheck/rec_growing_controls.lu`, with
+  `typecheck/enum_union_tree.lu` as the legal counterpart. (Corrected
+  2026-12-14 for wolf-lang#1081: the check followed a growing recursion
+  without end on every machine, used or not, where lupin 0.1.63 stops its
+  walk and runs the program; it now ends, and still reports nothing.)
 
 ## §18 The prelude's `min` `[type.min]`
 
