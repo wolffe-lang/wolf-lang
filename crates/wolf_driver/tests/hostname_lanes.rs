@@ -23,9 +23,8 @@
 //!   switches are the job-wait witnesses' (`WOLF_JOBWAIT_ENGINE`,
 //!   `WOLF_JOBWAIT_IMAGE`); no engine is a loud skip, the same failure on CI.
 //!
-//! **lupin** does not resolve `os_hostname` yet: its answer is pinned to
-//! `unsupported` naming "does not resolve", and a lupin that resolves the
-//! name is held to the compiler's stdout. Its mirror is wolf-interp's.
+//! Published lupin 0.1.63 does not resolve `os_hostname`. 0.1.64 answers
+//! the host's name and byte length, checked against the same oracle.
 
 mod lane_exit;
 
@@ -257,8 +256,12 @@ fn the_host_names_itself() {
         let unresolved = verdict == "unsupported"
             && reason.contains("`os_hostname`")
             && reason.contains("does not resolve");
-        let mirrors = verdict == "exit(0)" && stdout == want;
-        if !(unresolved || mirrors) {
+        let correct = if version == "0.1.63" {
+            unresolved
+        } else {
+            verdict == "exit(0)" && stdout == want
+        };
+        if !correct {
             wrong.push(format!("lupin {version}: {verdict} {reason} {stdout:?}"));
         }
     }
