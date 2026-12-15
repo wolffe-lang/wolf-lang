@@ -3903,3 +3903,119 @@ fn main() -> int {
 "#,
     );
 }
+
+// -------------------------------------------------- wolf-lang#1275 --
+
+/// wolf-lang#1275 (`[mem.tier0.mode.read]`, `[mem.tier0.excl.4]`): a
+/// non-`Copy` place passed `read` is lent from the moment its argument is
+/// evaluated, so a later argument of the same call may not claim it
+/// (`mut`), write it, write a path it is a piece of, claim a piece of it,
+/// or move it. One report per access; the receiver is the call's first
+/// argument.
+#[test]
+fn e1002_a_later_argument_claims_writes_or_moves_a_read_lent_place() {
+    snap(
+        "e1002_a_later_argument_claims_writes_or_moves_a_read_lent_place",
+        r#"
+struct P { x: List[int], y: int }
+
+impl P {
+    fn plus(self, k: int) -> int {
+        self.x.len + self.y + k
+    }
+}
+
+fn f(a: List[int], k: int) -> int {
+    a.len + k
+}
+
+fn whole(a: List[List[int]], k: int) -> int {
+    a.len + k
+}
+
+fn main() -> !int {
+    var g = [[1, 2], [3]]
+    let a = f(g[0], {
+        (mut g[0]).push(5)
+        0
+    })
+    let b = f(g[0], {
+        g[0] = [7]
+        0
+    })
+    let c = f(g[0], {
+        g = [[9]]
+        0
+    })
+    let d = whole(g, {
+        (mut g[1]).push(4)
+        0
+    })
+    var xs = [1, 2]
+    let e = f(xs, {
+        var t = move xs
+        xs = [9]
+        t.len
+    })
+    var p = P { x: [1], y: 2 }
+    let h = p.plus({
+        (mut p.x).push(3)
+        0
+    })
+    a + b + c + d + e + h
+}
+"#,
+    );
+}
+
+/// wolf-lang#1275: what a later argument may still do beside an earlier
+/// `read` argument's lend: claim a different element, read the lent place
+/// or lend it `read` one call down, write a place an inner call lent only
+/// until it returned, and write the source of a `Copy` argument, which
+/// was copied when it was evaluated. A `mut` argument's claim is still
+/// two-phase: a later argument may read it.
+#[test]
+fn clean_later_arguments_beside_a_read_lent_place() {
+    snap(
+        "clean_later_arguments_beside_a_read_lent_place",
+        r#"
+fn f(a: List[int], k: int) -> int {
+    a.len + k
+}
+
+fn len_of(a: List[int]) -> int {
+    a.len
+}
+
+fn add(a: int, k: int) -> int {
+    a + k
+}
+
+fn grow(mut ys: List[int], n: int) {
+    (mut ys).push(n)
+}
+
+fn main() -> !int {
+    var g = [[1, 2], [3]]
+    let d = f(g[0], {
+        (mut g[1]).push(5)
+        0
+    })
+    let r = f(g[0], g[0].len)
+    let l = f(g[0], len_of(g[0]))
+    let e = f(g[1], {
+        let n = len_of(g[0])
+        (mut g[0]).push(n)
+        1
+    })
+    var c = 1
+    let k = add(c, {
+        c = 5
+        0
+    })
+    grow(mut g[0], g[0].len)
+    d + r + l + e + k + c
+}
+"#,
+    );
+}
