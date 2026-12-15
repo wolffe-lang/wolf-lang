@@ -111,7 +111,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::facts::{FactData, FactKind, Just};
-use crate::ir::{Aux, Block, FuncId, Function, Inst, Module, Value, ValueDef};
+use crate::ir::{Aux, Block, BlockCall, FuncId, Function, Inst, Module, Value, ValueDef};
 use crate::ops::{IntCc, Opcode};
 use crate::verify::VerifyError;
 
@@ -230,6 +230,10 @@ struct RangeCx<'a> {
     visiting: HashSet<Value>,
     /// Instruction placement (batch-computed; the egg discipline).
     place: HashMap<Inst, Block>,
+    /// Every edge into each block, as (source, call), in layout order
+    /// and true-edge first: what [`Self::incoming`] reads instead of
+    /// scanning every terminator per query (wolf-lang#983).
+    edges_into: HashMap<Block, Vec<(Block, BlockCall)>>,
     /// Trip-count bounds per loop header (`76820c5`), memoized: how many
     /// times the header's back edges can be traversed.
     trip: HashMap<Block, Option<i128>>,
@@ -286,6 +290,20 @@ impl<'a> RangeCx<'a> {
                 place.insert(i, b);
             }
         }
+        let mut edges_into: HashMap<Block, Vec<(Block, BlockCall)>> = HashMap::new();
+        for &pb in &f.layout {
+            let Some(&term) = f.blocks[pb].insts.last() else {
+                continue;
+            };
+            match f.insts[term].aux {
+                Aux::Jump(bc) => edges_into.entry(bc.block).or_default().push((pb, bc)),
+                Aux::Br(t, e) => {
+                    edges_into.entry(t.block).or_default().push((pb, t));
+                    edges_into.entry(e.block).or_default().push((pb, e));
+                }
+                _ => {}
+            }
+        }
         let mut cx = RangeCx {
             f,
             view,
@@ -298,10 +316,13 @@ impl<'a> RangeCx<'a> {
             axioms,
             visiting: HashSet::new(),
             place,
+            edges_into,
             trip: HashMap::new(),
             trip_busy: HashSet::new(),
             work: RangeWork {
                 seeds: 1,
+                // The edge index above reads every block once.
+                edge_steps: f.layout.len(),
                 ..RangeWork::default()
             },
         };
@@ -575,51 +596,19 @@ impl<'a> RangeCx<'a> {
     fn incoming(&mut self, b: Block, idx: u16) -> (Vec<Value>, Vec<(Block, Value)>) {
         let mut entry_args: Vec<Value> = Vec::new();
         let mut back_args: Vec<(Block, Value)> = Vec::new();
-        for &pb in &self.f.layout {
+        for &(pb, bc) in self.edges_into.get(&b).map_or(&[][..], Vec::as_slice) {
             self.work.edge_steps += 1;
-            let Some(&term) = self.f.blocks[pb].insts.last() else {
+            let args = self.f.vpool.get(bc.args);
+            let Some(&arg) = args.get(idx as usize) else {
                 continue;
             };
-            let mut edges = Vec::new();
-            match self.f.insts[term].aux {
-                Aux::Jump(bc) => edges.push(bc),
-                Aux::Br(t, e) => {
-                    edges.push(t);
-                    edges.push(e);
-                }
-                _ => {}
-            }
-            for bc in edges {
-                if bc.block != b {
-                    continue;
-                }
-                let args = self.f.vpool.get(bc.args);
-                let Some(&arg) = args.get(idx as usize) else {
-                    continue;
-                };
-                if self.dominates_counted(b, pb) {
-                    back_args.push((pb, arg));
-                } else {
-                    entry_args.push(arg);
-                }
+            if self.doms.dominates(b, pb) {
+                back_args.push((pb, arg));
+            } else {
+                entry_args.push(arg);
             }
         }
         (entry_args, back_args)
-    }
-
-    /// [`Doms::dominates`], counting each dominator step.
-    fn dominates_counted(&mut self, a: Block, b: Block) -> bool {
-        let mut cur = b;
-        loop {
-            self.work.edge_steps += 1;
-            if cur == a {
-                return true;
-            }
-            match self.doms.idom(cur) {
-                Some(d) => cur = d,
-                None => return false,
-            }
-        }
     }
 
     /// A loop-carried parameter's range, as the MEET of three
@@ -2065,6 +2054,29 @@ fn len_is_current(
     })
 }
 
+/// The block holding candidate `c`: the context's placement map, which
+/// covers every block of the snapshot the candidates come from, else the
+/// first layout block holding it (wolf-lang#983: a map lookup, not a
+/// scan of the function per candidate per what-if).
+fn placed(cx: &RangeCx, f: &Function, c: Inst) -> Block {
+    let found = cx.place.get(&c).copied();
+    debug_assert_eq!(
+        found.or_else(|| layout_block(f, c)),
+        layout_block(f, c),
+        "rangeopt: the placement map and the layout disagree on {c:?}"
+    );
+    found
+        .or_else(|| layout_block(f, c))
+        .expect("candidate placed")
+}
+
+fn layout_block(f: &Function, c: Inst) -> Option<Block> {
+    f.layout
+        .iter()
+        .copied()
+        .find(|&bb| f.blocks[bb].insts.contains(&c))
+}
+
 /// Version one loop; `None` when a structural precondition fails.
 fn version_one(
     f: &mut Function,
@@ -2240,12 +2252,7 @@ fn version_one(
         let proven = chk_cands
             .iter()
             .filter(|&&c| {
-                let b = f
-                    .layout
-                    .iter()
-                    .copied()
-                    .find(|&bb| f.blocks[bb].insts.contains(&c))
-                    .expect("candidate placed");
+                let b = placed(&cx, f, c);
                 provable(&mut cx, view, f, c, b)
             })
             .count();
@@ -2293,12 +2300,7 @@ fn version_one(
         let hypo: HashMap<Value, Range> = [(m, (0, INF))].into_iter().collect();
         let axioms = vec![(IntCc::Sle, n, m)];
         let mut cx = RangeCx::with_hypo(f, view, doms, cfg, hypo, axioms);
-        let b = f
-            .layout
-            .iter()
-            .copied()
-            .find(|&bb| f.blocks[bb].insts.contains(&bg))
-            .expect("candidate placed");
+        let b = placed(&cx, f, bg);
         let decided = match (cx.range_at(x, b), cx.range_at(y, b)) {
             (Some(ra), Some(rb)) => decide_cc(gcc, ra, rb),
             _ => None,
