@@ -404,17 +404,8 @@ pub(crate) fn summarize_counted(
     homes: &Homes,
     work: &mut super::interproc::IprWork,
 ) -> ProgramSummary {
-    summarize_with(m, homes, &super::interproc::analyze_counted(m, work))
-}
-
-/// [`summarize`] from an analysis of exactly this module state, so a
-/// caller that also needs the analysis runs it once (wolf-lang#1415).
-pub(crate) fn summarize_with(
-    m: &Module,
-    homes: &Homes,
-    ipr: &super::interproc::Ipr,
-) -> ProgramSummary {
     // v2 (`ceca1d1`): the interprocedural range half rides the same scan.
+    let ipr = super::interproc::analyze_counted(m, work);
     let by_name: HashMap<&str, FuncId> = m
         .funcs
         .iter()
@@ -446,7 +437,7 @@ pub(crate) fn summarize_with(
     let mut funcs: Vec<FuncSummary> = m
         .funcs
         .iter()
-        .map(|(id, f)| one(m, id, f, homes, &by_name, &address_taken, &recursive, ipr))
+        .map(|(id, f)| one(m, id, f, homes, &by_name, &address_taken, &recursive, &ipr))
         .collect();
     funcs.sort_by(|a, b| a.name.cmp(&b.name));
     ProgramSummary {

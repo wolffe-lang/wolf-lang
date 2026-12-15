@@ -215,11 +215,9 @@ pub fn optimize_whole_program(
     // (Placed at 5.5 first; the pgo suite caught the hash split —
     // a profile recorded against the published index stopped
     // matching step 3.)
-    // One analysis serves both: the summary and the minter read the same
-    // module state (wolf-lang#1415).
-    let ipr = interproc::analyze_counted(m, &mut stats.ipr);
-    let pre_index = super::summary::summarize_with(m, homes, &ipr);
+    let pre_index = super::summary::summarize_counted(m, homes, &mut stats.ipr);
     let digest_prefix = u64::from_str_radix(&pre_index.digest()[..16], 16).unwrap_or(0);
+    let ipr = interproc::analyze_counted(m, &mut stats.ipr);
     let (minted, ipr_facts) = interproc::mint(m, &ipr, digest_prefix);
     // The audit runs HERE — against the module the fixpoint read and
     // the mint described — not after the re-opt below: a fact may FEED
