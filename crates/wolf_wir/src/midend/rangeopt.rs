@@ -281,6 +281,7 @@ struct RangeWork {
     seeds: usize,
     branches: usize,
     chain_steps: usize,
+    rel_steps: usize,
     edge_steps: usize,
 }
 
@@ -289,6 +290,7 @@ impl RangeWork {
         stats.range_seeds += self.seeds;
         stats.range_branches += self.branches;
         stats.range_chain_steps += self.chain_steps;
+        stats.range_rel_steps += self.rel_steps;
         stats.range_edge_steps += self.edge_steps;
     }
 }
@@ -1250,7 +1252,7 @@ impl<'a> RangeCx<'a> {
                 }
             }
             let Some(bb) = cur else { break };
-            self.work.chain_steps += 1;
+            self.work.rel_steps += 1;
             pending = self.rel.get(&bb).cloned().unwrap_or_default();
             cur = self.doms.idom(bb);
         }
@@ -1283,7 +1285,7 @@ impl<'a> RangeCx<'a> {
         let mut knowns: Vec<(IntCc, Value, Value)> = self.axioms.clone();
         let mut cur = Some(block);
         while let Some(at) = cur {
-            self.work.chain_steps += 1;
+            self.work.rel_steps += 1;
             knowns.extend(self.rel.get(&at).cloned().unwrap_or_default());
             cur = self.doms.idom(at);
         }

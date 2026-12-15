@@ -99,6 +99,11 @@ pub struct Thresholds {
     pub version_max_insts: u32,
     /// Loop-versioning: minimum remaining checks to pay for a guard.
     pub version_min_checks: u32,
+    /// Loop-versioning: the most candidate loops one function versions
+    /// in one round (spec A.6.1's cap on candidates per function,
+    /// wolf-lang#983). Candidates past it keep their checks and count in
+    /// `OptStats::range_cap_hits`.
+    pub version_max_candidates: u32,
     /// Header promotion (`d27b5c9`): minimum in-loop header-cell accesses
     /// before the loop is worth carrying promoted values for.
     pub hdrprom_min_ops: u32,
@@ -183,6 +188,7 @@ impl Default for Thresholds {
             coalesce_max_bytes: 4096,
             version_max_insts: 48,
             version_min_checks: 1,
+            version_max_candidates: u32::MAX,
             hdrprom_min_ops: 2,
             cluster_target_size: 512,
             cluster_max: 8,
@@ -303,8 +309,11 @@ pub struct OptStats {
     pub range_seeds: usize,
     /// Conditional branches those seedings refined.
     pub range_branches: usize,
-    /// Dominator-chain steps the range and relation queries walked.
+    /// Dominator-chain steps the range queries walked for π refinements.
     pub range_chain_steps: usize,
+    /// Steps the relation queries took: blocks walked or read for the
+    /// relations that held on the way into a block.
+    pub range_rel_steps: usize,
     /// Edges examined finding a block parameter's incoming arguments,
     /// with the dominator steps that sorted them into entry and back
     /// edges.
@@ -411,8 +420,12 @@ impl std::fmt::Display for OptStats {
         )?;
         write!(
             f,
-            "\n  rangeopt work: {} seeding(s), {} branch(es) seeded, {} chain step(s), {} edge step(s)",
-            self.range_seeds, self.range_branches, self.range_chain_steps, self.range_edge_steps
+            "\n  rangeopt work: {} seeding(s), {} branch(es) seeded, {} chain step(s), {} relation step(s), {} edge step(s)",
+            self.range_seeds,
+            self.range_branches,
+            self.range_chain_steps,
+            self.range_rel_steps,
+            self.range_edge_steps
         )?;
         write!(
             f,
