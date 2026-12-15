@@ -77,6 +77,12 @@ impl Doms {
         if d == b { None } else { Some(d) }
     }
 
+    /// `b`'s preorder number in the dominator tree, when it is in the
+    /// tree: along one dominator chain, deeper blocks number higher.
+    pub fn preorder(&self, b: Block) -> Option<u32> {
+        self.span.get(&b).map(|s| s.0)
+    }
+
     /// Does `a` dominate `b`? (Reflexive.)
     pub fn dominates(&self, a: Block, b: Block) -> bool {
         if a == b {
