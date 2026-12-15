@@ -417,11 +417,9 @@ struct ClosureCtx {
     /// The `read` parameters whose lend a capture carries.
     captured_lent: std::collections::BTreeSet<u32>,
     /// Whether an answer (the tail or a `return`) may be a piece of a
-    /// capture.
+    /// capture. A fallible closure's answer is its row value, and the
+    /// machines copy its ok value only (wolf-lang#1344).
     answer_copy: bool,
-    /// Whether the machines can copy the answer: not for a fallible
-    /// closure, whose answer is a row value.
-    copyable: bool,
 }
 
 /// s255 (`[mem.region.outer-write]`): the package's ambient-clean
@@ -5541,9 +5539,7 @@ impl<'t> Lowerer<'t> {
                     // machines, so a captured `read` parameter's lend
                     // does not leave with it (the tail spelling, which
                     // ran, and this one, which was E1002, now agree).
-                    if let Some(ctx) = self.closure_ctx.last_mut()
-                        && ctx.copyable
-                    {
+                    if let Some(ctx) = self.closure_ctx.last_mut() {
                         if Self::carries_capture(ctx, &val) {
                             ctx.answer_copy = true;
                         }
@@ -6515,12 +6511,6 @@ impl<'t> Lowerer<'t> {
             captured_sites: std::collections::BTreeSet::new(),
             captured_lent: std::collections::BTreeSet::new(),
             answer_copy: false,
-            copyable: !self.expr_ty(e.span).is_some_and(|t| match t.kind() {
-                TyKind::Fn(_, ret) => {
-                    matches!(t.table.kind(*ret), TyKind::ErrUnion(..))
-                }
-                _ => false,
-            }),
         };
         let mut copy_names: Vec<String> = Vec::new();
         for name in &cap_names {
@@ -6598,7 +6588,7 @@ impl<'t> Lowerer<'t> {
         // wolf-lang#1203: an answer that is, or holds, a piece of a
         // capture is copied by the machines (see `ClosureCtx`).
         let ctx = self.closure_ctx.pop().expect("pushed above");
-        let answer_copy = ctx.copyable && (ctx.answer_copy || Self::carries_capture(&ctx, &tail));
+        let answer_copy = ctx.answer_copy || Self::carries_capture(&ctx, &tail);
         if !copy_names.is_empty() {
             self.closure_copies.captures.push((e.span, copy_names));
         }
