@@ -422,9 +422,14 @@ fn the_implemented_attributes_still_compile() {
                 verdict: "unsupported",
                 stdout: "",
             },
-            // And the published 0.1.63 at 2becebc.
+            // Published 0.1.63 at 2becebc and 0.1.64 at 2c8aa5e.
             Pin {
                 version: "0.1.63",
+                verdict: "unsupported",
+                stdout: "",
+            },
+            Pin {
+                version: "0.1.64",
                 verdict: "unsupported",
                 stdout: "",
             },
