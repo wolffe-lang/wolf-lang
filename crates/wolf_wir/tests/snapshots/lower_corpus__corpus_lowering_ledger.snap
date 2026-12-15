@@ -1374,6 +1374,9 @@ typecheck/rec_by_value_generic.lu: not mem-clean (pre-wir rungs own it)
 typecheck/rec_by_value_mutual.lu: not mem-clean (pre-wir rungs own it)
 typecheck/rec_by_value_tuple.lu: not mem-clean (pre-wir rungs own it)
 typecheck/rec_by_value_unused.lu: not mem-clean (pre-wir rungs own it)
+typecheck/rec_growing_controls.lu: lowers
+typecheck/rec_grows_its_argument.lu: lowers
+typecheck/rec_grows_many_ways.lu: lowers
 typecheck/rec_through_containers.lu: lowers
 typecheck/receiver_bare_mut.lu: not mem-clean (pre-wir rungs own it)
 typecheck/receiver_bare_mut_param.lu: not mem-clean (pre-wir rungs own it)
