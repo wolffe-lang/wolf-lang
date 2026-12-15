@@ -1464,3 +1464,69 @@ fn nightly_missing_callee_does_not_rekey_arguments() {
         (wolf_ast::SyntaxKind::ExprStmt, b"print(\"{a} {b}\")"),
     );
 }
+
+/// The other reading of a `match` after a missing `in`: when the brace
+/// after its scrutinee holds arms, the `match` is the iterable of a loop
+/// that only lost its `in`, and the loop's own brace follows it. The
+/// #1231 recovery leaves only a statement-shaped brace to the loop.
+#[test]
+fn a_match_iterable_keeps_its_arms_when_the_in_is_missing() {
+    let source = b"fn f() {\n    for n in match x { _ => [1], } { n }\n}\n";
+    let (parse, sites) = sites_of(
+        Path::new("match_iterable.lu"),
+        source,
+        b"for n in match",
+        b"for n ".len(),
+        b"in".len(),
+        b" ",
+    );
+    assert!(
+        sites.len() == 1 && sites[0].len() == 1,
+        "only the missing `in` is reported: {:?}",
+        parse.diagnostics
+    );
+    // The splice keeps every offset.
+    let at = source.windows(3).position(|w| w == b"for").unwrap() as u32;
+    let looped = find_start(&parse.root, wolf_ast::SyntaxKind::ForExpr, at).expect("the for loop");
+    let iterable = looped
+        .child_node(wolf_ast::SyntaxKind::MatchExpr)
+        .expect("the match is the loop's iterable");
+    assert!(
+        iterable
+            .child_node(wolf_ast::SyntaxKind::MatchArm)
+            .is_some()
+            && !has_damage(iterable),
+        "the match keeps its arm, read clean"
+    );
+    let body = looped
+        .child_node(wolf_ast::SyntaxKind::Block)
+        .expect("the loop keeps its body");
+    assert!(!has_damage(body), "the loop's body is read clean");
+}
+
+/// The comma after a missing value still continues a binder group when
+/// a plain binder follows it: `let a = , b = 2` reports the missing
+/// value once and keeps `b = 2` in the group, so `b` is still declared.
+/// The #1231 recovery stops the group only before what is not a binder.
+#[test]
+fn a_binder_after_a_missing_value_stays_in_the_group() {
+    let source = b"fn f() -> int {\n    let a = 1, b = 2\n    b\n}\n";
+    let (parse, sites) = sites_of(
+        Path::new("group_missing_value.lu"),
+        source,
+        b"let a = 1",
+        b"let a = ".len(),
+        b"1".len(),
+        b" ",
+    );
+    assert!(
+        sites.len() == 1 && sites[0].len() == 1,
+        "only the missing value is reported: {:?}",
+        parse.diagnostics
+    );
+    // The splice keeps every offset.
+    let at = source.windows(5).position(|w| w == b"b = 2").unwrap() as u32;
+    let binder = find_start(&parse.root, wolf_ast::SyntaxKind::Binder, at)
+        .expect("`b = 2` is a binder of the group");
+    assert!(!has_damage(binder), "`b = 2` is read clean");
+}
