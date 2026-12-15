@@ -34,8 +34,15 @@ fn wolf() -> &'static str {
     lane_exit::wolf()
 }
 
-/// The corpus rows.
-const ROWS: [&str; 2] = ["closure_capture_own_value", "closure_capture_return"];
+/// The corpus rows: #1194 and #1203's, then #1344's fallible answers and
+/// their control.
+const ROWS: [&str; 5] = [
+    "closure_capture_own_value",
+    "closure_capture_return",
+    "closure_capture_fallible_answer",
+    "closure_capture_fallible_return",
+    "closure_capture_fallible_error",
+];
 
 const MACHINES: [&str; 3] = ["--checked", "--native", "--release"];
 
@@ -269,6 +276,138 @@ fn a_closure_charges_its_copies() {
                 "{m}: {line:?}: a closure over a `read` parameter's list must charge one copy \
                  of it where it is built, and an answer that is a piece of a capture one copy \
                  of the piece, each the charge `copy` of the list makes"
+            ));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// wolf-lang#1344: the cost witness for a fallible closure. A call that
+/// answers a piece of its capture charges, on top of a call that answers an
+/// `int`, exactly what the infallible closure's call answering the same
+/// piece charges on top of its own `int` answer: one copy of the piece, and
+/// more than nothing. A call that answers a list the closure builds itself
+/// charges that list once, as a plain function building the same list
+/// does, so only a piece of a capture is copied.
+const FALLIBLE: &str = r#"
+fn check(n: int) -> int ! {neg} {
+    if n < 0 { return neg }
+    n
+}
+
+fn plain_answerer(take rows: List[List[int]]) -> fn() -> List[int] {
+    fn() rows[0]
+}
+
+fn plain_counter(take rows: List[List[int]]) -> fn() -> int {
+    fn() rows[0].len
+}
+
+fn answerer(take rows: List[List[int]]) -> fn(int) -> List[int] ! {neg} {
+    fn(n: int) {
+        let _ = check(n)?
+        rows[0]
+    }
+}
+
+fn counter(take rows: List[List[int]]) -> fn(int) -> int ! {neg} {
+    fn(n: int) {
+        let _ = check(n)?
+        rows[0].len
+    }
+}
+
+fn builder(take rows: List[List[int]]) -> fn(int) -> List[int] ! {neg} {
+    fn(n: int) {
+        let _ = check(n)?
+        [1, 2, 3, rows.len + 3]
+    }
+}
+
+fn plain(n: int) -> List[int] ! {neg} {
+    let _ = check(n)?
+    [1, 2, 3, 4]
+}
+
+fn main() -> int {
+    var seen = 0
+    let ph = plain_answerer(take [[1, 2, 3, 4]])
+    let pk = plain_counter(take [[1, 2, 3, 4]])
+    let h = answerer(take [[1, 2, 3, 4]])
+    let k = counter(take [[1, 2, 3, 4]])
+    let b = builder(take [[1, 2, 3, 4]])
+    let plain_answer = region()
+    in plain_answer {
+        let a = ph()
+        seen += a.len
+    }
+    let plain_count = region()
+    in plain_count {
+        seen += pk()
+    }
+    let answer = region()
+    in answer {
+        let a = h(0) else |_| [0]
+        seen += a.len
+    }
+    let count = region()
+    in count {
+        let n = k(0) else 0
+        seen += n
+    }
+    let built = region()
+    in built {
+        let a = b(0) else |_| [0]
+        seen += a[3]
+    }
+    let fresh = region()
+    in fresh {
+        let a = plain(0) else |_| [0]
+        seen += a[3]
+    }
+    let pa = region_bytes(plain_answer)
+    let pc = region_bytes(plain_count)
+    let ac = region_bytes(answer)
+    let nc = region_bytes(count)
+    let bc = region_bytes(built)
+    let fc = region_bytes(fresh)
+    print("plain_answer={pa} plain_count={pc} answer={ac} count={nc} built={bc} fresh={fc} seen={seen}")
+    0
+}
+"#;
+
+#[test]
+fn a_fallible_closure_charges_a_copy_of_its_piece_only() {
+    let dir =
+        std::env::temp_dir().join(format!("wolf-closure-fallible-cost-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let entry = dir.join("main.lu");
+    std::fs::write(&entry, FALLIBLE).expect("write witness");
+    let mut wrong = Vec::new();
+    for m in MACHINES {
+        let Some(o) = lane(&entry, m) else {
+            continue;
+        };
+        let line = o.stdout.trim().to_string();
+        eprintln!("FALLIBLE COST {m}: {line}");
+        if o.verdict != "exit(0)" {
+            wrong.push(format!("{m}: {} {line:?}", o.verdict));
+            continue;
+        }
+        let (pa, pc, ac, nc, bc, fc) = (
+            field(&line, "plain_answer"),
+            field(&line, "plain_count"),
+            field(&line, "answer"),
+            field(&line, "count"),
+            field(&line, "built"),
+            field(&line, "fresh"),
+        );
+        if pa - pc <= 0 || ac - nc != pa - pc || bc != fc || field(&line, "seen") != 24 {
+            wrong.push(format!(
+                "{m}: {line:?}: a fallible answer that is a piece of a capture must charge \
+                 one copy of the piece, what the infallible closure's answer of the same piece \
+                 charges, and one the closure builds itself no copy at all"
             ));
         }
     }
