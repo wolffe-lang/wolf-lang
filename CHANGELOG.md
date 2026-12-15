@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **A recursive type that grows its argument is E0404, and the check
+  ends** (wolf-lang#1081, `[type.rec]`). `enum L[T] { Nil, Cons(T, L[(T,
+  T)]) }` holds an `L[(T, T)]` inline, which holds another, so no `L` has a
+  finite size, but no instance repeats, and the front end followed the
+  growing instances without end on every machine, unused or not. The check
+  now reads each declaration first: a type whose declaration reaches
+  another value of itself inline, at any arguments, is a cycle at its
+  second instance, reported as the exact cycles are. A type nested in its
+  own argument (`Box[Box[int]]`) is not one, and a recursion that grows
+  behind a `List` stays legal. Each member's walk visits a type once, so
+  the work follows the spelling of the types, not their expansion. The
+  driver tests over the front-end rows give each machine 300 s per row.
+
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
   `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
