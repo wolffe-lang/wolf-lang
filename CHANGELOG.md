@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **`fs_close` answers a close the host refuses** (wolf-lang#1399,
+  `[os.fs.error]`). Every machine closed a handle by dropping its file,
+  which discards the host's answer, so a close that failed answered
+  success, and a write error that arrives only at close (a network file
+  system's delayed write-back, `EIO`, `ENOSPC`) was lost. On linux and
+  macOS the runtime and the checked machine now make the close
+  themselves, once and never retried, and a refusal is `io` with the
+  host's number in `os_error()`. The handle leaves the table either way,
+  so a second close is still `io` with 0. Windows is unchanged. A shim
+  that refuses one file's close with `EIO` holds every machine to it
+  (`crates/wolf_driver/tests/fs_close_lanes.rs`).
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
