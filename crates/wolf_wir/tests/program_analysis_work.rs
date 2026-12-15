@@ -5,8 +5,9 @@
 //! doubling sizes. Inlining is off, so the call graph the analyses see is
 //! the one written here.
 
+use wolf_wir::midend::cluster::Cluster;
 use wolf_wir::midend::summary::Homes;
-use wolf_wir::midend::{OptStats, Options, Thresholds, optimize_whole_program};
+use wolf_wir::midend::{OptStats, Options, Thresholds, optimize_whole_program, owner, unowned};
 use wolf_wir::parse_module;
 
 fn no_inlining() -> Options {
@@ -125,4 +126,38 @@ fn argument_meets_visit_each_call_site_a_bounded_number_of_times() {
         large.ipr.site_visits,
         large.ipr.runs
     );
+}
+
+/// The driver's functions without a cluster, from one set of members,
+/// are the ones the per-function search over every cluster found.
+#[test]
+fn unowned_finds_what_the_owner_search_found() {
+    let m = parse_module(&flat(12)).expect("generated module parses");
+    let cluster = |name: &str, members: &[&str]| Cluster {
+        name: name.to_string(),
+        members: members.iter().map(|s| s.to_string()).collect(),
+        imports: Vec::new(),
+        size: 0,
+        key: String::new(),
+    };
+    let check = |clusters: &[Cluster]| {
+        let searched: Vec<_> = m
+            .funcs
+            .iter()
+            .filter(|(_, f)| owner(clusters, &f.name).is_none())
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(
+            unowned(&m, clusters),
+            searched,
+            "{} cluster(s)",
+            clusters.len()
+        );
+    };
+    check(&[]);
+    check(&[cluster("c00", &["f00000", "f00003", "main"])]);
+    check(&[
+        cluster("c00", &["leaf", "f00001"]),
+        cluster("c01", &["f00002", "f00011", "not_in_the_module"]),
+    ]);
 }

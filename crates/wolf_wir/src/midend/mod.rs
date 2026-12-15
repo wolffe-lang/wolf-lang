@@ -66,7 +66,9 @@ use crate::types::TypeInterner;
 use crate::verify::{ErrClass, Invalidation, PassCtx, VerifyError, verify_function, verify_module};
 
 pub use rangeopt::HOT_LOOP_NOTE;
-pub use wp::{WholeProgram, WpStats, branch_weights, member_ids, optimize_whole_program, owner};
+pub use wp::{
+    WholeProgram, WpStats, branch_weights, member_ids, optimize_whole_program, owner, unowned,
+};
 
 /// The ONE tunable table (target 2 + amendment 4): every heuristic
 /// threshold the mid-end consults, in one place, adjusted by `8e6216b`'s
