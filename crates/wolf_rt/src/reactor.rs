@@ -1075,9 +1075,7 @@ impl Reactor {
     fn claim(&self, token: u64) -> Option<Arc<WaitCell>> {
         let mut st = self.state.lock().unwrap();
         let w = st.waiters.remove(&token)?;
-        if let Some(fd) = w.fd
-            && st.owners.get(&fd) == Some(&token)
-        {
+        if let Some(fd) = w.fd {
             st.owners.remove(&fd);
             self.del(fd);
         }
