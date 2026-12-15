@@ -17,8 +17,12 @@
 //! are substituted (`struct Box[T] { v: T }` makes `Box[L]` hold an `L`
 //! inline, and `struct Bag[T] { items: List[T] }` does not), and a type is
 //! on the cycle when the same instantiation recurs. A recursion that only
-//! grows its arguments (`L[T]` holding `L[(T, T)]`) never recurs exactly;
-//! the walk stops at a fixed depth and reports nothing for it.
+//! grows its arguments (`L[T]` holding `L[(T, T)]`) never recurs exactly,
+//! and nothing is reported for it. The walk ends for every program
+//! (wolf-lang#1081): it follows a fixed depth of inline members, visits a
+//! type once for each member, and does not expand an instance grown from an
+//! earlier instance of the same type on the walk (`L[(T, T)]` from `L[T]`,
+//! which embeds in it), whose expansion would only grow again.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,6 +42,9 @@ struct Frame {
     ty: TyId,
     node: (usize, String),
     member: Span,
+    /// The types this member's walk has visited: a second visit, with the
+    /// same stack below it, would find the same cycles.
+    seen: BTreeSet<TyId>,
 }
 
 struct Walk<'a> {
@@ -90,6 +97,15 @@ impl Walk<'_> {
             self.report(at);
             return;
         }
+        // wolf-lang#1081: an instance grown from an earlier one of the same
+        // type only grows again, and holds no cycle the earlier one does not.
+        if self
+            .stack
+            .iter()
+            .any(|f| f.node.0 == module && f.node.1 == name && embeds(&self.table, f.ty, ty))
+        {
+            return;
+        }
         if self.stack.len() >= DEPTH {
             return;
         }
@@ -121,6 +137,7 @@ impl Walk<'_> {
                 ty,
                 node: (module, name.to_string()),
                 member: span,
+                seen: BTreeSet::new(),
             });
             for t in tys {
                 let t = if map.is_empty() {
@@ -136,6 +153,11 @@ impl Walk<'_> {
 
     /// Walk what a type holds inline.
     fn inline(&mut self, ty: TyId) {
+        if let Some(top) = self.stack.last_mut()
+            && !top.seen.insert(ty)
+        {
+            return;
+        }
         match self.table.kind(ty).clone() {
             TyKind::Nominal { module, name, .. } => self.nominal(ty, module as usize, &name),
             TyKind::Tuple(ts) => {
@@ -197,4 +219,93 @@ impl Walk<'_> {
             )),
         );
     }
+}
+
+/// The types `kind` is built from, in order.
+fn children(kind: &TyKind) -> Vec<TyId> {
+    match kind {
+        TyKind::Wrapping(t)
+        | TyKind::Range(t)
+        | TyKind::Ptr(t)
+        | TyKind::Shared(t)
+        | TyKind::Handle(t)
+        | TyKind::Weak(t)
+        | TyKind::Distinct(t)
+        | TyKind::List(t)
+        | TyKind::Pool(t)
+        | TyKind::Chan(t)
+        | TyKind::Mutex(t)
+        | TyKind::Proc(t)
+        | TyKind::Proj(t, _) => vec![*t],
+        TyKind::Tuple(ts) | TyKind::Nominal { args: ts, .. } => ts.clone(),
+        TyKind::Fn(ps, r) => ps.iter().copied().chain(std::iter::once(*r)).collect(),
+        TyKind::ErrUnion(a, b) | TyKind::Map(a, b) => vec![*a, *b],
+        TyKind::Row { tags, tail } => tags
+            .iter()
+            .flat_map(|(_, p)| p.iter().copied())
+            .chain(*tail)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Are `a` and `b` one constructor, differing at most in the types they are
+/// built from? Types built from none are the same only when equal.
+fn same_shape(a: &TyKind, b: &TyKind) -> bool {
+    match (a, b) {
+        (
+            TyKind::Nominal {
+                module: m1,
+                name: n1,
+                args: a1,
+            },
+            TyKind::Nominal {
+                module: m2,
+                name: n2,
+                args: a2,
+            },
+        ) => m1 == m2 && n1 == n2 && a1.len() == a2.len(),
+        (TyKind::Tuple(x), TyKind::Tuple(y)) | (TyKind::Fn(x, _), TyKind::Fn(y, _)) => {
+            x.len() == y.len()
+        }
+        (TyKind::Row { tags: x, tail: tx }, TyKind::Row { tags: y, tail: ty }) => {
+            tx.is_some() == ty.is_some()
+                && x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|((n1, p1), (n2, p2))| n1 == n2 && p1.len() == p2.len())
+        }
+        (TyKind::Proj(_, x), TyKind::Proj(_, y)) => x == y,
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b) && !children(a).is_empty(),
+    }
+}
+
+/// Does `small` embed in `big`: is it `big`, or is it `big` with
+/// constructors added around and inside it? `L[T]` embeds in `L[(T, T)]`
+/// and in `L[Box[T]]`; `P[R[int]]` does not embed in `P[int]`. Each pair is
+/// decided once, so the test is linear in the two spellings' parts.
+fn embeds(table: &TypeTable, small: TyId, big: TyId) -> bool {
+    fn go(
+        table: &TypeTable,
+        small: TyId,
+        big: TyId,
+        memo: &mut BTreeMap<(TyId, TyId), bool>,
+    ) -> bool {
+        if small == big {
+            return true;
+        }
+        if let Some(&known) = memo.get(&(small, big)) {
+            return known;
+        }
+        memo.insert((small, big), false);
+        let (sk, bk) = (table.kind(small), table.kind(big));
+        let (sc, bc) = (children(sk), children(bk));
+        let couples = sc.len() == bc.len()
+            && same_shape(sk, bk)
+            && sc.iter().zip(&bc).all(|(&s, &b)| go(table, s, b, memo));
+        let found = couples || bc.iter().any(|&b| go(table, small, b, memo));
+        memo.insert((small, big), found);
+        found
+    }
+    go(table, small, big, &mut BTreeMap::new())
 }
