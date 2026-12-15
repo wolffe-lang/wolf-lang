@@ -279,6 +279,19 @@ pub struct Ipr {
     pub local_elems: BTreeMap<String, BTreeMap<u32, (i128, i128)>>,
 }
 
+/// The work the analysis does, counted so a row can hold it to the size of
+/// the program (wolf-lang#1415). `OptStats::ipr` carries it.
+#[derive(Clone, Debug, Default)]
+pub struct IprWork {
+    /// Analyses run ([`analyze`], and the one each summary runs).
+    pub runs: usize,
+    /// Function names compared while looking a callee up by name.
+    pub name_compares: usize,
+    /// Call sites visited while meeting a function's incoming
+    /// arguments: the self-recursion repair and the grants.
+    pub site_visits: usize,
+}
+
 /// The runtime entry points the container channel understands. Any
 /// OTHER external `decl` receiving a container-linked value poisons
 /// the group (`import c` and the whole unknown world live behind the
@@ -442,7 +455,7 @@ fn fit_or(tb: Option<Rng>, r: Rng, is_wrap: bool) -> Option<Rng> {
 
 /// Origin propagation to a fixpoint (block params meet their incoming
 /// edge arguments), then one attribution walk.
-fn scan(m: &Module, f: &Function) -> Local {
+fn scan(m: &Module, f: &Function, work: &mut IprWork) -> Local {
     let mut o: HashMap<Value, Origin> = HashMap::new();
     let set = |o: &mut HashMap<Value, Origin>, v: Value, x: Origin| -> bool {
         let cur = o.get(&v).copied().unwrap_or(Origin::Unset);
@@ -693,7 +706,7 @@ fn scan(m: &Module, f: &Function) -> Local {
             {
                 let module_call = inst.op == Opcode::Call
                     && matches!(inst.aux, Aux::Callee(ef)
-                        if m.funcs.iter().any(|(_, g)| g.name == f.ext_funcs[ef].name));
+                        if fid_of(m, &f.ext_funcs[ef].name, work).is_some());
                 for a in args.iter().copied() {
                     let Origin::Stack(s) = origin(a) else {
                         continue;
@@ -783,7 +796,7 @@ fn scan(m: &Module, f: &Function) -> Local {
                 Opcode::Call => {
                     let Aux::Callee(ef) = inst.aux else { continue };
                     let name = f.ext_funcs[ef].name.clone();
-                    let is_module_fn = m.funcs.iter().any(|(_, g)| g.name == name);
+                    let is_module_fn = fid_of(m, &name, work).is_some();
                     if is_module_fn {
                         let mut flows = Vec::new();
                         for a in args.iter().copied() {
@@ -954,11 +967,17 @@ fn reached_root(
 /// Run the whole-program analysis. `digest_prefix` is the provenance
 /// tag every minted fact carries.
 pub fn analyze(m: &Module) -> Ipr {
+    analyze_counted(m, &mut IprWork::default())
+}
+
+/// [`analyze`], counting its work into `work` (wolf-lang#1415).
+pub(crate) fn analyze_counted(m: &Module, work: &mut IprWork) -> Ipr {
+    work.runs += 1;
     // ---- local scans ---------------------------------------------------
     let mut locals: BTreeMap<String, Local> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     for (_, f) in m.funcs.iter() {
-        locals.insert(f.name.clone(), scan(m, f));
+        locals.insert(f.name.clone(), scan(m, f, work));
         order.push(f.name.clone());
     }
     order.sort();
@@ -1004,7 +1023,7 @@ pub fn analyze(m: &Module) -> Ipr {
     let mut rets: BTreeMap<String, Option<Rng>> = BTreeMap::new();
     for _ in 0..WIDEN_PASSES {
         for name in &order {
-            let Some(fid) = fid_of(m, name) else { continue };
+            let Some(fid) = fid_of(m, name, work) else { continue };
             let f = &m.funcs[fid];
             let mut memo = HashMap::new();
             let mut joined: Option<Option<Rng>> = None;
@@ -1032,7 +1051,7 @@ pub fn analyze(m: &Module) -> Ipr {
             // no consumer (the summary's `ret=` field above all)
             // mistakes the absence of information for a fact.
             let joined = joined.flatten().filter(|&(lo, hi)| {
-                let Some(fid2) = fid_of(m, name) else {
+                let Some(fid2) = fid_of(m, name, work) else {
                     return false;
                 };
                 let f2 = &m.funcs[fid2];
@@ -1113,7 +1132,7 @@ pub fn analyze(m: &Module) -> Ipr {
                 // callee's own parameter passes its range through
                 // unchanged — the meet is then the non-recursive
                 // sites' meet (e3: walk(n, depth-1) passes n).
-                let Some(fid) = fid_of(m, name) else { continue };
+                let Some(fid) = fid_of(m, name, work) else { continue };
                 let f = &m.funcs[fid];
                 let entry_params: Vec<Value> =
                     f.entry().map(|e| f.block_params(e)).unwrap_or_default();
@@ -1136,11 +1155,12 @@ pub fn analyze(m: &Module) -> Ipr {
         let mut outer: BTreeMap<String, BTreeMap<u32, Option<Rng>>> = BTreeMap::new();
         let mut self_pass: BTreeMap<String, BTreeMap<u32, bool>> = BTreeMap::new();
         for name in &order {
-            let Some(fid) = fid_of(m, name) else { continue };
+            let Some(fid) = fid_of(m, name, work) else { continue };
             let f = &m.funcs[fid];
             let entry_params: Vec<Value> = f.entry().map(|e| f.block_params(e)).unwrap_or_default();
             for (_, g) in m.funcs.iter() {
                 for cs in &locals[&g.name].calls {
+                    work.site_visits += 1;
                     if &cs.callee != name {
                         continue;
                     }
@@ -1235,6 +1255,7 @@ pub fn analyze(m: &Module) -> Ipr {
         let mut any_site = false;
         for caller in &order {
             for cs in &locals[caller].calls {
+                work.site_visits += 1;
                 if &cs.callee != name {
                     continue;
                 }
@@ -1435,11 +1456,16 @@ fn ret_type_bounds(m: &Module, f: &Function) -> Option<Rng> {
     None
 }
 
-fn fid_of(m: &Module, name: &str) -> Option<FuncId> {
-    m.funcs
-        .iter()
-        .find(|(_, f)| f.name == name)
-        .map(|(id, _)| id)
+/// The function named `name`, by a linear search: every name compared
+/// is counted.
+fn fid_of(m: &Module, name: &str, work: &mut IprWork) -> Option<FuncId> {
+    for (id, f) in m.funcs.iter() {
+        work.name_compares += 1;
+        if f.name == name {
+            return Some(id);
+        }
+    }
+    None
 }
 
 /// Mint the facts `ipr` proves, tagged with `digest_prefix`. Returns
@@ -1494,7 +1520,7 @@ pub fn mint(m: &mut Module, ipr: &Ipr, digest_prefix: u64) -> (Vec<FuncId>, usiz
             // param roots. Re-scan for load attribution (the Local is
             // not kept between analyze and mint; a fresh scan of an
             // unchanged module derives the same origins — D4).
-            let lf = scan(m, f);
+            let lf = scan(m, f, &mut IprWork::default());
             for (root, loads) in &lf.loads {
                 let range = match root {
                     Root::Local(k) => ipr.local_elems.get(name).and_then(|e| e.get(k)).copied(),
@@ -1546,7 +1572,8 @@ pub fn mint(m: &mut Module, ipr: &Ipr, digest_prefix: u64) -> (Vec<FuncId>, usiz
 /// post-re-opt ICEd on `resolve/same_name` when a ret-fact's own
 /// consumption erased its re-derivability.)
 pub fn reverify(m: &Module) -> Result<(), (String, String)> {
-    let ipr = analyze(m);
+    let mut work = IprWork::default();
+    let ipr = analyze_counted(m, &mut work);
     // Rebuild the full mint plan value-set per function.
     for (_, f) in m.funcs.iter() {
         let mut proven: HashMap<Value, Rng> = HashMap::new();
@@ -1575,7 +1602,7 @@ pub fn reverify(m: &Module) -> Result<(), (String, String)> {
                 }
             }
         }
-        let lf = scan(m, f);
+        let lf = scan(m, f, &mut work);
         for (root, loads) in &lf.loads {
             let range = match root {
                 Root::Local(k) => ipr.local_elems.get(&f.name).and_then(|e| e.get(k)).copied(),

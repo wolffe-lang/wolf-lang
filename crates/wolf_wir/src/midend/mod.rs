@@ -306,6 +306,8 @@ pub struct OptStats {
     pub ws_bodies: usize,
     /// Instructions those evaluations walked.
     pub ws_insts: usize,
+    /// The interprocedural analysis's work (wolf-lang#1415).
+    pub ipr: interproc::IprWork,
 }
 
 impl OptStats {
@@ -398,6 +400,11 @@ impl std::fmt::Display for OptStats {
             self.header_bail_alias,
             self.header_bail_call,
             self.header_bail_shape
+        )?;
+        write!(
+            f,
+            "\n  interproc: {} run(s), {} name comparison(s), {} call-site visit(s)",
+            self.ipr.runs, self.ipr.name_compares, self.ipr.site_visits
         )?;
         write!(
             f,

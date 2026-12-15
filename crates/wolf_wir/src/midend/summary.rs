@@ -394,8 +394,18 @@ pub fn apply_profile(
 /// Deterministic: output is sorted by function name; every internal
 /// traversal is over sorted or arena-index order.
 pub fn summarize(m: &Module, homes: &Homes) -> ProgramSummary {
+    summarize_counted(m, homes, &mut super::interproc::IprWork::default())
+}
+
+/// [`summarize`], counting the interprocedural analysis it runs
+/// (wolf-lang#1415).
+pub(crate) fn summarize_counted(
+    m: &Module,
+    homes: &Homes,
+    work: &mut super::interproc::IprWork,
+) -> ProgramSummary {
     // v2 (`ceca1d1`): the interprocedural range half rides the same scan.
-    let ipr = super::interproc::analyze(m);
+    let ipr = super::interproc::analyze_counted(m, work);
     let by_name: HashMap<&str, FuncId> = m
         .funcs
         .iter()
