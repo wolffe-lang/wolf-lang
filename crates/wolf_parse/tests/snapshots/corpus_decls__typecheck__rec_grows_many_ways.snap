@@ -1,0 +1,10 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 413..435 name=Box fields=1
+EnumDecl 437..476 name=M variants=2
+EnumDecl 478..510 name=A variants=2
+StructDecl 512..535 name=B fields=1
+EnumDecl 537..587 name=W variants=2
+FnDecl 589..611 name=main body=Block
