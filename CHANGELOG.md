@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Resolving one large file costs work in proportion to the file**
+  (wolf-lang#1416). A generated one-file program of 500, 1000 and 2000
+  functions spent 0.83, 6.57 and 51.9 s in resolution at 0.2.42: that was
+  the binder-variant walk 0.2.43 removed (wolf-lang#1255), which stepped
+  over the file's items for every item of every binder name. The same
+  step-over remained for each call to a function of the module: the
+  resolver found the callee's declaration by walking the file's items
+  from the first, so a file's resolution grew with its calls times its
+  items. Each file now indexes its items when it loads, and finding one
+  is a single step; signatures, the checker's body list, interfaces,
+  traits, the audit and the compile-time evaluator use the same lookup.
+  Resolution counts its work per part (`Resolution::work`: the
+  resolver's walk, item lookups, the `let` check, the lint wave and the
+  binder-variant analysis), and three generated files of 100, 200 and
+  400 functions hold every count to at most 2.25 times per doubling
+  (`crates/wolf_sema/tests/resolve_work.rs`). Diagnostics and output are
+  unchanged.
+
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
   `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
