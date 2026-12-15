@@ -96,10 +96,10 @@ impl Scope<'_> {
 
 /// Bottom-up (callees-first) traversal order of the module call graph.
 /// Deterministic: DFS post-order from each function in id order.
-pub(crate) fn bottom_up_order(m: &Module) -> Vec<FuncId> {
-    bottom_up_order_counted(m, &mut 0)
-}
-
+/// Read-only program traversal: the frame keeps its remaining callees,
+/// in first-site order, while a child runs. Each node gets one frame,
+/// so collecting edges walks exactly N instructions per traversal. No
+/// fixpoint, cap or invalidation (wolf-lang#1415).
 pub(super) fn bottom_up_order_counted(m: &Module, walked: &mut usize) -> Vec<FuncId> {
     let by_name: HashMap<&str, FuncId> = m
         .funcs
@@ -108,23 +108,19 @@ pub(super) fn bottom_up_order_counted(m: &Module, walked: &mut usize) -> Vec<Fun
         .collect();
     let mut order = Vec::new();
     let mut seen: HashSet<FuncId> = HashSet::new();
+    let mut frame = |fid| (fid, callee_ids(m, fid, &by_name, walked).into_iter());
     for root in m.funcs.keys() {
-        // Iterative DFS, post-order emission.
-        let mut stack: Vec<(FuncId, usize)> = Vec::new();
-        if !seen.contains(&root) {
-            seen.insert(root);
-            stack.push((root, 0));
+        if !seen.insert(root) {
+            continue;
         }
-        while let Some(&(fid, i)) = stack.last() {
-            let callees = callee_ids(m, fid, &by_name, walked);
-            if i < callees.len() {
-                stack.last_mut().expect("nonempty").1 += 1;
-                let c = callees[i];
+        let mut stack = vec![frame(root)];
+        while let Some((fid, callees)) = stack.last_mut() {
+            if let Some(c) = callees.next() {
                 if seen.insert(c) {
-                    stack.push((c, 0));
+                    stack.push(frame(c));
                 }
             } else {
-                order.push(fid);
+                order.push(*fid);
                 stack.pop();
             }
         }
@@ -300,7 +296,7 @@ pub(crate) fn run(
     stats: &mut OptStats,
     scope: Scope<'_>,
 ) -> Result<bool, VerifyError> {
-    let census = Census::new(m, stats.census.last_mut().expect("inline step"));
+    let census = Census::new(m, stats.inline_work());
     run_with_census(m, fid, verify_each, th, stats, scope, &census)
 }
 
