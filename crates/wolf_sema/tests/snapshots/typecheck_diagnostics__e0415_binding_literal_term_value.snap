@@ -1,0 +1,25 @@
+---
+source: crates/wolf_sema/tests/typecheck_diagnostics.rs
+expression: "render_types(&[(&[], \"main.lu\", src)])"
+---
+error[E0415]: `3600 * 1000000000` does not fit `i32`
+ --> mem:///main.lu:5:16
+  |
+5 |     let hour = 3600 * 1000000000
+  |                ^^^^^^^^^^^^^^^^^ this is 3600000000000; i32 holds -2147483648..=2147483647
+  |
+  = note: a term made only of literals, written as an unannotated binding's value, has no context
+    of its own, so its value takes `i32` as its literals do ([type.numlit.value]); a later
+    use can decide the binding's type, never the term's ([type.numlit.propagate]) — annotate
+    the binding (`let n: int = …`)
+
+error[E0415]: `-2147483647 - 2` does not fit `i32`
+ --> mem:///main.lu:6:17
+  |
+6 |     let below = -2147483647 - 2
+  |                 ^^^^^^^^^^^^^^^ this is -2147483649; i32 holds -2147483648..=2147483647
+  |
+  = note: a term made only of literals, written as an unannotated binding's value, has no context
+    of its own, so its value takes `i32` as its literals do ([type.numlit.value]); a later
+    use can decide the binding's type, never the term's ([type.numlit.propagate]) — annotate
+    the binding (`let n: int = …`)
