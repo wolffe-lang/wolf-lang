@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **A `read` argument is lent from the moment it is evaluated**
+  (wolf-lang#1275, `[mem.tier0.excl.4]`). A later argument of the same
+  call may read a non-`Copy` place an earlier argument passed `read`, but
+  may not write it, move it or claim it (`mut`, `take`), directly or in a
+  call it makes: each is E1002, as beside a `mut` argument, and a `read`
+  receiver counts as the first argument. So
+  `f(g[0], { (mut g[0]).push(5); 0 })` is refused; through 0.2.46 every
+  compiling machine ran it and printed `3`, the callee seeing the list as
+  the later argument left it, and lupin trapped `exclusivity`. A
+  different element (`g[1]`), a read of the lent place, a place an inner
+  call lent only until it returned, and a `Copy` argument's source stay
+  legal, and a `mut` argument's claim still takes effect at call entry.
+
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
   `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
