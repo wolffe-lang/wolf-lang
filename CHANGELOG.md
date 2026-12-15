@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`--timings` and `--timings=json` carry the mid-end's counters**
+  (wolf-lang#1418). A release build adds a row of scope `counter` for each
+  nonzero mid-end counter (phase `midend`, the counter's name as the
+  detail). The row's `count` is the counted work and its `seconds` is 0.
+  Counts are the same on every machine, so a check can gate on them where
+  it could not gate on seconds. `wolf_span::progress::count` reports them.
+
 - **The runtime publishes two entries for a second implementation**
   (wolf-lang#1273). `__wolf_rt_host1_env_args` answers `env_args()` and
   `__wolf_rt_host1_fs_read_text` answers `fs_read_text(path)`, under a
