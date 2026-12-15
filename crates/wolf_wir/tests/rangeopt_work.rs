@@ -9,7 +9,7 @@
 //! it tries, so the declared budget is quadratic in `L`: at most 4.5
 //! times the work per doubling.
 
-use wolf_wir::midend::{OptStats, Options, run_named_pass};
+use wolf_wir::midend::{OptStats, Options, Thresholds, run_named_pass};
 use wolf_wir::parse_module;
 
 /// One function of `loops` sequential reduction loops, all bounded by its
@@ -46,11 +46,14 @@ fn sequential(loops: usize) -> String {
 }
 
 fn rangeopt(loops: usize) -> OptStats {
+    rangeopt_with(loops, &Options::default())
+}
+
+fn rangeopt_with(loops: usize, opts: &Options) -> OptStats {
     let mut m = parse_module(&sequential(loops)).expect("generated function parses");
     let fid = m.funcs.keys().next().expect("one function");
     let mut stats = OptStats::default();
-    run_named_pass(&mut m, fid, "rangeopt", &Options::default(), &mut stats)
-        .expect("rangeopt runs and verifies");
+    run_named_pass(&mut m, fid, "rangeopt", opts, &mut stats).expect("rangeopt runs and verifies");
     stats
 }
 
@@ -80,6 +83,11 @@ fn versioning_work_grows_at_most_quadratically_with_the_loops() {
                 small.range_chain_steps,
                 large.range_chain_steps,
             ),
+            (
+                "relation steps",
+                small.range_rel_steps,
+                large.range_rel_steps,
+            ),
             ("edge steps", small.range_edge_steps, large.range_edge_steps),
         ] {
             assert!(
@@ -89,5 +97,76 @@ fn versioning_work_grows_at_most_quadratically_with_the_loops() {
                 sizes[i + 1]
             );
         }
+    }
+}
+
+/// Row S4 above the candidate cap: the same functions at 16 → 32 → 64
+/// loops with `version_max_candidates` at 4. The cap is the row's own
+/// setting; the default is set above anything the T1 suite, the corpus
+/// and yew reach, where it never fires. Past the cap a function gets a
+/// bounded number of what-ifs, so versioning's work is linear in the
+/// function: seedings, branches seeded, π-chain steps and edge steps at
+/// most 2.25 times per doubling. The elimination round's relation steps
+/// stay quadratic, held to 4.5: `decide_rel_affine` reads every relation
+/// on the chain. The oracle is off, so the row measures the memo itself.
+#[test]
+fn versioning_work_is_linear_above_the_candidate_cap() {
+    const CAP: u32 = 4;
+    let opts = Options {
+        verify_each: false,
+        thresholds: Thresholds {
+            version_max_candidates: CAP,
+            ..Thresholds::default()
+        },
+        ..Options::default()
+    };
+    let sizes = [16, 32, 64];
+    let stats: Vec<OptStats> = sizes.iter().map(|&l| rangeopt_with(l, &opts)).collect();
+    for (i, pair) in stats.windows(2).enumerate() {
+        let (small, large) = (&pair[0], &pair[1]);
+        for (what, a, b, num, den) in [
+            ("seedings", small.range_seeds, large.range_seeds, 9, 4),
+            (
+                "branches seeded",
+                small.range_branches,
+                large.range_branches,
+                9,
+                4,
+            ),
+            (
+                "chain steps",
+                small.range_chain_steps,
+                large.range_chain_steps,
+                9,
+                4,
+            ),
+            (
+                "edge steps",
+                small.range_edge_steps,
+                large.range_edge_steps,
+                9,
+                4,
+            ),
+            (
+                "relation steps",
+                small.range_rel_steps,
+                large.range_rel_steps,
+                9,
+                2,
+            ),
+        ] {
+            assert!(
+                b * den <= a * num,
+                "{what}: {} -> {} loops at most {num}/{den} times the work ({a} -> {b})",
+                sizes[i],
+                sizes[i + 1]
+            );
+        }
+    }
+    for (s, l) in stats.iter().zip(sizes) {
+        assert!(
+            s.range_cap_hits > 0 && s.loops_versioned <= CAP as usize,
+            "{l} loops: the cap fires and bounds the versioning: {s}"
+        );
     }
 }
