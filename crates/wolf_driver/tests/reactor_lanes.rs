@@ -958,3 +958,43 @@ fn a_park_the_host_refuses_a_thread_answers_io() {
         );
     }
 }
+
+/// wolf-lang#1248 (`[os.net.reactor]`): a park ended after its handle was
+/// closed under it, and after a new socket took its descriptor number and
+/// parked on it, must not remove the new park's registration: the new park
+/// reads the bytes its peer writes (`new: ready`), never waits out its 10 s
+/// budget (`new: timeout`). `reused_number.lu` closes the old park's handle
+/// and connects again at once, so the new socket takes the lowest free
+/// number, the one the old park is on. The compiled tiers only: the
+/// checked machine and lupin have no reactor (their net waits are blocking
+/// calls with timeouts), so the registration this guards is not theirs.
+#[test]
+fn an_ended_park_leaves_the_park_on_its_reused_number() {
+    let dir = scratch("reused_number");
+    let entry = fixture("reused_number.lu");
+    for release in [false, true] {
+        let Some(exe) = build(&entry, &dir, release) else {
+            continue;
+        };
+        for set in cpu_sets("an_ended_park_leaves_the_park_on_its_reused_number") {
+            let set = set.as_ref();
+            let what = format!(
+                "{} ({})",
+                if release { "release" } else { "native" },
+                set.map_or("all cores".to_string(), test_cpus::Pin::label)
+            );
+            let t0 = std::time::Instant::now();
+            let out = limited(compiled(&exe, set), &dir, 1024);
+            let took = t0.elapsed();
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert_eq!(
+                (out.status.code(), stdout.as_ref()),
+                (Some(0), "old: timeout\nnew: ready\n"),
+                "{what} after {took:?}: until wolf-lang#1248 the old park's deadline removed the \
+                 new park's registration, which then waited out its 10 s budget\nstderr:\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            println!("{what}: {} in {took:?}", stdout.replace('\n', " | "));
+        }
+    }
+}
