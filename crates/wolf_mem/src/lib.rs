@@ -338,7 +338,8 @@ pub struct ClosureCopies {
     /// the closure is built.
     pub captures: Vec<(Span, Vec<String>)>,
     /// The capturing closures whose answer is copied whole where it is
-    /// answered (at the tail and at each `return`).
+    /// answered (at the tail and at each `return`); for a fallible closure,
+    /// its ok value, on the ok path (wolf-lang#1344).
     pub answers: Vec<Span>,
 }
 
