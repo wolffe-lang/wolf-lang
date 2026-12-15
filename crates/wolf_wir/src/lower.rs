@@ -27140,11 +27140,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     ) -> R<()> {
         let ty = self.b.func.value_ty(val);
         if let Some(nat) = scalar_size(ty) {
-            if known < nat {
-                self.b.ins_store_under(val, ptr, region, known);
-            } else {
-                self.b.ins_store(val, ptr, region);
-            }
+            // Plant (#1297): a packed field is stored as if aligned again.
+            let _ = (nat, known);
+            self.b.ins_store(val, ptr, region);
             return Ok(());
         }
         if self.b.module.types.is_union(ty) {
