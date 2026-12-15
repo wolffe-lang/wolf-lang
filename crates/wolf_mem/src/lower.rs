@@ -9140,7 +9140,8 @@ impl<'t> Lowerer<'t> {
         // never checked against its own. wolf-lang#1275: and the `read`
         // lends they made, which began when each was evaluated.
         let prior_muts: Vec<(PlaceId, Span)> = arg_muts.clone();
-        let prior_reads: Vec<(PlaceId, Span)> = arg_reads.clone();
+        // Plant (#1275): the scan is given no earlier `read` lends again.
+        let prior_reads: Vec<(PlaceId, Span)> = Vec::new();
         // s186 (#476): the argument's own top-level place, whose access
         // the call surface answers (`excl`); the nested scan skips it.
         let mut own: Option<Span> = None;
