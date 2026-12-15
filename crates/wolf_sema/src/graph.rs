@@ -709,6 +709,39 @@ pub struct Binding {
 pub struct SourceUnit {
     pub raw: RawFile,
     pub parse: wolf_parse::Parse,
+    /// Where each item node sits among the root's children, by its ordinal
+    /// among the root's item nodes ([`Item::decl`]).
+    item_slots: Vec<usize>,
+}
+
+impl SourceUnit {
+    fn new(raw: RawFile, parse: wolf_parse::Parse) -> Self {
+        let item_slots = parse
+            .root
+            .children
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, child)| match child {
+                wolf_ast::Child::Node(n) if n.kind.is_item() => Some(slot),
+                _ => None,
+            })
+            .collect();
+        SourceUnit {
+            raw,
+            parse,
+            item_slots,
+        }
+    }
+
+    /// The root's item node with ordinal `decl` ([`Item::decl`]): the node
+    /// `root.nodes().filter(|n| n.kind.is_item()).nth(decl)` finds, without
+    /// stepping over the items before it (wolf-lang#1416).
+    pub fn item_node(&self, decl: usize) -> Option<&GreenNode> {
+        match self.parse.root.children.get(*self.item_slots.get(decl)?)? {
+            wolf_ast::Child::Node(n) => Some(n),
+            wolf_ast::Child::Token(_) => None,
+        }
+    }
 }
 
 /// One loaded module.
@@ -954,7 +987,7 @@ impl LoadState<'_> {
         for r in loaded.files {
             let parse = parse_unit(r.file, &r.src);
             file_indices.push(self.files.len());
-            self.files.push(SourceUnit { raw: r, parse });
+            self.files.push(SourceUnit::new(r, parse));
         }
         drop(_parse_progress);
         self.modules[idx].files = file_indices.clone();
@@ -1940,6 +1973,43 @@ mod tests {
             ml.add_file(m, n, s);
         }
         load_package(&mut ml, &AliasTable::default()).expect("root loads")
+    }
+
+    #[test]
+    fn an_item_by_ordinal_is_the_node_the_scan_finds() {
+        let pkg = load(&[
+            (
+                &[],
+                "main.lu",
+                "//! Every item kind, and a wreck.\nuse util\n\n/// Doc.\npub fn first() -> int { 1 }\n\
+                 struct P { x: int }\nenum K { A, B }\ntype T = int\nlet g = 1\nconst C: int = 2\n\
+                 fn broken( {\ntrait Tr {\n    fn m(self) -> int\n}\n\
+                 impl Tr for P {\n    fn m(self) -> int { 3 }\n}\nfn main() -> !int { first() }\n",
+            ),
+            (&["util"], "u.lu", "pub fn helper() -> int { 1 }\n"),
+        ]);
+        assert_eq!(pkg.files.len(), 2);
+        for unit in &pkg.files {
+            let scan: Vec<&GreenNode> = unit
+                .parse
+                .root
+                .nodes()
+                .filter(|n| n.kind.is_item())
+                .collect();
+            assert!(!scan.is_empty(), "{} has items", unit.raw.display);
+            for (decl, node) in scan.iter().enumerate() {
+                let found = unit.item_node(decl).expect("every ordinal has its item");
+                assert!(
+                    std::ptr::eq(found, *node),
+                    "ordinal {decl} of {} is the scan's item",
+                    unit.raw.display
+                );
+            }
+            assert!(
+                unit.item_node(scan.len()).is_none(),
+                "no item past the last"
+            );
+        }
     }
 
     #[test]
