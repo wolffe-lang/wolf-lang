@@ -129,11 +129,6 @@ fn priority_pid_live_and_reaped() {
         let child = PriorityChild::start();
         let before = child.nice();
         assert!(before < 18, "fixture needs room to distinguish a delta");
-        let mut departed = Command::new("/usr/bin/true")
-            .spawn()
-            .expect("start short-lived child");
-        let missing = departed.id();
-        assert!(departed.wait().expect("reap child").success());
         let pid = child.pid();
         // Increasing a delta twice must not accidentally yield the expected
         // absolute value (which could happen if before == -want).
@@ -142,9 +137,13 @@ fn priority_pid_live_and_reaped() {
             &dir,
             &format!(
                 r#"
-    show_priority("reaped", {missing}, 0)
+    let departed = os_spawn(["/usr/bin/true"]) else |_| {{ return 1 }}
+    let missing = os_proc_pid(departed) else |_| {{ return 2 }}
+    let code = os_wait(departed) else |_| {{ return 3 }}
+    if code != 0 {{ return 4 }}
+    show_priority("reaped", missing, 0)
     show_priority("zero", 0, 0)
-    show_priority("reaped again", {missing}, 0)
+    show_priority("reaped again", missing, 0)
     show_priority("set", {pid}, {want})
     show_priority("repeat", {pid}, {want})
 "#
@@ -170,49 +169,53 @@ fn priority_pid_live_and_reaped() {
 #[cfg(target_os = "linux")]
 #[test]
 fn priority_pid_foreign_owner() {
-    if !super::as_root() {
-        report("SKIP priority_pid_foreign_owner reason=requires-root-for-a-real-uid-drop");
+    let test = "priority_pid_foreign_owner";
+    let Some((engine, _)) = super::engine(test) else {
         return;
-    }
-    let dir = scratch("priority_pid_foreign_owner");
-    for machine in MACHINES {
-        let child = PriorityChild::start();
-        let before = child.nice();
-        let pid = child.pid();
-        let path = entry(
-            &dir,
-            &format!(
-                r#"
-    os_set_ids(4242, 4242, List[int]()) else |e| {{
-        match e {{
-            denied => {{
+    };
+    let dir = scratch(test);
+    let path = entry(
+        &dir,
+        r#"
+    let target = os_ppid() else |_| { return 1 }
+    os_set_ids(4242, 4242, List[int]()) else |e| {
+        match e {
+            denied => {
                 print("drop: denied")
                 return 0
-            }},
-            invalid => {{
+            },
+            invalid => {
                 print("drop: unmapped")
                 return 0
-            }},
-            io => {{ return 1 }},
-            unsupported => {{ return 1 }},
-        }}
-    }}
-    show_priority("foreign", {pid}, 0 - 20)
-"#
-            ),
-        );
-        if let Some(stdout) = run(machine, &path, &dir) {
-            let tier = machine.name();
-            if stdout == "drop: denied\n" || stdout == "drop: unmapped\n" {
-                report(&format!(
-                    "SKIP priority_pid_foreign_owner {tier} reason={}",
-                    stdout.trim()
-                ));
-                continue;
-            }
-            assert_eq!(stdout, format!("foreign: denied {}\n", libc::EPERM));
-            assert_eq!(child.nice(), before);
-            report(&format!("PASS priority_pid_foreign_owner {tier}"));
+            },
+            io => { return 1 },
+            unsupported => { return 1 },
         }
+    }
+    show_priority("foreign", target, 0 - 20)
+"#,
+    );
+    for machine in MACHINES {
+        let tier = machine.name();
+        let record = machine == Machine::Checked;
+        let launcher = if record {
+            "/machines/wolf conform-run /w/priority_pid.lu --checked --json".to_string()
+        } else {
+            let Some(exe) = build(&path, &dir, "priority", machine == Machine::Release) else {
+                continue;
+            };
+            format!("/w/{}", exe.file_name().unwrap().to_string_lossy())
+        };
+        // The root shell stays the program's parent while the program drops
+        // credentials. It is a controlled target in the container's PID namespace.
+        let script = format!("HOME=/w SHELL=/bin/sh {launcher}; result=$?; exit \"$result\"");
+        let out = super::in_container(&engine, &dir, "0:0", &[], &script);
+        let stdout = super::answer_of(&out, record, &format!("{test} {tier}"));
+        if stdout == "drop: denied\n" || stdout == "drop: unmapped\n" {
+            report(&format!("SKIP {test} {tier} reason={}", stdout.trim()));
+            continue;
+        }
+        assert_eq!(stdout, format!("foreign: denied {}\n", libc::EPERM));
+        report(&format!("PASS {test} {tier}"));
     }
 }
