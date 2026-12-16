@@ -61,14 +61,14 @@ fn the_list_by_kind() {
             // and no-replace rename were registered but absent from the old
             // generated prelude. Include those six and the six inventory calls;
             // each contributes one function and one W0304 entry.
-            ("function", 226),
+            ("function", 227),
             ("intrinsic", 8),
             ("provisional", 6),
             ("mark", 22),
             // wolf-lang#1090 (wolf-lang#708): `min` and `zip` cite `[type.min]` and
             // `[type.min.zip]`, and the free `zip` draws no W0304.
             ("unanchored", 28),
-            ("w0304", 258),
+            ("w0304", 259),
         ],
         "the prelude moved"
     );
