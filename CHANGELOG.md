@@ -170,6 +170,20 @@
   call lent only until it returned, and a `Copy` argument's source stay
   legal, and a `mut` argument's claim still takes effect at call entry.
 
+- **A missing value's comma and a `for` loop's missing `in` no longer
+  cascade** (wolf-lang#1231). The nightly's large property sweep found
+  three single-token mutations that each drew four reports at one wreck
+  site. After `var v = ,` or `let b = , (…)` the binder group read on,
+  taking the next line or the call's arguments as binders, and
+  `for m match maps {` read the loop's body as the match's arms. Each is
+  now one report at the mutation, and the statement after it reads
+  clean. After a missing value's comma the group goes on only before a
+  plain binder, `name =` or `name:`, so `let a = , b = 2` still declares
+  `b`; a destructuring binder there is skipped with the rest of the line
+  (wolf-lang#1434). Only diagnostics on invalid source change: every
+  corpus file parses as before. `crates/wolf_parse/tests/blast_radius.rs`
+  pins the three mutations.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
