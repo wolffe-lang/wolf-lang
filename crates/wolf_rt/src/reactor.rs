@@ -216,6 +216,13 @@ mod sys {
             Ok(())
         }
 
+        /// wolf-lang#1248: the set's own descriptor, for a unit row's own
+        /// kernel wait on a private poller (never the reactor thread's).
+        #[cfg(test)]
+        pub fn set_fd(&self) -> RawFd {
+            self.epfd.load(SeqCst)
+        }
+
         /// Arm an fd interest (oneshot) under `token`. `false` when
         /// the fd cannot be registered (forged/foreign).
         pub fn arm(&self, fd: RawFd, interest: Interest, token: u64) -> bool {
@@ -363,6 +370,13 @@ mod sys {
             let fresh = Poller::new()?;
             self.kq.store(fresh.kq.load(SeqCst), SeqCst);
             Ok(())
+        }
+
+        /// wolf-lang#1248: the queue's own descriptor, for a unit row's own
+        /// kernel wait on a private poller (never the reactor thread's).
+        #[cfg(test)]
+        pub fn set_fd(&self) -> RawFd {
+            self.kq.load(SeqCst)
         }
 
         /// Arm an fd interest (oneshot) under `token`. kqueue keys
@@ -710,7 +724,8 @@ impl crate::task::Wake for WaitCell {
 struct Waiter {
     cell: Arc<WaitCell>,
     /// The registered fd, if this wait has an fd interest — removed
-    /// from the epoll set by whoever resolves the wait.
+    /// from the readiness set by whoever resolves the wait, while the
+    /// wait still owns that number's registration ([`State::owners`]).
     fd: Option<RawFd>,
 }
 
@@ -721,6 +736,15 @@ struct State {
     /// Deadlines (earliest first). Entries whose token is no longer
     /// pending are stale and skipped lazily.
     timers: BinaryHeap<Reverse<(Instant, u64)>>,
+    /// wolf-lang#1248: the wait each armed descriptor NUMBER's registration
+    /// belongs to — the last wait that armed it. A registration is keyed on
+    /// the number, and a close drops it with no event, so after a close the
+    /// number can be another file's and armed again by another wait while
+    /// the first is still pending (its deadline, a cancellation, or a
+    /// readiness delivered just before the close resolves it later). Only
+    /// the owner's resolution removes the registration; any other would
+    /// remove the newer wait's, which would then never hear its readiness.
+    owners: HashMap<RawFd, u64>,
 }
 
 struct Reactor {
@@ -869,14 +893,7 @@ fn make_set() -> std::io::Result<&'static Reactor> {
         }
         None => {
             let sys = sys::Poller::new()?;
-            Ok(REACTOR.get_or_init(move || Reactor {
-                sys,
-                next_token: AtomicU64::new(0),
-                state: Mutex::new(State {
-                    waiters: HashMap::new(),
-                    timers: BinaryHeap::new(),
-                }),
-            }))
+            Ok(REACTOR.get_or_init(move || Reactor::new(sys)))
         }
     }
 }
@@ -975,6 +992,7 @@ pub(crate) fn fork_child() {
         let mut st = r.state.lock().unwrap_or_else(|p| p.into_inner());
         st.waiters.clear();
         st.timers.clear();
+        st.owners.clear();
     }
     r.sys.close_inherited();
     REMAKE.store(true, SeqCst);
@@ -993,6 +1011,79 @@ pub fn start() -> std::io::Result<()> {
 }
 
 impl Reactor {
+    /// A reactor over `sys` with no wait pending.
+    fn new(sys: sys::Poller) -> Reactor {
+        Reactor {
+            sys,
+            next_token: AtomicU64::new(0),
+            state: Mutex::new(State {
+                waiters: HashMap::new(),
+                timers: BinaryHeap::new(),
+                owners: HashMap::new(),
+            }),
+        }
+    }
+
+    /// Enter one wait under `token`: its waiter, its deadline, and its fd
+    /// interest armed. Waiter first, THEN arm: a completion arriving
+    /// before the waiter is visible would be dropped (lost wakeup); the
+    /// reactor thread's delivery waits on the lock until both are made.
+    /// wolf-lang#1248: armed under the state lock, with the number's
+    /// ownership, as [`Reactor::claim`] removes under it, so no resolution
+    /// lands between this wait's arming and its ownership. `false` when
+    /// the fd cannot be registered (forged/foreign): the wait is withdrawn
+    /// again, and the caller resolves it as Ready so the following syscall
+    /// surfaces the real error row itself.
+    fn enter(
+        &self,
+        token: u64,
+        cell: Arc<WaitCell>,
+        fd: Option<(RawFd, Interest)>,
+        deadline: Option<Instant>,
+    ) -> bool {
+        let mut st = self.state.lock().unwrap();
+        st.waiters.insert(
+            token,
+            Waiter {
+                cell,
+                fd: fd.map(|(f, _)| f),
+            },
+        );
+        if let Some(d) = deadline {
+            st.timers.push(Reverse((d, token)));
+        }
+        let Some((raw, interest)) = fd else {
+            return true;
+        };
+        if self.arm(raw, interest, token) {
+            st.owners.insert(raw, token);
+            true
+        } else {
+            st.waiters.remove(&token);
+            false
+        }
+    }
+
+    /// CLAIM `token`'s wait — the one step every resolver takes
+    /// (readiness, a due timer, a cancellation): the waiter leaves the
+    /// table, so exactly one resolver wins, and its fd interest leaves the
+    /// readiness set while the number's registration is still its own
+    /// (wolf-lang#1248, [`State::owners`]): a newer wait's registration of
+    /// a reused number is left alone. The check and the removal are one
+    /// step under the state lock, as the arming is in [`Reactor::enter`].
+    /// `None` when another resolver claimed it first.
+    fn claim(&self, token: u64) -> Option<Arc<WaitCell>> {
+        let mut st = self.state.lock().unwrap();
+        let w = st.waiters.remove(&token)?;
+        if let Some(fd) = w.fd
+            && st.owners.get(&fd) == Some(&token)
+        {
+            st.owners.remove(&fd);
+            self.del(fd);
+        }
+        Some(w.cell)
+    }
+
     /// Arm an fd interest (oneshot) under `token`. `false` when the
     /// fd cannot be registered (forged/foreign) — the caller resolves
     /// the wait as Ready so the following syscall surfaces the real
@@ -1034,20 +1125,18 @@ impl Reactor {
     /// resolve as TimedOut.
     fn fire_due_timers(&self) {
         loop {
-            let mut st = self.state.lock().unwrap();
-            let due = matches!(st.timers.peek(), Some(&Reverse((d, _))) if d <= Instant::now());
-            if !due {
-                return;
-            }
-            let Reverse((_, token)) = st.timers.pop().expect("peeked above");
-            let w = st.waiters.remove(&token);
-            drop(st);
-            if let Some(w) = w {
-                if let Some(fd) = w.fd {
-                    self.del(fd);
+            let token = {
+                let mut st = self.state.lock().unwrap();
+                let due = matches!(st.timers.peek(), Some(&Reverse((d, _))) if d <= Instant::now());
+                if !due {
+                    return;
                 }
+                let Reverse((_, token)) = st.timers.pop().expect("peeked above");
+                token
+            };
+            if let Some(cell) = self.claim(token) {
                 sched_point(SchedEvent::TimerFire);
-                w.cell.complete(IoWait::TimedOut);
+                cell.complete(IoWait::TimedOut);
             }
         }
     }
@@ -1067,16 +1156,12 @@ fn reactor_main(r: &'static Reactor) {
             // Claim the wait; a missing token is a stale oneshot
             // whose waiter already resolved (cancel/timeout race) —
             // dropped, correctly.
-            let w = r.state.lock().unwrap().waiters.remove(&token);
-            if let Some(w) = w {
-                if let Some(fd) = w.fd {
-                    r.del(fd);
-                }
+            if let Some(cell) = r.claim(token) {
                 // The completion-arrival decision (spec/07
                 // `io.arrive`): delivery order and timing route
                 // through the one seam.
                 sched_point(SchedEvent::IoArrive { token });
-                w.cell.complete(IoWait::Ready);
+                cell.complete(IoWait::Ready);
             }
         });
         r.fire_due_timers();
@@ -1117,11 +1202,7 @@ fn wait_on(cell: &Arc<WaitCell>, token: u64, r: &'static Reactor, cancellable: b
         // Cancellation (or kill) requested: try to CLAIM the wait.
         // Losing the claim means delivery is in flight — loop; the
         // cell resolves shortly (exactly-once either way).
-        let claimed = r.state.lock().unwrap().waiters.remove(&token);
-        if let Some(w) = claimed {
-            if let Some(fd) = w.fd {
-                r.del(fd);
-            }
+        if r.claim(token).is_some() {
             sched_point(SchedEvent::CancelCheck {
                 scope: scope.as_ref().map_or(0, |s| s.id()),
                 cancelled: true,
@@ -1143,30 +1224,11 @@ fn submit(fd: Option<(RawFd, Interest)>, deadline: Option<Instant>, cancellable:
     };
     let token = r.next_token.fetch_add(1, SeqCst);
     let cell = Arc::new(WaitCell::new());
-    {
-        // Waiter first, THEN arm: a completion arriving before the
-        // waiter is visible would be dropped (lost wakeup).
-        let mut st = r.state.lock().unwrap();
-        st.waiters.insert(
-            token,
-            Waiter {
-                cell: cell.clone(),
-                fd: fd.map(|(f, _)| f),
-            },
-        );
-        if let Some(d) = deadline {
-            st.timers.push(Reverse((d, token)));
-        }
-    }
-    if let Some((raw, interest)) = fd
-        && !r.arm(raw, interest, token)
-    {
+    if !r.enter(token, cell.clone(), fd, deadline) {
         // Unregistrable fd: resolve as Ready so the caller's syscall
         // surfaces the real error itself (a bad handle is a row,
         // never a hang).
-        if r.state.lock().unwrap().waiters.remove(&token).is_some() {
-            cell.complete(IoWait::Ready);
-        }
+        cell.complete(IoWait::Ready);
     }
     if deadline.is_some() {
         // A new deadline may be earlier than the reactor's current
@@ -1466,6 +1528,243 @@ mod tests {
             t0.elapsed() < Duration::from_secs(10),
             "sleep ran to deadline"
         );
+    }
+
+    // ---- wolf-lang#1248: a resolution and a reused descriptor number ----
+    //
+    // A wait's registration is keyed on its descriptor NUMBER. When the
+    // handle is closed while the wait is pending, the close drops the
+    // registration with no event, and the number is free: the next socket or
+    // file takes it, and a wait on that one arms the number again. The old
+    // wait still resolves later (its deadline, a cancellation, or a
+    // readiness delivered just before the close), and its resolution must
+    // not remove the NEWER registration, or the newer wait is never told its
+    // descriptor is ready. The first three rows drive a private reactor (no
+    // thread: the row fires its timers, claims its waits and reads its
+    // kernel set itself), so the order is the row's; the last two run the
+    // same sequence on the process's reactor and its thread, bounded.
+
+    /// A private reactor over a set of its own.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn private() -> Reactor {
+        Reactor::new(sys::Poller::new().expect("a readiness set"))
+    }
+
+    /// A fresh pipe whose read end is ALSO at `n` (`dup2`, which first
+    /// closes the file `n` named: its registration goes with it, and no
+    /// event says so) — the number reused, as the lowest free number is
+    /// after a close, but deterministically.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn reuse(n: RawFd) -> Pipe {
+        let fresh = Pipe::new();
+        // SAFETY: both descriptors are this row's own.
+        assert_eq!(unsafe { libc::dup2(fresh.r, n) }, n, "dup2");
+        fresh
+    }
+
+    /// The tokens the private set delivers within `ms` — the row's own
+    /// kernel wait, so the reactor thread's state is never touched.
+    #[cfg(target_os = "linux")]
+    fn delivered(r: &Reactor, ms: i32) -> Vec<u64> {
+        // SAFETY: a zeroed epoll_event array is a valid buffer.
+        let mut events: [libc::epoll_event; 8] = unsafe { std::mem::zeroed() };
+        // SAFETY: the private set's descriptor and a live buffer of 8.
+        let n = unsafe { libc::epoll_wait(r.sys.set_fd(), events.as_mut_ptr(), 8, ms) };
+        assert!(n >= 0, "epoll_wait: {}", std::io::Error::last_os_error());
+        events[..n as usize]
+            .iter()
+            .map(|e| e.u64)
+            .filter(|&t| t != u64::MAX)
+            .collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn delivered(r: &Reactor, ms: i32) -> Vec<u64> {
+        // SAFETY: a zeroed kevent array is a valid receive buffer.
+        let mut events: [libc::kevent; 8] = unsafe { std::mem::zeroed() };
+        let ts = libc::timespec {
+            tv_sec: (ms / 1000) as libc::time_t,
+            tv_nsec: i64::from(ms % 1000) * 1_000_000,
+        };
+        // SAFETY: the private queue's descriptor and a live buffer of 8.
+        let n = unsafe {
+            libc::kevent(
+                r.sys.set_fd(),
+                std::ptr::null(),
+                0,
+                events.as_mut_ptr(),
+                8,
+                &ts,
+            )
+        };
+        assert!(n >= 0, "kevent: {}", std::io::Error::last_os_error());
+        events[..n as usize]
+            .iter()
+            .filter(|e| e.filter != libc::EVFILT_USER)
+            .map(|e| e.udata as usize as u64)
+            .collect()
+    }
+
+    /// The old wait (token 1) armed on `n` and the number reused; the new
+    /// wait (token 2) armed on it again with a 60 s deadline. Answers the
+    /// old cell, the new cell and the fresh pipe (`old` keeps `n` open).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn armed_twice(
+        r: &Reactor,
+        n: RawFd,
+        old_deadline: Option<Instant>,
+    ) -> (Arc<WaitCell>, Arc<WaitCell>, Pipe) {
+        let first = Arc::new(WaitCell::new());
+        assert!(r.enter(1, first.clone(), Some((n, Interest::Read)), old_deadline));
+        let fresh = reuse(n);
+        let second = Arc::new(WaitCell::new());
+        let later = Instant::now() + Duration::from_secs(60);
+        assert!(r.enter(2, second.clone(), Some((n, Interest::Read)), Some(later)));
+        (first, second, fresh)
+    }
+
+    /// wolf-lang#1248: the old wait's deadline fires after its number was
+    /// armed again; the new wait's readiness is still delivered.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_due_timer_leaves_the_registration_of_a_reused_number() {
+        let _serial = test_hook::SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let r = private();
+        let old = Pipe::new();
+        let (first, second, fresh) = armed_twice(&r, old.r, Some(Instant::now()));
+        r.fire_due_timers();
+        assert_eq!(*first.st.lock().unwrap(), Some(IoWait::TimedOut));
+        assert_eq!(*second.st.lock().unwrap(), None);
+        fresh.feed(1);
+        assert_eq!(
+            delivered(&r, 2000),
+            vec![2],
+            "the new wait's readiness, after the old wait's deadline resolved it"
+        );
+        drop((fresh, old));
+    }
+
+    /// wolf-lang#1248: the old wait is claimed by a cancellation (the step
+    /// `wait_on` takes) after its number was armed again.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_cancelled_wait_leaves_the_registration_of_a_reused_number() {
+        let r = private();
+        let old = Pipe::new();
+        let far = Instant::now() + Duration::from_secs(60);
+        let (_first, _second, fresh) = armed_twice(&r, old.r, Some(far));
+        assert!(r.claim(1).is_some(), "the cancellation claims the old wait");
+        fresh.feed(1);
+        assert_eq!(
+            delivered(&r, 2000),
+            vec![2],
+            "the new wait's readiness, after a cancellation claimed the old wait"
+        );
+        drop((fresh, old));
+    }
+
+    /// wolf-lang#1248: the old wait's readiness was delivered, and its
+    /// claim (the reactor thread's next step) comes after the number was
+    /// closed and armed again.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_late_readiness_claim_leaves_the_registration_of_a_reused_number() {
+        let r = private();
+        let old = Pipe::new();
+        let first = Arc::new(WaitCell::new());
+        assert!(r.enter(1, first, Some((old.r, Interest::Read)), None));
+        old.feed(1);
+        assert_eq!(delivered(&r, 2000), vec![1], "the old wait's readiness");
+        let fresh = reuse(old.r);
+        let second = Arc::new(WaitCell::new());
+        assert!(r.enter(2, second, Some((old.r, Interest::Read)), None));
+        assert!(r.claim(1).is_some(), "the delivery claims the old wait");
+        fresh.feed(1);
+        assert_eq!(
+            delivered(&r, 2000),
+            vec![2],
+            "the new wait's readiness, after the old wait's late claim"
+        );
+        drop((fresh, old));
+    }
+
+    /// wolf-lang#1248 on the process's reactor: a park whose handle was
+    /// closed under it times out after another park has taken its number;
+    /// the other park still wakes on its readiness, not its 10 s deadline.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_timed_out_park_leaves_the_park_of_a_reused_number() {
+        let old = Pipe::new();
+        let n = old.r;
+        let first = std::thread::spawn(move || {
+            wait_fd(
+                n,
+                Interest::Read,
+                Some(Instant::now() + Duration::from_millis(800)),
+            )
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        let fresh = reuse(n);
+        let second = std::thread::spawn(move || {
+            let t0 = Instant::now();
+            let out = wait_fd(n, Interest::Read, Some(t0 + Duration::from_secs(10)));
+            (out, t0.elapsed())
+        });
+        assert_eq!(first.join().expect("the first park"), IoWait::TimedOut);
+        fresh.feed(1);
+        let (out, took) = second.join().expect("the second park");
+        assert_eq!(
+            out,
+            IoWait::Ready,
+            "the second park after {took:?}: woken by its readiness, not its 10 s deadline"
+        );
+        drop((fresh, old));
+    }
+
+    /// wolf-lang#1248 on the process's reactor: the same through a
+    /// cancellation — a failing sibling cancels the scope of a park whose
+    /// number another park (outside the scope) has taken.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_cancelled_park_leaves_the_park_of_a_reused_number() {
+        type Second = std::thread::JoinHandle<(IoWait, Duration)>;
+        let old = Pipe::new();
+        let n = old.r;
+        let mut taken: Option<(Pipe, Second)> = None;
+        let r = scope("reuse-cancel", |s| {
+            s.spawn("first", move |_| {
+                match wait_fd(
+                    n,
+                    Interest::Read,
+                    Some(Instant::now() + Duration::from_secs(30)),
+                ) {
+                    IoWait::Cancelled => ExitReason::Cancelled,
+                    other => panic!("expected cancellation, got {other:?}"),
+                }
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            let fresh = reuse(n);
+            let second = std::thread::spawn(move || {
+                let t0 = Instant::now();
+                let out = wait_fd(n, Interest::Read, Some(t0 + Duration::from_secs(10)));
+                (out, t0.elapsed())
+            });
+            taken = Some((fresh, second));
+            std::thread::sleep(Duration::from_millis(100));
+            s.spawn("failer", |_| ExitReason::Error { tag: 7 });
+        });
+        assert_eq!(r, Err(ExitReason::Error { tag: 7 }));
+        let (fresh, second) = taken.expect("the second park started");
+        fresh.feed(1);
+        let (out, took) = second.join().expect("the second park");
+        assert_eq!(
+            out,
+            IoWait::Ready,
+            "the second park after {took:?}: woken by its readiness, not its 10 s deadline"
+        );
+        drop((fresh, old));
     }
 
     /// Wait (bounded, 10 s) until `done`; false at the bound.
