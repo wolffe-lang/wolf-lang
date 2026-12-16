@@ -47,11 +47,24 @@ fn big_frame_source() -> String {
     )
 }
 
+/// `middle` holds a 3000-word struct, a frame past the native tier's
+/// unrolled stack probes (#1280): x86-64 and arm64 both probe it in a loop.
+fn huge_frame_source() -> String {
+    let fields = (0..3000).map(|i| format!("f{i}: int")).collect::<Vec<_>>();
+    let values = (0..3000).map(|i| format!("f{i}: a")).collect::<Vec<_>>();
+    format!(
+        "struct Huge {{ {} }}\nfn inspect(a: int) -> int {{ a ^ 7 }}\nfn middle(a: int) -> int {{\n    let huge = Huge {{ {} }}\n    inspect(huge.f0) + huge.f2999 - a\n}}\nfn main() -> int {{ middle(3) - 4 }}\n",
+        fields.join(", "),
+        values.join(", ")
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     Chain,
     Pressure,
     BigFrame,
+    HugeFrame,
     Variadic,
     VariadicFloat,
 }
@@ -65,6 +78,7 @@ impl Shape {
             Self::Chain => "chain",
             Self::Pressure => "pressure",
             Self::BigFrame => "big-frame",
+            Self::HugeFrame => "huge-frame",
             Self::Variadic => "variadic",
             Self::VariadicFloat => "variadic-float",
         }
@@ -241,6 +255,7 @@ fn fixture(name: &str, shape: Shape) -> Check<Fixture> {
         Shape::Variadic => VARIADIC_SOURCE.to_owned(),
         Shape::Pressure => PRESSURE_SOURCE.to_owned(),
         Shape::BigFrame => big_frame_source(),
+        Shape::HugeFrame => huge_frame_source(),
         Shape::Chain => SOURCE.to_owned(),
     };
     fs::write(&source, body).map_err(|e| e.to_string())?;
@@ -919,6 +934,27 @@ fn dwarf_frame_big_frame_ranges_and_verifier() {
         report(
             ROW,
             fixture("big-frame-ledger", Shape::BigFrame).and_then(|f| ledger(&f, ROW)),
+        );
+    }
+}
+/// A frame past the unrolled probes: the probe loop moves SP at run time on
+/// x86-64, so only a frame-pointer CFA holds inside it (#1280).
+#[test]
+fn debugger_huge_frame_middle_at_every_instruction() {
+    run_case(
+        "middle",
+        Shape::HugeFrame,
+        "dwarf-frame-huge-frame-middle-steps",
+        &["middle", "inspect"],
+    );
+}
+#[test]
+fn dwarf_frame_huge_frame_ranges_and_verifier() {
+    const ROW: &str = "dwarf-frame-huge-frame-fde-ranges";
+    if supported(ROW) {
+        report(
+            ROW,
+            fixture("huge-frame-ledger", Shape::HugeFrame).and_then(|f| ledger(&f, ROW)),
         );
     }
 }
