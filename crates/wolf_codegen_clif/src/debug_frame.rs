@@ -97,6 +97,130 @@ impl State {
     }
 }
 
+/// The page each stack probe touches: `probestack_size_log2` 12 (lib.rs, #1280).
+const PROBE_GUARD: u32 = 4096;
+
+/// The native tier's inline stack probe (#1280). Cranelift emits it between
+/// `mov fp, sp` and its DefineNewFrame fact, in one of four exact forms, each
+/// of which leaves SP where it found it. SP moves inside the unrolled forms (a
+/// page per probe) and the x86-64 loop (at run time), and no producer fact
+/// says so. The window as code offsets, or None: no probe, or bytes that are
+/// not exactly one of the forms (and then nothing changes: fail closed).
+fn recognized_probe(compiled: &CompiledCode, arch: Arch) -> Option<(u32, u32)> {
+    let mut push = None;
+    let mut define = None;
+    for (offset, inst) in &compiled.buffer.unwind_info {
+        match inst {
+            UnwindInst::PushFrameRegs { .. } if push.is_none() => push = Some(*offset),
+            UnwindInst::DefineNewFrame { .. } if define.is_none() => define = Some(*offset),
+            _ => {}
+        }
+    }
+    let (push, define) = (push? as usize, define? as usize);
+    let mov: &[u8] = match arch {
+        Arch::X64 => &[0x48, 0x89, 0xe5],
+        Arch::Arm64 => &[0xfd, 0x03, 0x00, 0x91],
+    };
+    let start = push + mov.len();
+    let data = compiled.buffer.data();
+    if define <= start || data.get(push..start)? != mov {
+        return None;
+    }
+    let window = data.get(start..define)?;
+    let probe = match arch {
+        Arch::X64 => x64_probe(window),
+        Arch::Arm64 => arm64_probe(window),
+    };
+    probe.then_some((start as u32, define as u32))
+}
+
+/// x86-64: `n` (1 to 4) times `sub rsp, G; mov dword [rsp], 0`, then
+/// `add rsp, n*G`; or the loop `mov r11, rsp; sub r11, N; L: sub rsp, G;
+/// mov dword [rsp], 0; cmp r11, rsp; jne L; add rsp, N`.
+fn x64_probe(w: &[u8]) -> bool {
+    let imm = |n: u32| n.to_le_bytes();
+    let g = imm(PROBE_GUARD);
+    let step: Vec<u8> = [&[0x48, 0x81, 0xec][..], &g, &[0xc7, 0x04, 0x24, 0, 0, 0, 0]].concat();
+    let add_rsp = |n: u32| [&[0x48, 0x81, 0xc4][..], &imm(n)].concat();
+    for n in 1..=4 {
+        if w == [step.repeat(n as usize), add_rsp(n * PROBE_GUARD)].concat() {
+            return true;
+        }
+    }
+    let Some(n) = w
+        .get(3..10)
+        .filter(|sub| w.starts_with(&[0x49, 0x89, 0xe3]) && sub[..3] == [0x49, 0x81, 0xeb])
+        .map(|sub| u32::from_le_bytes([sub[3], sub[4], sub[5], sub[6]]))
+    else {
+        return false;
+    };
+    let body = [step.as_slice(), &[0x4c, 0x3b, 0xdc]].concat();
+    let back = -((body.len() + 6) as i32);
+    n > 4 * PROBE_GUARD
+        && n.is_multiple_of(PROBE_GUARD)
+        && w == [
+            &w[..10],
+            &body,
+            &[0x0f, 0x85][..],
+            &back.to_le_bytes(),
+            &add_rsp(n),
+        ]
+        .concat()
+}
+
+/// arm64: `n` (1 to 3) times `sub sp, sp, #G; stur wzr, [sp]`, then
+/// `add sp, sp, #n*G`; or the loop over an offset register that never moves
+/// SP: `movz x16, #0`, x17 = the frame size (`load_constant`: one 64-bit
+/// movz, movn or orr; or a movz or movn then movk, all 32- or all 64-bit),
+/// `L: sub x16, x16, #G; str wzr, [sp, x16]; cmn x16, x17; b.gt L`.
+fn arm64_probe(w: &[u8]) -> bool {
+    if !w.len().is_multiple_of(4) {
+        return false;
+    }
+    let words: Vec<u32> = w
+        .chunks(4)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    let pages = PROBE_GUARD >> 12;
+    let sub_sp = 0xd140_03ff | (pages << 10);
+    let add_sp = |n: u32| 0x9140_03ff | (n << 10);
+    for n in 1..=3 {
+        let mut want = [sub_sp, 0xb800_03ff].repeat(n as usize);
+        want.push(add_sp(n * pages));
+        if words == want {
+            return true;
+        }
+    }
+    let x17 = |w: u32, op: u32| (w & 0xff80_001f) == (op | 17);
+    // (movz, movn, movk) for 64- and 32-bit operands, with at most 3 and 1 movk.
+    const WIDTHS: [(u32, u32, u32); 2] = [
+        (0xd280_0000, 0x9280_0000, 0xf280_0000),
+        (0x5280_0000, 0x1280_0000, 0x7280_0000),
+    ];
+    let constant = |load: &[u32]| match load {
+        [w] => x17(*w, WIDTHS[0].0) || x17(*w, WIDTHS[0].1) || (w & 0xff80_03ff) == 0xb200_03f1,
+        [first, rest @ ..] => WIDTHS
+            .iter()
+            .zip([3, 1])
+            .any(|(&(movz, movn, movk), most)| {
+                rest.len() <= most
+                    && (x17(*first, movz) || x17(*first, movn))
+                    && rest.iter().all(|&w| x17(w, movk))
+            }),
+        [] => false,
+    };
+    let tail = [
+        0xd140_0210 | (pages << 10),
+        0xb830_6bff,
+        0xab11_021f,
+        0x54ff_ffac,
+    ];
+    words.len() >= 6
+        && words[0] == 0xd280_0010
+        && constant(&words[1..words.len() - 4])
+        && words[words.len() - 4..] == tail
+}
+
 fn prologue(
     compiled: &CompiledCode,
     isa: &dyn TargetIsa,
@@ -158,6 +282,16 @@ fn prologue(
         }
         rows.push((*offset, state.clone()));
     }
+    // #1280: inside a recognized probe SP moves and no fact says so. FP was
+    // set from SP by the instruction before, so FP takes SP's CFA offset.
+    if let Some((start, _)) = recognized_probe(compiled, arch) {
+        let at = rows.partition_point(|(offset, _)| *offset <= start);
+        let mut row = rows[at - 1].1.clone();
+        if row.cfa.0 == arch.sp() {
+            row.cfa.0 = arch.fp();
+            rows.insert(at, (start, row));
+        }
+    }
     Ok(rows)
 }
 
@@ -167,10 +301,25 @@ fn prologue(
 /// frame base sits where the CFA rule puts it, and every decoded save of a
 /// register the facts place in memory addresses that same slot. Anything
 /// undecodable or disagreeing is no distance at all.
-fn prologue_distance(arch: Arch, bytes: &[u8], body: &State) -> Option<i64> {
+fn prologue_distance(
+    arch: Arch,
+    bytes: &[u8],
+    probe: Option<(u32, u32)>,
+    body: &State,
+) -> Option<i64> {
     let mut below = arch.entry_sp_delta();
     let mut fp_below = None;
-    for step in frame_decode::instructions(arch, bytes).ok()? {
+    // #1280: a recognized probe returns SP to where it found it and saves no
+    // register, so the decode steps over it.
+    let steps = match probe {
+        Some((start, end)) => {
+            let mut steps = frame_decode::instructions(arch, bytes.get(..start as usize)?).ok()?;
+            steps.extend(frame_decode::instructions(arch, bytes.get(end as usize..)?).ok()?);
+            steps
+        }
+        None => frame_decode::instructions(arch, bytes).ok()?,
+    };
+    for step in steps {
         if !step.loads.is_empty() {
             return None;
         }
@@ -339,7 +488,7 @@ pub(super) fn emit(
         .unwind_info
         .last()
         .and_then(|(end, _)| compiled.buffer.data().get(..*end as usize))
-        .and_then(|bytes| prologue_distance(arch, bytes, &body));
+        .and_then(|bytes| prologue_distance(arch, bytes, recognized_probe(compiled, arch), &body));
     let mut markers: Vec<u32> = compiled
         .buffer
         .debug_tags()
@@ -619,6 +768,65 @@ mod tests {
         });
     }
 
+    fn unhex(s: &str) -> Vec<u8> {
+        s.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).expect("hex byte"))
+            .collect()
+    }
+
+    /// The probe windows Cranelift 0.134 emits for the hosted targets, as the
+    /// rows above measured them (4160-, 12352- and 24640-byte frames). Any one
+    /// changed bit is no probe, save inside the arm64 loop's frame-size
+    /// constant, which SP never depends on.
+    #[test]
+    fn only_the_exact_probe_forms_are_recognized() {
+        let x64 = [
+            "48 81 ec 00 10 00 00 c7 04 24 00 00 00 00 48 81 c4 00 10 00 00".to_owned(),
+            format!(
+                "{} 48 81 c4 00 30 00 00",
+                ["48 81 ec 00 10 00 00 c7 04 24 00 00 00 00"; 3].join(" ")
+            ),
+            "49 89 e3 49 81 eb 00 70 00 00 48 81 ec 00 10 00 00 c7 04 24 00 00 00 00 \
+             4c 3b dc 0f 85 e9 ff ff ff 48 81 c4 00 70 00 00"
+                .to_owned(),
+        ];
+        let arm64 = [
+            "ff 07 40 d1 ff 03 00 b8 ff 07 40 91".to_owned(),
+            format!("{} ff 0f 40 91", ["ff 07 40 d1 ff 03 00 b8"; 3].join(" ")),
+            "10 00 80 d2 11 0c 8c d2 10 06 40 d1 ff 6b 30 b8 1f 02 11 ab ac ff ff 54".to_owned(),
+        ];
+        type Probe = fn(&[u8]) -> bool;
+        let probes: [(&str, &[String], Probe); 2] =
+            [("x86-64", &x64, x64_probe), ("arm64", &arm64, arm64_probe)];
+        let mut wrong = Vec::new();
+        for (arch, forms, probe) in probes {
+            for (form, text) in forms.iter().enumerate() {
+                let bytes = unhex(text);
+                if !probe(&bytes) {
+                    wrong.push(format!("{arch} form {form} refused"));
+                }
+                if probe(&bytes[..bytes.len() - 1]) {
+                    wrong.push(format!("{arch} form {form} accepted short"));
+                }
+                for at in 0..bytes.len() {
+                    for bit in [0x01u8, 0x10, 0x80] {
+                        // movz x17's hw and imm16, bits 5..=22 of its word.
+                        let field = (at as i64 - 4) * 8 + i64::from(bit.trailing_zeros());
+                        if arch == "arm64" && form == 2 && (5..=22).contains(&field) {
+                            continue;
+                        }
+                        let mut near = bytes.clone();
+                        near[at] ^= bit;
+                        if probe(&near) {
+                            wrong.push(format!("{arch} form {form} accepted byte {at} ^ {bit:#x}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// A probed frame's return sequences stay covered: the probe is no
     /// reason to leave a return block out of the CFI.
     #[test]
@@ -737,7 +945,7 @@ mod tests {
     #[test]
     fn the_prologue_bytes_give_the_distance_the_save_facts_confirm() {
         assert_eq!(
-            prologue_distance(Arch::X64, PRESSURE_PROLOGUE, &pressure_body()),
+            prologue_distance(Arch::X64, PRESSURE_PROLOGUE, None, &pressure_body()),
             Some(80)
         );
         // A save fact the decoded store contradicts, a frame base elsewhere,
@@ -745,19 +953,19 @@ mod tests {
         let mut moved = pressure_body();
         moved.regs.insert(12, Rule::Offset(-48));
         assert_eq!(
-            prologue_distance(Arch::X64, PRESSURE_PROLOGUE, &moved),
+            prologue_distance(Arch::X64, PRESSURE_PROLOGUE, None, &moved),
             None
         );
         let mut based = pressure_body();
         based.cfa = (6, 24);
         assert_eq!(
-            prologue_distance(Arch::X64, PRESSURE_PROLOGUE, &based),
+            prologue_distance(Arch::X64, PRESSURE_PROLOGUE, None, &based),
             None
         );
         let mut unknown = PRESSURE_PROLOGUE.to_vec();
         unknown[4] = 0x0f;
         assert_eq!(
-            prologue_distance(Arch::X64, &unknown, &pressure_body()),
+            prologue_distance(Arch::X64, &unknown, None, &pressure_body()),
             None
         );
     }
