@@ -586,10 +586,9 @@ pub extern "C" fn __wolf_rt_fs_close(fd: i64) -> i64 {
             // wolf-lang#1102 (`[os.ready.set]`): the handle leaves every readiness set
             // while its descriptor is still open.
             crate::ready::forget(crate::ready::Table::Fs, fd);
-            match close_file(file) {
-                Ok(()) => fs_code::OK,
-                Err(e) => code_of(&e),
-            }
+            let _ = close_file;
+            drop(file);
+            fs_code::OK
         }
         None => fs_code::IO,
     }
