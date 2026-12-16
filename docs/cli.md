@@ -214,6 +214,12 @@ stem or `package`; a test file's package operations use its display path.
 Function detail is present where the operation has a function, and empty
 otherwise; it is not a stable compiler-symbol identity across versions.
 
+Rows of scope `counter` carry counted work instead of time. Their `count` is
+the work and their `seconds` is 0. A release build reports one row for each
+nonzero mid-end counter: phase `midend`, with the counter's name as the
+detail, the same counters `WOLF_MIDEND_STATS=1` prints. Counts are
+deterministic, so one input gives the same counts on every machine.
+
 Scopes:
 
 - `package`: load+resolve, typecheck, mem, WIR lowering, midend, codegen
