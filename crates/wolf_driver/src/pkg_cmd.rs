@@ -1609,6 +1609,7 @@ mod builtin_cap_tests {
             ("fs_statfs", Cap::Fs),
             ("os_chroot", Cap::Exec),
             ("os_setpriority", Cap::Exec),
+            ("os_setpriority_pid", Cap::Exec),
             ("os_getpriority", Cap::Env),
             ("os_signal_action_one", Cap::Env),
         ] {

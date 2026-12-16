@@ -446,6 +446,7 @@ pub const PRELUDE: &[Ambient] = &[
     // (`exec`-tagged, with `os_set_core_limit`).
     host("os_getpriority"),
     host("os_setpriority"),
+    host("os_setpriority_pid"),
     host("os_signal_poll"),
     host("os_spawn_job"),
     // wolf-lang#1089 (`[os.proc.session]`): the spawn in a new session (`exec`).
