@@ -545,15 +545,40 @@ pub unsafe extern "C" fn __wolf_rt_fs_write(fd: i64, sp: i64, sl: i64) -> i64 {
     }
 }
 
+/// wolf-lang#1399: the test-only close adapter. A row installs one on its
+/// own thread to stand in for the host's `close(2)` of the handles
+/// `fs_close` gives up there: the adapter is handed the descriptor, must
+/// close it (the table has let it go), and answers as the host would.
+/// Absent from every runtime a program links.
+#[cfg(all(test, unix))]
+pub(crate) mod close_adapter {
+    use std::cell::Cell;
+    use std::os::fd::RawFd;
+
+    /// The adapter's shape: the descriptor in, the host's answer out.
+    pub(crate) type Adapter = fn(RawFd) -> std::io::Result<()>;
+
+    thread_local! {
+        pub(crate) static ADAPTER: Cell<Option<Adapter>> = const { Cell::new(None) };
+    }
+
+    /// Install (`Some`) or remove (`None`) this thread's adapter.
+    pub(crate) fn set(a: Option<Adapter>) {
+        ADAPTER.with(|c| c.set(a));
+    }
+}
+
 /// `fs_close(fd) -> () ! {io}` — the handle leaves the table for good
 /// (its number is never answered again, its storage is reused); double
-/// close is `io`.
+/// close is `io`. wolf-lang#1399 (`[os.fs.error]`): a close the host
+/// refuses is `io` with the host's number in `os_error()`; the handle has
+/// left the table all the same.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_fs_close(fd: i64) -> i64 {
     os_error_clear();
     let mut files = FILES.lock().unwrap_or_else(|p| p.into_inner());
     // The table gives the entry up under its lock; the host's close
-    // (the `File`'s drop) runs after the lock is released.
+    // runs after the lock is released.
     let gone = files.remove(fd);
     drop(files);
     match gone {
@@ -561,11 +586,43 @@ pub extern "C" fn __wolf_rt_fs_close(fd: i64) -> i64 {
             // wolf-lang#1102 (`[os.ready.set]`): the handle leaves every readiness set
             // while its descriptor is still open.
             crate::ready::forget(crate::ready::Table::Fs, fd);
-            drop(file);
-            fs_code::OK
+            match close_file(file) {
+                Ok(()) => fs_code::OK,
+                Err(e) => code_of(&e),
+            }
         }
         None => fs_code::IO,
     }
+}
+
+/// wolf-lang#1399: the host's close of a file the table gave up, with the
+/// host's answer. A `File`'s drop closes its descriptor and discards that
+/// answer, and some write errors arrive only there (a network file
+/// system's delayed write-back, `EIO`, `ENOSPC`). The close is made ONCE
+/// and never retried, `EINTR` included: whatever it answers, the
+/// descriptor is no longer this file's, and a second close could close
+/// whatever file took the number meanwhile. Windows keeps the drop.
+#[cfg(unix)]
+fn close_file(file: File) -> std::io::Result<()> {
+    use std::os::fd::IntoRawFd as _;
+    let fd = file.into_raw_fd();
+    #[cfg(test)]
+    if let Some(adapter) = close_adapter::ADAPTER.with(std::cell::Cell::get) {
+        return adapter(fd);
+    }
+    // SAFETY: `into_raw_fd` took the descriptor out of the `File`, so
+    // nothing else closes it; it is closed here once.
+    if unsafe { libc::close(fd) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(unix))]
+fn close_file(file: File) -> std::io::Result<()> {
+    drop(file);
+    Ok(())
 }
 
 /// `fs_remove(path) -> () ! {not_found, denied, io}`.
@@ -2557,6 +2614,102 @@ mod tests {
                 assert!((0..=2).contains(&st[0]), "a kind: {st:?}");
             }
         }
+    }
+
+    /// wolf-lang#1399 (`[os.fs.error]`): a close the host refuses is `io`
+    /// with the host's number in `os_error()`. The test-only adapter
+    /// stands in for `close(2)`: it closes the descriptor and answers
+    /// `EIO`, the delayed write-back failure a network file system reports
+    /// at close. The handle leaves the table either way, so a second close
+    /// is the table's miss (`io`, no host number) and the host is never
+    /// asked twice; a standard stream is never closed at all.
+    #[cfg(unix)]
+    #[test]
+    fn a_close_the_host_refuses_is_io_with_its_number() {
+        use std::cell::Cell;
+        thread_local! {
+            static CALLS: Cell<usize> = const { Cell::new(0) };
+        }
+        fn eio(fd: std::os::fd::RawFd) -> std::io::Result<()> {
+            CALLS.with(|c| c.set(c.get() + 1));
+            // SAFETY: the descriptor the table gave up, closed once, as
+            // the host's close consumes it on every answer but EINTR.
+            unsafe { libc::close(fd) };
+            Err(std::io::Error::from_raw_os_error(libc::EIO))
+        }
+        let calls = || CALLS.with(Cell::get);
+        let dir = scratch("close-eio");
+        let path = dir.join("written").display().to_string();
+        let (pp, pl) = pair_of(&path);
+        let (sp, sl) = pair_of("bytes");
+        unsafe {
+            let fd = __wolf_rt_fs_open(pp, pl, fs_mode::WRITE);
+            assert!(fd >= FIRST_HANDLE as i64, "open: {fd}");
+            assert_eq!(__wolf_rt_fs_write(fd, sp, sl), fs_code::OK);
+            close_adapter::set(Some(eio));
+            let refused = (__wolf_rt_fs_close(fd), __wolf_rt_os_error(), calls());
+            close_adapter::set(None);
+            assert_eq!(
+                refused,
+                (fs_code::IO, i64::from(libc::EIO), 1),
+                "(row, os_error, host closes) for a close the host refused with EIO"
+            );
+            close_adapter::set(Some(eio));
+            let again = (__wolf_rt_fs_close(fd), __wolf_rt_os_error(), calls());
+            close_adapter::set(None);
+            assert_eq!(
+                again,
+                (fs_code::IO, 0, 1),
+                "a second close: the table's miss, decided before the host"
+            );
+            close_adapter::set(Some(eio));
+            let stream = (__wolf_rt_fs_close(1), __wolf_rt_os_error(), calls());
+            close_adapter::set(None);
+            assert_eq!(
+                stream,
+                (fs_code::IO, 0, 1),
+                "a standard stream is never closed (`[os.fs.std]`)"
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("the file"),
+            "bytes",
+            "the bytes written before the refused close"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// wolf-lang#1399: the clean close beside the refused one, with no
+    /// adapter: `OK` and a word of 0, even right after a refused close
+    /// left the host's number behind.
+    #[cfg(unix)]
+    #[test]
+    fn a_clean_close_after_a_refused_one_is_ok_and_clears_the_word() {
+        fn eio(fd: std::os::fd::RawFd) -> std::io::Result<()> {
+            // SAFETY: as in the row above.
+            unsafe { libc::close(fd) };
+            Err(std::io::Error::from_raw_os_error(libc::EIO))
+        }
+        let dir = scratch("close-clean");
+        let a = dir.join("a").display().to_string();
+        let b = dir.join("b").display().to_string();
+        let (ap, al) = pair_of(&a);
+        let (bp, bl) = pair_of(&b);
+        unsafe {
+            let fa = __wolf_rt_fs_open(ap, al, fs_mode::WRITE);
+            let fb = __wolf_rt_fs_open(bp, bl, fs_mode::WRITE);
+            assert!(fa >= FIRST_HANDLE as i64 && fb > fa, "opens: {fa} {fb}");
+            close_adapter::set(Some(eio));
+            let _ = __wolf_rt_fs_close(fa);
+            close_adapter::set(None);
+            assert_eq!(
+                (__wolf_rt_fs_close(fb), __wolf_rt_os_error()),
+                (fs_code::OK, 0),
+                "a clean close"
+            );
+            assert_eq!(__wolf_rt_fs_close(fb), fs_code::IO, "then a double close");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,0 +1,32 @@
+//! member: false
+//! wolf-lang#1399 (`[os.fs.error]`): what `fs_close` answers, run by
+//! `fs_close_lanes.rs` with and without the close shim (`closefail.c`),
+//! which refuses the first close of `closefail.dat` with `EIO` after
+//! making it (the read back at the end closes it again, unrefused).
+//!
+//!   failing close  the shim's refusal: `io`, the host's number (5) beside it
+//!   second close   the handle left the table anyway: `io`, no host number
+//!   plain close    a file the shim lets through: `ok`, 0
+//!   std close      a standard stream is never closed: `io`, 0
+//!   kept           the bytes written before the refused close
+
+fn close_row(h: int) -> str {
+    fs_close(h) else |e| {
+        return "io errno={os_error()}"
+    }
+    "ok errno={os_error()}"
+}
+
+fn main() -> !int {
+    let h = fs_create("closefail.dat")?
+    fs_write(h, "abc")?
+    print("failing close: {close_row(h)}")
+    print("second close: {close_row(h)}")
+    let g = fs_create("plain.dat")?
+    fs_write(g, "def")?
+    print("plain close: {close_row(g)}")
+    print("std close: {close_row(1)}")
+    let kept = fs_read_text("closefail.dat")?
+    print("kept: {kept}")
+    0
+}
