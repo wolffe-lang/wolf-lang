@@ -1,0 +1,20 @@
+//! member: false
+
+fn priority_row(pid: int, nice: int) -> str {
+    os_setpriority_pid(pid, nice) else |e| {
+        return match e {
+            invalid => "invalid",
+            not_found => "not_found",
+            denied => "denied",
+            io => "io",
+            unsupported => "unsupported",
+        }
+    }
+    "ok"
+}
+
+fn show_priority(label: str, pid: int, nice: int) {
+    let row = priority_row(pid, nice)
+    let number = os_error()
+    print("{label}: {row} {number}")
+}

@@ -42,6 +42,8 @@
 //! to the mirror (tracked in wolf-interp issue 315).
 
 mod lane_exit;
+#[path = "os_surface_lanes/priority_pid.rs"]
+mod priority_pid;
 mod test_cpus;
 
 use std::path::{Path, PathBuf};
