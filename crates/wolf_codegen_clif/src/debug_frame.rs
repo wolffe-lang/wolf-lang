@@ -318,7 +318,7 @@ pub(super) fn emit(
     name: &str,
     return_count: usize,
     debug: &mut dyn DebugSink,
-) -> Result<(), BackendError> {
+) -> Result<Vec<(u32, u32)>, BackendError> {
     let arch = match isa.triple().architecture {
         target_lexicon::Architecture::X86_64 => Arch::X64,
         target_lexicon::Architecture::Aarch64(_) => Arch::Arm64,
@@ -350,7 +350,7 @@ pub(super) fn emit(
     markers.dedup();
     if return_count != 0 && markers.is_empty() {
         eprintln!("CFI_GAP {name} 0..{size}: missing producer return markers");
-        return Ok(());
+        return Ok(vec![(0, size)]);
     }
     let mut blocks = compiled.bb_starts.clone();
     blocks.sort_unstable();
@@ -395,7 +395,7 @@ pub(super) fn emit(
     events.sort_by_key(|(offset, _)| *offset);
     let mut ranges = Vec::new();
     let mut at = 0;
-    for (start, end) in gaps {
+    for &(start, end) in &gaps {
         if start > at {
             ranges.push((at, start));
         }
@@ -427,12 +427,219 @@ pub(super) fn emit(
         }
         debug.frame_info(cie.clone(), fde);
     }
-    Ok(())
+    Ok(gaps)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The native tier's flags for a hosted target (`ClifBackend::for_target_with`),
+    /// stack probes included (#1280). None when this build carries no such ISA.
+    fn hosted_isa(triple: &str) -> Option<cranelift_codegen::isa::OwnedTargetIsa> {
+        use cranelift_codegen::settings::{self, Configurable};
+        let mut flags = settings::builder();
+        for (name, value) in [
+            ("is_pic", "true"),
+            ("preserve_frame_pointers", "true"),
+            ("enable_probestack", "true"),
+            ("probestack_strategy", "inline"),
+            ("probestack_size_log2", "12"),
+            ("machine_code_cfg_info", "true"),
+        ] {
+            flags.set(name, value).expect("native tier flag");
+        }
+        let triple: target_lexicon::Triple = triple.parse().expect("triple");
+        cranelift_codegen::isa::lookup(triple)
+            .ok()?
+            .finish(settings::Flags::new(flags))
+            .ok()
+    }
+
+    /// `middle(a)`: a `bytes`-byte frame slot, a call, and `a` live across it
+    /// (a callee-saved register the return sequence restores), compiled with
+    /// the producer's return markers.
+    fn probed_frame(isa: &dyn TargetIsa, bytes: u32) -> (Context, usize) {
+        use cranelift_codegen::ir::{
+            AbiParam, ExtFuncData, ExternalName, Function, Signature, StackSlotData, StackSlotKind,
+            UserFuncName, types::I64,
+        };
+        use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+        let mut sig = Signature::new(isa.default_call_conv());
+        sig.params.push(AbiParam::new(I64));
+        sig.returns.push(AbiParam::new(I64));
+        let mut func = Function::with_name_signature(UserFuncName::testcase("middle"), sig.clone());
+        let mut fctx = FunctionBuilderContext::new();
+        {
+            let mut b = FunctionBuilder::new(&mut func, &mut fctx);
+            let entry = b.create_block();
+            b.append_block_params_for_function_params(entry);
+            b.switch_to_block(entry);
+            b.seal_block(entry);
+            let slot = b.create_sized_stack_slot(StackSlotData::new(
+                StackSlotKind::ExplicitSlot,
+                bytes,
+                3,
+            ));
+            let a = b.block_params(entry)[0];
+            b.ins().stack_store(isa.pointer_type(), a, slot, 0);
+            let callee_sig = b.import_signature(sig);
+            let callee = b.import_function(ExtFuncData {
+                name: ExternalName::testcase("inspect"),
+                signature: callee_sig,
+                colocated: false,
+                patchable: false,
+            });
+            let v = b.ins().stack_load(isa.pointer_type(), I64, slot, 0);
+            let call = b.ins().call(callee, &[v]);
+            let r = b.inst_results(call)[0];
+            let sum = b.ins().iadd(r, a);
+            b.ins().return_(&[sum]);
+            b.finalize(isa.frontend_config());
+        }
+        let mut ctx = Context::for_function(func);
+        let returns = mark_returns(&mut ctx);
+        ctx.compile(isa, &mut Default::default()).expect("compile");
+        (ctx, returns)
+    }
+
+    /// The bytes between `mov fp, sp` and the producer's DefineNewFrame: the
+    /// native tier's stack probe lives there, and nowhere else (#1280).
+    fn probe_window(compiled: &CompiledCode, arch: Arch) -> (u32, u32) {
+        let mut push = None;
+        let mut define = None;
+        for (offset, inst) in &compiled.buffer.unwind_info {
+            match inst {
+                UnwindInst::PushFrameRegs { .. } if push.is_none() => push = Some(*offset),
+                UnwindInst::DefineNewFrame { .. } if define.is_none() => define = Some(*offset),
+                _ => {}
+            }
+        }
+        let push = push.expect("PushFrameRegs");
+        let mov: &[u8] = match arch {
+            Arch::X64 => &[0x48, 0x89, 0xe5],
+            Arch::Arm64 => &[0xfd, 0x03, 0x00, 0x91],
+        };
+        let data = compiled.buffer.data();
+        assert_eq!(
+            &data[push as usize..push as usize + mov.len()],
+            mov,
+            "mov fp, sp after the push"
+        );
+        (push + mov.len() as u32, define.expect("DefineNewFrame"))
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    struct Sink;
+    impl DebugSink for Sink {}
+
+    /// One probe, three (the most arm64 unrolls), six (a loop on both), and a
+    /// frame too small to probe.
+    const FRAMES: [u32; 4] = [64, 4160, 12352, 24640];
+
+    fn each_hosted(check: impl Fn(&str, &dyn TargetIsa, Arch, u32) -> Result<(), String>) {
+        let mut failures = Vec::new();
+        for (triple, arch) in [
+            ("x86_64-unknown-linux-gnu", Arch::X64),
+            ("aarch64-apple-darwin", Arch::Arm64),
+        ] {
+            let Some(isa) = hosted_isa(triple) else {
+                assert!(
+                    arch != Arch::X64 && !cfg!(target_arch = "aarch64"),
+                    "{triple}: this build must carry the ISA"
+                );
+                continue;
+            };
+            for bytes in FRAMES {
+                if let Err(e) = check(triple, &*isa, arch, bytes) {
+                    failures.push(e);
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// Inside the probe window SP moves (by a page per unrolled probe; in a
+    /// loop at run time on x86-64), so a CFA taken from SP there is wrong:
+    /// every row in force inside it takes the CFA from the frame pointer.
+    #[test]
+    fn a_probed_frame_takes_its_cfa_from_the_frame_pointer_while_it_probes() {
+        each_hosted(|triple, isa, arch, bytes| {
+            let (ctx, _) = probed_frame(isa, bytes);
+            let compiled = ctx.compiled_code().expect("compiled");
+            let (start, end) = probe_window(compiled, arch);
+            if bytes < 4096 {
+                return if start == end {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "{triple} {bytes}: no probe expected, window {start}..{end}"
+                    ))
+                };
+            }
+            if start >= end {
+                return Err(format!(
+                    "{triple} {bytes}: no probe window ({start}..{end})"
+                ));
+            }
+            let rows = prologue(compiled, isa, arch).map_err(|e| format!("{e:?}"))?;
+            let in_force = |at: u32| {
+                rows.iter()
+                    .rev()
+                    .find(|(o, _)| *o <= at)
+                    .map(|(_, s)| s.cfa)
+            };
+            let mut bad = Vec::new();
+            for at in std::iter::once(start).chain(
+                rows.iter()
+                    .map(|(o, _)| *o)
+                    .filter(|o| *o > start && *o < end),
+            ) {
+                let cfa = in_force(at).expect("entry row");
+                if cfa.0 != arch.fp() {
+                    bad.push(format!("@{at} cfa {cfa:?}"));
+                }
+            }
+            if bad.is_empty() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{triple} {bytes}: SP-based CFA inside the probe window {start}..{end}: {}; window bytes: {}",
+                    bad.join(", "),
+                    hex(&compiled.buffer.data()[start as usize..end as usize])
+                ))
+            }
+        });
+    }
+
+    /// A probed frame's return sequences stay covered: the probe is no
+    /// reason to leave a return block out of the CFI.
+    #[test]
+    fn a_probed_frame_leaves_no_cfi_gap() {
+        each_hosted(|triple, isa, arch, bytes| {
+            let (ctx, returns) = probed_frame(isa, bytes);
+            let compiled = ctx.compiled_code().expect("compiled");
+            let (start, end) = probe_window(compiled, arch);
+            let id = <FuncId as wolf_wir::entity::EntityRef>::new(0);
+            let gaps = emit(compiled, isa, id, "middle", returns, &mut Sink)
+                .map_err(|e| format!("{e:?}"))?;
+            if gaps.is_empty() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{triple} {bytes}: CFI gaps {gaps:?}; probe window {start}..{end}: {}",
+                    hex(&compiled.buffer.data()[start as usize..end as usize])
+                ))
+            }
+        });
+    }
     #[test]
     fn restore_rules_change_after_the_instruction_not_before() {
         let body = State {
