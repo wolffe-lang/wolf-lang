@@ -1729,7 +1729,8 @@ fn build_task_shim(module: &mut Module, task: &PendingTask<'_>) -> R<()> {
 }
 
 /// [`Lowerer::load_flat`]'s raw twin for shim building (no `Lowerer`
-/// in scope): scalars load directly, aggregates rebuild field-wise.
+/// in scope): scalars load directly, aggregates rebuild field-wise,
+/// from an address aligned to the value's own type.
 fn load_flat_raw(
     b: &mut FuncBuilder<'_>,
     ty: TypeId,
@@ -1737,7 +1738,29 @@ fn load_flat_raw(
     region: RegionId,
     span: Span,
 ) -> R<Value> {
-    if scalar_size(ty).is_some() || b.module.types.is_union(ty) {
+    let known = flat_align(&b.module.types, ty).max(1);
+    load_flat_raw_at(b, ty, known, ptr, region, span)
+}
+
+/// [`load_flat_raw`] from an address guaranteed `known` alignment:
+/// each field at the alignment its packed offset keeps, stated where it
+/// is below the field's own ([`Lowerer::load_flat_at`], wolf-lang#1297).
+fn load_flat_raw_at(
+    b: &mut FuncBuilder<'_>,
+    ty: TypeId,
+    known: u64,
+    ptr: Value,
+    region: RegionId,
+    span: Span,
+) -> R<Value> {
+    if let Some(nat) = scalar_size(ty) {
+        return Ok(if known < nat {
+            b.ins_load_under(ty, ptr, region, known)
+        } else {
+            b.ins_load(ty, ptr, region)
+        });
+    }
+    if b.module.types.is_union(ty) {
         return Ok(b.ins_load(ty, ptr, region));
     }
     let types::TypeData::Agg(fields) = b.module.types.get(ty).clone() else {
@@ -1754,7 +1777,8 @@ fn load_flat_raw(
             let i = b.iconst(types::I64, offs[k] as i64);
             b.ins_ptr_off(ptr, i, 1)
         };
-        parts.push(load_flat_raw(b, fty, addr, region, span)?);
+        let at = align_at(known, offs[k]);
+        parts.push(load_flat_raw_at(b, fty, at, addr, region, span)?);
     }
     Ok(b.ins(Opcode::AggMake, &parts, &[ty], Aux::None).one())
 }
@@ -1814,7 +1838,30 @@ fn store_flat_raw(
     span: Span,
 ) -> R<()> {
     let ty = b.func.value_ty(val);
-    if scalar_size(ty).is_some() || b.module.types.is_union(ty) {
+    let known = flat_align(&b.module.types, ty).max(1);
+    store_flat_raw_at(b, val, known, ptr, region, span)
+}
+
+/// [`store_flat_raw`] to an address guaranteed `known` alignment, as
+/// [`load_flat_raw_at`] reads one.
+fn store_flat_raw_at(
+    b: &mut FuncBuilder<'_>,
+    val: Value,
+    known: u64,
+    ptr: Value,
+    region: RegionId,
+    span: Span,
+) -> R<()> {
+    let ty = b.func.value_ty(val);
+    if let Some(nat) = scalar_size(ty) {
+        if known < nat {
+            b.ins_store_under(val, ptr, region, known);
+        } else {
+            b.ins_store(val, ptr, region);
+        }
+        return Ok(());
+    }
+    if b.module.types.is_union(ty) {
         b.ins_store(val, ptr, region);
         return Ok(());
     }
@@ -1834,7 +1881,7 @@ fn store_flat_raw(
             let i = b.iconst(types::I64, offs[k] as i64);
             b.ins_ptr_off(ptr, i, 1)
         };
-        store_flat_raw(b, part, addr, region, span)?;
+        store_flat_raw_at(b, part, align_at(known, offs[k]), addr, region, span)?;
     }
     Ok(())
 }
@@ -1982,6 +2029,10 @@ struct MapLayout {
     key_kind: i64,
     key_size: u64,
     val_off: u64,
+    /// The alignment `val_off` keeps in an entry-aligned slot: the
+    /// value follows the key with no padding, so a `bool` key leaves
+    /// an `int` value at offset 1 (wolf-lang#1297).
+    val_align: u64,
     val_size: u64,
     stride: u64,
 }
@@ -3682,6 +3733,11 @@ struct ResolvedPlace {
     wty: TypeId,
     wrapping: bool,
     unsigned: bool,
+    /// The alignment an address-held place's address is guaranteed
+    /// (wolf-lang#1297): its root's own type's (a `mut` parameter's
+    /// pointee, a container element), kept by every field offset
+    /// above it ([`align_at`]). A by-value place carries its type's.
+    align: u64,
 }
 
 /// One step of a place chain, innermost first once reversed.
@@ -3717,6 +3773,13 @@ enum WriteBackShape {
         path: Vec<usize>,
         ty: TypeId,
         fields: Vec<usize>,
+    },
+    /// An address-held place lent through a slot because its address
+    /// is under-aligned for its type (wolf-lang#1297): the slot stores
+    /// back through the place, whole, or only a view set's `fields`.
+    Place {
+        place: ResolvedPlace,
+        fields: Option<Vec<usize>>,
     },
 }
 
@@ -17831,7 +17894,13 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     hit,
                     |z| {
                         let vp = z.field_addr(slot, lay.val_off);
-                        Ok(Some(z.load_flat(lay.vwty, vp, region, e.span)?))
+                        Ok(Some(z.load_flat_at(
+                            lay.vwty,
+                            lay.val_align,
+                            vp,
+                            region,
+                            e.span,
+                        )?))
                     },
                     |z| Ok(z.none_tag()),
                 )?;
@@ -17934,12 +18003,14 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             return Err(refuse("Map entries without a flat layout", span));
         };
         let str_key = matches!(self.table.kind(self.strip_sema(k)), TyKind::Prim(Prim::Str));
+        let val_align = align_at(flat_align(&self.b.module.types, pair).max(1), key_size);
         Ok(MapLayout {
             pair,
             vwty,
             key_kind: i64::from(str_key),
             key_size,
             val_off: key_size,
+            val_align,
             val_size,
             stride,
         })
@@ -17996,7 +18067,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         let (region, slot) = self.rt_slot(lay.stride);
         self.store_flat(kval, slot, region, kx.span)?;
         let vp = self.field_addr(slot, lay.val_off);
-        self.store_flat(vval, vp, region, vx.span)?;
+        self.store_flat_at(vval, lay.val_align, vp, region, vx.span)?;
         self.rt_call_foreign("__wolf_rt_map_set", &[hdr], Some((slot, region)), None);
         Ok(Flow::Val(None))
     }
@@ -18753,7 +18824,13 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     hit,
                     |z| {
                         let vp = z.field_addr(slot, lay.val_off);
-                        Ok(Some(z.load_flat(lay.vwty, vp, region, e.span)?))
+                        Ok(Some(z.load_flat_at(
+                            lay.vwty,
+                            lay.val_align,
+                            vp,
+                            region,
+                            e.span,
+                        )?))
                     },
                     |z| Ok(z.none_tag()),
                 )?;
@@ -22442,16 +22519,45 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     let Some(offs) = flat_offsets(&self.b.module.types, &ftys) else {
                         return Err(refuse("a view set over non-flat fields", span));
                     };
+                    let known = flat_align(&self.b.module.types, ty).max(1);
                     let mut cur = self.b.use_var(var);
                     let mut at = path;
                     for k in fields {
                         let addr = self.field_addr(slot, offs[k]);
-                        let back = self.load_flat(ftys[k], addr, region, span)?;
+                        let align = align_at(known, offs[k]);
+                        let back = self.load_flat_at(ftys[k], align, addr, region, span)?;
                         at.push(k);
                         cur = self.rebuild_at(cur, &at, back);
                         at.pop();
                     }
                     self.b.def_var(var, cur);
+                }
+                WriteBackShape::Place {
+                    place,
+                    fields: None,
+                } => {
+                    let back = self.load_flat(place.wty, slot, region, span)?;
+                    self.place_store(&place, back, span)?;
+                }
+                WriteBackShape::Place {
+                    place,
+                    fields: Some(fields),
+                } => {
+                    let types::TypeData::Agg(ftys) = self.b.module.types.get(place.wty).clone()
+                    else {
+                        return Err(refuse("a view set over a non-aggregate receiver", span));
+                    };
+                    let Some(offs) = flat_offsets(&self.b.module.types, &ftys) else {
+                        return Err(refuse("a view set over non-flat fields", span));
+                    };
+                    let known = flat_align(&self.b.module.types, place.wty).max(1);
+                    for k in fields {
+                        let addr = self.field_addr(slot, offs[k]);
+                        let align = align_at(known, offs[k]);
+                        let back = self.load_flat_at(ftys[k], align, addr, region, span)?;
+                        let to = self.place_at(&place, offs[k], ftys[k]);
+                        self.place_store(&to, back, span)?;
+                    }
                 }
             }
         }
@@ -22520,6 +22626,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 fields,
             },
             v @ WriteBackShape::View { .. } => v,
+            WriteBackShape::Place { place, .. } => WriteBackShape::Place {
+                place,
+                fields: Some(fields),
+            },
         })
     }
 
@@ -22612,11 +22722,13 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 wty: wir_ty,
                 wrapping,
                 unsigned,
+                align: flat_align(&self.b.module.types, wir_ty).max(1),
             },
             // #133: the base is a `mut` PARAMETER. The mem tier's
             // field-granular exclusivity (X1, s18 family) already
             // licensed the projection; the walk below realizes it
-            // against the flat spill layout.
+            // against the flat spill layout. Every lend hands over an
+            // address aligned to the pointee's type ([`Self::lower_mut_arg`]).
             Some(LocalBind::MutRef {
                 ptr,
                 region,
@@ -22628,6 +22740,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 wty: elem,
                 wrapping,
                 unsigned,
+                align: flat_align(&self.b.module.types, elem).max(1),
             },
             _ => {
                 return Err(refuse("places beyond local by-value bindings", e.span));
@@ -22665,56 +22778,70 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         let Some(&fty) = fields.get(index) else {
             return Err(refuse("a member the aggregate does not carry", span));
         };
-        let loc = match cur.loc {
-            PlaceLoc::Val { var, mut path } => {
-                path.push(index);
-                PlaceLoc::Val { var, path }
-            }
-            // Field offsets under the v0 flat layout (fields packed in
-            // declaration order — the spill convention `mut` arguments
-            // have used since s27, and the same one a List element's
-            // interior carries, which is what lets one walk serve both;
-            // only the STRIDE is padded, s119).
-            PlaceLoc::Addr { ptr, region } => {
-                let Some(offs) = flat_offsets(&self.b.module.types, &fields) else {
-                    return Err(refuse("place paths over non-flat fields", span));
-                };
-                let ptr = self.field_addr(ptr, offs[index]);
-                PlaceLoc::Addr { ptr, region }
-            }
+        if let PlaceLoc::Val { var, mut path } = cur.loc {
+            path.push(index);
+            return Ok(ResolvedPlace {
+                loc: PlaceLoc::Val { var, path },
+                wty: fty,
+                wrapping,
+                unsigned,
+                align: flat_align(&self.b.module.types, fty).max(1),
+            });
+        }
+        // Field offsets under the v0 flat layout (fields packed in
+        // declaration order — the spill convention `mut` arguments
+        // have used since s27, and the same one a List element's
+        // interior carries, which is what lets one walk serve both;
+        // only the STRIDE is padded, s119).
+        let Some(offs) = flat_offsets(&self.b.module.types, &fields) else {
+            return Err(refuse("place paths over non-flat fields", span));
+        };
+        Ok(ResolvedPlace {
+            wrapping,
+            unsigned,
+            ..self.place_at(&cur, offs[index], fty)
+        })
+    }
+
+    /// The place `off` bytes into an address-held place `p`, of WIR
+    /// type `wty`, at the alignment the offset keeps (wolf-lang#1297).
+    /// A container element keeps its recipe (`elem_addr` mints the
+    /// address at the access); a `mut` parameter's address moves now.
+    fn place_at(&mut self, p: &ResolvedPlace, off: u64, wty: TypeId) -> ResolvedPlace {
+        let loc = match p.loc {
+            PlaceLoc::Addr { ptr, region } => PlaceLoc::Addr {
+                ptr: self.field_addr(ptr, off),
+                region,
+            },
             PlaceLoc::Elem {
                 hdr,
                 idx,
                 stride,
-                off,
-            } => {
-                let Some(offs) = flat_offsets(&self.b.module.types, &fields) else {
-                    return Err(refuse("place paths over non-flat fields", span));
-                };
-                PlaceLoc::Elem {
-                    hdr,
-                    idx,
-                    stride,
-                    off: off + offs[index],
-                }
-            }
-            PlaceLoc::Slot { hdr, handle, off } => {
-                let Some(offs) = flat_offsets(&self.b.module.types, &fields) else {
-                    return Err(refuse("place paths over non-flat fields", span));
-                };
-                PlaceLoc::Slot {
-                    hdr,
-                    handle,
-                    off: off + offs[index],
-                }
-            }
+                off: at,
+            } => PlaceLoc::Elem {
+                hdr,
+                idx,
+                stride,
+                off: at + off,
+            },
+            PlaceLoc::Slot {
+                hdr,
+                handle,
+                off: at,
+            } => PlaceLoc::Slot {
+                hdr,
+                handle,
+                off: at + off,
+            },
+            PlaceLoc::Val { .. } => unreachable!("an offset into a by-value place"),
         };
-        Ok(ResolvedPlace {
+        ResolvedPlace {
             loc,
-            wty: fty,
-            wrapping,
-            unsigned,
-        })
+            wty,
+            wrapping: p.wrapping,
+            unsigned: p.unsigned,
+            align: align_at(p.align, off),
+        }
     }
 
     /// One index step of a place chain: the element's ADDRESS inside
@@ -22786,6 +22913,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 wty: ewty,
                 wrapping: matches!(self.table.kind(elem), TyKind::Wrapping(_)),
                 unsigned: sema_unsigned(self.table, elem),
+                // A slot's stride is the element's list stride, in a
+                // 16-aligned buffer.
+                align: flat_align(&self.b.module.types, ewty).max(1),
             }));
         }
         let TyKind::List(elem) = self.table.kind(self.strip_sema(recv_sema)) else {
@@ -22842,6 +22972,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             wty: ewty,
             wrapping: matches!(self.table.kind(elem), TyKind::Wrapping(_)),
             unsigned: sema_unsigned(self.table, elem),
+            // The stride rounds to the element's alignment, in a
+            // 16-aligned buffer ([`list_stride_of`]).
+            align: flat_align(&self.b.module.types, ewty).max(1),
         }))
     }
 
@@ -22865,10 +22998,12 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 }
                 Ok(v)
             }
-            PlaceLoc::Addr { ptr, region } => self.load_flat(p.wty, *ptr, *region, span),
+            PlaceLoc::Addr { ptr, region } => {
+                self.load_flat_at(p.wty, p.align, *ptr, *region, span)
+            }
             PlaceLoc::Elem { .. } | PlaceLoc::Slot { .. } => {
                 let (ptr, region) = self.elem_addr(&p.loc);
-                self.load_flat(p.wty, ptr, region, span)
+                self.load_flat_at(p.wty, p.align, ptr, region, span)
             }
         }
     }
@@ -22937,10 +23072,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 self.b.def_var(*var, rebuilt);
                 Ok(())
             }
-            PlaceLoc::Addr { ptr, region } => self.store_flat(val, *ptr, *region, span),
+            PlaceLoc::Addr { ptr, region } => self.store_flat_at(val, p.align, *ptr, *region, span),
             PlaceLoc::Elem { .. } | PlaceLoc::Slot { .. } => {
                 let (ptr, region) = self.elem_addr(&p.loc);
-                self.store_flat(val, ptr, region, span)
+                self.store_flat_at(val, p.align, ptr, region, span)
             }
         }
     }
@@ -23004,6 +23139,27 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 vexpr.span,
             ));
         };
+        // wolf-lang#1297: a callee reads its `mut` pointee at the
+        // pointee's own alignment, so an address-held place the packed
+        // layout leaves below it (an `int` after a `bool`) is lent
+        // through an aligned slot and stored back through the place
+        // after the call: the copy `[abi.layout.packed]` asks of a
+        // program's packed field, made here because this layout is the
+        // compiler's. The mem tier keeps every other path off the
+        // place meanwhile, so the callee cannot tell the difference.
+        if !matches!(p.loc, PlaceLoc::Val { .. })
+            && p.align < flat_align(&self.b.module.types, p.wty)
+        {
+            let cur = self.place_load(&p, vexpr.span)?;
+            return Ok(Some(MutArg::Spill {
+                cur,
+                size,
+                writeback: WriteBackShape::Place {
+                    place: p,
+                    fields: None,
+                },
+            }));
+        }
         match p.loc {
             PlaceLoc::Val { var, ref path } => {
                 let cur = self.place_load(&p, vexpr.span)?;
@@ -26863,10 +27019,38 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         self.b.ins_ptr_off(ptr, i, 1)
     }
 
-    /// Load a flat value (scalar, or aggregate rebuilt field-wise).
+    /// Load a flat value (scalar, or aggregate rebuilt field-wise) from
+    /// an address aligned to the value's own type: a slot, a container
+    /// element, a `mut` parameter's pointee.
     fn load_flat(&mut self, ty: TypeId, ptr: Value, region: RegionId, span: Span) -> R<Value> {
-        // s257: a union slot is one blob (`load.union`).
-        if scalar_size(ty).is_some() || self.b.module.types.is_union(ty) {
+        let known = flat_align(&self.b.module.types, ty).max(1);
+        self.load_flat_at(ty, known, ptr, region, span)
+    }
+
+    /// [`Lowerer::load_flat`] from an address guaranteed `known`
+    /// alignment (wolf-lang#1297). The flat layout packs the fields with
+    /// no padding, so `{int, bool, int}`'s last field sits at offset 9:
+    /// each field is reached at the alignment its offset keeps
+    /// ([`align_at`]), and a scalar whose natural alignment exceeds that
+    /// loads with it stated, as a packed raw field does
+    /// ([`Lowerer::load_c`]), so no backend assumes more.
+    fn load_flat_at(
+        &mut self,
+        ty: TypeId,
+        known: u64,
+        ptr: Value,
+        region: RegionId,
+        span: Span,
+    ) -> R<Value> {
+        if let Some(nat) = scalar_size(ty) {
+            return Ok(if known < nat {
+                self.b.ins_load_under(ty, ptr, region, known)
+            } else {
+                self.b.ins_load(ty, ptr, region)
+            });
+        }
+        // s257: a union slot is one blob (`load.union`), copied by bytes.
+        if self.b.module.types.is_union(ty) {
             return Ok(self.b.ins_load(ty, ptr, region));
         }
         let types::TypeData::Agg(fields) = self.b.module.types.get(ty).clone() else {
@@ -26878,7 +27062,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         let mut parts = Vec::with_capacity(fields.len());
         for (k, &fty) in fields.iter().enumerate() {
             let addr = self.field_addr(ptr, offs[k]);
-            parts.push(self.load_flat(fty, addr, region, span)?);
+            let at = align_at(known, offs[k]);
+            parts.push(self.load_flat_at(fty, at, addr, region, span)?);
         }
         Ok(self.b.ins(Opcode::AggMake, &parts, &[ty], Aux::None).one())
     }
@@ -26961,10 +27146,35 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     }
 
     /// Store a flat value field-wise (scalar loads/stores only — the
-    /// text format's typed mnemonics are scalar).
+    /// text format's typed mnemonics are scalar) to an address aligned
+    /// to the value's own type, as [`Lowerer::load_flat`] reads one.
     fn store_flat(&mut self, val: Value, ptr: Value, region: RegionId, span: Span) -> R<()> {
         let ty = self.b.func.value_ty(val);
-        if scalar_size(ty).is_some() || self.b.module.types.is_union(ty) {
+        let known = flat_align(&self.b.module.types, ty).max(1);
+        self.store_flat_at(val, known, ptr, region, span)
+    }
+
+    /// [`Lowerer::load_flat_at`]'s write twin: each field at the
+    /// alignment its packed offset keeps, stated where it is below the
+    /// field's own (wolf-lang#1297).
+    fn store_flat_at(
+        &mut self,
+        val: Value,
+        known: u64,
+        ptr: Value,
+        region: RegionId,
+        span: Span,
+    ) -> R<()> {
+        let ty = self.b.func.value_ty(val);
+        if let Some(nat) = scalar_size(ty) {
+            if known < nat {
+                self.b.ins_store_under(val, ptr, region, known);
+            } else {
+                self.b.ins_store(val, ptr, region);
+            }
+            return Ok(());
+        }
+        if self.b.module.types.is_union(ty) {
             self.b.ins_store(val, ptr, region);
             return Ok(());
         }
@@ -26980,7 +27190,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 .ins(Opcode::AggGet, &[val], &[fty], Aux::Int(k as i64))
                 .one();
             let addr = self.field_addr(ptr, offs[k]);
-            self.store_flat(part, addr, region, span)?;
+            self.store_flat_at(part, align_at(known, offs[k]), addr, region, span)?;
         }
         Ok(())
     }
