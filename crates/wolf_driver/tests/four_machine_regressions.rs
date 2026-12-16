@@ -412,3 +412,29 @@ fn binders_that_spell_a_lowercase_variant_warn() {
 fn a_select_arm_that_binds_a_lowercase_name_runs() {
     four_machines("conc/select_arm_lowercase_binds.lu", "food\n");
 }
+
+// wolf-lang#1263: a plain value given to a struct field of a row type, by
+// the literal or by an assignment, becomes the field's ok half, as it does
+// in a declaration's initializer. The first three rows stopped the compiled
+// machines with "lowered WIR failed verification" at trunk 550dff35; the
+// last is the control, values of the field's own type, green there.
+
+#[test]
+fn a_plain_value_initializes_a_row_typed_field() {
+    four_machines("rows/field_plain_value_init.lu", "1 2\n");
+}
+
+#[test]
+fn a_plain_value_is_assigned_to_a_row_typed_field() {
+    four_machines("rows/field_plain_value_assign.lu", "3 2\n0 2\n7 2\n");
+}
+
+#[test]
+fn a_row_typed_field_takes_plain_values_from_the_literal_and_an_assignment() {
+    four_machines("rows/field_plain_value.lu", "7 2\n");
+}
+
+#[test]
+fn a_row_typed_field_keeps_values_of_its_own_type() {
+    four_machines("rows/field_row_value_control.lu", "5 5 2\n4 5 2\n");
+}
