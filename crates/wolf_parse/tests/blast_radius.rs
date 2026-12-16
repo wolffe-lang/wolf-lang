@@ -1368,3 +1368,167 @@ fn line_leading_else_reaches_exactly_one_statement_back() {
         "the declaration grew to absorb the `else`, not the other way round"
     );
 }
+
+/// A nightly mutation pinned by its splice: `new` over the `old` that
+/// starts `prefix.len()` bytes into `probe`. The wreck stays within the
+/// tight bound; past that, it is one report, at the splice, and the
+/// statement after it (`next`: its kind, and the text it starts with in
+/// the original file) is read clean where the splice moved it.
+fn assert_nightly_case(
+    rel: &str,
+    probe: &[u8],
+    prefix: &[u8],
+    old: &[u8],
+    new: &[u8],
+    next: (wolf_ast::SyntaxKind, &[u8]),
+) {
+    let f = corpus_root().join(rel);
+    let src = std::fs::read(&f).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+    let (parse, sites) = sites_of(&f, &src, probe, prefix.len(), old.len(), new);
+    assert!(
+        !sites.is_empty(),
+        "{rel}: the mutation must still be diagnosed"
+    );
+    let worst = sites.iter().map(Vec::len).max().unwrap();
+    assert!(
+        worst <= 3,
+        "{rel}: {worst} added cascade diagnostics at one wreck site (max 3): {:?}",
+        parse.diagnostics
+    );
+    let splice = src.windows(probe.len()).position(|w| w == probe).unwrap() + prefix.len();
+    let report = &sites[0][0].primary.span;
+    assert!(
+        sites.len() == 1
+            && sites[0].len() == 1
+            && report.lo as usize >= splice
+            && report.hi as usize <= splice + new.len(),
+        "{rel}: one report, at the splice: {:?}",
+        parse.diagnostics
+    );
+    let (kind, text) = next;
+    let at = src
+        .windows(text.len())
+        .position(|w| w == text)
+        .unwrap_or_else(|| panic!("{rel} still spells {:?}", String::from_utf8_lossy(text)));
+    assert!(at >= splice + old.len(), "{rel}: `next` follows the splice");
+    let moved = (at + new.len() - old.len()) as u32;
+    let stmt = find_start(&parse.root, kind, moved)
+        .unwrap_or_else(|| panic!("{rel}: no {kind:?} starts at {moved} after the wreck"));
+    assert!(
+        !has_damage(stmt),
+        "{rel}: the {kind:?} after the wreck is read clean"
+    );
+}
+
+// Nightly budget 300: without the newline terminator after the stray
+// comma, the next statement's call arguments look like group binders.
+#[test]
+fn nightly_missing_var_value_does_not_rekey_next_call() {
+    assert_nightly_case(
+        "fs/set_times_fd.lu",
+        b"var valid_handle = false",
+        b"var valid_handle = ",
+        b"false",
+        b" , ",
+        (
+            wolf_ast::SyntaxKind::ExprStmt,
+            b"fs_set_times_fd(999999, 0, -1,",
+        ),
+    );
+}
+
+// #1231: with `in` replaced by `match`, the body of the for loop
+// gets read as arms of a match expression in the iterable slot.
+#[test]
+fn nightly_missing_in_does_not_rekey_for_body() {
+    assert_nightly_case(
+        "memory/for_binding_store_map.lu",
+        b"for m in maps",
+        b"for m ",
+        b"in",
+        b" match ",
+        (wolf_ast::SyntaxKind::AssignStmt, b"m[\"k\"] = 9"),
+    );
+}
+
+// #1231: replacing the callee with a comma makes the parenthesized
+// arguments look like another binder, rather than a broken initializer.
+#[test]
+fn nightly_missing_callee_does_not_rekey_arguments() {
+    assert_nightly_case(
+        "net/connect_within_invalid.lu",
+        b"let b = tag(",
+        b"let b = ",
+        b"tag",
+        b" , ",
+        (wolf_ast::SyntaxKind::ExprStmt, b"print(\"{a} {b}\")"),
+    );
+}
+
+/// The other reading of a `match` after a missing `in`: when the brace
+/// after its scrutinee holds arms, the `match` is the iterable of a loop
+/// that only lost its `in`, and the loop's own brace follows it. The
+/// #1231 recovery leaves only a statement-shaped brace to the loop.
+#[test]
+fn a_match_iterable_keeps_its_arms_when_the_in_is_missing() {
+    let source = b"fn f() {\n    for n in match x { _ => [1], } { n }\n}\n";
+    let (parse, sites) = sites_of(
+        Path::new("match_iterable.lu"),
+        source,
+        b"for n in match",
+        b"for n ".len(),
+        b"in".len(),
+        b" ",
+    );
+    assert!(
+        sites.len() == 1 && sites[0].len() == 1,
+        "only the missing `in` is reported: {:?}",
+        parse.diagnostics
+    );
+    // The splice keeps every offset.
+    let at = source.windows(3).position(|w| w == b"for").unwrap() as u32;
+    let looped = find_start(&parse.root, wolf_ast::SyntaxKind::ForExpr, at).expect("the for loop");
+    let iterable = looped
+        .child_node(wolf_ast::SyntaxKind::MatchExpr)
+        .expect("the match is the loop's iterable");
+    assert!(
+        iterable
+            .child_node(wolf_ast::SyntaxKind::MatchArm)
+            .is_some()
+            && !has_damage(iterable),
+        "the match keeps its arm, read clean"
+    );
+    let body = looped
+        .child_node(wolf_ast::SyntaxKind::Block)
+        .expect("the loop keeps its body");
+    assert!(!has_damage(body), "the loop's body is read clean");
+}
+
+/// The comma after a missing value still continues a binder group when
+/// a plain binder follows it: `let a = , b = 2` reports the missing
+/// value once and keeps `b = 2` in the group, so `b` is still declared.
+/// After such a comma only a plain `name =` or `name:` keeps the group
+/// going; anything else, a destructuring binder included, is skipped
+/// with the rest of the line under the missing value's one report.
+#[test]
+fn a_binder_after_a_missing_value_stays_in_the_group() {
+    let source = b"fn f() -> int {\n    let a = 1, b = 2\n    b\n}\n";
+    let (parse, sites) = sites_of(
+        Path::new("group_missing_value.lu"),
+        source,
+        b"let a = 1",
+        b"let a = ".len(),
+        b"1".len(),
+        b" ",
+    );
+    assert!(
+        sites.len() == 1 && sites[0].len() == 1,
+        "only the missing value is reported: {:?}",
+        parse.diagnostics
+    );
+    // The splice keeps every offset.
+    let at = source.windows(5).position(|w| w == b"b = 2").unwrap() as u32;
+    let binder = find_start(&parse.root, wolf_ast::SyntaxKind::Binder, at)
+        .expect("`b = 2` is a binder of the group");
+    assert!(!has_damage(binder), "`b = 2` is read clean");
+}
