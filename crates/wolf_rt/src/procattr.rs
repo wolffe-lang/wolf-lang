@@ -125,9 +125,7 @@ pub fn set_priority_pid(pid: i64, nice: i64) -> i64 {
     if pid <= 0 {
         return proc_code::INVALID;
     }
-    if !(-20..=19).contains(&nice) {
-        return proc_code::INVALID;
-    }
+    let nice = nice.clamp(-20, 19);
     #[cfg(unix)]
     {
         let Ok(pid) = libc::pid_t::try_from(pid) else {
