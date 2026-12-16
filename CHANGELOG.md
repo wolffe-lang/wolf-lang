@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Read this before you bump the pin
+
+- The prelude adds `os_setpriority_pid(int, int)` from
+  `[os.proc.priority.pid]`: a single absolute nice change for a positive
+  process ID. It adds no builtin marks and leaves `os_setpriority(delta)`
+  unchanged. On Linux the ID names one thread; on PAX the value is stored
+  but does not affect scheduling.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
