@@ -280,7 +280,7 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         // value are process control over this process — `exec`, with
         // `os_set_ids` and `os_set_core_limit`; the nice value read is
         // process state — `env`, with `os_core_limit`.
-        "os_chroot" | "os_setpriority" => SandboxCategory::Exec,
+        "os_chroot" | "os_setpriority" | "os_setpriority_pid" => SandboxCategory::Exec,
         "os_getpriority" => SandboxCategory::Env,
         "os_pgid" => SandboxCategory::Env,
         // wolf-lang#771 (wolf-lang#680; ruling owed): the poll of the children

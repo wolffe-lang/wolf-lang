@@ -54,7 +54,7 @@ use wolf_wir::types::{TypeData, TypeId};
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
 /// exits 1, the documented D30 process behavior for a `main` that
 /// returns an error value.
-pub const RT_SYMBOLS: [(&str, usize, bool); 311] = [
+pub const RT_SYMBOLS: [(&str, usize, bool); 312] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
@@ -570,6 +570,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 311] = [
     ("__wolf_rt_os_chroot", 2, true),
     ("__wolf_rt_os_getpriority", 1, true),
     ("__wolf_rt_os_setpriority", 1, true),
+    ("__wolf_rt_os_setpriority_pid", 2, true),
     ("__wolf_rt_os_signal_action_one", 1, true),
     ("__wolf_rt_time_sleep_ms", 1, false),
     // The s73 conc families (wolf_rt::task, the frozen s32–s36 ABI +

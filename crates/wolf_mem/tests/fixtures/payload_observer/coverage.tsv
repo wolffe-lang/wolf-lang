@@ -272,6 +272,7 @@ prelude	os_set_core_limit	out_of_scope	Host-service results, environment materia
 prelude	os_set_ids	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_set_pgid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_setpriority	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_setpriority_pid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_setsid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_sid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_signal_action_one	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.

@@ -20,6 +20,7 @@ fn each_s272_builtin_has_its_category() {
         // `os_set_core_limit`.
         ("os_getpriority", SandboxCategory::Env),
         ("os_setpriority", SandboxCategory::Exec),
+        ("os_setpriority_pid", SandboxCategory::Exec),
         // #975: a meaning's action, read and never changed — `env`, with
         // `os_signal_ignored`.
         ("os_signal_action_one", SandboxCategory::Env),
@@ -46,6 +47,7 @@ fn each_s272_builtin_has_a_signature() {
         ("os_chroot", 1),
         ("os_getpriority", 0),
         ("os_setpriority", 1),
+        ("os_setpriority_pid", 2),
         ("os_signal_action_one", 1),
     ] {
         let (params, _) = wolf_sema::check::host_builtin_sig(&mut table, name)

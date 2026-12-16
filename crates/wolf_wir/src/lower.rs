@@ -11291,6 +11291,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // meaning's action.
                 | "os_getpriority"
                 | "os_setpriority"
+                | "os_setpriority_pid"
                 | "os_signal_action_one"
         ) {
             return self.lower_job_builtin(&callee_text, d, e);
@@ -16794,7 +16795,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             "os_signal_last" | "os_signal_realtime" => 0,
             "os_core_limit" | "os_core_off" | "os_name" | "os_arch" => 0,
             "os_hostname" => 0,
-            "os_set_core_limit" => 2,
+            "os_set_core_limit" | "os_setpriority_pid" => 2,
             "os_getpriority" => 0,
             "os_wait_poll" | "os_wait_poll_core" | "os_fork" => 0,
             "os_subreaper" | "os_wait_adopted_poll" => 0,
@@ -16911,6 +16912,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             "os_core_off" => ("__wolf_rt_os_core_off", PROC),
             "os_getpriority" => ("__wolf_rt_os_getpriority", PROC),
             "os_setpriority" => ("__wolf_rt_os_setpriority", PROC),
+            "os_setpriority_pid" => ("__wolf_rt_os_setpriority_pid", PROC),
             "os_signal_action_one" => ("__wolf_rt_os_signal_action_one", PROC),
             _ => return Err(refuse("this job builtin", e.span)),
         };
@@ -17139,6 +17141,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 | "os_set_core_limit"
                 | "os_core_off"
                 | "os_setpriority"
+                | "os_setpriority_pid"
         );
         // s272 (#922, `[os.proc.priority]`): the nice value may be negative,
         // so it comes through an out word, `os_wait_status`'s shape with no

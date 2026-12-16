@@ -934,6 +934,13 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "hosted runtime",
         ),
         (
+            "os_setpriority_pid",
+            "",
+            "os_setpriority_pid(0, 0) else |e| {\n        return 0\n    }\n    1",
+            "`os_setpriority_pid`",
+            "hosted runtime",
+        ),
+        (
             "os_signal_action_one",
             "",
             "let a = os_signal_action_one(2) else |e| {\n        return 0\n    }\n    a",

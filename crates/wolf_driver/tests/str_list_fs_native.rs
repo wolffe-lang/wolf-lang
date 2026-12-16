@@ -849,6 +849,7 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_os_chroot",
         "__wolf_rt_os_getpriority",
         "__wolf_rt_os_setpriority",
+        "__wolf_rt_os_setpriority_pid",
         "__wolf_rt_os_signal_action_one",
         // s277 (#707, #1029, #1030, #1031, #1033): `[os.fs.at]` and its
         // clauses, `[os.fs.mode.fd]`.
@@ -924,7 +925,7 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     }
     assert_eq!(
         wolf_codegen_clif::RT_SYMBOLS.len(),
-        311,
+        312,
         "RT_SYMBOLS count moved — keep the s40/s73 families in sync with wolf_rt"
     );
 }

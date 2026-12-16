@@ -16167,6 +16167,14 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![int_],
             rowed(table, unit, &["unsupported", "denied", "io"]),
         ),
+        "os_setpriority_pid" => (
+            vec![int_, int_],
+            rowed(
+                table,
+                unit,
+                &["denied", "invalid", "io", "not_found", "unsupported"],
+            ),
+        ),
         // wolf-lang#847 (wolf-lang#819, `[os.uname]`; ruling asked R5): the OS and the
         // architecture the program runs on, as the kernel answers; no row.
         "os_name" | "os_arch" => (Vec::new(), str_),
