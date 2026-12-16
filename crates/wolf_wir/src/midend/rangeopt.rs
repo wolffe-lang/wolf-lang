@@ -130,6 +130,14 @@ const AFFINE_DEPTH: usize = 4;
 /// interval algebra cannot overflow.
 const INF: i128 = 1i128 << 100;
 
+thread_local! {
+    /// The pass's oracle mode (spec A.3.2), on for a run with
+    /// `verify_each`: every range context the run builds checks each
+    /// memoized π chain against the full walk. Off, a query costs what
+    /// the memo costs, which is what row S4 measures.
+    static ORACLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub(crate) fn run(
     m: &mut Module,
     fid: FuncId,
@@ -163,7 +171,8 @@ fn run_with_metrics(
     stats: &mut OptStats,
     count_metrics: bool,
 ) -> Result<bool, VerifyError> {
-    run_managed(m, fid, "rangeopt", verify_each, |f, view, _ctx| {
+    let oracle = ORACLE.replace(verify_each);
+    let result = run_managed(m, fid, "rangeopt", verify_each, |f, view, _ctx| {
         let mut changed = false;
         // Round 1: eliminate what the current ranges prove; count the
         // hot-loop candidates while we are at it.
@@ -194,7 +203,9 @@ fn run_with_metrics(
             }
         }
         changed
-    })
+    });
+    ORACLE.set(oracle);
+    result
 }
 
 // ------------------------------------------------------------ ranges ----
@@ -211,6 +222,10 @@ struct RangeCx<'a> {
     /// pair is what lets a later comparison over the same two values
     /// be decided outright.
     rel: HashMap<Block, Vec<(IntCc, Value, Value)>>,
+    /// The blocks holding a relation over each unordered pair of values,
+    /// in the order they first got one: what [`Self::decide_rel`] reads
+    /// instead of walking the whole chain (wolf-lang#983).
+    pair_rel: HashMap<(Value, Value), Vec<Block>>,
     /// Range per value at its DEF site (memoized; π information from
     /// the def block's dominator chain propagates through arithmetic).
     base: HashMap<Value, Range>,
@@ -250,6 +265,8 @@ struct RangeCx<'a> {
     /// Values with a π entry at a block their definition does not
     /// dominate (none in verified SSA): their chain walks go to the root.
     stray: HashSet<Value>,
+    /// Oracle mode ([`ORACLE`]) as the context was built.
+    oracle: bool,
     /// Trip-count bounds per loop header (`76820c5`), memoized: how many
     /// times the header's back edges can be traversed.
     trip: HashMap<Block, Option<i128>>,
@@ -268,6 +285,7 @@ struct RangeWork {
     seeds: usize,
     branches: usize,
     chain_steps: usize,
+    rel_steps: usize,
     edge_steps: usize,
 }
 
@@ -276,6 +294,7 @@ impl RangeWork {
         stats.range_seeds += self.seeds;
         stats.range_branches += self.branches;
         stats.range_chain_steps += self.chain_steps;
+        stats.range_rel_steps += self.rel_steps;
         stats.range_edge_steps += self.edge_steps;
     }
 }
@@ -326,6 +345,7 @@ impl<'a> RangeCx<'a> {
             doms,
             pi: HashMap::new(),
             rel: HashMap::new(),
+            pair_rel: HashMap::new(),
             base: HashMap::new(),
             affine: HashMap::new(),
             hypo,
@@ -337,6 +357,7 @@ impl<'a> RangeCx<'a> {
             frontier: 0,
             cum: HashMap::new(),
             stray: HashSet::new(),
+            oracle: ORACLE.get(),
             trip: HashMap::new(),
             trip_busy: HashSet::new(),
             work: RangeWork {
@@ -446,7 +467,7 @@ impl<'a> RangeCx<'a> {
         // The relation itself, kept whole: the interval projection
         // below loses it, and it is the only thing that can prove a
         // later comparison over the same pair.
-        self.rel.entry(target).or_default().push((cc, a, b));
+        self.add_rel(target, (cc, a, b));
         // Operand ranges AS OBSERVED AT THE BRANCH (dominating π
         // entries are already seeded — RPO order): a guard like
         // `n <= K` upstream tightens what `i < n` proves here.
@@ -1151,16 +1172,18 @@ impl<'a> RangeCx<'a> {
                 self.cum.insert((b, v), acc);
             }
         }
-        debug_assert_eq!(
-            acc,
-            self.chain_pi_walk(v, block),
-            "rangeopt: the memoized π chain of {v:?} at {block:?} differs from the walk"
-        );
+        if self.oracle {
+            assert_eq!(
+                acc,
+                self.chain_pi_walk(v, block),
+                "rangeopt: the memoized π chain of {v:?} at {block:?} differs from the walk"
+            );
+        }
         acc
     }
 
     /// [`Self::chain_pi`] the long way, uncounted: the whole chain to the
-    /// root. Debug builds check every answer against it.
+    /// root. Oracle mode checks every answer against it.
     fn chain_pi_walk(&self, v: Value, block: Block) -> Range {
         let mut acc: Range = (i128::MIN, i128::MAX);
         let mut cur = Some(block);
@@ -1195,50 +1218,104 @@ impl<'a> RangeCx<'a> {
         // `i < n` refines `n` to at least `i`'s floor plus one.
         let mut nonneg: Option<bool> = None;
         // The axioms (what-if guards) hold everywhere; then the real
-        // relations along the dominator chain.
-        let mut cur = Some(block);
-        let mut pending: Vec<(IntCc, Value, Value)> = self.axioms.clone();
-        loop {
-            {
-                let known = pending;
-                for (kcc, ka, kb) in known {
-                    let oriented = if (ka, kb) == (a, b) {
-                        kcc
-                    } else if (ka, kb) == (b, a) {
-                        swap_cc(kcc)
-                    } else {
-                        continue;
-                    };
-                    let (kmask, kdom) = cc_mask(oriented);
-                    let (qmask, qdom) = cc_mask(cc);
-                    let same_domain = match (kdom, qdom) {
-                        (None, _) | (_, None) => true,
-                        (Some(x), Some(y)) => x == y,
-                    };
-                    if !same_domain {
-                        let both_nonneg = *nonneg.get_or_insert_with(|| {
-                            let ra = self.range_at(a, block);
-                            let rb = self.range_at(b, block);
-                            matches!((ra, rb), (Some(ra), Some(rb)) if ra.0 >= 0 && rb.0 >= 0)
-                        });
-                        if !both_nonneg {
-                            continue;
-                        }
-                    }
-                    if kmask & !qmask == 0 {
-                        return Some(true);
-                    }
-                    if kmask & qmask == 0 {
-                        return Some(false);
-                    }
+        // relations over this pair along the dominator chain, newest
+        // first.
+        let mut known: Vec<(IntCc, Value, Value)> = self.axioms.clone();
+        known.extend(self.pair_relations(a, b, block));
+        for (kcc, ka, kb) in known {
+            let oriented = if (ka, kb) == (a, b) {
+                kcc
+            } else if (ka, kb) == (b, a) {
+                swap_cc(kcc)
+            } else {
+                continue;
+            };
+            let (kmask, kdom) = cc_mask(oriented);
+            let (qmask, qdom) = cc_mask(cc);
+            let same_domain = match (kdom, qdom) {
+                (None, _) | (_, None) => true,
+                (Some(x), Some(y)) => x == y,
+            };
+            if !same_domain {
+                let both_nonneg = *nonneg.get_or_insert_with(|| {
+                    let ra = self.range_at(a, block);
+                    let rb = self.range_at(b, block);
+                    matches!((ra, rb), (Some(ra), Some(rb)) if ra.0 >= 0 && rb.0 >= 0)
+                });
+                if !both_nonneg {
+                    continue;
                 }
             }
-            let Some(bb) = cur else { break };
-            self.work.chain_steps += 1;
-            pending = self.rel.get(&bb).cloned().unwrap_or_default();
-            cur = self.doms.idom(bb);
+            if kmask & !qmask == 0 {
+                return Some(true);
+            }
+            if kmask & qmask == 0 {
+                return Some(false);
+            }
         }
         None
+    }
+
+    /// Every relation over the pair `{a, b}` on `block`'s dominator chain,
+    /// newest block first and each block's in its order: exactly the
+    /// relations a walk up the chain meets over this pair, read from the
+    /// pair's own blocks (wolf-lang#983). Oracle mode checks every answer
+    /// against the walk.
+    fn pair_relations(&mut self, a: Value, b: Value, block: Block) -> Vec<(IntCc, Value, Value)> {
+        let mut on_chain: Vec<Block> = Vec::new();
+        for &x in self
+            .pair_rel
+            .get(&pair_key(a, b))
+            .map_or(&[][..], Vec::as_slice)
+        {
+            self.work.rel_steps += 1;
+            if self.doms.dominates(x, block) {
+                on_chain.push(x);
+            }
+        }
+        // Deepest first. Along one chain a deeper block has the higher
+        // preorder; the only chain block outside the tree is `block`.
+        on_chain.sort_by_key(|&x| std::cmp::Reverse(self.doms.preorder(x).unwrap_or(u32::MAX)));
+        let mut out = Vec::new();
+        for x in on_chain {
+            for &(kcc, ka, kb) in self.rel.get(&x).map_or(&[][..], Vec::as_slice) {
+                if (ka, kb) == (a, b) || (ka, kb) == (b, a) {
+                    out.push((kcc, ka, kb));
+                }
+            }
+        }
+        if self.oracle {
+            assert_eq!(
+                out,
+                self.pair_relations_walk(a, b, block),
+                "rangeopt: the indexed relations over {a:?}, {b:?} at {block:?} differ from the walk"
+            );
+        }
+        out
+    }
+
+    /// [`Self::pair_relations`] the long way, uncounted.
+    fn pair_relations_walk(&self, a: Value, b: Value, block: Block) -> Vec<(IntCc, Value, Value)> {
+        let mut out = Vec::new();
+        let mut cur = Some(block);
+        while let Some(bb) = cur {
+            for &(kcc, ka, kb) in self.rel.get(&bb).map_or(&[][..], Vec::as_slice) {
+                if (ka, kb) == (a, b) || (ka, kb) == (b, a) {
+                    out.push((kcc, ka, kb));
+                }
+            }
+            cur = self.doms.idom(bb);
+        }
+        out
+    }
+
+    /// Record a relation that holds on the way into `at`.
+    fn add_rel(&mut self, at: Block, r: (IntCc, Value, Value)) {
+        self.rel.entry(at).or_default().push(r);
+        let blocks = self.pair_rel.entry(pair_key(r.1, r.2)).or_default();
+        if !blocks.contains(&at) {
+            blocks.push(at);
+        }
     }
 
     /// The affine generalization (`7935cbd`): decide `a cc b` from known
@@ -1267,7 +1344,7 @@ impl<'a> RangeCx<'a> {
         let mut knowns: Vec<(IntCc, Value, Value)> = self.axioms.clone();
         let mut cur = Some(block);
         while let Some(at) = cur {
-            self.work.chain_steps += 1;
+            self.work.rel_steps += 1;
             knowns.extend(self.rel.get(&at).cloned().unwrap_or_default());
             cur = self.doms.idom(at);
         }
@@ -1352,6 +1429,11 @@ impl<'a> RangeCx<'a> {
         let rb = self.range_at(b, block)?;
         (ra.0 >= 0 && rb.0 >= 0).then_some(signed)
     }
+}
+
+/// An unordered pair of values, as a map key.
+fn pair_key(a: Value, b: Value) -> (Value, Value) {
+    if a <= b { (a, b) } else { (b, a) }
 }
 
 /// The interval a relation `d CC c` pins on `d` (signed conditions
@@ -1525,7 +1607,9 @@ fn record_rewrite_relation(cx: &mut RangeCx, f: &Function, inst: Inst, b: Block)
         _ => {}
     }
     if !out.is_empty() {
-        cx.rel.entry(b).or_default().extend(out);
+        for r in out {
+            cx.add_rel(b, r);
+        }
     }
 }
 
@@ -1773,6 +1857,17 @@ fn version_loops(
             continue;
         }
         plans.push((li, cands));
+    }
+    stats.range_max_candidates = stats.range_max_candidates.max(plans.len());
+    // Spec A.6.1's cap on candidates per function (wolf-lang#983): each
+    // candidate seeds the whole function per what-if, so the round's work
+    // is candidates × function. Past the cap, loops keep their checks:
+    // the earliest candidates, in the loop analysis's order, are the ones
+    // versioned. Every candidate left out is counted.
+    let cap = th.version_max_candidates as usize;
+    if plans.len() > cap {
+        stats.range_cap_hits += plans.len() - cap;
+        plans.truncate(cap);
     }
     for (li, cands) in plans {
         let l = &loops.loops[li];
