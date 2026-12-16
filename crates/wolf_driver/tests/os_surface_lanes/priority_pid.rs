@@ -76,7 +76,7 @@ fn priority_pid_shapes() {
     }
 }
 
-// The child's coprocess waits for EOF; closing the pipe also cleans up on panic.
+// The child waits for EOF; closing the pipe also cleans up on panic.
 #[cfg(unix)]
 struct PriorityChild(std::process::Child);
 
@@ -135,12 +135,16 @@ fn priority_pid_live_and_reaped() {
         let missing = departed.id();
         assert!(departed.wait().expect("reap child").success());
         let pid = child.pid();
-        let want = (before + 1).max(2);
+        // Increasing a delta twice must not accidentally yield the expected
+        // absolute value (which could happen if before == -want).
+        let want = if before == -2 { 3 } else { (before + 1).max(2) };
         let path = entry(
             &dir,
             &format!(
                 r#"
     show_priority("reaped", {missing}, 0)
+    show_priority("zero", 0, 0)
+    show_priority("reaped again", {missing}, 0)
     show_priority("set", {pid}, {want})
     show_priority("repeat", {pid}, {want})
 "#
@@ -150,7 +154,7 @@ fn priority_pid_live_and_reaped() {
             assert_eq!(
                 stdout,
                 format!(
-                    "reaped: not_found {}\nset: ok 0\nrepeat: ok 0\n",
+                    "reaped: not_found {0}\nzero: invalid 0\nreaped again: not_found {0}\nset: ok 0\nrepeat: ok 0\n",
                     libc::ESRCH
                 )
             );
