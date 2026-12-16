@@ -119,6 +119,46 @@ pub fn set_priority(delta: i64) -> i64 {
     }
 }
 
+/// An absolute nice value for one positive host process ID.
+pub fn set_priority_pid(pid: i64, nice: i64) -> i64 {
+    os_error_clear();
+    if pid <= 0 {
+        return proc_code::INVALID;
+    }
+    if !(-20..=19).contains(&nice) {
+        return proc_code::INVALID;
+    }
+    #[cfg(unix)]
+    {
+        let Ok(pid) = libc::pid_t::try_from(pid) else {
+            return proc_code::INVALID;
+        };
+        // SAFETY: the ID is positive and representable; the value fits c_int.
+        if unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as _, nice as libc::c_int) } == 0 {
+            return proc_code::OK;
+        }
+        let err = std::io::Error::last_os_error();
+        os_error_record(&err);
+        priority_pid_error(err.raw_os_error())
+    }
+    #[cfg(not(unix))]
+    {
+        if pid > i64::from(i32::MAX) {
+            return proc_code::INVALID;
+        }
+        proc_code::UNSUPPORTED
+    }
+}
+
+#[cfg(unix)]
+fn priority_pid_error(errno: Option<i32>) -> i64 {
+    match errno {
+        Some(libc::ESRCH) => proc_code::NOT_FOUND,
+        Some(libc::EPERM | libc::EACCES) => proc_code::DENIED,
+        _ => proc_code::IO,
+    }
+}
+
 /// This thread's `errno` (`os.rs`'s pair, by copy).
 #[cfg(all(unix, target_os = "linux"))]
 unsafe fn errno_slot() -> *mut libc::c_int {
@@ -164,9 +204,24 @@ pub extern "C" fn __wolf_rt_os_setpriority(delta: i64) -> i64 {
     set_priority(delta)
 }
 
+/// Runtime entry for `os_setpriority_pid`, using the process status codes.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_os_setpriority_pid(pid: i64, nice: i64) -> i64 {
+    set_priority_pid(pid, nice)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn priority_pid_classifies_raw_host_errors() {
+        assert_eq!(priority_pid_error(Some(libc::ESRCH)), proc_code::NOT_FOUND);
+        assert_eq!(priority_pid_error(Some(libc::EPERM)), proc_code::DENIED);
+        assert_eq!(priority_pid_error(Some(libc::EACCES)), proc_code::DENIED);
+        assert_eq!(priority_pid_error(Some(libc::EINVAL)), proc_code::IO);
+    }
 
     /// The target is saturating and inside the range, whatever the delta.
     #[test]
