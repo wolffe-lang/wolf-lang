@@ -129,6 +129,19 @@
   and an answer it builds itself is not copied. Every compiling machine
   printed `9` for the reported program; each prints lupin's `1` now.
 
+- **A `read` argument is lent from the moment it is evaluated**
+  (wolf-lang#1275, `[mem.tier0.excl.4]`). A later argument of the same
+  call may read a non-`Copy` place an earlier argument passed `read`, but
+  may not write it, move it or claim it (`mut`, `take`), directly or in a
+  call it makes: each is E1002, as beside a `mut` argument, and a `read`
+  receiver counts as the first argument. So
+  `f(g[0], { (mut g[0]).push(5); 0 })` is refused; through 0.2.46 every
+  compiling machine ran it and printed `3`, the callee seeing the list as
+  the later argument left it, and lupin trapped `exclusivity`. A
+  different element (`g[1]`), a read of the lent place, a place an inner
+  call lent only until it returned, and a `Copy` argument's source stay
+  legal, and a `mut` argument's claim still takes effect at call entry.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
