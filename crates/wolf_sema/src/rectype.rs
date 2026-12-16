@@ -97,15 +97,9 @@ impl Walk<'_> {
             self.report(at);
             return;
         }
-        // wolf-lang#1081: an instance grown from an earlier one of the same
-        // type only grows again, and holds no cycle the earlier one does not.
-        if self
-            .stack
-            .iter()
-            .any(|f| f.node.0 == module && f.node.1 == name && embeds(&self.table, f.ty, ty))
-        {
-            return;
-        }
+        // Plant (#1081): the stop for a grown instance is gone; `embeds` stays
+        // referenced so the plant builds under clippy.
+        let _ = embeds;
         if self.stack.len() >= DEPTH {
             return;
         }
