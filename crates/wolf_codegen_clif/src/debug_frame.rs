@@ -123,7 +123,7 @@ fn recognized_probe(compiled: &CompiledCode, arch: Arch) -> Option<(u32, u32)> {
     };
     let start = push + mov.len();
     let data = compiled.buffer.data();
-    if define <= start || data.get(push..start)? != mov {
+    if define >= start || data.get(push..start)? != mov {
         return None;
     }
     let window = data.get(start..define)?;
