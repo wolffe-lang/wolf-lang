@@ -571,6 +571,7 @@
     "os.proc.poll": "11-os.md",
     "os.proc.poll.adopted": "11-os.md",
     "os.proc.priority": "11-os.md",
+    "os.proc.priority.pid": "11-os.md",
     "os.proc.self": "11-os.md",
     "os.proc.session": "11-os.md",
     "os.proc.session.note": "11-os.md",
