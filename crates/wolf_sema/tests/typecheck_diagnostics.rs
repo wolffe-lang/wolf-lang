@@ -622,6 +622,33 @@ fn e0415_wrapping_literal() {
     );
 }
 
+/// wolf-lang#1135: a term made only of literals that each fit `i32`, at
+/// an unannotated binding a later `int` use types. The term's value takes
+/// `i32` as its literals do, so a value past either end is E0415 at the
+/// term.
+#[test]
+fn e0415_binding_literal_term_value() {
+    snap_one(
+        "e0415_binding_literal_term_value",
+        "fn ns(d: int) -> int {\n    d\n}\nfn main() {\n    let hour = 3600 * 1000000000\n    let below = -2147483647 - 2\n    print(\"{ns(hour)} {ns(below)}\")\n}\n",
+    );
+}
+
+/// The literal terms whose value fits `i32` stay silent: its minimum, a
+/// step past `i32` on the way to a value that fits, division toward zero,
+/// and a zero divisor, which is the program's own `div-zero`.
+#[test]
+fn e0415_binding_literal_term_that_fits_stays_clean() {
+    assert_eq!(
+        render_types(&[(
+            &[],
+            "main.lu",
+            "fn ns(d: int) -> int {\n    d\n}\nfn main() {\n    let lo = -2147483647 - 1\n    let q = 2000000000 * 2 / 4\n    let r = 2147483647 / 2 * 2 + 1\n    let z = 1 / 0\n    print(\"{ns(lo)} {ns(q)} {ns(r)} {ns(z)}\")\n}\n",
+        )]),
+        ""
+    );
+}
+
 /// The fitting spellings stay silent: both `i32` extremes by their
 /// legal spellings, `i64::MIN` through the minus allowance, `u64`'s
 /// full range, and a hex bit pattern at its own width.
