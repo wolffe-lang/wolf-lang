@@ -7575,7 +7575,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     self.b.module.types.get(self.b.func.value_ty(v)),
                     types::TypeData::Eu { .. }
                 ) {
-                    return Ok(Some(self.copy_ok_answer(v, ty, span)?));
+                    // Plant (#1344): a fallible answer is returned uncopied again.
+                    let _ = Self::copy_ok_answer;
+                    return Ok(Some(v));
                 }
                 let table = self.table;
                 Ok(Some(self.deep_copy_in(v, table, ty, span, 0)?))
