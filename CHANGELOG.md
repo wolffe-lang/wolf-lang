@@ -38,6 +38,22 @@
   Counts are the same on every machine, so a check can gate on them where
   it could not gate on seconds. `wolf_span::progress::count` reports them.
 
+- **Release builds of functions with many loops no longer pay the
+  function's dominator depth per range query** (wolf-lang#983). Range
+  analysis's loop versioning seeds a range environment over the whole
+  function for every what-if it tries, and each query in it walked the
+  block's whole dominator chain and scanned every terminator for a
+  parameter's incoming edges, so a function of sequential loops cost
+  loops × branches × depth. Each environment now indexes the edges into
+  every block once, the dominator tree answers dominance by preorder and
+  postorder spans, and the π refinements on a dominator chain are kept
+  per block once they are final. The analysis computes the same ranges
+  and the emitted code is unchanged. Versioning stays quadratic in the
+  loops of one function, the pass's declared bound for now:
+  `crates/wolf_wir/tests/rangeopt_work.rs` holds every rangeopt counter
+  (`WOLF_MIDEND_STATS`: seedings, branches seeded, chain steps, edge
+  steps) to at most 4.5 times the work per doubling.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin

@@ -310,6 +310,17 @@ pub struct OptStats {
     pub ws_insts: usize,
     /// The interprocedural analysis's work (wolf-lang#1415).
     pub ipr: interproc::IprWork,
+    /// rangeopt's range environments seeded: one per context, so one per
+    /// elimination round and one per versioning what-if (wolf-lang#983).
+    pub range_seeds: usize,
+    /// Conditional branches those seedings refined.
+    pub range_branches: usize,
+    /// Dominator-chain steps the range and relation queries walked.
+    pub range_chain_steps: usize,
+    /// Edges examined finding a block parameter's incoming arguments,
+    /// with the dominator steps that sorted them into entry and back
+    /// edges.
+    pub range_edge_steps: usize,
 }
 
 impl OptStats {
@@ -457,6 +468,11 @@ impl std::fmt::Display for OptStats {
             f,
             "\n  write sets: {} request(s), {} body evaluation(s), {} instruction(s) walked",
             self.ws_requests, self.ws_bodies, self.ws_insts
+        )?;
+        write!(
+            f,
+            "\n  rangeopt work: {} seeding(s), {} branch(es) seeded, {} chain step(s), {} edge step(s)",
+            self.range_seeds, self.range_branches, self.range_chain_steps, self.range_edge_steps
         )
     }
 }
