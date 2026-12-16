@@ -12869,6 +12869,15 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                 }
             }
+            "os_setpriority_pid" => {
+                let (Some(pid), Some(nice)) = (int_arg(0), int_arg(1)) else {
+                    return self.refuse("this os call shape", span);
+                };
+                match checked_surface::set_priority_pid(pid, nice) {
+                    Ok(()) => Ok(Flow::Val(Value::Unit)),
+                    Err(t) => Ok(tag(t)),
+                }
+            }
             // s272 (#975, `[os.signal.action.one]`; R-s272-11): the runtime's
             // order — the sending shape (`invalid`), the host (windows
             // `unsupported`), then the `wolf` process's own GET. The fault
@@ -14684,7 +14693,7 @@ impl<'t> Machine<'t> {
             | "os_hostname"
             // s272 (#921, #922, #975): the root, the nice value and its set,
             // one meaning's action.
-            | "os_chroot" | "os_getpriority" | "os_setpriority" | "os_signal_action_one"
+            | "os_chroot" | "os_getpriority" | "os_setpriority" | "os_setpriority_pid" | "os_signal_action_one"
             | "time_sleep_ms" | "json_valid" | "json_get" | "json_type" | "json_len"
             | "str_from_utf8"
             // s200 (#411, #407): the byte scan, and the task's host code.
@@ -14721,7 +14730,7 @@ impl<'t> Machine<'t> {
                     // s272 (#921, #922, #975): so do the change of root, the
                     // nice value's set and the action query (`[os.fs.error]`).
                     n @ ("os_spawn" | "os_spawn_with" | "os_spawn_fds" | "os_spawn_job"
-                    | "os_exec" | "os_chroot" | "os_setpriority" | "os_signal_action_one"
+                    | "os_exec" | "os_chroot" | "os_setpriority" | "os_setpriority_pid" | "os_signal_action_one"
                     // s290: the spawn in a new session and the move into one.
                     | "os_spawn_session" | "os_setsid"
                     // s292: the pty open.
@@ -18462,6 +18471,36 @@ mod checked_surface {
         #[cfg(not(unix))]
         {
             let _ = delta;
+            Err("unsupported")
+        }
+    }
+
+    /// The checked counterpart of `wolf_rt::procattr::set_priority_pid`.
+    pub(super) fn set_priority_pid(pid: i64, nice: i64) -> Result<(), &'static str> {
+        if pid <= 0 || !(-20..=19).contains(&nice) {
+            return Err("invalid");
+        }
+        #[cfg(unix)]
+        {
+            let pid = libc::pid_t::try_from(pid).map_err(|_| "invalid")?;
+            // SAFETY: the ID is positive and representable; the value fits c_int.
+            if unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as _, nice as libc::c_int) } == 0
+            {
+                return Ok(());
+            }
+            let err = std::io::Error::last_os_error();
+            super::fs_host_error(&err);
+            Err(match err.raw_os_error() {
+                Some(libc::ESRCH) => "not_found",
+                Some(libc::EPERM | libc::EACCES) => "denied",
+                _ => "io",
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            if pid > i64::from(i32::MAX) {
+                return Err("invalid");
+            }
             Err("unsupported")
         }
     }
