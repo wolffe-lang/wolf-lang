@@ -1,0 +1,9 @@
+fn f(v: u8) -> int {
+    match v { 250..=255 => 0, _ => 2 }
+}
+
+fn main() {
+    print("{f(249)}")
+    print("{f(250)}")
+    print("{f(255)}")
+}

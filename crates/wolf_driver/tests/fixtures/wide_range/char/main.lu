@@ -1,0 +1,9 @@
+fn f(v: char) -> int {
+    match v { 'a'..'d' => 0, _ => 2 }
+}
+
+fn main() {
+    print("{f('a')}")
+    print("{f('c')}")
+    print("{f('d')}")
+}
