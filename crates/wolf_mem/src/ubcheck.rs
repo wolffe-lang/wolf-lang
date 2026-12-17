@@ -5266,9 +5266,6 @@ impl<'t> Machine<'t> {
         self.ambient.pop();
         let out = match out {
             Ok(Flow::Val(v)) => self.copy_out(v, e.span).map(Flow::Val),
-            // A raw error binds just like a success. A `?` that has
-            // already propagated the error is an exit, not a result.
-            Ok(Flow::Err(v, false)) => self.copy_out(v, e.span).map(raise),
             other => other,
         };
         self.free_region(rid);

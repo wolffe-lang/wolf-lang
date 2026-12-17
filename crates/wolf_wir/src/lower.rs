@@ -18462,116 +18462,16 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         Ok(self.b.use_var(var))
     }
 
-    /// Copy just the active part of a fallible result. An error union
-    /// has tag zero on success; its error tags are the same nonzero
-    /// module ids used in a caught error's `{tag, slots…}` aggregate.
-    /// Slots of another tag may have an unrelated type or be inactive.
-    fn copy_out_row(
-        &mut self,
-        v: Value,
-        table: &TypeTable,
-        ty: TyId,
-        span: Span,
-        depth: u32,
-    ) -> R<Value> {
-        let (ok, row) = match table.kind(ty) {
-            TyKind::ErrUnion(ok, row) if row_is_empty(table, *row) => {
-                return self.deep_copy_out(v, table, *ok, span, depth + 1);
-            }
-            TyKind::ErrUnion(ok, row) => (Some(*ok), *row),
-            TyKind::Row { .. } => (None, ty),
-            _ => unreachable!("only row values reach copy_out_row"),
-        };
-        let TyKind::Row { tags, .. } = table.kind(row) else {
-            return Err(refuse("`copy region` of a generic error row", span));
-        };
-        let wty = self.b.func.value_ty(v);
-        let (tag, slots) = match self.b.module.types.get(wty).clone() {
-            types::TypeData::Eu { slots, .. } if ok.is_some() => (self.b.ins_eu_err_tag(v), slots),
-            types::TypeData::Agg(fields) if ok.is_none() && !fields.is_empty() => {
-                let tag = self
-                    .b
-                    .ins(Opcode::AggGet, &[v], &[types::I64], Aux::Int(0))
-                    .one();
-                (tag, fields[1..].to_vec())
-            }
-            _ => return Err(refuse("`copy region` of a row without its slots", span)),
-        };
-        let mut keys = Vec::new();
-        let mut payloads = Vec::new();
-        for (name, parts) in tags {
-            if parts.iter().any(|&p| self.copy_out_reaches(table, p, 0)) {
-                keys.push(self.b.module.tag_id(name));
-                payloads.push(parts);
-            }
-        }
-        if ok.is_some_and(|t| self.copy_out_reaches(table, t, 0)) {
-            keys.push(0);
-        }
-        // A scalar, a payload-free error or an unknown open-row tag
-        // keeps the original value without allocating anything.
-        let result = self.b.declare_var(wty);
-        self.b.def_var(result, v);
-        self.emit_switch(
-            tag,
-            &keys,
-            |z, i| {
-                if keys[i] == 0 {
-                    let value = z.b.ins_eu_ok(v);
-                    let copied =
-                        z.deep_copy_out(value, table, ok.expect("success arm"), span, depth + 1)?;
-                    let out = z.b.ins_eu_make_ok(wty, Some(copied));
-                    z.b.def_var(result, out);
-                    return Ok(());
-                }
-                let mut parts = Vec::new();
-                if ok.is_none() {
-                    parts.push(tag);
-                }
-                for (k, &part) in payloads[i].iter().enumerate() {
-                    let Some(&slot) = slots.get(k) else {
-                        return Err(refuse("a payload the row's slots do not carry", span));
-                    };
-                    let value = if ok.is_some() {
-                        z.b.ins_eu_err_slot(v, k)
-                    } else {
-                        z.b.ins(Opcode::AggGet, &[v], &[slot], Aux::Int((k + 1) as i64))
-                            .one()
-                    };
-                    if z.copy_out_reaches(table, part, 0) {
-                        let active = z.slot_view_as(value, table, part, span)?;
-                        let copied = z.deep_copy_out(active, table, part, span, depth + 1)?;
-                        parts.push(z.wrap_slot(copied, slot));
-                    } else {
-                        parts.push(value);
-                    }
-                }
-                let out = if ok.is_some() {
-                    z.b.ins_eu_make_err(wty, tag, &parts)
-                } else {
-                    // A caught row is an aggregate, so even unused trailing
-                    // fields must be present in the rebuilt value.
-                    for &slot in &slots[payloads[i].len()..] {
-                        parts.push(z.zero_of(slot, span)?);
-                    }
-                    z.b.ins(Opcode::AggMake, &parts, &[wty], Aux::None).one()
-                };
-                z.b.def_var(result, out);
-                Ok(())
-            },
-            |_| Ok(()),
-        )?;
-        Ok(self.b.use_var(result))
-    }
-
     /// The copy `copy region { … }` hands out (s216,
     /// `[mem.region.copyout]`), made with the ENCLOSING region ambient:
     /// `deep_copy_in`'s rebuild, except that a `str` is materialized —
     /// its bytes copied into the ambient region by the one-call
     /// producer `__wolf_rt_str_repeat(s, 1)` (`s.repeat(1)` is `s`'s
     /// bytes, fresh, through `write_owned`: no new runtime symbol) —
-    /// and a `List[str]` therefore copies element by element. A row
-    /// copies its live payload by the same rule.
+    /// and a `List[str]` therefore copies element by element. The
+    /// shapes `deep_copy_in` refuses by name (a `Map` whose keys or
+    /// values must be rebuilt, an enum or row payload that must)
+    /// refuse here by name too, never share.
     fn deep_copy_out(
         &mut self,
         v: Value,
@@ -18671,9 +18571,6 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 }
                 Ok(self.b.ins(Opcode::AggMake, &parts, &[wty], Aux::None).one())
             }
-            TyKind::ErrUnion(..) | TyKind::Row { .. } => {
-                self.copy_out_row(v, table, ty, span, depth)
-            }
             TyKind::Distinct(inner) => self.deep_copy_out(v, table, inner, span, depth + 1),
             TyKind::Nominal { module, name, args } => match sigs.get(module as usize, &name) {
                 Some(ItemSig::Struct(ss)) => {
@@ -18721,7 +18618,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     span,
                 )),
             },
-            _ => Err(refuse("`copy region` of this shape (a Pool, a cell)", span)),
+            _ => Err(refuse(
+                "`copy region` of this shape (a row payload, an error union, a Pool, a cell)",
+                span,
+            )),
         }
     }
 
