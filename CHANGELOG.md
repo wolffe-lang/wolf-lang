@@ -15,6 +15,11 @@
   two impls of the same trait on different applications of one generic
   type; it refuses that case instead of picking a method by source order.
 
+- **An imported enum's variant can be a branch result or a binding**
+  (wolf-lang#1101). A payload-free value such as `m.Did.A` now works
+  in `if` and `match` arms and in `let` initializers, including when
+  the module has an alias.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
