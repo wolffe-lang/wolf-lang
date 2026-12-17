@@ -1,0 +1,10 @@
+use m
+
+fn pick(n: int) -> m.Did {
+    match n { 0 => { m.Did.B }, _ => { m.Did.A } }
+}
+
+fn main() {
+    print(m.name(pick(0)))
+    print(m.name(pick(1)))
+}

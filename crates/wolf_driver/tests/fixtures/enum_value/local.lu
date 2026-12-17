@@ -1,0 +1,15 @@
+//! Values for the branch tests.
+/// Two choices.
+enum Did { A, B }
+/// Name a choice.
+fn name(d: Did) -> str { match d { Did.A => "a", Did.B => "b" } }
+
+
+fn pick(n: int) -> Did {
+    if n > 0 { Did.A } else { Did.B }
+}
+
+fn main() {
+    print(name(pick(0)))
+    print(name(pick(1)))
+}

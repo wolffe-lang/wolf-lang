@@ -1,0 +1,5 @@
+//! Values for the branch tests.
+/// Two choices.
+pub enum Did { A(int), B }
+/// Name a choice.
+pub fn name(d: Did) -> str { match d { Did.A(_) => "a", Did.B => "b" } }

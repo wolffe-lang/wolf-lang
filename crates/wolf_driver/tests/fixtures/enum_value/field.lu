@@ -1,0 +1,7 @@
+enum Did { A, B }
+struct Inner { A: Did }
+struct Outer { field: Inner }
+fn main() {
+    let obj = Outer { field: Inner { A: Did.B } }
+    print("{obj.field.A}")
+}

@@ -1,0 +1,12 @@
+use m
+
+fn pick(n: int) -> m.Did {
+    let a = m.Did.A
+    let b = m.Did.B
+    if n > 0 { a } else { b }
+}
+
+fn main() {
+    print(m.name(pick(0)))
+    print(m.name(pick(1)))
+}

@@ -1,0 +1,10 @@
+use m as alias
+
+fn pick(n: int) -> alias.Did {
+    if n > 0 { alias.Did.A } else { alias.Did.B }
+}
+
+fn main() {
+    print(alias.name(pick(0)))
+    print(alias.name(pick(1)))
+}
