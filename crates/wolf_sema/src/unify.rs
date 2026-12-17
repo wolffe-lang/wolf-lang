@@ -351,6 +351,7 @@ fn occurs_adjust(
         | TyKind::Pool(t)
         | TyKind::Chan(t)
         | TyKind::Mutex(t)
+        | TyKind::Proc(t)
         | TyKind::Proj(t, _) => occurs_adjust(store, table, var, level, t),
         TyKind::ErrUnion(t, row) => {
             occurs_adjust(store, table, var, level, t)?;

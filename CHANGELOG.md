@@ -8,6 +8,13 @@
   Scripts that need to run the program should keep the machine selector
   and replace `--phase=wir` with `--phase=run` or omit `--phase`.
 
+- **An impl parameter can appear inside another type** (wolf-lang#1320).
+  For example, `impl[K] Show for Wrapped[K]` no longer gets E0505.
+  The check also follows list elements and both map arguments. A truly
+  unused parameter is still an error. Execution still cannot distinguish
+  two impls of the same trait on different applications of one generic
+  type; it refuses that case instead of picking a method by source order.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin

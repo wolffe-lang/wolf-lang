@@ -790,6 +790,10 @@ pub fn subst(
             let s = subst(table, t, map);
             table.intern(TyKind::Mutex(s))
         }
+        TyKind::Proc(t) => {
+            let s = subst(table, t, map);
+            table.intern(TyKind::Proc(s))
+        }
         TyKind::Proj(base, name) => {
             let s = subst(table, base, map);
             table.intern(TyKind::Proj(s, name))
