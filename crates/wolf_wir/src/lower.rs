@@ -5549,7 +5549,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// s213 (wolf-lang#579): `m.X` where `m` names an imported module
     /// (no local shadows it) and `X` is one of its module items — the
     /// (module, item) pair the qualified place denotes.
-    fn qualified_item(&self, place: &'t GreenNode) -> Option<(usize, String)> {
+    fn qualified_static(&self, place: &'t GreenNode) -> Option<(usize, String)> {
         let m = wolf_ast::MemberExpr::cast(place)?;
         let base = m.base()?;
         if base.kind != SyntaxKind::PathExpr {
@@ -5560,11 +5560,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             return None;
         }
         let module = *self.module_binds.get(&bname)?;
-        Some((module, self.text(m.member()?.span)))
-    }
-
-    fn qualified_static(&self, place: &'t GreenNode) -> Option<(usize, String)> {
-        let (module, mname) = self.qualified_item(place)?;
+        let mname = self.text(m.member()?.span);
         matches!(self.sigs.get(module, &mname), Some(ItemSig::Global(_))).then_some((module, mname))
     }
 
@@ -6465,8 +6461,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         //   Enum.Variant   -> payload-free construction (the tag)
         // A base that is a real value always carries a recorded type,
         // so this branch cannot shadow field extraction.
-        let base_sema = self.expr_sema_ty(base.span);
-        if base_sema.is_none()
+        if self.expr_sema_ty(base.span).is_none()
             && base.kind == SyntaxKind::PathExpr
             && let Some(bt) = wolf_ast::PathExpr::cast(base).and_then(|pp| pp.ident())
             && let Some(mtok) = m.member()
@@ -6517,18 +6512,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             {
                 return Ok(flow);
             }
-        }
-        let Some(base_sema) = base_sema else {
-            // `Type` and `module.Type` are both namespaces. Only the
-            // whole variant expression has a type, unlike a field read.
-            if let Some(whole) = self.expr_sema_ty(e.span)
-                && let TyKind::Nominal { module, name, .. } = self.table.kind(whole)
-                && (base.kind == SyntaxKind::PathExpr
-                    || self
-                        .qualified_item(base)
-                        .is_some_and(|(home, item)| home == *module as usize && item == *name))
-                && let Some(ItemSig::Enum { variants, .. }) = self.sigs.get(*module as usize, name)
-                && let Some(mname) = m.member().map(|t| self.text(t.span))
+            if let TyKind::Nominal { module, name, .. } = self.table.kind(whole).clone()
+                && let Some(ItemSig::Enum { variants, .. }) = self.sigs.get(module as usize, &name)
                 && let Some(index) = variants.iter().position(|v| v.name == mname)
             {
                 if !variants[index].payload.is_empty() {
@@ -6541,6 +6526,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 }
                 return self.enum_value(whole, index, &[], e.span);
             }
+        }
+        let Some(base_sema) = self.expr_sema_ty(base.span) else {
             return Err(refuse("a member access without a recorded type", e.span));
         };
         // s40: the builtin `len` members — `s.len` is the byte length

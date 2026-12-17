@@ -13210,14 +13210,8 @@ impl<'t> Machine<'t> {
         {
             let m = MemberExpr::cast(e).expect("kind");
             if let (Some(base), Some(member)) = (m.base(), m.member())
-                && self.expr_ty(base.span).is_none()
-                && ((base.kind == SyntaxKind::PathExpr
-                    && self.lookup(&self.text(base.span)).is_none())
-                    || MemberExpr::cast(base).is_some_and(|ty| {
-                        // `module.Type` names the enum itself, not a runtime value.
-                        ty.base().and_then(|b| self.bound_module(b)) == Some(*module as usize)
-                            && ty.member().is_some_and(|t| self.text(t.span) == *name)
-                    }))
+                && base.kind == SyntaxKind::PathExpr
+                && self.lookup(&self.text(base.span)).is_none()
             {
                 let vname = self.text(member.span);
                 if let Some(v) = variants.iter().find(|v| v.name == vname)
