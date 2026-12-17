@@ -3057,9 +3057,6 @@ fn run_checked_fn_here<'t>(
             }
         }
     }
-    if let Some(reason) = wolf_sema::traits::generic_trait_collision(&tc.sigs) {
-        return Err(reason);
-    }
     let mut m = Machine::new(pkg, tc);
     m.budget = budget;
     m.echo = opts.echo;
@@ -3330,17 +3327,6 @@ impl<'t> Machine<'t> {
             cap: None,
         });
         m.ambient.push(0);
-        // Dispatch names the nominal, not the source spelling `Wrapped[K]`.
-        // Use the same declaration identity as the WIR method index.
-        let mut generic_heads = HashMap::new();
-        for imp in &tc.sigs.impls {
-            if imp.trait_ref.is_some()
-                && !imp.generics.is_empty()
-                && let TyKind::Nominal { name, .. } = tc.sigs.table.kind(imp.self_ty)
-            {
-                generic_heads.insert((imp.file, imp.decl), name);
-            }
-        }
         for (i, outcome) in tc.bodies.iter().enumerate() {
             let BodyResult::Checked(tb) = &outcome.result else {
                 m.ctxs.push(None);
@@ -3403,11 +3389,6 @@ impl<'t> Machine<'t> {
                                 // the trait (ty.method.order says
                                 // inherent wins; method_inherent.lu
                                 // is the witness).
-                                let ty = generic_heads
-                                    .get(&(b.file, b.decl))
-                                    .copied()
-                                    .cloned()
-                                    .unwrap_or(ty);
                                 m.trait_methods.insert((ty, tr, b.name.clone()), i);
                             } else {
                                 m.methods.insert((ty, b.name.clone()), i);

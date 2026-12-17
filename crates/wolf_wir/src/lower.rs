@@ -177,14 +177,6 @@ fn lower_package_impl(
     let mut module = Module::new();
     let mut not_yet = Vec::new();
     let mut stats = Stats::default();
-    if let Some(reason) = wolf_sema::traits::generic_trait_collision(&tc.sigs) {
-        not_yet.push(reason);
-        return Build {
-            module,
-            not_yet,
-            stats,
-        };
-    }
     // kw09 (`[mem.static]`): module state is DATA, declared once for the
     // package before any body lowers (a program with none declares
     // nothing, so its WIR — and its literal pools' names — are as

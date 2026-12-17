@@ -678,8 +678,8 @@ fn check_uncovered(lower: &mut Lower<'_>, impls: &[ImplDef]) {
     }
 }
 
-/// Follow type arguments, not the fields of a nominal declaration.
-/// Only an opaque type still needs a textual, whole-word check.
+/// Does `ty` mention the rigid `name` anywhere (textually inside
+/// opaque tokens — `List[T]` counts)?
 pub(crate) fn mentions_rigid(table: &TypeTable, ty: TyId, name: &str) -> bool {
     match table.kind(ty) {
         TyKind::Rigid(n) => n == name,
@@ -693,59 +693,21 @@ pub(crate) fn mentions_rigid(table: &TypeTable, ty: TyId, name: &str) -> bool {
         | TyKind::Handle(t)
         | TyKind::Weak(t)
         | TyKind::Distinct(t)
-        | TyKind::List(t)
-        | TyKind::Pool(t)
-        | TyKind::Chan(t)
-        | TyKind::Mutex(t)
-        | TyKind::Proc(t)
         | TyKind::Proj(t, _) => mentions_rigid(table, *t, name),
-        TyKind::ErrUnion(a, b) | TyKind::Map(a, b) => {
-            mentions_rigid(table, *a, name) || mentions_rigid(table, *b, name)
+        TyKind::ErrUnion(t, row) => {
+            mentions_rigid(table, *t, name) || mentions_rigid(table, *row, name)
         }
         TyKind::Row { tags, tail } => {
             tags.iter()
                 .any(|(_, p)| p.iter().any(|&t| mentions_rigid(table, t, name)))
                 || tail.is_some_and(|t| mentions_rigid(table, t, name))
         }
-        TyKind::Tuple(ts) | TyKind::Nominal { args: ts, .. } => {
-            ts.iter().any(|&t| mentions_rigid(table, t, name))
-        }
+        TyKind::Tuple(ts) => ts.iter().any(|&t| mentions_rigid(table, t, name)),
         TyKind::Fn(ps, r) => {
             ps.iter().any(|&t| mentions_rigid(table, t, name)) || mentions_rigid(table, *r, name)
         }
         _ => false,
     }
-}
-
-/// Execution keys a trait method by the nominal and trait names, not by
-/// the nominal arguments. Two disjoint impls can pass coherence yet need
-/// different bodies under one key. Refuse that case rather than letting
-/// declaration order select the body of a newly admitted generic impl.
-pub fn generic_trait_collision(sigs: &SigTables) -> Option<crate::NotYet> {
-    if !sigs
-        .impls
-        .iter()
-        .any(|imp| imp.trait_ref.is_some() && !imp.generics.is_empty())
-    {
-        return None;
-    }
-    let mut names = BTreeMap::new();
-    for imp in &sigs.impls {
-        let Some(tr) = &imp.trait_ref else { continue };
-        let TyKind::Nominal { name, args, .. } = sigs.table.kind(imp.self_ty) else {
-            continue;
-        };
-        let generic = !imp.generics.is_empty() && !args.is_empty();
-        if let Some(previous) = names.insert((name, &tr.name), generic)
-            && (generic || previous)
-        {
-            return Some(crate::NotYet {
-                construct: "multiple impls sharing a generic trait method name",
-                span: imp.span,
-            });
-        }
-    }
-    None
 }
 
 /// E0506 — overlap is a hard error, found by trial unification of
