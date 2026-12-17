@@ -25251,21 +25251,20 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// A range pattern's inclusive scalar bounds (`[gram.pat.range]`):
     /// the checker validated both endpoints (integer or `char`
     /// literals of the scrutinee's type, non-empty), so `lo..hi`
-    /// normalizes to `hi - 1`. Subtract before encoding the register
-    /// bits: the exclusive bound 2^63 would otherwise look like i64::MIN.
+    /// normalizes to `hi - 1` here without a second look.
     fn range_bounds(&self, pat: &'t GreenNode) -> R<(i64, i64)> {
         let d = wolf_ast::RangePat::cast(pat).expect("kind");
         let (Some(lo), Some(hi)) = (d.lo(), d.hi()) else {
             return Err(refuse("a range pattern with a missing end", pat.span));
         };
-        let end = |this: &Self, n: &'t GreenNode| -> R<u64> {
+        let end = |this: &Self, n: &'t GreenNode| -> R<i64> {
             let text = this.text(n.span);
             if text.starts_with('\'') {
                 wolf_sema::check::cook_char_literal(&text)
-                    .map(|c| u64::from(u32::from(c)))
+                    .map(|c| i64::from(u32::from(c)))
                     .ok_or_else(|| refuse("this char literal range end", n.span))
             } else {
-                parse_uint_literal(&text).ok_or_else(|| refuse("this literal range end", n.span))
+                parse_int_literal(&text).ok_or_else(|| refuse("this literal range end", n.span))
             }
         };
         let lo_v = end(self, lo)?;
@@ -25276,7 +25275,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             hi_v.checked_sub(1)
                 .ok_or_else(|| refuse("a range pattern below the scalar floor", pat.span))?
         };
-        Ok((lo_v as i64, hi_v as i64))
+        Ok((lo_v, hi_v))
     }
 
     /// `lo <= v && v <= hi` (`[gram.pat.range]`): two compares at
