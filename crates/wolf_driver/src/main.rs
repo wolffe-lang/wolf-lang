@@ -4760,15 +4760,6 @@ fn conform_run(args: &[String]) {
         eprintln!("wolf conform-run: --argv-hex requires --checked and no native/release lane");
         std::process::exit(2);
     }
-    // An explicit WIR stop uses the static lowering and verification
-    // path even when a flag or the environment names a machine. Clear
-    // the selection before machine setup and seed accounting, not just
-    // before execution ([proto.invoke.cli], [proto.record.pass]).
-    if phase.as_deref() == Some("wir") {
-        checked = false;
-        native = false;
-        release = false;
-    }
     if checked {
         wolf_mem::ubcheck::route_signals_to_the_machine();
     }
