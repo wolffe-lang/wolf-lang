@@ -1,0 +1,14 @@
+trait Show {
+    fn show(self) -> int
+}
+
+struct Wrapped[K] { value: K }
+
+impl[K] Show for Wrapped[K] {
+    fn show(self) -> int { 1 }
+}
+
+fn main() {
+    let w = Wrapped { value: 3 }
+    print("{w.show()}")
+}
