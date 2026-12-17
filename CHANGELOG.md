@@ -20,6 +20,11 @@
   in `if` and `match` arms and in `let` initializers, including when
   the module has an alias.
 
+- **`copy region` can return a fallible value** (wolf-lang#1448).
+  Success values and error payloads keep their strings and collections
+  after the block ends. Only the active part is copied. A `?` that
+  leaves the block still propagates the error without copying it.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
