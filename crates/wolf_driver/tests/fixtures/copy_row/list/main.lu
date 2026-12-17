@@ -1,0 +1,23 @@
+fn rows(n: int) -> List[str] ! {bad} {
+    if n < 0 { return bad }
+    ["head {n}", "tail {n}"]
+}
+
+fn clobber() {
+    region other {
+        var k = 0
+        while k < 64 {
+            let s = "ZZZZZZZZZZZZZZZZZZZZZZZZ{k}"
+            assert(s.len > 20)
+            k += 1
+        }
+    }
+}
+
+fn main() -> !int {
+    let result = copy region scratch { rows(8) }
+    clobber()
+    let values = result?
+    print("{values[0]} {values[1]}")
+    0
+}

@@ -1,0 +1,20 @@
+error E = {Count(int), Text(str), Missing}
+
+fn read(n: int) -> int ! E {
+    if n == 0 { return Count(42) }
+    if n == 1 { return Text("text {n}") }
+    if n == 2 { return Missing }
+    n
+}
+
+fn main() {
+    let _ = read(1) else |e| {
+        let saved = copy region scratch {
+            let seen = "{e}"
+            assert(seen.len > 0)
+            e
+        }
+        print("{saved}")
+        0
+    }
+}

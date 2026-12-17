@@ -1,0 +1,28 @@
+struct Label { name: str }
+
+fn parse(n: int) -> Label ! {bad} {
+    if n < 0 { return bad }
+    Label { name: "row {n}" }
+}
+
+fn clobber() {
+    region other {
+        var k = 0
+        while k < 64 {
+            let s = "ZZZZZZZZZZZZZZZZZZZZZZZZ{k}"
+            assert(s.len > 20)
+            k += 1
+        }
+    }
+}
+
+fn main() -> !int {
+    let result = copy region scratch { parse(3) }
+    clobber()
+    let label = result?
+    print(label.name)
+    let failed = copy region scratch { parse(0 - 1) }
+    let retained = failed else |e| { Label { name: "{e}" } }
+    print(retained.name)
+    0
+}

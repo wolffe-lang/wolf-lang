@@ -1,0 +1,14 @@
+fn parse(n: int) -> int ! {bad} {
+    if n < 0 { return bad }
+    n
+}
+
+fn main() {
+    region outer {
+        let before = region_bytes(outer)
+        let a = copy region scratch { parse(3) }
+        let b = copy region scratch { parse(0 - 1) }
+        let used = region_bytes(outer) - before
+        print("{a} {b} {used}")
+    }
+}

@@ -1,0 +1,25 @@
+error E = {Count(int), Text(str), Missing}
+
+fn read(n: int) -> int ! E {
+    if n == 0 { return Count(42) }
+    if n == 1 { return Text("text {n}") }
+    if n == 2 { return Missing }
+    n
+}
+
+fn probe(n: int) {
+    region outer {
+        let before = region_bytes(outer)
+        let result = copy region scratch { read(n) }
+        let charged = region_bytes(outer) > before
+        print("{charged}")
+        print("{result}")
+    }
+}
+
+fn main() {
+    probe(0)
+    probe(1)
+    probe(2)
+    probe(3)
+}
