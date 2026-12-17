@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **`wolf conform-run --phase=wir` stops after WIR verification**
+  (wolf-lang#1456). It no longer runs the program when `--checked`,
+  `--native`, `--release` or an environment variable selects a machine.
+  Scripts that need to run the program should keep the machine selector
+  and replace `--phase=wir` with `--phase=run` or omit `--phase`.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin
