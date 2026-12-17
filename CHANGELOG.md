@@ -25,6 +25,11 @@
   after the block ends. Only the active part is copied. A `?` that
   leaves the block still propagates the error without copying it.
 
+- **Range patterns accept the full `u64` range** (wolf-lang#1066).
+  Decimal and hexadecimal endpoints above `i64::MAX` now work on all
+  three machines. An exclusive upper bound of 2^63 no longer looks
+  like an underflow. Endpoints must still fit the matched type.
+
 ## 0.2.47 — 2026-12-15
 
 Pairs with **lupin 0.1.63** again, conformance pin

@@ -5561,7 +5561,7 @@ impl<'t> Machine<'t> {
             SyntaxKind::LiteralPat => {
                 let text = self.text(pat.span);
                 let matched = match scrut {
-                    Value::Int(n) => pattern_int_bits(&text) == Some(*n),
+                    Value::Int(n) => pattern_int_bits(&text) == Some(*n as u64),
                     Value::Bool(b) => text == if *b { "true" } else { "false" },
                     // A char arm (s121): THE shared decoder, so all
                     // lanes agree on every escape spelling.
@@ -5584,20 +5584,24 @@ impl<'t> Machine<'t> {
                 let (Some(lo), Some(hi)) = (d.lo(), d.hi()) else {
                     return self.refuse("a range pattern with a missing end", pat.span);
                 };
-                let end = |this: &Self, n: &'t GreenNode| -> Option<i64> {
+                // Literal patterns never have a sign. Compare unsigned bits:
+                // a negative signed scrutinee is then above every endpoint
+                // its signed type admits. This also works inside products,
+                // where a field has no scrutinee expression of its own.
+                let end = |this: &Self, n: &'t GreenNode| -> Option<u64> {
                     let text = this.text(n.span);
                     if text.starts_with('\'') {
-                        wolf_sema::check::cook_char_literal(&text).map(|c| i64::from(u32::from(c)))
+                        wolf_sema::check::cook_char_literal(&text).map(|c| u64::from(u32::from(c)))
                     } else {
-                        parse_int_literal(&text)
+                        pattern_int_bits(&text)
                     }
                 };
                 let (Some(lo_v), Some(hi_v)) = (end(self, lo), end(self, hi)) else {
                     return self.refuse("this range pattern's end", pat.span);
                 };
                 let v = match scrut {
-                    Value::Int(n) => *n,
-                    Value::Char(c) => i64::from(u32::from(*c)),
+                    Value::Int(n) => *n as u64,
+                    Value::Char(c) => u64::from(u32::from(*c)),
                     _ => return Ok(None),
                 };
                 let hit = lo_v <= v && if d.inclusive() { v <= hi_v } else { v < hi_v };
@@ -16739,7 +16743,7 @@ fn parse_int_literal(text: &str) -> Option<i64> {
 /// pattern. Reading the text as an `i64` alone missed every such arm
 /// (`18446744073709551615 =>` never matched). Every radix the lexer
 /// admits (`[gram.lex]`'s `INT`).
-fn pattern_int_bits(text: &str) -> Option<i64> {
+fn pattern_int_bits(text: &str) -> Option<u64> {
     let t: String = text.chars().filter(|&c| c != '_').collect();
     let (digits, radix) = if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         (h, 16)
@@ -16750,7 +16754,7 @@ fn pattern_int_bits(text: &str) -> Option<i64> {
     } else {
         (t.as_str(), 10)
     };
-    u64::from_str_radix(digits, radix).ok().map(|u| u as i64)
+    u64::from_str_radix(digits, radix).ok()
 }
 
 /// Unsigned literal as a bit pattern: full u64 range, decimal or
