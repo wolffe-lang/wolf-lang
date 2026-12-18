@@ -1017,6 +1017,31 @@ carrying a rule about operators. The rule is written here, beside
   `rows/negative/row_operand_rhs.lu`,
   `rows/negative/row_operand_member.lu`,
   `rows/negative/row_operand_method.lu`.
+- `[type.row.propagate]` **A `?` needs a fallible operand and a
+  result that can carry the error.** In `e?`, success gives the value
+  of the success half of `e`. Failure leaves the innermost function
+  or closure with that error. An `else` around a larger expression
+  does not catch this propagation (`[type.row.else]`).
+
+  If `e` has a plain type, `e?` is **E0603**. If `e` has an error row
+  but the function has a plain result (`-> T`, or `()` when the result
+  is omitted, `[type.fn.ret]`), `e?` is **E0604**. Report the whole
+  `e?` expression and name the function that cannot fail. Check this
+  before execution, even when the particular call would succeed.
+  Handle the error here with `e else fallback`, or give the function
+  a fallible result.
+
+  A private function with `-> !T` infers its row. A declared result
+  `-> T ! row` must admit the propagated tags with their payloads
+  (`[gram.item.fn]`, `[type.err.alias.transparent]`). A missing tag is
+  **E0602**; a disagreement about a tag's payload is **E0606**. A
+  declared empty row is still a row, not an omitted result.
+
+  A nested `fn` uses its own result, never an outer function's row.
+  A closure collects its own propagated errors (`[type.closure.return]`).
+  A `?` that would leave a function from its `defer` or `errdefer`
+  expression is **E0611**, before checking whether the function's row
+  could receive the error (`[type.row.defer]`).
 - `[type.row.else]` **An `else` handles its scrutinee's own row, and
   nothing else.** In `e else f` and `e else |p| f`, the handler runs
   when `e` itself yields an error of `e`'s row — a fallible call's
@@ -1038,9 +1063,7 @@ carrying a rule about operators. The rule is written here, beside
   `else` caught a propagating `?` from inside its scrutinee and bound
   the fallback; native, release and lupin 0.1.42 propagated. **The
   cost, stated:** zero on native and release, which already lower it
-  this way; one flag test on the checked machine. The rest of the
-  error vocabulary — `?`'s target in general, `errdefer` — stays in
-  the reserved `err` namespace's unwritten document.) Witnesses:
+  this way; one flag test on the checked machine.) Witnesses:
   `rows/else_try_call_arg.lu`, `rows/else_try_index.lu`,
   `rows/else_try_nested_else.lu`, `rows/else_try_handler.lu`,
   `rows/else_try_block.lu`, `rows/else_return_tag.lu`, and the

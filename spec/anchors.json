@@ -766,6 +766,7 @@
     "type.row.else": "10-types.md",
     "type.row.match": "10-types.md",
     "type.row.operand": "10-types.md",
+    "type.row.propagate": "10-types.md",
     "type.str": "10-types.md",
     "type.str.concat": "10-types.md",
     "type.str.concat.cost": "10-types.md",
