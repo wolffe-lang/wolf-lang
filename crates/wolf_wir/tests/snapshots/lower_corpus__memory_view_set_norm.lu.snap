@@ -11,16 +11,12 @@ b0(%0: ptr, %1: mem.r0):
   %3 = iconst.i64 8
   %4 = ptr.off %0, %3, 1
   %5 = load.i64 %4, %1
-  %6 = iconst.i64 16
-  %7 = ptr.off %0, %6, 1
-  %8 = load.i64 %7, %1
-  %9 = iadd.chk %2, %5
-  %10 = store.i64 %9, %0, %1
-  %11 = iconst.i64 0
-  %12 = store.i64 %11, %4, %10
-  %13 = load.i64 %0, %12
-  %14 = load.i64 %7, %12
-  ret %13
+  %6 = iadd.chk %2, %5
+  %7 = store.i64 %6, %0, %1
+  %8 = iconst.i64 0
+  %9 = store.i64 %8, %4, %7
+  %10 = load.i64 %0, %9
+  ret %10
 }
 
 fn @main() -> i64 {

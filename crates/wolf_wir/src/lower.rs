@@ -6427,7 +6427,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         )))
     }
 
-    /// `x.f` / `t.0` — by-value field extraction (`agg.get`).
+    /// `x.f` / `t.0` — a projected load or by-value extraction (`agg.get`).
     fn lower_member(&mut self, e: &'t GreenNode) -> R<Flow> {
         let m = wolf_ast::MemberExpr::cast(e).expect("kind");
         let Some(base) = m.base() else {
@@ -6577,6 +6577,26 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 }
                 _ => {}
             }
+        }
+        // A `mut` parameter already has an address. Resolve the entire
+        // field chain before loading: projecting a value after loading
+        // the root leaves a load for every sibling (#1021). Do not walk
+        // through indices or calls; their evaluation stays below.
+        let mut root = base;
+        while let Some(parent) = wolf_ast::MemberExpr::cast(root).and_then(|m| m.base()) {
+            root = parent;
+        }
+        if root.kind == SyntaxKind::PathExpr
+            && matches!(
+                self.lookup(&self.text(root.span)),
+                Some(LocalBind::MutRef { .. })
+            )
+            && self.expr_sema_ty(root.span).is_some()
+        {
+            let Some(place) = self.resolve_place(e)? else {
+                return Ok(Flow::Diverged);
+            };
+            return Ok(Flow::Val(Some(self.place_load(&place, e.span)?)));
         }
         let (index, ..) = self.member_index(base_sema, m, e.span)?;
         let Some(agg) = flow_val!(self.lower_expr(base)) else {
