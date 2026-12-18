@@ -796,9 +796,8 @@ struct Checker<'a> {
     /// types against — the context's result on a checked closure, a
     /// fresh var the body's tail also meets on a synthesized one, the
     /// declared return type on a nested fn. Pushed and popped beside
-    /// `closure_rows`. Only a named nested function has a name span;
-    /// unlike a closure, it does not infer a row from its body.
-    closure_rets: Vec<(TyId, Span, Option<Span>)>,
+    /// `closure_rows`.
+    closure_rets: Vec<(TyId, Span)>,
     /// Active task-capture collection frames (`8f49989` handoff): pushed
     /// around a spawn argument's checking; a local resolving BELOW
     /// the frame's depth limit records into the frame — the
@@ -6904,20 +6903,6 @@ impl<'a> Checker<'a> {
                     self.report_try_under_defer(e.span, kw, is_err);
                     return Ok(ok);
                 }
-                // A named nested function has its own declared result.
-                // Report the try site before closure inference can absorb
-                // the tag. Never extend the enclosing function's row.
-                if let Some(&(ret, _, Some(name))) = self.closure_rets.last()
-                    && !matches!(self.kind_of(ret), TyKind::ErrUnion(..))
-                {
-                    if self.collect.is_none() {
-                        let d = Self::nonfallible_try(e.span, &self.text(name))
-                            .with_secondary(name, "the signature declares no error row")
-                            .with_note("handle the error inside the nested function with `else`.");
-                        self.diags.push(d);
-                    }
-                    return Ok(ok);
-                }
                 if self.in_closure {
                     // `8f49989` closure rows: `?` inside a closure raises
                     // into the CLOSURE's own (inferred) row — the
@@ -7025,15 +7010,6 @@ impl<'a> Checker<'a> {
         self.diags.push(d);
     }
 
-    fn nonfallible_try(span: Span, fn_name: &str) -> Diagnostic {
-        Diagnostic::error(
-            codes::E0604,
-            span,
-            format!("`?` propagates an error, but `{fn_name}` cannot fail"),
-        )
-        .with_label("the error would have nowhere to go")
-    }
-
     fn report_nonfallible_try(&mut self, span: Span, callee_row: TyId) {
         if self.collect.is_some() {
             return;
@@ -7043,7 +7019,12 @@ impl<'a> Checker<'a> {
             .as_ref()
             .map(|(_, n, _)| n.clone())
             .unwrap_or_else(|| "this function".to_string());
-        let mut d = Self::nonfallible_try(span, &fn_name);
+        let mut d = Diagnostic::error(
+            codes::E0604,
+            span,
+            format!("`?` propagates an error, but `{fn_name}` cannot fail"),
+        )
+        .with_label("the error would have nowhere to go");
         if let Some((_, _, because)) = self.ret.as_ref() {
             d = d.with_secondary(*because, "the signature declares no error row");
         }
@@ -13840,7 +13821,7 @@ impl<'a> Checker<'a> {
             // closure path pushes), and the enclosing function is
             // out of reach. Both lowering tiers and lupin already
             // run it that way; only the typing was withheld.
-            let Some(&(cty, cspan, _)) = self.closure_rets.last() else {
+            let Some(&(cty, cspan)) = self.closure_rets.last() else {
                 return Err(NotYet {
                     construct: "`return` inside a closure (control typing)",
                     span: e.span,
@@ -14119,7 +14100,7 @@ impl<'a> Checker<'a> {
                 if matches!(self.lo.table.kind(self.shallow(ret)), TyKind::Unit) {
                     let _ = unify(&mut self.lo.table, &mut self.vars, body_t, ret);
                 }
-                self.closure_rets.push((body_t, e.span, None));
+                self.closure_rets.push((body_t, e.span));
                 let r = if let Some(body) = d.body() {
                     let exp2 = Expect {
                         ty: body_t,
@@ -14238,7 +14219,7 @@ impl<'a> Checker<'a> {
         // stands for it, so a `return` inside (#268) and the body's
         // tail meet at one type.
         let body_t = self.fresh(NumKind::Any, e.span);
-        self.closure_rets.push((body_t, e.span, None));
+        self.closure_rets.push((body_t, e.span));
         let ret = match d.body() {
             Some(body) => self.synth_expr(body),
             None => Ok(self.lo.table.unit()),
@@ -14355,8 +14336,7 @@ impl<'a> Checker<'a> {
         self.closure_rows.push(Vec::new());
         // A `return` in the nested fn's body types against its
         // declared return type (#268).
-        self.closure_rets
-            .push((ret, s.span, d.name().map(|n| n.span)));
+        self.closure_rets.push((ret, s.span));
         let r = match d.body() {
             Some(body) => {
                 let exp = Expect {
