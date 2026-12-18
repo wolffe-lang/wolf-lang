@@ -1299,3 +1299,77 @@ fn local_function_named_va_start_is_not_a_builtin() {
     let text = dump("fn main() -> int { let va_start = fn() 41; va_start() as int }\n");
     assert!(!text.contains("va.start"), "{text}");
 }
+
+/// #1021: a `mut` parameter already has an address. Selecting one field
+/// must not load the rest of the struct, even after a mutating call.
+#[test]
+fn mut_field_reads_load_only_the_projection() {
+    let mut rows = Vec::new();
+    for n in [8, 64, 512] {
+        let fields = (0..n).map(|i| format!("f{i}: int, ")).collect::<String>();
+        let src = format!(
+            r#"struct Big {{ {fields}xs: List[int], on: bool }}
+struct Outer {{ flag: bool, inner: Big }}
+fn guard_int(mut b: Big) -> int {{
+    if b.f0 == 0 {{ return 0 }}
+    b.f1 = 1
+    1
+}}
+fn guard_len(mut b: Big) -> int {{
+    if b.xs.len == 0 {{ return 0 }}
+    b.f1 = 1
+    1
+}}
+fn bump(mut b: Big) {{ b.f2 = b.f2 + 1 }}
+fn two_reads(mut b: Big) -> int {{
+    let x = b.f0
+    bump(mut b)
+    x + b.f1
+}}
+#[allow(w1002)]
+fn lent_len(mut xs: List[int]) -> bool {{ xs.len == 0 }}
+fn guard_lent(mut b: Big) -> int {{
+    if lent_len(mut b.xs) {{ return 0 }}
+    b.f1 = 1
+    1
+}}
+fn nested(mut o: Outer) -> int {{
+    let n = o.inner.f2
+    o.flag = false
+    n
+}}
+fn main() -> int {{ 0 }}
+"#
+        );
+        let build = lower(&src);
+        assert!(build.not_yet.is_empty(), "{:?}", build.not_yet);
+        verify_module(&build.module).expect("verified projections");
+        let counts = |name: &str| {
+            let mut functions = build.module.funcs.values().filter(|f| f.name == name);
+            let f = functions.next().unwrap_or_else(|| panic!("missing {name}"));
+            assert!(functions.next().is_none(), "duplicate {name}");
+            let insts = f.layout.iter().flat_map(|&b| &f.blocks[b].insts);
+            let loads = insts
+                .clone()
+                .filter(|&&i| f.insts[i].op == wolf_wir::Opcode::Load)
+                .count();
+            (loads, insts.count())
+        };
+        let (scalar, size) = counts("guard_int");
+        let loads = [
+            scalar,
+            counts("guard_len").0,
+            counts("bump").0,
+            counts("two_reads").0,
+            counts("guard_lent").0,
+            counts("nested").0,
+        ];
+        rows.push((loads, size));
+    }
+    // One list pointer and its length. Lending the pointer's slot to
+    // another function takes no load at all in the caller.
+    for &(loads, size) in &rows {
+        assert_eq!(loads, [1, 2, 1, 2, 0, 1], "projection census: {rows:?}");
+        assert!(size <= 20, "scalar guard grew: {rows:?}");
+    }
+}
