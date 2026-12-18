@@ -1,0 +1,17 @@
+fn read(n: int) -> int ! {bad} {
+    if n < 0 { return bad }
+    n
+}
+
+fn outer(n: int) -> int ! {bad} {
+    fn inner(x: int) -> int {
+        read(x)?
+    }
+    if n == 0 { return bad }
+    inner(n)
+}
+
+fn main() {
+    let value = outer(1) else 0
+    print("{value}")
+}

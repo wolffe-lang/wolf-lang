@@ -288,3 +288,19 @@ fn e0609_payload_spelled_after_an_alias() {
          fn main() -> int { g(true) else 0 }\n",
     );
 }
+
+#[test]
+fn nested_try_points_to_the_plain_function_and_the_try_site() {
+    let src = include_str!("fixtures/nested_try/main.lu");
+    insta::assert_snapshot!(render_rows(src), @r#"
+    error[E0604]: `?` propagates an error, but `inner` cannot fail
+     --> mem:///main.lu:8:9
+      |
+    7 |     fn inner(x: int) -> int {
+      |        ----- the signature declares no error row
+    8 |         read(x)?
+      |         ^^^^^^^^ the error would have nowhere to go
+      |
+      = note: handle the error inside the nested function with `else`.
+    "#);
+}

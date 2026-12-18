@@ -427,3 +427,24 @@ fn lowercase_declared_tag_raises_and_matches() {
         tc.not_yet
     );
 }
+
+/// A nested function declares its own result. Its error does not widen
+/// the outer function's row, even if the outer row has the same tag.
+#[test]
+fn nested_try_names_only_the_inner_declaration() {
+    let src = include_str!("fixtures/nested_try/main.lu");
+    let tc = check_one(src);
+    assert_eq!(codes(&tc), ["E0604"], "{:?}", tc.not_yet);
+    assert!(tc.not_yet.is_empty());
+    let diag = &tc.diagnostics[0];
+    let span = diag.span();
+    assert_eq!(&src[span.lo as usize..span.hi as usize], "read(x)?");
+    assert_eq!(
+        diag.message,
+        "`?` propagates an error, but `inner` cannot fail"
+    );
+    assert_eq!(diag.secondary.len(), 1);
+    let name = diag.secondary[0].span;
+    assert_eq!(&src[name.lo as usize..name.hi as usize], "inner");
+    assert!(diag.suggestions.is_empty(), "do not edit the enclosing row");
+}
