@@ -104,7 +104,7 @@ fn source_token(
             return Err(Stop::Root);
         }
         if read.start < write.end && write.start < read.end {
-            return Err(Stop::Overlap);
+            return Ok(store[2]);
         }
         tok = store[2];
     }
