@@ -40,7 +40,7 @@ fn cell(f: &Function, mut p: Value, token: Value) -> Result<(Value, std::ops::Ra
                 }
                 let size = analysis::const_int(f, args[0]).ok_or(Stop::Root)?;
                 let end = off.checked_add(8).ok_or(Stop::Bounds)?;
-                if end > size {
+                if end > size + 8 {
                     return Err(Stop::Bounds);
                 }
                 return Ok((p, off..end));
