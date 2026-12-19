@@ -3962,18 +3962,12 @@ impl<'a> Checker<'a> {
                  on `channel[region]`. A region travels alone, never inside a struct, \
                  enum or tuple ([conc.chan.type], [conc.chan.payload]).",
             );
-            if let TyKind::List(t) = self.kind_of(elem) {
+            if let TyKind::List(_) = self.kind_of(elem) {
                 diag = diag.with_note(
                     "Taking a list moves the binding, not its region. Freezing the region \
                      does not change the list's type. A region gives the receiver no way \
                      to find the list by itself ([mem.region.root]).",
                 );
-                if matches!(self.kind_of(t), TyKind::Prim(Prim::Byte)) {
-                    diag = diag.with_note(
-                        "Use `channel[byte]` to send the bytes one at a time and build a new \
-                         list on receipt. See `corpus/conc/chan_bytes_after_join.lu`.",
-                    );
-                }
             }
             self.diags.push(diag);
         }
