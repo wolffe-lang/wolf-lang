@@ -8,8 +8,10 @@ error[E1102]: `List[int]` cannot be sent through a channel
 2 |     let ch = channel[List[int]](1)
   |                      ^^^^^^^^^ not a sendable payload type
   |
-  = note: channel payloads must be `Copy` data, `imm` data, a region value (the send is its affine
-    move), a `sync` type, or a struct, enum or tuple whose every field is one of those
-    ([conc.chan.type], [conc.chan.payload]) — sending anything else would give two tasks one
-    mutable value. D14's verbs are the ways out: `move` the data into a region and send the
-    region, `freeze` it into shareable `imm` data, or guard it with a `Mutex`.
+  = note: Send `Copy` data or a `sync` value, or share frozen data by passing it to a proc. To
+    transfer a closed, disconnected region, send `move r` on `channel[region]`. A region
+    travels alone, never inside a struct, enum or tuple ([conc.chan.type],
+    [conc.chan.payload]).
+  = note: Taking a list moves the binding, not its region. Freezing the region does not change the
+    list's type. A region gives the receiver no way to find the list by itself
+    ([mem.region.root]).

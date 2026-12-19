@@ -2277,21 +2277,25 @@ Fixtures: crates/wolf_diag/tests/snapshots/render_snapshots__teach_note_grouped.
 
 ## E1102 — this channel's payload type is not sendable
 
-`channel[T](n)` carries values between tasks, so `T` must be safe to
-hand across a task boundary: `Copy` data, `imm` data, a region value
-(the send is its affine `move`), a `sync` type ([conc.chan.type]), or
-a struct, enum or tuple whose every field is one of those — a payload
-is any value the type system can move, the channel owns it in flight
-and the receiver takes it on `recv` ([conc.chan.payload]). The payload
-type here is none of those — sending it would either alias one
-mutable value from two tasks or silently copy something whose
-identity matters; a `List` field is the usual reason, since a list is
-region-interior storage. D14's three verbs are the ways out: `move`
-the data into a region and send the region, `freeze` it into `imm`
-data that shares by reference, or wrap it in a `sync` type such as a
-`Mutex` and share that.
+A channel checks its payload type when you create it, before any send.
+Use `Copy` data or a `sync` value. A struct, enum or tuple can carry
+sendable fields, but never a region value ([conc.chan.type],
+[conc.chan.payload]).
 
-Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__conc__chan_struct_payload.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__conc__chan_unsendable.snap, crates/wolf_sema/tests/snapshots/conc_diagnostics__e1102_unsendable_payload.snap
+Taking a `List` moves the binding, not its region. Freezing a region
+makes its data immutable (`imm`), but does not change the type of the
+list. You can share a frozen list by passing it to a proc for reading
+([conc.proc.arg]); you cannot create `channel[List[byte]]` that way.
+To send arbitrary bytes, use `channel[byte]` and rebuild the list on
+the receiving side. See `corpus/conc/chan_bytes_after_join.lu`.
+
+To transfer a whole region, send `move r` on `channel[region]` once
+`r` is closed and disconnected from the sender's other data. The
+receiver owns the region, not a reference to any particular list
+inside it ([conc.chan.move], [mem.region.root]). See
+`corpus/conc/chan_region_after_join.lu`.
+
+Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__conc__chan_struct_payload.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__conc__chan_unsendable.snap, crates/wolf_sema/tests/snapshots/conc_diagnostics__e1102_byte_buffer.snap, crates/wolf_sema/tests/snapshots/conc_diagnostics__e1102_unsendable_payload.snap
 
 ## E1103 — `when` blocks do not nest
 
