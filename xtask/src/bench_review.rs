@@ -134,7 +134,7 @@ pub fn exceptions(
                 part.is_empty()
                     || !part
                         .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'*'))
             })
         {
             return Err(format!("not one exact counter: {key}"));
