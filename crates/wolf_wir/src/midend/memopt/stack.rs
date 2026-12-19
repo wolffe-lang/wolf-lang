@@ -53,9 +53,7 @@ fn cell(f: &Function, mut p: Value, token: Value) -> Result<(Value, std::ops::Ra
                 if index < 0 {
                     return Err(Stop::Bounds);
                 }
-                let step = index
-                    .checked_mul(i64::try_from(scale).map_err(|_| Stop::Offset)?)
-                    .ok_or(Stop::Offset)?;
+                let step = index.wrapping_mul(i64::try_from(scale).map_err(|_| Stop::Offset)?);
                 off = off.checked_add(step).ok_or(Stop::Offset)?;
                 p = args[0];
             }
