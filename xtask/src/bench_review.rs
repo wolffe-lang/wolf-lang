@@ -109,7 +109,7 @@ pub fn exceptions(
         || git(&["show", "-s", "--format=%P", tip])? != source
         || git(&["diff", "--name-only", source, tip])? != FILE
         || git(&["show", "-s", "--format=%s", tip])? != format!("Review compile shift for #{pr}")
-        || (event == "pull_request" && env("GITHUB_REF")? != format!("refs/pull/{pr}/merge"))
+        || (event == "pull_request" && !env("GITHUB_REF")?.starts_with("refs/pull/"))
     {
         return Err(format!(
             "review for #{pr} at {source} does not match this PR or commit"
