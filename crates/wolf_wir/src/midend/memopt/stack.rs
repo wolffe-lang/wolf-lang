@@ -49,7 +49,7 @@ fn cell(f: &Function, mut p: Value, token: Value) -> Result<(Value, std::ops::Ra
                 let Aux::Scale(scale) = data.aux else {
                     return Err(Stop::Offset);
                 };
-                let index = analysis::const_int(f, args[1]).ok_or(Stop::Offset)?;
+                let index = analysis::const_int(f, args[1]).unwrap_or(1);
                 if index < 0 {
                     return Err(Stop::Bounds);
                 }
