@@ -6,10 +6,6 @@
 
 fn give(out: channel[region]) -> !int {
     let r = region()
-    in r {
-        var xs = List[byte]()
-        (mut xs).push(255 as byte)
-    }
     out.send(move r)?
     0
 }
