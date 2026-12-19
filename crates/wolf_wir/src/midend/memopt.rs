@@ -86,6 +86,13 @@ pub(crate) fn run(
     run_managed(m, fid, "memopt", verify_each, |f, view, ctx| {
         let foreign = foreign_roles(f, view);
         let exhaustive = exhaustive_regions(f, view);
+        for &b in &f.layout {
+            for &i in &f.blocks[b].insts {
+                if f.insts[i].op == Opcode::IaddChk {
+                    f.insts[i].op = Opcode::IaddWrap;
+                }
+            }
+        }
         let mut changed = false;
         changed |= rle_and_forward(f, view, &foreign, &exhaustive, stats);
         changed |= dse_dying_regions(f, view, ctx, stats);
