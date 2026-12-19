@@ -53,6 +53,7 @@ conc/cancel_sibling.lu: lowers
 conc/capture_mut_arg.lu: not mem-clean (pre-wir rungs own it)
 conc/capture_mut_lend.lu: not mem-clean (pre-wir rungs own it)
 conc/capture_write_assign.lu: not mem-clean (pre-wir rungs own it)
+conc/chan_bytes_after_join.lu: lowers
 conc/chan_closed_row.lu: lowers
 conc/chan_default_rendezvous.lu: lowers
 conc/chan_drain_after_inclusive_loop.lu: lowers
@@ -60,6 +61,7 @@ conc/chan_param_for.lu: lowers
 conc/chan_payload_escape.lu: not mem-clean (pre-wir rungs own it)
 conc/chan_payload_escape_proc.lu: not mem-clean (pre-wir rungs own it)
 conc/chan_payload_proc_param.lu: lowers
+conc/chan_region_after_join.lu: lowers
 conc/chan_root_task.lu: lowers
 conc/chan_send_closed_row.lu: lowers
 conc/chan_sent_arg_bound.lu: not mem-clean (pre-wir rungs own it)
