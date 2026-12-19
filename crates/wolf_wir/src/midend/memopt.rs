@@ -75,8 +75,6 @@ use crate::verify::{Invalidation, PassCtx, VerifyError};
 use super::analysis;
 use super::{ModView, OptStats, run_managed};
 
-mod stack;
-
 pub(crate) fn run(
     m: &mut Module,
     fid: FuncId,
@@ -692,13 +690,9 @@ fn rle_and_forward(
                     let (p, tok) = (args[0], args[1]);
                     let res = f.vpool.get(f.insts[inst].results)[0];
                     let ty = f.value_ty(res);
-                    let hit = avail.get(&(tok, p, ty)).or_else(|| {
-                        let old = stack::earlier(f, view, exhaustive, inst)?;
-                        avail
-                            .get(&(old, p, ty))
-                            .filter(|v| matches!(v.2, Src::Store))
-                    });
-                    if let Some((val, src)) = stack::reaching(hit, &doms, b) {
+                    if let Some(&(val, owner, src)) = avail.get(&(tok, p, ty))
+                        && doms.dominates(owner, b)
+                    {
                         repl.insert(res, val);
                         match src {
                             Src::Load => stats.loads_eliminated += 1,
