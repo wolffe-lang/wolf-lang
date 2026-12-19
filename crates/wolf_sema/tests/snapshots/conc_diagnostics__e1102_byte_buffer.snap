@@ -1,0 +1,19 @@
+---
+source: crates/wolf_sema/tests/conc_diagnostics.rs
+expression: "render_types(&[(&[], \"main.lu\", src)])"
+---
+error[E1102]: `List[byte]` cannot be sent through a channel
+ --> mem:///main.lu:2:22
+  |
+2 |     let ch = channel[List[byte]](1)
+  |                      ^^^^^^^^^^ not a sendable payload type
+  |
+  = note: Send `Copy` data or a `sync` value, or share frozen data by passing it to a proc. To
+    transfer a closed, disconnected region, send `move r` on `channel[region]`. A region
+    travels alone, never inside a struct, enum or tuple ([conc.chan.type],
+    [conc.chan.payload]).
+  = note: Taking a list moves the binding, not its region. Freezing the region does not change the
+    list's type. A region gives the receiver no way to find the list by itself
+    ([mem.region.root]).
+  = note: Use `channel[byte]` to send the bytes one at a time and build a new list on receipt. See
+    `corpus/conc/chan_bytes_after_join.lu`.
