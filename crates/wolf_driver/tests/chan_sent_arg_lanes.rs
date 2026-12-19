@@ -631,3 +631,15 @@ fn the_sound_neighbours_with_tasks_still_run() {
         true,
     );
 }
+
+// The checked machine must run both examples, just like the compiled
+// machines and lupin. Neither example sends a List as a payload.
+#[test]
+fn byte_messages_survive_the_writer() {
+    runs(&corpus("conc/chan_bytes_after_join.lu"), "2 0 255\n", false);
+}
+
+#[test]
+fn a_moved_region_keeps_its_charge_after_join() {
+    runs(&corpus("conc/chan_region_after_join.lu"), "", false);
+}
