@@ -9,7 +9,7 @@ use crate::types::I64;
 // Both walks are bounded: a long spill or a deep address must not turn
 // every load into another linear walk of the function. Eight covers
 // small records and nested offsets; a miss just leaves the load alone.
-const LIMIT: usize = 8;
+const LIMIT: usize = 9;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Stop {
