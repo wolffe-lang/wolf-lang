@@ -490,10 +490,7 @@ pub(crate) fn exhaustive_regions(f: &Function, view: &ModView) -> HashSet<u32> {
         }
     }
     // Rule 2.
-    let mut out: HashSet<u32> = rooted
-        .into_iter()
-        .filter(|&r| !analysis::region_pointers(f, view.types, r).escapes)
-        .collect();
+    let mut out: HashSet<u32> = rooted;
     // Lent regions: exhaustive together or not at all.
     if let Some(entry) = f.entry()
         && !entry_ptrs_escape(f, entry)
