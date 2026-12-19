@@ -1,0 +1,39 @@
+struct Inner { left: int, right: int }
+struct State { flag: bool, pair: Inner, tail: int, xs: List[int] }
+
+fn put(mut value: int, n: int) { value = n }
+
+fn advance(mut s: State) {
+    s.pair.right = s.pair.right + 1
+}
+
+fn pair_sum(p: Inner) -> int { p.left + p.right }
+
+fn total(s: State) -> int {
+    s.pair.left + s.pair.right + s.tail + s.xs.len
+}
+
+fn probe(mut s: State) {
+    let before = s.pair.right
+    advance(mut s)
+    let after = s.pair.right
+    put(mut s.tail, s.pair.right)
+    let lent = s.tail
+    let sibling = {
+        s.pair.left = 19
+        s.pair.right
+    }
+    let lone = s.pair.left
+    let whole = total(s)
+    let length = s.xs.len
+    let pair = pair_sum(s.pair)
+    let item = s.xs[1]
+    print("{before} {after} {lent} {sibling} {lone} {whole} {length} {pair} {item}")
+}
+
+fn main() -> int {
+    var s = State { flag: true, pair: Inner { left: 3, right: 7 }, tail: 41, xs: [23, 31] }
+    probe(mut s)
+    print("{s.flag} {s.pair.left} {s.pair.right} {s.tail} {s.xs[1]}")
+    0
+}
