@@ -139,7 +139,7 @@ pub fn exceptions(
         {
             return Err(format!("not one exact counter: {key}"));
         }
-        if today.as_str() >= until {
+        if today.as_str() == until {
             return Err(format!("expired review for {key} on {until} UTC"));
         }
         let (Ok(old), Ok(new)) = (old.parse::<u64>(), new.parse::<u64>()) else {
