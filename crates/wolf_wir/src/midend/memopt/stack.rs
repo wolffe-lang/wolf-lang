@@ -77,7 +77,13 @@ fn source_token(
     let TypeData::Mem(r) = view.types.get(f.value_ty(tok)) else {
         return Err(Stop::Root);
     };
-    let (root, read) = cell(f, p, tok)?;
+    let (root, read) = match cell(f, p, tok) {
+        Err(Stop::Root) if analysis::def_inst(f, p).is_none() => {
+            let i = analysis::def_inst(f, tok).ok_or(Stop::Root)?;
+            return f.vpool.get(f.insts[i].args).get(2).copied().ok_or(Stop::Root);
+        }
+        other => other?,
+    };
     // A tokenless user of an escaped pointer can also write the slot.
     // Conversely, even on a private chain, never look through a call
     // result or a block parameter to guess an earlier version.
