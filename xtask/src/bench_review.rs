@@ -95,7 +95,6 @@ pub fn exceptions(
     };
     let (pr, source, until, reason) = (*pr, *source, *until, *reason);
     if !valid_day(until)
-        || reason.trim().is_empty()
         || reason.chars().any(char::is_control)
         || pr
             .parse::<u64>()
