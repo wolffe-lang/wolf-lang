@@ -1481,3 +1481,74 @@ b0:
     assert!(out.contains("call @reader"), "{out}");
     assert_eq!(out.matches("va.start").count(), 1, "{out}");
 }
+
+/// The two legal ways of writing the address of the third field must
+/// both leave the first field available, even in a successor block.
+#[test]
+fn memopt_forwards_disjoint_stack_fields() {
+    for last in ["%p, %two, 8", "%q, %one, 8"] {
+        let src = format!(
+            "fn @f(i64) -> i64 {{
+            b0(%x: i64):
+              %size = iconst.i64 24
+              %one = iconst.i64 1
+              %two = iconst.i64 2
+              %p: ptr, %m: mem.r0 = stack.alloc %size
+              %q = ptr.off %p, %one, 8
+              %r = ptr.off {last}
+              %a = store.i64 %x, %p, %m
+              %b = store.i64 %two, %q, %a
+              %c = store.i64 %one, %r, %b
+              jmp b1
+            b1:
+              %i = load.i64 %p, %c
+              %j = load.i64 %q, %c
+              %sum = iadd.chk %i, %j
+              %d = store.i64 %sum, %p, %c
+              %e = store.i64 %one, %q, %d
+              %k = load.i64 %p, %e
+              ret %k
+            }}\n"
+        );
+        let (out, stats) = one_pass(&src, "memopt");
+        assert_eq!(stats.stores_forwarded, 3, "sibling loads: {out}");
+        assert_eq!(stats.dead_stores, 5, "{out}");
+        assert!(!out.contains("load.") && !out.contains("store."), "{out}");
+        assert!(
+            out.contains("iadd.chk %0,"),
+            "keep the dynamic check: {out}"
+        );
+    }
+}
+
+/// Inlining the mutating callee exposes stores of known values in the
+/// caller. The final simplify pass can now prove 1 + 9 + 2 is safe.
+#[test]
+fn inline_mut_fields_keep_independent_values() {
+    let src = "fn @add(mut ptr, mem.r0) -> i64 {
+        b0(%ptr: ptr, %tok: mem.r0):
+          %old = load.i64 %ptr, %tok
+          %nine = iconst.i64 9
+          %new = iadd.chk %old, %nine
+          %out = store.i64 %new, %ptr, %tok
+          ret %new
+        }
+        fn @main() -> i64 {
+        b0:
+          %size = iconst.i64 16
+          %one = iconst.i64 1
+          %two = iconst.i64 2
+          %p: ptr, %m: mem.r0 = stack.alloc %size
+          %q = ptr.off %p, %one, 8
+          %a = store.i64 %one, %p, %m
+          %b = store.i64 %two, %q, %a
+          %changed, %c = call @add(%p, %b)
+          %unchanged = load.i64 %q, %c
+          %total = iadd.chk %changed, %unchanged
+          ret %total
+        }\n";
+    let (out, stats) = pipeline(src);
+    assert_eq!(stats.inlined_calls, 1, "{out}");
+    assert!(out.contains("iconst.i64 12"), "inlined siblings: {out}");
+    assert!(!out.contains("load.") && !out.contains("store."), "{out}");
+}
