@@ -10,6 +10,7 @@ use xtask::corpus::{self, Directives};
 use xtask::release::{self as rel, ReadBack};
 use xtask::stats;
 
+mod bench_review;
 mod bench_t1;
 mod ritual;
 
@@ -143,7 +144,9 @@ fn main() -> ExitCode {
                 "       cargo xtask bench --track=<runtime|compile|t1|irvolume> [--runs=N] [--out=FILE]"
             );
             eprintln!("                         [--kernels=a,b]   (t1 only)");
-            eprintln!("       cargo xtask bench diff <baseline.jsonl> <candidate.jsonl> [--gate]");
+            eprintln!(
+                "       cargo xtask bench diff <baseline.jsonl> <candidate.jsonl> [--gate [--reviewed]]"
+            );
             eprintln!("       cargo xtask bench gate <t1.jsonl>    (the M2 verdict, nightly)");
             eprintln!("       cargo xtask bench ritual [--out-dir=DIR] [--dry-run]");
             eprintln!(
@@ -3198,6 +3201,21 @@ fn bench_diff(args: &[String]) -> ExitCode {
     };
     let b = group(base);
     let c = group(cand);
+    let reviewed = if args.iter().any(|a| a == "--reviewed") {
+        if !gate {
+            eprintln!("bench diff: --reviewed requires --gate");
+            return ExitCode::from(2);
+        }
+        match bench_review::exceptions(&b, &c, cand) {
+            Ok(rows) => rows,
+            Err(e) => {
+                eprintln!("bench diff: {e}; gate failed");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        BTreeMap::new()
+    };
     let mut regressions = 0u32;
     for (key, bvals) in &b {
         let Some(cvals) = c.get(key) else {
@@ -3243,7 +3261,11 @@ fn bench_diff(args: &[String]) -> ExitCode {
                 };
                 eprintln!("  {key}: {dir} {delta_pct:+.1}%{tag}");
                 if regressed && !hw_sensitive {
-                    regressions += 1;
+                    if let Some(reason) = reviewed.get(key) {
+                        eprintln!("bench diff: EXCEPTION APPLIED {key} {reason}");
+                    } else {
+                        regressions += 1;
+                    }
                 }
             }
             None => eprintln!("  {key}: empty sample"),
