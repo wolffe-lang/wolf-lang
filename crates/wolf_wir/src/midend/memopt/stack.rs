@@ -91,7 +91,7 @@ fn source_token(
         }
         let store = f.vpool.get(f.insts[i].args);
         if f.value_ty(store[0]) != I64 {
-            return Err(Stop::Type);
+            return Ok(store[2]);
         }
         if store[1] == p {
             return Ok(tok);
