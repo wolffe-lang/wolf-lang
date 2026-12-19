@@ -50,7 +50,7 @@ fn cell(f: &Function, mut p: Value, token: Value) -> Result<(Value, std::ops::Ra
                     return Err(Stop::Offset);
                 };
                 let index = analysis::const_int(f, args[1]).ok_or(Stop::Offset)?;
-                if index < 0 {
+                if index < -1 {
                     return Err(Stop::Bounds);
                 }
                 let step = index
