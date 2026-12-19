@@ -85,7 +85,11 @@ fn source_token(
         return Err(Stop::Escape);
     }
     for skipped in 0..=LIMIT {
-        let i = analysis::def_inst(f, tok).ok_or(Stop::Join)?;
+        let Some(i) = analysis::def_inst(f, tok) else {
+            let store = f.layout.iter().flat_map(|&b| &f.blocks[b].insts)
+                .copied().find(|&s| f.insts[s].op == Opcode::Store).ok_or(Stop::Join)?;
+            return Ok(f.vpool.get(f.insts[store].results)[0]);
+        };
         if f.insts[i].op != Opcode::Store {
             return Err(Stop::Producer);
         }
