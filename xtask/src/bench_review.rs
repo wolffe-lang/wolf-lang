@@ -152,6 +152,9 @@ pub fn exceptions(
         }
         let a = base.get(key).map(Vec::as_slice).unwrap_or_default();
         let b = candidate.get(key).map(Vec::as_slice).unwrap_or_default();
+        if a == b {
+            return Ok(applied);
+        }
         if a != [old as f64]
             || b != [new as f64]
             || !matches!(
