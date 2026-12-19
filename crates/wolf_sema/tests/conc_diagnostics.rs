@@ -167,6 +167,33 @@ fn e1102_unsendable_payload() {
     );
 }
 
+/// The constructor checks the payload type, before either form of send.
+/// Neither taking the binding nor freezing the backing storage changes it.
+#[test]
+fn e1102_byte_buffer() {
+    let taken = r#"fn main() -> !int {
+    let ch = channel[List[byte]](1)
+    let data = "sample".bytes()
+    ch.send(take data)?
+    0
+}
+"#;
+    let frozen = r#"fn main() -> !int {
+    let ch = channel[List[byte]](1)
+    let data = freeze region { "sample".bytes() }
+    ch.send(data)?
+    0
+}
+"#;
+    for src in [taken, frozen] {
+        let report = render_types(&[(&[], "main.lu", src)]);
+        assert_eq!(report.matches("error[E1102]").count(), 1, "{report}");
+        assert!(report.contains("`channel[byte]`"), "{report}");
+        assert!(report.contains("chan_bytes_after_join.lu"), "{report}");
+    }
+    snap_one("e1102_byte_buffer", taken);
+}
+
 /// The sendable shapes type clean: `Copy` scalars, `str`, region
 /// values, sync types — and `channel[int]()` with no capacity is the
 /// rendezvous default ([conc.chan.default]).
