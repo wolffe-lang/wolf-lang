@@ -520,3 +520,6 @@ fn mangled_symbol_characters_survive_object_emission() {
         );
     }
 }
+
+#[path = "fixtures/stack_fields.rs"]
+mod stack_fields;
