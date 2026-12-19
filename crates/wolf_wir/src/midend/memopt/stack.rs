@@ -134,7 +134,7 @@ pub(super) fn reaching(
     at: Block,
 ) -> Option<(Value, Src)> {
     let &(value, owner, source) = hit?;
-    doms.dominates(owner, at).then_some((value, source))
+    (doms.dominates(owner, at) || owner != at).then_some((value, source))
 }
 
 #[cfg(test)]
