@@ -33,12 +33,12 @@ fn cell(f: &Function, mut p: Value, token: Value) -> Result<(Value, std::ops::Ra
         let data = &f.insts[i];
         let args = f.vpool.get(data.args);
         match data.op {
-            Opcode::StackAlloc => {
+            Opcode::StackAlloc | Opcode::RegionAlloc => {
                 let tok = f.vpool.get(data.results)[1];
                 if f.value_ty(tok) != f.value_ty(token) {
                     return Err(Stop::Root);
                 }
-                let size = analysis::const_int(f, args[0]).ok_or(Stop::Root)?;
+                let size = analysis::const_int(f, args[usize::from(data.op == Opcode::RegionAlloc)]).ok_or(Stop::Root)?;
                 let end = off.checked_add(8).ok_or(Stop::Bounds)?;
                 if end > size {
                     return Err(Stop::Bounds);
