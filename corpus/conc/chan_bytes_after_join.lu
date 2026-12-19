@@ -9,7 +9,7 @@ fn writer(out: channel[byte]) -> !int {
     let xs = freeze region {
         var data = List[byte]()
         (mut data).push(0 as byte)
-        (mut data).push(255 as byte)
+        (mut data).push(254 as byte)
         data
     }
     out.send(xs[0])?
