@@ -342,6 +342,9 @@ jobs:
       WOLF_STATIC_ENTRY_REQUIRE: "1"
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The merge ref, the reviewed PR head and its compiler parent.
+          fetch-depth: 3
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -462,12 +465,14 @@ jobs:
             # regression vs the nightly baseline BLOCKS merge.
             cbase=$(ls -1 /tmp/bench-data/data/*/compile.jsonl 2>/dev/null | sort | tail -1)
             if [ -n "$cbase" ]; then
-              cargo xtask bench diff "$cbase" bench-results/pr-compile.jsonl --gate
+              cargo xtask bench diff "$cbase" bench-results/pr-compile.jsonl --gate --reviewed
             else
               echo "no compile baseline yet — the gate arms with the first nightly"
+              test ! -e bench/compile-exceptions.tsv || { echo 'No baseline for compile review'; exit 1; }
             fi
           else
             echo "no bench-data branch yet — skipping baseline diff"
+            test ! -e bench/compile-exceptions.tsv || { echo 'No data branch for compile review'; exit 1; }
           fi
       - uses: actions/upload-artifact@v4
         with:

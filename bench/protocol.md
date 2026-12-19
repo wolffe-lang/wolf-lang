@@ -402,3 +402,28 @@ exists to catch, and the one nobody catches by accident because it
 flatters us. The kernel stays as it is, its number is reported as what
 it is (two folded arithmetic loops), and what it would take to measure
 the thesis is in the ledger under G7.
+
+### Reviewed compile-counter changes
+
+`cargo xtask bench diff BASE CANDIDATE --gate` remains strict. The hosted
+compile comparison adds `--reviewed`. A reduction in attempted work can
+reduce successful peephole hits too. For that case only, review the exact
+counter change alongside a comparison of surviving work. This does not
+edit the nightly data or the runtime kernel exceptions.
+
+After review, end the PR with one commit titled `Review compile shift for
+#N` that changes only `bench/compile-exceptions.tsv`. Its first line has
+five tab-separated fields: `review`, the numeric PR number, the full SHA
+of the immediately preceding compiler commit, an exclusive UTC expiry
+(`YYYY-MM-DD`), and the reason with evidence. Each following line has
+four fields: `decrease`, one exact `bench/compile/lang/metric_hits` key,
+its old integer value and its new integer value. No ranges, patterns,
+duplicate keys or unused entries. Both samples must be singletons, and
+the normal significance test must flag that exact decrease.
+
+The file is read from Git. The gate checks the PR number, the parent and
+the tested tree, and logs every applied line. Any further change requires
+a fresh review. Only the PR introducing or replacing the file and its
+fast-forward onto trunk can use it. An inherited or deleted file grants
+nothing. Rebase before writing the receipt, and replace it rather than
+appending another review. The next nightly still measures trunk normally.
