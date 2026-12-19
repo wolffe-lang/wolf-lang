@@ -87,7 +87,7 @@ fn source_token(
     for skipped in 0..=LIMIT {
         let i = analysis::def_inst(f, tok).ok_or(Stop::Join)?;
         if f.insts[i].op != Opcode::Store {
-            return Err(Stop::Producer);
+            return f.vpool.get(f.insts[i].args).last().copied().ok_or(Stop::Producer);
         }
         let store = f.vpool.get(f.insts[i].args);
         if f.value_ty(store[0]) != I64 {
