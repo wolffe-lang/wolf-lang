@@ -3950,24 +3950,32 @@ impl<'a> Checker<'a> {
         if !self.sendable(elem) {
             let shown = self.show(elem);
             let span = ty_nodes.first().map(|n| n.span).unwrap_or(e.span);
-            self.diags.push(
-                Diagnostic::error(
-                    codes::E1102,
-                    span,
-                    format!("`{shown}` cannot be sent through a channel"),
-                )
-                .with_label("not a sendable payload type")
-                .with_note(
-                    "channel payloads must be `Copy` data, `imm` data, a region \
-                     value (the send is its affine move), a `sync` type, or a \
-                     struct, enum or tuple whose every field is one of those \
-                     ([conc.chan.type], [conc.chan.payload]) — sending anything \
-                     else would give two tasks one mutable value. D14's verbs are \
-                     the ways out: `move` the data into a region and send the \
-                     region, `freeze` it into shareable `imm` data, or guard it \
-                     with a `Mutex`.",
-                ),
+            let mut diag = Diagnostic::error(
+                codes::E1102,
+                span,
+                format!("`{shown}` cannot be sent through a channel"),
+            )
+            .with_label("not a sendable payload type")
+            .with_note(
+                "Send `Copy` data or a `sync` value, or share frozen data by passing it \
+                 to a proc. To transfer a closed, disconnected region, send `move r` \
+                 on `channel[region]`. A region travels alone, never inside a struct, \
+                 enum or tuple ([conc.chan.type], [conc.chan.payload]).",
             );
+            if let TyKind::List(t) = self.kind_of(elem) {
+                diag = diag.with_note(
+                    "Taking a list moves the binding, not its region. Freezing the region \
+                     does not change the list's type. A region gives the receiver no way \
+                     to find the list by itself ([mem.region.root]).",
+                );
+                if matches!(self.kind_of(t), TyKind::Prim(Prim::Byte)) {
+                    diag = diag.with_note(
+                        "Use `channel[byte]` to send the bytes one at a time and build a new \
+                         list on receipt. See `corpus/conc/chan_bytes_after_join.lu`.",
+                    );
+                }
+            }
+            self.diags.push(diag);
         }
         let arg_nodes: Vec<_> = args.into_iter().flat_map(|a| a.args()).collect();
         match arg_nodes.as_slice() {
