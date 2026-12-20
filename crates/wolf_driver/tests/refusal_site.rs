@@ -1,6 +1,7 @@
 //! s259 (#889, #890): refusals keep their source identity; a typo in a
 //! container's type arguments is E0301 on every machine, not a refusal.
 //! s266 (#932): an `else` fallback that swallowed a range says so.
+//! wolf-lang#1480: a proc result beyond the int slot names the hand-backs.
 mod lane_exit;
 
 use std::path::{Path, PathBuf};
@@ -255,6 +256,93 @@ fn an_else_fallback_range_names_the_fallback_and_says_to_parenthesise() {
             "{name}: {rec}"
         );
         assert!(rec.get("x-unsupported-note").is_none(), "{name}: {rec}");
+    }
+}
+
+/// wolf-lang#1480: a proc's join hands back an integer or `()`. Any
+/// other completion type stays a ledger refusal (exit 4, `unsupported`)
+/// under its unchanged name, and carries a note naming the two
+/// supported hand-backs, on the build and in every lane's record.
+#[test]
+fn a_proc_result_beyond_an_integer_is_refused_with_the_hand_back_note() {
+    const CONSTRUCT: &str = "proc completion values beyond the int slot";
+    const NOTE: &str = "A proc's join hands back an integer or `()`. To hand back bytes, \
+                        send them on a `channel[byte]` before the proc exits and rebuild the \
+                        list after the join (see `corpus/conc/chan_bytes_after_join.lu`); to \
+                        hand back storage, move a closed region on `channel[region]`.";
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/proc_result");
+    let dir = Scratch::new("proc-result");
+    // One directory each: a directory is one module (D32).
+    for (name, spawn) in [
+        ("list", "spawn proc work(take \"sample\".bytes())"),
+        ("byte", "spawn proc high()"),
+        ("bool", "spawn proc ready()"),
+    ] {
+        let entry = fixtures.join(name).join("main.lu");
+        let src = std::fs::read_to_string(&entry).unwrap();
+        let out = build(&entry, &dir.path().join(format!("{name}-out")), None);
+        let stderr = after_notes(&out.stderr);
+        assert_eq!(out.status.code(), Some(4), "{name}: {stderr}");
+        assert!(
+            stderr.starts_with(&format!(
+                "wolf build: cannot compile this yet — {CONSTRUCT}"
+            )),
+            "{name}: {stderr}"
+        );
+        assert!(stderr.contains(spawn), "{name}: {stderr}");
+        assert!(
+            stderr.contains(&format!("= note: {NOTE}")),
+            "hand-back note under the refusal, {name}: {stderr}"
+        );
+        let lo = src.find(spawn).unwrap();
+        for lane in ["--checked", "--native", "--release"] {
+            let Some(rec) = record(&entry, lane, None) else {
+                continue;
+            };
+            assert_eq!(rec["verdict"], "unsupported", "{name} {lane}: {rec}");
+            assert_eq!(rec["phase_reached"], "resolve", "{name} {lane}: {rec}");
+            assert_eq!(
+                rec["diagnostics"],
+                serde_json::json!([]),
+                "{name} {lane}: {rec}"
+            );
+            assert_eq!(
+                rec["x-unsupported-construct"], CONSTRUCT,
+                "{name} {lane}: {rec}"
+            );
+            assert_eq!(
+                rec["x-unsupported-span"],
+                serde_json::json!([lo, lo + spawn.len()]),
+                "{name} {lane}: {rec}"
+            );
+            assert_eq!(
+                rec["x-unsupported-note"], NOTE,
+                "hand-back note in the record, {name} {lane}: {rec}"
+            );
+        }
+    }
+}
+
+/// The completions the refusal leaves alone: an `int` proc and a
+/// fallible `!int` proc still join, with no refusal on any lane.
+#[test]
+fn a_proc_that_returns_an_integer_still_joins() {
+    for (rel, stdout) in [
+        ("conc/proc_join_value.lu", "42 7\n"),
+        ("conc/chan_bytes_after_join.lu", "2 0 255\n"),
+    ] {
+        let entry = corpus(rel);
+        for lane in ["--checked", "--native", "--release"] {
+            let Some(rec) = record(&entry, lane, None) else {
+                continue;
+            };
+            assert_eq!(rec["verdict"], "exit(0)", "{rel} {lane}: {rec}");
+            assert_eq!(rec["stdout_inline"], stdout, "{rel} {lane}: {rec}");
+            assert!(
+                rec.get("x-unsupported-construct").is_none(),
+                "{rel} {lane}: {rec}"
+            );
+        }
     }
 }
 

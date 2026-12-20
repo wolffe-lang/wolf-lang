@@ -1,0 +1,10 @@
+fn high() -> byte {
+    255 as byte
+}
+
+fn main() -> !int {
+    let p = spawn proc high()
+    let b = p.join() else |_| { return 1 }
+    print("{b}")
+    0
+}

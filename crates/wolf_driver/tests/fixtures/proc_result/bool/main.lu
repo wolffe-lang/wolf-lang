@@ -1,0 +1,10 @@
+fn ready() -> bool {
+    true
+}
+
+fn main() -> !int {
+    let p = spawn proc ready()
+    let ok = p.join() else |_| { return 1 }
+    print("{ok}")
+    0
+}
