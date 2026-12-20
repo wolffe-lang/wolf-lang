@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **E1102 points byte list senders to a working example**
+  (wolf-lang#1481). `channel[List[byte]]` is still refused, whether the
+  list is taken or frozen before the send. The error now says that
+  taking a list moves the binding, not its region, and points to
+  `corpus/conc/chan_bytes_after_join.lu`, which sends the bytes one at a
+  time on `channel[byte]` and rebuilds the list after the writer exits.
+  `corpus/conc/chan_region_after_join.lu` shows the other supported
+  hand-back: moving a closed region on `channel[region]`.
+
 - **`wolf conform-run --phase=wir` stops after WIR verification**
   (wolf-lang#1456). It no longer runs the program when `--checked`,
   `--native`, `--release` or an environment variable selects a machine.
