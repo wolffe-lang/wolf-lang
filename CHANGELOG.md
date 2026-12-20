@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A refused proc result names the supported hand-backs**
+  (wolf-lang#1480). A proc's join still hands back only an integer or
+  `()`, and any other result type is still refused as unsupported
+  (exit 4). The refusal now carries a note: send bytes on a
+  `channel[byte]` before the proc exits and rebuild the list after the
+  join, or move a closed region on `channel[region]`. `[conc.proc.join]`
+  and the agents' guide state the same limit.
+
 - **E1102 points byte list senders to a working example**
   (wolf-lang#1481). `channel[List[byte]]` is still refused, whether the
   list is taken or frozen before the send. The error now says that
