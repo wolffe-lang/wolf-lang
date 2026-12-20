@@ -1,0 +1,11 @@
+fn work(take data: List[byte]) -> List[byte] {
+    var out = data
+    (mut out).push(33 as byte)
+    out
+}
+
+fn main() -> int {
+    let p = spawn proc work(take "sample".bytes())
+    let result = p.join() else List[byte]()
+    result.len
+}
