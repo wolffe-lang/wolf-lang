@@ -465,6 +465,16 @@ premise by construction.
   (Stated for wolf-lang#671. Tying a reason's life to the region the
   proc was spawned in would remove the cost, and is a separate
   question, because it changes which programs are legal.)
+  **What a proc can return, stated.** At v1 the completion value `T`
+  is an integer type or `()`, carried in that one word. wolf answers
+  any other `T` as unsupported (`[conf.exit.refused]`): a refusal, not
+  a rejection. A proc with bytes to hand back sends them on a
+  `channel[byte]` before it exits, and the spawner reads them after the
+  join (`corpus/conc/chan_bytes_after_join.lu`). A proc with storage to
+  hand back moves a closed region on `channel[region]`
+  (`[conc.chan.move]`). The receiver owns the region and its charge,
+  but has no way to find a list inside it (`[mem.region.root]`,
+  `corpus/conc/chan_region_after_join.lu`). (Stated for wolf-lang#1480.)
 - `[conc.proc.arg]` A `spawn proc` argument crosses into a domain
   that outlives the spawner, so it is **moved** — with one exception:
   FROZEN data is **shared, not moved**. `[mem.region.freeze.1]` makes
