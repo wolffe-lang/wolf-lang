@@ -81,6 +81,10 @@ pub struct NotYet {
 pub const ELSE_FALLBACK_RANGE: &str =
     "an open-ended or end-relative range as an `else` fallback (slicing)";
 
+/// The refusal of a proc completion value that is not an integer or
+/// `()`: the exit reason keeps one word ([conc.proc.join]).
+const PROC_RESULT_BEYOND_INT: &str = "proc completion values beyond the int slot";
+
 /// A coded explanation for the byte-view representation refusal (#947).
 /// It remains a ledger refusal (exit 4); the code does not reject new
 /// programs or change which uses can lend.
@@ -101,6 +105,16 @@ pub fn ledger_diagnostic(construct: &str, span: Span) -> Option<Diagnostic> {
 /// and `conform-run` records it as `x-unsupported-note`. `None` for
 /// every construct with nothing to add.
 pub fn ledger_note(construct: &str) -> Option<&'static str> {
+    // wolf-lang#1480: the limit stays, so the refusal names the
+    // supported hand-backs.
+    if construct == PROC_RESULT_BEYOND_INT {
+        return Some(
+            "A proc's join hands back an integer or `()`. To hand back bytes, send them on a \
+             `channel[byte]` before the proc exits and rebuild the list after the join (see \
+             `corpus/conc/chan_bytes_after_join.lu`); to hand back storage, move a closed \
+             region on `channel[region]`.",
+        );
+    }
     (construct == ELSE_FALLBACK_RANGE).then_some(
         "the `else` fallback extends to the end of the expression; parenthesise `(… else 0)`",
     )
@@ -3581,7 +3595,7 @@ impl<'a> Checker<'a> {
         };
         if !int_ok {
             return Err(NotYet {
-                construct: "proc completion values beyond the int slot",
+                construct: PROC_RESULT_BEYOND_INT,
                 span: e.span,
             });
         }
