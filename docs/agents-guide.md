@@ -1273,6 +1273,14 @@ fn main() {
 `ch.send(v)` is `() ! {closed, cancelled}`: a send whose row nobody reads is
 the W0601 discard; `?` hands it to the task's scope.
 
+A proc's join hands back an integer or `()`. A proc that returns anything
+else, such as a `List[byte]`, is refused as unsupported (exit 4). To hand
+bytes back, send them on a `channel[byte]` before the proc exits and rebuild
+the list after `join` (`corpus/conc/chan_bytes_after_join.lu`). To hand back
+storage, move a closed region on `channel[region]`
+(`corpus/conc/chan_region_after_join.lu`). A `List[byte]` is not a channel
+payload (E1102), whether you take it or freeze it.
+
 Most large wolf programs (an editor, a terminal multiplexer, a server) do
 not use tasks for I/O. They wait in one place for whatever is ready:
 
