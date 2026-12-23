@@ -167,6 +167,11 @@ prints scoped elapsed contributions on stderr; `--timings=json:<file>`
 writes wolf-build-timings/1 JSON (even under quiet). See docs/cli.md for
 the schema and overlapping parallel/nested scopes.
 
+A build tool that runs N compiles at once sets WOLF_JOBS=N, and each
+compile then uses max(1, CPUs/N) worker threads instead of every CPU.
+Unset or 1 changes nothing; RAYON_NUM_THREADS still wins; a value that
+is not a whole number from 1 up is refused. `--verbose` names the pool.
+
 `--target x86_64-unknown-none` (or `target: \"x86_64-unknown-none\"` in
 `wolf.pkg`) builds a freestanding object for a kernel: `--emit=obj`
 only, no `main` shim and no runtime library; the entry is an `export
