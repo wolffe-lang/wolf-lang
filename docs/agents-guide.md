@@ -1511,6 +1511,30 @@ fn main() {
 not_found 2 No such file or directory
 ```
 
+`os_setpriority_pid(pid, nice)` (since 0.2.48) sets another process's nice
+value by its ID, with no child handle. It checks both arguments before it
+asks the host: a PID that is not positive, or a nice value outside
+`-20..19`, is `invalid` with `os_error()` 0. Windows answers `unsupported`
+for good arguments, and on Linux the ID names one thread. lupin 0.1.64 was
+released before this builtin:
+
+```wolf lupin=unsupported
+fn main() {
+    let me = os_pid()
+    os_setpriority_pid(0, 5) else |e| {
+        print("pid 0: {e} {os_error()}")
+    }
+    os_setpriority_pid(me, 20) else |e| {
+        print("nice 20: {e} {os_error()}")
+    }
+}
+```
+
+```output
+pid 0: invalid 0
+nice 20: invalid 0
+```
+
 By default a write to a pipe whose reader has gone kills a native wolf
 program with `SIGPIPE`, silently, as it kills `cat`: `prog | head -1` leaves
 status 141. A program that would rather see the failure ignores
