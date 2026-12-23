@@ -30,6 +30,7 @@ mod doctest_cmd;
 mod help;
 mod link;
 mod pkg_cmd;
+mod pool;
 mod prelude_cmd;
 mod profile_cmd;
 mod record_files;
@@ -188,6 +189,9 @@ fn main() {
         emit(&help::command_help(cmd));
         return;
     }
+    // wolf-lang#1487: size the worker pool from WOLF_JOBS before anything
+    // parallel runs, and refuse a malformed value for every command.
+    pool::configure();
     match args.first().map(String::as_str) {
         // D38: the compiler is named wolfgang; the command stays `wolf`.
         // First line: the build's own identity (D57, r03) — bare version
@@ -1178,6 +1182,11 @@ fn compile_native(
     opts: &BuildOpts,
     resolved: Option<&wolf_pkg::Project>,
 ) -> Result<(), BuildStop> {
+    if opts.verbose
+        && let Some(words) = pool::describe()
+    {
+        eprintln!("wolf build: {words}");
+    }
     let options = opts.status.as_ref().or_else(|| status::test_options());
     let mut reporter = options
         .map(|o| status::Reporter::start(o, if opts.release { "release" } else { "native" }))
