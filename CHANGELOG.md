@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **The specification states the `defer` exception to the read-lend
+  rule** (wolf-lang#1491, `[mem.tier0.excl.4]`). A `defer` or `errdefer`
+  of a scope around a call is not part of a later argument: when a later
+  argument leaves early, the call is never entered and the deferred claim
+  runs after control has left it. One written in the later argument's own
+  block is that argument's own claim and is refused. 0.2.48 already
+  behaves this way. A new conformance row,
+  `corpus/memory/read_lend_later_arg_own_defer_claim.lu`, pins the
+  refused side, and a report test pins the bare spelling of
+  wolf-lang#1275's refusal: a later argument that is a call claiming the
+  lent place, as in `kind_is(c, solved(mut c, t), "list")`. The compiler
+  does not change.
+
 ## 0.2.48 — 2026-12-23
 
 Pairs with **lupin 0.1.64**, conformance pin
