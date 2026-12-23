@@ -61,7 +61,7 @@ pub(crate) fn decide(
     }
     Ok(match jobs {
         Some(n) => Pool {
-            threads: (cpus / n).max(1),
+            threads: cpus,
             reason: Reason::Jobs { jobs: n, cpus },
         },
         None => Pool {
