@@ -710,7 +710,7 @@ memory/raw_ub_misaligned_u64_read.lu: lowers
 memory/raw_ub_misaligned_u64_write.lu: lowers
 memory/read_lend_frame.lu: lowers
 memory/read_lend_later_arg_claim.lu: not mem-clean (pre-wir rungs own it)
-memory/read_lend_later_arg_defer_exit.lu: not mem-clean (pre-wir rungs own it)
+memory/read_lend_later_arg_defer_exit.lu: lowers
 memory/read_lend_later_arg_legal.lu: lowers
 memory/read_lend_value_and_mut_same_place.lu: not mem-clean (pre-wir rungs own it)
 memory/read_lend_value_semantics.lu: lowers
