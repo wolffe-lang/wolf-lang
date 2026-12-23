@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- A build that runs several compiles at once can say how many with
+  `WOLF_JOBS=N`, and each compile then uses `max(1, CPUs / N)` worker threads
+  instead of one per CPU (wolf-lang#1487). Sixteen compiles at once on a
+  16-CPU machine each started 16 workers before, 256 threads in all. Unset or
+  `WOLF_JOBS=1` behaves as before, `RAYON_NUM_THREADS` still wins, and a value
+  that is not a whole number from 1 up is refused with exit status 2.
+  `--verbose` prints the pool's size and why. See docs/cli.md, "Worker pool".
+
 ## 0.2.48 — 2026-12-23
 
 Pairs with **lupin 0.1.64**, conformance pin
