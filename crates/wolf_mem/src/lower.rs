@@ -4162,6 +4162,16 @@ impl<'t> Lowerer<'t> {
         if arg_muts.is_empty() && arg_reads.is_empty() {
             return;
         }
+        // Plant: an argument that can leave the function early is not checked.
+        let exit = self.exit;
+        if self
+            .blocks
+            .iter()
+            .enumerate()
+            .any(|(bi, b)| (bi == from.block || bi >= from.blocks) && b.succs.contains(&exit))
+        {
+            return;
+        }
         // The earlier argument `p` meets, and whether it claimed `mut`.
         let lend_of = |this: &Self, p: PlaceId| {
             arg_muts
