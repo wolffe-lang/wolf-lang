@@ -46,18 +46,17 @@ installs the same two ways (`lupin`, `lupin-bin`).
 
 ## What runs today
 
-The current release is v0.2.47, under the codename wolfgang. See the
+The current release is v0.2.48, under the codename wolfgang. See the
+[0.2.48 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.48.md)
+for much faster release builds of large programs, `os_setpriority_pid`,
+two kinds of program that are now refused, and the answers and generated
+code that change. Wolf 0.2.48 pairs with lupin 0.1.64, which adds
+`copy_within`, as its reference interpreter. The note also names the open
+runtime-test races, the native constant-divisor gap and the compile-time
+costs that remain. The
 [0.2.47 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.47.md)
-for the first two runtime entries with a versioned C contract, the
-runtime reactor's thread starting at the first park, and which clause
-answers a write through a `read` parameter's match binding. Wolf 0.2.47
-shipped with lupin 0.1.63 as its reference interpreter. Trunk is tested
-against lupin 0.1.64, which adds `copy_within`. The note also names
-the open runtime-test race, the native constant-divisor gap and a close
-failure `fs_close` does not report. The
-[0.2.46 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.46.md)
-covers overlapping list copies, scoped binding headers and Linux's default
-link through a ligature beside wolf.
+covers the first two runtime entries with a versioned C contract and the
+runtime reactor's thread starting at the first park.
 
 From 0.2.46, wolf accepts scoped binding headers:
 `if let n = read(); n > 0 { ... }` and
@@ -89,6 +88,12 @@ stays internal until v1. See `[abi.native.host]` in the
 From 0.2.47 too, a program that names a parking net call starts the
 runtime reactor's thread the first time a task parks, not before `main`,
 so a program that never parks runs as one thread.
+
+From 0.2.48, a release build no longer redoes whole-program analysis for
+every function it optimizes. On one large unit of the PAX kernel, the
+compile up to the release tier's LLVM IR took 696.0 s with 0.2.47 and
+108.2 s with 0.2.48's source, one run each on the same Linux host; the
+emitted IR was identical. Inlining is now most of what remains.
 
 There are two compilation tiers. `wolf build` and `wolf run` compile
 `.lu` source to native machine code through the compiler's own backend,
@@ -234,7 +239,7 @@ mistaken for the release. `cargo xtask dist` stamps the commit; a plain
 `cargo build` cannot verify one and prints `+dev.unknown`.
 
 [`CHANGELOG.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/CHANGELOG.md)
-tells the history of v0.2.47 by campaign, and
+tells the history of v0.2.48 by campaign, and
 [`docs/release/NOTES-v0.1.0.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/release/NOTES-v0.1.0.md)
 describes the first release feature by feature.
 
