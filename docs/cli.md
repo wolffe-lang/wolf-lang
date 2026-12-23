@@ -156,6 +156,33 @@ file is still written. Build/run/test carry these options; fmt/fix/doc do not.
 Native test fallback compilation is reported as a separate build. Script
 cache hits that skip compilation have no build to report.
 
+## Worker pool
+
+A compile runs its parallel phases (name resolution and type checking, and in
+`--release` the codegen units with their clang runs) on a pool of worker
+threads. By default the pool has one thread per CPU the process may use. A
+build tool that runs several compiles at once should say how many:
+
+```text
+WOLF_JOBS=16 wolf build main.lu
+```
+
+`WOLF_JOBS=N` means this compile is one of N running at the same time. Its pool
+then has `max(1, CPUs / N)` threads, so N compiles together use about as many
+threads as there are CPUs instead of N times that. Unset, or `WOLF_JOBS=1`,
+changes nothing. `RAYON_NUM_THREADS` (and the older `RAYON_RS_NUM_CPUS`), when
+set to a positive number, still decide the pool and `WOLF_JOBS` is not used.
+A `WOLF_JOBS` that is not a whole number from 1 up is refused with exit status
+2 and a message naming the variable, for every command.
+
+The count is static: a compile told `WOLF_JOBS=16` takes its share even when
+the other fifteen slots happen to be idle. `--verbose` prints the pool once per
+build:
+
+```text
+wolf build: worker pool of 1 thread (WOLF_JOBS=16 on 16 CPUs)
+```
+
 ## Timing options
 
 - `--timings`: a table on stderr when compilation ends, including an ordinary
