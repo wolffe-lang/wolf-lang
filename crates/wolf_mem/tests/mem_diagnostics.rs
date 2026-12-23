@@ -4367,3 +4367,34 @@ fn main() -> !int {
 "#,
     );
 }
+
+/// The bare spelling of wolf-lang#1275's refusal: a later argument that is
+/// itself a call claiming, `mut`, the place an earlier argument lent `read`.
+/// No block wraps the claim and no `defer` is involved; the claim is the
+/// argument's own, so it is E1002, as in its block-wrapped twins. Binding
+/// the inner call's result first (`let s = solved(mut c, 0)`) is the fix.
+#[test]
+fn e1002_a_later_argument_is_a_call_that_claims_a_read_lent_place() {
+    snap(
+        "e1002_a_later_argument_is_a_call_that_claims_a_read_lent_place",
+        r#"
+struct Ctx {
+    kinds: List[str],
+}
+
+fn solved(mut c: Ctx, t: int) -> int {
+    (mut c.kinds).push("list")
+    t
+}
+
+fn kind_is(c: Ctx, k: int, want: str) -> bool {
+    c.kinds.len > k && want.len > 0
+}
+
+fn main() -> !int {
+    var c = Ctx { kinds: List[str]() }
+    if kind_is(c, solved(mut c, 0), "list") then 0 else 1
+}
+"#,
+    );
+}
