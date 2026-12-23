@@ -783,6 +783,14 @@ pub(crate) struct Lowerer<'t> {
     /// (block, index) — what [`Self::check_nested_claims_after_lends`]'s
     /// access scan skips.
     deferred_stmts: std::collections::HashSet<(usize, usize)>,
+    /// The index in `scopes` of the scope whose `defer`/`errdefer` is
+    /// being lowered at an exit, while [`Self::emit_defers`] lowers one.
+    cleanup_scope: Option<usize>,
+    /// Every statement a scope-exit cleanup pushed, as (block, index) ->
+    /// the index of the scope it belongs to: one of a scope around a call
+    /// runs on an edge that has left the call
+    /// ([`Self::check_nested_claims_after_lends`]).
+    cleanup_stmts: HashMap<(usize, usize), usize>,
     /// s192 (wolf-lang#487): the spans of `mut` receivers, which seed a
     /// call's claim list as its first argument — so a report names the
     /// receiver as such.
@@ -878,6 +886,10 @@ impl<'t> Lowerer<'t> {
         if self.deferred_depth > 0 {
             self.deferred_stmts
                 .insert((self.cur.0 as usize, block.len()));
+        }
+        if let Some(scope) = self.cleanup_scope {
+            self.cleanup_stmts
+                .insert((self.cur.0 as usize, block.len()), scope);
         }
         block.push(s);
     }
@@ -4129,9 +4141,20 @@ impl<'t> Lowerer<'t> {
     /// through 0.2.46, the callee seeing the list as the later argument
     /// left it. A read of the place stays legal, as beside a `mut` claim.
     /// A place both claimed and lent is reported once, as claimed.
+    ///
+    /// `[mem.model.order]`: a `defer` or `errdefer` of a scope around the
+    /// call (`arg_depth`, the scope depth when this argument began) is not
+    /// the argument's. A `?`, `return`, `break` or `continue` in the
+    /// argument lowers it on its exit edge, but it runs after control has
+    /// left the call, which is never entered on that edge: no earlier
+    /// lend or claim reached a callee. So
+    /// `defer release(mut r)` then `read_loaded(r, parse(s)?)` is clean.
+    /// A cleanup of a scope inside the argument still runs inside it and
+    /// is checked like any statement the argument emits.
     fn check_nested_claims_after_lends(
         &mut self,
         from: Mark,
+        arg_depth: usize,
         arg_muts: &[(PlaceId, Span)],
         arg_reads: &[(PlaceId, Span)],
         own: &[Span],
@@ -4169,6 +4192,13 @@ impl<'t> Lowerer<'t> {
                 continue;
             };
             for (si, st) in block.stmts.iter().enumerate().skip(start) {
+                if self
+                    .cleanup_stmts
+                    .get(&(bi, si))
+                    .is_some_and(|&scope| scope < arg_depth)
+                {
+                    continue;
+                }
                 let deferred = self.deferred_stmts.contains(&(bi, si));
                 match st {
                     Stmt::Call(c) => {
@@ -5173,8 +5203,8 @@ impl<'t> Lowerer<'t> {
             return Ok(());
         }
         self.in_defer = true;
-        let mut pending: Vec<Cleanup<'t>> = Vec::new();
-        for scope in self.scopes[depth..].iter().rev() {
+        let mut pending: Vec<(usize, Cleanup<'t>)> = Vec::new();
+        for (i, scope) in self.scopes.iter().enumerate().skip(depth).rev() {
             for c in scope.cleanup.iter().rev() {
                 if let Cleanup::Defer(_, is_err) = c
                     && *is_err
@@ -5182,11 +5212,12 @@ impl<'t> Lowerer<'t> {
                 {
                     continue;
                 }
-                pending.push(*c);
+                pending.push((i, *c));
             }
         }
         let mut result = Ok(());
-        for c in pending {
+        for (scope, c) in pending {
+            self.cleanup_scope = Some(scope);
             match c {
                 Cleanup::Defer(expr, _) => {
                     if let Err(nyc) = self.eval_value(expr) {
@@ -5211,6 +5242,7 @@ impl<'t> Lowerer<'t> {
                 }
             }
         }
+        self.cleanup_scope = None;
         self.in_defer = false;
         result
     }
@@ -9126,6 +9158,9 @@ impl<'t> Lowerer<'t> {
         // spelled, so mark the statement stream here and check what
         // lands after it.
         let mark = self.mark();
+        // The scopes around the call: their cleanups are not this
+        // argument's ([`Self::check_nested_claims_after_lends`]).
+        let arg_depth = self.scopes.len();
         // Only claims spelled by EARLIER arguments: an argument is
         // never checked against its own. wolf-lang#1275: and the `read`
         // lends they made, which began when each was evaluated.
@@ -9254,7 +9289,7 @@ impl<'t> Lowerer<'t> {
             .chain(surface.read_args[surface_mark.0..].iter().map(|&(_, s)| s))
             .chain(surface.take_args[surface_mark.1..].iter().map(|&(_, s)| s))
             .collect();
-        self.check_nested_claims_after_lends(mark, &prior_muts, &prior_reads, &answered);
+        self.check_nested_claims_after_lends(mark, arg_depth, &prior_muts, &prior_reads, &answered);
         Ok(())
     }
 
@@ -10328,6 +10363,8 @@ impl<'t> Lowerer<'t> {
             deferred_depth: 0,
             nested_exits: Vec::new(),
             deferred_stmts: std::collections::HashSet::new(),
+            cleanup_scope: None,
+            cleanup_stmts: HashMap::new(),
             receiver_claims: std::collections::HashSet::new(),
             induction: HashMap::new(),
             casts,
