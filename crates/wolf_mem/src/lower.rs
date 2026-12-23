@@ -9160,7 +9160,7 @@ impl<'t> Lowerer<'t> {
         let mark = self.mark();
         // The scopes around the call: their cleanups are not this
         // argument's ([`Self::check_nested_claims_after_lends`]).
-        let arg_depth = self.scopes.len();
+        let arg_depth = usize::MAX;
         // Only claims spelled by EARLIER arguments: an argument is
         // never checked against its own. wolf-lang#1275: and the `read`
         // lends they made, which began when each was evaluated.
