@@ -4019,3 +4019,351 @@ fn main() -> !int {
 "#,
     );
 }
+
+/// A `defer` or `errdefer` of a scope around the call runs at that scope's
+/// exit (`[mem.model.order]`). When a later argument leaves by `?`,
+/// `return`, `break` or `continue`, the call is never entered: the earlier
+/// argument's `read` lend reaches no callee, and the deferred claim runs
+/// after control has left the call. So each of these is clean, whether the
+/// lent place is an argument or the receiver, whether the early exit sits in
+/// an inner call, and whether the lend is to an inner call. Through 0.2.47
+/// all of them ran; the first cut of the wolf-lang#1275 rule refused every
+/// one at the deferred claim. A `?` in an argument before the lend was
+/// always clean.
+#[test]
+fn clean_a_scope_exit_claim_on_an_early_exit_beside_a_read_lent_place() {
+    snap(
+        "clean_a_scope_exit_claim_on_an_early_exit_beside_a_read_lent_place",
+        r#"
+struct Reader {
+    data: List[int],
+}
+
+impl Reader {
+    fn peek(self, n: int) -> int {
+        self.data.len + n
+    }
+}
+
+fn release(mut r: Reader) {
+    r.data = List[int]()
+}
+
+fn parse_id(s: str) -> int ! {parse} {
+    s.to_int()?
+}
+
+fn add1(n: int) -> int {
+    n + 1
+}
+
+fn load(r: Reader, n: int) -> int {
+    r.data.len + n
+}
+
+fn load_after(n: int, r: Reader) -> int {
+    r.data.len + n
+}
+
+fn on_defer(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    defer release(mut r)
+    load(r, parse_id(s)?)
+}
+
+fn on_errdefer(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    errdefer release(mut r)
+    load(r, parse_id(s)?)
+}
+
+fn on_receiver(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    defer release(mut r)
+    r.peek(parse_id(s)?)
+}
+
+fn in_an_inner_call(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    defer release(mut r)
+    load(r, add1(parse_id(s)?))
+}
+
+fn lent_to_an_inner_call(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    defer release(mut r)
+    add1(load(r, parse_id(s)?))
+}
+
+fn before_the_lend(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    defer release(mut r)
+    load_after(parse_id(s)?, r)
+}
+
+fn on_return(s: str) -> int {
+    var r = Reader { data: [7] }
+    defer release(mut r)
+    load(r, {
+        if s == "x" then return -1
+        1
+    })
+}
+
+fn on_break_and_continue(s: str) -> int {
+    var total = 0
+    for i in 0..3 {
+        var r = Reader { data: [i] }
+        defer release(mut r)
+        total = total + load(r, {
+            if s == "x" then break
+            if s == "y" then continue
+            1
+        })
+    }
+    total
+}
+
+fn main() -> !int {
+    let a = on_defer("1") else 0
+    let b = on_errdefer("1") else 0
+    let c = on_receiver("1") else 0
+    let d = in_an_inner_call("1") else 0
+    let e = lent_to_an_inner_call("1") else 0
+    let f = before_the_lend("1") else 0
+    a + b + c + d + e + f + on_return("x") + on_break_and_continue("y")
+}
+"#,
+    );
+}
+
+/// The same scope-exit claim beside a `mut` argument: the claim takes
+/// effect when the call is entered (`[mem.tier0.excl.4]`), and a later
+/// argument's `?` leaves before it is, so the deferred claim meets nothing.
+/// Clean; 0.2.47 already refused both at the deferred claim.
+#[test]
+fn clean_a_scope_exit_claim_on_an_early_exit_beside_a_mut_argument() {
+    snap(
+        "clean_a_scope_exit_claim_on_an_early_exit_beside_a_mut_argument",
+        r#"
+struct Reader {
+    data: List[int],
+}
+
+fn release(mut r: Reader) {
+    r.data = List[int]()
+}
+
+fn parse_id(s: str) -> int ! {parse} {
+    s.to_int()?
+}
+
+fn bump(mut r: Reader, n: int) -> int {
+    (mut r.data).push(n)
+    r.data.len
+}
+
+fn on_defer(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    defer release(mut r)
+    bump(mut r, parse_id(s)?)
+}
+
+fn on_errdefer(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    errdefer release(mut r)
+    bump(mut r, parse_id(s)?)
+}
+
+fn main() -> !int {
+    let a = on_defer("1") else 0
+    let b = on_errdefer("x") else 0
+    a + b
+}
+"#,
+    );
+}
+
+/// A `defer` written inside a later argument's own block runs when that
+/// block closes, inside the argument and after the earlier argument's
+/// `read` lend began: a claim the argument makes, E1002.
+#[test]
+fn e1002_a_defer_in_a_later_arguments_own_block_claims_a_read_lent_place() {
+    snap(
+        "e1002_a_defer_in_a_later_arguments_own_block_claims_a_read_lent_place",
+        r#"
+struct Reader {
+    data: List[int],
+}
+
+fn release(mut r: Reader) {
+    r.data = List[int]()
+}
+
+fn load(r: Reader, n: int) -> int {
+    r.data.len + n
+}
+
+fn main() -> !int {
+    var r = Reader { data: [7] }
+    load(r, {
+        defer release(mut r)
+        5
+    })
+}
+"#,
+    );
+}
+
+/// An `errdefer` inside a later argument's own block runs when its `?`
+/// leaves that block, which is still inside the argument: the claim is
+/// the argument's own, E1002, though the call is never entered on that
+/// path.
+#[test]
+fn e1002_an_errdefer_in_a_later_arguments_own_block_claims_a_read_lent_place() {
+    snap(
+        "e1002_an_errdefer_in_a_later_arguments_own_block_claims_a_read_lent_place",
+        r#"
+struct Reader {
+    data: List[int],
+}
+
+fn release(mut r: Reader) {
+    r.data = List[int]()
+}
+
+fn parse_id(s: str) -> int ! {parse} {
+    s.to_int()?
+}
+
+fn load(r: Reader, n: int) -> int {
+    r.data.len + n
+}
+
+fn work(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    load(r, {
+        errdefer release(mut r)
+        parse_id(s)?
+    })
+}
+
+fn main() -> !int {
+    work("5") else 0
+}
+"#,
+    );
+}
+
+/// A later argument that claims a `read`-lent place and then returns made
+/// the claim itself, before it left: E1002, though the call is never
+/// entered on that path.
+#[test]
+fn e1002_a_later_argument_claims_a_read_lent_place_before_it_returns() {
+    snap(
+        "e1002_a_later_argument_claims_a_read_lent_place_before_it_returns",
+        r#"
+struct Reader {
+    data: List[int],
+}
+
+fn release(mut r: Reader) {
+    r.data = List[int]()
+}
+
+fn load(r: Reader, n: int) -> int {
+    r.data.len + n
+}
+
+fn work(s: str) -> int {
+    var r = Reader { data: [7] }
+    load(r, {
+        if s == "x" {
+            release(mut r)
+            return -1
+        }
+        5
+    })
+}
+
+fn main() -> !int {
+    work("x")
+}
+"#,
+    );
+}
+
+/// A later argument that claims a `read`-lent place and then leaves by `?`
+/// made the claim itself: E1002 on both paths.
+#[test]
+fn e1002_a_later_argument_claims_a_read_lent_place_before_its_early_exit() {
+    snap(
+        "e1002_a_later_argument_claims_a_read_lent_place_before_its_early_exit",
+        r#"
+struct Reader {
+    data: List[int],
+}
+
+fn release(mut r: Reader) {
+    r.data = List[int]()
+}
+
+fn parse_id(s: str) -> int ! {parse} {
+    s.to_int()?
+}
+
+fn load(r: Reader, n: int) -> int {
+    r.data.len + n
+}
+
+fn work(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    load(r, {
+        release(mut r)
+        parse_id(s)?
+    })
+}
+
+fn main() -> !int {
+    work("5") else 0
+}
+"#,
+    );
+}
+
+/// A `take` argument moves where it is written (`[mem.tier0.excl.4]`), so
+/// when a later argument's `?` leaves, the place is already moved and an
+/// `errdefer` that claims it uses a moved place: E1001.
+#[test]
+fn e1001_an_errdefer_claims_a_place_a_take_argument_moved_before_an_early_exit() {
+    snap(
+        "e1001_an_errdefer_claims_a_place_a_take_argument_moved_before_an_early_exit",
+        r#"
+struct Reader {
+    data: List[int],
+}
+
+fn release(mut r: Reader) {
+    r.data = List[int]()
+}
+
+fn parse_id(s: str) -> int ! {parse} {
+    s.to_int()?
+}
+
+fn consume(take r: Reader, n: int) -> int {
+    r.data.len + n
+}
+
+fn work(s: str) -> int ! {parse} {
+    var r = Reader { data: [7] }
+    errdefer release(mut r)
+    consume(take r, parse_id(s)?)
+}
+
+fn main() -> !int {
+    work("5") else 0
+}
+"#,
+    );
+}
