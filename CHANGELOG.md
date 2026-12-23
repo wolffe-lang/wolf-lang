@@ -1,6 +1,73 @@
 # Changelog
 
-## Unreleased
+## 0.2.48
+
+The tag day is pending. Pairs with **lupin 0.1.64**, conformance pin
+`5f1f1c949582f53121e4047bc83c86f23ff72240` (0.2.47 paired with 0.1.63
+at the same pin), and bundles **wolf-std
+`20e8daba49745fa56d92bfd3d6a3c76de0457f4d`**, unchanged from 0.2.47.
+See [the release note](docs/releases/0.2.48.md).
+
+### Read this before you bump the pin
+
+- **Release builds of large programs compile much faster** (wolf-lang#1413,
+  wolf-lang#1415, wolf-lang#983). On one large kernel unit, emitting the
+  release tier's LLVM IR on Linux x86-64, one run each, the compiler took
+  604.5 s at 0.2.35, 696.0 s at 0.2.47 and 108.2 s at this release's
+  source. Those are compile times for that one unit, not a promise for
+  every program. Inlining, unchanged at about 72 s there, is now about two
+  thirds of the total (wolf-lang#1414), and range analysis still grows
+  with the number of loops in one function (wolf-lang#1488).
+- **The pairing moves to lupin 0.1.64** (wolf-lang#1446), at the same
+  conformance pin. A differential result measured against 0.1.63 is not
+  evidence for this release.
+- **Programs that compiled may now be refused.** A literal term whose value
+  leaves `i32` at an unannotated binding is E0415 (wolf-lang#1135), and a
+  later argument that writes, moves or claims a place an earlier argument
+  lent `read` is E1002 (wolf-lang#1275). lupin already trapped both.
+- **`wolf conform-run --phase=wir` no longer runs the program** when a
+  machine is selected (wolf-lang#1456). A script that wants the run should
+  use `--phase=run` or drop `--phase`.
+- **Some programs answer differently.** `fs_close` answers `io` when the
+  host refuses the close on Linux and macOS (wolf-lang#1399); a fallible
+  closure answers a copy of a piece of its capture (wolf-lang#1344); a
+  native-tier frame larger than 4 KiB that exhausts the stack now traps
+  `stack-overflow` with exit 134, where it could die by `SIGSEGV` with
+  nothing on standard error (wolf-lang#1280); and a park's end no longer
+  removes a newer park's registration of a reused descriptor number
+  (wolf-lang#1248).
+- **Generated code changes** for packed fields, now accessed at the
+  alignment their offset keeps (wolf-lang#1297); for field reads through a
+  `mut` parameter, and for loads from a private stack slot past disjoint
+  stores to its other fields (wolf-lang#1478); for native-tier frames
+  larger than 4 KiB (wolf-lang#1280); and for loops past the 64th loop
+  versioning candidate of a function, which keep their checks
+  (wolf-lang#983). The other build-time changes leave the emitted code
+  unchanged.
+- The prelude adds `os_setpriority_pid(int, int)` from
+  `[os.proc.priority.pid]`: a single absolute nice change for a positive
+  process ID. It adds no builtin marks and leaves `os_setpriority(delta)`
+  unchanged. On Linux the ID names one thread; on PAX the value is stored
+  but does not affect scheduling.
+- **The native ABI remains `wolf-abi-3`.** The runtime archive adds
+  `__wolf_rt_os_setpriority_pid` for that builtin and removes or renames no
+  entry. The two `host1` entries of 0.2.47 are unchanged.
+- **Known open:** the runtime readiness test's timing race
+  (wolf-lang#1379), native constant divisors (wolf-lang#1380), the
+  inliner's whole-program rescans (wolf-lang#1414) and range analysis's
+  growth in a function with many loops (wolf-lang#1488).
+
+### The changes
+
+- **The reference interpreter is lupin 0.1.64** (wolf-lang#1446). The
+  driver tests that pin a lupin answer by version were measured again with
+  0.1.64, with the released 0.1.63 answers kept as controls. lupin 0.1.64
+  runs the `Pool` witnesses and most `copy_within` programs, reports the
+  host name, and refuses a returned `read` parameter with E1002. Where it
+  still answers differently from the compiled tiers (a refused
+  `comptime fn`, channel payloads and kept arguments that still run,
+  some exclusivity and move traps, named host refusals, and a few
+  file-system fixtures), the tests name 0.1.64 and its answer.
 
 - **A refused proc result names the supported hand-backs**
   (wolf-lang#1480). A proc's join still hands back only an integer or
@@ -18,6 +85,14 @@
   time on `channel[byte]` and rebuilds the list after the writer exits.
   `corpus/conc/chan_region_after_join.lu` shows the other supported
   hand-back: moving a closed region on `channel[region]`.
+
+- **A `?` in a nested function with a plain result is E0604 at the `?`**
+  (wolf-lang#1459, `[type.row.propagate]`). Such a program was refused as
+  unsupported at the nested function's declaration, with no diagnostic. It
+  is now E0604 on the whole `e?` expression, with a label naming the
+  nested function that cannot fail and a suggestion to handle the error
+  with `else`. An outer function's row does not receive the error. A
+  closure inside the nested function can still infer its own row.
 
 - **`wolf conform-run --phase=wir` stops after WIR verification**
   (wolf-lang#1456). It no longer runs the program when `--checked`,
@@ -46,6 +121,16 @@
   Decimal and hexadecimal endpoints above `i64::MAX` now work on all
   three machines. An exclusive upper bound of 2^63 no longer looks
   like an underflow. Endpoints must still fit the matched type.
+
+- **A field read through a `mut` parameter loads only that field**
+  (wolf-lang#1478). Reading a scalar field of a `mut` parameter loaded every
+  sibling field first; it now loads the field at its own address, on both
+  compiled tiers. The release tier's mid-end also forwards an earlier store
+  to a later load from a private, non-escaping stack slot past stores to
+  other fields of that slot that are known not to overlap, within eight
+  steps. Unknown offsets, possible overlap, other roots and mismatched
+  types stop the search. A whole-value read still reads the whole value,
+  and no writeback or exclusivity rule changes.
 
 - **A release build no longer recomputes the whole program's write sets
   for every function** (wolf-lang#1413). The mid-end's loop-invariant
@@ -241,13 +326,23 @@
   and small frames on the main thread and in a task at every stack size
   of a one-frame sweep, native and release.
 
-### Read this before you bump the pin
+- **`os_setpriority_pid` sets another process's nice value**
+  (wolf-lang#1449, `[os.proc.priority.pid]`). It validates both arguments
+  first (`invalid` for a PID that is not positive or does not fit, or a
+  nice value outside `-20..19`), then calls the host once, with no clamp
+  and no helper process. `os_error()` keeps the host's number. Windows
+  answers `unsupported`; macOS refuses 20; on Linux the ID names one
+  thread; on PAX the value is stored but does not weight scheduling.
 
-- The prelude adds `os_setpriority_pid(int, int)` from
-  `[os.proc.priority.pid]`: a single absolute nice change for a positive
-  process ID. It adds no builtin marks and leaves `os_setpriority(delta)`
-  unchanged. On Linux the ID names one thread; on PAX the value is stored
-  but does not affect scheduling.
+### For contributors
+
+- **A reviewed, expiring exception for one compile counter** (wolf-lang#1482).
+  The hosted compile benchmark gate accepts a receipt in
+  `bench/compile-exceptions.tsv` that names one pull request, its compiler
+  commit, exact counter decreases and a UTC expiry day. Only the pull
+  request that adds the receipt, and its fast-forward onto trunk, can use
+  it; a later change inherits nothing. The nightly data, the significance
+  test and the runtime and LLVM IR gates are unchanged.
 
 ## 0.2.47 — 2026-12-15
 
