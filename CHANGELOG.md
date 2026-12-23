@@ -186,6 +186,14 @@
   different element (`g[1]`), a read of the lent place, a place an inner
   call lent only until it returned, and a `Copy` argument's source stay
   legal, and a `mut` argument's claim still takes effect at call entry.
+  A `defer` or `errdefer` of a scope around the call is not part of a
+  later argument (wolf-lang#1491): when a later argument leaves by `?`,
+  `return`, `break` or `continue`, the call is never entered and the
+  deferred claim runs after control has left it, so
+  `defer release(mut r)` followed by `read_loaded(r, parse(s)?)` stays
+  legal, as it was through 0.2.47. The same holds beside a `mut`
+  argument, which 0.2.47 refused. A `defer` or `errdefer` written inside
+  the later argument's own block still runs inside it and is E1002.
 
 - **A missing value's comma and a `for` loop's missing `in` no longer
   cascade** (wolf-lang#1231). The nightly's large property sweep found
