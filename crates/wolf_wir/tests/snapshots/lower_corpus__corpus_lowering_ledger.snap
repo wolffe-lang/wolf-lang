@@ -712,6 +712,7 @@ memory/read_lend_frame.lu: lowers
 memory/read_lend_later_arg_claim.lu: not mem-clean (pre-wir rungs own it)
 memory/read_lend_later_arg_defer_exit.lu: lowers
 memory/read_lend_later_arg_legal.lu: lowers
+memory/read_lend_later_arg_own_defer_claim.lu: not mem-clean (pre-wir rungs own it)
 memory/read_lend_value_and_mut_same_place.lu: not mem-clean (pre-wir rungs own it)
 memory/read_lend_value_semantics.lu: lowers
 memory/read_param_else_copy_answer.lu: lowers
