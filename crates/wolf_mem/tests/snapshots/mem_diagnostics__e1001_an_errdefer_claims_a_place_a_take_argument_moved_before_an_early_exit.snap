@@ -1,0 +1,17 @@
+---
+source: crates/wolf_mem/tests/mem_diagnostics.rs
+expression: render_mem(src)
+---
+error[E1001]: `r` is used here after its value moved away
+  --> mem:///main.lu:20:26
+   |
+20 |     errdefer release(mut r)
+   |                          ^ used after the move
+21 |     consume(take r, parse_id(s)?)
+   |                  - `r` moved here
+   |
+   = note: re-initializing the place (assigning to it) also makes it usable again.
+help: to keep the original, copy it at the move
+   |
+21 |     consume(take copy r, parse_id(s)?)
+   |
