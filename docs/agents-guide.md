@@ -1,8 +1,8 @@
 # An agent's guide to writing good wolf
 
 This guide is for a model (or a person) about to write wolf. Read it before
-the first line. It is current at **wolf 0.2.47**, **lupin 0.1.64** and the
-standard library bundled in the 0.2.47 archive (wolf-std `20e8daba`). No
+the first line. It is current at **wolf 0.2.48**, **lupin 0.1.64** and the
+standard library bundled in the 0.2.48 archive (wolf-std `20e8daba`). No
 model has seen much wolf in training, so what you think you remember about
 it is probably a guess; this file is what the released toolchain actually
 does.
@@ -17,8 +17,8 @@ does.
   answer differently, and the header says how.
 - The check is [`agents-guide-check.sh`](agents-guide-check.sh) beside this
   file. Each release runs it with that release's archives before the tag,
-  and moves the version line above. At 0.2.46 it ran on macOS arm64.
-  The 0.2.47 archive check is required before its tag; the version line
+  and moves the version line above. At 0.2.47 it ran on macOS arm64.
+  The 0.2.48 archive check is required before its tag; the version line
   alone is not evidence that the new archive passed.
 
 ```sh
