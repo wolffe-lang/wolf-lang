@@ -1,0 +1,14 @@
+---
+source: crates/wolf_mem/tests/mem_diagnostics.rs
+expression: render_mem(src)
+---
+error[E1002]: `c` goes `mut` in a call evaluated while `c` is lent to the call
+  --> mem:///main.lu:17:30
+   |
+17 |     if kind_is(c, solved(mut c, 0), "list") then 0 else 1
+   |                - `c` is passed here, lent for the whole call
+   |                              ^ a claim inside the outer call's lend
+   |
+   = note: the same place twice is never disjoint. A `read` argument is lent from the moment it is
+     evaluated, and the arguments after it are evaluated inside that lend [mem.tier0.excl.4].
+     Evaluate the inner call into a local BEFORE the outer one.
