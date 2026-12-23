@@ -4208,7 +4208,9 @@ impl<'t> Lowerer<'t> {
                             .map(|&(p, s)| (p, s, "goes `mut`"))
                             .chain(c.take_args.iter().map(|&(p, s)| (p, s, "moves away")));
                         for (p, s, word) in claims {
-                            if let Some((m, mspan, claimed)) = lend_of(self, p) {
+                            if let Some((m, mspan, claimed)) = lend_of(self, p)
+                                && claimed
+                            {
                                 hits.push((m, mspan, claimed, p, s, word));
                             }
                         }
