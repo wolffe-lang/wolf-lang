@@ -1,0 +1,8 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 557..595 name=Reader fields=1
+FnDecl 597..661 name=release body=Block
+FnDecl 663..736 name=read_loaded body=Block
+FnDecl 738..963 name=main body=Block
