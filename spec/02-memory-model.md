@@ -448,6 +448,22 @@ law: `.docs/refs/papers/swift-ownership-manifesto.md`.
   argument left it, and lupin 0.1.63 trapped `exclusivity`. Witnesses
   `corpus/memory/read_lend_later_arg_claim.lu` (refused) and
   `read_lend_later_arg_legal.lu` (what still runs).
+  A `defer` or `errdefer` belongs to the scope that declares it, not to
+  the argument being evaluated when it runs (`[mem.model.order]`). When
+  a later argument leaves by `?`, `return`, `break` or `continue`, the
+  call is never entered: no `mut` claim takes effect and no `read` lend
+  reaches a callee. The deferred effects of the scopes around the call
+  then run after control has left it, so they may write, move or claim
+  a place an earlier argument lent or claimed. One declared inside the
+  later argument's own block runs when that block closes, inside the
+  argument, so it is the argument's own access and is refused as above.
+  Decided 2026-12-23 (wolffe-lang/wolf-lang#1491): a release candidate
+  of 0.2.48 refused `defer release(mut r)` followed by
+  `read_loaded(r, parse(s)?)`, which 0.2.47 and lupin 0.1.64 ran, and
+  0.2.47 refused the same `defer` beside `bump(mut r, parse(s)?)`, which
+  lupin ran; 0.2.48 runs both. Witnesses
+  `corpus/memory/read_lend_later_arg_defer_exit.lu` (runs) and
+  `read_lend_later_arg_own_defer_claim.lu` (refused).
 
 ### Local borrows `[mem.tier0.borrow]`
 
