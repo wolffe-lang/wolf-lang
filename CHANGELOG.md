@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.2.48
+## 0.2.48 — 2026-12-23
 
-The tag day is pending. Pairs with **lupin 0.1.64**, conformance pin
+Pairs with **lupin 0.1.64**, conformance pin
 `5f1f1c949582f53121e4047bc83c86f23ff72240` (0.2.47 paired with 0.1.63
 at the same pin), and bundles **wolf-std
 `20e8daba49745fa56d92bfd3d6a3c76de0457f4d`**, unchanged from 0.2.47.
