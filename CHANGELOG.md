@@ -19,8 +19,10 @@
   instead of one per CPU (wolf-lang#1487). Sixteen compiles at once on a
   16-CPU machine each started 16 workers before, 256 threads in all. Unset or
   `WOLF_JOBS=1` behaves as before, `RAYON_NUM_THREADS` still wins, and a value
-  that is not a whole number from 1 up is refused with exit status 2.
-  `--verbose` prints the pool's size and why. See docs/cli.md, "Worker pool".
+  that is not a whole number from 1 up is refused with exit status 2, as is a
+  pool the machine cannot start. The pool's size never changes diagnostics,
+  their order or the objects a compile writes. `--verbose` prints the pool's
+  size and why. See docs/cli.md, "Worker pool".
 
 ## 0.2.48 — 2026-12-23
 
