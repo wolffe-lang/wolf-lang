@@ -20,8 +20,9 @@ AAPCS64, win64, Apple arm64 deltas).
   convention has moved them, reaching a moved word through a renamed
   entry, so an object compiled against the new contract fails to link
   against an older runtime. Stability is a post-1.0 question, apart
-  from the two host entries `[abi.native.host]` publishes, whose
-  contract is versioned by the same rule.
+  from the two host entries `[abi.native.host]` publishes and the
+  region entries `[abi.native.region]` publishes, whose contracts are
+  versioned by the same rule.
 - `[abi.native.layout]` Layout freedom is the point (T1): outside
   `#[repr(c)]`, field order is unspecified, niches are packed, and
   **no address identity** exists for value fields (spec 02 §7/O10). Programs
@@ -240,6 +241,92 @@ AAPCS64, win64, Apple arm64 deltas).
   `WOLF_RT_ARCHIVE`, it checks a shipped `libwolf_rt.a` instead.
   (Added for wolf 0.2.42's runtime, wolf-lang#1177: until then the
   chapter stated only the renaming rule.)
+
+### Published region entries `[abi.native.region]`
+
+- `[abi.native.region]` **Regions have published runtime entries, and a
+  map has one.** A second implementation may call the five entries
+  declared below through a released hosted runtime archive
+  (`libwolf_rt.a`), as this clause and the four after it state.
+  - **Versioned by name.** The entries belong to `wolf-abi-3`. Four carry
+    their contract's version in their names, `region1` or `map1`
+    (`[abi.native.unstable]`): a change to a clause renames its entry, so
+    an object compiled against one version fails to link against a
+    runtime without it. These four are first defined by the release
+    after wolf 0.2.48. `__wolf_rt_region_ambient_leave`, which
+    `[abi.native.list.entries]` names too, keeps its name.
+  - **Wrappers.** The compiler's own lowering calls internal entries, not
+    the four versioned ones, so the internal shapes stay free to change
+    while these do not.
+  - **The calling convention** is the target's C convention
+    (`[abi.c.targets]`). The C declarations:
+
+  ```c
+  /* A region. Opaque: its bytes are never read or written. */
+  typedef struct wolf_region wolf_region;
+
+  /* A Map value, the address of its header. Opaque. */
+  typedef struct wolf_map wolf_map;
+
+  wolf_region *__wolf_rt_region1_new(void);
+  wolf_region *__wolf_rt_region1_enter(wolf_region *region);
+  void __wolf_rt_region1_free(wolf_region *region);
+  wolf_region *__wolf_rt_map1_enter(const wolf_map *map);
+  void __wolf_rt_region_ambient_leave(wolf_region *prev);
+  ```
+
+  - **The ambient region** (`[mem.region.create.3]`) is one word for each
+    thread. NULL is the process root, as an argument and as an answer.
+  - **Pairing.** Each call of an enter entry, `__wolf_rt_list32_enter`
+    included, is matched by one call of `__wolf_rt_region_ambient_leave`
+    with its answer, on the same thread, the last entered left first, on
+    every path that leaves the construct. `__wolf_rt_region_ambient_leave`
+    makes `prev` ambient, answers nothing and frees nothing.
+  - **Traps.** None of the five raises one.
+
+  Witness: `crates/wolf_driver/tests/region_entries_abi.rs`, which
+  compiles a C program (`tests/fixtures/region_entries/region1.c`)
+  against exactly the declarations above, links it with the runtime
+  archive (the one this workspace builds, or the one `WOLF_RT_ARCHIVE`
+  names) and checks each clause; and checks that the archive defines
+  exactly the versioned entries this clause declares.
+- `[abi.native.region.new]` **`__wolf_rt_region1_new` makes a region.**
+  The answer is never NULL and is no other live region's handle. The
+  region is an arena without a cap. Its ledger
+  (`[mem.region.account.1]`) is 0, and `live_region_bytes()` does not
+  move until something is placed in it. The ambient region does not
+  change. The caller owns the region and frees it once, with
+  `__wolf_rt_region1_free`. A region made on a task inside a proc is
+  that proc's: one still live when the proc ends is freed then
+  (`[conc.proc.kill]`), and its handle is dead.
+- `[abi.native.region.enter]` **`__wolf_rt_region1_enter` makes a region
+  ambient** on the calling thread and answers the region that was
+  ambient. `region` is a live region, or NULL for the process root. The
+  entry allocates nothing, charges nothing and does not change who owns
+  the region, which stays live until the matching
+  `__wolf_rt_region_ambient_leave` has returned.
+- `[abi.native.region.free]` **`__wolf_rt_region1_free` frees a region**
+  and everything placed in it, as a unit (`[mem.region.intra.2]`). Its
+  share of `live_region_bytes()` is gone when the call returns
+  (`[mem.region.account.2]`). `region` is a live region, never NULL. It
+  is ambient on no thread, and is no `prev` a
+  `__wolf_rt_region_ambient_leave` has still to restore: a construct that
+  opened it leaves first and frees second. The call may be made on
+  another thread than the one that made the region. The handle and every
+  address in the region are dead afterwards, and a second free is outside
+  this contract. When a region value is freed is
+  `[mem.region.intra.2]`'s rule, not this clause's.
+- `[abi.native.region.map_enter]` **`__wolf_rt_map1_enter` makes a map's
+  own region ambient**, as `__wolf_rt_list32_enter` does a list's. A
+  map's own region is the one that was ambient when the map was made; its
+  header and buffers stay there. The entry answers the region that was
+  ambient, which the caller passes to `__wolf_rt_region_ambient_leave`
+  when its copy into the map is made (`[mem.region.outer-write]`). For a
+  map made in the process root it makes the root ambient. `map` is a live
+  map the same runtime archive made, empty or not. The entry only reads
+  it: its entries, its capacity and its owner are unchanged. No entry
+  that makes a map is published; those stay internal
+  (`[abi.native.host]`).
 
 ### Published host entries `[abi.native.host]`
 
