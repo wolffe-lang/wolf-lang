@@ -345,6 +345,33 @@ fn today_data_can_be_read_after_its_region_was_sent_and_ended() {
     right_only_while_the_region_is_kept("data_after_send", 2_000);
 }
 
+/// Four more, where every machine answers, lupin 0.1.64 included, because
+/// every machine keeps the region on these routes. Freeing the region there
+/// turns the read into a read of freed storage.
+fn right_everywhere_while_the_region_is_kept(case: &str, total: i64) {
+    row(case, |_| format!("exit(0) [total {total}]"));
+}
+
+#[test]
+fn today_data_can_be_read_after_the_send_of_its_region_failed() {
+    right_everywhere_while_the_region_is_kept("data_after_failed_send", 2_000);
+}
+
+#[test]
+fn today_data_can_leave_in_an_argument_of_the_call_whose_region_is_dropped() {
+    right_everywhere_while_the_region_is_kept("data_out_of_dropped_result", 48);
+}
+
+#[test]
+fn today_a_proc_can_send_data_of_its_region_argument() {
+    right_everywhere_while_the_region_is_kept("data_sent_by_proc", 4);
+}
+
+#[test]
+fn today_data_can_leave_a_region_temporary() {
+    right_everywhere_while_the_region_is_kept("data_out_of_temporary", 2_000);
+}
+
 // ---- the pages themselves, on linux ----
 
 /// `WORK` is one call's body. The witness warms itself with 100 calls, then

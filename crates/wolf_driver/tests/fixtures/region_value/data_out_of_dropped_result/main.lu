@@ -1,0 +1,43 @@
+// A callee stores data of the region it returns in a `mut` argument, and the
+// caller drops the region.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn make_out(mut out: List[str]) -> region {
+    let r = region()
+    in r {
+        let n = 5
+        (mut out).push("built {n} here")
+    }
+    r
+}
+
+fn work(k: int) -> int {
+    var out = List[str]()
+    let _ = make_out(mut out)
+    let m = overwrite()
+    out[0].len
+}
+
+fn main() -> !int {
+    var total = 0
+    for k in 0..4 {
+        total += work(k)
+    }
+    print("total {total}")
+    0
+}

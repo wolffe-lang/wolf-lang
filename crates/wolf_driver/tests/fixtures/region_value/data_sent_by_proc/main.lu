@@ -1,0 +1,45 @@
+// A proc sends data it built in its region argument, read after the join.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn child(r: region, out: channel[str]) -> !int {
+    let s = in r {
+        let n = 5
+        "built {n} here"
+    }
+    out.send(s) else |_| { return 1 }
+    0
+}
+
+fn work(k: int) -> int {
+    let out = channel[str](1)
+    let r = region()
+    let p = spawn proc child(move r, out)
+    let rc = p.join() else |_| { return 100 }
+    let m = overwrite()
+    let s = out.recv() else |_| { return 200 }
+    if s == "built 5 here" { 1 } else { 0 }
+}
+
+fn main() -> !int {
+    var total = 0
+    for k in 0..4 {
+        total += work(k)
+    }
+    print("total {total}")
+    0
+}
