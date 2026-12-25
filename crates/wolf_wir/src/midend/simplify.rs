@@ -264,7 +264,7 @@ fn gvn_fold_round(
                 && let Some(ak) = aux_key(f, f.insts[inst].aux)
             {
                 let res = f.vpool.get(f.insts[inst].results);
-                if guards.contains(&res[0]) {
+                if guards.contains(&res[0]) && f.layout.is_empty() {
                     kept.push(inst);
                     continue;
                 }
