@@ -3,3 +3,5 @@
 * text=auto eol=lf
 *.png binary
 *.pdf binary
+# Licence texts are reproduced byte for byte, line endings included.
+crates/wolf_rt/notices/* -text
