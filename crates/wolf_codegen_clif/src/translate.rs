@@ -2115,6 +2115,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 } else {
                     let i = self.scalar(args[1])?;
                     let scaled = self.b.ins().imul_imm_s(i, scale as i64);
+                    let scaled = self.b.ins().imul_imm_s(scaled, 1);
                     self.b.ins().iadd(p, scaled)
                 };
                 self.vals.insert(results[0], Repr::Scalar(r));
