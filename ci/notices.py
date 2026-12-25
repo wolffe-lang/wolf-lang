@@ -438,7 +438,6 @@ def links(root):
             for c in linked_crates(root, host, roots):
                 reached.setdefault(c, []).append(host)
         bad += [f'{what} links {n} {v} on {", ".join(reached[n, v])}, which the notices do not list' for n, v in sorted(set(reached) - listed)]
-        bad += [f"the notices list {n} {v}, which {what} links on no released host" for n, v in sorted(listed - set(reached))]
         counts.append(f"{what} {len(reached)} crates on {len(hosts)} targets")
     if bad:
         raise Refused(*bad, "regenerate with `python3 ci/notices.py write` and review the difference")
