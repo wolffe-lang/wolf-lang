@@ -32,6 +32,14 @@
   `WOLF_JOBS=1` behaves as before, `RAYON_NUM_THREADS` still wins, and a value
   that is not a whole number from 1 up is refused with exit status 2.
   `--verbose` prints the pool's size and why. See docs/cli.md, "Worker pool".
+- **Release archives carry third-party notices.** Every program wolf builds
+  holds the Rust code of wolf's runtime library, and no archive said whose it
+  is. The host archives now ship `RUNTIME-NOTICES` (the runtime's parts, for
+  anyone who distributes a program built with wolf), `THIRD-PARTY-NOTICES`
+  (the compiler's own dependencies too) and, on Linux, `START-FILE-NOTICES`;
+  the musl runtime archive ships `RUNTIME-NOTICES`. The files are checked
+  against the lockfile, the Rust version and the crates inside the built
+  library, so a change that would make them wrong fails before a release.
 
 ## 0.2.48 — 2026-12-23
 
