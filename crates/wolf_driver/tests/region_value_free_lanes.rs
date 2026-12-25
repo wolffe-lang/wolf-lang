@@ -267,6 +267,36 @@ fn a_region_passed_to_a_proc_is_freed_at_its_exit() {
     holds_nothing_but_lupin_0_1_64("proc_argument", 200_000);
 }
 
+#[test]
+fn a_region_a_statement_moves_to_nobody_is_freed() {
+    holds_nothing_but_lupin_0_1_64("moved_statement", 200_000);
+}
+
+#[test]
+fn a_region_moved_to_a_wildcard_is_freed() {
+    holds_nothing_but_lupin_0_1_64("moved_wildcard", 200_000);
+}
+
+#[test]
+fn a_region_result_a_statement_drops_is_freed() {
+    holds_nothing_but_lupin_0_1_64("result_statement", 200);
+}
+
+/// Each region is filled twice, by `make` and by the call, so lupin 0.1.64
+/// keeps twice what the other routes do.
+#[test]
+fn a_region_temporary_is_freed_after_its_call() {
+    row("temporary_argument", |name| match name {
+        "lupin-0.1.64" => held(200_000, 6_547_200, 13_094_400),
+        _ => held(200_000, 0, 0),
+    });
+}
+
+#[test]
+fn a_region_temporary_is_freed_when_a_later_argument_leaves() {
+    holds_nothing_but_lupin_0_1_64("temporary_then_exit", 1_400);
+}
+
 // ---- programs that are right only because the region is kept ----
 
 /// Each program reads a region, or data in one, after an owner of that

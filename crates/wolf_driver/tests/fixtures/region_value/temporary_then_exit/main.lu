@@ -1,0 +1,47 @@
+// A later argument leaves by `?` before the call that would use the region.
+
+fn fill(r: region) -> int {
+    var n = 0
+    in r {
+        var xs = List[int]()
+        for i in 0..1000 {
+            (mut xs).push(i)
+        }
+        n = xs.len
+    }
+    n
+}
+
+fn make() -> region {
+    let r = region()
+    let n = fill(r)
+    r
+}
+
+fn two(r: region, n: int) -> int {
+    fill(r) + n
+}
+
+fn attempt(k: int) -> !int {
+    let n = two(make(), "x{k}".to_int()?)
+    n
+}
+
+fn work(k: int) -> int {
+    attempt(k) else |_| 7
+}
+
+fn main() -> !int {
+    let before = live_region_bytes()
+    var total = 0
+    for k in 0..100 {
+        total += work(k)
+    }
+    let first = live_region_bytes() - before
+    for k in 0..100 {
+        total += work(k)
+    }
+    let second = live_region_bytes() - before
+    print("total {total} held {first} {second}")
+    0
+}
