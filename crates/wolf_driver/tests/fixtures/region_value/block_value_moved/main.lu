@@ -1,22 +1,4 @@
-// A callee returns data it built in a region temporary.
-
-fn fill(r: region) -> int {
-    var n = 0
-    in r {
-        var xs = List[int]()
-        for i in 0..1000 {
-            (mut xs).push(i)
-        }
-        n = xs.len
-    }
-    n
-}
-
-fn make() -> region {
-    let r = region()
-    let n = fill(r)
-    r
-}
+// As `block_value`, and the region moved inside the block.
 
 fn build(first: int) -> List[int] {
     var xs = List[int]()
@@ -34,12 +16,13 @@ fn overwrite() -> int {
     }
 }
 
-fn make_in(r: region) -> List[int] {
-    in r { build(0) }
-}
-
 fn work(k: int) -> int {
-    let xs = make_in(make())
+    let xs = {
+        let a = region()
+        let ys = in a { build(0) }
+        let b = move a
+        ys
+    }
     let m = overwrite()
     xs[500]
 }

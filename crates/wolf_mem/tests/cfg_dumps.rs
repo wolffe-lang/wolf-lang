@@ -361,6 +361,8 @@ mod fuzz {
             pattern_moves: Default::default(),
             nested_exits: Vec::new(),
             induction: Default::default(),
+            region_holders: Default::default(),
+            kept_handoffs: Default::default(),
         }
     }
 

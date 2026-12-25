@@ -293,7 +293,8 @@ fn transfer(
         | Stmt::CheckedOp { .. }
         | Stmt::Alloc { .. }
         | Stmt::RegionOpen { .. }
-        | Stmt::RegionClose { .. } => {}
+        | Stmt::RegionClose { .. }
+        | Stmt::RegionEnd { .. } => {}
         // s22 — raw-tier attribution statements: no loan interaction
         // (raw pointers are outside the loan discipline by design).
         Stmt::UnsafeEnter { .. }
@@ -374,6 +375,8 @@ mod tests {
                     pattern_moves: Default::default(),
                     nested_exits: Vec::new(),
                     induction: Default::default(),
+                    region_holders: Default::default(),
+                    kept_handoffs: Default::default(),
                 },
             }
         }

@@ -103,6 +103,7 @@ fn main
     region-close region r @1829..1830
     init config @1798..1804
     move r @1855..1856
+    region-handed region r @1855..1856
     init frozen @1839..1845
     init total @1919..1924
     read total @2042..2047

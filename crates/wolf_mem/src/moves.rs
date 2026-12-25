@@ -51,6 +51,9 @@ struct Emptied {
     /// that moved — the place can be revived only through a literal or
     /// a store to a prefix without them.
     blurred: bool,
+    /// wolf-lang#1092: the place still has its value, whose region ended at
+    /// `span`: a use reads freed storage (`[mem.region.escape]`, E1010).
+    ended: bool,
 }
 
 impl Emptied {
@@ -59,6 +62,7 @@ impl Emptied {
             span,
             uninit_decl,
             blurred: false,
+            ended: false,
         }
     }
 }
@@ -129,6 +133,7 @@ fn join(into: &mut State, from: &State) -> bool {
                 if (why.span.lo, why.span.hi) < (existing.span.lo, existing.span.hi) {
                     merged.span = why.span;
                     merged.uninit_decl = why.uninit_decl;
+                    merged.ended = why.ended;
                 }
                 merged.blurred |= why.blurred;
                 if merged != existing {
@@ -234,7 +239,11 @@ fn at_return(
         {
             continue;
         }
-        diags.push(report_at_return(cfg, l, moved, why));
+        diags.push(if why.ended {
+            report_ended_at_return(cfg, l, why)
+        } else {
+            report_at_return(cfg, l, moved, why)
+        });
     }
 }
 
@@ -264,6 +273,29 @@ fn report_at_return(cfg: &Cfg, param: u32, moved: PlaceId, why: Emptied) -> Diag
     // its syntactic scan cannot see).
     d.about(name, why.span)
 }
+
+/// wolf-lang#1092: a `mut` parameter still holds data of a region that ended
+/// in this body, and the caller reads the parameter after the call.
+fn report_ended_at_return(cfg: &Cfg, param: u32, why: Emptied) -> Diagnostic {
+    let local = &cfg.locals[param as usize];
+    let name = &local.name;
+    Diagnostic::error(
+        codes::E1010,
+        why.span,
+        format!("`{name}` returns to the caller holding data of a region that ends here"),
+    )
+    .with_label("the region's new owner may free it from here on")
+    .with_secondary(
+        local.span,
+        format!("`{name}` is `mut`: the caller reads it again after the call"),
+    )
+    .with_note(ENDED_NOTE)
+}
+
+/// What E1010 says of a value whose region ended under it.
+const ENDED_NOTE: &str = "a region's data lives as long as the binding that owns the region, and \
+     moving the region moves that end [mem.region.escape]. Read the data before the region \
+     moves away or its new owner's scope ends, or build it in a region that outlives the use.";
 
 /// Apply one statement. When `report` is given, uses of maybe-moved
 /// places are surfaced (the post-fixpoint sweep).
@@ -363,6 +395,18 @@ fn transfer(
             check_use(state, place, *span);
             blur(cfg, state, place);
         }
+        Stmt::RegionEnd {
+            region,
+            handoff,
+            span,
+        } if handoff.is_none_or(|h| !cfg.kept_handoffs.contains(&h)) => {
+            for &p in cfg.region_holders.get(&region.0).into_iter().flatten() {
+                state.entry(p).or_insert(Emptied {
+                    ended: true,
+                    ..Emptied::at(*span, false)
+                });
+            }
+        }
         // s21: `Dup` rides its `clone()` call's own receiver read;
         // `Drop` is conditional (drop-if-live — a moved-away local
         // must not re-report); `HandleCheck` guards the access that
@@ -373,6 +417,7 @@ fn transfer(
         | Stmt::Alloc { .. }
         | Stmt::RegionOpen { .. }
         | Stmt::RegionClose { .. }
+        | Stmt::RegionEnd { .. }
         | Stmt::Dup { .. }
         | Stmt::Drop { .. }
         | Stmt::HandleCheck { .. } => {}
@@ -418,6 +463,19 @@ fn report(cfg: &Cfg, use_span: Span, place: PlaceId, why: Emptied, moved: PlaceI
             format!("`{shown_moved}` is declared without a value here"),
         )
         .with_note("assign to it first; a place becomes usable the moment it holds a value.");
+    }
+    if why.ended {
+        return Diagnostic::error(
+            codes::E1010,
+            use_span,
+            format!("`{shown}` is read here after the region that holds it ended"),
+        )
+        .with_label("this reads freed storage")
+        .with_secondary(
+            why.span,
+            "the region's owner lets it go here, and everything in it is freed wholesale",
+        )
+        .with_note(ENDED_NOTE);
     }
     let mut d = Diagnostic::error(
         codes::E1001,

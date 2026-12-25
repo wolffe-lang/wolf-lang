@@ -241,6 +241,18 @@ pub enum Stmt {
     /// also the wholesale free (`[mem.region.intra.2]`); `Value`
     /// regions free at their binding scope's end unless moved away.
     RegionClose { region: RegionId, span: Span },
+    /// wolf-lang#1092 (`[mem.region.escape]`): a region that MOVED ends
+    /// here, or may — the scope of the binding it moved to closes, or a
+    /// move hands it to a new owner that no binding of this frame is (a
+    /// send, a `spawn proc` argument, a value nobody binds). From here on
+    /// every binding holding its data is empty ([`Cfg::region_holders`]).
+    /// `handoff` numbers a move's own statement; a move that turned out to
+    /// arrive somewhere is in [`Cfg::kept_handoffs`] and ends nothing.
+    RegionEnd {
+        region: RegionId,
+        handoff: Option<u32>,
+        span: Span,
+    },
     /// s21 — a recorded RC increment on a `shared` cell (Perceus dup:
     /// genuine fan-out only, today exactly the explicit `clone()`
     /// sites). The insertion *plan*: c05/s26 lower these; reuse/fusion
@@ -339,6 +351,12 @@ pub struct Cfg {
     /// bounds and which its body never writes, with the half-open range
     /// `[lo, hi)` of values it takes (`LO..=HI` is `[LO, HI + 1)`).
     pub induction: std::collections::HashMap<u32, (u128, u128)>,
+    /// wolf-lang#1092: the bindings that may hold data of each region a
+    /// [`Stmt::RegionEnd`] names.
+    pub region_holders: std::collections::BTreeMap<u32, Vec<PlaceId>>,
+    /// wolf-lang#1092: the moves of a region that arrived at a new binding,
+    /// a field, the caller, or a freeze.
+    pub kept_handoffs: std::collections::BTreeSet<u32>,
 }
 
 impl Cfg {
@@ -478,6 +496,19 @@ impl Cfg {
                     }
                     Stmt::RegionClose { region, span } => {
                         format!("region-close {} {}", self.show_region(*region), sp(*span))
+                    }
+                    Stmt::RegionEnd {
+                        region,
+                        handoff,
+                        span,
+                    } => {
+                        let kept = handoff.is_some_and(|h| self.kept_handoffs.contains(&h));
+                        format!(
+                            "{} {} {}",
+                            if kept { "region-handed" } else { "region-end" },
+                            self.show_region(*region),
+                            sp(*span)
+                        )
                     }
                     Stmt::Dup { place, span } => {
                         format!("dup {} {}", self.show_place(*place), sp(*span))

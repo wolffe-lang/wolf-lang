@@ -145,6 +145,12 @@ pub(crate) struct RegionOut {
     payload: BTreeSet<u32>,
     /// In a `mut` parameter: `(that parameter, the region parameter)`.
     kept: BTreeSet<(u32, u32)>,
+    /// On a channel (wolf-lang#1092): a send answers to no scope, so the
+    /// region it was built in must be no region of the caller's frame.
+    sent: BTreeSet<u32>,
+    /// On a channel a type parameter or an unseen callee may hold: as
+    /// `sent`, where the call hands over a channel at all.
+    may_send: BTreeSet<u32>,
     /// Nothing is known of the body: every region parameter, by every door.
     unknown: bool,
 }
@@ -716,6 +722,16 @@ pub(crate) struct Lowerer<'t> {
     /// a value holds them whatever its type: a `List[int]` built in the
     /// argument names no text, and its storage is the region's all the same.
     region_arg_sites: BTreeSet<SiteId>,
+    /// wolf-lang#1092: locals whose region value moved out of them.
+    region_moved_from: BTreeSet<u32>,
+    /// wolf-lang#1092: per region, the number of its latest move, until that
+    /// move is seen to arrive somewhere ([`Stmt::RegionEnd`]).
+    region_handoff: HashMap<u32, u32>,
+    handoffs: u32,
+    kept_handoffs: BTreeSet<u32>,
+    /// The next block walked is the fn's own body, whose value is judged
+    /// where it is returned.
+    walking_fn_body: bool,
     /// The body's own exit block, to tell its exits from a closure's.
     fn_exit: Option<BlockId>,
     /// s165 (#366): `(parameter, escape span)` pairs already reported.
@@ -1645,6 +1661,64 @@ impl<'t> Lowerer<'t> {
         }
     }
 
+    /// wolf-lang#1092 (`[mem.region.escape]`, `[conc.chan.payload]`): a callee
+    /// that sends data it builds in a region it was passed. In this frame's
+    /// own region, or one a proc is given (`spawned`: it ends with the proc),
+    /// that is E1010, as a `send` of the data here would be; in a region this
+    /// body was passed itself, its caller answers for it. A callee nobody
+    /// summarized sends only if it is handed a channel (`sends`). A type
+    /// parameter may be one, so a generic that hands its own on leaves the
+    /// question to its caller, who knows the type (`may_send`).
+    fn region_arguments_sent(
+        &mut self,
+        args: &[RegionArg],
+        summary: &RegionOut,
+        callee: &str,
+        sends: bool,
+        spawned: bool,
+    ) {
+        for arg in args {
+            let seen = summary.sent.contains(&arg.param);
+            let may = summary.unknown || summary.may_send.contains(&arg.param);
+            if !seen && !(may && sends) {
+                continue;
+            }
+            if !spawned
+                && let Some(region) = arg.region
+                && !matches!(self.rt.binding(region), Some(Binding::Local(_)))
+            {
+                if let Some(&(_, param)) = self.region_params.iter().find(|&&(r, _)| r == region) {
+                    if seen {
+                        self.region_out.sent.insert(param);
+                    } else {
+                        self.region_out.may_send.insert(param);
+                    }
+                }
+                continue;
+            }
+            self.conflicted = true;
+            let end = if spawned {
+                "the proc's exit frees this region, and a receiver may read the data after it"
+            } else {
+                "this region is freed in this frame, and a receiver may read the data after it"
+            };
+            self.diags.push(
+                Diagnostic::error(
+                    codes::E1010,
+                    arg.span,
+                    format!("`{callee}` may send data it builds in this region"),
+                )
+                .with_label(end)
+                .with_note(
+                    "a payload is not copied out of its region: a `str` crosses as a view of \
+                     its bytes [conc.chan.payload]. Send a number, or `Copy` elements one at a \
+                     time over a `channel[byte]`; or build the data before the call, where it \
+                     outlives every receiver.",
+                ),
+            );
+        }
+    }
+
     fn refuse_data_of_a_temporary(&mut self, arg: Span, callee: &str, call: Span) {
         self.conflicted = true;
         self.diags.push(
@@ -1695,12 +1769,15 @@ impl<'t> Lowerer<'t> {
             if self.already_conflicted(s) {
                 continue;
             }
-            if how != "sent"
-                && !self.frozen_site.contains_key(&s)
+            if !self.frozen_site.contains_key(&s)
                 && !self.shared_site.contains(&s)
                 && let Some(param) = self.region_param_of(s)
             {
-                self.region_out.result.insert(param);
+                if how == "sent" {
+                    self.region_out.sent.insert(param);
+                } else {
+                    self.region_out.result.insert(param);
+                }
             }
             if shared
                 && (self.frozen_site.contains_key(&s)
@@ -1793,6 +1870,50 @@ impl<'t> Lowerer<'t> {
         // free is simply no longer ours.
         if let Some(r) = val.region {
             self.moved_region[r.0 as usize] = true;
+            if how != "sent" {
+                self.region_arrived(r);
+                self.refuse_data_left_behind(r, span);
+            }
+        }
+    }
+
+    /// wolf-lang#1092 (`[mem.region.escape]`): the region leaves with the
+    /// result, and a `mut` parameter still holds data built in it. The
+    /// caller owns the two apart, so nothing ties the data's life to the
+    /// region's.
+    fn refuse_data_left_behind(&mut self, rid: RegionId, span: Span) {
+        for (l, _) in self.param_locals.clone() {
+            let held = self.holds.get(&l).into_iter().flat_map(|m| m.keys());
+            let shared = self.shares.get(&l).into_iter().flat_map(|m| m.keys());
+            let sites: Vec<SiteId> = held.chain(shared).copied().collect();
+            let Some(&site) = sites.iter().find(|&&s| {
+                !self.shared_site.contains(&s)
+                    && !self.frozen_site.contains_key(&s)
+                    && !self.already_conflicted(s)
+                    && self.sites[s.0 as usize].region == rid
+            }) else {
+                continue;
+            };
+            self.conflicted = true;
+            self.mark_escape(site, "outlives its region");
+            let region = self.show_region(rid);
+            let name = self.locals[l as usize].name.clone();
+            let decl = self.locals[l as usize].span;
+            let alloc = self.sites[site.0 as usize].span;
+            self.diags.push(
+                Diagnostic::error(
+                    codes::E1010,
+                    span,
+                    format!("{region} is returned here, and `{name}` keeps data allocated in it"),
+                )
+                .with_label("the caller may free the region and still read the data")
+                .with_secondary(alloc, format!("allocated here, into {region}"))
+                .with_secondary(
+                    decl,
+                    format!("`{name}` is `mut`: the caller reads it after the call"),
+                )
+                .with_note(Self::ladder()),
+            );
         }
     }
 
@@ -1988,7 +2109,12 @@ impl<'t> Lowerer<'t> {
         close_span: Span,
         val: &mut Val,
     ) {
-        // The block's own value escaping the dying region.
+        self.sweep_region_value(rid, close_span, val);
+        self.sweep_region_bindings(rid, outer_mark, close_span);
+    }
+
+    /// The block's own value escaping the dying region.
+    fn sweep_region_value(&mut self, rid: RegionId, close_span: Span, val: &mut Val) {
         let mut kept = Vec::new();
         for &s in &val.sites.clone() {
             // s21: shared cells survive their creation region — RC
@@ -2036,7 +2162,10 @@ impl<'t> Lowerer<'t> {
             }
         }
         val.views = kept_views;
-        // Bindings that outlive the region.
+    }
+
+    /// Bindings that outlive the region.
+    fn sweep_region_bindings(&mut self, rid: RegionId, outer_mark: usize, close_span: Span) {
         let entries: Vec<(u32, SiteId, Span)> = self
             .holds
             .iter()
@@ -2372,6 +2501,7 @@ impl<'t> Lowerer<'t> {
     fn freeze_region(&mut self, rid: RegionId, span: Span) {
         self.frozen_region.entry(rid.0).or_insert(span);
         self.moved_region[rid.0 as usize] = true;
+        self.region_arrived(rid);
         let children: Vec<u32> = (0..self.rt.regions.len() as u32)
             .filter(|&i| i != rid.0 && self.is_ancestor(rid, RegionId(i)))
             .collect();
@@ -5024,8 +5154,69 @@ impl<'t> Lowerer<'t> {
         {
             self.check_transfer_closed(rid, span);
             self.moved_region[rid.0 as usize] = true;
+            self.region_moved_from.insert(l);
+            self.push(Stmt::Move { place, span });
+            if !self.frozen_region.contains_key(&rid.0) {
+                let handoff = self.handoffs;
+                self.handoffs += 1;
+                self.region_handoff.insert(rid.0, handoff);
+                self.push(Stmt::RegionEnd {
+                    region: rid,
+                    handoff: Some(handoff),
+                    span,
+                });
+            }
+            return;
         }
         self.push(Stmt::Move { place, span });
+    }
+
+    /// wolf-lang#1092: the region's latest move arrived — at a binding, a
+    /// field, the caller, a freeze — so the region did not end there.
+    fn region_arrived(&mut self, rid: RegionId) {
+        if let Some(h) = self.region_handoff.remove(&rid.0) {
+            self.kept_handoffs.insert(h);
+        }
+    }
+
+    /// wolf-lang#1092 (`[mem.region.escape]`): control leaves the scopes
+    /// `[depth..]` here, and every region value bound in them ends with its
+    /// binding, unless it is frozen or leaves in `kept`. The close of a
+    /// scope sweeps a region that never moves ([`Self::sweep_region_close`]);
+    /// this is the rest: a region that moved, whose new owner is one of
+    /// these bindings, and the edges that skip the close.
+    fn end_regions(&mut self, depth: usize, kept: &[RegionId], span: Span) {
+        let mut ends: Vec<RegionId> = Vec::new();
+        for scope in self.scopes[depth.min(self.scopes.len())..].iter().rev() {
+            for (_, local) in &scope.names {
+                let Some(Some(rid)) = self.region_local.get(&local.0).copied() else {
+                    continue;
+                };
+                if self.rt.regions[rid.0 as usize].kind != RegionKind::Value
+                    || self.frozen_region.contains_key(&rid.0)
+                    || self.region_parent.contains_key(&rid.0)
+                    || kept.contains(&rid)
+                    || ends.contains(&rid)
+                {
+                    continue;
+                }
+                // Moved to a binding outside these scopes: it ends there.
+                let mark = self.scopes[depth].locals_mark as u32;
+                if self.region_local.iter().any(|(&l, &r)| {
+                    r == Some(rid) && l < mark && !self.region_moved_from.contains(&l)
+                }) {
+                    continue;
+                }
+                ends.push(rid);
+            }
+        }
+        for region in ends {
+            self.push(Stmt::RegionEnd {
+                region,
+                handoff: None,
+                span,
+            });
+        }
     }
 
     /// wolf-lang#1092: a move of a whole region parameter declared without a
@@ -5759,6 +5950,7 @@ impl<'t> Lowerer<'t> {
                 let resume = self.cur;
                 self.cur = err;
                 self.emit_defers(0, true)?;
+                self.end_regions(self.ret_depth, &[], e.span);
                 let exit = self.exit;
                 self.goto(self.cur, exit);
                 self.cur = resume;
@@ -5818,6 +6010,7 @@ impl<'t> Lowerer<'t> {
                         // frame's, and the field path keeps the
                         // identity so `in h.child { }` resolves.
                         self.moved_region[r.0 as usize] = true;
+                        self.region_arrived(r);
                         self.region_parent.insert(r.0, region);
                         if let Some(f) = fname {
                             val.region_fields.push((f, r));
@@ -5839,8 +6032,10 @@ impl<'t> Lowerer<'t> {
             SyntaxKind::ElseExpr => self.eval_else(e),
             SyntaxKind::ReturnExpr => {
                 let d = ReturnExpr::cast(e).expect("kind");
+                let mut returned: Vec<RegionId> = Vec::new();
                 if let Some(v) = d.value() {
                     let mut val = self.eval_value(v)?;
+                    returned.extend(val.region);
                     // wolf-lang#1194, wolf-lang#1203: a `return` in a
                     // capturing closure answers the closure's caller. A
                     // piece of a capture it answers is copied by the
@@ -5857,6 +6052,7 @@ impl<'t> Lowerer<'t> {
                     self.demand_outlives_frame(&val, v.span);
                 }
                 self.emit_defers(self.ret_depth, false)?;
+                self.end_regions(self.ret_depth, &returned, e.span);
                 let exit = self.exit;
                 self.goto(self.cur, exit);
                 let dead = self.new_block();
@@ -5869,6 +6065,7 @@ impl<'t> Lowerer<'t> {
                 };
                 let (target, depth) = (frame.break_to, frame.scope_depth);
                 self.emit_defers(depth, false)?;
+                self.end_regions(depth, &[], e.span);
                 self.goto(self.cur, target);
                 let dead = self.new_block();
                 self.cur = dead;
@@ -5880,6 +6077,7 @@ impl<'t> Lowerer<'t> {
                 };
                 let (target, depth) = (frame.continue_to, frame.scope_depth);
                 self.emit_defers(depth, false)?;
+                self.end_regions(depth, &[], e.span);
                 self.goto(self.cur, target);
                 let dead = self.new_block();
                 self.cur = dead;
@@ -7029,6 +7227,7 @@ impl<'t> Lowerer<'t> {
             self.goto(fan, err);
             self.cur = err;
             self.emit_defers(0, true)?;
+            self.end_regions(self.ret_depth, &[], e.span);
             let exit = self.exit;
             self.goto(self.cur, exit);
             self.cur = fan;
@@ -7178,6 +7377,19 @@ impl<'t> Lowerer<'t> {
             .map(|p| self.text(p.syntax().span))
             .unwrap_or_else(|| "the proc".to_string());
         self.demand_spawn_arguments_outlive(&flows, &callee);
+        let args: Vec<Arg<'t>> = d.args().into_iter().flat_map(|a| a.args()).collect();
+        let region_args = self.region_args(&args, 0);
+        if !region_args.is_empty() {
+            let summary = self
+                .calls
+                .get(&e.span)
+                .and_then(|c| c.decl_span)
+                .and_then(|ds| self.region_out_table.and_then(|t| t.get(&ds)))
+                .cloned()
+                .unwrap_or_else(RegionOut::unknown);
+            let sends = flows.iter().any(|f| f.sink || f.sink_capture.is_some());
+            self.region_arguments_sent(&region_args, &summary, &callee, sends, true);
+        }
         self.record_spawn(e, &d, &flows, &callee);
         Ok(Val::none())
     }
@@ -7856,7 +8068,7 @@ impl<'t> Lowerer<'t> {
         self.cur = failed_test;
         // The final false test initialized its own binding too. Emit
         // that edge's cleanup without removing the body edge's names.
-        self.emit_scope_close(end_span(e.span), false)?;
+        self.emit_scope_close(end_span(e.span), false, &mut Val::none())?;
         self.goto(self.cur, exit);
         self.cur = body;
         if let Some(b) = d.body() {
@@ -8749,6 +8961,7 @@ impl<'t> Lowerer<'t> {
                     // the constructed value as parent
                     // ([mem.region.edge.iso]).
                     self.moved_region[r.0 as usize] = true;
+                    self.region_arrived(r);
                     self.region_parent.insert(r.0, region);
                 }
                 self.demand_store(&pv, region, Some(e.span), sp, false);
@@ -9130,6 +9343,8 @@ impl<'t> Lowerer<'t> {
         {
             let region_args = self.region_args(&args, offset as u32);
             if !region_args.is_empty() {
+                let sends = callee_sink.is_some()
+                    || flows.iter().any(|f| f.sink || f.sink_capture.is_some());
                 let summary = decl
                     .and_then(|ds| self.region_out_table.and_then(|t| t.get(&ds)))
                     .cloned()
@@ -9146,6 +9361,7 @@ impl<'t> Lowerer<'t> {
                     &mut out,
                     doors,
                 );
+                self.region_arguments_sent(&region_args, &summary, &callee, sends, false);
             }
         }
         // s229 (wolf-lang#665, `[mem.region.escape]`,
@@ -9714,6 +9930,7 @@ impl<'t> Lowerer<'t> {
     // ------------------------------------------------ statements ----
 
     fn walk_block(&mut self, b: AstBlock<'t>, want_value: bool) -> R<Val> {
+        let fn_body = std::mem::take(&mut self.walking_fn_body);
         self.push_scope();
         let stmts: Vec<&GreenNode> = b.statements().collect();
         let last_value_stmt = if want_value {
@@ -9829,7 +10046,17 @@ impl<'t> Lowerer<'t> {
                 _ => {}
             }
         }
-        self.close_scope(end_span(b.syntax().span))?;
+        if fn_body {
+            // The value is judged where it is returned; a region it hands to
+            // the caller does not end with the body either.
+            let mut returned = Val {
+                region: out.region,
+                ..Val::none()
+            };
+            self.close_scope_of(end_span(b.syntax().span), &mut returned)?;
+        } else {
+            self.close_scope_of(end_span(b.syntax().span), &mut out)?;
+        }
         Ok(out)
     }
 
@@ -9838,14 +10065,21 @@ impl<'t> Lowerer<'t> {
     /// value's last-use free is approximated by its binding scope's
     /// end), and pop it.
     fn close_scope(&mut self, close_span: Span) -> R<()> {
-        let result = self.emit_scope_close(close_span, true);
+        self.close_scope_of(close_span, &mut Val::none())
+    }
+
+    /// [`Self::close_scope`] for a scope that has a value: a region value
+    /// bound in the scope is freed at its end, so the scope's own value may
+    /// not live in it (`[mem.region.escape]`: "the block's own value").
+    fn close_scope_of(&mut self, close_span: Span, val: &mut Val) -> R<()> {
+        let result = self.emit_scope_close(close_span, true, val);
         self.scopes.pop();
         result
     }
 
     /// A second exit edge may need the same cleanup while its lexical
     /// names remain available to lower the other edge.
-    fn emit_scope_close(&mut self, close_span: Span, mark_moved: bool) -> R<()> {
+    fn emit_scope_close(&mut self, close_span: Span, mark_moved: bool, val: &mut Val) -> R<()> {
         let depth = self.scopes.len() - 1;
         let result = self.emit_defers(depth, false);
         let (mark, owned): (usize, Vec<LocalId>) = {
@@ -9855,6 +10089,7 @@ impl<'t> Lowerer<'t> {
                 scope.names.iter().map(|(_, id)| *id).collect(),
             )
         };
+        let mut swept: Vec<RegionId> = Vec::new();
         for local in owned {
             let Some(Some(rid)) = self.region_local.get(&local.0).copied() else {
                 continue;
@@ -9863,10 +10098,19 @@ impl<'t> Lowerer<'t> {
                 continue;
             }
             if self.moved_region[rid.0 as usize] {
-                continue; // the affine value left; the free is not ours
+                // The affine value left this binding, or did on some path:
+                // where it ended is `end_regions`' below. The scope's value
+                // may not live in it either way.
+                if val.region != Some(rid)
+                    && !self.frozen_region.contains_key(&rid.0)
+                    && !self.region_parent.contains_key(&rid.0)
+                {
+                    self.sweep_region_value(rid, close_span, val);
+                }
+                continue;
             }
-            let mut dummy = Val::none();
-            self.sweep_region_close(rid, mark, close_span, &mut dummy);
+            self.sweep_region_close(rid, mark, close_span, val);
+            swept.push(rid);
             self.push(Stmt::RegionClose {
                 region: rid,
                 span: close_span,
@@ -9877,6 +10121,8 @@ impl<'t> Lowerer<'t> {
                 self.moved_region[rid.0 as usize] = true;
             }
         }
+        swept.extend(val.region);
+        self.end_regions(depth, &swept, close_span);
         result
     }
 
@@ -9942,6 +10188,7 @@ impl<'t> Lowerer<'t> {
                         self.rt.regions[rid.0 as usize].name = name.clone();
                         self.rt.regions[rid.0 as usize].span = span;
                     }
+                    self.region_arrived(rid);
                     self.region_local.insert(local.0, Some(rid));
                 }
                 if single {
@@ -10466,6 +10713,7 @@ impl<'t> Lowerer<'t> {
                         // the free is no longer this frame's, and
                         // the field path keeps the identity.
                         self.moved_region[r.0 as usize] = true;
+                        self.region_arrived(r);
                         if let Some(&(c, _)) = self.sites_of_place(place).first() {
                             let target = self.sites[c.0 as usize].region;
                             self.region_parent.insert(r.0, target);
@@ -10536,6 +10784,7 @@ impl<'t> Lowerer<'t> {
                         }
                     }
                 } else if let Some(rid) = val.region {
+                    self.region_arrived(rid);
                     match self.region_local.get(&l).copied() {
                         Some(Some(prev)) if prev != rid => {
                             // Rebound to a different region on
@@ -10650,6 +10899,11 @@ impl<'t> Lowerer<'t> {
             region_out: RegionOut::default(),
             region_params: Vec::new(),
             region_arg_sites: BTreeSet::new(),
+            region_moved_from: BTreeSet::new(),
+            region_handoff: HashMap::new(),
+            handoffs: 0,
+            kept_handoffs: BTreeSet::new(),
+            walking_fn_body: false,
             fn_exit: None,
             lent_escapes: std::collections::HashSet::new(),
             region_local: HashMap::new(),
@@ -10844,6 +11098,7 @@ impl<'t> Lowerer<'t> {
             self.proc_region = Some(rid);
             self.ambient.push(rid);
         }
+        self.walking_fn_body = true;
         let val = self.walk_block(body, true)?;
         if proc_entry.is_some() {
             self.ambient.pop();
@@ -10987,10 +11242,61 @@ impl<'t> Lowerer<'t> {
         out
     }
 
-    fn finish(self, name: &str) -> Lowered {
+    /// wolf-lang#1092: for each region some statement ends, the bindings that
+    /// may hold its data. A site already refused where the region closes is
+    /// not reported again at its uses.
+    fn region_holders(&mut self) -> BTreeMap<u32, Vec<PlaceId>> {
+        let ended: BTreeSet<RegionId> = self
+            .blocks
+            .iter()
+            .flat_map(|b| b.stmts.iter())
+            .filter_map(|s| match s {
+                Stmt::RegionEnd {
+                    region, handoff, ..
+                } if handoff.is_none_or(|h| !self.kept_handoffs.contains(&h)) => Some(*region),
+                _ => None,
+            })
+            .collect();
+        let mut out = BTreeMap::new();
+        for region in ended {
+            let mut locals: BTreeSet<u32> = BTreeSet::new();
+            let all: Vec<(u32, SiteId)> = self
+                .holds
+                .iter()
+                .chain(self.shares.iter())
+                .flat_map(|(&l, m)| m.keys().map(move |&s| (l, s)))
+                .collect();
+            for (l, s) in all {
+                if !self.shared_site.contains(&s)
+                    && !self.already_conflicted(s)
+                    && self.rt.same(self.sites[s.0 as usize].region, region)
+                {
+                    locals.insert(l);
+                }
+            }
+            let places = locals
+                .into_iter()
+                .map(|l| {
+                    let is_copy = self.locals[l as usize].is_copy;
+                    self.places.intern(
+                        Place {
+                            base: Base::Local(l),
+                            proj: Vec::new(),
+                        },
+                        is_copy,
+                    )
+                })
+                .collect();
+            out.insert(region.0, places);
+        }
+        out
+    }
+
+    fn finish(mut self, name: &str) -> Lowered {
         let _ = (self.pkg, self.file);
         let mut_clean = self.mut_clean_verdicts(name);
         let region_out = self.region_out_of_params();
+        let region_holders = self.region_holders();
         // s21: the static atomicity bit — non-atomic unless a freeze
         // (the one statically-visible sharing point checkable today;
         // cross-thread transfer refuses until c05/c07) reaches the
@@ -11024,6 +11330,8 @@ impl<'t> Lowerer<'t> {
                 pattern_moves: self.pattern_moves,
                 nested_exits: self.nested_exits,
                 induction: self.induction,
+                region_holders,
+                kept_handoffs: self.kept_handoffs,
             },
             diags: self.diags,
             regions,

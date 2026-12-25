@@ -309,23 +309,7 @@ fn a_region_temporary_is_freed_when_a_later_argument_leaves() {
     holds_nothing_but_lupin_0_1_64("temporary_then_exit", 1_400);
 }
 
-// ---- programs that are right only because the region is kept ----
-
-/// Each program reads a region, or data in one, after an owner of that
-/// region has ended. The compiled machines answer correctly only because
-/// nothing frees the region, and the checked machine does not see the read;
-/// lupin traps `region-fault`. These are today's answers, held so that a
-/// free cannot land while the programs still compile: it would turn them
-/// into reads of freed storage.
-fn right_only_while_the_region_is_kept(case: &str, total: i64) {
-    row(case, |name| {
-        if name.starts_with("lupin-") {
-            "trap(region-fault) []".to_string()
-        } else {
-            format!("exit(0) [total {total}]")
-        }
-    });
-}
+// ---- programs a free would turn into reads of freed storage: refused ----
 
 /// `[mem.tier0.mode.read]`: a region parameter without a mode is lent. Giving
 /// it away is E1002, as it is for a `List`; lupin 0.1.64 runs the program
@@ -360,41 +344,85 @@ fn a_lent_region_is_not_sent() {
     a_lent_region_is_not_given_away("param_sent");
 }
 
-#[test]
-fn today_data_can_be_read_after_its_region_moved_and_ended() {
-    right_only_while_the_region_is_kept("data_after_move", 2_000);
+/// `[mem.region.escape]`: a region's data does not outlive the binding that
+/// owns the region, wherever the region moved. E1010; lupin traps.
+fn data_does_not_outlive_its_region(case: &str) {
+    row(case, |name| {
+        if name.starts_with("lupin-") {
+            "trap(region-fault) []".to_string()
+        } else {
+            "fail(E1010) [] E1010".to_string()
+        }
+    });
 }
 
 #[test]
-fn today_data_can_be_read_after_its_region_was_sent_and_ended() {
-    right_only_while_the_region_is_kept("data_after_send", 2_000);
-}
-
-/// Four more, where every machine answers, lupin 0.1.64 included, because
-/// every machine keeps the region on these routes. Freeing the region there
-/// turns the read into a read of freed storage.
-fn right_everywhere_while_the_region_is_kept(case: &str, total: i64) {
-    row(case, |_| format!("exit(0) [total {total}]"));
+fn data_is_not_read_after_its_region_moved_and_ended() {
+    data_does_not_outlive_its_region("data_after_move");
 }
 
 #[test]
-fn today_data_can_be_read_after_the_send_of_its_region_failed() {
-    right_everywhere_while_the_region_is_kept("data_after_failed_send", 2_000);
+fn data_is_not_read_after_its_region_was_sent() {
+    data_does_not_outlive_its_region("data_after_send");
 }
 
 #[test]
-fn today_data_can_leave_in_an_argument_of_the_call_whose_region_is_dropped() {
-    right_everywhere_while_the_region_is_kept("data_out_of_dropped_result", 48);
+fn a_break_ends_the_regions_of_the_scopes_it_leaves() {
+    data_does_not_outlive_its_region("data_after_break");
 }
 
 #[test]
-fn today_a_proc_can_send_data_of_its_region_argument() {
-    right_everywhere_while_the_region_is_kept("data_sent_by_proc", 4);
+fn a_block_s_value_does_not_live_in_its_own_region() {
+    data_does_not_outlive_its_region("block_value");
 }
 
 #[test]
-fn today_data_can_leave_a_region_temporary() {
-    right_everywhere_while_the_region_is_kept("data_out_of_temporary", 2_000);
+fn an_if_arm_s_value_does_not_live_in_its_own_region() {
+    data_does_not_outlive_its_region("if_value_data");
+}
+
+#[test]
+fn a_match_arm_s_value_does_not_live_in_its_own_region() {
+    data_does_not_outlive_its_region("match_value_data");
+}
+
+#[test]
+fn a_block_s_value_does_not_live_in_a_region_that_moved_inside_it() {
+    data_does_not_outlive_its_region("block_value_moved");
+}
+
+#[test]
+fn a_block_s_value_may_be_a_number_read_from_its_region() {
+    row("block_value_scalar", |_| "exit(0) [total 2000]".to_string());
+}
+
+/// The same on the routes where every machine kept the region: lupin
+/// 0.1.64 still keeps it, so it runs the program to its right answer.
+fn data_does_not_outlive_a_dropped_region(case: &str, total: i64) {
+    row(case, |name| {
+        if name == "lupin-0.1.64" {
+            format!("exit(0) [total {total}]")
+        } else if name.starts_with("lupin-") {
+            "trap(region-fault) []".to_string()
+        } else {
+            "fail(E1010) [] E1010".to_string()
+        }
+    });
+}
+
+#[test]
+fn data_is_not_read_after_the_send_of_its_region_failed() {
+    data_does_not_outlive_a_dropped_region("data_after_failed_send", 2_000);
+}
+
+#[test]
+fn data_does_not_leave_in_an_argument_beside_its_returned_region() {
+    data_does_not_outlive_a_dropped_region("data_out_of_dropped_result", 48);
+}
+
+#[test]
+fn a_proc_does_not_send_data_of_its_region_argument() {
+    data_does_not_outlive_a_dropped_region("data_sent_by_proc", 4);
 }
 
 // ---- the pages themselves, on linux ----
