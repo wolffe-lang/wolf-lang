@@ -8407,11 +8407,14 @@ impl<'t> Lowerer<'t> {
         let mut elem_sends: Option<String> = None;
         // wolf-lang#1092: and names what the closures captured.
         let mut elem_reaches: Vec<SiteId> = Vec::new();
+        // wolf-lang#1092: every site the iterable is read from.
+        let mut walked: Vec<SiteId> = Vec::new();
         if let Some(iter) = d.iterable() {
             match self.as_place(iter) {
                 Some((place, _)) => {
                     self.emit_read(place, iter.span);
                     let iv = self.val_of_place(place, iter.span);
+                    walked = iv.reads();
                     elem_reaches = iv.reaches;
                     elem_sites = iv.sites;
                     elem_views = iv.views;
@@ -8423,6 +8426,7 @@ impl<'t> Lowerer<'t> {
                 }
                 None => {
                     let iv = self.eval_value(iter)?;
+                    walked = iv.reads();
                     elem_reaches = iv.reaches;
                     elem_sites = iv.sites;
                     elem_views = iv.views;
@@ -8436,10 +8440,12 @@ impl<'t> Lowerer<'t> {
                 .is_some_and(|t| matches!(t.kind(), TyKind::Chan(_)))
             {
                 elem_sites.clear();
+                walked.clear();
             }
             elem_sites.retain(|s| !self.view_lists.contains(s));
         }
         let head = self.new_block();
+        let seen = self.region_ends.len();
         self.goto(self.cur, head);
         let body = self.new_block();
         let exit = self.new_block();
@@ -8504,6 +8510,16 @@ impl<'t> Lowerer<'t> {
         }
         self.close_scope(end_span(e.span))?;
         self.goto(self.cur, head);
+        // wolf-lang#1092: each turn reads the iterable again, after what the
+        // turn before it ended.
+        if let Some(iter) = d.iterable() {
+            self.cur = head;
+            self.use_waiting_operands(vec![Waiting {
+                sites: walked,
+                span: iter.span,
+                seen,
+            }]);
+        }
         self.cur = exit;
         Ok(Val::none())
     }
