@@ -435,6 +435,31 @@ fn the_mark_chooses_the_socket() {
     }
 }
 
+/// A write to a peer that hung up is `closed` on every connection, and
+/// never the end of the program, whose `SIGPIPE` has its default action.
+#[test]
+fn a_peer_that_hung_up_never_ends_the_program() {
+    for lane in every("hung_up") {
+        let dir = scratch(&format!(
+            "hung-{}",
+            lane.label.replace([' ', ',', '/'], "-")
+        ));
+        let out = run(&lane, &dir, Stdio::null(), &[]);
+        let mut want = String::new();
+        for how in ["plain", "gathered"] {
+            for kind in ["TCP", "TCP, accepted", "Unix", "Unix, accepted"] {
+                want += &format!("{kind}, {how}: closed\n");
+            }
+        }
+        assert_eq!(
+            printed(&lane, &out).trim_end(),
+            want + "lived",
+            "{}",
+            lane.label
+        );
+    }
+}
+
 /// A pair at the descriptor limit is `io` with the host's `EMFILE`, and a
 /// failure keeps neither end.
 #[test]

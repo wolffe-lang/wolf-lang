@@ -1,0 +1,63 @@
+//! member: false
+//! `[os.net.io]`, `[os.net.writev]`: a peer that hung up, on ordinary
+//! connections, dialed and accepted. Every write to it is `closed` in the
+//! end and the program goes on; a compiled program has the default action
+//! of `SIGPIPE`, which ends it. Each kind of write is made until three
+//! have answered `closed`: on a TCP stream the first is taken, and the
+//! second meets the reset.
+
+fn plain(h: int) -> str {
+    var gone = 0
+    for _ in 0..100000 {
+        if gone == 3 { return "closed" }
+        net_write(h, "x") else |e| match e {
+            closed => { gone += 1 },
+            io => return "io {os_error()}",
+        }
+    }
+    "sent"
+}
+
+fn gathered(h: int) -> str {
+    var gone = 0
+    for _ in 0..100000 {
+        if gone == 3 { return "closed" }
+        let parts = List[List[byte]]()
+        (mut parts).push("yy".bytes())
+        (mut parts).push("z".bytes())
+        net_writev(h, parts) else |e| match e {
+            closed => { gone += 1 },
+            io => return "io {os_error()}",
+        }
+    }
+    "sent"
+}
+
+fn main() -> !int {
+    let t = net_listen("127.0.0.1:0")?
+    let port = net_port(t)?
+    let u = net_listen_unix("hung_up.sock")?
+    for round in 0..2 {
+        let how = if round == 0 { "plain" } else { "gathered" }
+        let c = net_connect("127.0.0.1:{port}")?
+        net_close(net_accept(t)?)?
+        print("TCP, {how}: {if round == 0 { plain(c) } else { gathered(c) }}")
+        let d = net_connect("127.0.0.1:{port}")?
+        let a = net_accept(t)?
+        net_close(d)?
+        print("TCP, accepted, {how}: {if round == 0 { plain(a) } else { gathered(a) }}")
+        let e = net_connect_unix("hung_up.sock")?
+        net_close(net_accept(u)?)?
+        print("Unix, {how}: {if round == 0 { plain(e) } else { gathered(e) }}")
+        let f = net_connect_unix("hung_up.sock")?
+        let b = net_accept(u)?
+        net_close(f)?
+        print("Unix, accepted, {how}: {if round == 0 { plain(b) } else { gathered(b) }}")
+        net_close(c)?
+        net_close(a)?
+        net_close(e)?
+        net_close(b)?
+    }
+    print("lived")
+    0
+}
