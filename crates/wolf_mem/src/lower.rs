@@ -10387,7 +10387,15 @@ impl<'t> Lowerer<'t> {
     /// names remain available to lower the other edge.
     fn emit_scope_close(&mut self, close_span: Span, mark_moved: bool, val: &mut Val) -> R<()> {
         let depth = self.scopes.len() - 1;
+        // wolf-lang#1092 (`[mem.region.escape]`): the block's value is made
+        // before its defers run, and one of them may end its region.
+        let made = Waiting {
+            sites: val.reads(),
+            span: val.origin.unwrap_or(close_span),
+            seen: self.region_ends.len(),
+        };
         let result = self.emit_defers(depth, false);
+        self.use_waiting_operands(vec![made]);
         let (mark, owned): (usize, Vec<LocalId>) = {
             let scope = self.scopes.last().expect("scope");
             (
