@@ -1952,6 +1952,66 @@ fn dial_unix(path: &str) -> Result<Sock, NetErr> {
     }
 }
 
+/// No write to `raw` raises `SIGPIPE`, on the hosts that keep the choice on
+/// the socket (macOS, freebsd): a compiled program leaves the signal as it
+/// inherited it, and a send to a peer that has gone would end it. The
+/// standard library sets this on the sockets it dials and accepts, not on
+/// one that came from elsewhere. `Ok(false)` is a connection already over
+/// in both directions, which macOS refuses the option (`EINVAL`) while a
+/// send on it still raises the signal (measured): the caller must make no
+/// send at all ([`Entry::ended`]).
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+fn quiet(raw: std::os::fd::RawFd) -> std::io::Result<bool> {
+    let one: libc::c_int = 1;
+    // SAFETY: a live c_int and its size; a bad descriptor is an error.
+    let rc = unsafe {
+        libc::setsockopt(
+            raw,
+            libc::SOL_SOCKET,
+            libc::SO_NOSIGPIPE,
+            (&raw const one).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if rc == 0 {
+        return Ok(true);
+    }
+    let e = std::io::Error::last_os_error();
+    if e.raw_os_error() == Some(libc::EINVAL) {
+        Ok(false)
+    } else {
+        Err(e)
+    }
+}
+
+/// linux and PAX choose per send (`MSG_NOSIGNAL`).
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "freebsd"))))]
+fn quiet(_raw: std::os::fd::RawFd) -> std::io::Result<bool> {
+    Ok(true)
+}
+
+/// `[os.net.pair]`: two unnamed `AF_UNIX` streams, each the other's peer,
+/// close-on-exec and under a stream's posture, not yet in any table. A
+/// failure drops, and so closes, both. Windows: `unsupported`, by name.
+fn make_pair() -> Result<(Sock, Sock), NetErr> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd as _;
+        let (a, b) = UnixStream::pair().map_err(|e| host_io(&e))?;
+        for s in [&a, &b] {
+            quiet(s.as_raw_fd()).map_err(|e| host_io(&e))?;
+        }
+        let (a, b) = (Sock::UnixStream(a), Sock::UnixStream(b));
+        stream_posture(&a, false)?;
+        stream_posture(&b, false)?;
+        Ok((a, b))
+    }
+    #[cfg(not(unix))]
+    {
+        Err("unsupported")
+    }
+}
+
 /// wolf-lang#1102 (`[os.net.peer.cred]`): the credentials the host recorded for the
 /// peer of the `AF_UNIX` stream `raw`: linux (and PAX) `SO_PEERCRED`;
 /// macOS `LOCAL_PEERCRED` (the uid and the first group) and
@@ -2345,6 +2405,28 @@ pub extern "C" fn __wolf_rt_net_adopt_listener(fd: i64) -> i64 {
     match tbl().adopt_listener(fd) {
         Ok(h) => h,
         Err(t) => -code_of_tag(t),
+    }
+}
+
+/// `net_pair() -> (int, int) ! {io, unsupported}` (`[os.net.pair]`) — 0
+/// and the two handles through `out`, or the code.
+///
+/// # Safety
+///
+/// `out` must address 16 writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_net_pair(out: i64) -> i64 {
+    crate::fs::os_error_clear();
+    match make_pair() {
+        Ok((a, b)) => {
+            let (a, b) = {
+                let mut t = tbl();
+                (t.push(a), t.push(b))
+            };
+            unsafe { write_pair(out, a, b) };
+            net_code::OK
+        }
+        Err(t) => code_of_tag(t),
     }
 }
 
@@ -4641,6 +4723,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// `[os.net.pair]`: both ends enter the table close-on-exec and under
+    /// a stream's posture, in one take of its lock with no socket call
+    /// inside it; bytes go both ways; there is no port; and a write to an
+    /// end that has gone is `closed` whatever call makes it.
+    #[cfg(unix)]
+    #[test]
+    fn a_pair_is_two_ordinary_streams() {
+        let (takes, under) = (witness::takes(), witness::ops_under_lock());
+        let mut out = [0i64; 2];
+        let o = out.as_mut_ptr() as i64;
+        assert_eq!(unsafe { __wolf_rt_net_pair(o) }, net_code::OK);
+        assert_eq!(witness::takes(), takes + 1, "one take of the lock");
+        assert_eq!(witness::ops_under_lock(), under, "no call inside it");
+        let [a, b] = out;
+        for h in [a, b] {
+            let raw = tbl().raw_fd_of(h).expect("live");
+            // SAFETY: flag reads on a live descriptor.
+            let (fd, fl) = unsafe {
+                (
+                    libc::fcntl(raw, libc::F_GETFD),
+                    libc::fcntl(raw, libc::F_GETFL),
+                )
+            };
+            assert_ne!(fd & libc::FD_CLOEXEC, 0, "close-on-exec");
+            assert_eq!(fl & libc::O_NONBLOCK != 0, REACTOR_HOST, "the posture");
+            assert_eq!(__wolf_rt_net_port(h), -net_code::IO, "no port");
+        }
+        let (hp, hl) = pair_of("howl");
+        assert_eq!(unsafe { __wolf_rt_net_write(a, hp, hl) }, net_code::OK);
+        assert_eq!(tbl().read(b, 8), Ok(b"howl".to_vec()));
+        assert_eq!(unsafe { __wolf_rt_net_write(b, hp, hl) }, net_code::OK);
+        assert_eq!(tbl().read(a, 8), Ok(b"howl".to_vec()));
+        assert_eq!(__wolf_rt_net_close(b), net_code::OK);
+        assert_eq!(tbl().read(a, 8), Err("closed"));
+        assert_eq!(unsafe { __wolf_rt_net_write(a, hp, hl) }, net_code::CLOSED);
+        assert_eq!(__wolf_rt_net_close(a), net_code::OK);
+        assert_eq!(__wolf_rt_net_close(a), net_code::IO, "closed once");
+    }
+
     /// wolf-lang#240: the two surfaces through the shim boundary — the fd or
     /// the negated code, the fs_open convention.
     #[cfg(unix)]
@@ -4850,6 +4971,12 @@ mod tests {
             -net_code::UNSUPPORTED
         );
         assert_eq!(__wolf_rt_net_adopt_listener(3), -net_code::UNSUPPORTED);
+        let mut two = [7i64; 2];
+        assert_eq!(
+            unsafe { __wolf_rt_net_pair(two.as_mut_ptr() as i64) },
+            net_code::UNSUPPORTED
+        );
+        assert_eq!(two, [7, 7], "nothing written");
         let l = unsafe { __wolf_rt_net_listen_with(ap, al, 0, 16) };
         assert!(l >= 0, "the option-less shape serves: {l}");
         let port = __wolf_rt_net_port(l);

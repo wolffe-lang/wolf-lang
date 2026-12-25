@@ -9792,6 +9792,35 @@ impl<'t> Machine<'t> {
             // (the s134 records rule: the record names the construct;
             // `os_spawn_with`'s non-empty set is the other half).
             "net_adopt_listener" => self.refuse("listener adoption in checked execution", span),
+            // `[os.net.pair]`: a real host pair, both ends in the machine's
+            // socket table (close-on-exec, as std makes them), so every
+            // stream call serves them. The pair is `os_pipe`'s tuple.
+            "net_pair" => {
+                #[cfg(unix)]
+                {
+                    match std::os::unix::net::UnixStream::pair() {
+                        Err(e) => {
+                            fs_host_error(&e);
+                            Ok(tag("io"))
+                        }
+                        Ok((a, b)) => {
+                            let h = self.socks.len() as i64;
+                            self.socks.push(Some(NetSock::UnixStream(a)));
+                            self.socks.push(Some(NetSock::UnixStream(b)));
+                            Ok(Flow::Val(Value::Struct {
+                                fields: vec![
+                                    ("0".to_string(), Value::Int(h)),
+                                    ("1".to_string(), Value::Int(h + 1)),
+                                ],
+                            }))
+                        }
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    Ok(tag("unsupported"))
+                }
+            }
             // s137 (#127, `[os.net.wait]`): readiness over a SET — the
             // primitive a spawn-free serving loop blocks on instead of
             // time-slicing every socket. Served here like every other
@@ -14643,6 +14672,8 @@ impl<'t> Machine<'t> {
             | "net_connect_addrs_until" | "net_read_bytes_until" | "net_write_bytes_until"
             // s290: the send that counts and the peer's credentials.
             | "net_write_some" | "net_peer_cred"
+            // `[os.net.pair]`: two connected streams.
+            | "net_pair"
             | "net_read" | "net_write" | "net_read_bytes" | "net_write_bytes" | "net_close"
             | "net_deadline" | "net_writev" | "net_writev_head" | "net_nodelay" => {
                 let mut argv = Vec::new();
