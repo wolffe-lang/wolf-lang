@@ -5843,7 +5843,13 @@ fn notices(args: &[&str]) -> bool {
 /// RUNTIME-NOTICES has a name apart from the compiler's file because
 /// tools unpack lupin's archive over this one, and a file both carry
 /// would be lupin's.
-fn stage_notices(_root: &Path, _stage: &Path, _names: &[&str]) -> std::io::Result<()> {
+fn stage_notices(root: &Path, stage: &Path, names: &[&str]) -> std::io::Result<()> {
+    for name in names {
+        std::fs::copy(
+            root.join("crates/wolf_rt/notices").join(name),
+            stage.join(name),
+        )?;
+    }
     Ok(())
 }
 
@@ -5970,6 +5976,15 @@ fn dist() -> ExitCode {
     ) {
         eprintln!("dist: cannot stage the notices: {e}");
         return ExitCode::FAILURE;
+    }
+    if host.ends_with("-linux-gnu") {
+        let start = stage.join("START-FILE-NOTICES");
+        if !notices(&["start-files", "--out", &start.to_string_lossy()]) {
+            if notices_required() {
+                return ExitCode::FAILURE;
+            }
+            eprintln!("dist: SKIP START-FILE-NOTICES (this host cannot name its start files)");
+        }
     }
     // The standard library (wolf-lang#415): wolf-std's `std/`
     // at the commit crates/wolf_driver/STD-PIN names, beside the binary,
