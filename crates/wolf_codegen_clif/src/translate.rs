@@ -2110,7 +2110,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 // reaches the instruction as a displacement; the product
                 // wraps as the multiply would.
                 let r = if let Some(n) = self.const_of(args[1]) {
-                    let off = n.wrapping_mul(scale as i64);
+                    let off = i64::from(n.wrapping_mul(scale as i64) as u32);
                     self.b.ins().iadd_imm_s(p, off)
                 } else {
                     let i = self.scalar(args[1])?;
