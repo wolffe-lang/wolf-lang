@@ -192,6 +192,8 @@ impl Sock {
 
     /// One write: what the kernel took, which a non-blocking stream
     /// may answer short (wolf-lang#262 — the drain loop is the caller's).
+    /// None raises `SIGPIPE`: std sends with `MSG_NOSIGNAL` on linux, and
+    /// its sockets carry the option on macOS.
     fn write(&self, bytes: &[u8]) -> std::io::Result<usize> {
         #[cfg(test)]
         witness::op();
@@ -209,21 +211,47 @@ impl Sock {
         }
     }
 
-    /// One gathered write (wolf-lang#262, #254): std's `write_vectored`, which
-    /// is `writev(2)` on unix and `WSASend` on windows — no copy, one
-    /// syscall for every part the kernel takes at once.
+    /// One gathered write (wolf-lang#262, #254): `sendmsg(2)` where a send
+    /// chooses about `SIGPIPE` ([`send_gathered`]), else std's
+    /// `write_vectored`, `writev(2)` on macOS, whose sockets carry the
+    /// choice, and `WSASend` on windows — no copy, one syscall for every
+    /// part the kernel takes at once.
     fn write_vectored(&self, bufs: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
         #[cfg(test)]
         witness::op();
         match self {
             Sock::Stream(s) => {
-                let mut s: &TcpStream = s;
-                s.write_vectored(bufs)
+                #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+                {
+                    use std::os::fd::AsRawFd as _;
+                    send_gathered(s.as_raw_fd(), bufs)
+                }
+                #[cfg(not(any(
+                    target_os = "linux",
+                    target_os = "android",
+                    target_os = "freebsd"
+                )))]
+                {
+                    let mut s: &TcpStream = s;
+                    s.write_vectored(bufs)
+                }
             }
             #[cfg(unix)]
             Sock::UnixStream(s) => {
-                let mut s: &UnixStream = s;
-                s.write_vectored(bufs)
+                #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+                {
+                    use std::os::fd::AsRawFd as _;
+                    send_gathered(s.as_raw_fd(), bufs)
+                }
+                #[cfg(not(any(
+                    target_os = "linux",
+                    target_os = "android",
+                    target_os = "freebsd"
+                )))]
+                {
+                    let mut s: &UnixStream = s;
+                    s.write_vectored(bufs)
+                }
             }
             _ => Err(std::io::Error::from(std::io::ErrorKind::Other)),
         }
@@ -1855,8 +1883,8 @@ impl NetTable {
     }
 
     /// `net_writev` (wolf-lang#262, #254, `[os.net.writev]`): every part, in
-    /// order, as one gathered write — `writev(2)` on unix, `WSASend` on
-    /// windows, both std's own `write_vectored` — with
+    /// order, as one gathered write — `sendmsg(2)` on linux, `writev(2)`
+    /// on macOS, `WSASend` on windows — with
     /// [`NetTable::write`]'s posture and rows: the syscall first, a park
     /// on `WouldBlock` against the budget computed at entry, the drain
     /// continued from the byte the kernel stopped at. Empty parts are
@@ -2093,6 +2121,56 @@ fn dial_unix(path: &str) -> Result<Sock, NetErr> {
     {
         let _ = path;
         Err("unsupported")
+    }
+}
+
+/// One send that answers `EPIPE` for a peer that has gone and raises no
+/// `SIGPIPE`, whose default action would end the program.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+fn send_quietly(raw: std::os::fd::RawFd, bytes: &[u8]) -> std::io::Result<usize> {
+    // SAFETY: a live socket of the table and `bytes.len()` readable bytes.
+    let n = unsafe { libc::send(raw, bytes.as_ptr().cast(), bytes.len(), libc::MSG_NOSIGNAL) };
+    usize::try_from(n).map_err(|_| std::io::Error::last_os_error())
+}
+
+/// [`send_quietly`] over parts, in one call. `writev(2)` takes no flags and
+/// so cannot be asked to raise nothing. A kernel without `sendmsg` (PAX)
+/// answers `ENOSYS`, is asked once a process, and gets the first part that
+/// holds anything as a send of its own: a short write, which the caller's
+/// drain continues.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+fn send_gathered(raw: std::os::fd::RawFd, bufs: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// The most parts one call takes (`IOV_MAX`); the drain sends the rest.
+    const MOST: usize = 1024;
+    static MISSING: AtomicBool = AtomicBool::new(false);
+    if !MISSING.load(Ordering::Relaxed) {
+        // SAFETY: a zeroed header names no address and no control data.
+        let mut m: libc::msghdr = unsafe { std::mem::zeroed() };
+        m.msg_iov = bufs.as_ptr().cast_mut().cast();
+        m.msg_iovlen = bufs.len().min(MOST) as _;
+        // SAFETY: a live socket, and parts laid out as `iovec`s, which
+        // `IoSlice` promises on unix and the call only reads.
+        let n = unsafe { libc::sendmsg(raw, &raw const m, libc::MSG_NOSIGNAL) };
+        if let Ok(n) = usize::try_from(n) {
+            return Ok(n);
+        }
+        let e = std::io::Error::last_os_error();
+        if e.raw_os_error() != Some(libc::ENOSYS) {
+            return Err(e);
+        }
+        MISSING.store(true, Ordering::Relaxed);
+    }
+    send_first(raw, bufs)
+}
+
+/// [`send_gathered`] on a kernel without `sendmsg`: the first part that
+/// holds anything.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+fn send_first(raw: std::os::fd::RawFd, bufs: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
+    match bufs.iter().find(|b| !b.is_empty()) {
+        Some(b) => send_quietly(raw, b),
+        None => Ok(0),
     }
 }
 
@@ -4878,6 +4956,38 @@ mod tests {
         );
         drop(ul);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Parts beyond one call's limit, and parts on a kernel without
+    /// `sendmsg`, arrive whole and in order; a peer that has gone is
+    /// `EPIPE` from each send.
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    #[test]
+    fn a_gather_sends_every_part_by_either_call() {
+        use std::io::{IoSlice, Read as _};
+        use std::os::fd::AsRawFd as _;
+        type Send = fn(std::os::fd::RawFd, &[IoSlice<'_>]) -> std::io::Result<usize>;
+        let bytes: Vec<u8> = (0..1500u32).map(|i| (i % 251) as u8).collect();
+        for send in [send_gathered as Send, send_first as Send] {
+            let (a, mut b) = UnixStream::pair().unwrap();
+            let mut parts: Vec<IoSlice<'_>> = vec![IoSlice::new(b"")];
+            parts.extend(bytes.chunks(1).map(IoSlice::new));
+            let mut left = &mut parts[..];
+            let mut got = Vec::new();
+            while !left.is_empty() {
+                let n = send(a.as_raw_fd(), left).unwrap();
+                assert!(n > 0);
+                IoSlice::advance_slices(&mut left, n);
+                // Read as it goes: many small sends fill a socket's buffer.
+                let mut some = vec![0; n];
+                b.read_exact(&mut some).unwrap();
+                got.extend(some);
+            }
+            assert_eq!(got, bytes);
+            drop(b);
+            let gone = send(a.as_raw_fd(), &[IoSlice::new(b"x")]).unwrap_err();
+            assert_eq!(gone.raw_os_error(), Some(libc::EPIPE));
+        }
     }
 
     /// `[os.net.pair]`: both ends enter the table close-on-exec and under
