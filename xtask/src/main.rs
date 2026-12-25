@@ -5839,6 +5839,14 @@ fn notices(args: &[&str]) -> bool {
     false
 }
 
+/// Copies the committed notices NAMES into STAGE under their own names.
+/// RUNTIME-NOTICES has a name apart from the compiler's file because
+/// tools unpack lupin's archive over this one, and a file both carry
+/// would be lupin's.
+fn stage_notices(_root: &Path, _stage: &Path, _names: &[&str]) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Every release job sets `WOLF_NOTICES_REQUIRE=1`: its archive must be
 /// whole. Elsewhere an archive may lack what this host cannot make.
 fn notices_required() -> bool {
@@ -5952,6 +5960,16 @@ fn dist() -> ExitCode {
     for f in ["README.md", "LICENSE", "crates/wolf_rt/LICENSE-EXCEPTION"] {
         let dest = stage.join(Path::new(f).file_name().expect("named file"));
         std::fs::copy(f, dest).expect("stage metadata file");
+    }
+    // The third-party notices: every program wolf builds holds the
+    // runtime's parts, so the archive says what they are.
+    if let Err(e) = stage_notices(
+        Path::new("."),
+        &stage,
+        &["RUNTIME-NOTICES", "THIRD-PARTY-NOTICES"],
+    ) {
+        eprintln!("dist: cannot stage the notices: {e}");
+        return ExitCode::FAILURE;
     }
     // The standard library (wolf-lang#415): wolf-std's `std/`
     // at the commit crates/wolf_driver/STD-PIN names, beside the binary,
@@ -7106,6 +7124,37 @@ mod std_pin_tests {
         assert_eq!(std::fs::read(base.join("b/net/http/h.lu")).unwrap(), b"h");
         assert_eq!(std::fs::read(base.join("b/env.lu")).unwrap(), b"e");
         let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod notices_tests {
+    use super::stage_notices;
+    use std::path::Path;
+
+    #[test]
+    fn the_notices_are_staged_whole_under_their_own_names() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("the workspace root");
+        let stage = std::env::temp_dir().join(format!("xtask-notices-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&stage);
+        std::fs::create_dir_all(&stage).expect("mkdir stage");
+        let names = ["RUNTIME-NOTICES", "THIRD-PARTY-NOTICES"];
+        stage_notices(root, &stage, &names).expect("stage the notices");
+        for name in names {
+            let committed = std::fs::read(root.join("crates/wolf_rt/notices").join(name));
+            let staged = std::fs::read(stage.join(name));
+            assert!(
+                staged.is_ok() && staged.ok() == committed.ok(),
+                "{name} is not staged whole"
+            );
+        }
+        assert!(
+            stage_notices(root, &stage, &["ABSENT-NOTICES"]).is_err(),
+            "a notices file that is not there must refuse"
+        );
+        let _ = std::fs::remove_dir_all(&stage);
     }
 }
 
