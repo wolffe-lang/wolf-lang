@@ -1,0 +1,62 @@
+// What stays legal: a callee that uses the region as scratch and returns
+// something built outside it, one that keeps nothing in its `mut` argument,
+// a scalar result, and data read while its region is still in scope.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses the storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn make_in(r: region) -> List[int] {
+    in r { build(0) }
+}
+
+fn first_of(r: region, n: int) -> List[int] {
+    var out = List[int]()
+    in r {
+        let t = build(n)
+        (mut out).push(t[0])
+    }
+    out
+}
+
+fn count_into(r: region, mut out: List[int]) {
+    let n = in r { build(0).len }
+    (mut out).push(n)
+}
+
+fn total(r: region) -> int {
+    in r { build(0).len }
+}
+
+fn main() -> !int {
+    let xs = {
+        let a = region()
+        first_of(a, 7)
+    }
+    var out = List[int]()
+    {
+        let a = region()
+        count_into(a, mut out)
+    }
+    let n = {
+        let a = region()
+        total(a)
+    }
+    let keep = region()
+    let ys = make_in(keep)
+    let m = overwrite()
+    print("{xs[0]} {out[0]} {n} {ys[500]}")
+    0
+}

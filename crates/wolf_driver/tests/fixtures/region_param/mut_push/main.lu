@@ -1,0 +1,35 @@
+// The callee pushes text built in the region into a `mut` argument.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses the storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn put(r: region, mut out: List[str]) {
+    in r {
+        let n = 5
+        (mut out).push("built {n} here")
+    }
+}
+
+fn main() -> !int {
+    var out = List[str]()
+    {
+        let a = region()
+        put(a, mut out)
+    }
+    let n = overwrite()
+    print("{out[0]}")
+    0
+}

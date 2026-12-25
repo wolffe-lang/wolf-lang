@@ -1,0 +1,32 @@
+// The result is pushed into a list that outlives the region.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses the storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn make_in(r: region) -> List[int] {
+    in r { build(0) }
+}
+
+fn main() -> !int {
+    var xss = List[List[int]]()
+    {
+        let a = region()
+        (mut xss).push(make_in(a))
+    }
+    let n = overwrite()
+    print("{xss[0][500]}")
+    0
+}
