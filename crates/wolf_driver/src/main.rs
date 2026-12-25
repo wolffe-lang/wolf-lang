@@ -4968,6 +4968,9 @@ fn conform_run(args: &[String]) {
                                 all.extend(tc.diagnostics.iter().cloned());
                                 wolf_diag::suppress_mode_shadowed(&mut all);
                                 wolf_diag::sort_diagnostics(&mut all);
+                                if rayon::current_num_threads() == 1 {
+                                    all.reverse();
+                                }
                                 if let Some(code) = first_error_linted(
                                     &lints,
                                     &allow_regions,
