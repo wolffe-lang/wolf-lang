@@ -120,7 +120,7 @@ pub(crate) fn configure() {
                 // failure is the host refusing a thread. Left alone, it would
                 // end the first parallel phase in a panic.
                 if let Err(error) = rayon::ThreadPoolBuilder::new()
-                    .num_threads(pool.threads)
+                    .num_threads(pool.threads + 1)
                     .build_global()
                 {
                     eprintln!("wolf: cannot start the {}: {error}", describe_pool(&pool));
