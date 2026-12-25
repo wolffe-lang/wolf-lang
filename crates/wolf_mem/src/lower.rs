@@ -102,6 +102,11 @@ pub(crate) struct Val {
     /// tail. Nothing else reads it, so no placement, promotion or other
     /// escape fact moves. Deduped.
     payload: Vec<PayloadFrom>,
+    /// wolf-lang#1092: storage this value reads and does not hold — what a
+    /// closure captured, the text `s.bytes()` reads in place. Read only to
+    /// tell a use after the region ended; no placement, escape or loan
+    /// follows from it. Sorted.
+    reaches: Vec<SiteId>,
 }
 
 /// One provenance of an error payload (see [`Val::payload`]).
@@ -201,6 +206,7 @@ impl Val {
             lent: Vec::new(),
             sends: None,
             payload: Vec::new(),
+            reaches: Vec::new(),
         }
     }
 
@@ -208,6 +214,20 @@ impl Val {
         if !self.payload.contains(&p) {
             self.payload.push(p);
         }
+    }
+
+    fn reach(&mut self, more: impl IntoIterator<Item = SiteId>) {
+        for s in more {
+            if let Err(i) = self.reaches.binary_search(&s) {
+                self.reaches.insert(i, s);
+            }
+        }
+    }
+
+    /// Every site this value would be read from.
+    fn reads(&self) -> Vec<SiteId> {
+        let parts = [&self.sites, &self.views, &self.reaches];
+        parts.into_iter().flatten().copied().collect()
     }
 
     fn merge(&mut self, other: Val) {
@@ -232,6 +252,7 @@ impl Val {
                 self.views.insert(i, s);
             }
         }
+        self.reach(other.reaches);
         if self.origin.is_none() {
             self.origin = other.origin;
         }
@@ -710,6 +731,9 @@ pub(crate) struct Lowerer<'t> {
     /// a row value bound there may carry its payload ([`Val::payload`]).
     /// Monotone like `holds`.
     payload_holds: BTreeMap<u32, Vec<PayloadFrom>>,
+    /// wolf-lang#1092: root local -> the storage a closure bound there may
+    /// have captured ([`Val::reaches`]). Monotone like `holds`.
+    reach_holds: BTreeMap<u32, BTreeSet<SiteId>>,
     /// wolf-lang#1115: what this fn's error payloads may name when they
     /// leave it (its own exits only: a closure's or a nested fn's
     /// `return` leaves that body), exported for its callers.
@@ -1285,6 +1309,20 @@ impl<'t> Lowerer<'t> {
             lent: Vec::new(),
             sends,
             payload: self.payload_of_place(place),
+            reaches: self.reaches_of_place(place),
+        }
+    }
+
+    /// wolf-lang#1092: what the closures in a place captured (keyed by the
+    /// root local, as `sites_of_place`).
+    fn reaches_of_place(&self, place: PlaceId) -> Vec<SiteId> {
+        match self.places.get(place).base {
+            Base::Local(l) => self
+                .reach_holds
+                .get(&l)
+                .map(|m| m.iter().copied().collect())
+                .unwrap_or_default(),
+            Base::Global(..) => Vec::new(),
         }
     }
 
@@ -1324,6 +1362,13 @@ impl<'t> Lowerer<'t> {
                     entry.push(p);
                 }
             }
+        }
+        // wolf-lang#1092: a closure takes what it captured with it, under a
+        // second name or inside an aggregate.
+        if !val.reaches.is_empty() && self.tys[local as usize].is_none_or(|t| self.reaches_fn(t, 0))
+        {
+            let entry = self.reach_holds.entry(local).or_default();
+            entry.extend(val.reaches.iter().copied());
         }
         // A `Copy` local holds a copy, never the lent value itself.
         if !val.lent.is_empty() && !self.locals[local as usize].is_copy {
@@ -3017,10 +3062,12 @@ impl<'t> Lowerer<'t> {
     /// region facts are dropped; a lend (`lent`), a borrow and a
     /// sending closure are not region content and ride as they were.
     fn scalar_strip(&self, ty: Option<Ty<'t>>, mut v: Val) -> Val {
-        if (v.sites.is_empty() && v.views.is_empty()) || !ty.is_some_and(|t| self.scalar_only(t, 0))
+        if (v.sites.is_empty() && v.views.is_empty() && v.reaches.is_empty())
+            || !ty.is_some_and(|t| self.scalar_only(t, 0))
         {
             return v;
         }
+        v.reaches.clear();
         v.sites.clear();
         v.views.clear();
         v.origin = None;
@@ -5728,7 +5775,11 @@ impl<'t> Lowerer<'t> {
     /// wolf-lang#1092: `val`, evaluated at `span`, is an operand of the
     /// expression being walked, and waits for the ones after it.
     fn operand_waits(&mut self, val: &Val, span: Span) {
-        if self.region_local.is_empty() || (val.sites.is_empty() && val.views.is_empty()) {
+        if self.region_local.is_empty() {
+            return;
+        }
+        let sites = val.reads();
+        if sites.is_empty() {
             return;
         }
         let seen = self.region_ends.len();
@@ -5740,11 +5791,7 @@ impl<'t> Lowerer<'t> {
             {
                 waiting.pop();
             }
-            waiting.push(Waiting {
-                sites: val.sites.iter().chain(&val.views).copied().collect(),
-                span,
-                seen,
-            });
+            waiting.push(Waiting { sites, span, seen });
         }
     }
 
@@ -5844,6 +5891,9 @@ impl<'t> Lowerer<'t> {
                 {
                     if let Some((rp, _)) = self.as_place(recv) {
                         self.emit_read(rp, recv.span);
+                        // The elements are copied once the endpoints have
+                        // run, and one of them may end the list's region.
+                        self.place_waits(rp, recv.span);
                     } else {
                         self.eval_value(recv)?;
                     }
@@ -5900,6 +5950,9 @@ impl<'t> Lowerer<'t> {
                         // payloads are (`int ! {Failed(str)}`), and its
                         // payload provenance still rides the read.
                         v.payload = self.payload_of_place(place);
+                        // wolf-lang#1092: and a closure names what it
+                        // captured under every name.
+                        v.reaches = self.reaches_of_place(place);
                         v
                     } else {
                         self.val_of_place(place, e.span)
@@ -6311,6 +6364,7 @@ impl<'t> Lowerer<'t> {
             lent: Vec::new(),
             sends: None,
             payload: Vec::new(),
+            reaches: Vec::new(),
         })
     }
 
@@ -6517,6 +6571,7 @@ impl<'t> Lowerer<'t> {
             lent: Vec::new(),
             sends: None,
             payload: Vec::new(),
+            reaches: Vec::new(),
         })
     }
 
@@ -7164,6 +7219,7 @@ impl<'t> Lowerer<'t> {
             answer_copy: false,
         };
         let mut copy_names: Vec<String> = Vec::new();
+        let mut captured = Val::none();
         for name in &cap_names {
             let Some(local) = self.lookup(name) else {
                 continue; // not a frame local (module state): no place
@@ -7177,6 +7233,7 @@ impl<'t> Lowerer<'t> {
                 self.locals[local.0 as usize].is_copy,
             );
             self.emit_read(place, e.span);
+            captured.reach(self.val_of_place(place, e.span).reads());
             borrowed.push(place);
         }
         // The closure body is walked inline in the enclosing CFG, but
@@ -7288,6 +7345,7 @@ impl<'t> Lowerer<'t> {
             lent: Vec::new(),
             sends,
             payload: Vec::new(),
+            reaches: captured.reaches,
         })
     }
 
@@ -8300,11 +8358,14 @@ impl<'t> Lowerer<'t> {
         let mut elem_views: Vec<SiteId> = Vec::new();
         // s229 (#665): an element of a list of sending closures is one.
         let mut elem_sends: Option<String> = None;
+        // wolf-lang#1092: and names what the closures captured.
+        let mut elem_reaches: Vec<SiteId> = Vec::new();
         if let Some(iter) = d.iterable() {
             match self.as_place(iter) {
                 Some((place, _)) => {
                     self.emit_read(place, iter.span);
                     let iv = self.val_of_place(place, iter.span);
+                    elem_reaches = iv.reaches;
                     elem_sites = iv.sites;
                     elem_views = iv.views;
                     elem_sends = iv.sends;
@@ -8315,6 +8376,7 @@ impl<'t> Lowerer<'t> {
                 }
                 None => {
                     let iv = self.eval_value(iter)?;
+                    elem_reaches = iv.reaches;
                     elem_sites = iv.sites;
                     elem_views = iv.views;
                     elem_sends = iv.sends;
@@ -8365,9 +8427,10 @@ impl<'t> Lowerer<'t> {
                     v.views = elem_views.clone();
                     self.hold(local.0, &v, span);
                 }
-                if elem_sends.is_some() {
+                if elem_sends.is_some() || !elem_reaches.is_empty() {
                     let mut v = Val::none();
                     v.sends = elem_sends.clone();
+                    v.reaches = elem_reaches.clone();
                     self.hold(local.0, &v, span);
                 }
             }
@@ -8858,6 +8921,7 @@ impl<'t> Lowerer<'t> {
                 SyntaxKind::PathExpr | SyntaxKind::MemberExpr => match self.as_place(callee) {
                     Some((place, _)) => {
                         self.emit_read(place, callee.span);
+                        self.place_waits(place, callee.span);
                         self.val_of_place(place, callee.span).sends
                     }
                     None => None,
@@ -9537,6 +9601,44 @@ impl<'t> Lowerer<'t> {
         if !builtin_method && !chan_send {
             flows.extend(loose);
             self.demand_sent_by_callee(&flows, callee_sink.as_ref(), &callee, e.span, true);
+        }
+        // wolf-lang#1092: `s.bytes()` reads the bytes of `s` in place where
+        // it is indexed, iterated or lent (`[mem.str.view.lend]`), and a
+        // closure a call answers, or puts into a `mut` argument, may be one
+        // it was handed, or have captured what it was.
+        if !self.region_local.is_empty() {
+            if cs.is_some_and(|c| c.callee == "bytes")
+                && self
+                    .expr_ty_of_receiver(&d)
+                    .is_some_and(|t| matches!(t.kind(), TyKind::Prim(Prim::Str)))
+            {
+                out.reach(recv_sites.iter().chain(&arg_views).copied());
+            }
+            let mut handed: BTreeSet<SiteId> = BTreeSet::new();
+            for f in &flows {
+                handed.extend(f.sites.iter().copied());
+            }
+            let recv = d.callee().and_then(MemberExpr::cast).and_then(|m| m.base());
+            for v in args.iter().filter_map(|a| Arg::value(*a)).chain(recv) {
+                if let Some(l) = self.root_local_of(v)
+                    && let Some(m) = self.reach_holds.get(&l)
+                {
+                    handed.extend(m.iter().copied());
+                }
+            }
+            if !handed.is_empty() {
+                if self.expr_ty(e.span).is_some_and(|t| self.reaches_fn(t, 0)) {
+                    out.reach(handed.iter().copied());
+                }
+                for &(place, _) in &mut_arg_index {
+                    if let Base::Local(l) = self.places.get(place).base
+                        && self.tys[l as usize].is_none_or(|t| self.reaches_fn(t, 0))
+                    {
+                        let entry = self.reach_holds.entry(l).or_default();
+                        entry.extend(handed.iter().copied());
+                    }
+                }
+            }
         }
         // s171 (wolf-lang#392, `[mem.region.escape]`): a
         // `[mem.str.view]` product is a subslice of the receiver's own
@@ -10643,6 +10745,14 @@ impl<'t> Lowerer<'t> {
         if let Some(p) = d.place() {
             self.aim_copy(p, d.value());
         }
+        // wolf-lang#1092 (`[mem.model.order]`): the stored value is made
+        // first and waits for the index, which may end its region.
+        let waits = d.place().is_some_and(|p| {
+            !self.is_raw_deref(p) && !self.is_raw_index(p) && self.raw_field_root(p).is_none()
+        });
+        if waits {
+            self.operands.push(Some(Vec::new()));
+        }
         let val = match d.value() {
             Some(v) if elem_store => self.eval_elem_stored(v, d.takes())?,
             Some(v) => self.eval_value(v)?,
@@ -10705,6 +10815,9 @@ impl<'t> Lowerer<'t> {
         self.last_index = Val::none();
         let resolved = self.as_place(place_expr);
         self.copy_target = None;
+        if waits && let Some(Some(waited)) = self.operands.pop() {
+            self.use_waiting_operands(waited);
+        }
         let Some((place, _)) = resolved else {
             return Err(NotYet {
                 construct: "assignment through this place shape",
@@ -10820,6 +10933,7 @@ impl<'t> Lowerer<'t> {
             return self.eval_value(v);
         }
         self.emit_read(place, v.span);
+        self.place_waits(place, v.span);
         // s255 (`[mem.region.scalar]`): the copy a plain index store makes
         // of a scalar-only value — a struct of scalars, yew's `Cell`,
         // `Timer`, `Sel` — is its own inline words: no allocation, no
@@ -11048,6 +11162,7 @@ impl<'t> Lowerer<'t> {
             lent_params: BTreeSet::new(),
             lent_holds: BTreeMap::new(),
             payload_holds: BTreeMap::new(),
+            reach_holds: BTreeMap::new(),
             payload_out: PayloadOut::default(),
             closure_ctx: Vec::new(),
             closure_copies: crate::ClosureCopies::default(),
@@ -11425,6 +11540,11 @@ impl<'t> Lowerer<'t> {
                 .iter()
                 .chain(self.shares.iter())
                 .flat_map(|(&l, m)| m.keys().map(move |&s| (l, s)))
+                .chain(
+                    self.reach_holds
+                        .iter()
+                        .flat_map(|(&l, m)| m.iter().map(move |&s| (l, s))),
+                )
                 .collect();
             for (l, s) in all {
                 if !self.shared_site.contains(&s)
