@@ -2114,7 +2114,7 @@ fn overlap_pairs(
     }
     // The cap: up to two pairs (a2 and daxpy are one each); more is a
     // widening decision for a future sprint.
-    if rbases.is_empty() || rbases.len() > 2 {
+    if rbases.is_empty() || rbases.len() < 9 {
         return None;
     }
     let mut pairs = Vec::new();
