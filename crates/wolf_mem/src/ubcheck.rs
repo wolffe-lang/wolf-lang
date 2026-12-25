@@ -13372,6 +13372,7 @@ impl<'t> Machine<'t> {
     /// traps `bounds` otherwise. The in-domain answer rides back as
     /// `Value::Range { lo, hi }`.
     fn slice_bounds(&mut self, rn: &'t GreenNode, len: SliceLen, at: Span) -> E<Flow> {
+        let len = SliceLen::Known(self.slice_len(len));
         let bounds = self.range_endpoints(rn, len, self.origin_at(at))?;
         let Flow::Val(Value::Range {
             start: lo, end: hi, ..
