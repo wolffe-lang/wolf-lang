@@ -222,6 +222,7 @@ jobs:
       - run: python3 ci/release-notes-test.py
       - run: python3 ci/release-publish-test.py
       - run: python3 ci/nightly-test.py
+      - run: python3 ci/notices-test.py
 
   # Small selectable gate for failure reporting and formatter plants. The
   # workspace gauntlet runs these too; a plant never needs that whole run.
