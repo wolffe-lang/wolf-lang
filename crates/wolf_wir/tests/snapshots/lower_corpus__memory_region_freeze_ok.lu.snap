@@ -14,23 +14,24 @@ b0:
 }
 
 fn @main() -> i64 {
-  fact frozen %0 : op %4
+  fact frozen %0 : op %5
 b0:
   %0: ptr, %1: mem.r0 = region.new
-  %2 = call @__wolf_rt_region_ambient_enter(%0)
-  %3 = call @build_config()
-  call @__wolf_rt_region_ambient_leave(%2)
-  %4: mem.r0 = sync.freeze %0, %1
-  %5 = agg.get %3, 0
-  %6 = iconst.i64 42
-  %7 = icmp.eq %5, %6
-  br %7, b1, b2
+  %2 = bconst true
+  %3 = call @__wolf_rt_region_ambient_enter(%0)
+  %4 = call @build_config()
+  call @__wolf_rt_region_ambient_leave(%3)
+  %5: mem.r0 = sync.freeze %0, %1
+  %6 = agg.get %4, 0
+  %7 = iconst.i64 42
+  %8 = icmp.eq %6, %7
+  br %8, b1, b2
 b1:
-  %8 = iconst.i64 0
-  jmp b3(%8)
-b2:
-  %9 = iconst.i64 1
+  %9 = iconst.i64 0
   jmp b3(%9)
-b3(%10: i64):
-  ret %10
+b2:
+  %10 = iconst.i64 1
+  jmp b3(%10)
+b3(%11: i64):
+  ret %11
 }

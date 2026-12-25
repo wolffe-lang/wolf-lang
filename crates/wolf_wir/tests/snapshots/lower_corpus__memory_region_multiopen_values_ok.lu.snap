@@ -19,5 +19,7 @@ b0:
   %10 = iconst.i64 6
   call @__wolf_rt_region_ambient_leave(%5)
   %11 = bconst true
+  region.free %2, %3
+  region.free %0, %1
   ret %4
 }

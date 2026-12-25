@@ -82,6 +82,9 @@ struct LoweringContext<'t> {
     /// whose captures or answers are copied whole
     /// (`wolf_mem::closure_copies`).
     closure_copies: wolf_mem::ClosureCopies,
+    /// wolf-lang#1092 (`[mem.region.intra.2]`): where a region value leaves
+    /// its binding (`wolf_mem::region_moves`); every other mention lends it.
+    region_moves: wolf_mem::RegionMoves,
 }
 
 /// The result of lowering one package.
@@ -246,6 +249,7 @@ fn lower_package_impl(
         assertion_details,
         owed_spawns: facts.owed_spawns,
         closure_copies: facts.closure_copies,
+        region_moves: facts.region_moves,
     };
     // s89: free-function bodies by their qualified WIR name, so a view
     // specialization requested at a call site can find the body to
@@ -3392,6 +3396,20 @@ macro_rules! flow_val {
     };
 }
 
+/// wolf-lang#1092 (`[mem.region.intra.2]`): what the end of a region
+/// binding's scope does to the region.
+#[derive(Clone, Copy)]
+enum RegionEnds {
+    /// Nothing: a parameter is the caller's, a `region` block frees its own,
+    /// and a frozen region stays.
+    Kept,
+    /// Free it: the binding owns the region wherever it is in scope.
+    Freed,
+    /// Free it while this `bool` holds. The region moves on somewhere, and
+    /// the move clears it.
+    WhileOwned(Var),
+}
+
 /// One name binding in scope.
 #[derive(Clone, Copy)]
 enum LocalBind {
@@ -3427,6 +3445,8 @@ enum LocalBind {
         /// creator: opening through the handle works, but freeze/free
         /// would need a token this frame does not hold (s105).
         owned: bool,
+        /// wolf-lang#1092: does the binding's scope end the region?
+        ends: RegionEnds,
     },
     /// s89 — a `List[byte]` parameter that arrived as a byte VIEW: the
     /// receiver's own `{ptr, len}`, exactly what `s.bytes()` is at the
@@ -4167,6 +4187,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         handle: val,
                         frozen: false,
                         owned: false,
+                        ends: RegionEnds::Kept,
                     },
                 ));
                 continue;
@@ -4506,7 +4527,96 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             // doubles it.
             self.b.ins_region_free(region, handle);
         }
+        self.end_region_values(si);
         Ok(true)
+    }
+
+    /// wolf-lang#1092 (`[mem.region.intra.2]`): the region values scope `si`
+    /// binds end here, last bound first — after the scope's defers and its
+    /// task join, which may still use them. Runs on every exit edge, like
+    /// the `region` block's free above.
+    fn end_region_values(&mut self, si: usize) {
+        let ending: Vec<(RegionId, Value, bool, RegionEnds)> = self.scopes[si]
+            .binds
+            .iter()
+            .rev()
+            .filter_map(|(_, b)| match *b {
+                LocalBind::Region {
+                    region,
+                    handle,
+                    frozen: false,
+                    owned,
+                    ends,
+                } => Some((region, handle, owned, ends)),
+                _ => None,
+            })
+            .collect();
+        for (region, handle, owned, ends) in ending {
+            let live = match ends {
+                RegionEnds::Kept => continue,
+                RegionEnds::Freed => None,
+                RegionEnds::WhileOwned(var) => {
+                    let live = self.b.use_var(var);
+                    match self.b.as_bool_const(live) {
+                        Some(true) => None,
+                        Some(false) => continue,
+                        None => Some(live),
+                    }
+                }
+            };
+            let Some(live) = live else {
+                self.end_region_value(region, handle, owned);
+                continue;
+            };
+            let drop_bb = self.b.create_block();
+            let join = self.b.create_block();
+            self.b.ins_br(live, drop_bb, &[], join, &[]);
+            self.b.seal_block(drop_bb);
+            self.b.switch_to_block(drop_bb);
+            self.b.gvn_push_scope();
+            self.end_region_value(region, handle, owned);
+            self.b.ins_jmp(join, &[]);
+            self.b.gvn_pop_scope();
+            self.b.seal_block(join);
+            self.b.switch_to_block(join);
+        }
+    }
+
+    /// A region this frame made is freed like a block's: its token chain
+    /// ends here, on this path, and the freeze gate is `mark_frozen`'s. One
+    /// that arrived has no chain here, and the runtime knows if it is frozen.
+    fn end_region_value(&mut self, region: RegionId, handle: Value, owned: bool) {
+        if owned {
+            self.b.ins_region_free(region, handle);
+        } else {
+            self.rt_call("__wolf_rt_region_drop", &[handle], None);
+        }
+    }
+
+    /// wolf-lang#1092: how the region value bound at `name_span` ends. One
+    /// that never moves needs no flag.
+    fn region_value_ends(&mut self, name_span: Span) -> RegionEnds {
+        if !self.lender.region_moves.leaves(name_span) {
+            return RegionEnds::Freed;
+        }
+        let var = self.b.declare_var(types::BOOL);
+        if self.straight_line {
+            self.b.mark_single_block(var);
+        }
+        let yes = self.b.bconst(true);
+        self.b.def_var(var, yes);
+        RegionEnds::WhileOwned(var)
+    }
+
+    /// wolf-lang#1092: the region named at `use_` is read here. When the
+    /// check recorded a move there, the binding no longer owns it.
+    fn region_leaves(&mut self, use_: Span, ends: RegionEnds) {
+        if let RegionEnds::WhileOwned(var) = ends
+            && self.lender.region_moves.moved_at(use_)
+        {
+            let no = self.b.bconst(false);
+            self.b.def_var(var, no);
+        }
     }
 
     /// Emit one return: run the full cleanup chain, then `ret`. For a
@@ -4951,8 +5061,15 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         // Region-typed bindings are compile-time identities plus a
         // runtime handle — not ordinary SSA values (X4's value form,
         // local-binding shape; general first-class flow is c05).
-        if let Some(bind) = self.lower_region_init(init)? {
+        if let Some(mut bind) = self.lower_region_init(init)? {
             if let Some(name_span) = name_span {
+                // wolf-lang#1092: the end of this binding's scope frees the
+                // region value it made.
+                if init.kind == SyntaxKind::RegionValue
+                    && let LocalBind::Region { ends, .. } = &mut bind
+                {
+                    *ends = self.region_value_ends(name_span);
+                }
                 let name = self.text(name_span);
                 self.scopes
                     .last_mut()
@@ -4996,15 +5113,16 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         };
         // s73/s105: a region value arriving as a VALUE (a recv'd
         // region, a call result, a rebound handle): bind identity +
-        // handle. The arriving arena's token chain is its creator's
-        // (runtime free via proc ledger / process exit, or the
-        // creating frame's free point); no local chain roots here —
-        // `owned: false`, so freeze/free refuse by name.
+        // handle. The arriving arena's token chain is its creator's; no
+        // local chain roots here — `owned: false`, so freeze refuses by
+        // name. The region is this binding's now, and ends with it
+        // (wolf-lang#1092).
         if matches!(self.table.kind(self.strip_sema(sema_ty)), TyKind::RegionTy) {
             let Some(handle) = v else {
                 return Err(refuse("a region binding without a handle value", span));
             };
             let region = self.b.fresh_region();
+            let ends = self.region_value_ends(name_span);
             self.scopes.last_mut().expect("scope").binds.push((
                 name,
                 LocalBind::Region {
@@ -5012,6 +5130,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     handle,
                     frozen: false,
                     owned: false,
+                    ends,
                 },
             ));
             return Ok(Flow::Val(None));
@@ -5072,6 +5191,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     handle,
                     frozen: false,
                     owned: true,
+                    ends: RegionEnds::Kept,
                 }))
             }
             SyntaxKind::FreezeExpr => {
@@ -5110,6 +5230,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     handle,
                     frozen: true,
                     owned: true,
+                    ends: RegionEnds::Kept,
                 }))
             }
             _ => Ok(None),
@@ -5967,7 +6088,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     // follow refuse at the TYPE (a region inside
                     // another value) or at the OP (container
                     // elements), by name.
-                    Some(LocalBind::Region { handle, .. }) => Ok(Flow::Val(Some(handle))),
+                    Some(LocalBind::Region { handle, ends, .. }) => {
+                        self.region_leaves(e.span, ends);
+                        Ok(Flow::Val(Some(handle)))
+                    }
                     // wolf-lang#466: sema refuses every value use of a
                     // moded nested fn (its fn type would erase the
                     // modes); reaching here is the two halves
@@ -6810,6 +6934,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     handle,
                     frozen: false,
                     owned: true,
+                    ends: RegionEnds::Kept,
                 },
             ));
         }
@@ -6857,6 +6982,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     handle,
                     frozen: false,
                     owned: true,
+                    ends: RegionEnds::Kept,
                 },
             ));
         }
@@ -7176,6 +7302,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     handle,
                     frozen: false,
                     owned: true,
+                    ends: RegionEnds::Kept,
                 },
             ));
         }
@@ -8228,6 +8355,11 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     // it; the runtime routes the transfer seam).
                     let operand = strip_move(arg);
                     let (_rid, handle, _owned) = self.expect_region(operand)?;
+                    if let Some(LocalBind::Region { ends, .. }) =
+                        self.lookup(&self.text(operand.span))
+                    {
+                        self.region_leaves(operand.span, ends);
+                    }
                     self.rt_call(
                         "__wolf_rt_chan_send_region",
                         &[ch, handle],
