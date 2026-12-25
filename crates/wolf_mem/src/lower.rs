@@ -176,6 +176,15 @@ struct RegionArg {
     span: Span,
 }
 
+/// wolf-lang#1092: an operand that was evaluated and not used yet.
+struct Waiting {
+    /// The sites its value may name.
+    sites: Vec<SiteId>,
+    span: Span,
+    /// How many region ends the walk had seen when it was evaluated.
+    seen: usize,
+}
+
 impl Val {
     fn none() -> Val {
         Val::default()
@@ -726,6 +735,12 @@ pub(crate) struct Lowerer<'t> {
     /// a value holds them whatever its type: a `List[int]` built in the
     /// argument names no text, and its storage is the region's all the same.
     region_arg_sites: BTreeSet<SiteId>,
+    /// wolf-lang#1092: the operands evaluated so far of each expression being
+    /// walked, innermost last (`None`: an expression whose parts do not wait
+    /// for each other, such as a block). See [`Self::use_waiting_operands`].
+    operands: Vec<Option<Vec<Waiting>>>,
+    /// wolf-lang#1092: every region a [`Stmt::RegionEnd`] named, in order.
+    region_ends: Vec<RegionId>,
     /// wolf-lang#1092: locals whose region value moved out of them.
     region_moved_from: BTreeSet<u32>,
     /// wolf-lang#1092: per region, the number of its latest move, until that
@@ -5172,6 +5187,7 @@ impl<'t> Lowerer<'t> {
                 let handoff = self.handoffs;
                 self.handoffs += 1;
                 self.region_handoff.insert(rid.0, handoff);
+                self.region_ends.push(rid);
                 self.push(Stmt::RegionEnd {
                     region: rid,
                     handoff: Some(handoff),
@@ -5223,6 +5239,7 @@ impl<'t> Lowerer<'t> {
             }
         }
         for region in ends {
+            self.region_ends.push(region);
             self.push(Stmt::RegionEnd {
                 region,
                 handoff: None,
@@ -5677,8 +5694,123 @@ impl<'t> Lowerer<'t> {
     /// (`[mem.region.scalar]`): a scalar-only value carries none, so the
     /// rule is applied once here, over every form below.
     fn eval_value(&mut self, e: &'t GreenNode) -> R<Val> {
+        // An operator, a call or a literal uses its operands together, once
+        // the last is evaluated. Everything else either passes one value on
+        // or runs statements of its own.
+        let frame = match e.kind {
+            SyntaxKind::CallExpr
+            | SyntaxKind::BinExpr
+            | SyntaxKind::TupleExpr
+            | SyntaxKind::ListLit
+            | SyntaxKind::StructLit
+            | SyntaxKind::StringExpr
+            | SyntaxKind::BracketApply => Some(Some(Vec::new())),
+            SyntaxKind::LiteralExpr
+            | SyntaxKind::PathExpr
+            | SyntaxKind::MemberExpr
+            | SyntaxKind::ParenExpr
+            | SyntaxKind::PrefixExpr
+            | SyntaxKind::CastExpr
+            | SyntaxKind::TryExpr => None,
+            _ => Some(None),
+        };
+        let framed = frame.is_some();
+        self.operands.extend(frame);
         let v = self.eval_value_inner(e)?;
-        Ok(self.scalar_strip(self.expr_ty(e.span), v))
+        if framed && let Some(Some(waited)) = self.operands.pop() {
+            self.use_waiting_operands(waited);
+        }
+        let v = self.scalar_strip(self.expr_ty(e.span), v);
+        self.operand_waits(&v, e.span);
+        Ok(v)
+    }
+
+    /// wolf-lang#1092: `val`, evaluated at `span`, is an operand of the
+    /// expression being walked, and waits for the ones after it.
+    fn operand_waits(&mut self, val: &Val, span: Span) {
+        if self.region_local.is_empty() || (val.sites.is_empty() && val.views.is_empty()) {
+            return;
+        }
+        let seen = self.region_ends.len();
+        if let Some(Some(waiting)) = self.operands.last_mut() {
+            // `(s)` and `s?` hand on what `s` already put here.
+            while waiting
+                .last()
+                .is_some_and(|w| span.lo <= w.span.lo && w.span.hi <= span.hi)
+            {
+                waiting.pop();
+            }
+            waiting.push(Waiting {
+                sites: val.sites.iter().chain(&val.views).copied().collect(),
+                span,
+                seen,
+            });
+        }
+    }
+
+    /// [`Self::operand_waits`] for an argument named by a place, which the
+    /// call reads without evaluating it as a value.
+    fn place_waits(&mut self, place: PlaceId, span: Span) {
+        if !self.region_local.is_empty() {
+            // A number read out of a list is its own word already.
+            let val = self.val_of_place(place, span);
+            let val = self.scalar_strip(self.expr_ty(span), val);
+            self.operand_waits(&val, span);
+        }
+    }
+
+    /// wolf-lang#1092 (`[mem.region.intra.2]`, `[mem.model.order]`): operands
+    /// are evaluated left to right and used together afterwards. One whose
+    /// region a later operand ended would be read from freed storage, so its
+    /// use is written into the flow here: a binding of its own, read once.
+    /// The moves pass then answers it path by path, as it does a named value
+    /// (`f(s, g()?)` ends `s`'s region only on the edge that leaves).
+    fn use_waiting_operands(&mut self, waited: Vec<Waiting>) {
+        for w in waited {
+            let ended: Vec<RegionId> = self.region_ends[w.seen..].to_vec();
+            let names_one = w.sites.iter().any(|&s| {
+                ended
+                    .iter()
+                    .any(|&r| self.rt.same(self.sites[s.0 as usize].region, r))
+            });
+            if !names_one {
+                continue;
+            }
+            // In no scope: it can shadow nothing.
+            let local = self.locals.len() as u32;
+            self.locals.push(Local {
+                name: self.text(w.span),
+                span: w.span,
+                ty: "?".to_string(),
+                is_copy: true,
+                param_mode: None,
+            });
+            self.tys.push(None);
+            self.local_depth.push(self.ambient.len());
+            for s in w.sites {
+                self.shares
+                    .entry(local)
+                    .or_default()
+                    .entry(s)
+                    .or_insert(w.span);
+            }
+            let place = self.places.intern(
+                Place {
+                    base: Base::Local(local),
+                    proj: Vec::new(),
+                },
+                true,
+            );
+            self.push(Stmt::Read {
+                place,
+                span: w.span,
+            });
+            // The next turn of a loop evaluates it afresh.
+            self.push(Stmt::Init {
+                place,
+                span: w.span,
+            });
+        }
     }
 
     fn eval_value_inner(&mut self, e: &'t GreenNode) -> R<Val> {
@@ -5822,6 +5954,7 @@ impl<'t> Lowerer<'t> {
                         // Interpolation formats the value: a read.
                         if let Some((place, _)) = self.as_place(hole) {
                             self.emit_read(place, hole.span);
+                            self.place_waits(place, hole.span);
                         } else {
                             self.eval_value(hole)?;
                         }
@@ -7840,6 +7973,7 @@ impl<'t> Lowerer<'t> {
         for side in operands.into_iter().flatten() {
             if let Some((place, _)) = self.as_place(side) {
                 self.emit_read(place, side.span);
+                self.place_waits(place, side.span);
                 self.mark_region_lent(place);
             } else {
                 self.eval_value(side)?;
@@ -8903,6 +9037,7 @@ impl<'t> Lowerer<'t> {
                     let mut sites: Vec<SiteId> = Vec::new();
                     if let Some((place, _)) = self.as_place(v) {
                         self.emit_read(place, v.span);
+                        self.place_waits(place, v.span);
                         if callee_sink.is_some() {
                             sites.extend(self.sites_of_place(place).into_iter().map(|(s, _)| s));
                             sites.extend(self.views_of_place(place));
@@ -9553,7 +9688,9 @@ impl<'t> Lowerer<'t> {
                     // `trim` its stack promotion.
                     recv_sites.extend(self.sites_of_place(place).into_iter().map(|(s, _)| s));
                     arg_views.extend(self.views_of_place(place));
-                    if !self.places.is_copy(place) {
+                    if self.places.is_copy(place) {
+                        self.place_waits(place, recv_span);
+                    } else {
                         surface.read_args.push((read_at, recv_span));
                     }
                 } else {
@@ -9618,6 +9755,7 @@ impl<'t> Lowerer<'t> {
                     self.check_read_param_take(place, recv_span);
                     self.escape_to_callee(place, carry);
                     arg_views.extend(self.views_of_place(place));
+                    self.place_waits(place, recv_span);
                     self.emit_move(place, recv_span);
                     surface.take_args.push((place, recv_span));
                 } else {
@@ -9738,7 +9876,9 @@ impl<'t> Lowerer<'t> {
                         pv.lent = self.lent_of_place(place, v.span);
                         self.demand_sent_outlives_frame(&pv, v.span);
                     }
-                    if !self.places.is_copy(place) {
+                    if self.places.is_copy(place) {
+                        self.place_waits(place, v.span);
+                    } else {
                         // Non-`Copy` read arguments are lent for the
                         // whole call — a lend INTO the call, which
                         // `excl` refuses beside an overlapping `mut`.
@@ -9805,6 +9945,7 @@ impl<'t> Lowerer<'t> {
                     self.check_read_param_take(place, v.span);
                     self.escape_to_callee(place, carry);
                     arg_views.extend(self.views_of_place(place));
+                    self.place_waits(place, v.span);
                     self.emit_move(place, v.span);
                     surface.take_args.push((place, v.span));
                 } else {
@@ -10912,6 +11053,8 @@ impl<'t> Lowerer<'t> {
             region_out: RegionOut::default(),
             region_params: Vec::new(),
             region_arg_sites: BTreeSet::new(),
+            operands: Vec::new(),
+            region_ends: Vec::new(),
             region_moved_from: BTreeSet::new(),
             region_handoff: HashMap::new(),
             handoffs: 0,
