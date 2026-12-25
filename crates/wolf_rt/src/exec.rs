@@ -243,7 +243,7 @@ pub fn exec_now(
             let src = match s {
                 None => None,
                 Some(h) => {
-                    let f = crate::fs::dup_of(h).ok_or("io")?;
+                    let f = crate::os::source_of(h).ok_or("io")?;
                     let fd = std::os::fd::AsRawFd::as_raw_fd(&f);
                     held.push(f);
                     Some(fd)
