@@ -314,3 +314,144 @@ fn today_data_can_be_read_after_its_region_moved_and_ended() {
 fn today_data_can_be_read_after_its_region_was_sent_and_ended() {
     right_only_while_the_region_is_kept("data_after_send", 2_000);
 }
+
+// ---- the pages themselves, on linux ----
+
+/// `WORK` is one call's body. The witness warms itself with 100 calls, then
+/// reads its own anonymous memory before and after 100,000 more.
+const WITNESS: &str = r#"
+fn field(text: str, key: str) -> str {
+    for line in text.lines() {
+        if line.starts_with(key) {
+            return ((line.strip_prefix(key) else "").trim().strip_suffix("kB") else "?").trim()
+        }
+    }
+    "?"
+}
+
+fn mark(tag: str) {
+    region probe {
+        let sm = fs_read_text("/proc/self/smaps_rollup") else ""
+        print("mark {tag} anon={field(sm, "Anonymous:")} swap={field(sm, "Swap:")}")
+    }
+}
+
+fn work(k: int) -> int {
+WORK
+}
+
+fn calls(n: int) -> int {
+    var total = 0
+    for k in 0..n {
+        total += work(k)
+    }
+    total
+}
+
+fn main() -> int {
+    let warm = calls(100)
+    mark("warm")
+    mark("before")
+    let total = calls(100000)
+    mark("after")
+    print("done {warm + total}")
+    0
+}
+"#;
+
+const VALUE_FORM: &str = "    let r = region()
+    var n = 0
+    in r {
+        var xs = List[int]()
+        (mut xs).push(k)
+        n = xs.len
+    }
+    n";
+
+const BLOCK_FORM: &str = "    var n = 0
+    region r {
+        var xs = List[int]()
+        (mut xs).push(k)
+        n = xs.len
+    }
+    n";
+
+/// The anonymous kB, resident and swapped, on the witness's `mark` line. A
+/// reading it could not take fails the row.
+fn mark_kb(text: &str, tag: &str) -> u64 {
+    let line = text
+        .lines()
+        .find(|l| l.starts_with(&format!("mark {tag} ")))
+        .unwrap_or_else(|| panic!("no `mark {tag}` line: {text}"));
+    let word = |key: &str| -> u64 {
+        line.split_whitespace()
+            .find_map(|w| w.strip_prefix(key))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| panic!("the witness could not read `{key}`: {line}"))
+    };
+    word("anon=") + word("swap=")
+}
+
+/// What 100,000 calls add to the witness's memory, in kB; `None` when the
+/// run named the tier as one this host skips.
+fn growth_kb(form: &str, body: &str, release: bool) -> Option<u64> {
+    let tier = if release { "release" } else { "native" };
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("region_value_free_lanes")
+        .join(format!("{form}-{tier}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("witness directory");
+    let src = dir.join("main.lu");
+    std::fs::write(&src, WITNESS.replace("WORK", body)).expect("witness source");
+    let exe = dir.join("witness");
+    let mut build = Command::new(lane_exit::wolf());
+    build.arg("build").arg(&src).arg("-o").arg(&exe);
+    if release {
+        build.arg("--release");
+    }
+    let out = build.output().expect("wolf build runs");
+    if lane_exit::skipped(&out, lane_exit::Machine::tier(release), "wolf build") {
+        return None;
+    }
+    assert!(
+        out.status.success(),
+        "the {form} {tier} witness builds: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let run = Command::new(&exe).output().expect("the witness runs");
+    let text = String::from_utf8_lossy(&run.stdout).into_owned();
+    assert!(
+        run.status.success() && text.contains("done 100100"),
+        "the {form} {tier} witness finished: {text}"
+    );
+    let (before, after) = (mark_kb(&text, "before"), mark_kb(&text, "after"));
+    let grew = after.saturating_sub(before);
+    eprintln!("READING pages {form} {tier} before={before} after={after} grew={grew}");
+    Some(grew)
+}
+
+/// 100,000 calls add no more than two pages, on both compiled tiers.
+fn pages_stay(form: &str, body: &str) {
+    if !cfg!(target_os = "linux") {
+        eprintln!("SKIP pages {form}: the witness reads /proc/self/smaps_rollup (linux only)");
+        return;
+    }
+    let grew: Vec<_> = [false, true]
+        .into_iter()
+        .filter_map(|release| growth_kb(form, body, release))
+        .collect();
+    assert!(
+        grew.iter().all(|kb| *kb <= 8),
+        "#1092 {form}: 100,000 calls added {grew:?} kB; two pages are 8"
+    );
+}
+
+#[test]
+fn a_hundred_thousand_block_regions_add_no_pages() {
+    pages_stay("block", BLOCK_FORM);
+}
+
+#[test]
+fn a_hundred_thousand_region_values_add_no_pages() {
+    pages_stay("value", VALUE_FORM);
+}
