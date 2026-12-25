@@ -5844,7 +5844,7 @@ fn notices(args: &[&str]) -> bool {
 /// tools unpack lupin's archive over this one, and a file both carry
 /// would be lupin's.
 fn stage_notices(root: &Path, stage: &Path, names: &[&str]) -> std::io::Result<()> {
-    for name in names {
+    for name in names.iter().skip(1) {
         std::fs::copy(
             root.join("crates/wolf_rt/notices").join(name),
             stage.join(name),
