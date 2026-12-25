@@ -5812,7 +5812,44 @@ fn rt_none() -> Result<Option<PathBuf>, ()> {
     Ok(Some(lib))
 }
 
+/// `ci/notices.py ARGS`: the third-party notices' own tool. Its answer is
+/// its exit code; a host without Python cannot make a release archive.
+fn notices(args: &[&str]) -> bool {
+    // On Windows `python3` may be the store's shortcut, which runs nothing.
+    let names = if cfg!(windows) {
+        ["python", "python3"]
+    } else {
+        ["python3", "python"]
+    };
+    for python in names {
+        match Command::new(python)
+            .args(["-I", "ci/notices.py"])
+            .args(args)
+            .status()
+        {
+            Ok(s) => return s.success(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                eprintln!("notices: cannot run {python}: {e}");
+                return false;
+            }
+        }
+    }
+    eprintln!("notices: no python3 to run ci/notices.py with");
+    false
+}
+
+/// Every release job sets `WOLF_NOTICES_REQUIRE=1`: its archive must be
+/// whole. Elsewhere an archive may lack what this host cannot make.
+fn notices_required() -> bool {
+    std::env::var_os("WOLF_NOTICES_REQUIRE").is_some_and(|v| v == "1")
+}
+
 fn dist() -> ExitCode {
+    // Stale notices refuse before the build, not after it.
+    if !notices(&["check"]) {
+        return ExitCode::FAILURE;
+    }
     let host = rustc_host_triple();
     prune_dist(Path::new("target/dist"), &host);
     let version = env!("CARGO_PKG_VERSION");
@@ -5961,6 +5998,14 @@ fn dist() -> ExitCode {
         return ExitCode::FAILURE;
     }
     eprintln!("dist: {archive}");
+    let mut check = vec!["archive", archive.as_str()];
+    if !notices_required() {
+        check.push("--partial");
+    }
+    if !notices(&check) {
+        eprintln!("dist: {archive} does not carry its third-party notices");
+        return ExitCode::FAILURE;
+    }
     // The learner path, mechanized (wolf-lang#207): unpack the archive somewhere
     // ELSE, build `corpus/hello.lu` with the unpacked `wolf` (which
     // must find the runtime lib and the importer worker beside itself
@@ -6257,6 +6302,10 @@ fn dist_rt(args: &[String]) -> ExitCode {
         ],
     ) {
         eprintln!("dist-rt: tar failed");
+        return ExitCode::FAILURE;
+    }
+    if !notices(&["check"]) || !notices(&["archive", &archive.to_string_lossy()]) {
+        eprintln!("dist-rt: the archive does not carry its third-party notices");
         return ExitCode::FAILURE;
     }
     let archive_digest = match sha256_file(&archive) {
