@@ -43,7 +43,7 @@ fn rayon_variable(
 ) -> Option<(&'static str, usize)> {
     let number = |value: Option<&str>| value.and_then(|v| v.parse::<usize>().ok());
     match (number(num_threads), number(rs_num_cpus)) {
-        (Some(0), Some(1..)) => Some(("RAYON_NUM_THREADS", 0)),
+        (Some(0), Some(n @ 1..)) => Some(("RAYON_RS_NUM_CPUS", n)),
         (Some(n @ 1..), _) => Some(("RAYON_NUM_THREADS", n)),
         (None, Some(n @ 1..)) => Some(("RAYON_RS_NUM_CPUS", n)),
         _ => None,
