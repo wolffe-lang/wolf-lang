@@ -85,6 +85,10 @@ second implementation may call from C: `__wolf_rt_host1_env_args` answers
 a versioned contract: a change renames the entry. Every other runtime entry
 stays internal until v1. See `[abi.native.host]` in the
 [ABI chapter](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/04-abi.md).
+The release after 0.2.48 adds four entries on the same terms, under
+`[abi.native.region]`: `__wolf_rt_region1_new`, `__wolf_rt_region1_enter` and
+`__wolf_rt_region1_free` make a region, make it ambient and free it, and
+`__wolf_rt_map1_enter` makes a map's own region ambient.
 From 0.2.47 too, a program that names a parking net call starts the
 runtime reactor's thread the first time a task parks, not before `main`,
 so a program that never parks runs as one thread.
