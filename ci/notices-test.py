@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """The third-party notices refuse to go stale (ci/notices.py): offline, no build. Every row edits a copy of the
-committed inputs, or packs an archive of its own, and reads the tool's own answer."""
+committed inputs, or packs an archive of its own, and reads the tool's own answer. The Linked rows also ask cargo, which may
+fetch crates; without its answer they fail, they never skip."""
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -34,9 +36,9 @@ OMITTED = ["addr2line 0.25.1", "object 0.37.3", "memchr 2.7.6", "miniz_oxide 0.8
            "compiler_builtins 0.1.160"]
 
 
-def tool(*args, root=None):
+def tool(*args, root=None, path=None):
     argv = [sys.executable, "-I", str(TOOL)] + (["--root", str(root)] if root else []) + [str(a) for a in args]
-    r = subprocess.run(argv, capture_output=True, text=True)
+    r = subprocess.run(argv, capture_output=True, text=True, env=dict(os.environ, PATH=str(path)) if path else None)
     return r.returncode, r.stdout + r.stderr
 
 
@@ -143,6 +145,58 @@ class Stale(Case):
         d["runtime"] = [x for x in d["runtime"] if x["name"] != "addr2line"]
         p.write_text(json.dumps(d))
         self.refused(tool("check", root=root), "RUNTIME-NOTICES")
+
+
+class Linked(Case):
+    """The crates cargo links into what is shipped are the listed ones, both ways. The lockfile cannot tell: a crate that only
+    tests used is in it already, so making it a shipped one changes no line there."""
+
+    def workspace(self, *edits):
+        """A copy cargo can resolve: every manifest, and every Rust file by name only."""
+        root = self.dir / "workspace"
+        for f in INPUTS + ["Cargo.toml"]:
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            (root / f).write_bytes((ROOT / f).read_bytes())
+        for top in [*(ROOT / "crates").iterdir(), ROOT / "xtask"]:
+            for f in [top / "Cargo.toml", *top.glob("*.rs"), *(g for d in ("src", "tests", "benches", "examples") for g in (top / d).rglob("*.rs"))]:
+                if f.is_file():
+                    (root / f.relative_to(ROOT)).parent.mkdir(parents=True, exist_ok=True)
+                    (root / f.relative_to(ROOT)).write_bytes(f.read_bytes() if f.name == "Cargo.toml" else b"")
+        for f, old, new in edits:
+            text = (root / f).read_text()
+            self.assertEqual(text.count(old), 1, f"{old!r} in {f}")
+            (root / f).write_text(text.replace(old, new))
+        return root
+
+    def test_the_shipped_crates_are_the_listed_ones(self):
+        self.passed(tool("links"))
+
+    def test_a_test_only_crate_made_a_shipped_one_refuses(self):
+        root = self.workspace(("crates/wolf_cimport/Cargo.toml", "\n[dev-dependencies]\ninsta.workspace = true\n", "insta.workspace = true\n"))
+        self.passed(tool("check", root=root))  # the lockfile's answer, which is why this row asks cargo
+        self.refused(tool("links", root=root), "the compiler links insta ", "the compiler links linux-raw-sys ")
+
+    def test_a_listed_crate_no_longer_shipped_refuses(self):
+        root = self.workspace(("crates/wolf_driver/Cargo.toml", "[target.'cfg(windows)'.dependencies]\nfind-msvc-tools",
+                               "[target.'cfg(windows)'.dev-dependencies]\nfind-msvc-tools"))
+        self.passed(tool("check", root=root))
+        self.refused(tool("links", root=root), "find-msvc-tools ", "links on no released host")
+
+    def test_a_runtime_dependency_made_test_only_refuses(self):
+        root = self.workspace(("crates/wolf_rt/Cargo.toml", "[target.'cfg(unix)'.dependencies]\nlibc", "[target.'cfg(unix)'.dev-dependencies]\nlibc"))
+        self.refused(tool("links", root=root), "libc ", "the runtime links on no released host")
+
+    def test_no_answer_from_cargo_refuses(self):
+        self.refused(tool("links", path=self.dir), "cargo")
+        for script in ("echo no such package >&2; exit 101", "exit 0", "echo 'serde v1.0.0'"):
+            (self.dir / "cargo").write_text(f"#!/bin/sh\n{script}\n")
+            (self.dir / "cargo").chmod(0o755)
+            self.refused(tool("links", path=self.dir), "cargo tree")
+
+    def test_a_release_asks_before_its_draft_exists(self):
+        create = (ROOT / ".github/workflows/release.yml").read_text().split("\n  create:\n", 1)[1].split("\n  dist:\n", 1)[0]
+        self.assertIn("run: python3 -I ci/notices.py links\n", create)
+        self.assertLess(create.index("ci/notices.py links"), create.index("name: create the draft release"))
 
 
 class Contents(Case):
