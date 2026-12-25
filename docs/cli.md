@@ -175,6 +175,14 @@ set to a positive number, still decide the pool and `WOLF_JOBS` is not used.
 A `WOLF_JOBS` that is not a whole number from 1 up is refused with exit status
 2 and a message naming the variable, for every command.
 
+`RAYON_NUM_THREADS` is read first. `RAYON_NUM_THREADS=0` asks for one thread
+per CPU, and then a count in `RAYON_RS_NUM_CPUS` is not read.
+
+If the machine refuses a thread of the pool `WOLF_JOBS` asks for, the command
+stops with exit status 2 and says why. The size of the pool changes how long a
+compile takes, never what it writes: diagnostics, their order and the objects
+are the same bytes at every size.
+
 The count is static: a compile told `WOLF_JOBS=16` takes its share even when
 the other fifteen slots happen to be idle. `--verbose` prints the pool once per
 build:
