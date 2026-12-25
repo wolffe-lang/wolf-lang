@@ -569,9 +569,30 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   cycles, back-edges, intrusive structures are safe. Nothing dangles while
   the region lives.
 - `[mem.region.intra.2]` A region dies as a unit: when a region is freed
-  (sugar-block exit, or last use of the region value), every allocation in
+  (sugar-block exit, or the end of a region value), every allocation in
   it is freed **wholesale**. Per-allocation frees do not exist in safe
-  code.
+  code. **A region value is freed no earlier than the last use of the
+  region or of data in it, and no later than the end of the scope of the
+  binding that owns it**, on every path of control that leaves that scope,
+  after the scope's `defer`s. One binding owns a region value at a time.
+  `let r = region(…)`, a call that returns a region and a receive make
+  their binding the owner. A move, a `return` or a send makes the next
+  holder the owner, and the binding the region left frees nothing.
+  **A parameter without a mode owns nothing**: the region is lent for the
+  call and stays the caller's, so to return, send, freeze or rebind it
+  would give it a second owner, and is E1002. That is stricter than
+  `[mem.tier0.mode.read]`'s rule for other values, and it holds in a
+  `spawn proc` entry too, because the same function can be called
+  directly. A region passed to such a parameter by `spawn proc` belongs to
+  the proc and is freed at its exit. A region that reaches no owner is
+  freed at once: a result nobody binds, one bound to `_`, and one whose
+  send failed. One passed to a call as a temporary (`f(make())`) is freed
+  when the call ends. A frozen region is never freed
+  (`[mem.region.freeze.1]`), and an implementation may also keep a region
+  that only some paths of its scope freeze. (Added 2026-12-25 for
+  wolf-lang#1092: the clause said "last use", which no engine did, and
+  native and release never freed a region value. Witnesses
+  `crates/wolf_driver/tests/fixtures/region_value/`.)
 
 ### Escape `[mem.region.escape]`
 
@@ -606,6 +627,14 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   site; a slice and every `[mem.str.view]` product allocate nothing.
   The ambient region of a `spawn proc` entry's body is the proc's own,
   not its spawner's (`[mem.region.proc]`).
+  **Data in a region value is held to the region's owner**
+  (`[mem.region.intra.2]`), wherever the region was made. Data read after
+  the region moved on and its new owner ended is E1010, as is data read
+  after the region was sent; data read while the new owner is still in
+  scope is accepted. The value of a block, an `if` arm or a `match` arm
+  may not live in a region value bound inside it. (Added 2026-12-25 for
+  wolf-lang#1092: both were accepted, and were harmless on native only
+  because the region was never freed.)
   **What a callee builds in a region it was passed lives in the caller's
   argument**, not in the region current at the call: `fn make_in(r: region)
   -> List[int] { in r { … } }` answers a list in `r`, so `xs = make_in(a)`
