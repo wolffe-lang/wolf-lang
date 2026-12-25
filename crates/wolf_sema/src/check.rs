@@ -15955,6 +15955,20 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             vec![int_],
             rowed(table, int_, &["unsupported", "invalid", "io"]),
         ),
+        // `[os.proc.adopt.stream]`: an inherited connection made a net
+        // stream — 1, 2 and a number outside 0..=i32 `invalid`, what is
+        // not an inherited, connected stream socket `io`, windows
+        // `unsupported`.
+        "net_adopt_stream" => (
+            vec![int_],
+            rowed(table, int_, &["unsupported", "invalid", "io"]),
+        ),
+        // `[os.net.pair]`: two connected `AF_UNIX` streams; windows
+        // `unsupported`.
+        "net_pair" => {
+            let pair = table.intern(TyKind::Tuple(vec![int_, int_]));
+            (vec![], rowed(table, pair, &["unsupported", "io"]))
+        }
         // wolf-lang#240 (#127, `[os.net.wait]`): readiness over a SET —
         // which of these handles can be read without blocking.
         // The answer is the subset, in the caller's order; an

@@ -1566,6 +1566,11 @@ mod builtin_cap_tests {
             ("os_ready_close", Cap::Exec),
             ("net_write_some", Cap::Net),
             ("net_peer_cred", Cap::Net),
+            // `[os.proc.adopt.stream]`, `[os.net.pair]`: `net`, with the
+            // family; the descriptor map that hands a socket over is a
+            // spawn's and stays `exec`.
+            ("net_adopt_stream", Cap::Net),
+            ("net_pair", Cap::Net),
             // s242 (#680; ruling owed): the poll of the children reaps as
             // `os_wait_status` does — `exec`.
             ("os_wait_poll", Cap::Exec),

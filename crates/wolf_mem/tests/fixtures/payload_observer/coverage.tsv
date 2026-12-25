@@ -206,6 +206,7 @@ prelude	live_region_bytes	observed	Scalar results and region-ledger reads; compi
 prelude	min	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
 prelude	net_accept	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_adopt_listener	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_adopt_stream	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_close	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_connect	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_connect_addrs_until	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
@@ -218,6 +219,7 @@ prelude	net_listen	out_of_scope	Network materializers and host staging buffers a
 prelude	net_listen_unix	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_listen_with	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_nodelay	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_pair	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_peer_cred	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_port	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_read	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
