@@ -43,6 +43,11 @@
   function was itself given. A function
   called through a function value or a trait's method is taken to send what
   it builds there when it is also handed a channel that can carry text.
+- **A number read out of a list can be sent out of the list's region**
+  (wolf-lang#1523, `[mem.region.scalar]`). Inside `region r { … }`,
+  `out.send(xs.len)` and `out.send(xs[0])` on a `channel[int]` were E1010,
+  although a number lives in no region; `let n = xs.len` first was accepted.
+  All three are accepted now. Text read out of the list is still refused.
 - Native builds (`wolf build` without `--release`) add a constant field or
   element offset to an address instead of multiplying it at run time
   (wolf-lang#1510). Reading `s.b` of a struct held by `mut` multiplied the
