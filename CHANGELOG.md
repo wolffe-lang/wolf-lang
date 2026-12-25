@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **A program can take a connection its parent left it, make a connected
+  pair, and hand a socket to a child.** `net_adopt_stream(fd)`
+  (`[os.proc.adopt.stream]`) makes an ordinary net stream of a connected
+  stream socket this process inherited, at descriptor 3 or above or at 0;
+  what is not one is `io`, a number that can never be one `invalid`.
+  `net_pair()` (`[os.net.pair]`) answers two connected Unix-domain streams.
+  A source with bit 61 set in the descriptor map of `os_spawn_fds`,
+  `os_spawn_job`, `os_spawn_session` and `os_exec` is a net handle
+  (`[os.proc.fds]`); it was `io` before. Linux and macOS, on the native and
+  release tiers and the checked machine; windows answers `unsupported`, by
+  name. **Two new prelude names**, `net_adopt_stream` and `net_pair`: a
+  module that declares either now draws W0304, which `--deny-warnings`
+  makes fatal.
+- **`net_adopt_listener` no longer adopts a listener the program made
+  itself** (wolf-lang#1517). It asked only whether the number was a
+  listening socket, so one descriptor could have two handles, and closing
+  one broke the other. A number that was not inherited is now `io`, by the
+  rule `fs_adopt` already had, and the three adopting calls refuse a number
+  any of them took.
 - Native builds (`wolf build` without `--release`) add a constant field or
   element offset to an address instead of multiplying it at run time
   (wolf-lang#1510). Reading `s.b` of a struct held by `mut` multiplied the
