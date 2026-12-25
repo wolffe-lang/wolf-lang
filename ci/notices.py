@@ -2,6 +2,8 @@
 """ci/notices.py: the third-party notices the release archives ship, and the checks that keep them true.
 
     ci/notices.py [--root DIR] check              the committed notices against Cargo.lock and rust-toolchain.toml; offline
+    ci/notices.py [--root DIR] links              the crates cargo links into what is shipped, on every released host, are the
+                                                  listed ones, both ways; needs cargo, which may fetch crates; builds nothing
     ci/notices.py [--root DIR] members LIB --target TRIPLE
                                                   the crates inside a built runtime archive against the listed ones; offline
     ci/notices.py [--root DIR] archive FILE... [--partial]
@@ -21,7 +23,8 @@ library. So the parts are taken from the archive's members, never from that file
 runtime may hold, and `members` refuses a library that holds anything else, lacks one, or was built from other versions.
 
 THE PIN is the Rust version, wolf_rt's own dependencies in Cargo.lock and, inside parts.json, the part of Rust's library
-lockfile the runtime uses. A version bump of the workspace, or of a crate no shipped program can reach, moves nothing.
+lockfile the runtime uses. A version bump of the workspace, or of a crate no shipped program can reach, moves nothing. The
+lockfile does not say which crates are for tests alone, so `check` cannot see one become a shipped one: `links` asks cargo.
 
 The crate reading, the closure and the rendering began as notices.py of paxage's package build scripts (paxage commit
 dd5f26665e44b5f53ccc79482de0da64f4bc1d28).
@@ -46,6 +49,7 @@ RUNTIME_FILE, COMPILER_FILE, START_FILE = "RUNTIME-NOTICES", "THIRD-PARTY-NOTICE
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 LICENCE_FILE = re.compile(r"(?i)^(licen[cs]e|copying|copyright|notice|unlicense)([-._].*)?$")
 HOSTS = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc")
+MUSL = "x86_64-unknown-linux-musl"  # the runtime alone is released for it
 SHIPPED = ("wolf_driver", "wolf_cimport")
 
 # Every crate whose objects a runtime archive holds, by member name: std's own tree, std's crates.io crates, wolf_rt's.
@@ -405,25 +409,40 @@ class Writer:
         return self.part(name, version, licence, f"crates.io, sha256 {checksum}", files, on)
 
 
-def linked_crates(root, host):
-    """The crates.io crates linked into the shipped programs for HOST: normal dependencies, without proc-macro crates and what
-    only they need."""
-    m = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", host, cwd=root))
-    by_id, nodes = {p["id"]: p for p in m["packages"]}, {n["id"]: n for n in m["resolve"]["nodes"]}
-    seen, stack = set(), [i for i, p in by_id.items() if p["source"] is None and p["name"] in SHIPPED]
-    while stack:
-        i = stack.pop()
-        if i in seen or any("proc-macro" in t["kind"] for t in by_id[i]["targets"]):
-            continue
-        seen.add(i)
-        stack += [d["pkg"] for d in nodes[i]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
-    out = set()
-    for i in seen:
-        if by_id[i]["source"] == CRATES_IO:
-            out.add((by_id[i]["name"], by_id[i]["version"]))
-        elif by_id[i]["source"] is not None:
-            raise Refused(f'{by_id[i]["name"]} comes from {by_id[i]["source"]}, not crates.io')
+def linked_crates(root, host, roots=None):
+    """The crates.io crates cargo links into ROOTS (the shipped programs) for HOST: normal dependencies with the features a build
+    of those packages alone turns on, without proc-macro crates and what only they need. Resolves, never builds."""
+    roots = roots or SHIPPED
+    argv = ["cargo", "tree", "--locked", "--color", "never", "--target", host, "--edges", "normal,no-proc-macro", "--prefix", "none",
+            "--no-dedupe", "--format", "{p}"]
+    out, own = set(), set()
+    for line in filter(None, run(*argv, *(x for r in roots for x in ("--package", r)), cwd=root).splitlines()):
+        m = re.fullmatch(r"(\S+) v(\S+)(?: \((.+)\))?", line)
+        if not m or m[3] and not os.path.isabs(m[3]):
+            raise Refused(f"cargo tree names {line!r}, which is neither a crates.io crate nor a workspace member")
+        (own.add(m[1]) if m[3] else out.add((m[1], m[2])))
+    if lost := set(roots) - own:
+        raise Refused(f'cargo tree for {host} does not answer for {", ".join(sorted(lost))}')
     return out
+
+
+def links(root):
+    """What cargo links against what the notices list, both ways: the lockfile holds test-only crates too, so `check` cannot see
+    one become a shipped one."""
+    parts, bad, counts = load(root), [], []
+    runtime = {tuple(line.split(" ")[:2]) for line in parts["pins"]["wolf_rt"]}
+    compiler = runtime | {(p["name"], p["version"]) for p in parts["compiler"]}
+    for what, roots, hosts, listed in (("the compiler", SHIPPED, HOSTS, compiler), ("the runtime", ("wolf_rt",), (*HOSTS, MUSL), runtime)):
+        reached = {}
+        for host in hosts:
+            for c in linked_crates(root, host, roots):
+                reached.setdefault(c, []).append(host)
+        bad += [f'{what} links {n} {v} on {", ".join(reached[n, v])}, which the notices do not list' for n, v in sorted(set(reached) - listed)]
+        bad += [f"the notices list {n} {v}, which {what} links on no released host" for n, v in sorted(listed - set(reached))]
+        counts.append(f"{what} {len(reached)} crates on {len(hosts)} targets")
+    if bad:
+        raise Refused(*bad, "regenerate with `python3 ci/notices.py write` and review the difference")
+    return ", ".join(counts)
 
 
 def write(root):
@@ -489,6 +508,7 @@ def main():
     ap.add_argument("--root", type=Path, default=ROOT)
     sub = ap.add_subparsers(dest="action", required=True)
     sub.add_parser("check")
+    sub.add_parser("links")
     sub.add_parser("write")
     p = sub.add_parser("members")
     p.add_argument("lib")
@@ -500,7 +520,7 @@ def main():
     p.add_argument("--out", required=True)
     a = ap.parse_args()
     try:
-        done = (check(a.root) if a.action == "check" else write(a.root) if a.action == "write" else
+        done = (check(a.root) if a.action == "check" else links(a.root) if a.action == "links" else write(a.root) if a.action == "write" else
                 members_command(a.root, a.lib, a.target) if a.action == "members" else
                 start_files(a.out) if a.action == "start-files" else archive_command(a.root, a.files, a.partial))
     except Refused as e:
