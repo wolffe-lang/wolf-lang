@@ -1,0 +1,15 @@
+//! member: false
+//! `[os.proc.exec]` with a socket in its map: this program writes to one
+//! end of a pair, hands the other to the program that replaces it, and
+//! its own end closes with the exec. `exec_to.lu` is that program; its
+//! command is the lines of `argv`.
+
+fn main() -> !int {
+    let target = fs_read_text("target")?.trim().to_int()?
+    let words = fs_read_text("argv")?.trim().split("\n")
+    let (ours, theirs) = net_pair()?
+    net_write(ours, "before the exec")?
+    fs_write_text("pid", "{os_pid()}")?
+    os_exec(words[0], words, env_vars(), [target, theirs + (1 << 61)])?
+    1
+}

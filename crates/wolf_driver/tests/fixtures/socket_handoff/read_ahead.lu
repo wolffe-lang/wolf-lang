@@ -1,0 +1,21 @@
+//! member: false
+//! `[os.proc.adopt.stream]`: after `read_line` the connection on 0 is not
+//! adopted, because the line's read may have taken bytes past it. The test
+//! gives 0 a connection holding two lines.
+
+fn main() -> !int {
+    let _line = read_line() else |_| ""
+    let h = net_adopt_stream(0) else |e| {
+        print(match e {
+            io => "io",
+            invalid => "invalid",
+            unsupported => "unsupported",
+        })
+        let rest = fs_read(0, 64) else |_| "nothing"
+        print("still there: {rest.contains("second")}")
+        return 0
+    }
+    net_close(h)?
+    print("adopted")
+    0
+}

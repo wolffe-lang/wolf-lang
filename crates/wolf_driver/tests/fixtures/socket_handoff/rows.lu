@@ -1,0 +1,105 @@
+//! member: false
+//! `[os.proc.adopt.stream]`: what each kind of descriptor answers. The
+//! test starts this program with 5 a file, 6 a pipe, 7 a Unix listener,
+//! 8 a datagram socket, 9 a stream socket never connected, 10 a
+//! connection, 11 a connection whose other end wrote `left` and closed,
+//! 12 a TCP connection, and nothing else above 2. Each refusal prints the
+//! host's number beside its row.
+
+fn row(fd: int) -> str {
+    let h = net_adopt_stream(fd) else |e| {
+        let n = os_error()
+        return match e {
+            invalid => "invalid {n}",
+            io => "io {n}",
+            unsupported => "unsupported {n}",
+        }
+    }
+    net_close(h) else |_| {}
+    "adopted"
+}
+
+fn read_row(h: int) -> str {
+    net_read(h, 64) else |e| match e {
+        closed => "closed",
+        timeout => "timeout",
+        _ => "io",
+    }
+}
+
+fn gone(h: int) -> str {
+    var a = "sent"
+    net_write(h, "x") else |e| match e {
+        closed => { a = "closed" },
+        io => { a = "io" },
+    }
+    var b = "sent"
+    let part = "y".bytes()
+    let parts = List[List[byte]]()
+    (mut parts).push(copy part)
+    net_writev(h, parts) else |e| match e {
+        closed => { b = "closed" },
+        io => { b = "io" },
+    }
+    var c = "sent"
+    let _n = net_write_some(h, part) else |e| {
+        c = match e {
+            closed => "closed",
+            busy => "busy",
+            _ => "io",
+        }
+        0
+    }
+    "{a} {b} {c}"
+}
+
+fn main() -> !int {
+    print("file: {row(5)}")
+    print("pipe: {row(6)}")
+    print("listener: {row(7)}")
+    print("datagram: {row(8)}")
+    print("never connected: {row(9)}")
+    print("not open: {row(200)}")
+    // A refusal leaves the descriptor as it was.
+    let f = fs_adopt(5)?
+    let mark = "kept".bytes()
+    fs_write_bytes_to(f, copy mark)?
+    print("the file after its refusal: written")
+    print("a file handle's descriptor: {row(5)}")
+    fs_close(f)?
+
+    let ten = net_adopt_stream(10)?
+    net_deadline(ten, 60000)?
+    print("10 twice: {row(10)}")
+    print(
+        "10 as a file: {if (fs_adopt(10) else |_| 0 - 1) == 0 - 1 { "refused" } else { "taken" }}",
+    )
+    net_write(ten, "close now")?
+    print("10, its end closed: {read_row(ten)}")
+    print("writes to it: {gone(ten)}")
+    net_close(ten)?
+    print("10 after the close: {row(10)}")
+
+    let eleven = net_adopt_stream(11)?
+    net_deadline(eleven, 60000)?
+    print("11, closed before: {read_row(eleven)} then {read_row(eleven)}")
+    print("writes to it: {gone(eleven)}")
+    net_close(eleven)?
+
+    print("tcp: {row(12)}")
+
+    // This program's own sockets, whatever numbers they took.
+    let (a, b) = net_pair()?
+    var own = 0
+    for n in 3..64 {
+        if row(n) == "adopted" { own += 1 }
+    }
+    print("its own adopted: {own}")
+    net_write(a, "ok")?
+    print("its own still work: {read_row(b)}")
+    0
+}
+
+fn fs_write_bytes_to(f: int, b: List[byte]) -> () ! {io} {
+    fs_write_chunk(f, b) else |_| return io
+}

@@ -1,0 +1,25 @@
+//! member: false
+//! `[os.proc.fds]`: a file handle and a net handle with the same number
+//! are two sources, and bit 61 chooses the net one. The child's own shell
+//! says what its descriptor 5 is.
+
+fn is_socket(source: int) -> !str {
+    let h = os_spawn_fds("/bin/sh", ["-c", "test -S /dev/fd/5"], [5, source])?
+    if os_wait(h)? == 0 { "a socket" } else { "not a socket" }
+}
+
+fn main() -> !int {
+    let (a, b) = net_pair()?
+    let (c, d) = net_pair()?
+    fs_write_text("plain", "x")?
+    let f = fs_open("plain")?
+    print("the same number: {f == d}")
+    print("{f}: {is_socket(f)?}")
+    print("{d} with the mark: {is_socket(d + (1 << 61))?}")
+    net_close(a)?
+    net_close(b)?
+    net_close(c)?
+    net_close(d)?
+    fs_close(f)?
+    0
+}

@@ -1,0 +1,55 @@
+//! member: false
+//! `[os.proc.adopt.stream]`: the child's half of `parent.lu`. It adopts
+//! the descriptor `target` names, answers two messages, starts a program
+//! that outlives its own close, and closes. Where the connection came on
+//! 0, standard input is at its end from the adoption on, while a message
+//! waits on the socket. The report goes to `child.out`.
+
+fn adopt(fd: int) -> str {
+    let h = net_adopt_stream(fd) else |e| {
+        return match e {
+            invalid => "invalid",
+            io => "io",
+            unsupported => "unsupported",
+        }
+    }
+    net_close(h) else |_| {}
+    "adopted"
+}
+
+fn main() -> !int {
+    let target = fs_read_text("target")?.trim().to_int()?
+    let h = net_adopt_stream(target)?
+    net_deadline(h, 60000)?
+    var out = "again: {adopt(target)}\n"
+    let first = net_read(h, 64)?
+    net_write(h, "got {first}")?
+    // "two" is on its way or here: it must not be standard input's.
+    let set = [h]
+    let _ready = net_wait(set, 60000)?
+    if target == 0 {
+        let input = fs_read(0, 64) else |e| match e {
+            eof => "eof",
+            _ => "another row",
+        }
+        out = out + "standard input: {input}\n"
+    }
+    let second = net_read(h, 64)?
+    // A program started after the adoption, alive until this one lets go
+    // of the pipe it reads.
+    let (r, w) = os_pipe()?
+    let cat = os_spawn_fds("cat", List[str](), [0, r])?
+    fs_close(r)?
+    net_write(h, "got {second}")?
+    net_close(h)?
+    var turns = 0
+    while !fs_exists("seen") && turns < 6000 {
+        time_sleep_ms(10)
+        turns += 1
+    }
+    out = out + "the other side saw the close: {fs_exists("seen")}\n"
+    fs_close(w)?
+    out = out + "the program it started: {os_wait(cat)?}\n"
+    fs_write_text("child.out", out)?
+    0
+}
