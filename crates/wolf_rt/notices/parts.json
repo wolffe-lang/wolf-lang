@@ -143,7 +143,6 @@
    "zmij 1.0.23 29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
   ],
   "rust's library": [
-   "addr2line 0.25.1 1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
    "adler2 2.0.1 320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
    "cfg-if 1.0.4 9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
    "gimli 0.32.3 e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
@@ -243,23 +242,6 @@
      "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
     }
    ]
-  },
-  {
-   "name": "addr2line",
-   "version": "0.25.1",
-   "licence": "Apache-2.0 OR MIT",
-   "source": "crates.io, sha256 1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
-   "files": [
-    {
-     "name": "LICENSE-APACHE",
-     "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-    },
-    {
-     "name": "LICENSE-MIT",
-     "sha256": "e99d88d232bf57d70f0fb87f6b496d44b6653f99f8a63d250a54c61ea4bcde40"
-    }
-   ],
-   "on": "unix"
   },
   {
    "name": "adler2",

@@ -25,39 +25,36 @@ PARTS
   LLVM compiler-rt dcc3606807c9: Apache-2.0 WITH LLVM-exception, with the older terms its file keeps
       from rust-lang/llvm-project, commit dcc3606807c989700e0ac1cac18c31741bcd40d9
       texts 13
-  addr2line 0.25.1: Apache-2.0 OR MIT (unix)
-      from crates.io, sha256 1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b
-      texts 6, 14
   adler2 2.0.1: 0BSD OR MIT OR Apache-2.0 (unix)
       from crates.io, sha256 320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa
-      texts 15, 16, 17
+      texts 14, 15, 16
   cfg-if 1.0.4: MIT OR Apache-2.0
       from crates.io, sha256 9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801
       texts 6, 10
   gimli 0.32.3: MIT OR Apache-2.0 (unix)
       from crates.io, sha256 e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7
-      texts 6, 18
+      texts 6, 17
   hashbrown 0.17.1: MIT OR Apache-2.0
       from crates.io, sha256 ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a
-      texts 6, 19
+      texts 6, 18
   libc 0.2.185: MIT OR Apache-2.0 (unix)
       from crates.io, sha256 52ff2c0fe9bc6cb6b14a0592c2ff4fa9ceb83eea9db979b0487cd054946a2b8f
-      texts 20, 21
+      texts 19, 20
   memchr 2.7.6: Unlicense OR MIT (unix)
       from crates.io, sha256 f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273
-      texts 22, 23, 24
+      texts 21, 22, 23
   miniz_oxide 0.8.9: MIT OR Zlib OR Apache-2.0 (unix)
       from crates.io, sha256 1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316
-      texts 25, 26, 27, 28
+      texts 24, 25, 26, 27
   object 0.37.3: Apache-2.0 OR MIT (unix)
       from crates.io, sha256 ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe
-      texts 6, 29
+      texts 6, 28
   rustc-demangle 0.1.27: MIT/Apache-2.0
       from crates.io, sha256 b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d
       texts 6, 10
   libc 0.2.189: MIT OR Apache-2.0 (unix)
       from crates.io, sha256 3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2
-      texts 20, 21
+      texts 19, 20
 
 ====================================================================================================
 Text 1, 279302 bytes, sha256 0a65bb747c49c7bb816cbc7188319bd6e4e8d08091c1190b8a3c0971c47968ed
@@ -5774,7 +5771,6 @@ authorization of the copyright holder.
 Text 6, 10847 bytes, sha256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
   Rust standard library 1.97.1 (library/stdarch/LICENSE-APACHE)
   backtrace 28ec93b503bf (LICENSE-APACHE)
-  addr2line 0.25.1 (LICENSE-APACHE)
   cfg-if 1.0.4 (LICENSE-APACHE)
   gimli 0.32.3 (LICENSE-APACHE)
   hashbrown 0.17.1 (LICENSE-APACHE)
@@ -7136,37 +7132,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ====================================================================================================
-Text 14, 1069 bytes, sha256 e99d88d232bf57d70f0fb87f6b496d44b6653f99f8a63d250a54c61ea4bcde40
-  addr2line 0.25.1 (LICENSE-MIT)
-====================================================================================================
-Copyright (c) 2016-2018 The gimli Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-====================================================================================================
-Text 15, 665 bytes, sha256 861399f8c21c042b110517e76dc6b63a2b334276c8cf17412fc3c8908ca8dc17
+Text 14, 665 bytes, sha256 861399f8c21c042b110517e76dc6b63a2b334276c8cf17412fc3c8908ca8dc17
   adler2 2.0.1 (LICENSE-0BSD)
 ====================================================================================================
 Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
@@ -7183,7 +7149,7 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ====================================================================================================
-Text 16, 10860 bytes, sha256 8ada45cd9f843acf64e4722ae262c622a2b3b3007c7310ef36ac1061a30f6adb
+Text 15, 10860 bytes, sha256 8ada45cd9f843acf64e4722ae262c622a2b3b3007c7310ef36ac1061a30f6adb
   adler2 2.0.1 (LICENSE-APACHE)
 ====================================================================================================
                               Apache License
@@ -7389,7 +7355,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Text 17, 1023 bytes, sha256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
+Text 16, 1023 bytes, sha256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
   adler2 2.0.1 (LICENSE-MIT)
 ====================================================================================================
 Permission is hereby granted, free of charge, to any
@@ -7417,7 +7383,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 18, 1071 bytes, sha256 7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0
+Text 17, 1071 bytes, sha256 7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0
   gimli 0.32.3 (LICENSE-MIT)
 ====================================================================================================
 Copyright (c) 2015 The Rust Project Developers
@@ -7447,7 +7413,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 19, 1060 bytes, sha256 ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2
+Text 18, 1060 bytes, sha256 ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2
   hashbrown 0.17.1 (LICENSE-MIT)
 ====================================================================================================
 Copyright (c) 2016 Amanieu d'Antras
@@ -7477,7 +7443,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 20, 9723 bytes, sha256 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a
+Text 19, 9723 bytes, sha256 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a
   libc 0.2.185 (LICENSE-APACHE)
   libc 0.2.189 (LICENSE-APACHE)
 ====================================================================================================
@@ -7659,7 +7625,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 ====================================================================================================
-Text 21, 1066 bytes, sha256 123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e
+Text 20, 1066 bytes, sha256 123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e
   libc 0.2.185 (LICENSE-MIT)
   libc 0.2.189 (LICENSE-MIT)
 ====================================================================================================
@@ -7690,7 +7656,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 22, 126 bytes, sha256 01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f
+Text 21, 126 bytes, sha256 01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f
   memchr 2.7.6 (COPYING)
 ====================================================================================================
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -7698,7 +7664,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 
 ====================================================================================================
-Text 23, 1081 bytes, sha256 0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f
+Text 22, 1081 bytes, sha256 0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f
   memchr 2.7.6 (LICENSE-MIT)
 ====================================================================================================
 The MIT License (MIT)
@@ -7724,7 +7690,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ====================================================================================================
-Text 24, 1211 bytes, sha256 7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c
+Text 23, 1211 bytes, sha256 7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c
   memchr 2.7.6 (UNLICENSE)
 ====================================================================================================
 This is free and unencumbered software released into the public domain.
@@ -7753,7 +7719,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 
 ====================================================================================================
-Text 25, 1213 bytes, sha256 4108245a1f2df9d4e94df8abed5b4ba0759bb2f9b40a6b939f1be141077ae50b
+Text 24, 1213 bytes, sha256 4108245a1f2df9d4e94df8abed5b4ba0759bb2f9b40a6b939f1be141077ae50b
   miniz_oxide 0.8.9 (LICENSE)
 ====================================================================================================
 MIT License
@@ -7783,7 +7749,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Text 26, 10174 bytes, sha256 0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594
+Text 25, 10174 bytes, sha256 0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594
   miniz_oxide 0.8.9 (LICENSE-APACHE.md)
 ====================================================================================================
 
@@ -7965,7 +7931,7 @@ Text 26, 10174 bytes, sha256 0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287
    END OF TERMS AND CONDITIONS
 
 ====================================================================================================
-Text 27, 1212 bytes, sha256 799e9ca9d179295ef372f25d3769cdda7d25bb2668add6a6a1e22d1e4c678b8d
+Text 26, 1212 bytes, sha256 799e9ca9d179295ef372f25d3769cdda7d25bb2668add6a6a1e22d1e4c678b8d
   miniz_oxide 0.8.9 (LICENSE-MIT.md)
 ====================================================================================================
 MIT License
@@ -7994,7 +7960,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Text 28, 984 bytes, sha256 0a54e647fe54104658b5e563c04c6f9edf251710e47bce692e0bd990a4ddaa39
+Text 27, 984 bytes, sha256 0a54e647fe54104658b5e563c04c6f9edf251710e47bce692e0bd990a4ddaa39
   miniz_oxide 0.8.9 (LICENSE-ZLIB.md)
 ====================================================================================================
 Copyright 2013-2014 RAD Game Tools and Valve Software
@@ -8013,7 +7979,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ====================================================================================================
-Text 29, 1064 bytes, sha256 0b74dfa0bcee5c420c6b7f67b4b2658f9ab8388c97b8e733975f2cecbdd668a6
+Text 28, 1064 bytes, sha256 0b74dfa0bcee5c420c6b7f67b4b2658f9ab8388c97b8e733975f2cecbdd668a6
   object 0.37.3 (LICENSE-MIT)
 ====================================================================================================
 Copyright (c) 2015 The Gimli Developers

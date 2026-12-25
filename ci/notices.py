@@ -50,7 +50,7 @@ SHIPPED = ("wolf_driver", "wolf_cimport")
 
 # Every crate whose objects a runtime archive holds, by member name: std's own tree, std's crates.io crates, wolf_rt's.
 IN_TREE = ("alloc", "core", "panic_unwind", "rustc_std_workspace_alloc", "rustc_std_workspace_core", "std", "std_detect", "unwind")
-STD_UNIX = ("addr2line", "adler2", "cfg_if", "gimli", "hashbrown", "libc", "memchr", "miniz_oxide", "object", "rustc_demangle")
+STD_UNIX = ("adler2", "cfg_if", "gimli", "hashbrown", "libc", "memchr", "miniz_oxide", "object", "rustc_demangle")
 STD_WINDOWS = ("cfg_if", "hashbrown", "rustc_demangle")
 RUNTIME_CRATES = {
     "unix": {*IN_TREE, *STD_UNIX, "compiler_builtins", "wolf_rt"},
