@@ -893,6 +893,8 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_os_ready_close",
         "__wolf_rt_net_write_some",
         "__wolf_rt_net_peer_cred",
+        // `[os.net.pair]`.
+        "__wolf_rt_net_pair",
         // s256 (#866): `[conf.trap.stack]` — the main thread's guard
         // bounds and alternate signal stack, one call at startup.
         "__wolf_rt_stack_start",
@@ -929,7 +931,7 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     }
     assert_eq!(
         wolf_codegen_clif::RT_SYMBOLS.len(),
-        314,
+        315,
         "RT_SYMBOLS count moved — keep the s40/s73 families in sync with wolf_rt"
     );
 }

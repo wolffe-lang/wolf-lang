@@ -11586,6 +11586,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // `[os.net.write.some]`, `[os.net.peer.cred]`.
                 | "net_write_some"
                 | "net_peer_cred"
+                // `[os.net.pair]`: two connected streams.
+                | "net_pair"
         ) {
             return self.lower_net_builtin(&callee_text, d, e);
         }
@@ -16388,6 +16390,35 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     eu,
                     hit,
                     |z| Ok(Some(z.load_flat(triple_ty, slot, region, e.span)?)),
+                    |zelf| Ok(zelf.code_tag_chain(rc, &tag_pairs, "io")),
+                )?;
+                Ok(Flow::Val(Some(out)))
+            }
+            // `[os.net.pair]`: the two handles through a 16-byte slot, rc
+            // 0, else the code (`os_pipe`'s shape, this family's tags).
+            "net_pair" => {
+                let Some(sema) = self.expr_sema_ty(e.span) else {
+                    return Err(refuse("a socket pair without a recorded type", e.span));
+                };
+                let stripped = self.strip_sema(sema);
+                let TyKind::ErrUnion(ok, _) = self.table.kind(stripped).clone() else {
+                    return Err(refuse("a socket pair without a union shape", e.span));
+                };
+                let Some(pair_ty) =
+                    wir_ty(&mut self.b.module.types, self.table, self.sigs, ok, e.span)?
+                else {
+                    return Err(refuse("a socket pair without a pair type", e.span));
+                };
+                let (region, slot) = self.rt_slot(16);
+                let rc = self
+                    .rt_call_slot("__wolf_rt_net_pair", &[], slot, region, Some(types::I64))
+                    .expect("rc");
+                let hit = zero_eq(self, rc);
+                let eu = self.eu_ty_of(e.span)?;
+                let out = self.eu_join(
+                    eu,
+                    hit,
+                    |z| Ok(Some(z.load_flat(pair_ty, slot, region, e.span)?)),
                     |zelf| Ok(zelf.code_tag_chain(rc, &tag_pairs, "io")),
                 )?;
                 Ok(Flow::Val(Some(out)))

@@ -54,7 +54,7 @@ use wolf_wir::types::{TypeData, TypeId};
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
 /// exits 1, the documented D30 process behavior for a `main` that
 /// returns an error value.
-pub const RT_SYMBOLS: [(&str, usize, bool); 314] = [
+pub const RT_SYMBOLS: [(&str, usize, bool); 315] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
@@ -382,6 +382,8 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 314] = [
     // back) — `[os.net.listen.opts]`, `[os.proc.inherit]`.
     ("__wolf_rt_net_listen_with", 4, true),
     ("__wolf_rt_net_adopt_listener", 1, true),
+    // `[os.net.pair]`: the two handles through the caller's out slot.
+    ("__wolf_rt_net_pair", 1, true),
     // s137/#127: readiness over a SET — the handle list header and a
     // deadline in, the ready subset minted through the caller out
     // slot, `[os.net.wait]`.
