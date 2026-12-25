@@ -72,8 +72,9 @@ pub(crate) fn decide(
 }
 
 /// Read the variables once, refuse a malformed `WOLF_JOBS` (exit 2), and build
-/// rayon's global pool when `WOLF_JOBS` asks for fewer threads than the CPUs.
-/// In every other case the pool is left to rayon, exactly as before.
+/// rayon's global pool when `WOLF_JOBS` asks for fewer threads than the CPUs
+/// (a host that cannot start it is refused too, exit 2). In every other case
+/// the pool is left to rayon, exactly as before.
 pub(crate) fn configure() {
     let cpus = std::thread::available_parallelism()
         .map(|n| n.get())
@@ -93,11 +94,16 @@ pub(crate) fn configure() {
         }
         Ok(pool) => {
             if matches!(pool.reason, Reason::Jobs { .. }) && pool.threads < cpus {
-                // Only an existing global pool makes this fail, and nothing
-                // parallel has run before `main` calls it.
-                let _ = rayon::ThreadPoolBuilder::new()
+                // Nothing parallel has run before `main` calls this, so a
+                // failure is the host refusing a thread. Left alone, it would
+                // end the first parallel phase in a panic.
+                if let Err(error) = rayon::ThreadPoolBuilder::new()
                     .num_threads(pool.threads)
-                    .build_global();
+                    .build_global()
+                {
+                    eprintln!("wolf: cannot start the {}: {error}", describe_pool(&pool));
+                    std::process::exit(2);
+                }
             }
             let _ = DECIDED.set(pool);
         }
