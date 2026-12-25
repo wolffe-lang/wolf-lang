@@ -130,7 +130,7 @@ def rust_channel(root):
 
 def pins(root):
     packages = lock_packages((root / "Cargo.lock").read_text())
-    return {"wolf_rt": lock_closure(packages, ["wolf_rt"]), "the compiler": lock_closure(packages, SHIPPED)}
+    return {"Cargo.lock": [sha((root / "Cargo.lock").read_bytes())], "wolf_rt": lock_closure(packages, ["wolf_rt"]), "the compiler": lock_closure(packages, SHIPPED)}
 
 
 # ---------------------------------------------------------------- the files
