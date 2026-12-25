@@ -1,0 +1,14 @@
+// A callee sends the length of a list it built in the region it was passed.
+
+fn count(r: region, out: channel[int]) {
+    let xs = in r { [1, 2, 3] }
+    out.send(xs.len) else |_| { return }
+}
+
+fn main() -> !int {
+    let out = channel[int](1)
+    region a { count(a, out) }
+    let n = out.recv() else |_| { return 2 }
+    print("{n}")
+    0
+}

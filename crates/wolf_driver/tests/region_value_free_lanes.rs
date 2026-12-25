@@ -402,6 +402,47 @@ fn a_trait_method_does_not_send_what_it_built_in_a_region_argument() {
     data_does_not_outlive_its_region("sent_out_trait");
 }
 
+/// wolf-lang#1523 (`[mem.region.scalar]`): a number names no region, so
+/// sending one sends nothing of the list it was read from.
+#[test]
+fn a_length_may_be_sent_out_of_the_region_of_its_list() {
+    row("sent_number_len", |_| "exit(0) [3]".to_string());
+}
+
+#[test]
+fn an_element_that_is_a_number_may_be_sent_out_of_its_region() {
+    row("sent_number_elem", |_| "exit(0) [1]".to_string());
+}
+
+/// Nor is it data of the region a callee was passed.
+#[test]
+fn a_callee_may_send_the_length_of_what_it_built_in_a_region_argument() {
+    row("sent_number_callee_len", |_| "exit(0) [3]".to_string());
+}
+
+#[test]
+fn a_callee_may_send_a_number_it_read_in_a_region_argument() {
+    row("sent_number_callee_elem", |_| "exit(0) [1]".to_string());
+}
+
+/// Text is: its bytes live where the list was built. The list and the text
+/// are two allocations, and each is reported.
+#[test]
+fn text_read_out_of_a_list_is_not_sent_out_of_its_region() {
+    row("sent_text_elem", |name| {
+        if name.starts_with("lupin-") {
+            "trap(region-fault) []".to_string()
+        } else {
+            "fail(E1010) [] E1010 E1010".to_string()
+        }
+    });
+}
+
+#[test]
+fn a_callee_does_not_send_text_it_read_in_a_region_argument() {
+    data_does_not_outlive_its_region("sent_text_callee");
+}
+
 /// A type parameter may hold a channel, but this call names its type, and
 /// that type holds none.
 #[test]

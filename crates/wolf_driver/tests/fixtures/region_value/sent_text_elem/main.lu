@@ -1,0 +1,25 @@
+// Text read out of a list is sent out of the region the list lives in.
+
+fn overwrite() -> int {
+    region other {
+        var n = 0
+        for i in 0..200 {
+            let s = "other text {i} here"
+            n += s.len
+        }
+        n
+    }
+}
+
+fn main() -> !int {
+    let out = channel[str](1)
+    region r {
+        let k = 5
+        let xs = ["built {k} here"]
+        out.send(xs[0]) else |_| { return 1 }
+    }
+    let m = overwrite()
+    let n = out.recv() else |_| { return 2 }
+    print("{n}")
+    0
+}

@@ -1,0 +1,36 @@
+// A callee sends text read out of a list it built in the region it was passed.
+
+fn overwrite() -> int {
+    region other {
+        var n = 0
+        for i in 0..200 {
+            let s = "other text {i} here"
+            n += s.len
+        }
+        n
+    }
+}
+
+fn count(r: region, out: channel[str]) {
+    let xs = in r {
+        let k = 5
+        ["built {k} here"]
+    }
+    out.send(xs[0]) else |_| { return }
+}
+
+fn work(keep: region, out: channel[str]) {
+    region a {
+        in keep { count(a, out) }
+    }
+}
+
+fn main() -> !int {
+    let out = channel[str](1)
+    let keep = region()
+    work(keep, out)
+    let m = overwrite()
+    let n = out.recv() else |_| { return 2 }
+    print("{n}")
+    0
+}
