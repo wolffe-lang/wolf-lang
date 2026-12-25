@@ -639,9 +639,19 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   So a later operand that ends the region an earlier one lives in is
   E1010 at the earlier one, `at(xs, { let q = move r; 0 })`, whether that
   one has a name or not. A number already read out of the region is no
-  data of it. (Added 2026-12-25 for wolf-lang#1092: all three were
-  accepted, and were harmless on native only because the region was never
-  freed.)
+  data of it. A list waits for the endpoints of its slice
+  (`[mem.list.slice]`), a closure for the arguments it is called with, and
+  a value being stored for the index it is stored at. **Every later use
+  counts, a write as much as a read**: `xs[0] = 5` after the region ended
+  is E1010, and only a whole new value for `xs` is not. A `match` guard
+  runs before the arms below it are tested, a `defer` after its block's
+  value is made, and a loop's body before the next turn reads the
+  iterable, so a region one of these ends is gone for what follows. A
+  closure is used when it is called, and calling it uses what it captured,
+  under any name and inside any value; `s.bytes()` read in place
+  (`[mem.str.view.lend]`) is a use of `s`. (Added 2026-12-25 for
+  wolf-lang#1092: all of these were accepted, and were harmless on native
+  only because the region was never freed.)
   **What a callee builds in a region it was passed lives in the caller's
   argument**, not in the region current at the call: `fn make_in(r: region)
   -> List[int] { in r { … } }` answers a list in `r`, so `xs = make_in(a)`
