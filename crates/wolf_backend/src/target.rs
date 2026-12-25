@@ -75,6 +75,7 @@ pub const NONE_RT_SYMBOLS: &[&str] = &[
     "__wolf_rt_region_new",
     "__wolf_rt_region_alloc",
     "__wolf_rt_region_free",
+    "__wolf_rt_region_drop",
     "__wolf_rt_region_set_cap",
     "__wolf_rt_region_bytes",
     "__wolf_rt_live_region_bytes",

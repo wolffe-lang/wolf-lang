@@ -54,7 +54,7 @@ use wolf_wir::types::{TypeData, TypeId};
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
 /// exits 1, the documented D30 process behavior for a `main` that
 /// returns an error value.
-pub const RT_SYMBOLS: [(&str, usize, bool); 312] = [
+pub const RT_SYMBOLS: [(&str, usize, bool); 313] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
@@ -66,6 +66,9 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 312] = [
     ("__wolf_rt_region_new", 0, true),
     ("__wolf_rt_region_alloc", 2, true),
     ("__wolf_rt_region_free", 1, false),
+    // wolf-lang#1092: the end of a region value's last owner; a frozen
+    // region stays.
+    ("__wolf_rt_region_drop", 1, false),
     ("__wolf_rt_region_freeze", 1, false),
     // s76: the ambient-region seam ([mem.region.create.3]). Lowering
     // brackets every construct that opens a region; `enter` returns the

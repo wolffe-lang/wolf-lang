@@ -889,6 +889,10 @@ struct Region {
     /// monotone, high-water) and travels with the region across
     /// transfer/adopt — it is the region's for life.
     cap: usize,
+    /// wolf-lang#1092 (`[mem.region.freeze.1]`): `freeze` ran. A frozen
+    /// region outlives every binding that names it, so
+    /// [`__wolf_rt_region_drop`] keeps it.
+    frozen: bool,
 }
 
 /// `region.new` — a fresh region arena. Returns the opaque handle.
@@ -906,6 +910,7 @@ pub extern "C" fn __wolf_rt_region_new() -> *mut core::ffi::c_void {
                 owned: 0,
                 bytes: 0,
                 cap: usize::MAX,
+                frozen: false,
             })
         });
     let handle: *mut core::ffi::c_void = Box::into_raw(r).cast();
@@ -1040,6 +1045,7 @@ pub unsafe extern "C" fn __wolf_rt_region_free(handle: *mut core::ffi::c_void) {
     r.owned = 0;
     r.bytes = 0;
     r.cap = usize::MAX;
+    r.frozen = false;
     POOLS.with(|p| {
         let mut p = p.borrow_mut();
         for c in r.chunks.drain(..) {
@@ -1051,14 +1057,37 @@ pub unsafe extern "C" fn __wolf_rt_region_free(handle: *mut core::ffi::c_void) {
     });
 }
 
-/// `sync.freeze` — v0 no-op (freezing is a capability change enforced
-/// statically; page protection is a later, checked-profile upgrade).
+/// The end of a region value's last owner (wolf-lang#1092,
+/// `[mem.region.intra.2]`): free the region, unless it is frozen. The
+/// lowering calls this where it cannot see whether the value was frozen
+/// (a call result, a channel receive) or whether it already moved on.
+///
+/// # Safety
+///
+/// As [`__wolf_rt_region_free`]; the caller owns the region.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_region_drop(handle: *mut core::ffi::c_void) {
+    // SAFETY: caller contract — a live handle this caller owns.
+    unsafe {
+        if !(*handle.cast::<Region>()).frozen {
+            __wolf_rt_region_free(handle);
+        }
+    }
+}
+
+/// `sync.freeze` — records the freeze in the region's header, so a later
+/// [`__wolf_rt_region_drop`] keeps it. Freezing itself is a capability
+/// change enforced statically; page protection is a later,
+/// checked-profile upgrade.
 ///
 /// # Safety
 ///
 /// `handle` must be a live pointer from [`__wolf_rt_region_new`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn __wolf_rt_region_freeze(_handle: *mut core::ffi::c_void) {}
+pub unsafe extern "C" fn __wolf_rt_region_freeze(handle: *mut core::ffi::c_void) {
+    // SAFETY: caller contract — a live handle.
+    unsafe { (*handle.cast::<Region>()).frozen = true };
+}
 
 /// Runtime startup before user main; no workers or other descriptors are
 /// made. Defined on every host; it registers the main thread only where
@@ -1127,6 +1156,32 @@ mod tests {
             let big = __wolf_rt_region_alloc(h2, 4096);
             assert!(!big.is_null(), "the reset header is uncapped again");
             __wolf_rt_region_free(h2);
+        }
+    }
+
+    /// wolf-lang#1092: a drop frees a region and keeps a frozen one, and
+    /// the freeze does not stay behind on a reused header.
+    #[test]
+    fn a_drop_frees_a_region_and_keeps_a_frozen_one() {
+        let h = __wolf_rt_region_new();
+        // SAFETY: fresh live handles; each is freed once.
+        unsafe {
+            let p = __wolf_rt_region_alloc(h, 8);
+            p.write(42);
+            __wolf_rt_region_freeze(h);
+            __wolf_rt_region_drop(h);
+            assert_eq!(region_bytes(h), 16, "a frozen region is still there");
+            assert_eq!(p.read(), 42);
+            __wolf_rt_region_free(h);
+            // The pool is last in, first out: this is the same header.
+            let again = __wolf_rt_region_new();
+            assert_eq!(again, h, "the header came back from the pool");
+            assert!(!(*again.cast::<Region>()).frozen);
+            __wolf_rt_region_alloc(again, 8);
+            __wolf_rt_region_drop(again);
+            let third = __wolf_rt_region_new();
+            assert_eq!(third, h, "the drop freed the region");
+            __wolf_rt_region_free(third);
         }
     }
 

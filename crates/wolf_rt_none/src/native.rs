@@ -328,6 +328,18 @@ pub unsafe extern "C" fn __wolf_rt_region_free(handle: *mut c_void) {
     }
 }
 
+/// The end of a region value's last owner (wolf-lang#1092): the hosted
+/// runtime's `__wolf_rt_region_drop`. `freeze` is refused on this target,
+/// so every region it meets is freed.
+///
+/// # Safety
+///
+/// As [`__wolf_rt_region_free`]; the caller owns the region.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_region_drop(handle: *mut c_void) {
+    unsafe { __wolf_rt_region_free(handle) }
+}
+
 /// The `region_bytes(r)` builtin: the region's ledger weight.
 ///
 /// # Safety

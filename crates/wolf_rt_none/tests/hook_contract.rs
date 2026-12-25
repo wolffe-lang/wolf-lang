@@ -25,7 +25,7 @@ use wolf_rt_none::map::{
 use wolf_rt_none::native::{
     __wolf_rt_closure_alloc, __wolf_rt_live_region_bytes, __wolf_rt_region_alloc,
     __wolf_rt_region_ambient_enter, __wolf_rt_region_ambient_leave, __wolf_rt_region_bytes,
-    __wolf_rt_region_free, __wolf_rt_region_new, __wolf_rt_region_set_cap,
+    __wolf_rt_region_drop, __wolf_rt_region_free, __wolf_rt_region_new, __wolf_rt_region_set_cap,
 };
 use wolf_rt_none::str::{
     __wolf_rt_strbuf_bool, __wolf_rt_strbuf_char, __wolf_rt_strbuf_finish, __wolf_rt_strbuf_i64,
@@ -233,7 +233,7 @@ fn a_region_hands_every_block_back_by_its_own_size() {
         __wolf_rt_region_ambient_leave(prev);
         assert!(__wolf_rt_region_bytes(r) > 5000 * 8);
         assert!(__wolf_rt_live_region_bytes() > live_before);
-        __wolf_rt_region_free(r);
+        __wolf_rt_region_drop(r);
     }
     assert_eq!(
         live(),

@@ -915,6 +915,8 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         // wolf-lang#730 (`[conc.proc.kill]` step 2): the record of a
         // spawn that raises `[conc.proc.arg]`'s obligation.
         "__wolf_rt_proc_owe",
+        // wolf-lang#1092: the end of a region value's last owner.
+        "__wolf_rt_region_drop",
     ] {
         assert!(
             wolf_codegen_clif::RT_SYMBOLS
@@ -925,7 +927,7 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     }
     assert_eq!(
         wolf_codegen_clif::RT_SYMBOLS.len(),
-        312,
+        313,
         "RT_SYMBOLS count moved — keep the s40/s73 families in sync with wolf_rt"
     );
 }
