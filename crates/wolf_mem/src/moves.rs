@@ -329,8 +329,20 @@ fn transfer(
             state.insert(*place, Emptied::at(*span, true));
             blur(cfg, state, *place);
         }
-        Stmt::Init { place, span: _ } => {
+        Stmt::Init { place, span } => {
             let init = *place;
+            // wolf-lang#1092: a store into a part of a value (`xs[0] = v`)
+            // writes the storage the value is in, which its region took
+            // with it. A binding given a whole new value needs nothing of
+            // the old one.
+            if !cfg.places.get(init).proj.is_empty()
+                && let Some((&gone, &why)) = state
+                    .iter()
+                    .find(|&(&m, why)| why.ended && cfg.places.overlap_elem(m, init))
+                && let Some(sink) = report
+            {
+                sink(*span, init, why, gone);
+            }
             // Revive everything the initialization SURELY covers
             // (item 3: `xs[1] = v` revives a moved `xs[1]`, never a
             // moved `xs[0]`, and `xs[i] = v` a moved `xs[i]` only
@@ -468,9 +480,9 @@ fn report(cfg: &Cfg, use_span: Span, place: PlaceId, why: Emptied, moved: PlaceI
         return Diagnostic::error(
             codes::E1010,
             use_span,
-            format!("`{shown}` is read here after the region that holds it ended"),
+            format!("`{shown}` is used here after the region that holds it ended"),
         )
-        .with_label("this reads freed storage")
+        .with_label("this reaches freed storage")
         .with_secondary(
             why.span,
             "the region's owner lets it go here, and everything in it is freed wholesale",
