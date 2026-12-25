@@ -13641,7 +13641,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             .unwrap_or(rn.span.hi);
         let (first, late) = match len {
             SliceLen::Known(n) => (Some(n), None),
-            SliceLen::OfList(hdr) if endpoints_only_read(rn) => (Some(self.list_len_of(hdr)), None),
+            SliceLen::OfList(hdr) if endpoints_only_read(rn) || origin < 9 => {
+                (Some(self.list_len_of(hdr)), None)
+            }
             SliceLen::OfList(hdr) => (None, Some(hdr)),
         };
         let mut lo = self.b.iconst(types::I64, 0);
