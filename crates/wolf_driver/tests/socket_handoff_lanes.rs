@@ -435,6 +435,49 @@ fn the_mark_chooses_the_socket() {
     }
 }
 
+/// A pair at the descriptor limit is `io` with the host's `EMFILE`, and a
+/// failure keeps neither end.
+#[test]
+fn a_pair_at_the_descriptor_limit_keeps_nothing() {
+    for lane in every("limit") {
+        let dir = scratch(&format!(
+            "limit-{}",
+            lane.label.replace([' ', ',', '/'], "-")
+        ));
+        let mut cmd = Command::new(&lane.argv[0]);
+        cmd.args(&lane.argv[1..])
+            .current_dir(&dir)
+            .stdin(Stdio::null());
+        // SAFETY: two system calls on a local record between fork and exec.
+        unsafe {
+            cmd.pre_exec(|| {
+                let mut r = libc::rlimit {
+                    rlim_cur: 0,
+                    rlim_max: 0,
+                };
+                if libc::getrlimit(libc::RLIMIT_NOFILE, &mut r) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                r.rlim_cur = r.rlim_max.min(200);
+                if libc::setrlimit(libc::RLIMIT_NOFILE, &r) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let out = cmd.output().expect("the program runs");
+        assert_eq!(
+            printed(&lane, &out).trim_end(),
+            format!(
+                "one left: 50 refusals, number {}\nthe one is still there: true\ntwo left: true",
+                libc::EMFILE
+            ),
+            "{}",
+            lane.label
+        );
+    }
+}
+
 /// wolf-lang#1517: a program's own listener is not one it inherited. The
 /// checked machine refuses the listener call by name, so this is the
 /// compiled programs' row.
