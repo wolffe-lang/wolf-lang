@@ -24,8 +24,64 @@
 //! descriptor: `invalid`, before the host is asked. Windows answers
 //! `unsupported` after that shape (a handle there is not a small stable
 //! number).
+//!
+//! **One rule for every adoption.** `fs_adopt`, `net_adopt_listener`
+//! (`[os.proc.inherit]`) and `net_adopt_stream`
+//! (`[os.proc.adopt.stream]`) ask [`Adoption::begin`] and mark with
+//! [`Adoption::own`], under one lock: a number one of them took is
+//! refused by the other two. Until wolf-lang#1517 the listener call kept
+//! a list of its own and never asked, so a program could adopt the
+//! listener it had made itself and one descriptor had two owners.
 
 use crate::fs::fs_code;
+
+/// One adoption under way: the lock every adoption holds from its
+/// question to its mark, so two of one number cannot both find the flag
+/// clear, and the descriptor's flags.
+#[cfg(unix)]
+pub(crate) struct Adoption {
+    raw: std::os::fd::RawFd,
+    flags: libc::c_int,
+    _held: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(unix)]
+impl Adoption {
+    /// Is `raw` a descriptor this process inherited and nothing here
+    /// owns: open, and not close-on-exec? `None` leaves the host's number
+    /// in `os_error()` when the host refused (`EBADF`), 0 for one this
+    /// process holds.
+    pub(crate) fn begin(raw: std::os::fd::RawFd) -> Option<Adoption> {
+        static ADOPT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let held = ADOPT.lock().unwrap_or_else(|p| p.into_inner());
+        // SAFETY: F_GETFD reads the descriptor's flags and nothing else.
+        let flags = unsafe { libc::fcntl(raw, libc::F_GETFD) };
+        if flags < 0 {
+            crate::fs::os_error_record(&std::io::Error::last_os_error());
+            return None;
+        }
+        (flags & libc::FD_CLOEXEC == 0).then_some(Adoption {
+            raw,
+            flags,
+            _held: held,
+        })
+    }
+
+    /// Mark the descriptor close-on-exec and take it. `None` when the
+    /// host will not mark it: nothing was taken.
+    pub(crate) fn own(self) -> Option<std::os::fd::OwnedFd> {
+        use std::os::fd::FromRawFd as _;
+        // SAFETY: F_SETFD on a descriptor the kernel said is open.
+        if unsafe { libc::fcntl(self.raw, libc::F_SETFD, self.flags | libc::FD_CLOEXEC) } < 0 {
+            crate::fs::os_error_record(&std::io::Error::last_os_error());
+            return None;
+        }
+        // SAFETY: an open descriptor no handle and no runtime part holds
+        // (it was not close-on-exec until the line above, under the lock);
+        // the caller becomes its one owner.
+        Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(self.raw) })
+    }
+}
 
 /// `fs_adopt`'s answer: the new handle (3 and up), or the negated code.
 pub fn adopt(fd: i64) -> i64 {
@@ -35,32 +91,10 @@ pub fn adopt(fd: i64) -> i64 {
     }
     #[cfg(unix)]
     {
-        use std::os::fd::FromRawFd as _;
-        use std::sync::Mutex;
-        // Two adoptions of one number ask and mark under one lock, so
-        // only one of them can find the flag clear.
-        static ADOPT: Mutex<()> = Mutex::new(());
-        let _held = ADOPT.lock().unwrap_or_else(|p| p.into_inner());
-        let raw = fd as std::os::fd::RawFd;
-        // SAFETY: F_GETFD reads the descriptor's flags and nothing else.
-        let flags = unsafe { libc::fcntl(raw, libc::F_GETFD) };
-        if flags < 0 {
-            crate::fs::os_error_record(&std::io::Error::last_os_error());
-            return -fs_code::IO;
+        match Adoption::begin(fd as std::os::fd::RawFd).and_then(Adoption::own) {
+            Some(owned) => crate::fs::mint_file(std::fs::File::from(owned)),
+            None => -fs_code::IO,
         }
-        if flags & libc::FD_CLOEXEC != 0 {
-            return -fs_code::IO;
-        }
-        // SAFETY: F_SETFD on a descriptor the kernel just said is open.
-        if unsafe { libc::fcntl(raw, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
-            crate::fs::os_error_record(&std::io::Error::last_os_error());
-            return -fs_code::IO;
-        }
-        // SAFETY: an open descriptor no handle and no runtime part holds
-        // (it was not close-on-exec until the line above, under the lock);
-        // the table becomes its one owner.
-        let f = unsafe { std::fs::File::from_raw_fd(raw) };
-        crate::fs::mint_file(f)
     }
     #[cfg(not(unix))]
     {

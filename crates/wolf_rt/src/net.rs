@@ -836,14 +836,6 @@ fn wait_out(round: &mut u32) {
 #[derive(Debug)]
 pub struct NetTable {
     socks: Handles<std::sync::Arc<Entry>>,
-    /// wolf-lang#240 (#235, `[os.proc.inherit]`): the OS descriptors this table
-    /// ADOPTED through [`NetTable::adopt_listener`]. An adopted fd is
-    /// owned by exactly one slot; adopting the same number twice would
-    /// give two slots one descriptor (a double close waiting to
-    /// happen), so a second adopt of a live one is `io`. Entries leave
-    /// with the slot's close.
-    #[cfg(unix)]
-    adopted: Vec<std::os::fd::RawFd>,
 }
 
 /// wolf-lang#240 (#234): the `listen(2)` queue hint a `backlog <= 0` asks for —
@@ -1329,8 +1321,6 @@ impl NetTable {
     pub const fn new() -> NetTable {
         NetTable {
             socks: Handles::starting_at(0),
-            #[cfg(unix)]
-            adopted: Vec::new(),
         }
     }
 
@@ -1501,7 +1491,8 @@ impl NetTable {
     /// `AF_UNIX` one a [`Sock::UnixListener`] whose path the child
     /// does NOT own (no unlink at close — the parent bound it), and
     /// anything else — not a socket, a connected stream, a foreign
-    /// family, a number this table already adopted — is `io`, never a
+    /// family, a number this process did not inherit or already holds
+    /// ([`crate::adopt::Adoption`], wolf-lang#1517) — is `io`, never a
     /// trap and never a wrapped stranger. The adopted descriptor is
     /// marked close-on-exec: this process's own children inherit only
     /// what it hands them. Windows: `unsupported`, by name (a `SOCKET`
@@ -1510,13 +1501,10 @@ impl NetTable {
     pub fn adopt_listener(&mut self, fd: i64) -> Result<i64, NetErr> {
         #[cfg(unix)]
         {
-            use std::os::fd::FromRawFd as _;
             let Ok(raw) = std::os::fd::RawFd::try_from(fd) else {
                 return Err("io");
             };
-            if raw < 0 || self.adopted.contains(&raw) {
-                return Err("io");
-            }
+            let adoption = crate::adopt::Adoption::begin(raw).ok_or("io")?;
             let Some(family) = inherited_listener_family(raw) else {
                 return Err("io");
             };
@@ -1531,25 +1519,18 @@ impl NetTable {
             if !set_nonblocking_raw(raw) {
                 return Err("io");
             }
+            // The kernel confirmed a listening stream socket of `family`;
+            // this table becomes its one owner.
             let sock = match family {
                 libc::AF_INET | libc::AF_INET6 => {
-                    // SAFETY: the kernel just confirmed `raw` is a
-                    // listening stream socket of the internet family;
-                    // this table becomes its one owner.
-                    Sock::Listener(unsafe { TcpListener::from_raw_fd(raw) })
+                    Sock::Listener(TcpListener::from(adoption.own().ok_or("io")?))
                 }
-                libc::AF_UNIX => {
-                    // SAFETY: as above, for the unix family.
-                    Sock::UnixListener(
-                        unsafe { UnixListener::from_raw_fd(raw) },
-                        std::path::PathBuf::new(),
-                    )
-                }
+                libc::AF_UNIX => Sock::UnixListener(
+                    UnixListener::from(adoption.own().ok_or("io")?),
+                    std::path::PathBuf::new(),
+                ),
                 _ => return Err("io"),
             };
-            // SAFETY: valid fd we now own.
-            unsafe { libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) };
-            self.adopted.push(raw);
             // The flag is already set; `push_listener` re-asserts the
             // posture through std and cannot fail on a descriptor that
             // just took it.
@@ -1570,13 +1551,7 @@ impl NetTable {
     /// spawned.
     #[cfg(unix)]
     pub(crate) fn raw_fd_of(&mut self, fd: i64) -> Option<std::os::fd::RawFd> {
-        use std::os::fd::AsRawFd as _;
-        match self.get(fd)? {
-            Sock::Listener(l) => Some(l.as_raw_fd()),
-            Sock::Stream(s) => Some(s.as_raw_fd()),
-            Sock::UnixListener(l, _) => Some(l.as_raw_fd()),
-            Sock::UnixStream(s) => Some(s.as_raw_fd()),
-        }
+        self.entry(fd).map(|e| e.raw_fd())
     }
 
     /// The raw io handles behind a set of live wolf handles, in order —
@@ -1812,40 +1787,16 @@ impl NetTable {
     /// touches the path. The two halves are [`NetTable::unlist`] and
     /// [`finish_close`].
     pub fn close(&mut self, fd: i64) -> Result<(), NetErr> {
-        let (gone, adopted) = self.unlist(fd).ok_or("io")?;
-        #[cfg(unix)]
-        let raw = gone.raw_fd();
-        finish_close(gone);
-        #[cfg(unix)]
-        if adopted {
-            self.unadopt(raw);
-        }
-        #[cfg(not(unix))]
-        let _ = adopted;
+        finish_close(self.unlist(fd).ok_or("io")?);
         Ok(())
     }
 
     /// The first half of a close (wolf-lang#1230): the handle leaves the
-    /// table — the shim tier does this under the lock — and the entry
-    /// comes back with whether its descriptor was ADOPTED (wolf-lang#240). An
-    /// adopted number stays in the adopted set until its descriptor is
-    /// closed ([`NetTable::unadopt`]), so a second adopt of a number that
-    /// is still open is `io`, as before.
-    fn unlist(&mut self, fd: i64) -> Option<(std::sync::Arc<Entry>, bool)> {
-        let gone = self.socks.remove(fd)?;
-        #[cfg(unix)]
-        let adopted = self.adopted.contains(&gone.raw_fd());
-        #[cfg(not(unix))]
-        let adopted = false;
-        Some((gone, adopted))
-    }
-
-    /// wolf-lang#240: an adopted descriptor leaves the adopted set once it is
-    /// closed (the number may come back through a later adopt,
-    /// legitimately).
-    #[cfg(unix)]
-    fn unadopt(&mut self, raw: std::os::fd::RawFd) {
-        self.adopted.retain(|&a| a != raw);
+    /// table — the shim tier does this under the lock. Its descriptor is
+    /// open, and close-on-exec, until [`finish_close`], so an adoption of
+    /// the number meanwhile is `io`.
+    fn unlist(&mut self, fd: i64) -> Option<std::sync::Arc<Entry>> {
+        self.socks.remove(fd)
     }
 }
 
@@ -1884,7 +1835,7 @@ impl NetTable {
 // design (`[os.proc.inherit]`) — and a take that finds nothing goes
 // back to the reactor against the budget computed at entry (wolf-lang#244,
 // `[os.net.accept]`). The few calls that still work under the lock do so
-// for their order against a close: the adopt (the adopted set), the
+// for their order against a close: the adopt (its question and mark), the
 // readiness-set and spawn maps, and a close's readiness-set removal.
 // Off the reactor hosts the shims keep the v0 blocking-syscall
 // posture — the syscall itself blocks, now with the lock released, so
@@ -3354,20 +3305,12 @@ pub extern "C" fn __wolf_rt_net_close(fd: i64) -> i64 {
         }
         t.unlist(fd)
     };
-    let Some((e, adopted)) = gone else {
+    let Some(e) = gone else {
         return net_code::IO;
     };
     // wolf-lang#1230: the descriptor closes with the lock released, once
     // any call still in its syscall on this socket has finished.
-    #[cfg(unix)]
-    let raw = e.raw_fd();
     finish_close(e);
-    #[cfg(unix)]
-    if adopted {
-        tbl().unadopt(raw);
-    }
-    #[cfg(not(unix))]
-    let _ = adopted;
     net_code::OK
 }
 
@@ -3581,6 +3524,11 @@ mod tests {
         let flags = unsafe { libc::fcntl(handed, libc::F_GETFL) };
         unsafe { libc::fcntl(handed, libc::F_SETFL, flags & !libc::O_NONBLOCK) };
         assert!(!nonblocking(handed), "cleared for the probe");
+        // A close-on-exec number is not an inherited one (wolf-lang#1517),
+        // so the flag goes just before the adopt puts it back.
+        assert_eq!(t.adopt_listener(i64::from(handed)), Err("io"));
+        // SAFETY: our own fd.
+        unsafe { libc::fcntl(handed, libc::F_SETFD, 0) };
         let adopted = t.adopt_listener(i64::from(handed)).expect("adopt");
         assert!(
             nonblocking(handed),
@@ -4622,6 +4570,16 @@ mod tests {
         cli.write_all(b"hi").expect("send");
         assert_eq!(t.read(conn, 8).expect("read"), b"hi");
         assert_eq!(t.adopt_listener(i64::from(raw)), Err("io"), "one owner");
+        assert_eq!(
+            crate::adopt::adopt(i64::from(raw)),
+            -crate::fs::fs_code::IO,
+            "nor as a file"
+        );
+        // wolf-lang#1517: the table's own listener was not inherited.
+        let own = t.listen("127.0.0.1:0").expect("listen");
+        let own_raw = t.raw_fd_of(own).expect("live");
+        assert_eq!(t.adopt_listener(i64::from(own_raw)), Err("io"), "its own");
+        t.close(own).expect("close own");
         t.close(conn).expect("close conn");
         t.close(l).expect("close l");
         // SAFETY: as above.
