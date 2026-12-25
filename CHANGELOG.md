@@ -27,7 +27,11 @@
     it was sent, and a block, `if` or `match` whose value lives in a region
     bound inside it. It is also an argument, operand or list element that
     lives in a region which a later part of the same expression ends, as in
-    `at(xs, { let q = move r; 0 })`. To repair one, read what you need
+    `at(xs, { let q = move r; 0 })` and `xs[1..{ let q = move r; 3 }]`.
+    Writing counts as reading does: `xs[0] = 5` after the region is gone is
+    refused, and `xs = [5]` is not. So does calling a closure that captured
+    the data, and so does what follows a `match` guard, a `defer` or a turn
+    of a loop that ended the region. To repair one, read what you need
     before the region goes, `copy` the data out while the region is in
     scope, bind the region outside the block, or move the region in a
     statement after the expression.
