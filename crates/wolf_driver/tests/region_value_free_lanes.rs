@@ -27,6 +27,7 @@ struct Obs {
     verdict: String,
     stdout: String,
     version: String,
+    codes: Vec<String>,
 }
 
 impl Obs {
@@ -38,12 +39,23 @@ impl Obs {
             verdict: text("verdict"),
             stdout: text("stdout_inline"),
             version: text("impl_version"),
+            codes: rec["diagnostics"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|d| d["code"].as_str().map(str::to_string))
+                .collect(),
         }
     }
 
-    /// The part of a record a row compares: the verdict and the output.
+    /// The part of a record a row compares: the verdict, the output and
+    /// the diagnostics' codes.
     fn answer(&self) -> String {
-        format!("{} [{}]", self.verdict, self.stdout.trim_end())
+        let out = format!("{} [{}]", self.verdict, self.stdout.trim_end());
+        if self.codes.is_empty() {
+            return out;
+        }
+        format!("{out} {}", self.codes.join(" "))
     }
 }
 
@@ -315,24 +327,37 @@ fn right_only_while_the_region_is_kept(case: &str, total: i64) {
     });
 }
 
-#[test]
-fn today_a_lent_region_can_be_returned() {
-    right_only_while_the_region_is_kept("param_returned", 8_000);
+/// `[mem.tier0.mode.read]`: a region parameter without a mode is lent. Giving
+/// it away is E1002, as it is for a `List`; lupin 0.1.64 runs the program
+/// and traps when the first owner's region is gone.
+fn a_lent_region_is_not_given_away(case: &str) {
+    row(case, |name| {
+        if name == "lupin-0.1.64" {
+            "trap(region-fault) []".to_string()
+        } else {
+            "fail(E1002) [] E1002".to_string()
+        }
+    });
 }
 
 #[test]
-fn today_a_lent_region_can_be_returned_and_its_data_read() {
-    right_only_while_the_region_is_kept("param_returned_data", 2_000);
+fn a_lent_region_is_not_returned() {
+    a_lent_region_is_not_given_away("param_returned");
 }
 
 #[test]
-fn today_a_lent_region_can_be_moved_by_the_callee() {
-    right_only_while_the_region_is_kept("param_moved", 8_000);
+fn a_lent_region_is_not_returned_beside_its_data() {
+    a_lent_region_is_not_given_away("param_returned_data");
 }
 
 #[test]
-fn today_a_lent_region_can_be_sent() {
-    right_only_while_the_region_is_kept("param_sent", 4_000);
+fn a_lent_region_is_not_moved_by_the_callee() {
+    a_lent_region_is_not_given_away("param_moved");
+}
+
+#[test]
+fn a_lent_region_is_not_sent() {
+    a_lent_region_is_not_given_away("param_sent");
 }
 
 #[test]

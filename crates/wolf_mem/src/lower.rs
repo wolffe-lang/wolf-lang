@@ -5000,6 +5000,13 @@ impl<'t> Lowerer<'t> {
             self.push(Stmt::Read { place, span });
             return;
         }
+        // wolf-lang#1092 (`[mem.tier0.mode.read]`, `[mem.tier0.excl.1]`): a
+        // region parameter without a mode is lent, and its binding in the
+        // caller frees it. Recover as a read.
+        if self.refuse_lent_region_move(place, span) {
+            self.push(Stmt::Read { place, span });
+            return;
+        }
         // Moving the iterated container out from under its loop is
         // E1013; recover as a read so the one true error is not
         // followed by an E1001 echo on the loop's back edge.
@@ -5019,6 +5026,57 @@ impl<'t> Lowerer<'t> {
             self.moved_region[rid.0 as usize] = true;
         }
         self.push(Stmt::Move { place, span });
+    }
+
+    /// wolf-lang#1092: a move of a whole region parameter declared without a
+    /// mode — returned, sent, rebound, frozen — would leave the region with
+    /// two owners, each of which frees it. E1002, once per move; a `take`
+    /// spelled on it has its own report (E1014). Holds for a `spawn proc`
+    /// entry too: the same fn can be called directly, where the region is
+    /// the caller's.
+    fn refuse_lent_region_move(&mut self, place: PlaceId, span: Span) -> bool {
+        let p = self.places.get(place);
+        let Base::Local(l) = p.base else { return false };
+        if !p.proj.is_empty()
+            || self.locals[l as usize].param_mode != Some(None)
+            || !self.tys[l as usize].is_some_and(|t| matches!(t.kind(), TyKind::RegionTy))
+        {
+            return false;
+        }
+        if self
+            .diags
+            .iter()
+            .any(|d| d.code == codes::E1014 && d.primary.span == span)
+        {
+            return true;
+        }
+        let name = self.locals[l as usize].name.clone();
+        let decl = self.locals[l as usize].span;
+        self.diags.push(
+            Diagnostic::error(
+                codes::E1002,
+                span,
+                format!(
+                    "`{name}` is the caller's region, and it is given away here while the \
+                     caller still holds it"
+                ),
+            )
+            .with_label("this would give the region a second owner")
+            .with_secondary(
+                decl,
+                format!(
+                    "`{name}` is declared without a mode — that spells `read`: lent for the \
+                     call, and still the caller's after it"
+                ),
+            )
+            .with_note(
+                "a region is freed by the one binding that owns it, and a parameter without a \
+                 mode owns nothing [mem.tier0.mode.read]. Open it here with `in r { … }`, or \
+                 pass it on as an argument. A function that returns or sends a region makes it \
+                 itself (`let r = region()`).",
+            ),
+        );
+        true
     }
 
     fn emit_init(&mut self, place: PlaceId, span: Span) {
