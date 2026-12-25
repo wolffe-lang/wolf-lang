@@ -124,10 +124,15 @@ fn a_connection_that_was_over_never_raises_the_signal() {
     // SAFETY: a disposition set and put back; a signal that arrived would
     // end this test binary, which is the failure this row shows.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
-    let (one, two) = (send(h, "x"), send(h, "y"));
+    let (one, number, two) = (
+        send(h, "x"),
+        wolf_rt::fs::__wolf_rt_os_error(),
+        send(h, "y"),
+    );
     // SAFETY: as above.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
     assert_eq!((one, two), (net_code::CLOSED, net_code::CLOSED));
+    assert_eq!(number, i64::from(libc::EPIPE));
     assert_eq!(close(h), net_code::OK);
 }
 
