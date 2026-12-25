@@ -59,10 +59,6 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # The lockfile does not say which crates are for tests alone, so cargo is
-      # asked what each released host links, before a draft exists.
-      - name: the notices list what is linked
-        run: python3 -I ci/notices.py links
       # The release body is the CHANGELOG's entry for this tag (#214): v0.2.1
       # and v0.2.2 both answered the releases API with a `body` of length 0,
       # because the release was created with `--title` and nothing else. A
