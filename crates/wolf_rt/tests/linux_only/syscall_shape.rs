@@ -69,6 +69,9 @@ fn is_write(l: &str) -> bool {
 }
 
 pub fn main() {
+    if std::env::args().any(|a| a == "--tracer-probe") {
+        return;
+    }
     if std::env::args().any(|a| a == "--child") {
         child();
         return;
@@ -78,6 +81,7 @@ pub fn main() {
         return;
     }
     let Some(strace) = which("strace") else {
+        eprintln!("syscall_shape: tracer: no strace on PATH");
         if std::env::var_os("WOLF_SYSCALL_REQUIRE_STRACE").is_some() {
             panic!(
                 "syscall_shape: WOLF_SYSCALL_REQUIRE_STRACE is set and there is no \
@@ -96,6 +100,16 @@ pub fn main() {
     std::fs::create_dir_all(&dir).expect("mkdir");
     let log = dir.join("trace.txt");
     let me = std::env::current_exe().expect("current_exe");
+    if !may_trace(&strace, &me, &dir) {
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            std::env::var_os("WOLF_SYSCALL_REQUIRE_STRACE").is_none(),
+            "syscall_shape: WOLF_SYSCALL_REQUIRE_STRACE is set and this host refuses \
+             ptrace: nothing was counted"
+        );
+        eprintln!("syscall_shape: SKIPPED — this host refuses ptrace: nothing was counted");
+        return;
+    }
     // NOT `-f`: the reactor's thread makes none of the calls this
     // asserts on, and following it is the one way a line of the
     // trace could arrive split across an `<unfinished ...>` pair.
@@ -128,6 +142,35 @@ pub fn main() {
     }) {
         eprintln!("  {l}");
     }
+}
+
+/// May this process trace a child? A container can hold `strace` and
+/// refuse `ptrace`, so a child that does nothing is traced first and the
+/// answer is printed: a refusal is told apart from a wrong count, and from
+/// a tracer that failed for any other reason, which fails the test.
+fn may_trace(strace: &std::path::Path, me: &std::path::Path, dir: &std::path::Path) -> bool {
+    let log = dir.join("probe.txt");
+    let out = Command::new(strace)
+        .arg("-o")
+        .arg(&log)
+        .arg(me)
+        .arg("--tracer-probe")
+        .env("LC_ALL", "C")
+        .output()
+        .expect("spawn strace");
+    let said = String::from_utf8_lossy(&out.stderr);
+    let traced = std::fs::read_to_string(&log).is_ok_and(|t| t.contains("execve("));
+    if out.status.success() && traced {
+        eprintln!("syscall_shape: tracer: ptrace permitted");
+        return true;
+    }
+    assert!(
+        said.to_lowercase().contains("ptrace") || said.contains("Operation not permitted"),
+        "the tracer failed, and not by a refusal of ptrace: {} {said}",
+        out.status
+    );
+    eprintln!("syscall_shape: tracer: ptrace refused: {}", said.trim());
+    false
 }
 
 /// The names of the calls a pair, an adoption and an adoption from 0 make
