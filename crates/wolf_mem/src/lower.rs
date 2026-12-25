@@ -1623,7 +1623,6 @@ impl<'t> Lowerer<'t> {
                 continue;
             }
             let Some(region) = arg.region else {
-                self.refuse_data_of_a_temporary(arg.span, callee, call);
                 continue;
             };
             let site = self.alloc_site_in(ty.clone(), SiteKind::CallResult, call, region);
