@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **A region value is freed when its owner's scope ends**
+  (wolf-lang#1092, `[mem.region.intra.2]`). `let r = region()` was never
+  freed by native and release builds, so a program that made one in a loop
+  grew until it exited; only the `region r { … }` block freed. The region
+  is now freed on every way out of the scope of the binding that owns it:
+  the closing brace, `return`, `?`, `break` and `continue`. A region that
+  is returned, received or moved is freed by its new owner. Four cases that
+  the checked machine kept as well are freed too: a region whose send
+  failed, a region result nobody binds, a temporary passed to a call, and a
+  region passed to a proc. A region that is frozen in one branch and not in
+  another is still kept on both by native and release builds.
+
+  Freeing the region makes two kinds of program unsafe, and the compiler
+  now refuses them:
+  - **Giving away a region you were lent is E1002.** In
+    `fn same(r: region) -> region { r }` the parameter has no mode, so `r`
+    is still the caller's. The same goes for sending it, freezing it or
+    binding it to a new name. To repair one, use the caller's region where
+    the function's result was used, or make the region inside the function
+    (`let r = region()`) and return that.
+  - **Reading data after its region is gone is E1010.** This is data read
+    after the region moved to a new owner whose scope has ended, or after
+    it was sent, and a block, `if` or `match` whose value lives in a region
+    bound inside it. To repair one, read what you need before the region
+    goes, `copy` the data out while the region is in scope, or bind the
+    region outside the block.
 - Native builds (`wolf build` without `--release`) add a constant field or
   element offset to an address instead of multiplying it at run time
   (wolf-lang#1510). Reading `s.b` of a struct held by `mut` multiplied the
