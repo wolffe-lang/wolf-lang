@@ -2109,7 +2109,7 @@ impl<'a, 'b> Tx<'a, 'b> {
                 // constant index (every struct field) is scaled here and
                 // reaches the instruction as a displacement; the product
                 // wraps as the multiply would.
-                let r = if let Some(n) = self.const_of(args[1]) {
+                let r = if let Some(n) = self.const_of(args[1]).filter(|_| false) {
                     let off = n.wrapping_mul(scale as i64);
                     self.b.ins().iadd_imm_s(p, off)
                 } else {
