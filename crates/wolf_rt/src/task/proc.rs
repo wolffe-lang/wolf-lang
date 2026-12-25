@@ -1289,9 +1289,9 @@ pub(crate) fn region_transferred(handle: usize) {
 }
 
 /// Attach `handle` to the calling proc's ledger — the receive side of
-/// a region move. Frozen ahead of consumption: codegen's recv
-/// lowering will call this on region-typed payloads; the Rust
-/// scaffolding calls it directly.
+/// a region move. A proc's entry calls it for each region its spawn
+/// handed over (wolf-lang#1092). A frozen region joins no ledger: it
+/// outlives the proc.
 ///
 /// # Safety
 ///
@@ -1301,7 +1301,10 @@ pub(crate) fn region_transferred(handle: usize) {
 pub unsafe extern "C" fn __wolf_rt_region_adopt(
     handle: *mut core::ffi::c_void,
 ) -> *mut core::ffi::c_void {
-    ledger_on_new(handle as usize);
+    // SAFETY: caller contract — a live handle.
+    if !unsafe { native::region_is_frozen(handle) } {
+        ledger_on_new(handle as usize);
+    }
     handle
 }
 

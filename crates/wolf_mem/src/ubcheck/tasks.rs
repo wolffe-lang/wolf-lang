@@ -294,6 +294,8 @@ struct Proc {
     /// The proc's own region (`[conc.proc.1]`); `None` for the root
     /// domain, whose region is the run's.
     region: Option<usize>,
+    /// wolf-lang#1092: the regions its spawn handed it, freed with its own.
+    given: Vec<usize>,
     monitors: Vec<usize>,
     links: Vec<usize>,
     /// The exit reason, once the proc has one (`[conc.proc.exit]`).
@@ -512,6 +514,7 @@ impl<'t> Sched<'t> {
             procs: vec![Proc {
                 root: 0,
                 region: None,
+                given: Vec::new(),
                 monitors: Vec::new(),
                 links: Vec::new(),
                 exited: None,
@@ -833,6 +836,7 @@ impl<'t> Sched<'t> {
             monitors: self.procs[proc].monitors.clone(),
         });
         let mut regions: Vec<usize> = self.procs[proc].region.into_iter().collect();
+        regions.append(&mut self.procs[proc].given);
         if abnormal {
             for linked in self.procs[proc].links.clone() {
                 regions.extend(self.kill_proc(linked));
@@ -1331,9 +1335,7 @@ impl<'t> Machine<'t> {
     /// only then do the parked reasons publish (`[mem.region.cap.3]`).
     fn free_proc_regions(&mut self, regions: Vec<usize>) {
         for rid in regions {
-            if self.regions[rid].live {
-                self.free_region(rid);
-            }
+            self.end_unowned_region(&Value::Region(rid));
         }
         self.sched.publish_pending();
     }
@@ -2224,13 +2226,39 @@ impl<'t> Machine<'t> {
             return self.refuse("a proc spawn of an unresolvable callee", e.span);
         };
         let mut args = Vec::new();
+        let mut given: Vec<usize> = Vec::new();
         for (i, a) in d.args().into_iter().flat_map(|l| l.args()).enumerate() {
             let Some(v) = Arg::value(a) else { continue };
             // An argument crosses into a domain that outlives the
             // spawner: moved, except frozen data, which is shared
             // (`[conc.proc.arg]`).
             let mode = sig.params.get(i).and_then(|p| p.mode);
-            args.push(val!(self.eval_arg(v, mode)));
+            let arg = match self.eval_arg(v, mode)? {
+                Flow::Val(arg) => arg,
+                other => {
+                    // This argument left: the regions before it reach no
+                    // proc (wolf-lang#1092).
+                    for rid in given {
+                        self.end_unowned_region(&Value::Region(rid));
+                    }
+                    return Ok(other);
+                }
+            };
+            // wolf-lang#1092: a region argument is the proc's, whose exit
+            // frees it: its parameter only borrows it. A `take` parameter
+            // owns it, and frees it as any binding does.
+            if mode.is_none()
+                && let Value::Region(rid) = arg
+                && !self.regions[rid].frozen
+            {
+                if names_a_place(v)
+                    && let Some(place) = found!(self.place_of(v))
+                {
+                    self.take_value(&place, v.span)?;
+                }
+                given.push(rid);
+            }
+            args.push(arg);
         }
         self.charge_mem(64)?;
         let region = self.regions.len();
@@ -2261,6 +2289,7 @@ impl<'t> Machine<'t> {
         self.sched.procs.push(Proc {
             root: 0,
             region: Some(region),
+            given,
             monitors: Vec::new(),
             links: Vec::new(),
             exited: None,

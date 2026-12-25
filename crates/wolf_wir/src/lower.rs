@@ -1638,6 +1638,18 @@ fn build_task_shim(module: &mut Module, task: &PendingTask<'_>) -> R<()> {
         };
         args.push(load_flat_raw(&mut b, wty, addr, env_formal, task.span)?);
     }
+    // wolf-lang#1092: the regions the spawn handed over are this proc's now.
+    if !task.given.is_empty() {
+        let sig = b
+            .module
+            .make_sig(vec![Param::val(types::PTR)], vec![types::PTR]);
+        let adopt = b
+            .func
+            .import_func("__wolf_rt_region_adopt".to_string(), sig);
+        for &i in &task.given {
+            b.ins_call(adopt, &[args[i]]);
+        }
+    }
     // Call the body.
     let body_ext = b.func.import_func(task.body_name.clone(), task.body_sig);
     let rets = b.ins_call(body_ext, &args);
@@ -1724,6 +1736,16 @@ fn build_task_shim(module: &mut Module, task: &PendingTask<'_>) -> R<()> {
     b.ins_br(was_killed, cancel_bb, &[], check_bb, &[]);
     b.seal_block(check_bb);
     b.switch_to_block(check_bb);
+    // wolf-lang#1092: the body is done with them, and a join must not see
+    // them still held: the ledger's own free runs after the exit reason is
+    // out. A killed proc's are the ledger's, once its tasks are gone.
+    if !task.given.is_empty() {
+        let sig = b.module.make_sig(vec![Param::val(types::PTR)], Vec::new());
+        let drop = b.func.import_func("__wolf_rt_region_drop".to_string(), sig);
+        for &i in &task.given {
+            b.ins_call(drop, &[args[i]]);
+        }
+    }
     let cid = b.iconst(types::I64, cancelled_id);
     let is_cancel = b
         .ins(
@@ -4081,6 +4103,9 @@ struct PendingTask<'t> {
     /// `normal(value)` ([conc.proc.exit]); a scope task's value is
     /// nobody's to report.
     proc: bool,
+    /// wolf-lang#1092: the env slots that hand the proc a region of its own
+    /// (its regions free at its exit).
+    given: Vec<usize>,
 }
 
 impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
@@ -6486,7 +6511,17 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             SyntaxKind::ScopeExpr => self.lower_conc_scope(e, want),
             SyntaxKind::SelectExpr => self.lower_select_expr(e),
             SyntaxKind::WhenExpr => self.lower_when_expr(e, want),
-            SyntaxKind::SpawnExpr => self.lower_proc_spawn(e),
+            SyntaxKind::SpawnExpr => {
+                // wolf-lang#1092: the region arguments are the proc's now,
+                // or an argument that left has ended them on its edge.
+                let unowned = self.unowned_args.len();
+                let mark = self.scopes.last().expect("scope").lent_temporaries.len();
+                let flow = self.lower_proc_spawn(e);
+                self.unowned_args.truncate(unowned);
+                let scope = self.scopes.last_mut().expect("scope");
+                scope.lent_temporaries.truncate(mark);
+                flow
+            }
             SyntaxKind::InlineC | SyntaxKind::AsmExpr => Err(refuse("inline C/asm", e.span)),
             _ => Err(refuse("this expression shape in WIR lowering", e.span)),
         }
@@ -7504,6 +7539,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             body_ret,
             span: e.span,
             proc: false,
+            given: Vec::new(),
             kind: PendingKind::Task,
         });
         // The entry pointer: func.addr of the (post-pass) shim.
@@ -7670,6 +7706,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             body_ret,
             span: e.span,
             proc: false,
+            given: Vec::new(),
             kind: PendingKind::Closure {
                 params,
                 modes: Vec::new(),
@@ -7770,6 +7807,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             body_ret,
             span: e.span,
             proc: false,
+            given: Vec::new(),
             kind: PendingKind::Closure { params, modes },
         });
         let ext = self.rt_like_import(&name, entry_sig);
@@ -8862,9 +8900,16 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         let mut wtys = Vec::new();
         let mut offs = Vec::new();
         let mut vals = Vec::new();
+        let mut given: Vec<usize> = Vec::new();
         let mut size = 0u64;
         for a in d.args().into_iter().flat_map(|l| l.args()) {
             let Some(vexpr) = Arg::value(a) else { continue };
+            if self.is_unowned_region(vexpr) {
+                // wolf-lang#1092: a later argument that leaves instead ends
+                // this one, as it does a call's.
+                given.push(vals.len());
+                self.unowned_args.push(vexpr.span);
+            }
             let Some(v) = flow_val!(self.lower_expr(vexpr)) else {
                 return Err(refuse("unit-typed proc-spawn arguments", vexpr.span));
             };
@@ -8879,6 +8924,12 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             offs.push(size);
             vals.push(v);
             size += sz.next_multiple_of(8);
+        }
+        // wolf-lang#1092: a region handed to the proc leaves this proc's
+        // ledger before the spawn, so an exit here cannot free it under the
+        // child; the child's entry takes it into its own.
+        for &i in &given {
+            self.rt_call("__wolf_rt_region_transfer", &[vals[i]], Some(types::PTR));
         }
         let (env_region, env) = self.rt_slot(size.max(8));
         for (i, &v) in vals.iter().enumerate() {
@@ -8911,6 +8962,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             body_ret,
             span: e.span,
             proc: true,
+            given,
             kind: PendingKind::Task,
         });
         let shim_sig = self.task_shim_sig();
@@ -18785,6 +18837,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 body_ret: Some(wty),
                 span,
                 proc: false,
+                given: Vec::new(),
                 kind: PendingKind::Copy {
                     sema: ty,
                     table: table.clone(),

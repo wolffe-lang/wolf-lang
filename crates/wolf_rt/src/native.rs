@@ -1057,6 +1057,16 @@ pub unsafe extern "C" fn __wolf_rt_region_free(handle: *mut core::ffi::c_void) {
     });
 }
 
+/// Did [`__wolf_rt_region_freeze`] run on this region?
+///
+/// # Safety
+///
+/// `handle` must be a live pointer from [`__wolf_rt_region_new`].
+pub(crate) unsafe fn region_is_frozen(handle: *mut core::ffi::c_void) -> bool {
+    // SAFETY: caller contract.
+    unsafe { (*handle.cast::<Region>()).frozen }
+}
+
 /// The end of a region value's last owner (wolf-lang#1092,
 /// `[mem.region.intra.2]`): free the region, unless it is frozen. The
 /// lowering calls this where it cannot see whether the value was frozen
@@ -1069,7 +1079,7 @@ pub unsafe extern "C" fn __wolf_rt_region_free(handle: *mut core::ffi::c_void) {
 pub unsafe extern "C" fn __wolf_rt_region_drop(handle: *mut core::ffi::c_void) {
     // SAFETY: caller contract — a live handle this caller owns.
     unsafe {
-        if !(*handle.cast::<Region>()).frozen {
+        if !region_is_frozen(handle) {
             __wolf_rt_region_free(handle);
         }
     }
@@ -1176,7 +1186,7 @@ mod tests {
             // The pool is last in, first out: this is the same header.
             let again = __wolf_rt_region_new();
             assert_eq!(again, h, "the header came back from the pool");
-            assert!(!(*again.cast::<Region>()).frozen);
+            assert!(!region_is_frozen(again));
             __wolf_rt_region_alloc(again, 8);
             __wolf_rt_region_drop(again);
             let third = __wolf_rt_region_new();
