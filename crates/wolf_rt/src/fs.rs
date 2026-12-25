@@ -1367,6 +1367,13 @@ pub(crate) fn with_handle<R>(fd: i64, f: impl FnOnce(&File) -> R) -> Option<R> {
 /// descriptor 0 goes through the same buffer so those bytes come first.
 static STDIN_BUFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Has `read_line` run, so that bytes of standard input may already be in
+/// this process's buffer (`[os.proc.adopt.stream]`: 0 is not adopted then)?
+#[cfg(unix)]
+pub(crate) fn stdin_read_ahead() -> bool {
+    STDIN_BUFFERED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Is `fd` one of the three standard streams?
 pub(crate) fn is_std(fd: i64) -> bool {
     (0..FIRST_HANDLE as i64).contains(&fd)
