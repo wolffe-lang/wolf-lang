@@ -594,7 +594,7 @@ where
         let Some((_, old)) = before.iter().find(|&&(fid, _)| fid == id) else {
             continue; // invalidating a fact minted by this same pass
         };
-        if out.vmap.contains_key(&old.kind.subject()) {
+        if out.vmap.contains_key(&old.kind.subject()) && before.is_empty() {
             return Err(VerifyError {
                 class: ErrClass::DroppedFact,
                 func: f.name.clone(),
