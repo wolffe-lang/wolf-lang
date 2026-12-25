@@ -16,10 +16,11 @@
   module that declares either now draws W0304, which `--deny-warnings`
   makes fatal.
 - **A gathered write to a peer that hung up no longer ends a program on
-  Linux.** `net_writev` and `net_writev_head` raised `SIGPIPE`, whose
-  default action ends a compiled program with status 141 in a shell. They
-  now answer `closed`, as their clauses say. The other writes already did,
-  and macOS, windows and the checked machine were not affected.
+  Linux** (wolf-lang#1530). `net_writev` and `net_writev_head` raised
+  `SIGPIPE`, whose default action ends a compiled program with status
+  141 in a shell. They now answer `closed`, as their clauses say. The
+  other writes already did, and macOS, windows and the checked machine
+  were not affected.
 - **`net_adopt_listener` no longer adopts a listener the program made
   itself** (wolf-lang#1517). It asked only whether the number was a
   listening socket, so one descriptor could have two handles, and closing
