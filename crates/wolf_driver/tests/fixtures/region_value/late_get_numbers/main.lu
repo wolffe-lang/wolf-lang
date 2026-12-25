@@ -1,0 +1,27 @@
+// A list of numbers a method copied out is its own.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn main() -> !int {
+    let r = region()
+    let xss = in r { [build(0), build(1)] }
+    let ys = xss.get(0) else |_| { return 1 }
+    { let q = move r }
+    let n = overwrite()
+    print("{ys[500]}")
+    0
+}

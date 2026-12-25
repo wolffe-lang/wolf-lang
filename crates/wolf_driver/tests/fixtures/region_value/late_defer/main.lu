@@ -1,0 +1,36 @@
+// A deferred statement ends the region the block's value lives in.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn five() -> int { 5 }
+
+fn text() -> str {
+    let k = five()
+    "built {k} here"
+}
+
+fn main() -> !int {
+    let r = region()
+    let s = in r { text() }
+    let t = {
+        defer { let q = move r }
+        s
+    }
+    let n = overwrite()
+    print("{t}")
+    0
+}

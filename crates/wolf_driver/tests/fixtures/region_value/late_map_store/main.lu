@@ -1,0 +1,27 @@
+// A map is written after its region ended.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn main() -> !int {
+    let r = region()
+    var m = in r { Map[int, int]() }
+    m[1] = 2
+    { let q = move r }
+    m[1] = 3
+    print("done")
+    0
+}

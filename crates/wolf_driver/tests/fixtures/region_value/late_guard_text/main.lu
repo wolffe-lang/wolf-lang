@@ -1,0 +1,34 @@
+// A guard ends the region the matched text lives in, and the next arm is tested.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn five() -> int { 5 }
+
+fn main() -> !int {
+    let r = region()
+    let s = in r {
+        let k = five()
+        "built {k} here"
+    }
+    let n = match s {
+        "built 5 here" if { { let q = move r }; overwrite() == 7 } => 1,
+        "built 5 here" => 2,
+        _ => 3,
+    }
+    print("{n}")
+    0
+}

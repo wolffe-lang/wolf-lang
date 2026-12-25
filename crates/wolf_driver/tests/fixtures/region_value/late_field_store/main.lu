@@ -1,0 +1,28 @@
+// A number in a struct of an ended region is written.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+struct Pair { xs: List[int], n: int }
+
+fn main() -> !int {
+    let r = region()
+    var b = in r { Pair { xs: build(0), n: 1 } }
+    { let q = move r }
+    b.n = 5
+    print("{b.n}")
+    0
+}

@@ -575,6 +575,202 @@ fn an_operand_whose_region_lives_on_stays_legal() {
     row("waiting_legal", |_| "exit(0) [14 100 14 9]".to_string());
 }
 
+// ---- read or written after a sub-expression, a guard, a `defer` or a
+// ---- loop's turn ended the region
+
+/// A list slice reads the list once its endpoints have run
+/// (`[mem.list.slice]`).
+#[test]
+fn a_list_is_not_sliced_after_an_endpoint_ended_its_region() {
+    waiting_data_lupin_0_1_64_reads("late_slice", "500 2");
+}
+
+#[test]
+fn a_list_is_not_indexed_after_the_index_ended_its_region() {
+    data_does_not_outlive_its_region("late_index");
+}
+
+#[test]
+fn a_map_is_not_looked_in_after_the_key_ended_its_region() {
+    data_does_not_outlive_its_region("late_map_key");
+}
+
+/// `s.bytes()` reads the bytes of `s` where they are.
+#[test]
+fn the_bytes_of_a_text_are_not_indexed_after_the_index_ended_its_region() {
+    waiting_data_lupin_0_1_64_reads("late_bytes", "117");
+}
+
+#[test]
+fn the_bytes_of_a_text_are_not_passed_on_after_a_later_argument_ended_its_region() {
+    waiting_data_lupin_0_1_64_reads("late_bytes_argument", "117");
+}
+
+/// A closure holds what it captured: called with an argument that ends the
+/// region, called later, under a second name, and passed on.
+#[test]
+fn a_closure_is_not_called_after_an_argument_ended_its_capture_s_region() {
+    data_does_not_outlive_its_region("late_closure_called");
+}
+
+#[test]
+fn a_closure_is_not_called_after_its_capture_s_region_ended() {
+    data_does_not_outlive_its_region("late_closure_named");
+}
+
+#[test]
+fn a_closure_s_second_name_is_not_called_after_its_capture_s_region_ended() {
+    data_does_not_outlive_its_region("late_closure_second_name");
+}
+
+#[test]
+fn a_closure_argument_is_not_called_after_a_later_one_ended_its_capture_s_region() {
+    data_does_not_outlive_its_region("late_closure_argument");
+}
+
+#[test]
+fn a_closure_in_a_struct_is_not_called_after_its_capture_s_region_ended() {
+    data_does_not_outlive_its_region("late_closure_in_struct");
+}
+
+#[test]
+fn a_closure_in_a_list_is_not_called_after_its_capture_s_region_ended() {
+    data_does_not_outlive_its_region("late_closure_in_list");
+}
+
+#[test]
+fn a_closure_a_function_hands_back_is_not_called_after_its_capture_s_region_ended() {
+    data_does_not_outlive_its_region("late_closure_returned");
+}
+
+#[test]
+fn a_closure_kept_in_a_mut_argument_is_not_called_after_its_capture_s_region_ended() {
+    data_does_not_outlive_its_region("late_closure_kept");
+}
+
+#[test]
+fn a_closure_pushed_into_a_list_is_not_called_after_its_capture_s_region_ended() {
+    data_does_not_outlive_its_region("late_closure_pushed");
+}
+
+/// `get` copies the inner list and shares its texts' bytes.
+#[test]
+fn texts_a_method_copied_out_are_not_read_after_their_region_ended() {
+    data_does_not_outlive_its_region("late_get_text");
+}
+
+#[test]
+fn texts_a_method_copied_out_do_not_wait_past_their_region() {
+    data_does_not_outlive_its_region("late_get_argument");
+}
+
+/// A guard runs before the arms below it are tested.
+#[test]
+fn text_is_not_matched_again_after_a_guard_ended_its_region() {
+    waiting_data_lupin_0_1_64_reads("late_guard_text", "2");
+}
+
+#[test]
+fn a_later_arm_does_not_read_what_a_guard_ended() {
+    data_does_not_outlive_its_region("late_guard_list");
+}
+
+#[test]
+fn a_later_arm_does_not_read_whole_what_a_guard_ended() {
+    data_does_not_outlive_its_region("late_guard_taken");
+}
+
+/// A `defer` runs after the block's value is made.
+#[test]
+fn a_block_s_value_does_not_live_in_a_region_its_defer_ends() {
+    data_does_not_outlive_its_region("late_defer");
+}
+
+/// A write into freed storage is no better than a read of it.
+#[test]
+fn an_element_is_not_written_after_the_region_ended() {
+    data_does_not_outlive_its_region("late_store");
+}
+
+#[test]
+fn an_element_never_read_is_not_written_after_the_region_ended() {
+    data_does_not_outlive_its_region("late_store_alone");
+}
+
+#[test]
+fn an_element_is_not_written_after_its_index_ended_the_region() {
+    data_does_not_outlive_its_region("late_store_index");
+}
+
+#[test]
+fn an_element_is_not_written_after_the_stored_value_ended_the_region() {
+    data_does_not_outlive_its_region("late_store_value");
+}
+
+#[test]
+fn an_element_is_not_added_to_after_the_added_value_ended_the_region() {
+    data_does_not_outlive_its_region("late_store_added");
+}
+
+#[test]
+fn a_list_is_not_copied_in_after_the_index_ended_its_region() {
+    data_does_not_outlive_its_region("late_store_copied");
+}
+
+#[test]
+fn a_map_is_not_written_after_the_region_ended() {
+    data_does_not_outlive_its_region("late_map_store");
+}
+
+#[test]
+fn a_field_is_not_written_after_the_region_ended() {
+    data_does_not_outlive_its_region("late_field_store");
+}
+
+#[test]
+fn a_list_is_not_pushed_to_after_an_argument_ended_its_region() {
+    data_does_not_outlive_its_region("late_push");
+}
+
+/// The loop reads its list again on every turn.
+#[test]
+fn a_loop_does_not_go_round_after_its_body_ended_the_list_s_region() {
+    waiting_data_lupin_0_1_64_reads("late_loop_turn", "6");
+}
+
+/// A copied list of numbers names nothing of the region. lupin 0.1.64 takes
+/// it for the list inside.
+#[test]
+fn numbers_a_method_copied_out_outlive_the_region() {
+    row("late_get_numbers", |name| {
+        if name == "lupin-0.1.64" {
+            "trap(region-fault) []".to_string()
+        } else {
+            "exit(0) [500]".to_string()
+        }
+    });
+}
+
+/// A loop that leaves reads its list no more.
+#[test]
+fn a_loop_that_leaves_may_end_its_list_s_region() {
+    row("late_loop_leaves", |_| "exit(0) [9]".to_string());
+}
+
+/// A binding given a new value names nothing of the old one's region.
+#[test]
+fn a_binding_replaced_whole_after_the_region_ended_stays_legal() {
+    row("late_replaced", |_| "exit(0) [7]".to_string());
+}
+
+/// Nothing of the region is read or written after it ended.
+#[test]
+fn what_names_nothing_of_an_ended_region_stays_legal() {
+    row("late_legal", |_| {
+        "exit(0) [14 5 31 0\n46 8 10 1001]".to_string()
+    });
+}
+
 // ---- the pages themselves, on linux ----
 
 /// `WORK` is one call's body. The witness warms itself with 100 calls, then

@@ -1,0 +1,40 @@
+// The first arm takes the matched value apart; its guard ends the region, and
+// the last arm reads the value whole.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+enum Shape { Many(List[int]), Bare }
+
+fn count(shape: Shape) -> int {
+    let n = overwrite()
+    match shape {
+        Many(xs) => xs[500],
+        Bare => 0,
+    }
+}
+
+fn main() -> !int {
+    let r = region()
+    let shape = in r { Shape.Many(build(0)) }
+    let k = 4
+    let n = match shape {
+        Many(xs) if { { let q = move r }; k == 7 } => k,
+        _ => count(shape),
+    }
+    print("{n}")
+    0
+}

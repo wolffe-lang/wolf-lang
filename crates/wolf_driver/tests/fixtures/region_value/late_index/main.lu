@@ -1,0 +1,25 @@
+// An index ends the region its list lives in.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn main() -> !int {
+    let r = region()
+    let xs = in r { build(0) }
+    let y = xs[{ let q = move r; 500 }]
+    print("{y}")
+    0
+}

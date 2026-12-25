@@ -1,0 +1,30 @@
+// A loop's body ends the region and leaves.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn main() -> !int {
+    let r = region()
+    let xs = in r { build(0) }
+    var total = 0
+    for x in xs {
+        { let q = move r }
+        total += x + 9
+        break
+    }
+    print("{total}")
+    0
+}

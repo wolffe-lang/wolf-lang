@@ -1,0 +1,27 @@
+// A list of texts a method copied out shares the texts' bytes, whose region
+// ended.
+
+fn names(k: int) -> List[str] {
+    ["built {k} here", "again {k} here"]
+}
+
+fn overwrite() -> int {
+    region other {
+        var n = 0
+        for i in 0..200 {
+            let s = "other text {i} here"
+            n += s.len
+        }
+        n
+    }
+}
+
+fn main() -> !int {
+    let r = region()
+    let yss = in r { [names(5), names(6)] }
+    let ys = yss.get(0) else |_| { return 1 }
+    { let q = move r }
+    let n = overwrite()
+    print("{ys[0]}")
+    0
+}

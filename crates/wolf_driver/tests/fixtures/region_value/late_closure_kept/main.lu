@@ -1,0 +1,35 @@
+// A function keeps the closure in a mut argument.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+struct Holder { at: fn(int) -> int, n: int }
+
+fn keep(mut h: Holder, f: fn(int) -> int) {
+    h.at = f
+}
+
+fn main() -> !int {
+    let r = region()
+    let xs = in r { build(0) }
+    let at = fn(i: int) { xs[i] }
+    var h = Holder { at: fn(i: int) { i }, n: 1 }
+    keep(mut h, at)
+    { let q = move r }
+    let n = overwrite()
+    print("{(h.at)(500)}")
+    0
+}

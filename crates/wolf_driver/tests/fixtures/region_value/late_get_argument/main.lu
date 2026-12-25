@@ -1,0 +1,28 @@
+// The same copy waits as an argument while a later one ends the region.
+
+fn names(k: int) -> List[str] {
+    ["built {k} here", "again {k} here"]
+}
+
+fn overwrite() -> int {
+    region other {
+        var n = 0
+        for i in 0..200 {
+            let s = "other text {i} here"
+            n += s.len
+        }
+        n
+    }
+}
+
+fn head(xs: List[str], k: int) -> str {
+    let n = overwrite()
+    "{xs[0]} {k}"
+}
+
+fn main() -> !int {
+    let r = region()
+    let yss = in r { [names(5), names(6)] }
+    print(head(yss.get(0) else |_| { return 1 }, { let q = move r; 7 }))
+    0
+}
