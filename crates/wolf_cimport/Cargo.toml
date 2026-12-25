@@ -19,6 +19,4 @@ path = "src/bin/worker.rs"
 wolf_span.workspace = true
 wolf_diag.workspace = true
 blake3.workspace = true
-
-[dev-dependencies]
 insta.workspace = true
