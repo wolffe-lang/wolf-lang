@@ -1605,7 +1605,7 @@ impl<'t> Lowerer<'t> {
         let ty = self.rendered_expr_ty(call);
         for arg in args {
             let lets = |set: &BTreeSet<u32>| summary.unknown || set.contains(&arg.param);
-            let in_result = result && lets(&summary.result);
+            let in_result = result && false && lets(&summary.result);
             let in_payload = payload && lets(&summary.payload);
             let kept: Vec<u32> = muts
                 .iter()
