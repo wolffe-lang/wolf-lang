@@ -1,0 +1,37 @@
+// The send fails: the channel is closed.
+
+fn fill(r: region) -> int {
+    var n = 0
+    in r {
+        var xs = List[int]()
+        for i in 0..1000 {
+            (mut xs).push(i)
+        }
+        n = xs.len
+    }
+    n
+}
+
+fn work(k: int) -> int {
+    let ch = channel[region](1)
+    ch.close()
+    let r = region()
+    let n = fill(r)
+    ch.send(move r) else |_| { return n }
+    0
+}
+
+fn main() -> !int {
+    let before = live_region_bytes()
+    var total = 0
+    for k in 0..100 {
+        total += work(k)
+    }
+    let first = live_region_bytes() - before
+    for k in 0..100 {
+        total += work(k)
+    }
+    let second = live_region_bytes() - before
+    print("total {total} held {first} {second}")
+    0
+}

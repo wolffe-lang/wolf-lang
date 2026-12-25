@@ -240,3 +240,29 @@ fn data_read_while_the_new_owner_is_in_scope_is_still_there() {
 fn regions_made_after_a_move_are_distinct() {
     holds_nothing("fresh_after_move", 200);
 }
+
+// ---- routes on which every machine keeps the region today ----
+
+/// lupin 0.1.64 keeps the region on these routes, and its answer is pinned
+/// to that release; any other release must hold nothing.
+fn holds_nothing_but_lupin_0_1_64(case: &str, total: i64) {
+    row(case, |name| match name {
+        "lupin-0.1.64" => held(total, 3_273_600, 6_547_200),
+        _ => held(total, 0, 0),
+    });
+}
+
+#[test]
+fn a_region_whose_send_fails_is_freed() {
+    holds_nothing_but_lupin_0_1_64("closed_send", 200_000);
+}
+
+#[test]
+fn a_region_result_nobody_binds_is_freed() {
+    holds_nothing_but_lupin_0_1_64("discarded", 200);
+}
+
+#[test]
+fn a_region_passed_to_a_proc_is_freed_at_its_exit() {
+    holds_nothing_but_lupin_0_1_64("proc_argument", 200_000);
+}
