@@ -563,6 +563,37 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   `corpus/conc/chan_payload_proc_param.lu` (the accepted parameter
   form, `run(exit=0)`).)
 
+- `[mem.region.host]` **Where a host builtin's answer lives.** A host
+  builtin that answers bytes (`[os.host.sigs]`) places them in one of two
+  homes, and the home decides everything else. Bytes in the **current
+  region** (`[mem.region.create.3]`) are charged to that region's ledger
+  (`[mem.region.account.1]`), so its cap can be passed inside the call
+  (`[mem.region.cap.1]`), and an answer kept past the region is refused
+  (`[mem.region.escape]`). Bytes in the **process root** live until the
+  process ends, whatever region is current: no region is charged, no cap
+  can be passed, and the answer may leave any region.
+
+  | answer | home |
+  |---|---|
+  | every `List` answer, its elements' bytes included: `env_args`, `env_args_bytes`, `env_vars`, `fs_read_dir`, `fs_read_dir_entries`, `fs_read_bytes`, `fs_read_chunk`, `fs_read_at`, `fs_read_link`, … | the current region |
+  | the `str` answers of `env_arg0`, `net_read`, `os_cwd`, `os_hostname`, `os_term_pty_name` and `str_from_utf8` | the current region |
+  | the `str` answers of `env_get`, `fs_read`, `fs_read_text`, `fs_realpath`, `json_get`, `json_type`, `os_arch`, `os_exe`, `os_name`, `os_signal_text`, `read_line` | the process root |
+
+  `os_error_text` is the one exception to the pairing: its bytes are in
+  the root and charge nothing, and an answer kept past the region it was
+  asked in is refused all the same. A failure places nothing. The
+  ledger's units stay each tier's own (`[mem.region.account.1]`). The
+  published entries of the ABI chapter (`[abi.native.host]`) state the
+  same homes. Witnesses: the storage rows of
+  `crates/wolf_driver/tests/host_entries_abi.rs` (`env_args`,
+  `fs_read_text`), `corpus/memory/byte_producers_ledger.lu` (the byte
+  reads), `region_net_read_charged.lu`, `region_os_cwd_charged.lu` and
+  `region_os_hostname_charged.lu`. (Written 2026-12-25,
+  wolf-lang#1499: the homes were stated only in `[mem.region.escape]`'s
+  dated records, two of which listed `env_args`, `env_vars` and
+  `fs_read_dir`'s names in the root, where no release since 0.2.14 had
+  put them.)
+
 ### Intra-region freedom `[mem.region.intra]`
 
 - `[mem.region.intra.1]` Within one region, references are unrestricted:
@@ -795,12 +826,15 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   result `str`". The order is #374's and it is not optional: the site
   first, then the bytes; the other way round, the programs that leaked
   would read freed memory instead. The remaining host producers —
-  `fs_read_text`, `fs_read`, `read_line`, `fs_read_dir`'s names, the
-  environment and argument family, the json accessors — still place
-  their bytes in the root and are still no site. **The cost, stated.**
-  Nothing at run time but where the copy lands; the checked machine
-  charges the read to the ambient region's ledger as the native tiers
-  do, so a `cap:` breach on a read traps on all three. Measured before
+  `fs_read_text`, `fs_read`, `read_line`, `env_get`, the json
+  accessors — still place their bytes in the root and are still no site
+  (corrected 2026-12-25, wolf-lang#1499: this list also named
+  `fs_read_dir`'s names and the argument family, whose lists were in the
+  ambient region already; `[mem.region.host]` is the whole table).
+  **The cost, stated.** Nothing at run time but where the copy lands;
+  the checked machine charges `net_read`'s bytes to the ambient region's
+  ledger as the native tiers do, so a `cap:` breach on a `net_read` traps
+  on all three. Measured before
   it landed, trunk compiler against head: boreutils' 28 utilities, lobo
   and its 28 serve tests, pelt, wolf-std's 433 test files and the
   book's 357 samples and exercises build with the same verdicts and
@@ -820,9 +854,9 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   (`[mem.region.create.3]`), and so the call is a site exactly as
   `net_read` is — by name, because its row (`str ! {io}`) hides it from
   "is the result `str`" — in #374's order: the site first, then the
-  bytes. The rest of that family (`env_get`, `env_args`, `os_exe`,
+  bytes. The other `str` producers of that record (`env_get`, `os_exe`,
   `fs_read_text`, `fs_read`, `read_line`, `fs_realpath`, the json
-  accessors) still places its bytes in the root and is still no site.
+  accessors) still place their bytes in the root and are still no site.
   **The cost, stated.** Nothing at run time but where the copy lands;
   the checked machine charges the name to the ambient region's ledger as
   the native tiers do, so a `cap:` breach on it traps on all three.
