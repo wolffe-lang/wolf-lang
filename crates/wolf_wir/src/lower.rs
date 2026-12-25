@@ -238,6 +238,7 @@ fn lower_package_impl(
     let facts = facts.unwrap_or_else(|| wolf_mem::PackageFacts {
         owed_spawns: wolf_mem::owed_spawns(pkg, tc),
         closure_copies: wolf_mem::closure_copies(pkg, tc),
+        region_moves: wolf_mem::region_moves(pkg, tc),
     });
     let lender = LoweringContext {
         byteviews: Lender::new(pkg, &tc.sigs),

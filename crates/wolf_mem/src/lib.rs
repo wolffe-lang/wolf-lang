@@ -186,16 +186,19 @@ pub struct MemCheck {
 
 /// wolf-lang#730, wolf-lang#1194, wolf-lang#1203: the package facts
 /// `wolf_wir`'s lowering reads from the memory lowering of every body: the
-/// owed `spawn proc`s ([`owed_spawns`]) and the closure copies
-/// ([`closure_copies`]). [`check_package`] collects them from the lowering
-/// it already does; the two functions compute the same facts standalone,
-/// for a caller that runs no check.
+/// owed `spawn proc`s ([`owed_spawns`]), the closure copies
+/// ([`closure_copies`]) and the region moves ([`region_moves`]).
+/// [`check_package`] collects them from the lowering it already does; the
+/// three functions compute the same facts standalone, for a caller that
+/// runs no check.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PackageFacts {
     /// See [`owed_spawns`].
     pub owed_spawns: std::collections::HashSet<Span>,
     /// See [`closure_copies`].
     pub closure_copies: ClosureCopies,
+    /// See [`region_moves`].
+    pub region_moves: RegionMoves,
 }
 
 /// Check every fully-typed body of the package. `tc` must come from
@@ -374,13 +377,66 @@ pub fn closure_copies(pkg: &Package, tc: &Typecheck) -> ClosureCopies {
     out
 }
 
+/// wolf-lang#1092 (`[mem.region.intra.2]`): where a region value leaves its
+/// binding. A region a frame owns ends with the binding that holds it, so
+/// `wolf_wir`'s lowering frees it on every edge that leaves the binding's
+/// scope, except where the value moved on first. A name lent to a call, an
+/// `in` or `region_bytes` reads the same way in the source; this check
+/// tells the two apart, and the lowering reads its answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RegionMoves {
+    /// Per move: the binding's name span and the span of the moved name
+    /// (or an expression that is only that name, such as `(r)`).
+    pub moves: Vec<(Span, Span)>,
+}
+
+impl RegionMoves {
+    /// Does the region bound at `binding` ever move?
+    pub fn leaves(&self, binding: Span) -> bool {
+        self.moves.iter().any(|(b, _)| *b == binding)
+    }
+
+    /// Is the name at `use_` moved there?
+    pub fn moved_at(&self, use_: Span) -> bool {
+        self.moves
+            .iter()
+            .any(|(_, m)| m.file == use_.file && m.lo <= use_.lo && use_.hi <= m.hi)
+    }
+}
+
+/// wolf-lang#1092: the package's [`RegionMoves`]. A package that makes no
+/// region value lowers nothing.
+pub fn region_moves(pkg: &Package, tc: &Typecheck) -> RegionMoves {
+    if !makes_region_values(pkg) {
+        return RegionMoves::default();
+    }
+    let statics = strres::static_str_fns(pkg, tc);
+    RegionMoves {
+        moves: lower_all(pkg, tc, &statics)
+            .into_iter()
+            .filter_map(|(_, lowered)| lowered.ok())
+            .flat_map(|l| l.region_moves)
+            .collect(),
+    }
+}
+
 /// [`owed_spawns`]'s gate: does any file of the package write a `spawn
 /// proc`?
 fn spawns_procs(pkg: &Package) -> bool {
-    fn spawns(node: &GreenNode) -> bool {
-        node.kind == SyntaxKind::SpawnExpr || node.nodes().any(spawns)
+    writes(pkg, SyntaxKind::SpawnExpr)
+}
+
+/// [`region_moves`]'s gate: does any file of the package write
+/// `region(…)`? Every other region a binding holds is a block's.
+fn makes_region_values(pkg: &Package) -> bool {
+    writes(pkg, SyntaxKind::RegionValue)
+}
+
+fn writes(pkg: &Package, kind: SyntaxKind) -> bool {
+    fn has(node: &GreenNode, kind: SyntaxKind) -> bool {
+        node.kind == kind || node.nodes().any(|n| has(n, kind))
     }
-    pkg.files.iter().any(|f| spawns(&f.parse.root))
+    pkg.files.iter().any(|f| has(&f.parse.root, kind))
 }
 
 /// [`closure_copies`]'s gate: does any body build a capturing closure?
@@ -392,16 +448,18 @@ fn builds_capturing_closures(tc: &Typecheck) -> bool {
 }
 
 /// The [`PackageFacts`] of bodies already lowered, under the same gates as
-/// [`owed_spawns`] and [`closure_copies`]: [`check_package`] collects them
-/// from its own lowering, in body order, so they equal the standalone facts.
+/// [`owed_spawns`], [`closure_copies`] and [`region_moves`]:
+/// [`check_package`] collects them from its own lowering, in body order, so
+/// they equal the standalone facts.
 fn package_facts<'a>(
     pkg: &Package,
     tc: &Typecheck,
     lowered: impl Iterator<Item = &'a Lowered>,
 ) -> PackageFacts {
     let (spawns, captures) = (spawns_procs(pkg), builds_capturing_closures(tc));
+    let regions = makes_region_values(pkg);
     let mut out = PackageFacts::default();
-    if !spawns && !captures {
+    if !spawns && !captures && !regions {
         return out;
     }
     for l in lowered {
@@ -416,6 +474,11 @@ fn package_facts<'a>(
             out.closure_copies
                 .answers
                 .extend(l.closure_copies.answers.iter().copied());
+        }
+        if regions {
+            out.region_moves
+                .moves
+                .extend(l.region_moves.iter().copied());
         }
     }
     out

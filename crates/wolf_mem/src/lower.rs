@@ -454,6 +454,8 @@ pub struct Lowered {
     /// wolf-lang#1194, wolf-lang#1203: this body's closure copy facts
     /// (see [`crate::ClosureCopies`]).
     pub(crate) closure_copies: crate::ClosureCopies,
+    /// wolf-lang#1092: this body's region moves (see [`crate::RegionMoves`]).
+    pub(crate) region_moves: Vec<(Span, Span)>,
 }
 
 /// wolf-lang#1194, wolf-lang#1203 (`[type.fn.value]`): one capturing
@@ -707,6 +709,8 @@ pub(crate) struct Lowerer<'t> {
     /// walked, innermost last, and the copy facts found so far.
     closure_ctx: Vec<ClosureCtx>,
     closure_copies: crate::ClosureCopies,
+    /// wolf-lang#1092: the region values moved so far, by binding and use.
+    region_moves: Vec<(Span, Span)>,
     /// wolf-lang#1115: the callee summaries computed so far (see
     /// [`PayloadOut`]); a callee it does not know is assumed to build.
     payload_table: Option<&'t PayloadTable>,
@@ -5143,6 +5147,14 @@ impl<'t> Lowerer<'t> {
         if self.check_iter_claim(place, span, "moved away") {
             self.push(Stmt::Read { place, span });
             return;
+        }
+        // wolf-lang#1092: told by the type, so a region whose identity this
+        // walk lost (one of two, picked by an `if`) is recorded too.
+        if self.places.get(place).proj.is_empty()
+            && let Base::Local(l) = self.places.get(place).base
+            && self.tys[l as usize].is_some_and(|t| matches!(t.kind(), TyKind::RegionTy))
+        {
+            self.region_moves.push((self.locals[l as usize].span, span));
         }
         // Moving a region value whole: affine transfer — its free is
         // no longer this frame's ([mem.region.freeze.2]). Moving it
@@ -10894,6 +10906,7 @@ impl<'t> Lowerer<'t> {
             payload_out: PayloadOut::default(),
             closure_ctx: Vec::new(),
             closure_copies: crate::ClosureCopies::default(),
+            region_moves: Vec::new(),
             payload_table: None,
             region_out_table: None,
             region_out: RegionOut::default(),
@@ -11341,6 +11354,7 @@ impl<'t> Lowerer<'t> {
             payload_out: self.payload_out,
             region_out,
             closure_copies: self.closure_copies,
+            region_moves: self.region_moves,
         }
     }
 }

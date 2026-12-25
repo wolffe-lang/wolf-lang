@@ -3,9 +3,10 @@
 //! lowering it already does (`MemCheck::package_facts`), so a native build
 //! lowers each body once. Pinned here: for every standalone corpus entry
 //! that resolves and typechecks, the check's facts equal the facts computed
-//! standalone (`wolf_mem::owed_spawns`, `wolf_mem::closure_copies`), which
-//! lower the package again. Equal facts are what lets the driver hand the
-//! check's facts to WIR lowering in place of a second lowering.
+//! standalone (`wolf_mem::owed_spawns`, `wolf_mem::closure_copies`,
+//! `wolf_mem::region_moves`), which lower the package again. Equal facts
+//! are what lets the driver hand the check's facts to WIR lowering in place
+//! of a second lowering.
 
 use std::path::{Path, PathBuf};
 
@@ -82,6 +83,7 @@ fn the_checks_facts_equal_the_standalone_facts_on_every_corpus_entry() {
         let standalone = wolf_mem::PackageFacts {
             owed_spawns: wolf_mem::owed_spawns(&res.package, &tc),
             closure_copies: wolf_mem::closure_copies(&res.package, &tc),
+            region_moves: wolf_mem::region_moves(&res.package, &tc),
         };
         compared += 1;
         if standalone != wolf_mem::PackageFacts::default() {
