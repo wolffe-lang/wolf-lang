@@ -1610,8 +1610,7 @@ impl<'t> Lowerer<'t> {
             let kept: Vec<u32> = muts
                 .iter()
                 .filter(|&&(p, mi)| {
-                    !self.places.is_copy(p)
-                        && (summary.unknown || summary.kept.contains(&(mi, arg.param)))
+                    !self.places.is_copy(p) && (false && summary.kept.contains(&(mi, arg.param)))
                 })
                 .filter_map(|&(p, _)| match self.places.get(p).base {
                     Base::Local(l) => Some(l),
