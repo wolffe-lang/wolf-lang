@@ -26,7 +26,9 @@ fn main() -> !int {
     {
         let a = region()
         fails(a, 7) else |e| {
-            match e { Bad(s) => { got = s } }
+            match e {
+                Bad(s) => { got = s },
+            }
             0
         }
     }
