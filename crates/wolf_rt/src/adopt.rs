@@ -81,6 +81,35 @@ impl Adoption {
         // the caller becomes its one owner.
         Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(self.raw) })
     }
+
+    /// Take what descriptor 0 holds under a number of the runtime's own (3
+    /// or above, close-on-exec), and leave the null device on 0
+    /// (`[os.proc.adopt.stream]`): standard input is at its end from here,
+    /// and no child inherits what was there. `None` leaves 0 as it was.
+    pub(crate) fn own_off_zero(self) -> Option<std::os::fd::OwnedFd> {
+        use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+        debug_assert_eq!(self.raw, 0);
+        let fresh = |fd: libc::c_int| {
+            if fd < 0 {
+                crate::fs::os_error_record(&std::io::Error::last_os_error());
+                return None;
+            }
+            // SAFETY: a descriptor the host just made for this call.
+            Some(unsafe { OwnedFd::from_raw_fd(fd) })
+        };
+        // SAFETY: an open of a static path.
+        let null =
+            fresh(unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) })?;
+        // SAFETY: a duplicate of an open descriptor.
+        let moved = fresh(unsafe { libc::fcntl(0, libc::F_DUPFD_CLOEXEC, 3) })?;
+        // SAFETY: two open descriptors; 0 is replaced in one step, and
+        // carries no close-on-exec flag afterwards, as standard input does.
+        if unsafe { libc::dup2(null.as_raw_fd(), 0) } < 0 {
+            crate::fs::os_error_record(&std::io::Error::last_os_error());
+            return None;
+        }
+        Some(moved)
+    }
 }
 
 /// `fs_adopt`'s answer: the new handle (3 and up), or the negated code.

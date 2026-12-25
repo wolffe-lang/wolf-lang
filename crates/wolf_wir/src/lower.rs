@@ -11586,8 +11586,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // `[os.net.write.some]`, `[os.net.peer.cred]`.
                 | "net_write_some"
                 | "net_peer_cred"
-                // `[os.net.pair]`: two connected streams.
+                // `[os.net.pair]`, `[os.proc.adopt.stream]`: two connected
+                // streams, and an inherited one (the fd shape).
                 | "net_pair"
+                | "net_adopt_stream"
         ) {
             return self.lower_net_builtin(&callee_text, d, e);
         }
@@ -16102,6 +16104,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             | "net_connect_unix"
             | "net_listen_with"
             | "net_adopt_listener"
+            | "net_adopt_stream"
             | "net_port"
             | "net_accept"
             | "net_connect_within"
@@ -16167,6 +16170,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     "net_adopt_listener" => {
                         let fd = arg(0)?;
                         self.rt_call("__wolf_rt_net_adopt_listener", &[fd], Some(types::I64))
+                    }
+                    "net_adopt_stream" => {
+                        let fd = arg(0)?;
+                        self.rt_call("__wolf_rt_net_adopt_stream", &[fd], Some(types::I64))
                     }
                     "net_port" => {
                         let fd = arg(0)?;

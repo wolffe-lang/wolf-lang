@@ -426,6 +426,11 @@ struct Entry {
     /// `[os.net.nodelay]`'s default, and when it was paid to the
     /// kernel (wolf-lang#306, #290): a [`Nodelay`] as its `u8`.
     nodelay: std::sync::atomic::AtomicU8,
+    /// An adopted connection that was already over in both directions
+    /// where the host would not take the option that keeps a send from
+    /// raising `SIGPIPE` ([`quiet`]): every send on it can only fail, so
+    /// none is made and its writes are `closed`.
+    ended: bool,
     /// The lock rows' witness of this socket's close (test builds only).
     /// The last field, so it drops after the socket.
     #[cfg(test)]
@@ -438,9 +443,34 @@ impl Entry {
             nodelay: std::sync::atomic::AtomicU8::new(Nodelay::of(&s) as u8),
             sock: s,
             deadline_ms: std::sync::atomic::AtomicU64::new(0),
+            ended: false,
             #[cfg(test)]
             probe: witness::Probe::new(),
         }
+    }
+
+    /// The entry of an adopted stream (`[os.proc.adopt.stream]`). Whoever
+    /// held the connection before may have bytes in flight on it, so a TCP
+    /// stream owes `TCP_NODELAY` before its first write here.
+    #[cfg(unix)]
+    fn adopted(s: Sock, ended: bool) -> Entry {
+        let mut e = Entry::new(s);
+        e.ended = ended;
+        if e.nodelay() == Nodelay::Fresh {
+            e.set_nodelay_state(Nodelay::InFlight);
+        }
+        e
+    }
+
+    /// `closed` for a write on a connection already over ([`Entry::ended`]),
+    /// with the number the host would have given the send.
+    fn refuse_ended(&self) -> Result<(), NetErr> {
+        if !self.ended {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        crate::fs::os_error_set(i64::from(libc::EPIPE));
+        Err("closed")
     }
 
     fn nodelay(&self) -> Nodelay {
@@ -548,6 +578,7 @@ impl Entry {
             return Err("io");
         }
         while *at < bytes.len() {
+            self.refuse_ended()?;
             // wolf-lang#306 (#290): the option before the write it could
             // delay, never before the write it could not.
             self.arm_nodelay()?;
@@ -576,6 +607,7 @@ impl Entry {
             return Err("io");
         }
         while !bufs.is_empty() {
+            self.refuse_ended()?;
             // wolf-lang#306 (#290), as in `write_ready`: a gathered write is
             // one write, and a continuation of one is the segment
             // Nagle would sit on.
@@ -627,6 +659,7 @@ impl Entry {
         if bytes.is_empty() {
             return Ok(0);
         }
+        self.refuse_ended()?;
         self.arm_nodelay()?;
         loop {
             match self.sock.send_now(bytes) {
@@ -1022,6 +1055,112 @@ fn inherited_listener_family(raw: std::os::fd::RawFd) -> Option<libc::c_int> {
     Some(libc::c_int::from(storage.ss_family))
 }
 
+/// `[os.proc.adopt.stream]`: the family of `raw` when it is a connected
+/// stream socket, asked of the kernel; `None` otherwise, with the host's
+/// number in `os_error()` where the host refused the question.
+///
+/// A connection is a socket with a peer (`getpeername`) or one that had a
+/// peer: macOS and PAX forget a peer that has closed (`EINVAL` and
+/// `ENOTCONN`), so where that call fails, one byte is looked at and left in
+/// place, without waiting. Bytes, the end of the stream or a reset say it
+/// was connected; a socket that never was, and a listener, refuse the look.
+#[cfg(unix)]
+fn connected_stream_family(raw: std::os::fd::RawFd) -> Option<libc::c_int> {
+    let mut ty: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+    // SAFETY: a live c_int and its length; a bad descriptor is an error.
+    let rc = unsafe {
+        libc::getsockopt(
+            raw,
+            libc::SOL_SOCKET,
+            libc::SO_TYPE,
+            (&raw mut ty).cast(),
+            &mut len,
+        )
+    };
+    if rc != 0 {
+        crate::fs::os_error_record(&std::io::Error::last_os_error());
+        return None;
+    }
+    if ty != libc::SOCK_STREAM {
+        return None;
+    }
+    // SAFETY: a zeroed sockaddr_storage is a valid receive buffer.
+    let mut at: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+    // SAFETY: a valid buffer and its length.
+    if unsafe { libc::getpeername(raw, (&raw mut at).cast(), &mut len) } != 0 {
+        let no_peer = std::io::Error::last_os_error();
+        let mut byte = 0u8;
+        // SAFETY: one writable byte; the look takes nothing and never waits.
+        let n = unsafe {
+            libc::recv(
+                raw,
+                (&raw mut byte).cast(),
+                1,
+                libc::MSG_PEEK | libc::MSG_DONTWAIT,
+            )
+        };
+        let reset = std::io::Error::last_os_error().raw_os_error() == Some(libc::ECONNRESET);
+        if n < 0 && !reset {
+            crate::fs::os_error_record(&no_peer);
+            return None;
+        }
+    }
+    let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+    // SAFETY: as above.
+    if unsafe { libc::getsockname(raw, (&raw mut at).cast(), &mut len) } != 0 {
+        crate::fs::os_error_record(&std::io::Error::last_os_error());
+        return None;
+    }
+    let family = libc::c_int::from(at.ss_family);
+    matches!(family, libc::AF_INET | libc::AF_INET6 | libc::AF_UNIX).then_some(family)
+}
+
+/// `net_adopt_stream(fd)` (`[os.proc.adopt.stream]`): the inherited
+/// connection at `fd`, owned and under a stream's posture, not yet in any
+/// table. Read in the clause's order: the shape (`invalid`), the host
+/// (windows `unsupported`), whether the number was inherited and is no
+/// handle's yet, whether it is a connection, and for 0 whether standard
+/// input has been read ahead (`io`). The questions come first, then the
+/// posture, then the mark, so a refusal takes nothing.
+fn adopt_stream(fd: i64) -> Result<Entry, NetErr> {
+    if fd < 0 || fd == 1 || fd == 2 || fd > i64::from(i32::MAX) {
+        return Err("invalid");
+    }
+    #[cfg(unix)]
+    {
+        let raw = fd as std::os::fd::RawFd;
+        let adoption = crate::adopt::Adoption::begin(raw).ok_or("io")?;
+        let family = connected_stream_family(raw).ok_or("io")?;
+        if raw == 0 && crate::fs::stdin_read_ahead() {
+            return Err("io");
+        }
+        // The mode belongs to the open socket, which the parent's copy
+        // shares: the clause gives a handed end to one process.
+        let ended = !quiet(raw).map_err(|e| host_io(&e))?;
+        if !set_mode_raw(raw, REACTOR_HOST) {
+            return Err(host_io(&std::io::Error::last_os_error()));
+        }
+        let owned = if raw == 0 {
+            adoption.own_off_zero()
+        } else {
+            adoption.own()
+        }
+        .ok_or("io")?;
+        let sock = if family == libc::AF_UNIX {
+            Sock::UnixStream(UnixStream::from(owned))
+        } else {
+            Sock::Stream(TcpStream::from(owned))
+        };
+        Ok(Entry::adopted(sock, ended))
+    }
+    #[cfg(not(unix))]
+    {
+        Err("unsupported")
+    }
+}
+
 /// `accept4(2)` — one call for the connection AND the posture the
 /// runtime puts every stream under (wolf-lang#306, wolf-lang#290,
 /// `[os.net.accept]`). std's accept asks the kernel for
@@ -1094,20 +1233,25 @@ fn accept_unix(l: &UnixListener) -> std::io::Result<(Sock, bool)> {
     l.accept().map(|(s, _)| (Sock::UnixStream(s), false))
 }
 
-/// `O_NONBLOCK` on a raw descriptor this table does not own yet (the
-/// adopt path, wolf-lang#244): `true` when the flag is set afterwards. A
-/// `fcntl` refusal answers `false` and the descriptor is left as it
-/// was.
+/// `O_NONBLOCK`, on or off, on a raw descriptor this table does not own
+/// yet (the adopt paths, wolf-lang#244): `true` when the flag is as asked
+/// afterwards. A `fcntl` refusal answers `false` and the descriptor is
+/// left as it was.
 #[cfg(unix)]
-fn set_nonblocking_raw(raw: std::os::fd::RawFd) -> bool {
+fn set_mode_raw(raw: std::os::fd::RawFd, nonblocking: bool) -> bool {
     // SAFETY: a plain flag read on the caller's number; a bad fd
     // answers -1, never a fault.
     let flags = unsafe { libc::fcntl(raw, libc::F_GETFL) };
     if flags < 0 {
         return false;
     }
+    let want = if nonblocking {
+        flags | libc::O_NONBLOCK
+    } else {
+        flags & !libc::O_NONBLOCK
+    };
     // SAFETY: as above, a flag write.
-    unsafe { libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) == 0 }
+    unsafe { libc::fcntl(raw, libc::F_SETFL, want) == 0 }
 }
 
 /// A net operation's failure: the row tag it raises.
@@ -1516,7 +1660,7 @@ impl NetTable {
             // it — the parent that handed it down is a wolf program
             // whose own copy already carries the flag, or a supervisor
             // that never accepts on it.
-            if !set_nonblocking_raw(raw) {
+            if !set_mode_raw(raw, true) {
                 return Err("io");
             }
             // The kernel confirmed a listening stream socket of `family`;
@@ -2405,6 +2549,18 @@ pub extern "C" fn __wolf_rt_net_adopt_listener(fd: i64) -> i64 {
     crate::fs::os_error_clear();
     match tbl().adopt_listener(fd) {
         Ok(h) => h,
+        Err(t) => -code_of_tag(t),
+    }
+}
+
+/// `net_adopt_stream(fd) -> int ! {invalid, io, unsupported}`
+/// (`[os.proc.adopt.stream]`) — the table handle (>= 0) for an inherited
+/// connection, or `-code`.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_net_adopt_stream(fd: i64) -> i64 {
+    crate::fs::os_error_clear();
+    match adopt_stream(fd) {
+        Ok(e) => tbl().socks.insert(std::sync::Arc::new(e)),
         Err(t) => -code_of_tag(t),
     }
 }
@@ -4972,6 +5128,8 @@ mod tests {
             -net_code::UNSUPPORTED
         );
         assert_eq!(__wolf_rt_net_adopt_listener(3), -net_code::UNSUPPORTED);
+        assert_eq!(__wolf_rt_net_adopt_stream(1), -net_code::INVALID);
+        assert_eq!(__wolf_rt_net_adopt_stream(3), -net_code::UNSUPPORTED);
         let mut two = [7i64; 2];
         assert_eq!(
             unsafe { __wolf_rt_net_pair(two.as_mut_ptr() as i64) },
