@@ -402,6 +402,13 @@ fn a_trait_method_does_not_send_what_it_built_in_a_region_argument() {
     data_does_not_outlive_its_region("sent_out_trait");
 }
 
+/// A type parameter may hold a channel, but this call names its type, and
+/// that type holds none.
+#[test]
+fn a_generic_that_only_uses_its_region_as_scratch_stays_legal() {
+    row("generic_scratch", |_| "exit(0) [total 4008]".to_string());
+}
+
 #[test]
 fn a_break_ends_the_regions_of_the_scopes_it_leaves() {
     data_does_not_outlive_its_region("data_after_break");

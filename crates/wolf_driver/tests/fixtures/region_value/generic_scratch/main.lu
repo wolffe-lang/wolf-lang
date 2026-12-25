@@ -1,0 +1,36 @@
+// Control: a generic function hands its region on to a trait's method, which
+// uses it as scratch and answers a number. No channel is in sight.
+
+trait Worker {
+    fn go(self, r: region) -> int
+}
+
+struct Adder { k: int }
+
+impl Worker for Adder {
+    fn go(self, r: region) -> int {
+        in r {
+            var xs = List[int]()
+            for i in 0..1000 {
+                (mut xs).push(self.k)
+            }
+            xs.len + self.k
+        }
+    }
+}
+
+fn drive[T: Worker](w: T, r: region) -> int {
+    w.go(r)
+}
+
+fn main() -> !int {
+    let w = Adder { k: 2 }
+    var total = 0
+    for k in 0..4 {
+        region a {
+            total += drive(w, a)
+        }
+    }
+    print("total {total}")
+    0
+}
