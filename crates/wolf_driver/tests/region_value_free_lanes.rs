@@ -468,6 +468,72 @@ fn a_proc_does_not_send_data_of_its_region_argument() {
     data_does_not_outlive_a_dropped_region("data_sent_by_proc", 4);
 }
 
+// ---- an operand waits while a later one ends its region ----
+
+#[test]
+fn a_lent_list_is_not_read_after_a_later_argument_ended_its_region() {
+    data_does_not_outlive_its_region("waiting_list");
+}
+
+#[test]
+fn a_receiver_is_not_read_after_an_argument_ended_its_region() {
+    data_does_not_outlive_its_region("waiting_receiver");
+}
+
+#[test]
+fn a_text_argument_is_not_read_after_a_later_one_ended_its_region() {
+    data_does_not_outlive_its_region("waiting_text");
+}
+
+#[test]
+fn an_unnamed_argument_is_not_read_after_a_later_one_ended_its_region() {
+    data_does_not_outlive_its_region("waiting_temporary");
+}
+
+#[test]
+fn a_taken_argument_is_not_read_after_a_later_one_ended_its_region() {
+    data_does_not_outlive_its_region("waiting_taken");
+}
+
+#[test]
+fn a_tuple_element_is_not_kept_after_a_later_one_ended_its_region() {
+    data_does_not_outlive_its_region("waiting_tuple");
+}
+
+/// Refused by wolf; lupin 0.1.64 reads the ended region's text.
+fn waiting_data_lupin_0_1_64_reads(case: &str, answer: &str) {
+    row(case, |name| {
+        if name == "lupin-0.1.64" {
+            format!("exit(0) [{answer}]")
+        } else if name.starts_with("lupin-") {
+            "trap(region-fault) []".to_string()
+        } else {
+            "fail(E1010) [] E1010".to_string()
+        }
+    });
+}
+
+#[test]
+fn an_operand_is_not_read_after_the_other_ended_its_region() {
+    waiting_data_lupin_0_1_64_reads("waiting_operator", "built 5 here tail");
+}
+
+#[test]
+fn a_text_receiver_is_not_read_after_an_argument_ended_its_region() {
+    waiting_data_lupin_0_1_64_reads("waiting_text_method", "true");
+}
+
+#[test]
+fn a_hole_is_not_written_after_a_later_one_ended_its_region() {
+    waiting_data_lupin_0_1_64_reads("waiting_hole", "built 5 here 7");
+}
+
+/// The region ends on the path that leaves, or is another one.
+#[test]
+fn an_operand_whose_region_lives_on_stays_legal() {
+    row("waiting_legal", |_| "exit(0) [14 100 14 9]".to_string());
+}
+
 // ---- the pages themselves, on linux ----
 
 /// `WORK` is one call's body. The witness warms itself with 100 calls, then

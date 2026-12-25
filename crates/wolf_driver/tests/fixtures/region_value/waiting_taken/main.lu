@@ -1,0 +1,29 @@
+// The waiting argument was taken.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn eat(take xs: List[int], i: int) -> int {
+    let n = overwrite()
+    xs[i]
+}
+
+fn main() -> !int {
+    let r = region()
+    let xs = in r { build(0) }
+    print("{eat(take xs, { let q = move r; 500 })}")
+    0
+}

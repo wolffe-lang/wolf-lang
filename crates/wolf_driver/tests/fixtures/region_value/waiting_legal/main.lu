@@ -1,0 +1,66 @@
+// What stays legal: a later argument that leaves by `?`, one that ends
+// another region, and a number already read out.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn five() -> int { 5 }
+
+fn show(s: str, k: int) -> str {
+    let n = overwrite()
+    "{s} {k}"
+}
+
+fn pick(k: int) -> int ! {odd} {
+    if k % 2 == 1 {
+        return odd
+    }
+    k
+}
+
+fn left(k: int) -> int ! {odd} {
+    let r = region() // a value: it outlives the `in` block
+    let s = in r {
+        let n = five()
+        "built {n} here"
+    }
+    show(s, pick(k)?).len
+}
+
+fn add(a: int, b: int) -> int { a + b }
+
+fn number() -> int {
+    let r = region() // a value: it outlives the `in` block
+    let xs = in r { build(7) }
+    add(xs[0], { let q = move r; 2 })
+}
+
+fn other() -> int {
+    let r = region()
+    let a = region()
+    let s = in r {
+        let n = five()
+        "built {n} here"
+    }
+    show(s, { let q = move a; 2 }).len
+}
+
+fn main() -> !int {
+    let a = left(4) else |_| 100
+    let b = left(5) else |_| 100
+    print("{a} {b} {other()} {number()}")
+    0
+}

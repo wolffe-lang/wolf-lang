@@ -1,0 +1,34 @@
+// A later argument ends the region a text argument lives in.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn five() -> int { 5 }
+
+fn show(s: str, k: int) -> str {
+    let n = overwrite()
+    "{s} {k}"
+}
+
+fn main() -> !int {
+    let r = region()
+    let s = in r {
+        let n = five()
+        "built {n} here"
+    }
+    print(show(s, { let q = move r; 7 }))
+    0
+}
