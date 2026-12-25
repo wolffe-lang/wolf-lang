@@ -1,0 +1,6 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 878..1123 name=windows_lines body=Block
+FnDecl 1125..2442 name=main body=Block

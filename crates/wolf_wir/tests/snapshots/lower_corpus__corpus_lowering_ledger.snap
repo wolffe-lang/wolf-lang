@@ -951,6 +951,7 @@ methods/wordcount_par.lu: lowers
 methods/wordcount_serial.lu: lowers
 net/accept_posture.lu: lowers
 net/accept_race.lu: lowers
+net/adopt_stream_rows.lu: lowers
 net/byte_roundtrip.lu: lowers
 net/connect_within_invalid.lu: lowers
 net/connect_within_ok.lu: lowers
@@ -960,6 +961,7 @@ net/echo_roundtrip.lu: lowers
 net/inherit_listener.lu: lowers
 net/line_reader_bytes.lu: lowers
 net/nodelay.lu: lowers
+net/pair_round_trip.lu: lowers
 net/peer_close_after_serve.lu: lowers
 net/read_deadline.lu: lowers
 net/refused_row.lu: lowers
@@ -1002,6 +1004,7 @@ os/signal_reserved_rows.lu: lowers
 os/signal_shell_rows.lu: lowers
 os/signal_supervisor.lu: lowers
 os/spawn_fds_rows.lu: lowers
+os/spawn_fds_socket_rows.lu: lowers
 os/spawn_rows.lu: lowers
 os/term_editor_rows.lu: lowers
 os/term_lf_rows.lu: lowers
