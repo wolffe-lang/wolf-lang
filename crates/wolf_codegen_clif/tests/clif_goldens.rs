@@ -18,8 +18,12 @@ fn clif_of(fixture: &str) -> Option<String> {
         "{}/tests/fixtures/{fixture}.wir",
         env!("CARGO_MANIFEST_DIR")
     );
-    let text = std::fs::read_to_string(&path).expect("read fixture");
-    let module = wolf_wir::parse_module(&text).expect("fixture parses");
+    clif_text(&std::fs::read_to_string(&path).expect("read fixture"))
+}
+
+/// The CLIF of a module written as WIR text.
+fn clif_text(text: &str) -> Option<String> {
+    let module = wolf_wir::parse_module(text).expect("fixture parses");
     wolf_wir::verify_module(&module).expect("fixture verifies");
     let mut backend = match ClifBackend::new() {
         Ok(b) => b,
@@ -50,6 +54,50 @@ fn clif_of(fixture: &str) -> Option<String> {
     let product = Box::new(backend).finish().expect("object emits");
     assert!(!product.bytes.is_empty());
     Some(out)
+}
+
+/// How one `ptr.off` with the given index and scale reaches its address:
+/// (multiplies, the adds).
+fn address_of(index: &str, scale: u32) -> Option<(usize, Vec<String>)> {
+    let clif = clif_text(&format!(
+        "fn @field(ptr, mem.r0, i64) -> i64 {{\n\
+         b0(%p: ptr, %m: mem.r0, %i: i64):\n  \
+         {index}\n  \
+         %q = ptr.off %p, %n, {scale}\n  \
+         %v = load.i64 %q, %m, 1\n  \
+         ret %v\n}}\n"
+    ))?;
+    let adds = clif.lines().filter(|l| l.contains(" = iadd"));
+    let adds = adds.map(|l| l.trim().to_string()).collect();
+    Some((clif.matches(" = imul").count(), adds))
+}
+
+/// A field's offset is a constant and its scale is 1: nothing is left to
+/// multiply at run time.
+#[test]
+fn constant_offset_is_added() {
+    if let Some((multiplies, adds)) = address_of("%n = iconst.i64 9", 1) {
+        assert_eq!(multiplies, 0, "{adds:?}");
+        assert!(adds.len() == 1 && adds[0].ends_with(" = 9"), "{adds:?}");
+    }
+}
+
+/// A constant element's offset is the product, known here.
+#[test]
+fn constant_index_is_scaled_at_compile_time() {
+    if let Some((multiplies, adds)) = address_of("%n = iconst.i64 3", 8) {
+        assert_eq!(multiplies, 0, "{adds:?}");
+        assert!(adds.len() == 1 && adds[0].ends_with(" = 24"), "{adds:?}");
+    }
+}
+
+/// An index known only at run time is still scaled there, once.
+#[test]
+fn computed_index_multiplies_once() {
+    if let Some((multiplies, adds)) = address_of("%n = iadd.wrap %i, %i", 8) {
+        assert_eq!(multiplies, 1, "{adds:?}");
+        assert_eq!(adds.len(), 2, "the index and the address: {adds:?}");
+    }
 }
 
 #[test]
