@@ -632,9 +632,16 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   the region moved on and its new owner ended is E1010, as is data read
   after the region was sent; data read while the new owner is still in
   scope is accepted. The value of a block, an `if` arm or a `match` arm
-  may not live in a region value bound inside it. (Added 2026-12-25 for
-  wolf-lang#1092: both were accepted, and were harmless on native only
-  because the region was never freed.)
+  may not live in a region value bound inside it. **An operand waits for
+  the ones after it** (`[mem.model.order]`): the arguments of a call, its
+  receiver, the two sides of an operator, the parts of a literal and the
+  holes of an interpolation are used together, once the last is evaluated.
+  So a later operand that ends the region an earlier one lives in is
+  E1010 at the earlier one, `at(xs, { let q = move r; 0 })`, whether that
+  one has a name or not. A number already read out of the region is no
+  data of it. (Added 2026-12-25 for wolf-lang#1092: all three were
+  accepted, and were harmless on native only because the region was never
+  freed.)
   **What a callee builds in a region it was passed lives in the caller's
   argument**, not in the region current at the call: `fn make_in(r: region)
   -> List[int] { in r { … } }` answers a list in `r`, so `xs = make_in(a)`
