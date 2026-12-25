@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **A slice takes the list's length once its endpoints have run**
+  (wolf-lang#1528, `[mem.list.slice]`). An endpoint may change the list it
+  slices, as in `xs[0..{ (mut xs).clear(); 4 }]`. The length was read
+  first: the checked machine then panicked, and native and release answered
+  the elements that were left. Such a span now traps `bounds`, as an index
+  does. **Two answers change for programs that ran or trapped before**, on
+  a list of four:
+  - `xs[0..{ (mut xs).push(9); 5 }]` trapped `bounds` and now gives all
+    five elements.
+  - `xs[{ (mut xs).push(9); 1 }..]` gave three elements and now gives four:
+    an open side and `^n` count from the end the endpoints leave.
+
+  A slice whose endpoints do not change the list answers as before. lupin
+  0.1.64 still reads the length first (wolf-interp#468).
 - **Data a function builds in a region it was passed no longer outlives
   that region** (wolf-lang#1505, `[mem.region.escape]`). A function such as
   `fn make_in(r: region) -> List[int] { in r { … } }` answers a list that

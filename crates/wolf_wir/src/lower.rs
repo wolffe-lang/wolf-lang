@@ -3587,6 +3587,15 @@ enum ContinueTo {
     ForLatch(Option<Block>),
 }
 
+/// What a slice's endpoints are resolved against: a length in hand (a
+/// `str`'s or a byte view's, which no endpoint can change), or the list
+/// whose header holds it.
+#[derive(Clone, Copy)]
+enum SliceLen {
+    Known(Value),
+    OfList(Value),
+}
+
 /// s89 — where the byte view being consumed comes from.
 #[derive(Clone, Copy)]
 enum ViewSrc<'t> {
@@ -13613,20 +13622,32 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// origin 0.
     /// `Ok(None)` means an origin shift folded to its overflow trap —
     /// the block is filled and the caller diverges.
+    ///
+    /// The answer is `(lo, hi, len)`. A list's length is read once the
+    /// endpoints have run (`[mem.list.slice]`, wolf-lang#1528), since one
+    /// of them may have changed it; where they only read, reading it first
+    /// is the same and is what a loop over slices already compiled to.
     fn range_endpoints(
         &mut self,
         rn: &'t GreenNode,
-        len: Value,
+        len: SliceLen,
         origin: u8,
-    ) -> R<Option<(Value, Value)>> {
+    ) -> R<Option<(Value, Value, Value)>> {
         let d = RangeExpr::cast(rn).ok_or_else(|| refuse("this index shape", rn.span))?;
         let dots = rn
             .tokens()
             .find(|t| matches!(t.kind, SyntaxKind::DotDot | SyntaxKind::DotDotEq))
             .map(|t| t.span.lo)
             .unwrap_or(rn.span.hi);
+        let (first, late) = match len {
+            SliceLen::Known(n) => (Some(n), None),
+            SliceLen::OfList(hdr) if endpoints_only_read(rn) => (Some(self.list_len_of(hdr)), None),
+            SliceLen::OfList(hdr) => (None, Some(hdr)),
+        };
         let mut lo = self.b.iconst(types::I64, 0);
-        let mut hi = len;
+        let mut hi = first;
+        // The counts of `^n` ends that wait for the length.
+        let (mut lo_back, mut hi_back) = (None, None);
         let mut plain_hi_spelled = false;
         for ep in d.endpoints() {
             let plain = ep.kind != SyntaxKind::FromEndExpr;
@@ -13642,9 +13663,20 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // `len - n` cannot overflow: both are in-range i64s of
                 // a real string; wrap semantics match the checked
                 // subtraction.
-                self.b
-                    .ins(Opcode::IsubWrap, &[len, n], &[types::I64], Aux::None)
-                    .one()
+                match first {
+                    Some(len) => self
+                        .b
+                        .ins(Opcode::IsubWrap, &[len, n], &[types::I64], Aux::None)
+                        .one(),
+                    None => {
+                        if ep.span.lo < dots {
+                            lo_back = Some(n);
+                        } else {
+                            hi_back = Some(n);
+                        }
+                        continue;
+                    }
+                }
             } else {
                 match self.lower_expr(ep)? {
                     Flow::Val(Some(v)) => v,
@@ -13661,10 +13693,27 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     resolved
                 };
             } else {
-                hi = resolved;
+                hi = Some(resolved);
                 plain_hi_spelled = plain;
             }
         }
+        let len = match (first, late) {
+            (Some(n), _) => n,
+            (None, Some(hdr)) => self.list_len_of(hdr),
+            (None, None) => unreachable!("a length is known or a list's"),
+        };
+        let mut back = |n: Value| {
+            self.b
+                .ins(Opcode::IsubWrap, &[len, n], &[types::I64], Aux::None)
+                .one()
+        };
+        if let Some(n) = lo_back {
+            lo = back(n);
+        }
+        if let Some(n) = hi_back {
+            hi = Some(back(n));
+        }
+        let mut hi = hi.unwrap_or(len);
         if d.is_inclusive() && !(origin == 1 && plain_hi_spelled) {
             let one = self.b.iconst(types::I64, 1);
             hi = self
@@ -13672,7 +13721,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 .ins(Opcode::IaddWrap, &[hi, one], &[types::I64], Aux::None)
                 .one();
         }
-        Ok(Some((lo, hi)))
+        Ok(Some((lo, hi, len)))
     }
 
     /// The 1-origin index shift (D61): one CHECKED subtraction, so a
@@ -14011,7 +14060,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 };
                 // Method position: `.get` is origin-free (D61) — 0
                 // whatever scope the call sits in.
-                let Some((lo, hi)) = self.range_endpoints(rn, sl, 0)? else {
+                let Some((lo, hi, _)) = self.range_endpoints(rn, SliceLen::Known(sl), 0)? else {
                     return Ok(Flow::Diverged);
                 };
                 let eu = self.eu_ty_of(e.span)?;
@@ -17772,7 +17821,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             // leaked into value lowering and refused as a range VALUE
             // (the c06 string) — the misattribution #184 records.
             if ix.kind == SyntaxKind::RangeExpr {
-                let Some((lo, hi)) = self.range_endpoints(ix, n, origin)? else {
+                let Some((lo, hi, _)) = self.range_endpoints(ix, SliceLen::Known(n), origin)?
+                else {
                     return Ok(Flow::Diverged);
                 };
                 let lo_ok = self
@@ -17839,7 +17889,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     .filter_map(Arg::value)
                     .find(|v| v.kind == SyntaxKind::RangeExpr)
                     .ok_or_else(|| refuse("str indexing outside range slices (D25)", e.span))?;
-                let Some((lo, hi)) = self.range_endpoints(rn, sl, origin)? else {
+                let Some((lo, hi, _)) = self.range_endpoints(rn, SliceLen::Known(sl), origin)?
+                else {
                     return Ok(Flow::Diverged);
                 };
                 // s77: the domain inline (no `str_get` call), the trap
@@ -17884,8 +17935,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // copy semantics, measured): a new header, each
                 // element pushed from the source buffer in order.
                 if ix.kind == SyntaxKind::RangeExpr {
-                    let n = self.list_len_of(hdr);
-                    let Some((lo, hi)) = self.range_endpoints(ix, n, origin)? else {
+                    let Some((lo, hi, n)) =
+                        self.range_endpoints(ix, SliceLen::OfList(hdr), origin)?
+                    else {
                         return Ok(Flow::Diverged);
                     };
                     let lo_ok = self
@@ -27650,6 +27702,23 @@ fn int_ty(bits: u32) -> TypeId {
         32 => types::I32,
         _ => types::I64,
     }
+}
+
+/// Do a range's endpoints only read? Literals, names, fields and operators
+/// over them cannot change a list; anything else is taken to be able to
+/// (`[mem.list.slice]`, wolf-lang#1528).
+fn endpoints_only_read(n: &GreenNode) -> bool {
+    matches!(
+        n.kind,
+        SyntaxKind::RangeExpr
+            | SyntaxKind::FromEndExpr
+            | SyntaxKind::LiteralExpr
+            | SyntaxKind::PathExpr
+            | SyntaxKind::MemberExpr
+            | SyntaxKind::ParenExpr
+            | SyntaxKind::BinExpr
+            | SyntaxKind::PrefixExpr
+    ) && n.nodes().all(endpoints_only_read)
 }
 
 /// Is this call a task spawn — `<expr>.spawn(fn() { … })`?
