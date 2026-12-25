@@ -25,9 +25,12 @@
   - **Reading data after its region is gone is E1010.** This is data read
     after the region moved to a new owner whose scope has ended, or after
     it was sent, and a block, `if` or `match` whose value lives in a region
-    bound inside it. To repair one, read what you need before the region
-    goes, `copy` the data out while the region is in scope, or bind the
-    region outside the block.
+    bound inside it. It is also an argument, operand or list element that
+    lives in a region which a later part of the same expression ends, as in
+    `at(xs, { let q = move r; 0 })`. To repair one, read what you need
+    before the region goes, `copy` the data out while the region is in
+    scope, bind the region outside the block, or move the region in a
+    statement after the expression.
 - **A function can no longer send data it built in a region it was passed
   when that region ends first** (wolf-lang#1511, `[conc.chan.payload]`).
   `fn emit(r: region, out: channel[str])` may build text in `r` and send
