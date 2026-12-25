@@ -934,3 +934,88 @@ pub(crate) fn facts_on(f: &Function, v: crate::ir::Value) -> Vec<crate::facts::F
         .map(|(id, _)| id)
         .collect()
 }
+
+/// The pass manager's audit, tested with passes that lie (wolf-lang#1188):
+/// a fact about a live subject cannot be given up without a true reason.
+#[cfg(test)]
+mod custody_tests {
+    use super::*;
+    use crate::facts::FactKind;
+    use crate::ops::Opcode;
+
+    /// `%a` and `%b` live to the end; `%y` is used by nothing but its fact.
+    const SRC: &str = "fn @f(mut ptr, ptr, i64) -> i64 {\n  \
+        fact noalias %a %b : excl.mut\n  \
+        fact noalias %a %y : excl.mut\n\
+        b0(%a: ptr, %b: ptr, %n: i64):\n  \
+        %y = ptr.off %b, %n, 8\n  \
+        ret %n\n\
+        }\n";
+
+    /// Run `pass` under the manager: how many facts are left, or the
+    /// refusal.
+    fn managed(
+        pass: impl FnOnce(&mut Function, &mut PassCtx) -> bool,
+    ) -> Result<usize, VerifyError> {
+        let mut m = crate::parse_module(SRC).expect("fixture parses");
+        verify_module(&m).expect("fixture verifies");
+        let fid = m.funcs.keys().next().expect("one function");
+        run_managed(&mut m, fid, "probe", true, |f, _view, ctx| pass(f, ctx))?;
+        Ok(m.funcs[fid].facts.iter().count())
+    }
+
+    fn refusal(result: Result<usize, VerifyError>, says: &str) {
+        let err = result.expect_err("the pass manager must refuse this pass");
+        assert_eq!(err.class, ErrClass::DroppedFact);
+        assert!(err.msg.contains(says), "{}", err.msg);
+    }
+
+    #[test]
+    fn false_deleted_claim_is_refused() {
+        let got = managed(|f, ctx| {
+            let id = f.facts.keys().next().expect("a fact");
+            ctx.invalidate(id, Invalidation::ValueDeleted);
+            true
+        });
+        refusal(got, "its subject value still exists");
+    }
+
+    #[test]
+    fn silent_drop_is_refused() {
+        let got = managed(|f, _ctx| {
+            f.facts = crate::entity::PrimaryMap::new();
+            true
+        });
+        refusal(got, "without a justified invalidation");
+    }
+
+    #[test]
+    fn silent_change_is_refused() {
+        let got = managed(|f, _ctx| {
+            let id = f.facts.keys().next().expect("a fact");
+            let FactKind::Noalias(a, b) = f.facts[id].kind else {
+                panic!("a noalias fact");
+            };
+            f.facts[id].kind = FactKind::Noalias(b, a);
+            true
+        });
+        refusal(got, "without a justified invalidation");
+    }
+
+    /// A fact whose OTHER pointer died needs no claim: compaction drops it.
+    /// The fact about two live pointers stays.
+    #[test]
+    fn dead_other_pointer_is_accepted() {
+        let got = managed(|f, _ctx| {
+            let b = f.entry().expect("a body");
+            let insts = f.blocks[b].insts.clone();
+            let kept = insts
+                .into_iter()
+                .filter(|&i| f.insts[i].op != Opcode::PtrOff)
+                .collect();
+            f.blocks[b].insts = kept;
+            true
+        });
+        assert_eq!(got.expect("an honest loss"), 1);
+    }
+}
