@@ -1,0 +1,51 @@
+//! member: false
+//! `[os.net.pair]`: a pair at the process's descriptor limit, which the
+//! test lowers. With one number left a pair cannot be made: `io` with the
+//! host's number, fifty times, and the one number is still there for a
+//! file afterwards, so no failure kept an end. With two left it is made.
+
+fn main() -> !int {
+    fs_write_text("plain", "x")?
+    let held = List[int]()
+    var full = false
+    while !full && held.len < 100000 {
+        let f = fs_open("plain") else |_| {
+            full = true
+            0 - 1
+        }
+        if !full { (mut held).push(f) }
+    }
+    fs_close(held[0])?
+    var refused = 0
+    var number = 0
+    for _ in 0..50 {
+        let (a, b) = net_pair() else |e| {
+            number = os_error()
+            match e {
+                io => { refused += 1 },
+                _ => {},
+            }
+            (0 - 1, 0 - 1)
+        }
+        if a >= 0 {
+            net_close(a)?
+            net_close(b)?
+        }
+    }
+    let one = fs_open("plain") else |_| 0 - 1
+    fs_close(held[1])?
+    let two = if one >= 0 {
+        fs_close(one)?
+        let (a, b) = net_pair() else |_| (0 - 1, 0 - 1)
+        a >= 0 && b >= 0
+    } else {
+        false
+    }
+    for i in 2..held.len {
+        fs_close(held[i])?
+    }
+    print("one left: {refused} refusals, number {number}")
+    print("the one is still there: {one >= 0}")
+    print("two left: {two}")
+    0
+}
