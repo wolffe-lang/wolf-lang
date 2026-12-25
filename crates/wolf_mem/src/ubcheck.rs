@@ -910,6 +910,20 @@ impl NetSock {
         }
     }
 
+    /// A duplicate (close-on-exec) of the socket's descriptor, for a
+    /// child's map (`[os.proc.fds]`).
+    #[cfg(unix)]
+    fn duplicate(&self) -> std::io::Result<std::fs::File> {
+        use std::os::fd::AsFd as _;
+        let fd = match self {
+            NetSock::Listener(l) => l.as_fd(),
+            NetSock::Stream(s) => s.as_fd(),
+            NetSock::UnixListener(l, _) => l.as_fd(),
+            NetSock::UnixStream(s) => s.as_fd(),
+        };
+        fd.try_clone_to_owned().map(std::fs::File::from)
+    }
+
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         use std::io::Read as _;
         match self {
@@ -9619,6 +9633,17 @@ impl<'t> Machine<'t> {
         }
     }
 
+    /// One source of a descriptor map as a duplicate the spawn holds
+    /// (`[os.proc.fds]`, `wolf_rt::os::source_of`'s twin): a file handle's,
+    /// or with bit 61 set a net handle's. `None` is the `io` row.
+    fn map_source(&mut self, h: i64) -> Option<std::fs::File> {
+        #[cfg(unix)]
+        if h & READY_NET != 0 {
+            return self.sock(h & !READY_NET)?.duplicate().ok();
+        }
+        self.fs_handle(h).and_then(|f| f.try_clone().ok())
+    }
+
     /// Is `fd` a live handle in the machine's table? A closed or
     /// forged one is the `io` row, never a trap.
     fn fd_open(&self, fd: i64) -> bool {
@@ -11401,7 +11426,7 @@ impl<'t> Machine<'t> {
                 for &(t, s) in &entries {
                     match s {
                         None => placed.push((t, None)),
-                        Some(h) => match self.fs_handle(h).and_then(|f| f.try_clone().ok()) {
+                        Some(h) => match self.map_source(h) {
                             None => return Ok(tag("io")),
                             Some(f) => placed.push((t, Some(f))),
                         },
@@ -11581,7 +11606,7 @@ impl<'t> Machine<'t> {
                 for &(t, s) in &entries {
                     match s {
                         None => placed.push((t, None)),
-                        Some(h) => match self.fs_handle(h).and_then(|f| f.try_clone().ok()) {
+                        Some(h) => match self.map_source(h) {
                             None => return Ok(tag("io")),
                             Some(f) => placed.push((t, Some(f))),
                         },
@@ -11652,7 +11677,7 @@ impl<'t> Machine<'t> {
                 for &(t, s) in &entries {
                     match s {
                         None => placed.push((t, None)),
-                        Some(h) => match self.fs_handle(h).and_then(|f| f.try_clone().ok()) {
+                        Some(h) => match self.map_source(h) {
                             None => return Ok(tag("io")),
                             Some(f) => placed.push((t, Some(f))),
                         },
@@ -12172,7 +12197,7 @@ impl<'t> Machine<'t> {
                 for &(t, s) in &map {
                     match s {
                         None => placed.push((t, None)),
-                        Some(h) => match self.fs_handle(h).and_then(|f| f.try_clone().ok()) {
+                        Some(h) => match self.map_source(h) {
                             None => return Ok(tag("io")),
                             Some(f) => placed.push((t, Some(f))),
                         },

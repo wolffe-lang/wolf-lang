@@ -1462,6 +1462,20 @@ pub fn map_of(flat: &[i64]) -> Result<Vec<(i64, Option<i64>)>, ProcErr> {
     Ok(out)
 }
 
+/// One source of a map as a descriptor of the caller's own, held until the
+/// spawn or the exec returns, so a handle another task closes meanwhile
+/// cannot have its number reused under the map (`[os.proc.fds]`): a file
+/// handle's duplicate, or, with bit 61 set ([`crate::ready::NET`]), a net
+/// handle's. The two tables number their handles apart, so the bit is what
+/// tells file 3 from socket 3. `None` is a closed or forged handle (`io`).
+pub(crate) fn source_of(h: i64) -> Option<std::fs::File> {
+    #[cfg(unix)]
+    if h & crate::ready::NET != 0 {
+        return crate::net::dup_of(h & !crate::ready::NET).map(std::fs::File::from);
+    }
+    crate::fs::dup_of(h)
+}
+
 /// `os_wait_poll`'s stop (wolf-lang#771, `[os.proc.poll]`): `256 + N` for a child
 /// stopped by host signal N — above every exit code (0..255) and apart
 /// from every end by signal (`-N`), so no status means two things.
@@ -1590,7 +1604,7 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_fds(ep: i64, el: i64, args: i64, map
     for &(t, s) in &entries {
         let src = match s {
             None => None,
-            Some(h) => match crate::fs::dup_of(h) {
+            Some(h) => match source_of(h) {
                 None => return -proc_code::IO,
                 Some(f) => {
                     let fd = raw_of(&f);
@@ -1682,7 +1696,7 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_job(
     for &(t, s) in &entries {
         let src = match s {
             None => None,
-            Some(h) => match crate::fs::dup_of(h) {
+            Some(h) => match source_of(h) {
                 None => return -proc_code::IO,
                 Some(f) => {
                     let fd = raw_of(&f);
@@ -1768,7 +1782,7 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_session(
     for &(t, s) in &entries {
         let src = match s {
             None => None,
-            Some(h) => match crate::fs::dup_of(h) {
+            Some(h) => match source_of(h) {
                 None => return -proc_code::IO,
                 Some(f) => {
                     let fd = raw_of(&f);
@@ -2843,6 +2857,47 @@ mod tests {
 
     /// A descriptor above 2: the child reads 5, which this process
     /// filled; and a closed entry is closed in the child.
+    #[cfg(unix)]
+    #[test]
+    fn a_map_tells_a_socket_from_a_file_by_its_mark() {
+        let mut two = [0i64; 2];
+        let rc = unsafe { crate::net::__wolf_rt_net_pair(two.as_mut_ptr() as i64) };
+        assert_eq!(rc, crate::net::net_code::OK);
+        let mark = crate::ready::NET;
+        let is_socket = |source: i64| {
+            let h = spawn_fds_shim("/bin/sh", &["-c", "test -S /dev/fd/5"], &[5, source]);
+            assert!(h >= 0, "spawn: {h}");
+            let mut out = [0i64; 1];
+            let rc = unsafe { __wolf_rt_os_wait(h, out.as_mut_ptr() as i64) };
+            assert_eq!(rc, proc_code::OK);
+            out[0] == 0
+        };
+        assert!(is_socket(two[0] + mark), "the pair's end");
+        let file = crate::fs::mint_file(std::fs::File::open("/dev/null").unwrap());
+        assert!(!is_socket(file), "a file, unmarked");
+        let ghost = "wolf-no-such-program";
+        assert_eq!(
+            spawn_fds_shim(ghost, &[], &[5, two[1] + mark]),
+            -proc_code::NOT_FOUND,
+            "a live source gets as far as the program"
+        );
+        assert_eq!(
+            crate::net::__wolf_rt_net_close(two[1]),
+            crate::net::net_code::OK
+        );
+        for dead in [two[1] + mark, 99_999 + mark, two[0] + mark + (1 << 62)] {
+            assert_eq!(
+                spawn_fds_shim(ghost, &[], &[5, dead]),
+                -proc_code::IO,
+                "{dead}"
+            );
+        }
+        assert_eq!(
+            crate::net::__wolf_rt_net_close(two[0]),
+            crate::net::net_code::OK
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn spawn_fds_places_five_and_closes_two() {

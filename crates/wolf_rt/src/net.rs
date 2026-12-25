@@ -2107,12 +2107,13 @@ fn peer_cred_of(raw: std::os::fd::RawFd) -> std::io::Result<(i64, i64, i64)> {
     }
 }
 
-/// wolf-lang#1102 (`[os.ready.wait]`): a duplicate (close-on-exec) of the descriptor
+/// wolf-lang#1102 (`[os.ready.wait]`; a map's source too, `[os.proc.fds]`):
+/// a duplicate (close-on-exec) of the descriptor
 /// behind a live net handle, made under the table lock so a close by
 /// another task cannot let its number be reused while a wait holds it.
 /// `None`: a closed or forged handle, or a duplicate the host will not
 /// make (its number in `os_error()`).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(unix)]
 pub(crate) fn dup_of(h: i64) -> Option<std::os::fd::OwnedFd> {
     use std::os::fd::FromRawFd as _;
     let mut t = tbl();
