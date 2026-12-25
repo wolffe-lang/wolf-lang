@@ -1292,6 +1292,9 @@ fn compile_native_inner(
         };
         if stop {
             wolf_diag::sort_diagnostics(pending);
+            if rayon::current_num_threads() == 1 {
+                pending.reverse();
+            }
             render(sources, pending);
             return Err(BuildStop::Errors(first_reported_code(pending)));
         }
