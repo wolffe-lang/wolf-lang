@@ -341,6 +341,11 @@ pub const PRELUDE: &[Ambient] = &[
     // wolf-lang#847 (wolf-lang#815, `[os.proc.adopt]`): the adopt half for any
     // inherited descriptor, as an fs handle — `fs`-tagged with the family.
     host("fs_adopt"),
+    // `[os.proc.adopt.stream]`, `[os.net.pair]`: the adopt half for an
+    // inherited connection, and a connected pair to hand one end of —
+    // `net`-tagged with the family.
+    host("net_adopt_stream"),
+    host("net_pair"),
     // wolf-lang#240 (#127): readiness over a set, `[os.net.wait]` — the
     // primitive a spawn-free serving loop blocks on.
     host("net_wait"),

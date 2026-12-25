@@ -213,7 +213,9 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         | "net_wait" | "net_writev" | "net_writev_head" | "net_nodelay"
         // wolf-lang#1102 (`[os.net.write.some]`, `[os.net.peer.cred]`): the send that
         // counts and the peer's credentials, with the family.
-        | "net_write_some" | "net_peer_cred" => SandboxCategory::Net,
+        | "net_write_some" | "net_peer_cred"
+        // `[os.proc.adopt.stream]`, `[os.net.pair]`: with the family.
+        | "net_adopt_stream" | "net_pair" => SandboxCategory::Net,
         // The `73ea338` os/env builtin tier: `env` is I13's capability for
         // the environment family plus the process-context reads
         // (`os_cwd` — machine state that differs per host); `exec`
