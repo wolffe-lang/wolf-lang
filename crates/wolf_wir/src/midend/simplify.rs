@@ -20,6 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::facts::Just;
 use crate::ir::{Aux, Block, FuncId, Function, Inst, Module, Value};
 use crate::ops::{IntCc, Opcode, TrapKind};
 use crate::peephole_rules::{self, Rewrite};
@@ -124,6 +125,18 @@ fn gvn_fold_round(
     let mut owner: HashMap<Value, Block> = HashMap::new(); // first result -> defining block
     let mut repl: HashMap<Value, Value> = HashMap::new();
     let mut changed = false;
+    // A guard a fact cites feeds exactly one branch, and the verifier
+    // holds it to that. Two equal guards in one chain would merge into a
+    // value feeding two, so a cited guard is never numbered: neither
+    // replaced nor offered as a replacement (wolf-lang#1188).
+    let guards: HashSet<Value> = f
+        .facts
+        .values()
+        .filter_map(|fd| match fd.just {
+            Just::Guard(g) => Some(g),
+            _ => None,
+        })
+        .collect();
 
     for &b in &order {
         let insts = f.blocks[b].insts.clone();
@@ -251,6 +264,10 @@ fn gvn_fold_round(
                 && let Some(ak) = aux_key(f, f.insts[inst].aux)
             {
                 let res = f.vpool.get(f.insts[inst].results);
+                if guards.contains(&res[0]) {
+                    kept.push(inst);
+                    continue;
+                }
                 let key = Key {
                     op,
                     args: f.vpool.get(f.insts[inst].args),
