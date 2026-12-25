@@ -202,6 +202,44 @@ fn dynamic_checked_add_traps() {
     );
 }
 
+/// Element 3 of 8-byte elements is byte 24, however the address is made.
+/// Byte 24 holds 1 until the store through the constant index.
+#[test]
+fn constant_index_reads_its_element() {
+    let Some((code, stderr)) = run_wir(
+        "constindex",
+        "fn @main() -> i64 {\n\
+         b0:\n  %size = iconst.i64 32\n  %one = iconst.i64 1\n  \
+         %three = iconst.i64 3\n  %end = iconst.i64 24\n  \
+         %answer = iconst.i64 42\n  \
+         %p: ptr, %m: mem.r0 = stack.alloc %size\n  \
+         %byte = ptr.off %p, %end, 1\n  %a = store.i64 %one, %byte, %m\n  \
+         %elem = ptr.off %p, %three, 8\n  %b = store.i64 %answer, %elem, %a\n  \
+         %read = load.i64 %byte, %b\n  ret %read\n}\n",
+    ) else {
+        return;
+    };
+    assert_eq!(code, 42, "{stderr}");
+}
+
+/// A negative constant offset keeps its sign.
+#[test]
+fn negative_constant_offset_reaches_back() {
+    let Some((code, stderr)) = run_wir(
+        "negoffset",
+        "fn @main() -> i64 {\n\
+         b0:\n  %size = iconst.i64 16\n  %five = iconst.i64 5\n  \
+         %eight = iconst.i64 8\n  %back = iconst.i64 -8\n  \
+         %p: ptr, %m: mem.r0 = stack.alloc %size\n  \
+         %a = store.i64 %five, %p, %m\n  \
+         %q = ptr.off %p, %eight, 1\n  %r = ptr.off %q, %back, 1\n  \
+         %read = load.i64 %r, %a\n  ret %read\n}\n",
+    ) else {
+        return;
+    };
+    assert_eq!(code, 5, "{stderr}");
+}
+
 /// Dynamic division by zero through the explicit zero check.
 #[test]
 fn dynamic_div_zero_traps() {
