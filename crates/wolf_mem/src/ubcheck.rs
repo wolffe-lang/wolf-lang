@@ -1731,6 +1731,11 @@ struct Machine<'t> {
     /// `eof` deterministically.
     stdin: String,
     stdin_pos: usize,
+    /// Has the program called `read_line`? A compiled program's may have
+    /// read past its line, so descriptor 0 is not adopted after one
+    /// (`[os.proc.adopt.stream]`); this machine's never touches the
+    /// descriptor and answers the same row.
+    read_line_ran: bool,
     /// Open file handles (s38 fs tier): index = the `int` fd wolf code
     /// holds; `None` after close.
     files: Vec<Option<std::fs::File>>,
@@ -3337,6 +3342,7 @@ impl<'t> Machine<'t> {
             last_os_error: 0,
             stdin: String::new(),
             stdin_pos: 0,
+            read_line_ran: false,
             files: Vec::new(),
             stream_cursors: HashMap::new(),
             stream_next: -1,
@@ -7481,6 +7487,7 @@ impl<'t> Machine<'t> {
         let path_arg = |i: usize| -> Option<String> { str_arg(i).map(|p| resolve_in(&base, p)) };
         match name {
             "read_line" => {
+                self.read_line_ran = true;
                 if self.stdin_pos >= self.stdin.len() {
                     return Ok(tag("eof"));
                 }
@@ -9849,6 +9856,39 @@ impl<'t> Machine<'t> {
             // (the s134 records rule: the record names the construct;
             // `os_spawn_with`'s non-empty set is the other half).
             "net_adopt_listener" => self.refuse("listener adoption in checked execution", span),
+            // `[os.proc.adopt.stream]`: the `wolf` process's own inherited
+            // connection into this machine's socket table, as `fs_adopt`
+            // takes a file: a child this program was handed one by, or was
+            // started with one by, is this process. The rows are
+            // `wolf_rt::net::adopt_stream`'s, in its order.
+            "net_adopt_stream" => {
+                let Some(fd) = int_arg(0) else {
+                    return self.refuse("this net call shape", span);
+                };
+                if fd < 0 || fd == 1 || fd == 2 || fd > i64::from(i32::MAX) {
+                    return Ok(tag("invalid"));
+                }
+                #[cfg(unix)]
+                {
+                    match checked_adopt_stream(fd as std::os::fd::RawFd, self.read_line_ran) {
+                        Err(e) => {
+                            if let Some(e) = e {
+                                fs_host_error(&e);
+                            }
+                            Ok(tag("io"))
+                        }
+                        Ok(s) => {
+                            let h = self.socks.len() as i64;
+                            self.socks.push(Some(s));
+                            Ok(Flow::Val(Value::Int(h)))
+                        }
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    Ok(tag("unsupported"))
+                }
+            }
             // `[os.net.pair]`: a real host pair, both ends in the machine's
             // socket table (close-on-exec, as std makes them), so every
             // stream call serves them. The pair is `os_pipe`'s tuple.
@@ -14754,8 +14794,9 @@ impl<'t> Machine<'t> {
             | "net_connect_addrs_until" | "net_read_bytes_until" | "net_write_bytes_until"
             // s290: the send that counts and the peer's credentials.
             | "net_write_some" | "net_peer_cred"
-            // `[os.net.pair]`: two connected streams.
-            | "net_pair"
+            // `[os.net.pair]`, `[os.proc.adopt.stream]`: two connected
+            // streams, and an inherited one.
+            | "net_pair" | "net_adopt_stream"
             | "net_read" | "net_write" | "net_read_bytes" | "net_write_bytes" | "net_close"
             | "net_deadline" | "net_writev" | "net_writev_head" | "net_nodelay" => {
                 let mut argv = Vec::new();
@@ -17829,6 +17870,127 @@ fn checked_send_now(sock: &mut NetSock, bytes: &[u8]) -> std::io::Result<usize> 
         let _ = s.set_nonblocking(false);
         r
     }
+}
+
+/// `[os.proc.adopt.stream]`: `wolf_rt::net::adopt_stream`'s questions and
+/// takes, mirrored by hand (the runtime is no dependency of this crate).
+/// `Err(None)` is an `io` the machine decided, `Err(Some)` one the host did.
+/// Two postures differ and no row does: this machine's sockets block, so a
+/// mode the parent left non-blocking is cleared, and the `wolf` process
+/// ignores `SIGPIPE`, so nothing has to keep a send from raising it.
+#[cfg(unix)]
+fn checked_adopt_stream(
+    raw: std::os::fd::RawFd,
+    read_line_ran: bool,
+) -> Result<NetSock, Option<std::io::Error>> {
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+    let host = || Some(std::io::Error::last_os_error());
+    // SAFETY: F_GETFD reads the descriptor's flags.
+    let flags = unsafe { libc::fcntl(raw, libc::F_GETFD) };
+    if flags < 0 {
+        return Err(host());
+    }
+    if flags & libc::FD_CLOEXEC != 0 {
+        return Err(None);
+    }
+    let mut ty: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+    // SAFETY: a live c_int and its length.
+    let rc = unsafe {
+        libc::getsockopt(
+            raw,
+            libc::SOL_SOCKET,
+            libc::SO_TYPE,
+            (&raw mut ty).cast(),
+            &mut len,
+        )
+    };
+    if rc != 0 {
+        return Err(host());
+    }
+    if ty != libc::SOCK_STREAM {
+        return Err(None);
+    }
+    // SAFETY: a zeroed sockaddr_storage is a valid receive buffer.
+    let mut at: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+    // SAFETY: a valid buffer and its length.
+    if unsafe { libc::getpeername(raw, (&raw mut at).cast(), &mut len) } != 0 {
+        // A peer that has closed is forgotten on macOS and PAX: a look
+        // that takes nothing says whether there was one.
+        let no_peer = host();
+        let mut byte = 0u8;
+        // SAFETY: one writable byte; the look never waits.
+        let n = unsafe {
+            libc::recv(
+                raw,
+                (&raw mut byte).cast(),
+                1,
+                libc::MSG_PEEK | libc::MSG_DONTWAIT,
+            )
+        };
+        let reset = std::io::Error::last_os_error().raw_os_error() == Some(libc::ECONNRESET);
+        if n < 0 && !reset {
+            return Err(no_peer);
+        }
+    }
+    let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+    // SAFETY: as above.
+    if unsafe { libc::getsockname(raw, (&raw mut at).cast(), &mut len) } != 0 {
+        return Err(host());
+    }
+    let family = libc::c_int::from(at.ss_family);
+    if !matches!(family, libc::AF_INET | libc::AF_INET6 | libc::AF_UNIX) {
+        return Err(None);
+    }
+    if raw == 0 && read_line_ran {
+        return Err(None);
+    }
+    // SAFETY: a status-flag read and write on an open descriptor.
+    unsafe {
+        let mode = libc::fcntl(raw, libc::F_GETFL);
+        if mode < 0 || libc::fcntl(raw, libc::F_SETFL, mode & !libc::O_NONBLOCK) < 0 {
+            return Err(host());
+        }
+    }
+    let owned = if raw == 0 {
+        // The connection moves to a number of this process's own, and the
+        // null device takes 0.
+        let null = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/null")
+            .map_err(Some)?;
+        // SAFETY: a duplicate of an open descriptor.
+        let moved = unsafe { libc::fcntl(0, libc::F_DUPFD_CLOEXEC, 3) };
+        if moved < 0 {
+            return Err(host());
+        }
+        // SAFETY: a fresh descriptor this call owns.
+        let moved = unsafe { OwnedFd::from_raw_fd(moved) };
+        // SAFETY: two open descriptors.
+        if unsafe { libc::dup2(null.as_raw_fd(), 0) } < 0 {
+            return Err(host());
+        }
+        moved
+    } else {
+        // SAFETY: F_SETFD on an open descriptor.
+        if unsafe { libc::fcntl(raw, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
+            return Err(host());
+        }
+        // SAFETY: an open descriptor nothing in this process held (it was
+        // not close-on-exec until the line above).
+        unsafe { OwnedFd::from_raw_fd(raw) }
+    };
+    Ok(if family == libc::AF_UNIX {
+        NetSock::UnixStream(std::os::unix::net::UnixStream::from(owned))
+    } else {
+        let s = std::net::TcpStream::from(owned);
+        // The family's default; a connection already over refuses it, and
+        // has no write left to hold back.
+        let _ = s.set_nodelay(true);
+        NetSock::Stream(s)
+    })
 }
 
 /// s290 (`[os.net.peer.cred]`): the peer's credentials of the `AF_UNIX`
