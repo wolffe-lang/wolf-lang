@@ -182,6 +182,7 @@ struct RegionArg {
 }
 
 /// wolf-lang#1092: an operand that was evaluated and not used yet.
+#[derive(Clone)]
 struct Waiting {
     /// The sites its value may name.
     sites: Vec<SiteId>,
@@ -8163,13 +8164,42 @@ impl<'t> Lowerer<'t> {
             v.lent = self.lent_of_place(p, sp);
             v
         });
+        // wolf-lang#1092: a guard runs before the arms below it are tested,
+        // so what it ends is gone for them. The walk fans every arm out of
+        // the scrutinee; a guard that ends a region also leads to each arm
+        // below it, and the next one that tests the scrutinee reads it again.
+        let again = scrut_val
+            .clone()
+            .map(|v| self.scalar_strip(d.scrutinee().and_then(|s| self.expr_ty(s.span)), v))
+            .or_else(|| temp_val.clone())
+            .zip(d.scrutinee())
+            .map(|(v, s)| Waiting {
+                sites: v.reads(),
+                span: s.span,
+                seen: self.region_ends.len(),
+            });
+        let mut guard_failed: Vec<BlockId> = Vec::new();
+        let mut test_again = false;
+        let mut revived = false;
         let fan = self.cur;
         let join = self.new_block();
         let mut out = Val::none();
         for arm in d.arms() {
             let arm_block = self.new_block();
             self.goto(fan, arm_block);
+            for &failed in &guard_failed {
+                self.goto(failed, arm_block);
+            }
             self.cur = arm_block;
+            if test_again
+                && (revived
+                    || arm
+                        .pattern()
+                        .is_some_and(|p| p.kind != SyntaxKind::WildcardPat))
+            {
+                test_again = false;
+                self.use_waiting_operands(again.iter().cloned().collect());
+            }
             self.push_scope();
             let mut moved_scrut = false;
             if let Some(pat) = arm.pattern() {
@@ -8233,7 +8263,24 @@ impl<'t> Lowerer<'t> {
                 // feeding the wrapper to the walker refused honestly —
                 // now the condition itself evaluates).
                 if let Some(cond) = guard.nodes().find(|n| wolf_ast::is_expr_kind(n.kind)) {
+                    let seen = self.region_ends.len();
                     self.eval_value(cond)?;
+                    if self.region_ends.len() > seen {
+                        let failed = self.new_block();
+                        let passed = self.new_block();
+                        self.goto(self.cur, failed);
+                        self.goto(self.cur, passed);
+                        self.cur = failed;
+                        // The binding above takes its piece only when the
+                        // arm is taken.
+                        if moved_scrut && let Some((place, span)) = scrut_place {
+                            self.push(Stmt::Init { place, span });
+                            revived = true;
+                        }
+                        guard_failed.push(failed);
+                        test_again = true;
+                        self.cur = passed;
+                    }
                 }
             }
             if let Some(body) = arm.body() {
