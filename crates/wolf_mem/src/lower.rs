@@ -9872,7 +9872,11 @@ impl<'t> Lowerer<'t> {
                     // s229 (#665): and may send through them.
                     self.arg_sends = self.val_of_place(place, v.span).sends;
                     if sent {
-                        let mut pv = self.val_of_place(place, v.span);
+                        // wolf-lang#1523 (`[mem.region.scalar]`): a place's
+                        // sites are its whole root's, and a number read out
+                        // of a list (`xs.len`, `xs[0]`) is none of them.
+                        let pv = self.val_of_place(place, v.span);
+                        let mut pv = self.scalar_strip(self.expr_ty(v.span), pv);
                         pv.lent = self.lent_of_place(place, v.span);
                         self.demand_sent_outlives_frame(&pv, v.span);
                     }
