@@ -272,7 +272,7 @@ def archive(root, path, partial):
     top = path.name.removesuffix(".tar.gz")
     lib = "wolf_rt.lib" if family(target) == "windows" else "libwolf_rt.a"
     libs = [(lib, target)] + ([("libwolf_rt_none.a", "x86_64-unknown-none")] if kind == "wolf" else [])
-    names = [RUNTIME_FILE] + ([COMPILER_FILE] if kind == "wolf" else [])
+    names = [RUNTIME_FILE]
     needs_start = kind == "wolf" and target.endswith("-linux-gnu")
     with tarfile.open(path) as t:
         held = {x.name.removeprefix("./"): x for x in t.getmembers() if x.isfile()}
