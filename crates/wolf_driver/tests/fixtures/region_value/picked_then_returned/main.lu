@@ -1,0 +1,51 @@
+// One of two regions, picked by an `if`, goes back to the caller, and no
+// region made afterwards is the same one.
+
+fn fill(r: region) -> int {
+    var n = 0
+    in r {
+        var xs = List[int]()
+        for i in 0..1000 {
+            (mut xs).push(i)
+        }
+        n = xs.len
+    }
+    n
+}
+
+fn pick(k: int) -> region {
+    let a = region()
+    let b = region()
+    let n = fill(a) + fill(b)
+    let q = if k % 2 == 0 {
+        a
+    } else {
+        b
+    }
+    q
+}
+
+fn work(k: int) -> int {
+    let r = pick(k)
+    let s = region()
+    let t = region()
+    let n = fill(r)
+    let held = region_bytes(r)
+    let m = fill(s) + fill(t)
+    n + region_bytes(r) - held
+}
+
+fn main() -> int {
+    let before = live_region_bytes()
+    var total = 0
+    for k in 0..100 {
+        total += work(k)
+    }
+    let first = live_region_bytes() - before
+    for k in 0..100 {
+        total += work(k)
+    }
+    let second = live_region_bytes() - before
+    print("total {total} held {first} {second}")
+    0
+}

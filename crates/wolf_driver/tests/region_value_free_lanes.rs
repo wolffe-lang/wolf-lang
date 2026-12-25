@@ -172,6 +172,16 @@ fn a_frozen_region_is_kept() {
     });
 }
 
+/// The callee froze it, so the caller's binding ends without freeing it.
+#[test]
+fn a_frozen_region_a_callee_returned_is_kept() {
+    row("frozen_returned", |name| match name {
+        "checked" => held(200, 1_600_000, 3_200_000),
+        n if n.starts_with("lupin-") => held(200, 3_273_600, 6_547_200),
+        _ => held(200, 3_174_400, 6_348_800),
+    });
+}
+
 // ---- the region never leaves the scope that made it ----
 
 #[test]
@@ -229,6 +239,13 @@ fn a_region_moved_to_an_inner_scope_is_freed_once() {
 #[test]
 fn the_region_an_if_did_not_choose_is_freed_too() {
     holds_nothing("if_value", 200_000);
+}
+
+/// The check no longer knows which region `q` holds; the return moves it
+/// all the same.
+#[test]
+fn a_region_an_if_picked_is_freed_by_the_caller_it_goes_to() {
+    holds_nothing("picked_then_returned", 200_000);
 }
 
 #[test]
