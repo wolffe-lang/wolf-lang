@@ -2104,11 +2104,19 @@ impl<'a, 'b> Tx<'a, 'b> {
                     return Err(ice("ptr.off without scale"));
                 };
                 let p = self.scalar(args[0])?;
-                let i = self.scalar(args[1])?;
                 // The index is i64 in WIR ([mem] lowering); scale is a
-                // positive immediate.
-                let scaled = self.b.ins().imul_imm_s(i, scale as i64);
-                let r = self.b.ins().iadd(p, scaled);
+                // positive immediate. This tier runs no optimizer, so a
+                // constant index (every struct field) is scaled here and
+                // reaches the instruction as a displacement; the product
+                // wraps as the multiply would.
+                let r = if let Some(n) = self.const_of(args[1]) {
+                    let off = n.wrapping_mul(scale as i64);
+                    self.b.ins().iadd_imm_s(p, off)
+                } else {
+                    let i = self.scalar(args[1])?;
+                    let scaled = self.b.ins().imul_imm_s(i, scale as i64);
+                    self.b.ins().iadd(p, scaled)
+                };
                 self.vals.insert(results[0], Repr::Scalar(r));
             }
             Opcode::Load => {
