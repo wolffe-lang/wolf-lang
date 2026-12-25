@@ -4295,6 +4295,9 @@ impl<'t> Machine<'t> {
                             Flow::Val(v) => {
                                 if Some(e.span) == last_value {
                                     out = v;
+                                } else {
+                                    // wolf-lang#1092: nobody owns it now.
+                                    self.end_unowned_region(&v);
                                 }
                             }
                             Flow::Err(_, false) if discarded => {}
@@ -4416,6 +4419,10 @@ impl<'t> Machine<'t> {
             None => Value::Uninit,
         };
         if let Some(pat) = pat {
+            if pat.kind == SyntaxKind::WildcardPat {
+                // wolf-lang#1092: `_` names no owner.
+                self.end_unowned_region(&v);
+            }
             self.bind_pattern(pat, v)?;
         }
         Ok(Flow::Val(Value::Unit))

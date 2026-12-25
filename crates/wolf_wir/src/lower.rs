@@ -4608,6 +4608,29 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         RegionEnds::WhileOwned(var)
     }
 
+    /// wolf-lang#1092: is `e` a region value no binding owns once it is
+    /// evaluated — a call's result, a receive, or a name the check recorded
+    /// as moved here? A name that is only lent still has its owner.
+    fn is_unowned_region(&self, e: &GreenNode) -> bool {
+        let mut e = e;
+        while e.kind == SyntaxKind::ParenExpr
+            && let Some(inner) = ParenExpr::cast(e).and_then(|p| p.expr())
+        {
+            e = inner;
+        }
+        self.expr_sema_ty(e.span)
+            .is_some_and(|t| matches!(self.table.kind(self.strip_sema(t)), TyKind::RegionTy))
+            && (e.kind != SyntaxKind::PathExpr || self.lender.region_moves.moved_at(e.span))
+    }
+
+    /// wolf-lang#1092: evaluate a region value nobody takes, and end it.
+    fn lower_unowned_region(&mut self, e: &'t GreenNode) -> R<Flow> {
+        if let Some(handle) = flow_val!(self.lower_expr(e)) {
+            self.rt_call("__wolf_rt_region_drop", &[handle], None);
+        }
+        Ok(Flow::Val(None))
+    }
+
     /// wolf-lang#1092: the region named at `use_` is read here. When the
     /// check recorded a move there, the binding no longer owns it.
     fn region_leaves(&mut self, use_: Span, ends: RegionEnds) {
@@ -4711,6 +4734,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         let v = self.copy_answer(v, e.span)?;
                         self.emit_return(v)?;
                         return Ok(Flow::Diverged);
+                    }
+                    if !wanted && self.is_unowned_region(e) {
+                        return self.lower_unowned_region(e);
                     }
                     let v = flow_val!(self.lower_expr_w(e, wanted));
                     if wanted {
@@ -4837,6 +4863,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             SyntaxKind::IdentPat => self.lower_binding_named(Some(pat.span), init, span),
             SyntaxKind::WildcardPat => {
                 if let Some(e) = init {
+                    if self.is_unowned_region(e) {
+                        return self.lower_unowned_region(e);
+                    }
                     flow_val!(self.lower_expr(e));
                 }
                 Ok(Flow::Val(None))
