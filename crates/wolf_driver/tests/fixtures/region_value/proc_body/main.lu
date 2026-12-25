@@ -1,0 +1,38 @@
+// Control: a proc's regions are freed at its exit.
+
+fn fill(r: region) -> int {
+    var n = 0
+    in r {
+        var xs = List[int]()
+        for i in 0..1000 {
+            (mut xs).push(i)
+        }
+        n = xs.len
+    }
+    n
+}
+
+fn child(n: int) -> !int {
+    let r = region()
+    fill(r)
+}
+
+fn work(k: int) -> int {
+    let p = spawn proc child(1)
+    p.join() else |_| 0
+}
+
+fn main() -> !int {
+    let before = live_region_bytes()
+    var total = 0
+    for k in 0..100 {
+        total += work(k)
+    }
+    let first = live_region_bytes() - before
+    for k in 0..100 {
+        total += work(k)
+    }
+    let second = live_region_bytes() - before
+    print("total {total} held {first} {second}")
+    0
+}

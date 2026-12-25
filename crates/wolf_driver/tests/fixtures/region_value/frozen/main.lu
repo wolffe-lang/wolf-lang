@@ -1,0 +1,31 @@
+// Control: a frozen region is never freed ([mem.region.freeze.1]).
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+fn work(k: int) -> int {
+    let r = region()
+    let xs = in r { build(41) }
+    let f = freeze r
+    xs[0]
+}
+
+fn main() -> !int {
+    let before = live_region_bytes()
+    var total = 0
+    for k in 0..100 {
+        total += work(k)
+    }
+    let first = live_region_bytes() - before
+    for k in 0..100 {
+        total += work(k)
+    }
+    let second = live_region_bytes() - before
+    print("total {total} held {first} {second}")
+    0
+}

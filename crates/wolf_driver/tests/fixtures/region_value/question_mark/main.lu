@@ -1,0 +1,39 @@
+// `?` leaves the scope on the error path, on every call.
+
+fn fill(r: region) -> int {
+    var n = 0
+    in r {
+        var xs = List[int]()
+        for i in 0..1000 {
+            (mut xs).push(i)
+        }
+        n = xs.len
+    }
+    n
+}
+
+fn parse(k: int) -> !int {
+    let r = region()
+    let n = fill(r)
+    let m = "x{k}".to_int()?
+    n + m
+}
+
+fn work(k: int) -> int {
+    parse(k) else |_| 7
+}
+
+fn main() -> !int {
+    let before = live_region_bytes()
+    var total = 0
+    for k in 0..100 {
+        total += work(k)
+    }
+    let first = live_region_bytes() - before
+    for k in 0..100 {
+        total += work(k)
+    }
+    let second = live_region_bytes() - before
+    print("total {total} held {first} {second}")
+    0
+}

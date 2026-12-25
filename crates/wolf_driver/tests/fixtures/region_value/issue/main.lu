@@ -1,0 +1,30 @@
+// The program of wolf-lang#1092: a region value used once, in the function
+// that makes it.
+
+fn work(k: int) -> int {
+    let r = region()
+    var count = 0
+    in r {
+        var xs = List[int]()
+        for i in 0..1000 {
+            (mut xs).push(i)
+        }
+        count = xs.len
+    }
+    count
+}
+
+fn main() -> !int {
+    let before = live_region_bytes()
+    var total = 0
+    for k in 0..100 {
+        total += work(k)
+    }
+    let first = live_region_bytes() - before
+    for k in 0..100 {
+        total += work(k)
+    }
+    let second = live_region_bytes() - before
+    print("total {total} held {first} {second}")
+    0
+}

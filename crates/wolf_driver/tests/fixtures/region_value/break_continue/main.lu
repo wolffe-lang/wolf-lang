@@ -1,0 +1,39 @@
+// `break` and `continue` leave the scope that holds the region.
+
+fn fill(r: region) -> int {
+    var n = 0
+    in r {
+        var xs = List[int]()
+        for i in 0..1000 {
+            (mut xs).push(i)
+        }
+        n = xs.len
+    }
+    n
+}
+
+fn work(k: int) -> int {
+    var t = 0
+    for i in 0..5 {
+        let r = region()
+        t += fill(r)
+        if i == 1 { continue }
+        if i == 3 { break }
+    }
+    t
+}
+
+fn main() -> !int {
+    let before = live_region_bytes()
+    var total = 0
+    for k in 0..100 {
+        total += work(k)
+    }
+    let first = live_region_bytes() - before
+    for k in 0..100 {
+        total += work(k)
+    }
+    let second = live_region_bytes() - before
+    print("total {total} held {first} {second}")
+    0
+}
