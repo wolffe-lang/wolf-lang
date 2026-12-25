@@ -32,9 +32,28 @@ pub(crate) struct Pool {
 
 static DECIDED: OnceLock<Pool> = OnceLock::new();
 
-/// Decide the pool. `rayon` is the first rayon variable set to a positive
-/// number, `jobs` the raw `WOLF_JOBS`, `cpus` the machine's available
-/// parallelism. Pure, so the rules are tested without the environment.
+/// The variable rayon takes its thread count from, by its own rule:
+/// `RAYON_NUM_THREADS` comes first, and only when it is unset or not a number
+/// is the older `RAYON_RS_NUM_CPUS` read. A 0 asks for rayon's default, every
+/// CPU, so a 0 in the first hides a count in the second; that case is the
+/// count 0 here. `None` when neither variable asks for a count.
+fn rayon_variable(
+    num_threads: Option<&str>,
+    rs_num_cpus: Option<&str>,
+) -> Option<(&'static str, usize)> {
+    let number = |value: Option<&str>| value.and_then(|v| v.parse::<usize>().ok());
+    match (number(num_threads), number(rs_num_cpus)) {
+        (Some(0), Some(1..)) => Some(("RAYON_NUM_THREADS", 0)),
+        (Some(n @ 1..), _) => Some(("RAYON_NUM_THREADS", n)),
+        (None, Some(n @ 1..)) => Some(("RAYON_RS_NUM_CPUS", n)),
+        _ => None,
+    }
+}
+
+/// Decide the pool. `rayon` is what [`rayon_variable`] found (a count of 0
+/// leaves the pool to rayon at every CPU, and `WOLF_JOBS` is not used), `jobs`
+/// the raw `WOLF_JOBS`, `cpus` the machine's available parallelism. Pure, so
+/// the rules are tested without the environment.
 pub(crate) fn decide(
     rayon: Option<(&'static str, usize)>,
     jobs: Option<&str>,
@@ -53,6 +72,12 @@ pub(crate) fn decide(
             }
         },
     };
+    if let Some((_, 0)) = rayon {
+        return Ok(Pool {
+            threads: cpus,
+            reason: Reason::Machine { cpus },
+        });
+    }
     if let Some((var, threads)) = rayon {
         return Ok(Pool {
             threads,
@@ -79,13 +104,10 @@ pub(crate) fn configure() {
     let cpus = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
-    let rayon = ["RAYON_NUM_THREADS", "RAYON_RS_NUM_CPUS"]
-        .into_iter()
-        .find_map(|var| {
-            let value = std::env::var(var).ok()?;
-            let threads = value.parse::<usize>().ok().filter(|&n| n > 0)?;
-            Some((var, threads))
-        });
+    let rayon = rayon_variable(
+        std::env::var("RAYON_NUM_THREADS").ok().as_deref(),
+        std::env::var("RAYON_RS_NUM_CPUS").ok().as_deref(),
+    );
     let jobs = std::env::var_os("WOLF_JOBS").map(|v| v.to_string_lossy().into_owned());
     match decide(rayon, jobs.as_deref(), cpus) {
         Err(message) => {
@@ -192,6 +214,50 @@ mod tests {
                 }
             })
         );
+    }
+
+    #[test]
+    fn rayon_reads_its_variables_in_its_own_order() {
+        let new = "RAYON_NUM_THREADS";
+        let old = "RAYON_RS_NUM_CPUS";
+        for (num_threads, rs_num_cpus, want) in [
+            (None, None, None),
+            (Some("3"), None, Some((new, 3))),
+            (Some("3"), Some("5"), Some((new, 3))),
+            (None, Some("5"), Some((old, 5))),
+            (Some("x"), Some("5"), Some((old, 5))),
+            (Some(""), Some("5"), Some((old, 5))),
+            (Some("0"), Some("5"), Some((new, 0))),
+            (Some("0"), None, None),
+            (Some("0"), Some("0"), None),
+            (None, Some("0"), None),
+        ] {
+            assert_eq!(
+                rayon_variable(num_threads, rs_num_cpus),
+                want,
+                "{new}={num_threads:?} {old}={rs_num_cpus:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hidden_rayon_count_is_every_cpu() {
+        assert_eq!(
+            decide(Some(("RAYON_NUM_THREADS", 0)), None, 16),
+            Ok(Pool {
+                threads: 16,
+                reason: Reason::Machine { cpus: 16 }
+            })
+        );
+    }
+
+    #[test]
+    fn a_count_too_large_to_parse_is_refused() {
+        // One past the largest count of a 64-bit host.
+        let err = decide(None, Some("18446744073709551616"), 16).unwrap_err();
+        assert!(err.contains("`18446744073709551616`"), "{err}");
+        let most = usize::MAX.to_string();
+        assert_eq!(decide(None, Some(&most), 16).unwrap().threads, 1);
     }
 
     #[test]
