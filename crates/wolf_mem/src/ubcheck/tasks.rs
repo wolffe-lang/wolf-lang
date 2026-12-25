@@ -1858,6 +1858,17 @@ impl<'t> Machine<'t> {
     /// `ch.send(v)`: blocks on a full buffer or an unmet rendezvous
     /// (`[conc.chan.buf]`).
     pub(super) fn chan_send(&mut self, chan: usize, value: Value, span: Span) -> E<Flow> {
+        // wolf-lang#1092: a region whose send failed was taken from the
+        // sender and reached nobody, so it ends here.
+        let sent = value.clone();
+        let flow = self.chan_send_value(chan, value, span)?;
+        if matches!(flow, Flow::Err(..)) {
+            self.end_unowned_region(&sent);
+        }
+        Ok(flow)
+    }
+
+    fn chan_send_value(&mut self, chan: usize, value: Value, span: Span) -> E<Flow> {
         if let Some(flow) = self.blocking_point()? {
             return Ok(flow);
         }

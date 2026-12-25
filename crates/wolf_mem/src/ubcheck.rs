@@ -2737,6 +2737,17 @@ impl<'t> Machine<'t> {
         }
     }
 
+    /// A region value whose last owner is gone ends (`[mem.region.intra.2]`)
+    /// — unless it is frozen. Any other value is left alone.
+    fn end_unowned_region(&mut self, v: &Value) {
+        if let Value::Region(rid) = *v
+            && self.regions[rid].live
+            && !self.regions[rid].frozen
+        {
+            self.free_region(rid);
+        }
+    }
+
     /// `freeze r`: every owned tag transitions to Frozen
     /// (`[mem.prov.region]`); the region is never freed (imm data
     /// outlives every frame).
@@ -3703,12 +3714,8 @@ impl<'t> Machine<'t> {
                 }
                 Cleanup::FreeRegionLocal(idx) => {
                     let fi = self.frames.len() - 1;
-                    if let Value::Region(rid) = self.frames[fi].locals[idx]
-                        && self.regions[rid].live
-                        && !self.regions[rid].frozen
-                    {
-                        self.free_region(rid);
-                    }
+                    let held = self.frames[fi].locals[idx].clone();
+                    self.end_unowned_region(&held);
                 }
             }
         }

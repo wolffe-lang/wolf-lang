@@ -1167,9 +1167,9 @@ pub unsafe extern "C" fn __wolf_rt_chan_send(ch: *mut c_void, val: u64) -> i32 {
 
 /// Send a region value — the affine move (`[conc.chan.move]`): routes
 /// the handle through the `__wolf_rt_region_transfer` seam, then
-/// moves the word. After 0 (ok) the donor may not touch the handle
-/// (`[conc.chan.staleuse]`); on 1/2 the move did not happen and the
-/// donor still owns it.
+/// moves the word. The donor may not touch the handle afterwards
+/// (`[conc.chan.staleuse]`), whatever the status: on 1/2 nobody received
+/// the region, and it ends here (wolf-lang#1092).
 ///
 /// # Safety
 ///
@@ -1177,7 +1177,13 @@ pub unsafe extern "C" fn __wolf_rt_chan_send(ch: *mut c_void, val: u64) -> i32 {
 unsafe fn __wolf_rt_chan_send_region_parks(ch: *mut c_void, region: *mut c_void) -> i32 {
     // SAFETY: borrow the caller's handle; region per caller contract.
     let ch = unsafe { hold(ch) };
-    status(unsafe { ch.send_region(region) })
+    let sent = status(unsafe { ch.send_region(region) });
+    if sent != ST_OK {
+        // SAFETY: the send took the region from the donor and delivered it
+        // to nobody, so this is its only holder.
+        unsafe { crate::native::__wolf_rt_region_drop(region) };
+    }
+    sent
 }
 
 /// The exported shim (wolf-lang#896, #683): [`__wolf_rt_chan_send_region_parks`], then a killed
@@ -1736,6 +1742,28 @@ mod tests {
             let got = ch.recv().unwrap() as *mut core::ffi::c_void;
             assert_eq!(got, h);
             crate::native::__wolf_rt_region_free(got);
+        }
+    }
+
+    /// wolf-lang#1092: a region whose send failed has no owner left, so
+    /// the send ends it; a frozen one stays.
+    #[test]
+    fn a_failed_send_ends_the_region() {
+        let h = __wolf_rt_chan_new(1);
+        // SAFETY: a live channel handle; each region is handed over once.
+        unsafe {
+            __wolf_rt_chan_close(h);
+            let r = crate::native::__wolf_rt_region_new();
+            crate::native::__wolf_rt_region_alloc(r, 8);
+            assert_eq!(__wolf_rt_chan_send_region(h, r), ST_CLOSED);
+            let again = crate::native::__wolf_rt_region_new();
+            assert_eq!(again, r, "the freed header is the next one handed out");
+            crate::native::__wolf_rt_region_alloc(again, 8);
+            crate::native::__wolf_rt_region_freeze(again);
+            assert_eq!(__wolf_rt_chan_send_region(h, again), ST_CLOSED);
+            assert_eq!(crate::native::region_bytes(again), 16);
+            crate::native::__wolf_rt_region_free(again);
+            __wolf_rt_chan_free(h);
         }
     }
 
