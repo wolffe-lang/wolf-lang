@@ -201,6 +201,12 @@ of them is a link error or a silent stub.
   to report. `net_listen_with`'s option-less shape serves on this host
   like `net_listen`, backlog hint and all, and a held address answers
   `exists` (wolf-lang#234).
+- A connection handed over or taken (`net_adopt_stream`,
+  `[os.proc.adopt.stream]`; a socket in a descriptor map, `[os.proc.fds]`)
+  and a connected pair (`net_pair`, `[os.net.pair]`): the `unsupported`
+  row, for the two reasons the next entry measures. A pair could be
+  imitated over loopback TCP, but neither end could be given to a child,
+  which is what it is for.
 - Descriptor inheritance across a spawn (`os_spawn_with`'s inherit
   set and `net_adopt_listener`, `[os.proc.inherit]`, wolf-lang#240): the
   `unsupported` row, and the gap is deeper than #235 guessed. The
