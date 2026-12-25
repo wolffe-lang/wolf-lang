@@ -2108,7 +2108,7 @@ fn overlap_pairs(
     // read list repeats its pair. Either is left out, and keeps no claim.
     let mut rbases: Vec<Value> = Vec::new();
     for &(b, _) in &reads {
-        if !same_buffer(f, b, wbase) && !rbases.iter().any(|&r| same_buffer(f, b, r)) {
+        if b != wbase && !rbases.contains(&b) && (same_buffer(f, b, b)) {
             rbases.push(b);
         }
     }
