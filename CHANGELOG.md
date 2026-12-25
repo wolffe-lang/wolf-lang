@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **`wolf build --release` no longer stops on a loop that touches one list
+  in two branches** (wolf-lang#1188, wolf-lang#1455). A loop that read a
+  list behind `&&`, `||` or an `if` and also stored into it in another
+  branch, or that read a second list in two branches, could stop the build
+  with `ICE: mid-end broke the module` and `[dropped-fact]`. Copying
+  distinct elements to the front of a list is one such loop. The loop
+  versioner counted two loads of one list's buffer pointer as two lists,
+  and `simplify` then gave a false reason for dropping the fact it had
+  made. The compiler never produced a wrong program from this; it stopped.
+  The debug tier and the checked machine were not affected, and
+  `WOLF_MIDEND=0` was the workaround.
 - **The specification states the `defer` exception to the read-lend
   rule** (wolf-lang#1491, `[mem.tier0.excl.4]`). A `defer` or `errdefer`
   of a scope around a call is not part of a later argument: when a later
