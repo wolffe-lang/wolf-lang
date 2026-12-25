@@ -33,6 +33,10 @@
 //!   open          the read-non-blocking open (mode 5) is ONE `openat`
 //!                 carrying `O_NONBLOCK`, with NO path stat before it;
 //!                 the classification is a metadata call on the fd.
+//!
+//! A second traced child makes a connected pair and adopts two inherited
+//! connections, one of them from descriptor 0, and every call each makes
+//! is compared with the list its clause's cost stands on.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -69,6 +73,10 @@ pub fn main() {
         child();
         return;
     }
+    if std::env::args().any(|a| a == "--handoff-child") {
+        handoff_child();
+        return;
+    }
     let Some(strace) = which("strace") else {
         if std::env::var_os("WOLF_SYSCALL_REQUIRE_STRACE").is_some() {
             panic!(
@@ -91,6 +99,7 @@ pub fn main() {
     // NOT `-f`: the reactor's thread makes none of the calls this
     // asserts on, and following it is the one way a line of the
     // trace could arrive split across an `<unfinished ...>` pair.
+    handoff(&strace, &me, &dir);
     let st = Command::new(strace)
         .arg("-e")
         .arg(format!("trace={TRACED}"))
@@ -119,6 +128,113 @@ pub fn main() {
     }) {
         eprintln!("  {l}");
     }
+}
+
+/// The names of the calls a pair, an adoption and an adoption from 0 make
+/// (`[os.net.pair]`, `[os.proc.adopt.stream]`: the cost each clause
+/// states), in order. The whole trace between two markers is read, not a
+/// chosen few calls, so a call nobody expected is a failure.
+fn handoff(strace: &std::path::Path, me: &std::path::Path, dir: &std::path::Path) {
+    let log = dir.join("handoff.txt");
+    let st = Command::new(strace)
+        .arg("-o")
+        .arg(&log)
+        .arg(me)
+        .arg("--handoff-child")
+        .status()
+        .expect("spawn strace");
+    assert!(st.success(), "the traced child failed: {st}");
+    let trace = std::fs::read_to_string(&log).expect("trace");
+    let name = |l: &str| {
+        let n = l.trim_start().split('(').next().unwrap_or("").to_string();
+        // One call under two names, by architecture and C library.
+        match n.as_str() {
+            "dup3" => "dup2".to_string(),
+            "open" => "openat".to_string(),
+            _ => n,
+        }
+    };
+    let mut calls: Vec<String> = Vec::new();
+    for l in trace.lines() {
+        // A debug build's std asks whether a descriptor is still open
+        // before it closes one: its own check, and none of the runtime's.
+        if cfg!(debug_assertions)
+            && l.starts_with("close(")
+            && calls.last().is_some_and(|c| c == "fcntl")
+        {
+            calls.pop();
+        }
+        calls.push(name(l));
+    }
+    // `getppid` is the marker: nothing under test makes it.
+    let spans: Vec<Vec<&str>> = calls
+        .split(|c| c == "getppid")
+        .skip(1)
+        .step_by(2)
+        .map(|s| s.iter().map(String::as_str).collect())
+        .collect();
+    let asks = ["fcntl", "getsockopt", "getpeername", "getsockname"];
+    let mode = ["fcntl", "fcntl"];
+    let adopted = [&asks[..], &mode[..], &["fcntl"][..]].concat();
+    let from_zero = [
+        &asks[..],
+        &mode[..],
+        &["openat", "fcntl", "dup2", "close"][..],
+    ]
+    .concat();
+    let want: Vec<Vec<&str>> = vec![vec!["socketpair", "ioctl", "ioctl"], adopted, from_zero];
+    assert_eq!(
+        spans, want,
+        "a pair; an adoption; an adoption from 0\n{trace}"
+    );
+    eprintln!("syscall_shape: a pair 3 calls, an adoption 7, an adoption from 0 10");
+}
+
+/// The traced half of [`handoff`]: each call once unmarked, so that what
+/// the allocator asks for the first time is behind it, then between two
+/// markers.
+fn handoff_child() {
+    use std::os::fd::IntoRawFd as _;
+    use wolf_rt::net::{__wolf_rt_net_adopt_stream as adopt, __wolf_rt_net_pair as pair};
+    let mark = || {
+        // SAFETY: a call with no argument and no effect.
+        unsafe { libc::getppid() };
+    };
+    let handed = || {
+        let (a, b) = std::os::unix::net::UnixStream::pair().expect("a pair");
+        // The far end stays open to the end of the process.
+        let _ = b.into_raw_fd();
+        // SAFETY: a duplicate of a live descriptor, with no close-on-exec
+        // flag, as an inherited one.
+        let fd = unsafe { libc::dup(std::os::fd::AsRawFd::as_raw_fd(&a)) };
+        assert!(fd > 2);
+        fd
+    };
+    let onto_zero = || {
+        let fd = handed();
+        // SAFETY: two descriptors of this process.
+        assert_eq!(unsafe { libc::dup2(fd, 0) }, 0);
+    };
+    let mut out = [0i64; 2];
+    let slot = out.as_mut_ptr() as i64;
+    // SAFETY: a slot of the width the entry contracts.
+    let make = || assert_eq!(unsafe { pair(slot) }, 0);
+    let take = |fd: i64| assert!(adopt(fd) >= 0, "adopt {fd}");
+    make();
+    take(i64::from(handed()));
+    onto_zero();
+    take(0);
+    mark();
+    make();
+    mark();
+    let fd = i64::from(handed());
+    mark();
+    take(fd);
+    mark();
+    onto_zero();
+    mark();
+    take(0);
+    mark();
 }
 
 /// The child: one accepted connection written to twice, then one file
