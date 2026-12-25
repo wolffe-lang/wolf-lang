@@ -219,7 +219,9 @@ fn a_wolf_jobs_too_large_to_parse_is_refused() {
 /// `RUST_MIN_STACK` (the stack of a std thread started without a size of its
 /// own) at 2^47 bytes, more than a 47-bit user address space holds: the host
 /// refuses the first worker thread. `wolf` says so in one line and exits 2; a
-/// pool that did not start is never passed over.
+/// pool that did not start is never passed over. `-q` because the status
+/// thread is refused too, with exit 2 and words of its own: without it a
+/// compile that passed the pool over could still seem to refuse it.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_pool_that_cannot_start_is_refused() {
@@ -229,7 +231,8 @@ fn a_pool_that_cannot_start_is_refused() {
         return;
     }
     let mut b = build("refused");
-    b.env("WOLF_JOBS", "2")
+    b.arg("-q")
+        .env("WOLF_JOBS", "2")
         .env("RUST_MIN_STACK", "140737488355328");
     let out = b.output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
