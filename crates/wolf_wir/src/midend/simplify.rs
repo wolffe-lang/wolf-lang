@@ -330,9 +330,7 @@ fn resolve_edge(
 /// be false (wolf-lang#1188).
 fn retire_value_facts(f: &Function, v: Value, ctx: &mut PassCtx) {
     for id in super::facts_on(f, v) {
-        if f.facts[id].kind.subject() == v {
-            ctx.invalidate(id, Invalidation::ValueDeleted);
-        }
+        ctx.invalidate(id, Invalidation::ValueDeleted);
     }
 }
 
