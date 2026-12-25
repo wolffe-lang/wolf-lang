@@ -59,8 +59,8 @@ pub fn rt_notes(
     format!(
         "{NOTES_MARKER}\n### The musl runtime ({MUSL_TARGET})\n\n\
          `{stem}.tar.gz` carries `libwolf_rt.a` for `{MUSL_TARGET}`, the runtime a \
-         static link against musl needs, with `LICENSE` and the runtime's \
-         `LICENSE-EXCEPTION` (wolf-lang#935). It is built as PAX's `tools/mkwolf` builds \
+         static link against musl needs, with `LICENSE`, the runtime's \
+         `LICENSE-EXCEPTION` and `RUNTIME-NOTICES` (wolf-lang#935). It is built as PAX's `tools/mkwolf` builds \
          its dev image's: rust {rust}, `--release --locked`, `+crt-static`, \
          `relocation-model=static`, symbols stripped, the source, target and registry \
          paths remapped. `libwolf_rt_none.a`, the freestanding runtime, is the one every \

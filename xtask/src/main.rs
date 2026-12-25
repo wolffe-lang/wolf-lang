@@ -6194,7 +6194,7 @@ fn dist() -> ExitCode {
 /// `tools/mkwolf` recipe ([`rel::musl_rustflags`]; the module doc of
 /// `xtask::release` says why each flag), staged as
 /// `target/dist/wolf-rt-<version>-<target>/` with `LICENSE`,
-/// `LICENSE-EXCEPTION` and `SHA256SUMS`, tarred beside it, and the
+/// `LICENSE-EXCEPTION`, `RUNTIME-NOTICES` and `SHA256SUMS`, tarred beside it, and the
 /// release body's section written to `<stem>.notes.md` with both digests.
 /// The target must be installed (`rustup target add`); a build that
 /// still asks for one of glibc's large-file names is refused, because it
@@ -6311,6 +6311,10 @@ fn dist_rt(args: &[String]) -> ExitCode {
     for f in ["LICENSE", "crates/wolf_rt/LICENSE-EXCEPTION"] {
         let dest = stage.join(Path::new(f).file_name().expect("named file"));
         std::fs::copy(f, dest).expect("stage a license file");
+    }
+    if let Err(e) = stage_notices(Path::new("."), &stage, &["RUNTIME-NOTICES"]) {
+        eprintln!("dist-rt: cannot stage the notices: {e}");
+        return ExitCode::FAILURE;
     }
     let lib_digest = match sha256_file(&stage.join("libwolf_rt.a")) {
         Ok(d) => d,
