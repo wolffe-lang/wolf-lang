@@ -2100,9 +2100,15 @@ fn overlap_pairs(
     }
     let wscale = coherent(&writes, wbase)?;
     let wlen = base_len(wbase)?;
+    // One base per LIST, not per value: two blocks of the loop that each
+    // touch a list load its buffer pointer apart, and licm hoists both
+    // loads here before anything merges them (wolf-lang#1188). A second
+    // pointer to the written list is that list (wolf-lang#1455: a guard
+    // of a buffer against itself never passes), and a second pointer to a
+    // read list repeats its pair. Either is left out, and keeps no claim.
     let mut rbases: Vec<Value> = Vec::new();
     for &(b, _) in &reads {
-        if b != wbase && !rbases.contains(&b) {
+        if !same_buffer(f, b, wbase) && !rbases.iter().any(|&r| same_buffer(f, b, r)) {
             rbases.push(b);
         }
     }
@@ -2125,6 +2131,34 @@ fn overlap_pairs(
         });
     }
     Some(pairs)
+}
+
+/// Do `a` and `b` name one buffer: the same value, or loads of the same
+/// cell? The address is compared by structure through the ops a header
+/// address is built from. Tokens are not compared: the answer only ever
+/// withholds a claim, and two loads of one cell are not evidence of two
+/// lists whatever ran between them.
+fn same_buffer(f: &Function, a: Value, b: Value) -> bool {
+    fn same(f: &Function, a: Value, b: Value, depth: u32) -> bool {
+        if a == b {
+            return true;
+        }
+        let (Some(ia), Some(ib)) = (analysis::def_inst(f, a), analysis::def_inst(f, b)) else {
+            return false;
+        };
+        let (da, db) = (f.insts[ia], f.insts[ib]);
+        if depth == 0 || da.op != db.op || da.aux != db.aux || f.value_ty(a) != f.value_ty(b) {
+            return false;
+        }
+        let (xs, ys) = (f.vpool.get(da.args), f.vpool.get(db.args));
+        match da.op {
+            Opcode::Iconst => true,
+            Opcode::Load => same(f, xs[0], ys[0], depth - 1),
+            Opcode::PtrOff => same(f, xs[0], ys[0], depth - 1) && same(f, xs[1], ys[1], depth - 1),
+            _ => false,
+        }
+    }
+    same(f, a, b, 16)
 }
 
 /// Could `inst` move a container header field? Fail-closed: a store
