@@ -141,8 +141,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     # wolf-lang#592: every archive ships libwolf_rt_none.a (the freestanding
     # runtime), so a toolchain that cannot build it fails the release.
+    # WOLF_NOTICES_REQUIRE: a Linux archive ships the notices of its C start
+    # files, so an image that cannot name them fails the release.
     env:
       WOLF_RT_NONE_REQUIRE: "1"
+      WOLF_NOTICES_REQUIRE: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -302,6 +305,8 @@ jobs:
           echo "rt-none, the GNU archive's:    $(sha256sum rtnone/*/libwolf_rt_none.a)"
       - name: the read-back
         run: cargo xtask release-readback --notes readback/notes.md --assets readback/assets
+      - name: every archive carries its third-party notices
+        run: python3 -I ci/notices.py archive readback/assets/*.tar.gz
 
   # #447: a green release means the artifact RUNS, not that it uploaded.
   # 0.2.15's x86-64 archive printed `--version` and then the native tier
