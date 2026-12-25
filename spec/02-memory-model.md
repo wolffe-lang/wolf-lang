@@ -606,6 +606,20 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   site; a slice and every `[mem.str.view]` product allocate nothing.
   The ambient region of a `spawn proc` entry's body is the proc's own,
   not its spawner's (`[mem.region.proc]`).
+  **What a callee builds in a region it was passed lives in the caller's
+  argument**, not in the region current at the call: `fn make_in(r: region)
+  -> List[int] { in r { … } }` answers a list in `r`, so `xs = make_in(a)`
+  holds data of `a`, and `xs` must not outlive `a`. The same holds for what
+  such a callee leaves in a `mut` argument and for an error's payload. The
+  checker reads which of the three a callee does from the callee's body, so
+  a callee that uses the region as scratch and lets nothing of it out is
+  unaffected; a callee whose body it cannot see, a fn value or a trait's
+  method, is taken to do all three. Data let out of a region temporary
+  (`make_in(fresh())`) is refused at the call, where that region ends.
+  (Added 2026-12-25 for wolf-lang#1505: such a value was taken to live in
+  the region current at the call, so it outlived its region unrefused and
+  native and release read freed storage. Witnesses
+  `crates/wolf_driver/tests/fixtures/region_param/`.)
   (Extended 2026-09-12 by wolf-lang#373 for wolf-lang#321, both halves one step
   out from #310. **First**, the site list is not only the operators:
   it is **every `str`-producing builtin that materializes** — `upper`,
