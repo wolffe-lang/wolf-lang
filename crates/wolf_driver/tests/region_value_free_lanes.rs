@@ -383,6 +383,25 @@ fn data_is_not_read_after_its_region_was_sent() {
     data_does_not_outlive_its_region("data_after_send");
 }
 
+/// wolf-lang#1511, wrong before the free too: the region is a block's. The
+/// call's current region is one this frame was passed, so the rule for what
+/// a callee builds where it is called (`[conc.chan.payload]`) does not see
+/// it.
+#[test]
+fn a_callee_does_not_send_what_it_built_in_a_region_argument() {
+    data_does_not_outlive_its_region("sent_out_named");
+}
+
+#[test]
+fn a_fn_value_does_not_send_what_it_built_in_a_region_argument() {
+    data_does_not_outlive_its_region("sent_out_value");
+}
+
+#[test]
+fn a_trait_method_does_not_send_what_it_built_in_a_region_argument() {
+    data_does_not_outlive_its_region("sent_out_trait");
+}
+
 #[test]
 fn a_break_ends_the_regions_of_the_scopes_it_leaves() {
     data_does_not_outlive_its_region("data_after_break");

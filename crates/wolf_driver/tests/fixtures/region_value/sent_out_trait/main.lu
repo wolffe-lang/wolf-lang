@@ -1,0 +1,46 @@
+// A trait method sends text it built in the region it was passed.
+
+fn overwrite() -> int {
+    region other {
+        var n = 0
+        for i in 0..200 {
+            let s = "other text {i} here"
+            n += s.len
+        }
+        n
+    }
+}
+
+trait Emitter {
+    fn go(self, r: region, out: channel[str])
+}
+
+struct One { k: int }
+
+impl Emitter for One {
+    fn go(self, r: region, out: channel[str]) {
+        let s = in r { "built {self.k} here" }
+        out.send(s) else |_| { return }
+    }
+}
+
+fn drive[T: Emitter](e: T, r: region, out: channel[str]) {
+    e.go(r, out)
+}
+
+fn work(keep: region, out: channel[str]) {
+    let e = One { k: 5 }
+    region a {
+        in keep { drive(e, a, out) }
+    }
+}
+
+fn main() -> !int {
+    let keep = region()
+    let out = channel[str](1)
+    work(keep, out)
+    let n = overwrite()
+    let s = out.recv() else |_| { return 2 }
+    print("{s}")
+    0
+}

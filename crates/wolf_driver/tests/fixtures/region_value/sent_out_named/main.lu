@@ -1,0 +1,36 @@
+// A callee sends text it built in the region it was passed.
+
+fn overwrite() -> int {
+    region other {
+        var n = 0
+        for i in 0..200 {
+            let s = "other text {i} here"
+            n += s.len
+        }
+        n
+    }
+}
+
+fn emit(r: region, out: channel[str]) {
+    let s = in r {
+        let n = 5
+        "built {n} here"
+    }
+    out.send(s) else |_| { return }
+}
+
+fn work(keep: region, out: channel[str]) {
+    region a {
+        in keep { emit(a, out) }
+    }
+}
+
+fn main() -> !int {
+    let keep = region()
+    let out = channel[str](1)
+    work(keep, out)
+    let n = overwrite()
+    let s = out.recv() else |_| { return 2 }
+    print("{s}")
+    0
+}
