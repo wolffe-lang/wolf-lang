@@ -613,8 +613,12 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   such a callee leaves in a `mut` argument and for an error's payload. The
   checker reads which of the three a callee does from the callee's body, so
   a callee that uses the region as scratch and lets nothing of it out is
-  unaffected; a callee whose body it cannot see, a fn value or a trait's
-  method, is taken to do all three. Data let out of a region temporary
+  unaffected. **A callee whose body the checker cannot see, a fn value or
+  a trait's method, is taken to do all three.** That can refuse a correct
+  program: called that way, a function that only uses the region as
+  scratch is E1010 when its result, its `mut` argument or its error's
+  payload can hold storage and outlives the region. Calling the function
+  by its name is accepted. Data let out of a region temporary
   (`make_in(fresh())`) is refused at the call, where that region ends.
   (Added 2026-12-25 for wolf-lang#1505: such a value was taken to live in
   the region current at the call, so it outlived its region unrefused and
