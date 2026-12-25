@@ -64,6 +64,7 @@ pub(crate) fn decide(
         None => None,
         Some(value) => match value.parse::<usize>() {
             Ok(n) if n >= 1 => Some(n),
+            Err(e) if *e.kind() == std::num::IntErrorKind::PosOverflow => Some(usize::MAX),
             _ => {
                 return Err(format!(
                     "wolf: WOLF_JOBS must be the number of compiles the build runs at once, \
