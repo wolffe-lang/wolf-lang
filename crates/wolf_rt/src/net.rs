@@ -4985,6 +4985,9 @@ mod tests {
             }
             assert_eq!(got, bytes);
             drop(b);
+            // A child another test is starting holds a copy of the end
+            // until its exec: the end of the stream says none is left.
+            assert_eq!((&a).read(&mut [0u8; 1]).unwrap(), 0);
             let gone = send(a.as_raw_fd(), &[IoSlice::new(b"x")]).unwrap_err();
             assert_eq!(gone.raw_os_error(), Some(libc::EPIPE));
         }
