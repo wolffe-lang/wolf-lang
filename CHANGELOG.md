@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Native builds (`wolf build` without `--release`) add a constant field or
+  element offset to an address instead of multiplying it at run time
+  (wolf-lang#1510). Reading `s.b` of a struct held by `mut` multiplied the
+  field's constant offset by one first, every time. The address is the same,
+  and so is what a program does. An index computed at run time is still
+  multiplied by the element size, and release builds do not change.
 - **A slice takes the list's length once its endpoints have run**
   (wolf-lang#1528, `[mem.list.slice]`). An endpoint may change the list it
   slices, as in `xs[0..{ (mut xs).clear(); 4 }]`. The length was read
