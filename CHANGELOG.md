@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **The runtime publishes four region entries for a second
+  implementation** (`[abi.native.region]`). `__wolf_rt_region1_new` makes
+  a region, `__wolf_rt_region1_enter` makes one ambient and answers the
+  region that was, `__wolf_rt_region1_free` frees one, and
+  `__wolf_rt_map1_enter` makes a map's own region ambient, as
+  `__wolf_rt_list32_enter` does a list's. The ABI chapter gives their C
+  declarations, who owns a region, and when it may be freed, and now
+  states the prototype of `__wolf_rt_region_ambient_leave`, which ends
+  each enter. The four are wrappers: the compiler's own lowering still
+  calls internal entries, and generated code does not change. The entries
+  that make and fill a map, and a region's `cap:`, stay internal. The
+  native ABI remains `wolf-abi-3`; four entries are added and none is
+  removed. A C program linked against the runtime archive checks each
+  clause (`crates/wolf_driver/tests/region_entries_abi.rs`).
 - On the checked machine a fallible call in a struct literal, tuple,
   list or enum payload now puts its error tag in the member instead of
   replacing the entire value with the tag (wolf-lang#1419). An explicit
