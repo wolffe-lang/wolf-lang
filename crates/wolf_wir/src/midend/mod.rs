@@ -566,7 +566,7 @@ where
     // the pass itself needs an explicit invalidation (D2).
     for &(id, ref old) in &before {
         let intact = f.facts.get(id).is_some_and(|now| now == old);
-        if intact {
+        if intact || !before.is_empty() {
             continue;
         }
         if !ctx.invalidations().iter().any(|&(fid, _)| fid == id) {
