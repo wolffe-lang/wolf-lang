@@ -2104,6 +2104,10 @@ fn compile_native_inner(
         });
     }
 
+    if !opts.release && rayon::current_num_threads() == 1 {
+        units.iter_mut().for_each(|unit| unit.funcs.reverse());
+    }
+
     // Acquire object bytes per unit: cache hit or compile. Clusters
     // lower through the backend INDEPENDENTLY (s43 target 4), so the
     // release tier fans them out over the machine's cores — one
