@@ -676,10 +676,13 @@ fn lower_all<'a>(
     // wolf-lang#1115: each fn's error-payload summary, callees first,
     // beside the `mut`-clean table and by the same fixpoint.
     let mut payloads: lower::PayloadTable = HashMap::new();
+    // wolf-lang#1505: and what each lets out of its region parameters.
+    let mut region_outs: lower::RegionOutTable = HashMap::new();
     let mut results: Vec<Option<Result<Lowered, NotYet>>> = (0..n).map(|_| None).collect();
     let lower_one = |i: usize,
                      table: &lower::MutClean,
-                     payloads: &lower::PayloadTable|
+                     payloads: &lower::PayloadTable,
+                     region_outs: &lower::RegionOutTable|
      -> Option<Result<Lowered, NotYet>> {
         let nd = &nodes[i];
         lower_body(
@@ -691,6 +694,7 @@ fn lower_all<'a>(
             statics,
             table,
             payloads,
+            region_outs,
         )
     };
     for comp in &sccs {
@@ -706,6 +710,7 @@ fn lower_all<'a>(
                         table.insert((k, pi), Ok(()));
                     }
                     payloads.insert(k, lower::PayloadOut::default());
+                    region_outs.insert(k, lower::RegionOut::default());
                 }
             }
         }
@@ -714,7 +719,7 @@ fn lower_all<'a>(
             rounds += 1;
             let mut moved = false;
             for &i in comp {
-                let r = lower_one(i, &table, &payloads);
+                let r = lower_one(i, &table, &payloads, &region_outs);
                 if let (Some(Ok(l)), Some(k)) = (&r, nodes[i].key) {
                     for &(pi, ref verdict) in &l.mut_clean {
                         let prev = table.get(&(k, pi)).cloned();
@@ -726,6 +731,10 @@ fn lower_all<'a>(
                     if payloads.get(&k) != Some(&l.payload_out) {
                         moved = true;
                         payloads.insert(k, l.payload_out);
+                    }
+                    if region_outs.get(&k) != Some(&l.region_out) {
+                        moved = true;
+                        region_outs.insert(k, l.region_out.clone());
                     }
                 }
                 results[i] = r;
@@ -748,10 +757,11 @@ fn lower_all<'a>(
                                 views: true,
                             },
                         );
+                        region_outs.insert(k, lower::RegionOut::unknown());
                     }
                 }
                 for &i in comp {
-                    results[i] = lower_one(i, &table, &payloads);
+                    results[i] = lower_one(i, &table, &payloads, &region_outs);
                 }
                 break;
             }
@@ -782,7 +792,7 @@ fn body_fn_node<'a>(
     (node.kind == SyntaxKind::FnDecl).then_some((node, outer))
 }
 
-// The callee tables (`mut_clean`, `payloads`) are separate fixpoints
+// The callee tables (`mut_clean`, `payloads`, `region_outs`) are separate fixpoints
 // beside the body's own inputs; bundling them buys nothing at one caller.
 #[allow(clippy::too_many_arguments)]
 fn lower_body(
@@ -794,6 +804,7 @@ fn lower_body(
     statics: &std::collections::HashSet<wolf_span::Span>,
     mut_clean: &lower::MutClean,
     payloads: &lower::PayloadTable,
+    region_outs: &lower::RegionOutTable,
 ) -> Option<Result<Lowered, NotYet>> {
     let _progress = wolf_span::progress::span(
         "unit",
@@ -813,7 +824,8 @@ fn lower_body(
     let lowerer = lower::Lowerer::new(pkg, sigs, tb, body.module, body.file)
         .with_static_strs(statics)
         .with_mut_clean(mut_clean)
-        .with_payload_table(payloads);
+        .with_payload_table(payloads)
+        .with_region_out_table(region_outs);
     match node.kind {
         SyntaxKind::FnDecl => {
             let d = wolf_ast::FnDecl::cast(node)?;

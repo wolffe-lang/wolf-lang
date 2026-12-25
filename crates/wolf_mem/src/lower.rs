@@ -130,6 +130,46 @@ pub(crate) struct PayloadOut {
 /// The fn name span (a `CallSig::decl_span`) to its [`PayloadOut`].
 pub(crate) type PayloadTable = HashMap<Span, PayloadOut>;
 
+/// wolf-lang#1505 (`[mem.region.escape]`): which of a fn's region
+/// parameters hold data that leaves it, by which door — read off its own
+/// lowering and handed to its callers' (callees first, as [`PayloadOut`]
+/// is). A callee builds in its caller's current region by default, and the
+/// call's own site says so; data built `in r { }` for a region parameter
+/// `r` lives in the caller's ARGUMENT instead, which this names. Parameters
+/// are declared indices.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RegionOut {
+    /// In the fn's result.
+    result: BTreeSet<u32>,
+    /// In an error's payload.
+    payload: BTreeSet<u32>,
+    /// In a `mut` parameter: `(that parameter, the region parameter)`.
+    kept: BTreeSet<(u32, u32)>,
+    /// Nothing is known of the body: every region parameter, by every door.
+    unknown: bool,
+}
+
+impl RegionOut {
+    pub(crate) fn unknown() -> RegionOut {
+        RegionOut {
+            unknown: true,
+            ..RegionOut::default()
+        }
+    }
+}
+
+/// The fn name span (a `CallSig::decl_span`) to its [`RegionOut`].
+pub(crate) type RegionOutTable = HashMap<Span, RegionOut>;
+
+/// A region argument of one call: the callee's declared parameter index,
+/// the region the argument names — `None` for a temporary, which no binding
+/// holds past the call — and the argument's span.
+struct RegionArg {
+    param: u32,
+    region: Option<RegionId>,
+    span: Span,
+}
+
 impl Val {
     fn none() -> Val {
         Val::default()
@@ -403,6 +443,8 @@ pub struct Lowered {
     /// wolf-lang#1115: what this body's error payloads may name when
     /// they leave it (see [`PayloadOut`]).
     pub(crate) payload_out: PayloadOut,
+    /// wolf-lang#1505: which region parameters' data leaves this body.
+    pub(crate) region_out: RegionOut,
     /// wolf-lang#1194, wolf-lang#1203: this body's closure copy facts
     /// (see [`crate::ClosureCopies`]).
     pub(crate) closure_copies: crate::ClosureCopies,
@@ -662,6 +704,18 @@ pub(crate) struct Lowerer<'t> {
     /// wolf-lang#1115: the callee summaries computed so far (see
     /// [`PayloadOut`]); a callee it does not know is assumed to build.
     payload_table: Option<&'t PayloadTable>,
+    /// wolf-lang#1505: the package's [`RegionOut`] table.
+    region_out_table: Option<&'t RegionOutTable>,
+    /// wolf-lang#1505: what this body lets out of its region parameters.
+    region_out: RegionOut,
+    /// This body's region parameters: the region each names, and its
+    /// declared index.
+    region_params: Vec<(RegionId, u32)>,
+    /// wolf-lang#1505: the sites calls let out of a region argument
+    /// ([`Self::region_arguments_let_out`]). They ride as shared sites, but
+    /// a value holds them whatever its type: a `List[int]` built in the
+    /// argument names no text, and its storage is the region's all the same.
+    region_arg_sites: BTreeSet<SiteId>,
     /// The body's own exit block, to tell its exits from a closure's.
     fn_exit: Option<BlockId>,
     /// s165 (#366): `(parameter, escape span)` pairs already reported.
@@ -1263,14 +1317,16 @@ impl<'t> Lowerer<'t> {
         {
             return;
         }
-        if !val.views.is_empty()
-            && self.tys[local as usize]
-                .map(|t| self.may_lend_bytes(t, 0))
-                .unwrap_or(true)
-        {
-            let entry = self.shares.entry(local).or_default();
-            for &s in &val.views {
-                entry.entry(s).or_insert(span);
+        // wolf-lang#1505: data a call built in a region argument is held by
+        // any binding that is not scalar-only (told above).
+        let names_bytes = self.tys[local as usize].is_none_or(|t| self.may_lend_bytes(t, 0));
+        for &s in &val.views {
+            if names_bytes || self.region_arg_sites.contains(&s) {
+                self.shares
+                    .entry(local)
+                    .or_default()
+                    .entry(s)
+                    .or_insert(span);
             }
         }
         if val.sites.is_empty() {
@@ -1518,6 +1574,97 @@ impl<'t> Lowerer<'t> {
         }
     }
 
+    /// wolf-lang#1505: the declared index of the region parameter `s` was
+    /// built in. The site's own region is asked, not what it unified with:
+    /// a returned value's region joins the caller's current region, which
+    /// is exactly what loses the argument.
+    fn region_param_of(&self, s: SiteId) -> Option<u32> {
+        let region = self.sites[s.0 as usize].region;
+        self.region_params
+            .iter()
+            .find(|&&(r, _)| r == region)
+            .map(|&(_, pi)| pi)
+    }
+
+    /// wolf-lang#1505 (`[mem.region.escape]`): what the callee lets out of
+    /// the regions it was passed lives in the caller's ARGUMENTS. Each door
+    /// gains a site in that region, shared rather than placed: it demands no
+    /// co-location, and every escape rule reads it. A callee nobody
+    /// summarized (a fn value, a trait's method, a body outside the build)
+    /// is taken to use every door. Data out of a temporary has nowhere to
+    /// live once the call returns, so it is refused here.
+    fn region_arguments_let_out(
+        &mut self,
+        args: &[RegionArg],
+        summary: &RegionOut,
+        (callee, call): (&str, Span),
+        muts: &[(PlaceId, u32)],
+        out: &mut Val,
+        (result, payload): (bool, bool),
+    ) {
+        let ty = self.rendered_expr_ty(call);
+        for arg in args {
+            let lets = |set: &BTreeSet<u32>| summary.unknown || set.contains(&arg.param);
+            let in_result = result && lets(&summary.result);
+            let in_payload = payload && lets(&summary.payload);
+            let kept: Vec<u32> = muts
+                .iter()
+                .filter(|&&(p, mi)| {
+                    !self.places.is_copy(p)
+                        && (summary.unknown || summary.kept.contains(&(mi, arg.param)))
+                })
+                .filter_map(|&(p, _)| match self.places.get(p).base {
+                    Base::Local(l) => Some(l),
+                    Base::Global(..) => None,
+                })
+                .filter(|&l| self.tys[l as usize].is_none_or(|t| !self.scalar_only(t, 0)))
+                .collect();
+            if !in_result && !in_payload && kept.is_empty() {
+                continue;
+            }
+            let Some(region) = arg.region else {
+                self.refuse_data_of_a_temporary(arg.span, callee, call);
+                continue;
+            };
+            let site = self.alloc_site_in(ty.clone(), SiteKind::CallResult, call, region);
+            self.region_arg_sites.insert(site);
+            if in_result {
+                if let Err(i) = out.views.binary_search(&site) {
+                    out.views.insert(i, site);
+                }
+                if out.origin.is_none() {
+                    out.origin = Some(call);
+                }
+            }
+            if in_payload {
+                out.add_payload(PayloadFrom::Site(site));
+            }
+            for l in kept {
+                self.shares.entry(l).or_default().insert(site, call);
+            }
+        }
+    }
+
+    fn refuse_data_of_a_temporary(&mut self, arg: Span, callee: &str, call: Span) {
+        self.conflicted = true;
+        self.diags.push(
+            Diagnostic::error(
+                codes::E1010,
+                arg,
+                format!(
+                    "`{callee}` may answer with data it builds in this region, which no \
+                     binding keeps past the call"
+                ),
+            )
+            .with_label("this region is freed when the call returns")
+            .with_secondary(call, "the call lets the region's data out")
+            .with_note(
+                "bind the region first (`let r = …`), so that it lives as long as the data \
+                 built in it [mem.region.escape].",
+            ),
+        );
+    }
+
     fn demand_outlives_frame(&mut self, val: &Val, span: Span) {
         self.demand_outlives_frame_how(val, span, "returned");
     }
@@ -1547,6 +1694,13 @@ impl<'t> Lowerer<'t> {
         for (s, shared) in all {
             if self.already_conflicted(s) {
                 continue;
+            }
+            if how != "sent"
+                && !self.frozen_site.contains_key(&s)
+                && !self.shared_site.contains(&s)
+                && let Some(param) = self.region_param_of(s)
+            {
+                self.region_out.result.insert(param);
             }
             if shared
                 && (self.frozen_site.contains_key(&s)
@@ -1665,6 +1819,11 @@ impl<'t> Lowerer<'t> {
                     // Frozen data and `shared` cells outlive every frame.
                     if self.frozen_site.contains_key(&s) || self.shared_site.contains(&s) {
                         continue;
+                    }
+                    if how != "sent"
+                        && let Some(param) = self.region_param_of(s)
+                    {
+                        self.region_out.payload.insert(param);
                     }
                     let site = &self.sites[s.0 as usize];
                     (site.region, None, Some(site.span), site.kind.is_param())
@@ -8410,11 +8569,16 @@ impl<'t> Lowerer<'t> {
                     let mut sites: Vec<SiteId> = carry[before.0..].to_vec();
                     sites.extend(read_sites[before.1..].iter().copied());
                     sites.extend(arg_views[before.3..].iter().copied());
+                    // wolf-lang#1505: a builtin store keeps a temporary
+                    // whole (it has no other owner to copy it for).
+                    let stored = param.store
+                        && (site_mode == Some(ParamMode::Take)
+                            || (sites.iter().any(|s| self.region_arg_sites.contains(s))
+                                && self.as_place(v).is_none()));
                     flows.push(ArgFlow {
                         span: v.span,
                         sites,
-                        owned: param.mode.is_some()
-                            || (param.store && site_mode == Some(ParamMode::Take)),
+                        owned: param.mode.is_some() || stored,
                         lends: ty.map(|t| self.may_lend_bytes(t, 0)).unwrap_or(true),
                         store: param.store,
                         is_str: ty.is_some_and(|t| matches!(t.kind(), TyKind::Prim(Prim::Str))),
@@ -8876,6 +9040,56 @@ impl<'t> Lowerer<'t> {
                 }
             }
         }
+        // wolf-lang#1505: a region argument's data goes on through a call
+        // that takes it over, or that a container method draws it from, into
+        // a result of any type that can hold storage.
+        if self
+            .expr_ty(e.span)
+            .is_some_and(|t| !self.scalar_only(t, 0))
+        {
+            for f in &flows {
+                if !f.owned && !(builtin_method && f.is_recv) {
+                    continue;
+                }
+                for s in &f.sites {
+                    if self.region_arg_sites.contains(s)
+                        && let Err(i) = out.views.binary_search(s)
+                    {
+                        out.views.insert(i, *s);
+                    }
+                }
+            }
+            if out.origin.is_none() && !out.views.is_empty() {
+                out.origin = Some(e.span);
+            }
+        }
+        // wolf-lang#1505: and what it lets out of the regions it was passed.
+        if !builtin_method
+            && !is_ctor
+            && !tag_ctor
+            && !cs.is_some_and(|c| c.c_call)
+            && !self.is_host_builtin_call(&d, cs)
+        {
+            let region_args = self.region_args(&args, offset as u32);
+            if !region_args.is_empty() {
+                let summary = decl
+                    .and_then(|ds| self.region_out_table.and_then(|t| t.get(&ds)))
+                    .cloned()
+                    .unwrap_or_else(RegionOut::unknown);
+                let doors = (
+                    ret_heap || declared_str,
+                    ret_ty.is_some_and(|t| self.row_payload_has_bytes(t)),
+                );
+                self.region_arguments_let_out(
+                    &region_args,
+                    &summary,
+                    (&callee, e.span),
+                    &mut_arg_index,
+                    &mut out,
+                    doors,
+                );
+            }
+        }
         // s229 (wolf-lang#665, `[mem.region.escape]`,
         // `[conc.chan.payload]`): what the callee may SEND of what it is
         // handed. A builtin method sends nothing but `send`'s own
@@ -8964,6 +9178,44 @@ impl<'t> Lowerer<'t> {
             out.origin = Some(e.span);
         }
         Ok(out)
+    }
+
+    /// wolf-lang#1505: a call's region arguments, by declared index.
+    fn region_args(&mut self, args: &[Arg<'t>], offset: u32) -> Vec<RegionArg> {
+        let mut out = Vec::new();
+        for (i, arg) in args.iter().enumerate() {
+            let Some(v) = Arg::value(*arg) else { continue };
+            if !self
+                .value_ty(v)
+                .is_some_and(|t| matches!(t.kind(), TyKind::RegionTy))
+            {
+                continue;
+            }
+            let region = match self.as_place(v) {
+                Some((place, _)) => {
+                    let p = self.places.get(place);
+                    let known = match (&p.base, p.proj.as_slice()) {
+                        (Base::Local(l), []) => self.region_local.get(l).copied().flatten(),
+                        (Base::Local(l), [Proj::Field(f)]) => {
+                            self.region_field.get(&(*l, f.clone())).copied()
+                        }
+                        _ => None,
+                    };
+                    // A place whose region is not statically known opens
+                    // nowhere (`in` refuses it by name), and is no
+                    // temporary.
+                    let Some(known) = known else { continue };
+                    Some(known)
+                }
+                None => None,
+            };
+            out.push(RegionArg {
+                param: i as u32 + offset,
+                region,
+                span: v.span,
+            });
+        }
+        out
     }
 
     /// `take`/`mut` hand the callee data it may keep or replace: the
@@ -10336,6 +10588,10 @@ impl<'t> Lowerer<'t> {
             closure_ctx: Vec::new(),
             closure_copies: crate::ClosureCopies::default(),
             payload_table: None,
+            region_out_table: None,
+            region_out: RegionOut::default(),
+            region_params: Vec::new(),
+            region_arg_sites: BTreeSet::new(),
             fn_exit: None,
             lent_escapes: std::collections::HashSet::new(),
             region_local: HashMap::new(),
@@ -10379,6 +10635,13 @@ impl<'t> Lowerer<'t> {
             param_locals: Vec::new(),
             call_unclean: HashMap::new(),
         }
+    }
+
+    /// wolf-lang#1505: the package's region-parameter summaries, consulted
+    /// at every call that passes a region (see [`RegionOut`]).
+    pub(crate) fn with_region_out_table(mut self, table: &'t RegionOutTable) -> Self {
+        self.region_out_table = Some(table);
+        self
     }
 
     /// wolf-lang#1115: the package's callee-payload summaries, consulted
@@ -10459,6 +10722,7 @@ impl<'t> Lowerer<'t> {
                 TyKind::RegionTy => {
                     let rid = self.new_region(&p.name, RegionKind::Param, Strategy::Arena, p.span);
                     self.region_local.insert(local.0, Some(rid));
+                    self.region_params.push((rid, pi));
                 }
                 _ if !is_copy(self.sigs, ty, 0) => {
                     // s165 (#366): a non-`Copy` `read` parameter is a
@@ -10643,9 +10907,32 @@ impl<'t> Lowerer<'t> {
             .collect()
     }
 
+    /// wolf-lang#1505: this body's [`RegionOut`], once it is walked: what the
+    /// exits recorded, and what a `mut` parameter still holds.
+    fn region_out_of_params(&self) -> RegionOut {
+        let mut out = self.region_out.clone();
+        if self.region_params.is_empty() {
+            return out;
+        }
+        for &(l, idx) in &self.param_locals {
+            let held = self.holds.get(&l).into_iter().flat_map(|m| m.keys());
+            let shared = self.shares.get(&l).into_iter().flat_map(|m| m.keys());
+            for &s in held.chain(shared) {
+                if !self.frozen_site.contains_key(&s)
+                    && !self.shared_site.contains(&s)
+                    && let Some(param) = self.region_param_of(s)
+                {
+                    out.kept.insert((idx, param));
+                }
+            }
+        }
+        out
+    }
+
     fn finish(self, name: &str) -> Lowered {
         let _ = (self.pkg, self.file);
         let mut_clean = self.mut_clean_verdicts(name);
+        let region_out = self.region_out_of_params();
         // s21: the static atomicity bit — non-atomic unless a freeze
         // (the one statically-visible sharing point checkable today;
         // cross-thread transfer refuses until c05/c07) reaches the
@@ -10686,6 +10973,7 @@ impl<'t> Lowerer<'t> {
             procs: self.procs,
             mut_clean,
             payload_out: self.payload_out,
+            region_out,
             closure_copies: self.closure_copies,
         }
     }
