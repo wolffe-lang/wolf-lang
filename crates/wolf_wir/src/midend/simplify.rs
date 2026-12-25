@@ -304,12 +304,18 @@ fn resolve_edge(
     }
 }
 
-/// Facts on a value the pass is retiring in favor of a replacement:
-/// the definition goes away, so the fact goes with it (the replacement
-/// value carries its own facts). Honest invalidation, not a drop.
+/// The pass is retiring `v`: its definition goes away, and the facts
+/// about it go too (a replacement value carries its own). `ValueDeleted`
+/// says a fact's SUBJECT is gone, so only facts whose subject is `v` are
+/// claimed. A fact that names `v` in another role (a `noalias`'s second
+/// pointer, a scaled deref's count, a cited op) still has a live subject:
+/// compaction drops it for its dead operand, and claiming it here would
+/// be false (wolf-lang#1188).
 fn retire_value_facts(f: &Function, v: Value, ctx: &mut PassCtx) {
     for id in super::facts_on(f, v) {
-        ctx.invalidate(id, Invalidation::ValueDeleted);
+        if f.facts[id].kind.subject() == v {
+            ctx.invalidate(id, Invalidation::ValueDeleted);
+        }
     }
 }
 
@@ -706,9 +712,7 @@ fn trivial_params(f: &mut Function, ctx: &mut PassCtx, stats: &mut OptStats) -> 
             for (i, &p) in params.iter().enumerate() {
                 if idxs.contains(&i) {
                     stats.trivial_params += 1;
-                    for id in super::facts_on(f, p) {
-                        ctx.invalidate(id, Invalidation::ValueDeleted);
-                    }
+                    retire_value_facts(f, p, ctx);
                 }
                 let _ = p;
             }
@@ -805,9 +809,7 @@ fn dce(f: &mut Function, ctx: &mut PassCtx, stats: &mut OptStats) -> bool {
                         }
                     }
                     for &v in &results {
-                        for id in super::facts_on(f, v) {
-                            ctx.invalidate(id, Invalidation::ValueDeleted);
-                        }
+                        retire_value_facts(f, v, ctx);
                     }
                     stats.dce_removed += 1;
                     removed_any = true;
