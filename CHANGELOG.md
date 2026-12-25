@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Data a function builds in a region it was passed no longer outlives
+  that region** (wolf-lang#1505, `[mem.region.escape]`). A function such as
+  `fn make_in(r: region) -> List[int] { in r { … } }` answers a list that
+  lives in `r`. The checker took it to live in the region current at the
+  call, so the caller could keep it after `r` was gone, and native and
+  release builds then printed whatever had reused the storage. That is now
+  E1010, for a result, for a `mut` argument the callee fills, and for an
+  error's payload. A program it refuses was reading a value after its
+  region ended. To repair one, read the value while the region is in scope,
+  pass a region that lives as long as the value, or leave the region out so
+  that the callee builds where its caller does. A function that uses a
+  passed region only as scratch compiles as before.
 - **`wolf build --release` no longer stops on a loop that touches one list
   in two branches** (wolf-lang#1188, wolf-lang#1455). A loop that read a
   list behind `&&`, `||` or an `if` and also stored into it in another
