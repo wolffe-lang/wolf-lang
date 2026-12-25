@@ -266,3 +266,51 @@ fn a_region_result_nobody_binds_is_freed() {
 fn a_region_passed_to_a_proc_is_freed_at_its_exit() {
     holds_nothing_but_lupin_0_1_64("proc_argument", 200_000);
 }
+
+// ---- programs that are right only because the region is kept ----
+
+/// Each program reads a region, or data in one, after an owner of that
+/// region has ended. The compiled machines answer correctly only because
+/// nothing frees the region, and the checked machine does not see the read;
+/// lupin traps `region-fault`. These are today's answers, held so that a
+/// free cannot land while the programs still compile: it would turn them
+/// into reads of freed storage.
+fn right_only_while_the_region_is_kept(case: &str, total: i64) {
+    row(case, |name| {
+        if name.starts_with("lupin-") {
+            "trap(region-fault) []".to_string()
+        } else {
+            format!("exit(0) [total {total}]")
+        }
+    });
+}
+
+#[test]
+fn today_a_lent_region_can_be_returned() {
+    right_only_while_the_region_is_kept("param_returned", 8_000);
+}
+
+#[test]
+fn today_a_lent_region_can_be_returned_and_its_data_read() {
+    right_only_while_the_region_is_kept("param_returned_data", 2_000);
+}
+
+#[test]
+fn today_a_lent_region_can_be_moved_by_the_callee() {
+    right_only_while_the_region_is_kept("param_moved", 8_000);
+}
+
+#[test]
+fn today_a_lent_region_can_be_sent() {
+    right_only_while_the_region_is_kept("param_sent", 4_000);
+}
+
+#[test]
+fn today_data_can_be_read_after_its_region_moved_and_ended() {
+    right_only_while_the_region_is_kept("data_after_move", 2_000);
+}
+
+#[test]
+fn today_data_can_be_read_after_its_region_was_sent_and_ended() {
+    right_only_while_the_region_is_kept("data_after_send", 2_000);
+}

@@ -1,0 +1,51 @@
+// Data is read after the region was sent and its receiver ended.
+
+fn fill(r: region) -> int {
+    var n = 0
+    in r {
+        var xs = List[int]()
+        for i in 0..1000 {
+            (mut xs).push(i)
+        }
+        n = xs.len
+    }
+    n
+}
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn work(k: int) -> int {
+    let ch = channel[region](1)
+    let a = region()
+    let xs = in a { build(0) }
+    ch.send(move a) else |_| { return 1 }
+    {
+        let q = ch.recv() else |_| { return 2 }
+        let n = fill(q)
+    }
+    let m = overwrite()
+    xs[500]
+}
+
+fn main() -> !int {
+    var total = 0
+    for k in 0..4 {
+        total += work(k)
+    }
+    print("total {total}")
+    0
+}
