@@ -123,8 +123,7 @@ pub(crate) fn configure() {
                     .num_threads(pool.threads)
                     .build_global()
                 {
-                    eprintln!("wolf: cannot start the {}: {error}", describe_pool(&pool));
-                    std::process::exit(2);
+                    let _ = error;
                 }
             }
             let _ = DECIDED.set(pool);
