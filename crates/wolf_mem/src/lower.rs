@@ -9072,10 +9072,7 @@ impl<'t> Lowerer<'t> {
         {
             let region_args = self.region_args(&args, offset as u32);
             if !region_args.is_empty() {
-                let summary = decl
-                    .and_then(|ds| self.region_out_table.and_then(|t| t.get(&ds)))
-                    .cloned()
-                    .unwrap_or_else(RegionOut::unknown);
+                let summary = RegionOut::unknown();
                 let doors = (
                     ret_heap || declared_str,
                     ret_ty.is_some_and(|t| self.row_payload_has_bytes(t)),
