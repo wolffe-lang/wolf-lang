@@ -1,0 +1,44 @@
+//! member: false
+//! `[os.net.pair]`, `[os.proc.fds]`: a parent makes a connected pair,
+//! hands one end to a child as the descriptor `target` names, and closes
+//! its own copy. The child's command is the lines of `argv`, so any
+//! machine may be the child. `child.lu` is the other half. The report
+//! goes to `parent.out`.
+
+fn read_all(fd: int) -> str {
+    net_read(fd, 64) else |e| match e {
+        closed => "closed",
+        timeout => "timeout",
+        _ => "io",
+    }
+}
+
+fn main() -> !int {
+    let target = fs_read_text("target")?.trim().to_int()?
+    let words = fs_read_text("argv")?.trim().split("\n")
+    let args = List[str]()
+    var i = 1
+    while i < words.len {
+        (mut args).push(words[i])
+        i += 1
+    }
+    let (ours, theirs) = net_pair()?
+    net_deadline(ours, 60000)?
+    let map = [target, theirs + (1 << 61)]
+    let kid = os_spawn_fds(words[0], args, map)?
+    var out = ""
+    // The child has its end; this process still holds a copy of it.
+    net_write(ours, "one")?
+    out = out + "first answer: {read_all(ours)}\n"
+    net_close(theirs)?
+    net_write(ours, "two")?
+    out = out + "second answer: {read_all(ours)}\n"
+    // The child has closed its end and is alive, and so is a program it
+    // started after it adopted.
+    out = out + "after its close: {read_all(ours)}\n"
+    fs_write_text("seen", "yes")?
+    out = out + "child: {os_wait(kid)?}\n"
+    net_close(ours)?
+    fs_write_text("parent.out", out)?
+    0
+}

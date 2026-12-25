@@ -1,0 +1,22 @@
+//! member: false
+//! `exec_from.lu`'s other half: the program that replaced it adopts the
+//! connection, whose other end closed with the exec, and reads what was
+//! left. The report goes to `exec.out`.
+
+fn read_row(h: int) -> str {
+    net_read(h, 64) else |e| match e {
+        closed => "closed",
+        _ => "another row",
+    }
+}
+
+fn main() -> !int {
+    let target = fs_read_text("target")?.trim().to_int()?
+    let h = net_adopt_stream(target)?
+    net_deadline(h, 60000)?
+    let left = read_row(h)
+    let end = read_row(h)
+    let same = fs_read_text("pid")? == "{os_pid()}"
+    fs_write_text("exec.out", "left: {left}\nthen: {end}\nsame process: {same}\n")?
+    0
+}

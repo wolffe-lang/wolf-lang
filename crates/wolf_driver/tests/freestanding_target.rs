@@ -1057,6 +1057,21 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`net_peer_cred`",
             "hosted runtime",
         ),
+        // `[os.proc.adopt.stream]`, `[os.net.pair]`.
+        (
+            "net_adopt_stream",
+            "",
+            "let h = net_adopt_stream(3) else |e| {\n        return 0\n    }\n    h",
+            "`net_adopt_stream`",
+            "hosted runtime",
+        ),
+        (
+            "net_pair",
+            "",
+            "let p = net_pair() else |e| {\n        return 0\n    }\n    p.0",
+            "`net_pair`",
+            "hosted runtime",
+        ),
         // s242 (#680): the poll of the children.
         (
             "os_wait_poll",

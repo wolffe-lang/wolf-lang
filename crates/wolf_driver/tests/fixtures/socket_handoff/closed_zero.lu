@@ -1,0 +1,18 @@
+//! member: false
+//! `[os.proc.adopt.stream]`: started with descriptor 0 closed. The report
+//! goes to `zero.out`.
+
+fn main() -> !int {
+    let h = net_adopt_stream(0) else |e| {
+        let n = os_error()
+        fs_write_text("zero.out", match e {
+            io => "io {n}",
+            invalid => "invalid {n}",
+            unsupported => "unsupported {n}",
+        })?
+        return 0
+    }
+    net_close(h)?
+    fs_write_text("zero.out", "adopted")?
+    0
+}

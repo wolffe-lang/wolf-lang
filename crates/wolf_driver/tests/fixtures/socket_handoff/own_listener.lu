@@ -1,0 +1,19 @@
+//! member: false
+//! `[os.proc.inherit]` (wolf-lang#1517): a program's own listener is not
+//! one it inherited, so no number in 3..63 adopts, and the listener goes
+//! on serving.
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    var taken = 0
+    for n in 3..64 {
+        let h = net_adopt_listener(n) else |_| 0 - 1
+        if h >= 0 { taken += 1 }
+    }
+    print("adopted: {taken}")
+    let c = net_connect("127.0.0.1:{net_port(l)?}")?
+    let s = net_accept(l)?
+    net_write(c, "served")?
+    print(net_read(s, 64)?)
+    0
+}
