@@ -1986,8 +1986,13 @@ adopt that design and give `for` its desugar.)
   spellings are resolved against this collection's length here, so
   they are not `range[T]` values and never escape the brackets. The domain is
   `lo <= hi <= len`; outside it the slice faults `bounds`
-  (`[mem.ub.defined]`), the reversed range included. The value is a
-  **fresh `List[T]`** — the elements copied in order, the source
+  (`[mem.ub.defined]`), the reversed range included. An endpoint may
+  itself change the list, so the length is read **once the endpoints have
+  run** (wolf-lang#1528): open sides and `^n` count from it, and the span
+  is checked against it, as an index is. So an endpoint that shortens the
+  list below the span faults, one that lengthens it may be sliced up to
+  the new end, and an open side always reaches the end there is.
+  The value is a **fresh `List[T]`** — the elements copied in order, the source
   untouched (a read, never a move; the interpreter's copy semantics,
   measured at lupin 0.1.16). A slice is therefore an allocation into
   the ambient region (`[mem.region.create.3]`), unlike the `str`

@@ -237,3 +237,55 @@ fn a_str_slice_runs_its_endpoints_once() {
         &[],
     );
 }
+
+/// wolf-lang#1528 (`[mem.list.slice]`): the length is read once the endpoints
+/// have run, for the check, for an open side and for `^n`. Through 0.2.48 the
+/// checked machine panicked where an endpoint had shortened the list, native
+/// and release answered the elements that were left, and every lane refused a
+/// span that only the lengthened list holds and stopped an open side at the old
+/// end. lupin 0.1.64 slices the list as it was before the endpoints ran.
+#[test]
+fn a_slice_is_checked_against_the_list_its_endpoints_leave() {
+    let rows = [
+        (
+            "list_slice_endpoint_grows.lu",
+            ("exit(0)", "[1, 2, 3, 4, 9] [1, 2] 4\n"),
+            ("trap(bounds)", ""),
+        ),
+        (
+            "list_slice_endpoint_open.lu",
+            ("exit(0)", "[2, 3, 4, 9] [2, 3] [1, 2, 3, 4] [2]\n"),
+            ("exit(0)", "[2, 3, 4] [2, 3, 4] [1, 2, 3] [3]\n"),
+        ),
+        (
+            "list_slice_endpoint_shrinks.lu",
+            ("trap(bounds)", "before\n"),
+            ("exit(0)", "before\n[1, 2, 3, 4]\n"),
+        ),
+    ];
+    for (row, want, lupin_0_1_64) in rows {
+        let entry = corpus(row);
+        for flag in ["--checked", "--native", "--release"] {
+            let Some(obs) = lane(&entry, flag) else {
+                continue;
+            };
+            assert_eq!(
+                (obs.verdict.as_str(), obs.stdout.as_str()),
+                want,
+                "{row} {flag}"
+            );
+        }
+        if let Some(obs) = lupin_says(&entry) {
+            let want = match obs.version.as_str() {
+                "0.1.64" => lupin_0_1_64,
+                _ => want,
+            };
+            assert_eq!(
+                (obs.verdict.as_str(), obs.stdout.as_str()),
+                want,
+                "{row} lupin {}",
+                obs.version
+            );
+        }
+    }
+}
