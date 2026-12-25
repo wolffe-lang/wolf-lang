@@ -380,6 +380,7 @@
     "mem.region.freeze.2": "02-memory-model.md",
     "mem.region.freeze.3": "02-memory-model.md",
     "mem.region.freeze.4": "02-memory-model.md",
+    "mem.region.host": "02-memory-model.md",
     "mem.region.imm.ret": "02-memory-model.md",
     "mem.region.intra": "02-memory-model.md",
     "mem.region.intra.1": "02-memory-model.md",
