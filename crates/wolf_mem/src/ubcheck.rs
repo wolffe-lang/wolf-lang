@@ -719,6 +719,19 @@ enum Flow {
 }
 
 /// A raw (non-propagating) row error — see [`Flow::Err`].
+/// Does an argument name a place, which keeps its owner through the call?
+/// Anything else — a call, a `move`, an `if` — hands over a value.
+fn names_a_place(v: &GreenNode) -> bool {
+    let mut v = v;
+    while let Some(inner) = ParenExpr::cast(v).and_then(|p| p.expr()) {
+        v = inner;
+    }
+    matches!(
+        v.kind,
+        SyntaxKind::PathExpr | SyntaxKind::MemberExpr | SyntaxKind::BracketApply
+    )
+}
+
 fn raise(v: Value) -> Flow {
     Flow::Err(v, false)
 }
@@ -856,6 +869,10 @@ struct Frame<'t> {
     /// the caller's current region), and a store into the local from a
     /// deeper stack is a write into an OUTER value.
     decl_depth: Vec<usize>,
+    /// wolf-lang#1092: the regions the calls being evaluated here lend that
+    /// no binding owns (`f(make())`), innermost call last. Each ends with
+    /// its call.
+    lent_temporaries: Vec<Value>,
 }
 
 /// Per-body evaluation context: the typed side tables, span-keyed.
@@ -3531,6 +3548,7 @@ impl<'t> Machine<'t> {
                 cleanup: Vec::new(),
             }],
             decl_depth: Vec::new(),
+            lent_temporaries: Vec::new(),
         };
         // s255: a parameter is declared at the frame's entry — the
         // caller's current region is the ambient there.
@@ -14380,7 +14398,32 @@ impl<'t> Machine<'t> {
 
     // -------------------------------------------------------- calls --
 
+    /// A call, then the end of the region temporaries it lent
+    /// (wolf-lang#1092) — also when a later argument left instead.
     fn eval_call(&mut self, e: &'t GreenNode) -> E<Flow> {
+        let mark = self.frame().lent_temporaries.len();
+        let flow = self.eval_call_in(e)?;
+        for lent in self.frame().lent_temporaries.split_off(mark) {
+            self.end_unowned_region(&lent);
+        }
+        Ok(flow)
+    }
+
+    /// One argument of a call to a wolf function: [`Self::eval_arg`], which
+    /// a builtin's arguments go through directly (a builtin may keep the
+    /// value: `ch.send(make())`).
+    fn eval_call_arg(&mut self, v: &'t GreenNode, mode: Option<wolf_ast::ParamMode>) -> E<Flow> {
+        let flow = self.eval_arg(v, mode)?;
+        if mode.is_none()
+            && let Flow::Val(lent @ Value::Region(_)) = &flow
+            && !names_a_place(v)
+        {
+            self.frame().lent_temporaries.push(lent.clone());
+        }
+        Ok(flow)
+    }
+
+    fn eval_call_in(&mut self, e: &'t GreenNode) -> E<Flow> {
         let d = CallExpr::cast(e).expect("kind");
         // A folded comptime call site (s71) IS its value: the machine
         // never steps into the comptime callee, and never evaluates
@@ -14905,7 +14948,7 @@ impl<'t> Machine<'t> {
                 return self.refuse("a qualified dispatch without a receiver", e.span);
             };
             let self_mode = sig.params.first().and_then(|p| p.mode);
-            let mut self_val = val!(self.eval_arg(recv_expr, self_mode));
+            let mut self_val = val!(self.eval_call_arg(recv_expr, self_mode));
             let (body, subject) = match q {
                 Q::I(ty_name) => {
                     let Some(&body) = self.methods.get(&(ty_name.clone(), mname.clone())) else {
@@ -14927,7 +14970,7 @@ impl<'t> Machine<'t> {
             for (i, a) in arg_exprs.enumerate() {
                 let Some(v) = Arg::value(a) else { continue };
                 let mode = sig.params.get(i + 1).and_then(|p| p.mode);
-                call_args.push(val!(self.eval_arg(v, mode)));
+                call_args.push(val!(self.eval_call_arg(v, mode)));
             }
             self.pending_self_ty = Some(subject);
             let out = self.call_body(body, call_args)?;
@@ -14988,7 +15031,7 @@ impl<'t> Machine<'t> {
                             for (i, a) in d.args().into_iter().flat_map(|l| l.args()).enumerate() {
                                 let Some(v) = Arg::value(a) else { continue };
                                 let mode = sig.params.get(i).and_then(|p| p.mode);
-                                args.push(val!(self.eval_arg(v, mode)));
+                                args.push(val!(self.eval_call_arg(v, mode)));
                             }
                             let out = self.call_closure(cid, args, false)?;
                             if let Value::ErrTag { .. } = out {
@@ -15107,7 +15150,7 @@ impl<'t> Machine<'t> {
         for (i, a) in args.iter().enumerate() {
             let Some(v) = *a else { continue };
             let mode = sig.params.get(i).and_then(|p| p.mode);
-            vals.push(val!(self.eval_arg(v, mode)));
+            vals.push(val!(self.eval_call_arg(v, mode)));
         }
         // wolf-lang#981: the bindings are handed to this callee's frame
         // only now, after the arguments ran. Set before them, a call in
@@ -16249,7 +16292,7 @@ impl<'t> Machine<'t> {
                 for (i, a) in args.into_iter().flat_map(|l| l.args()).enumerate() {
                     let Some(v) = Arg::value(a) else { continue };
                     let mode = sig.params.get(i + 1).and_then(|p| p.mode);
-                    call_args.push(val!(self.eval_arg(v, mode)));
+                    call_args.push(val!(self.eval_call_arg(v, mode)));
                 }
                 let out = self.call_body(body, call_args)?;
                 if let Value::ErrTag { .. } = out {

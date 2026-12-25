@@ -1082,6 +1082,7 @@ fn lower_body(
         fn_tail: None,
         callees: HashMap::new(),
         straight_line: false,
+        unowned_args: Vec::new(),
         capture_binds: 0,
         answer_copy: None,
         task_captures: tb.task_captures.iter().map(|(s, c)| (*s, &c[..])).collect(),
@@ -1254,6 +1255,7 @@ fn lower_task_body<'t>(
         fn_tail: None,
         callees: HashMap::new(),
         straight_line: false,
+        unowned_args: Vec::new(),
         capture_binds: 0,
         answer_copy: None,
         task_captures: tb.task_captures.iter().map(|(s, c)| (*s, &c[..])).collect(),
@@ -1525,6 +1527,7 @@ fn lower_copy_body<'t>(
         fn_tail: None,
         callees: HashMap::new(),
         straight_line: false,
+        unowned_args: Vec::new(),
         capture_binds: 0,
         answer_copy: None,
         task_captures: tb.task_captures.iter().map(|(s, c)| (*s, &c[..])).collect(),
@@ -3541,6 +3544,10 @@ struct ScopeFrame<'t> {
     /// frame slot cannot serve two live tasks, and a loop is the only
     /// way to reach the same spawn site twice before the join.
     loops_at_open: usize,
+    /// wolf-lang#1092: the regions the calls being lowered here lend that no
+    /// binding owns (`f(make())`), innermost call last. Each ends with its
+    /// call, or on the edge a later argument leaves by.
+    lent_temporaries: Vec<Value>,
 }
 
 /// wolf-lang#384: does a signature-table type spell a generic parameter
@@ -3906,6 +3913,9 @@ struct Lowerer<'t, 'b, 'm> {
     /// control construct is one block, so every variable is
     /// single-block and bypasses the global Braun maps.
     straight_line: bool,
+    /// wolf-lang#1092: the arguments not lowered yet that hand their call a
+    /// region no binding owns.
+    unowned_args: Vec<Span>,
     /// s105: the leading binds of scope 0 are CAPTURES (this Lowerer
     /// is a closure/task body). Writes, `mut`/`take` lends of a name
     /// that resolves to one refuse by name — borrow-only closures:
@@ -4536,6 +4546,11 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// task join, which may still use them. Runs on every exit edge, like
     /// the `region` block's free above.
     fn end_region_values(&mut self, si: usize) {
+        // A call's region temporaries, on an edge that leaves before the
+        // call: nothing else is pending when the scope falls through.
+        for handle in self.scopes[si].lent_temporaries.clone() {
+            self.rt_call("__wolf_rt_region_drop", &[handle], None);
+        }
         let ending: Vec<(RegionId, Value, bool, RegionEnds)> = self.scopes[si]
             .binds
             .iter()
@@ -6092,6 +6107,52 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// and if lowering care — an else-if chain inherits the demand even
     /// when sema recorded no type for the nested if node.
     fn lower_expr_w(&mut self, e: &'t GreenNode, want: bool) -> R<Flow> {
+        let flow = self.lower_expr_in(e, want)?;
+        if !self.unowned_args.is_empty()
+            && let Some(at) = self.unowned_args.iter().rposition(|s| *s == e.span)
+        {
+            self.unowned_args.remove(at);
+            if let Flow::Val(Some(handle)) = flow {
+                let scope = self.scopes.last_mut().expect("scope");
+                scope.lent_temporaries.push(handle);
+            }
+        }
+        Ok(flow)
+    }
+
+    /// wolf-lang#1092: lower a call whose arguments may be regions no
+    /// binding owns, and end those after it. An edge that leaves from a
+    /// later argument ends them through the scope exit instead.
+    fn lower_call_and_temporaries(&mut self, e: &'t GreenNode) -> R<Flow> {
+        let unowned = self.unowned_args.len();
+        let args = CallExpr::cast(e).and_then(|d| d.args());
+        for v in args
+            .into_iter()
+            .flat_map(|l| l.args())
+            .filter_map(Arg::value)
+        {
+            if self.is_unowned_region(v) {
+                self.unowned_args.push(v.span);
+            }
+        }
+        if self.unowned_args.len() == unowned {
+            return self.lower_call(e);
+        }
+        let mark = self.scopes.last().expect("scope").lent_temporaries.len();
+        let flow = self.lower_call(e);
+        self.unowned_args.truncate(unowned);
+        let scope = self.scopes.last_mut().expect("scope");
+        let lent = scope.lent_temporaries.split_off(mark);
+        let flow = flow?;
+        if matches!(flow, Flow::Val(_)) {
+            for handle in lent {
+                self.rt_call("__wolf_rt_region_drop", &[handle], None);
+            }
+        }
+        Ok(flow)
+    }
+
+    fn lower_expr_in(&mut self, e: &'t GreenNode, want: bool) -> R<Flow> {
         match e.kind {
             SyntaxKind::LiteralExpr => self.lower_literal(e),
             SyntaxKind::ParenExpr => match ParenExpr::cast(e).and_then(|p| p.expr()) {
@@ -6246,7 +6307,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             SyntaxKind::WhileExpr => self.lower_while(e),
             SyntaxKind::LoopExpr => self.lower_loop(e),
             SyntaxKind::CallExpr => {
-                let flow = self.lower_call(e)?;
+                let flow = self.lower_call_and_temporaries(e)?;
                 // s213 (wolf-lang#572, `[type.fn.never]`): a call sema
                 // typed bottom — to a fn declared `-> never` — does not
                 // return. The edge after it is sema-licensed

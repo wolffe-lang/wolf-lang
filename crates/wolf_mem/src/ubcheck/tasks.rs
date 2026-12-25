@@ -1437,6 +1437,7 @@ impl<'t> Machine<'t> {
                 cleanup: Vec::new(),
             }],
             decl_depth: Vec::new(),
+            lent_temporaries: Vec::new(),
         };
         // s255: a capture and a parameter are declared at the frame's
         // entry — the caller's current region is the ambient there.
