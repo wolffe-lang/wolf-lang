@@ -28,6 +28,18 @@
     bound inside it. To repair one, read what you need before the region
     goes, `copy` the data out while the region is in scope, or bind the
     region outside the block.
+- **A function can no longer send data it built in a region it was passed
+  when that region ends first** (wolf-lang#1511, `[conc.chan.payload]`).
+  `fn emit(r: region, out: channel[str])` may build text in `r` and send
+  it. If the caller then freed `r` before the receive, native and release
+  builds printed whatever had reused the storage. That is now E1010 at the
+  call, or at the `spawn proc`, where the region always ends with the proc.
+  This holds for any region made in the calling function, even when the
+  receive comes first. To repair one, leave the region out and let the
+  function build where its caller does, or pass on a region the calling
+  function was itself given. A function
+  called through a function value or a trait's method is taken to send what
+  it builds there when it is also handed a channel that can carry text.
 - Native builds (`wolf build` without `--release`) add a constant field or
   element offset to an address instead of multiplying it at run time
   (wolf-lang#1510). Reading `s.b` of a struct held by `mut` multiplied the
