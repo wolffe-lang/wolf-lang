@@ -196,3 +196,47 @@ fn a_deferred_use_runs_before_the_free() {
 fn data_read_after_the_last_mention_of_the_region_is_still_there() {
     holds_nothing("data_read_last", 399_800);
 }
+
+// ---- the region moves to a new owner, who frees it ----
+
+#[test]
+fn a_returned_region_is_freed_by_its_caller() {
+    holds_nothing("returned", 200_000);
+}
+
+#[test]
+fn a_rebound_region_is_freed_once() {
+    holds_nothing("rebound", 200_000);
+}
+
+#[test]
+fn a_region_moved_to_an_inner_scope_is_freed_once() {
+    holds_nothing("moved_inner", 200_200);
+}
+
+#[test]
+fn the_region_an_if_did_not_choose_is_freed_too() {
+    holds_nothing("if_value", 200_000);
+}
+
+#[test]
+fn a_region_moved_on_one_path_is_freed_on_both() {
+    holds_nothing("moved_one_path", 200_000);
+}
+
+#[test]
+fn a_received_region_is_freed_by_its_receiver() {
+    holds_nothing("sent_received", 400_000);
+}
+
+#[test]
+fn data_read_while_the_new_owner_is_in_scope_is_still_there() {
+    holds_nothing("data_while_owned", 201_000);
+}
+
+/// A region freed twice would be handed out twice: two regions made after a
+/// move would share storage, and `work` would answer 0 instead of 1.
+#[test]
+fn regions_made_after_a_move_are_distinct() {
+    holds_nothing("fresh_after_move", 200);
+}

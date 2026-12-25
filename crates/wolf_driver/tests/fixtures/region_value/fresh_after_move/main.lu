@@ -1,0 +1,60 @@
+// No region is freed twice: after a move, two new regions are distinct and
+// keep their own values.
+
+fn fill(r: region) -> int {
+    var n = 0
+    in r {
+        var xs = List[int]()
+        for i in 0..1000 {
+            (mut xs).push(i)
+        }
+        n = xs.len
+    }
+    n
+}
+
+fn make() -> region {
+    let r = region()
+    let n = fill(r)
+    r
+}
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+fn work(k: int) -> int {
+    let a = make()
+    {
+        let b = move a
+        let n = fill(b)
+    }
+    let c = region()
+    let d = region()
+    let xs = in c { build(1) }
+    let ys = in d { build(5001) }
+    let zs = in c { build(9001) }
+    if xs[0] != 1 || xs[999] != 1000 { return 0 }
+    if ys[0] != 5001 || ys[999] != 6000 { return 0 }
+    if zs[0] != 9001 || zs[999] != 10000 { return 0 }
+    1
+}
+
+fn main() -> !int {
+    let before = live_region_bytes()
+    var total = 0
+    for k in 0..100 {
+        total += work(k)
+    }
+    let first = live_region_bytes() - before
+    for k in 0..100 {
+        total += work(k)
+    }
+    let second = live_region_bytes() - before
+    print("total {total} held {first} {second}")
+    0
+}
