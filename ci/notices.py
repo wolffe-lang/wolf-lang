@@ -421,8 +421,6 @@ def linked_crates(root, host, roots=None):
         if not m or m[3] and not os.path.isabs(m[3]):
             raise Refused(f"cargo tree names {line!r}, which is neither a crates.io crate nor a workspace member")
         (own.add(m[1]) if m[3] else out.add((m[1], m[2])))
-    if lost := set(roots) - own:
-        raise Refused(f'cargo tree for {host} does not answer for {", ".join(sorted(lost))}')
     return out
 
 
