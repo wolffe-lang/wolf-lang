@@ -13,7 +13,12 @@
   region ended. To repair one, read the value while the region is in scope,
   pass a region that lives as long as the value, or leave the region out so
   that the callee builds where its caller does. A function that uses a
-  passed region only as scratch compiles as before.
+  passed region only as scratch compiles as before when it is called by
+  name. Called through a function value or a trait's method, the compiler
+  cannot see what the function does with the region and assumes that its
+  data gets out, so a correct program can be refused there if it keeps the
+  result after the region ends. Call the function by name, or keep the
+  region in scope for as long as the result.
 - **`wolf build --release` no longer stops on a loop that touches one list
   in two branches** (wolf-lang#1188, wolf-lang#1455). A loop that read a
   list behind `&&`, `||` or an `if` and also stored into it in another
