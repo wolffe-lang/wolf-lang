@@ -698,7 +698,19 @@ premise by construction.
   `"built {n}"`, read freed bytes the same way. A `spawn proc`
   argument is demanded the same way whether or not a channel is handed
   over (`[conc.proc.arg]`); (b) does not apply there, a proc allocating
-  in its own region. A channel is NOT a `mut` argument that
+  in its own region. And (c) **what a callee builds in a region it was
+  passed and sends lives in the caller's argument**
+  (`[mem.region.escape]`): E1010 at the argument when that region is
+  frame-local, whatever region is current at the call, and at a `spawn
+  proc` always, because the region ends with the proc. This one reads the
+  callee's body, so a callee that sends nothing it built there is
+  unaffected; a callee the checker cannot see, a fn value or a trait's
+  method, is taken to send it when it is handed such a channel. (Added
+  2026-12-25 for wolf-lang#1511: (b) looks at the current region alone, so
+  `in keep { emit(a, ch) }` with `keep` a parameter was accepted, and
+  native and release printed freed storage. Witnesses
+  `crates/wolf_driver/tests/fixtures/region_value/sent_out_named`,
+  `sent_out_value` and `sent_out_trait`.) A channel is NOT a `mut` argument that
   shares bytes: a handle is a word that copies to any binding and
   crosses channels itself, and a channel is never freed with a region,
   so no binding's lifetime bounds its receiver's — the frame is the
