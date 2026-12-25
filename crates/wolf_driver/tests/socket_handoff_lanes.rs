@@ -289,6 +289,10 @@ fn each_kind_of_descriptor_has_its_row() {
             OwnedFd::from_raw_fd(fd)
         };
         let (ten, mut far) = UnixStream::pair().unwrap();
+        // The adopter sets its own mode, whatever it was left: the checked
+        // machine's sockets block, a compiled program's do not.
+        let blocks = lane.label == "checked";
+        ten.set_nonblocking(blocks).unwrap();
         let eleven = hung_up(b"left");
         let tl = TcpListener::bind("127.0.0.1:0").unwrap();
         let tcp = TcpStream::connect(tl.local_addr().unwrap()).unwrap();
@@ -326,6 +330,10 @@ fn each_kind_of_descriptor_has_its_row() {
         );
         assert_eq!(got.trim_end(), want, "{}", lane.label);
         assert_eq!(std::fs::read(dir.join("five")).unwrap(), b"kept");
+        // SAFETY: a flag read. The mode is the socket's, not the number's,
+        // so this process's copy shows what the program set.
+        let mode = unsafe { libc::fcntl(ten.as_raw_fd(), libc::F_GETFL) };
+        assert_eq!(mode & libc::O_NONBLOCK == 0, blocks, "{}", lane.label);
         // This process's own end is open until here, so the program's close
         // was not what the far end read.
         drop(ten);
