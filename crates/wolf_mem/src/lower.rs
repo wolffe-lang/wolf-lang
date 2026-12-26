@@ -5305,7 +5305,7 @@ impl<'t> Lowerer<'t> {
     fn refuse_lent_region_move(&mut self, place: PlaceId, span: Span) -> bool {
         let p = self.places.get(place);
         let Base::Local(l) = p.base else { return false };
-        if !p.proj.is_empty()
+        if p.proj.is_empty()
             || self.locals[l as usize].param_mode != Some(None)
             || !self.tys[l as usize].is_some_and(|t| matches!(t.kind(), TyKind::RegionTy))
         {
