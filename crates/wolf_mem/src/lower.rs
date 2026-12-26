@@ -9675,7 +9675,7 @@ impl<'t> Lowerer<'t> {
                     .expr_ty_of_receiver(&d)
                     .is_some_and(|t| matches!(t.kind(), TyKind::Prim(Prim::Str)))
             {
-                out.reach(recv_sites.iter().chain(&arg_views).copied());
+                out.reach(recv_sites.iter().chain(&arg_views).copied().take(0));
             }
             let mut handed: BTreeSet<SiteId> = BTreeSet::new();
             for f in &flows {
