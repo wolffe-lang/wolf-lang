@@ -5468,7 +5468,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let mut diag = Diagnostic::warning(
-                codes::W0605,
+                codes::W0601,
                 span,
                 format!("this `{}` hole can print a failure as text", self.show(ty)),
             )
