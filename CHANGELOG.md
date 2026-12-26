@@ -21,6 +21,13 @@
   141 in a shell. They now answer `closed`, as their clauses say. The
   other writes already did, and macOS, windows and the checked machine
   were not affected.
+- **On macOS a write to a TCP peer that has reset the connection is
+  `closed`.** It could be `io` with `EINVAL`: the second write on a
+  connection sets `TCP_NODELAY` first, and macOS refuses that option once
+  the connection is over. Which row a program got depended on whether the
+  reset had arrived. `net_write`, `net_write_bytes`, `net_writev`,
+  `net_writev_head` and `net_write_some` are repaired; Linux and windows
+  do not change.
 - **`net_adopt_listener` no longer adopts a listener the program made
   itself** (wolf-lang#1517). It asked only whether the number was a
   listening socket, so one descriptor could have two handles, and closing
