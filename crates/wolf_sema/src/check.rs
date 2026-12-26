@@ -5579,9 +5579,8 @@ impl<'a> Checker<'a> {
     fn hole_ok(&mut self, span: Span, ty: TyId) -> R<()> {
         const MAP_HOLE: &str = "string interpolation of a `Map` (iterate `pairs()`)";
         let construct = match self.kind_of(ty) {
-            TyKind::Map(..) => MAP_HOLE,
-            TyKind::List(_)
-            | TyKind::Distinct(_)
+            TyKind::Map(..) | TyKind::List(_) => MAP_HOLE,
+            TyKind::Distinct(_)
             | TyKind::Tuple(_)
             | TyKind::ErrUnion(..)
             | TyKind::Row { .. }
