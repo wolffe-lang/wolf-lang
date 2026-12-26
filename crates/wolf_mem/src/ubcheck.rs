@@ -19090,12 +19090,99 @@ mod checked_sig {
             }))
         }
     }
+    /// wolf-lang#1484: whether a read of `raw` can meet an end that macOS's
+    /// `poll(2)` does not report — a named FIFO (an anonymous pipe is on no
+    /// device). The runtime's `ready::end_unseen_by_poll`, mirrored.
+    #[cfg(target_os = "macos")]
+    fn end_unseen_by_poll(raw: libc::c_int) -> bool {
+        // SAFETY: a zeroed stat filled by fstat on a live descriptor.
+        unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            libc::fstat(raw, &mut st) == 0
+                && st.st_mode & libc::S_IFMT == libc::S_IFIFO
+                && st.st_dev != 0
+        }
+    }
+
+    /// `select(2)` over `fds`, past `FD_SETSIZE` too (the variant
+    /// `_DARWIN_UNLIMITED_SELECT` names): each one's POLLIN and POLLOUT, or
+    /// the errno. The park of the runtime's `ready::select_then_poll`,
+    /// mirrored.
+    #[cfg(target_os = "macos")]
+    fn select_unlimited(fds: &[libc::pollfd], timeout_ms: i32) -> Result<Vec<libc::c_short>, i32> {
+        unsafe extern "C" {
+            #[link_name = "select$DARWIN_EXTSN"]
+            fn select(
+                nfds: libc::c_int,
+                read: *mut libc::fd_set,
+                write: *mut libc::fd_set,
+                error: *mut libc::fd_set,
+                timeout: *mut libc::timeval,
+            ) -> libc::c_int;
+        }
+        // An `fd_set` is 32-bit words, descriptor `d` bit `d % 32` of word
+        // `d / 32`.
+        let at = |fd: libc::c_int| (fd as usize / 32, 1u32 << (fd % 32));
+        let top = fds.iter().map(|p| p.fd).max().unwrap_or(0);
+        let mut rs = vec![0u32; at(top).0 + 1];
+        let mut ws = rs.clone();
+        for p in fds {
+            let (word, bit) = at(p.fd);
+            if p.events & libc::POLLIN != 0 {
+                rs[word] |= bit;
+            }
+            if p.events & libc::POLLOUT != 0 {
+                ws[word] |= bit;
+            }
+        }
+        let mut tv = libc::timeval {
+            tv_sec: (timeout_ms.max(0) / 1000).into(),
+            tv_usec: (timeout_ms.max(0) % 1000) * 1000,
+        };
+        let tvp = if timeout_ms < 0 {
+            std::ptr::null_mut()
+        } else {
+            &raw mut tv
+        };
+        // SAFETY: both sets hold a bit for every descriptor up to `top`; a
+        // timeval or none.
+        let got = unsafe {
+            select(
+                top + 1,
+                rs.as_mut_ptr().cast(),
+                ws.as_mut_ptr().cast(),
+                std::ptr::null_mut(),
+                tvp,
+            )
+        };
+        if got < 0 {
+            return Err(std::io::Error::last_os_error()
+                .raw_os_error()
+                .unwrap_or(libc::EIO));
+        }
+        Ok(fds
+            .iter()
+            .map(|p| {
+                let (word, bit) = at(p.fd);
+                let mut r = 0;
+                if rs[word] & bit != 0 {
+                    r |= libc::POLLIN;
+                }
+                if ws[word] & bit != 0 {
+                    r |= libc::POLLOUT;
+                }
+                r
+            })
+            .collect())
+    }
+
     /// s290 (`[os.ready.wait]`): one look over `fds` (each with its
     /// events) and, when `set` is not 0, the wake pipe — `Some` every fd's
     /// revents when one had any, `None` a wake, a pending meaning of `set`,
     /// an interruption or the timeout. The runtime's `ready::poll_many`,
     /// mirrored: where the host's poll refuses a descriptor (POLLNVAL),
-    /// `select(2)`, read and write alone.
+    /// `select(2)`, read and write alone. On macOS a list that reads a FIFO
+    /// parks in `select(2)` ([`select_unlimited`], wolf-lang#1484).
     #[cfg(unix)]
     pub(super) fn wait_ready_many(
         fds: &[(libc::c_int, libc::c_short)],
@@ -19125,6 +19212,19 @@ mod checked_sig {
             });
         }
         let n = fds.len();
+        #[cfg(target_os = "macos")]
+        let (selected, timeout_ms) = if all
+            .iter()
+            .any(|p| p.events & libc::POLLIN != 0 && end_unseen_by_poll(p.fd))
+        {
+            match select_unlimited(&all, timeout_ms) {
+                Ok(s) => (Some(s), 0),
+                Err(e) if e == libc::EINTR || e == libc::EAGAIN => return Ok(None),
+                Err(_) => return Err("io"),
+            }
+        } else {
+            (None, timeout_ms)
+        };
         // SAFETY: `all.len()` live pollfds.
         let got = unsafe { libc::poll(all.as_mut_ptr(), all.len() as libc::nfds_t, timeout_ms) };
         if got < 0 {
@@ -19133,6 +19233,17 @@ mod checked_sig {
                 return Ok(None);
             }
             return Err("io");
+        }
+        // What either call saw; where poll refuses the descriptor, select.
+        #[cfg(target_os = "macos")]
+        if let Some(selected) = selected {
+            for (p, s) in all.iter_mut().zip(selected) {
+                p.revents = if p.revents & libc::POLLNVAL != 0 {
+                    s
+                } else {
+                    p.revents | s
+                };
+            }
         }
         let re: Vec<libc::c_short> = if all.iter().all(|p| p.revents & libc::POLLNVAL == 0) {
             all[..n].iter().map(|p| p.revents).collect()
