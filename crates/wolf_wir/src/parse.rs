@@ -1203,6 +1203,8 @@ fn parse_mnemonic(line: &Line, name: &str) -> PResult<Mnemonic> {
         ("fneg", Opcode::Fneg),
         ("fma", Opcode::Fma),
         ("fpromote", Opcode::Fpromote),
+        ("f64.bits", Opcode::F64Bits),
+        ("f64.from_bits", Opcode::F64FromBits),
         ("ptr.off", Opcode::PtrOff),
         ("ptr.to_int", Opcode::PtrToInt),
         ("ptr.from_int", Opcode::PtrFromInt),
@@ -1546,6 +1548,17 @@ fn parse_inst(
                 return line.fail(format!("`{mname}` takes exactly 1 operand"));
             }
             vec![mn.ty.expect("typed mnemonic")]
+        }
+        Opcode::F64Bits | Opcode::F64FromBits => {
+            args = parse_val_list(line, values, func)?;
+            if args.len() != 1 {
+                return line.fail(format!("`{mname}` takes exactly 1 operand"));
+            }
+            if mn.op == Opcode::F64Bits {
+                vec![types::I64]
+            } else {
+                vec![types::F64]
+            }
         }
         Opcode::PtrToInt | Opcode::PtrFromInt => {
             args = parse_val_list(line, values, func)?;

@@ -352,6 +352,12 @@ pub enum Opcode {
     /// toward zero; TRAPS (`overflow`) on out-of-range or NaN, as
     /// `ftosi.chk`.
     FtouiChk,
+    /// `%r = f64.bits %a` — the f64's IEEE 754 encoding as an i64, every
+    /// bit kept (`[type.float.bits]`). Not a conversion of the value.
+    F64Bits,
+    /// `%r = f64.from_bits %a` — the f64 whose encoding is the i64, every
+    /// bit kept (`[type.float.bits]`).
+    F64FromBits,
 
     // ---- memory --------------------------------------------------------
     /// `%r = ptr.off %p, %i, S` — pointer p + i*S bytes (S a positive imm).
@@ -649,6 +655,8 @@ impl Opcode {
             Opcode::Uitofp => "uitofp",
             Opcode::FtosiChk => "ftosi.chk",
             Opcode::FtouiChk => "ftoui.chk",
+            Opcode::F64Bits => "f64.bits",
+            Opcode::F64FromBits => "f64.from_bits",
             Opcode::PtrOff => "ptr.off",
             Opcode::PtrToInt => "ptr.to_int",
             Opcode::PtrFromInt => "ptr.from_int",

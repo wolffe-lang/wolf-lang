@@ -2273,6 +2273,18 @@ impl<'a> Fx<'a> {
                 self.line(format!("  {t} = fneg {ty} {a}"));
                 self.vals.insert(results[0], Repr::Scalar(t));
             }
+            // `[type.float.bits]`: the same 64 bits, never a conversion.
+            Opcode::F64Bits | Opcode::F64FromBits => {
+                let a = self.op(args[0])?;
+                let (from, to) = if op == Opcode::F64Bits {
+                    ("double", "i64")
+                } else {
+                    ("i64", "double")
+                };
+                let t = self.tmp();
+                self.line(format!("  {t} = bitcast {from} {a} to {to}"));
+                self.vals.insert(results[0], Repr::Scalar(t));
+            }
             Opcode::Fma => {
                 let ty = self.sty(results[0])?;
                 let (a, b, c) = (self.op(args[0])?, self.op(args[1])?, self.op(args[2])?);

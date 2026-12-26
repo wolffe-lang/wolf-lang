@@ -689,6 +689,20 @@ impl<'a> Verifier<'a> {
                     return Err(self.type_err(inst, "float→int conversion produces an integer"));
                 }
             }
+            Opcode::F64Bits | Opcode::F64FromBits => {
+                // `[type.float.bits]`: one f64 and one i64, 64 bits each way.
+                self.expect_counts(inst, 1, 1)?;
+                let (from, to) = if data.op == Opcode::F64Bits {
+                    (crate::types::F64, crate::types::I64)
+                } else {
+                    (crate::types::I64, crate::types::F64)
+                };
+                if self.f.value_ty(args[0]) != from || self.f.value_ty(results[0]) != to {
+                    return Err(
+                        self.type_err(inst, "f64.bits is f64 to i64, f64.from_bits i64 to f64")
+                    );
+                }
+            }
             Opcode::PtrToInt => {
                 // wolf-lang#565: `*T as int`, `addr`, `expose` — a pointer in, its
                 // address out as one machine word.
