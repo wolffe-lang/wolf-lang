@@ -937,6 +937,11 @@ mod sys {
             write.push(w);
         }
         let fds: Vec<RawFd> = files.iter().map(|f| f.as_raw_fd()).collect();
+        // wolf-lang#1484: macOS's poll does not report a named FIFO's end.
+        let fifo = fds
+            .iter()
+            .zip(&write)
+            .any(|(&fd, &w)| !w && crate::ready::end_unseen_by_poll(fd));
         // wolf-lang#760 (wolf-lang#750): a park asks the host for nothing it can
         // refuse with an abort — a hub or a wake pipe the host will not
         // give (a process at its descriptor limit) is `io`. wolf-lang#789: in a
@@ -976,7 +981,7 @@ mod sys {
                 // no park, so no registration (nothing waits for a wake).
                 if left() == Some(Duration::ZERO) && !registered {
                     drop(st);
-                    return match wait_many(&fds, &write, wake, 0) {
+                    return match wait_many(&fds, &write, fifo, wake, 0) {
                         Ok((Some(i), _)) => {
                             settle(super::installed(h));
                             let mut st = h.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -1069,7 +1074,7 @@ mod sys {
                     // Rounded UP to whole ms, so a wake never comes early.
                     i32::try_from(timeout.as_micros().div_ceil(1000)).unwrap_or(i32::MAX)
                 };
-                let ready = match wait_many(&fds, &write, wake, timeout) {
+                let ready = match wait_many(&fds, &write, fifo, wake, timeout) {
                     Ok((ready, _woke)) => ready,
                     Err(e) if e == libc::EINTR || e == libc::EAGAIN => continue,
                     Err(_) => {
@@ -1306,9 +1311,12 @@ mod sys {
     /// `write[i]` asks whether `fds[i]` takes a write (`POLLOUT`; select's
     /// write set) instead of whether it has something to read; a reader
     /// gone (`POLLERR`, `POLLHUP`) answers ready, and the write its error.
+    /// wolf-lang#1484: `fifo`, one of the reads is a FIFO whose end the host's
+    /// poll does not report (macOS), parks as `crate::ready` parks.
     pub fn wait_many(
         fds: &[RawFd],
         write: &[bool],
+        fifo: bool,
         wake: RawFd,
         timeout_ms: i32,
     ) -> Result<(Option<usize>, bool), i32> {
@@ -1317,6 +1325,17 @@ mod sys {
                 .raw_os_error()
                 .unwrap_or(libc::EIO)
         };
+        if fifo {
+            let asked: Vec<(RawFd, libc::c_short)> = fds
+                .iter()
+                .zip(write)
+                .map(|(&fd, &w)| (fd, if w { libc::POLLOUT } else { libc::POLLIN }))
+                .chain(std::iter::once((wake, libc::POLLIN)))
+                .collect();
+            let seen = crate::ready::look_many(&asked, true, timeout_ms)?;
+            let ready = seen[..fds.len()].iter().position(|&r| r != 0);
+            return Ok((ready, seen[fds.len()] != 0));
+        }
         let mut pfds: Vec<libc::pollfd> = fds
             .iter()
             .zip(write.iter().copied())

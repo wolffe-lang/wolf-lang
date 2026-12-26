@@ -28,7 +28,8 @@
 //! kqueue there says that a FIFO's last writer has closed once its bytes are
 //! read, not even to a call parked when it happens (measured); `select(2)`
 //! does. So a wait that reads a FIFO parks in `select(2)` ([`select_then_poll`])
-//! and every other wait goes on as before.
+//! and every other wait goes on as before. The descriptor waits of
+//! `crate::signal` look through the same two functions.
 //!
 //! The meaning half is `crate::signal`'s ([`crate::signal::wait_looking`]):
 //! the hub's wake pipe, registered with the hub before the queue's last
@@ -259,7 +260,7 @@ fn poll_many(fds: &[(RawFd, libc::c_short)], timeout_ms: i32) -> Result<Vec<libc
 /// not report: a named FIFO on macOS. An anonymous pipe, which `fstat` calls
 /// a FIFO too, is on no device, and poll and kqueue report its end.
 #[cfg(target_os = "macos")]
-fn end_unseen_by_poll(raw: RawFd) -> bool {
+pub(crate) fn end_unseen_by_poll(raw: RawFd) -> bool {
     // SAFETY: a zeroed stat filled by fstat on a live descriptor.
     unsafe {
         let mut st: libc::stat = std::mem::zeroed();
@@ -271,7 +272,7 @@ fn end_unseen_by_poll(raw: RawFd) -> bool {
 
 /// linux: `poll(2)` and epoll report every end.
 #[cfg(target_os = "linux")]
-fn end_unseen_by_poll(_raw: RawFd) -> bool {
+pub(crate) fn end_unseen_by_poll(_raw: RawFd) -> bool {
     false
 }
 
@@ -378,7 +379,7 @@ fn select_then_poll(
 /// One look over `fds`; `fifo`: one of them is a read
 /// [`end_unseen_by_poll`].
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn look_many(
+pub(crate) fn look_many(
     fds: &[(RawFd, libc::c_short)],
     fifo: bool,
     timeout_ms: i32,
