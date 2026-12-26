@@ -1,0 +1,35 @@
+// Legal: a block's value is a number read out of its region's data.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn work(k: int) -> int {
+    let n = {
+        let a = region()
+        let xs = in a { build(0) }
+        xs[500]
+    }
+    n + overwrite() - 1000
+}
+
+fn main() -> !int {
+    var total = 0
+    for k in 0..4 {
+        total += work(k)
+    }
+    print("total {total}")
+    0
+}

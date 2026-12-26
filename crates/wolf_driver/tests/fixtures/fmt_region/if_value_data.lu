@@ -1,0 +1,37 @@
+// An `if` arm's value lives in a region the arm's own scope frees.
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn work(k: int) -> int {
+    let xs = if k < 100 {
+        let a = region()
+        in a { build(0) }
+    } else {
+        build(0)
+    }
+    let m = overwrite()
+    xs[500]
+}
+
+fn main() -> !int {
+    var total = 0
+    for k in 0..4 {
+        total += work(k)
+    }
+    print("total {total}")
+    0
+}
