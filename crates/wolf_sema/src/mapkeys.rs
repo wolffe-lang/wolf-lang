@@ -81,7 +81,7 @@ impl Payload {
         argument: impl Fn(usize) -> Option<Payload>,
     ) -> Payload {
         let Some((generics, Payload::Needs(needs))) = sends.get(&(module, name.to_string())) else {
-            return Payload::Refused;
+            return Payload::sent();
         };
         needs
             .iter()
