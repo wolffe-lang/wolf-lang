@@ -64,7 +64,7 @@ impl Payload {
 
     fn region(place: Place) -> Payload {
         match place {
-            Place::Whole => Payload::sent(),
+            Place::Whole => Payload::Refused,
             Place::Inside => Payload::Refused,
         }
     }
