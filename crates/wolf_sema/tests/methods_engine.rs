@@ -345,7 +345,20 @@ fn interpolation_holes_accept_the_rendered_kinds() {
          0\n\
          }\n",
     );
-    assert_clean(&tc);
+    assert!(tc.not_yet.is_empty(), "not-yet: {:?}", tc.not_yet);
+    // `h` is the sole unhandled result. `err` is a caught tag and `e`
+    // is the handled value, so neither may acquire this warning.
+    let [d] = tc.diagnostics.as_slice() else {
+        panic!("expected only W0605 on h: {:?}", tc.diagnostics);
+    };
+    assert_eq!(d.code, "W0605");
+    assert_eq!(d.severity, wolf_diag::Severity::Warning);
+    assert_eq!((d.span().lo, d.span().hi), (368, 369));
+    let [producer] = d.secondary.as_slice() else {
+        panic!("expected the call to half(3): {d:?}");
+    };
+    assert_eq!((producer.span.lo, producer.span.hi), (268, 275));
+    assert_eq!(producer.label, "this call produced the result");
 }
 
 /// `[type.interp.none]`: a value with no promised rendering refuses

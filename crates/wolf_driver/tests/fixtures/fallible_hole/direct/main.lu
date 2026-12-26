@@ -1,0 +1,9 @@
+fn answer(ok: bool) -> int ! {missing} {
+    if ok { print("ok"); return 3 }
+    print("err")
+    missing
+}
+
+fn main() {
+    print("{answer(false)} {answer(true)}")
+}

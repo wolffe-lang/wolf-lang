@@ -2910,6 +2910,15 @@ absence row if it can miss; name it after what it computes if it
 cannot.
 "#);
 
+code!(W0605, "a string interpolation hole can print a failure as text", r#"
+A bare hole renders a fallible result as its value on success and its
+error tag on failure. A missing setting can turn `"{home}/x"` into
+`"missing/x"`, a plausible relative path. A hole does not handle the
+error. Handle the result at the call with `else` or `match`, or use `?`
+to pass the failure to the caller. If showing both alternatives is the
+point, a local `#[allow(w0605)]` leaves that choice visible.
+"#);
+
 // ------------------------------------------------------------------------
 // W08xx — pattern/completion-adjacent warnings (mirror of E08xx).
 // ------------------------------------------------------------------------

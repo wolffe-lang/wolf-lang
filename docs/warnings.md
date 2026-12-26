@@ -362,6 +362,15 @@ trains them to write, and there is nothing to handle. Give it the
 absence row if it can miss; name it after what it computes if it
 cannot.
 
+## W0605 — a string interpolation hole can print a failure as text
+
+A bare hole renders a fallible result as its value on success and its
+error tag on failure. A missing setting can turn `"{home}/x"` into
+`"missing/x"`, a plausible relative path. A hole does not handle the
+error. Handle the result at the call with `else` or `match`, or use `?`
+to pass the failure to the caller. If showing both alternatives is the
+point, a local `#[allow(w0605)]` leaves that choice visible.
+
 ## W0801 — a bare name in this pattern binds instead of matching
 
 A bare name in pattern position can read as a variant or tag test,

@@ -1,0 +1,6 @@
+fn total() -> !int { 8 }
+
+fn main() {
+    let value = total()
+    print("{value} {total()}")
+}

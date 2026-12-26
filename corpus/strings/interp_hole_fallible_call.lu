@@ -1,6 +1,7 @@
 //! check: run(exit=0, stdout="outside\noutside\n3\nnear outside\n")
 //! phase: run
 //! conforms: type.interp.union
+//! warns: W0605
 //!
 //! wolf-lang#1050: a fallible call written directly in an interpolation
 //! hole is read, not handled. `[type.interp.union]` renders a `!T`

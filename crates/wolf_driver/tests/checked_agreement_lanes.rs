@@ -57,9 +57,12 @@ fn record(out: &Output, row: &str, machine: &str) -> serde_json::Value {
 
 /// One compiled machine's record, or `None` when the host cannot run
 /// that tier (a loud SKIP, allowed only when `WOLF_TEST_SKIP` names it).
-fn conform(row: &str, machine: &str) -> Option<serde_json::Value> {
+fn conform(row: &str, machine: &str, holes: &[[u32; 2]]) -> Option<serde_json::Value> {
     let mut cmd = Command::new(lane_exit::wolf());
     cmd.args(["conform-run", "--json", machine]);
+    if !holes.is_empty() {
+        cmd.arg("--error-format=json");
+    }
     if let Some(root) = std_root(row) {
         cmd.arg("--std-root").arg(root);
     }
@@ -71,7 +74,36 @@ fn conform(row: &str, machine: &str) -> Option<serde_json::Value> {
         );
         return None;
     }
-    Some(record(&out, row, machine))
+    let rec = record(&out, row, machine);
+    let diags = rec["diagnostics"].as_array().expect("diagnostics");
+    assert_eq!(diags.len(), holes.len(), "{machine} {row}: {rec}");
+    if !holes.is_empty() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let rich: Vec<serde_json::Value> = stderr
+            .lines()
+            .filter(|line| line.starts_with('{'))
+            .map(|line| serde_json::from_str(line).expect("JSON diagnostic"))
+            .collect();
+        assert_eq!(rich.len(), holes.len(), "{machine} {row}: {stderr}");
+        for (i, span) in holes.iter().enumerate() {
+            let expected = serde_json::json!(span);
+            assert_eq!(diags[i]["code"], "W0605");
+            assert_eq!(diags[i]["severity"], "warning");
+            assert_eq!(diags[i]["span"], expected);
+            assert_eq!(rich[i]["primary"]["span"], expected);
+            let labels = rich[i]["secondary"].as_array().expect("labels");
+            // Only the bound hole needs a second span. The other three
+            // primary spans already cover the producing calls.
+            if i == 0 {
+                assert_eq!(labels.len(), 1);
+                assert_eq!(labels[0]["span"], serde_json::json!([751, 761]));
+                assert_eq!(labels[0]["label"], "this call produced the result");
+            } else {
+                assert!(labels.is_empty(), "{stderr}");
+            }
+        }
+    }
+    Some(rec)
 }
 
 fn lupin() -> Option<PathBuf> {
@@ -111,15 +143,17 @@ fn lupin_record(row: &str) -> Option<serde_json::Value> {
 /// Exit 0 with `stdout` on every compiled machine, no diagnostic, one
 /// `stdout_sha256` among them, and lupin's answer the same.
 fn runs(row: &str, stdout: &str) {
+    runs_with_fallible_holes(row, stdout, &[]);
+}
+
+fn runs_with_fallible_holes(row: &str, stdout: &str, holes: &[[u32; 2]]) {
     let mut shas: Vec<String> = Vec::new();
     for machine in MACHINES {
-        let Some(rec) = conform(row, machine) else {
+        let Some(rec) = conform(row, machine, holes) else {
             continue;
         };
         assert_eq!(rec["verdict"], "exit(0)", "{machine} {row}: {rec}");
         assert_eq!(rec["stdout_inline"], stdout, "{machine} {row}: {rec}");
-        let errors = rec["diagnostics"].as_array().map(Vec::len).unwrap_or(0);
-        assert_eq!(errors, 0, "{machine} {row}: {rec}");
         shas.push(rec["stdout_sha256"].as_str().unwrap_or("").to_string());
     }
     shas.dedup();
@@ -132,9 +166,10 @@ fn runs(row: &str, stdout: &str) {
 
 #[test]
 fn interp_hole_fallible_call() {
-    runs(
+    runs_with_fallible_holes(
         "strings/interp_hole_fallible_call.lu",
         "outside\noutside\n3\nnear outside\n",
+        &[[774, 779], [795, 805], [821, 831], [852, 862]],
     );
 }
 

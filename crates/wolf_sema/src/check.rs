@@ -646,6 +646,11 @@ struct BindState {
     /// has bound, where, at what type (`[gram.pat.names]`, E0827). An
     /// or-pattern's alternatives each take a frame of their own.
     names: Vec<(NameFrame, BoundNames)>,
+    /// W0605: simple binders mapped to the call that produced their
+    /// value. Key by the name token's span, not the spelling (shadowing).
+    producers: HashMap<Span, Span>,
+    /// Bare holes and their call origins, checked after row inference.
+    holes: Vec<(Span, TyId, Option<Span>)>,
 }
 
 /// The names one pattern (or parameter list) bound: each name, the binder's
@@ -1048,6 +1053,7 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
             // wolf-lang#573 (`[abi.layout.packed]`): a packed field is never
             // lent (E0819) — once types are final.
             c.check_packed_lends(node);
+            c.warn_fallible_holes();
             // Cascade suppression: diagnostics inside parse-wrecked
             // regions stay quiet.
             let mut sink = wolf_diag::Diagnostics::new();
@@ -4388,6 +4394,13 @@ impl<'a> Checker<'a> {
         };
         let name = single_ident(pat, self.src());
         let ty = self.binding_init(ann, init, name, stmt.span)?;
+        if pat.kind == SyntaxKind::IdentPat
+            && matches!(self.kind_of(ty), TyKind::ErrUnion(..) | TyKind::Var(_))
+            && let Some(token) = pat.child_token(SyntaxKind::Ident)
+            && let Some(call) = init.and_then(|expr| self.result_call(expr))
+        {
+            self.binds.producers.insert(token.span, call);
+        }
         // The binder's names carry its provenance (wolf-lang#1079); the initializer
         // above was checked first, so nothing inside it takes this origin.
         let outer = self.binds.origin.replace(origin);
@@ -4895,6 +4908,14 @@ impl<'a> Checker<'a> {
         // before its type (the capture law is about the binding).
         self.check_task_capture_write(place);
         let place_ty = self.place_type(place)?;
+        // A later read of a variable need not be its initializer. In
+        // particular, do not blame a call from a different branch.
+        if !self.binds.producers.is_empty()
+            && let Some((name, _)) = self.place_root_ident(place)
+            && let Some((_, _, Some(binder))) = self.binding_origin(&name)
+        {
+            self.binds.producers.remove(&binder);
+        }
         let place_text = self.text(place.span);
         let op = a.op().map(|t| t.kind);
         if let Some(op_kind) = op
@@ -5411,6 +5432,57 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Follow simple aliases through the lexical binding table while
+    /// the scopes of the use are still open.
+    fn result_call(&self, mut expr: &GreenNode) -> Option<Span> {
+        while let Some(paren) = ParenExpr::cast(expr) {
+            expr = paren.expr()?;
+        }
+        if expr.kind == SyntaxKind::CallExpr {
+            return Some(expr.span);
+        }
+        let name = self.text(PathExpr::cast(expr)?.ident()?.span);
+        let (_, _, binder) = self.binding_origin(&name)?;
+        self.binds.producers.get(&binder?).copied()
+    }
+
+    /// `[type.interp.union]`: a hole reads the union without handling
+    /// it. The rendering stays legal; the warning is about the possible
+    /// use of a failure as ordinary text, not the branch taken at run time.
+    fn warn_fallible_holes(&mut self) {
+        if self.binds.holes.is_empty()
+            || self.pkg().modules[self.module]
+                .path
+                .first()
+                .is_some_and(|s| s == "std")
+        {
+            return;
+        }
+        for (span, ty, call) in std::mem::take(&mut self.binds.holes) {
+            let ty = zonk(&mut self.lo.table, &self.vars, ty);
+            let TyKind::ErrUnion(_, row) = self.lo.table.kind(ty) else {
+                continue;
+            };
+            if matches!(self.lo.table.kind(*row), TyKind::Row { tags, tail: None } if tags.is_empty())
+            {
+                continue;
+            }
+            let mut diag = Diagnostic::warning(
+                codes::W0605,
+                span,
+                format!("this `{}` hole can print a failure as text", self.show(ty)),
+            )
+            .with_label("the error row is not handled")
+            .with_note("handle the result with `else` or `match`, or propagate it with `?`.");
+            if let Some(site) = call
+                && site != span
+            {
+                diag = diag.with_secondary(site, "this call produced the result");
+            }
+            self.diags.push(diag);
+        }
+    }
+
     /// Whole strings are `str`. Interpolation holes synthesize and are
     /// accepted at any sized primitive / `str` type. Format specs are
     /// comptime-known (the grammar admits no computed spec except the
@@ -5425,6 +5497,12 @@ impl<'a> Checker<'a> {
             if let Some(expr) = i.expr() {
                 let t = self.synth_expr(expr)?;
                 self.hole_ok(expr.span, t)?;
+                if i.format_spec().is_none()
+                    && matches!(self.kind_of(t), TyKind::ErrUnion(..) | TyKind::Var(_))
+                {
+                    let call = self.result_call(expr);
+                    self.binds.holes.push((expr.span, t, call));
+                }
                 hole_ty = Some(t);
             }
             if let Some(spec) = i.format_spec() {
