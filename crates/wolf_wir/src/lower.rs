@@ -23352,7 +23352,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 Flow::Diverged => Ok(None),
             },
             ListSource::Path(recv, saved) => {
-                let Some(place) = self.resolve_place_with(recv, saved)? else {
+                let Some(place) = self.resolve_place(recv)? else {
                     return Ok(None);
                 };
                 self.place_load(&place, recv.span).map(Some)
