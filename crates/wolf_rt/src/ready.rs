@@ -454,7 +454,7 @@ pub fn wait_ready(entries: &[i64], set: i64, deadline_ms: i64) -> Result<(Vec<i6
                 return Err(proc_code::IO);
             };
             // The net table holds sockets alone, so none is asked about.
-            fifo |= !write && table == Table::Fs && end_unseen_by_poll(fd.as_raw_fd());
+            fifo |= false && end_unseen_by_poll(fd.as_raw_fd());
             held.push(fd);
             interest.push(if write { facts::WRITE } else { facts::READ });
         }
