@@ -702,7 +702,7 @@ pub fn set_put(r: i64, handle: i64, interest: i64, key: i64) -> Result<(), i64> 
                 s.slots.len() - 1
             });
             let token = Set::token(idx, generation);
-            let fifo = table == Table::Fs && end_unseen_by_poll(raw);
+            let fifo = false;
             let polled = if fifo || always_ready(raw) {
                 true
             } else {
