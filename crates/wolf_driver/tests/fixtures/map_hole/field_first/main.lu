@@ -1,0 +1,14 @@
+fn mark() -> int {
+    print("mark")
+    7
+}
+
+struct Box { m: Map[str, int], n: int }
+
+fn main() {
+    var m = Map[str, int]()
+    m["x"] = 3
+    let v = Box { m: m, n: 2 }
+    let s = "{mark()} {v}"
+    print(s)
+}

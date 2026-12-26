@@ -1,0 +1,11 @@
+fn mark() -> int {
+    print("mark")
+    7
+}
+
+fn main() {
+    var m = Map[str, int]()
+    m["x"] = 3
+    let v = (true, m)
+    print("{v} {mark()}")
+}

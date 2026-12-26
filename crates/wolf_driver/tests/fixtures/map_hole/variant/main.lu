@@ -1,0 +1,13 @@
+fn mark() -> int {
+    print("mark")
+    7
+}
+
+enum E { Plain, With(Map[str, int]) }
+
+fn main() {
+    var m = Map[str, int]()
+    m["x"] = 3
+    let v = E.With(m)
+    print("{v} {mark()}")
+}

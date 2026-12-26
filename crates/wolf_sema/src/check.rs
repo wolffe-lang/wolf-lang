@@ -5531,6 +5531,42 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `[type.interp]`: follow only the types rendered by a hole. The
+    /// body table extends the signature table, so field and payload ids
+    /// are valid here too. A List can close a cycle (`[type.rec]`).
+    fn hole_reaches_map(&self, ty: TyId) -> bool {
+        let mut pending = vec![ty];
+        let mut seen = HashSet::new();
+        while let Some(next) = pending.pop() {
+            let id = self.shallow(next);
+            if !seen.insert(id) {
+                continue;
+            }
+            match self.lo.table.kind(id) {
+                TyKind::Map(..) => return true,
+                TyKind::List(elem) | TyKind::Distinct(elem) => pending.push(*elem),
+                TyKind::Tuple(items) => pending.extend(items),
+                TyKind::ErrUnion(ok, row) => pending.extend([*ok, *row]),
+                TyKind::Row { tags, tail } => {
+                    pending.extend(tags.iter().flat_map(|(_, payload)| payload));
+                    pending.extend(tail);
+                }
+                TyKind::Nominal { module, name, args } if args.is_empty() => {
+                    match self.sigs.get(*module as usize, name) {
+                        Some(ItemSig::Struct(s)) => pending.extend(s.fields.iter().map(|f| f.ty)),
+                        Some(ItemSig::Enum { variants, .. }) => {
+                            pending.extend(variants.iter().flat_map(|v| &v.payload));
+                        }
+                        Some(ItemSig::Distinct { base, .. }) => pending.push(*base),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// What a hole may hold (wolf-lang#272, wolf-lang#268 — `[type.interp.value]`):
     /// every primitive as before, and the values both machines render
     /// the same bytes for — `()`, tuples, non-generic structs and
@@ -5541,7 +5577,19 @@ impl<'a> Checker<'a> {
     /// a fn — the interpreter prints its own bookkeeping there, and a
     /// program must not come to depend on it).
     fn hole_ok(&mut self, span: Span, ty: TyId) -> R<()> {
+        const MAP_HOLE: &str = "string interpolation of a `Map` (iterate `pairs()`)";
         let construct = match self.kind_of(ty) {
+            TyKind::Map(..) => MAP_HOLE,
+            TyKind::List(_)
+            | TyKind::Distinct(_)
+            | TyKind::Tuple(_)
+            | TyKind::ErrUnion(..)
+            | TyKind::Row { .. }
+            | TyKind::Nominal { .. }
+                if self.hole_reaches_map(ty) =>
+            {
+                MAP_HOLE
+            }
             TyKind::Prim(_)
             | TyKind::Wrapping(_)
             | TyKind::Distinct(_)
@@ -5554,7 +5602,6 @@ impl<'a> Checker<'a> {
             | TyKind::Row { .. }
             | TyKind::ExitReason
             | TyKind::List(_) => return Ok(()),
-            TyKind::Map(..) => "string interpolation of a `Map` (iterate `pairs()`)",
             TyKind::Nominal { module, name, args } => {
                 let generic = !args.is_empty()
                     || matches!(

@@ -1,0 +1,11 @@
+fn mark() -> int {
+    print("mark")
+    7
+}
+
+fn result() -> Map[str, int] ! {missing} { missing }
+
+fn main() {
+    let v = result()
+    print("{v} {mark()}")
+}

@@ -1,0 +1,14 @@
+fn mark() -> int {
+    print("mark")
+    7
+}
+
+struct Tree { children: List[Tree], m: Map[str, int] }
+
+fn main() {
+    var m = Map[str, int]()
+    m["x"] = 3
+    let v = Tree { children: [], m: m }
+    let s = "{mark()} {v}"
+    print(s)
+}
