@@ -9150,6 +9150,18 @@ impl<'a> Checker<'a> {
                     if name == "min" {
                         return self.call_min(e, d.args());
                     }
+                    // `[type.float.bits]` (wolf-std#103): an `f64`'s encoding
+                    // as a `u64`, and back.
+                    if matches!(name.as_str(), "f64_bits" | "f64_from_bits") {
+                        let f64_ = self.lo.table.prim(Prim::F64);
+                        let u64_ = self.lo.table.prim(Prim::U64);
+                        let (param, ret) = if name == "f64_bits" {
+                            (f64_, u64_)
+                        } else {
+                            (u64_, f64_)
+                        };
+                        return self.call_fixed(&name, &[param], ret, e, d.args());
+                    }
                     // Ambient host surfaces (s16): typed here, callable
                     // at runtime, categorically refused at comptime by
                     // the comptime sandbox. The pure builtins (`73ea338` json)

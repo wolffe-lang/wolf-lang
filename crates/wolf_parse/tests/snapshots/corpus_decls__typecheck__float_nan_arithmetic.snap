@@ -1,0 +1,6 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 344..381 name=odd body=Block
+FnDecl 383..607 name=main body=Block

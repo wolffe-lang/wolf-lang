@@ -61,11 +61,28 @@ const PINNED_LUPIN: &[&str] = &[
     "0.1.58", "0.1.59", "0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64",
 ];
 
+/// Published 0.1.64 has no `f64_from_bits` (`[type.float.bits]`), so it
+/// declines the row that moves a float's bits between tasks. A build is let
+/// off by its release commit: a later one that still reports 0.1.64 has the
+/// function and is held to the row.
+fn without_float_bits(version: &str, commit: &str) -> bool {
+    version == "0.1.64" && commit.starts_with("2c8aa5e")
+}
+
+#[test]
+fn only_the_published_release_is_without_float_bits() {
+    assert!(without_float_bits("0.1.64", "2c8aa5e"));
+    assert!(!without_float_bits("0.1.64", "46d0112"));
+    assert!(!without_float_bits("0.1.64", "unknown"));
+    assert!(!without_float_bits("0.1.65", "2c8aa5e"));
+}
+
 #[derive(Debug, Clone)]
 struct Obs {
     verdict: String,
     stdout: String,
     version: String,
+    commit: String,
     unsupported: String,
     clause: String,
     span: String,
@@ -85,6 +102,7 @@ fn parse_obs(bytes: &[u8], stderr: &[u8], what: &str) -> Obs {
         verdict: s("verdict"),
         stdout: s("stdout_inline"),
         version: s("impl_version"),
+        commit: s("commit"),
         unsupported: rec["x-unsupported-construct"]
             .as_str()
             .or(rec["x-unsupported"].as_str())
@@ -510,7 +528,7 @@ fn conc_run_rows() -> Vec<PathBuf> {
 /// on the checked machine — none is `unsupported`, C1 is retired — and
 /// the verdict and the output are lupin's. One row is compared by
 /// class, as its directive says (`run(exit=nonzero)`); one lupin
-/// declines.
+/// declines, and one more its published 0.1.64 does.
 #[test]
 fn every_conc_run_row_agrees_with_lupin() {
     let rows = conc_run_rows();
@@ -544,6 +562,20 @@ fn every_conc_run_row_agrees_with_lupin() {
                 assert_eq!(
                     (c.verdict.as_str(), c.stdout.as_str()),
                     ("exit(0)", "upgrade\n")
+                );
+            }
+            "conc/float_bits_tasks.lu" if without_float_bits(&l.version, &l.commit) => {
+                assert_eq!(
+                    (c.verdict.as_str(), c.stdout.as_str()),
+                    ("exit(0)", "channel 20\nstruct 20\ntask 20\nproc 20\n"),
+                    "{name}"
+                );
+                assert_eq!(
+                    (l.verdict.as_str(), l.unsupported.as_str()),
+                    ("unsupported", "`f64_from_bits` does not resolve"),
+                    "{name}: lupin {} at {}",
+                    l.version,
+                    l.commit
                 );
             }
             _ => assert_eq!(

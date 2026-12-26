@@ -375,3 +375,55 @@ fn two_arg_assert_passes_at_comptime() {
     let tc = typecheck_package_with(&res.package, true);
     assert!(tc.diagnostics.is_empty(), "{:?}", tc.diagnostics);
 }
+
+// ------------------------------------------------- the bits of a float --
+
+/// `[type.float.bits]`, `[type.float.neg]`: at comptime a NaN keeps the bits
+/// it was built from, `-x` flips bit 63 alone, a literal term divides as the
+/// floats it denotes, and arithmetic still answers the one canonical NaN.
+#[test]
+fn float_bits_and_minus_keep_a_nans_payload() {
+    let res = resolve_one(
+        "comptime fn keep(b: u64) -> u64 {\n    f64_bits(f64_from_bits(b))\n}\n\n\
+         comptime fn flip(b: u64) -> u64 {\n    f64_bits(-f64_from_bits(b))\n}\n\n\
+         comptime fn half() -> u64 {\n    f64_bits(1 / 2)\n}\n\n\
+         comptime fn sum(b: u64) -> u64 {\n    f64_bits(f64_from_bits(b) + 1.0)\n}\n\n\
+         fn main() -> !int { 0 }\n",
+    );
+    let tc = check(&res);
+    assert!(
+        tc.fully_checked(),
+        "{:?} / {:?}",
+        tc.diagnostics,
+        tc.not_yet
+    );
+    let m = module_of(&tc, "keep");
+    let mut e = Engine::new(&res.package, &tc.sigs, &tc.bodies);
+    let mut ask = |name: &str, args: &[u64]| -> u64 {
+        let vals: Vec<ValId> = args
+            .iter()
+            .map(|&b| e.arena.int(i128::from(b), Prim::U64))
+            .collect();
+        let v = e
+            .evaluate(m, name, &vals, Budget::default())
+            .unwrap_or_else(|f| panic!("{name}{args:x?}: {f:?}"));
+        u64::try_from(int_of(&e, v)).expect("a u64")
+    };
+    let mut seen = 0;
+    for b in [
+        0u64,
+        0x3ff0_0000_0000_0000,
+        0x7ff0_0000_0000_0000,
+        0x7ff8_0000_0000_007b,
+        0x7ff0_0000_0000_0001,
+    ] {
+        for b in [b, b | (1 << 63)] {
+            assert_eq!(ask("keep", &[b]), b, "{b:016x} kept");
+            assert_eq!(ask("flip", &[b]), b ^ (1 << 63), "{b:016x} negated");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 10);
+    assert_eq!(ask("half", &[]), 0x3fe0_0000_0000_0000);
+    assert_eq!(ask("sum", &[0xfff8_0000_0000_007b]), 0x7ff8_0000_0000_0000);
+}

@@ -2101,6 +2101,17 @@ impl<'a, 'b> Tx<'a, 'b> {
                 self.vals.insert(results[0], Repr::Scalar(r));
             }
 
+            // `[type.float.bits]`: a register move, never a conversion.
+            Opcode::F64Bits | Opcode::F64FromBits => {
+                let a = self.scalar(args[0])?;
+                let to = if op == Opcode::F64Bits {
+                    ctypes::I64
+                } else {
+                    ctypes::F64
+                };
+                let r = self.b.ins().bitcast(to, MemFlagsData::new(), a);
+                self.vals.insert(results[0], Repr::Scalar(r));
+            }
             // kw06 (`[mem.prov.expose]`): a pointer is one 64-bit word
             // on this tier, so both bridges are the identity.
             Opcode::PtrToInt | Opcode::PtrFromInt => {

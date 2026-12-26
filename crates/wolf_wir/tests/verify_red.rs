@@ -727,6 +727,31 @@ fn ptr_int_bridges_verify_and_round_trip() {
     );
 }
 
+/// `[type.float.bits]`: `f64.bits` takes an `f64` and yields its encoding as
+/// an `i64`; `f64.from_bits` the reverse. Both verify, print back
+/// byte-identically, and refuse the other's operand and an `f32`.
+#[test]
+fn float_bits_verify_and_round_trip() {
+    let src = "fn @f(f64) -> f64 {\nb0(%x: f64):\n  %a = f64.bits %x\n  \
+               %y = f64.from_bits %a\n  ret %y\n}\n";
+    let m = wolf_wir::parse_module(src).expect("green input must parse");
+    verify_module(&m).expect("f64.bits and f64.from_bits verify");
+    let once = wolf_wir::print_module(&m);
+    assert!(
+        once.contains("f64.bits %") && once.contains("f64.from_bits %"),
+        "both mnemonics print: {once}"
+    );
+    let m2 = wolf_wir::parse_module(&once).expect("the print parses");
+    assert_eq!(once, wolf_wir::print_module(&m2), "print is a fixed point");
+    for bad in [
+        "fn @f(i64) -> i64 {\nb0(%a: i64):\n  %b = f64.bits %a\n  ret %b\n}\n",
+        "fn @f(f32) -> i64 {\nb0(%a: f32):\n  %b = f64.bits %a\n  ret %b\n}\n",
+        "fn @f(f64) -> f64 {\nb0(%a: f64):\n  %b = f64.from_bits %a\n  ret %b\n}\n",
+    ] {
+        expect_reject(bad, ErrClass::Type);
+    }
+}
+
 #[test]
 fn variadic_cursor_needs_its_own_export_frame() {
     expect_reject(

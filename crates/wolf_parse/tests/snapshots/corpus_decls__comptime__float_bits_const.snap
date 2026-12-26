@@ -1,0 +1,12 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+ConstDecl 640..693 name=QUIET init=CallExpr
+ConstDecl 694..726 name=QUIET_MINUS init=PrefixExpr
+LetDecl 727..777 pat=LOUD init=CallExpr
+LetDecl 778..806 pat=LOUD_MINUS init=PrefixExpr
+ConstDecl 807..844 name=ONE_BITS init=CallExpr
+ConstDecl 845..884 name=HALF_BITS init=CallExpr
+ConstDecl 885..927 name=BACK init=CallExpr
+FnDecl 928..1198 name=main body=Block
