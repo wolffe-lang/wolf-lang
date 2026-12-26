@@ -1,0 +1,7 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 417..449 name=Cell fields=2
+FnDecl 451..522 name=worker body=Block
+FnDecl 524..2088 name=main body=Block

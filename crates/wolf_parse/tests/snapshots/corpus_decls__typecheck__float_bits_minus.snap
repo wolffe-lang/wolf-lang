@@ -1,0 +1,11 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 835..857 name=Cell fields=1
+TraitDecl 859..897 name=Neg
+  FnDecl 875..896 name=neg
+ImplDecl 899..966 path=Neg for=f64
+  FnDecl 922..964 name=neg body=Block
+FnDecl 968..1005 name=flip body=Block
+FnDecl 1007..2208 name=main body=Block

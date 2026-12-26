@@ -1,0 +1,27 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 826..858 name=Cell fields=2
+EnumDecl 860..891 name=Held variants=2
+FnDecl 893..967 name=taken body=Block
+FnDecl 969..1065 name=maybe body=Block
+FnDecl 1067..1103 name=same body=Block
+FnDecl 1105..1153 name=by_let body=Block
+FnDecl 1155..1215 name=by_var body=Block
+FnDecl 1217..1278 name=by_take body=Block
+FnDecl 1280..1365 name=by_return body=Block
+FnDecl 1367..1453 name=by_field body=Block
+FnDecl 1455..1547 name=by_field_store body=Block
+FnDecl 1549..1629 name=by_tuple body=Block
+FnDecl 1631..1749 name=by_enum body=Block
+FnDecl 1751..1812 name=by_fallible body=Block
+FnDecl 1814..1980 name=by_list body=Block
+FnDecl 1982..2076 name=by_list_store body=Block
+FnDecl 2078..2206 name=by_list_walk body=Block
+FnDecl 2208..2333 name=by_list_of_struct body=Block
+FnDecl 2335..2422 name=by_map body=Block
+FnDecl 2424..2487 name=by_closure body=Block
+FnDecl 2489..2533 name=by_generic body=Block
+FnDecl 2535..2648 name=by_region body=Block
+FnDecl 2650..5567 name=main body=Block
