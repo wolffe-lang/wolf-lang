@@ -22,7 +22,8 @@
 //!   child exited, a pipe whose writer left, a pipe whose reader left, a
 //!   Unix and a TCP stream whose peer closed — each host's facts.
 //! - `a_fifos_end_*` (`fixtures/ready/fifo.lu`): a named FIFO whose writer
-//!   left before the wait or during it, and a live one.
+//!   left before the wait or during it, and a live one; the same in
+//!   `os_signal_wait_fd` and `os_signal_wait_fds` (`fifo_fds.lu`).
 //! - `a_meaning_with_entries_*` (`fixtures/ready/meaning.lu`): a meaning
 //!   and a ready entry in one answer; `set` 0 takes none; a sibling's raise
 //!   ends a park; 500 raises raced against the kernel-held set's park.
@@ -113,8 +114,19 @@ enum Side {
 /// Each machine's name and what the fixture printed there; a machine whose
 /// program did not exit 0 is a failure with its output.
 fn run_lanes(entry: &Path, dir: &Path, side: Side) -> Vec<(String, String)> {
+    run_lanes_after(entry, dir, side, &|| {})
+}
+
+/// [`run_lanes`], with `before` run ahead of each machine's run.
+fn run_lanes_after(
+    entry: &Path,
+    dir: &Path,
+    side: Side,
+    before: &dyn Fn(),
+) -> Vec<(String, String)> {
     let mut out = Vec::new();
     if side == Side::Checked {
+        before();
         let o = Command::new(wolf())
             .args(["conform-run", "--json", "--checked"])
             .arg(entry)
@@ -151,6 +163,7 @@ fn run_lanes(entry: &Path, dir: &Path, side: Side) -> Vec<(String, String)> {
             argvs.push((format!("{tier} {}", pin.label()), argv));
         }
         for (name, argv) in argvs {
+            before();
             let o = Command::new(&argv[0])
                 .args(&argv[1..])
                 .current_dir(dir)
@@ -285,13 +298,42 @@ fn a_fifos_end(side: Side, dir: &str) {
         format!("left_one_shot: [0, {end}] eof"),
         format!("left_held: [1, {end}] eof"),
     ];
-    for (lane, got) in run_lanes(&fixture("fifo.lu"), &dir, side) {
-        expect_lines(&lane, &got, &want);
-        // The next machine makes its own FIFOs.
+    fifo_lanes("fifo.lu", &dir, side, &want);
+}
+
+/// `name` on each machine of `side`; each makes FIFOs of its own, so the
+/// ones it leaves are removed before the next.
+fn fifo_lanes(name: &str, dir: &Path, side: Side, want: &[String]) {
+    let clear = || {
         for f in ["never.fifo", "drained.fifo", "one.fifo", "held.fifo"] {
             let _ = std::fs::remove_file(dir.join(f));
         }
+    };
+    for (lane, got) in run_lanes_after(&fixture(name), dir, side, &clear) {
+        expect_lines(&lane, &got, want);
     }
+}
+
+fn a_fifos_end_in_the_descriptor_waits(side: Side, dir: &str) {
+    let dir = scratch(dir);
+    let want = lines(&[
+        "never_written: 0 0 0 eof",
+        "drained: 4 bytes 0 0 0 eof",
+        "live: -1 0",
+        "left_in_fds: 0 0 eof",
+        "left_in_fd: 0 eof",
+    ]);
+    fifo_lanes("fifo_fds.lu", &dir, side, &want);
+}
+
+#[test]
+fn a_fifos_end_in_the_descriptor_waits_on_the_checked_machine() {
+    a_fifos_end_in_the_descriptor_waits(Side::Checked, "fifo-fds-checked");
+}
+
+#[test]
+fn a_fifos_end_in_the_descriptor_waits_native_and_release() {
+    a_fifos_end_in_the_descriptor_waits(Side::Native, "fifo-fds-native");
 }
 
 #[test]
