@@ -229,7 +229,10 @@ impl Shape {
                     let Some(bound) = map.get(name) else {
                         continue;
                     };
-                    let asked = bound.payload(*place, sends);
+                    let asked = match bound.payload(*place, sends) {
+                        Payload::Refused => Payload::sent(),
+                        needs => needs,
+                    };
                     if asked == Payload::Refused && unsent.is_none() {
                         unsent = Some(bound.unsent());
                     }
