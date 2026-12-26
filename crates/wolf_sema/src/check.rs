@@ -5577,7 +5577,7 @@ impl<'a> Checker<'a> {
     /// a fn — the interpreter prints its own bookkeeping there, and a
     /// program must not come to depend on it).
     fn hole_ok(&mut self, span: Span, ty: TyId) -> R<()> {
-        const MAP_HOLE: &str = "string interpolation of a `Map` (iterate `pairs()`)";
+        const MAP_HOLE: &str = "string interpolation of a value with no promised rendering";
         let construct = match self.kind_of(ty) {
             TyKind::Map(..) => MAP_HOLE,
             TyKind::List(_)
