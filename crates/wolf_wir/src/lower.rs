@@ -11689,6 +11689,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // s290 (`[os.proc.session]`, `[os.term.session]`): the
                 // spawn in a new session, this process into one, its id.
                 | "os_spawn_session"
+                // wolf-lang#863 (`[os.proc.env]`): the spawn with an
+                // environment and a directory for one child.
+                | "os_spawn_env"
                 | "os_setsid"
                 | "os_sid"
                 // s292 (`[os.term.pty]`, `[os.term.size.set]`,
@@ -17357,6 +17360,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             "os_pgid" | "os_signal_ignored" | "os_pid" | "os_ppid" => 0,
             "os_sid" | "os_setsid" => 0,
             "os_spawn_session" => 4,
+            "os_spawn_env" => 9,
             "os_term_open_pty" => 0,
             "os_term_set_size" => 5,
             "os_term_attr" => 2,
@@ -17425,6 +17429,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             "os_signal_poll" => ("__wolf_rt_os_signal_poll", SIG),
             "os_spawn_job" => ("__wolf_rt_os_spawn_job", PROC),
             "os_spawn_session" => ("__wolf_rt_os_spawn_session", PROC),
+            "os_spawn_env" => ("__wolf_rt_os_spawn_env", PROC),
             "os_sid" => ("__wolf_rt_os_sid", PROC),
             "os_setsid" => ("__wolf_rt_os_setsid", PROC),
             "os_term_open_pty" => ("__wolf_rt_os_term_open_pty", PROC),
@@ -17779,6 +17784,15 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 Some(types::I64),
             )
             .expect("rc")
+        } else if name == "os_spawn_env" {
+            // The program's two words, then the eight as they are: three
+            // list headers the shim reads (the changes through to every
+            // entry, as `net_writev`'s parts) and five numbers.
+            let (p, l) = self.str_parts(argv[0]);
+            let mut words = vec![p, l];
+            words.extend_from_slice(&argv[1..]);
+            self.rt_call_foreign(sym, &words, None, Some(types::I64))
+                .expect("rc")
         } else if name == "os_spawn_session" {
             // s290: `os_spawn_job`'s chain without the group and the tty.
             let (p, l) = self.str_parts(argv[0]);

@@ -876,6 +876,8 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_fs_read_link_component",
         // s290: `[os.proc.session]`, `[os.term.session]`.
         "__wolf_rt_os_spawn_session",
+        // wolf-lang#863: `[os.proc.env]`.
+        "__wolf_rt_os_spawn_env",
         "__wolf_rt_os_setsid",
         "__wolf_rt_os_sid",
         // s292: `[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`.
@@ -933,7 +935,7 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     }
     assert_eq!(
         wolf_codegen_clif::RT_SYMBOLS.len(),
-        317,
+        318,
         "RT_SYMBOLS count moved — keep the s40/s73 families in sync with wolf_rt"
     );
 }
