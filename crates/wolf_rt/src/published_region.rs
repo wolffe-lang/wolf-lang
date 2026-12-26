@@ -43,7 +43,9 @@ pub unsafe extern "C" fn __wolf_rt_region1_enter(region: *mut c_void) -> *mut c_
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_region1_free(region: *mut c_void) {
     // SAFETY: the caller's contract is the internal entry's.
-    unsafe { __wolf_rt_region_free(region) }
+    if region.is_null() {
+        unsafe { __wolf_rt_region_free(region) }
+    }
 }
 
 /// `[abi.native.region.map_enter]`: make the map's own region ambient and
