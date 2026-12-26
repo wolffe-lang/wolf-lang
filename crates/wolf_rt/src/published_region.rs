@@ -58,3 +58,6 @@ pub unsafe extern "C" fn __wolf_rt_map1_enter(map: *const c_void) -> *mut c_void
     // SAFETY: a live map's header, whose region is live or null.
     unsafe { __wolf_rt_region_ambient_enter(crate::map::birth_region(map)) }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_region1_extra() {}
