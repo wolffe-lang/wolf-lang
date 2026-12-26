@@ -5894,7 +5894,6 @@ impl<'t> Lowerer<'t> {
                         self.emit_read(rp, recv.span);
                         // The elements are copied once the endpoints have
                         // run, and one of them may end the list's region.
-                        self.place_waits(rp, recv.span);
                     } else {
                         self.eval_value(recv)?;
                     }
