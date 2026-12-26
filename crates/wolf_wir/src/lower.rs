@@ -4509,7 +4509,15 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// provably diverged (the edge is already terminated).
     fn run_exits(&mut self, down_to: usize, err_path: bool) -> R<bool> {
         for si in (down_to..self.scopes.len()).rev() {
-            if !self.run_one_scope_exit(si, err_path)? {
+            let binds = self.scopes[si].binds.clone();
+            for (_, bind) in &mut self.scopes[si].binds {
+                if let LocalBind::Region { ends, .. } = bind {
+                    *ends = RegionEnds::Kept;
+                }
+            }
+            let flowing = self.run_one_scope_exit(si, err_path)?;
+            self.scopes[si].binds = binds;
+            if !flowing {
                 return Ok(false);
             }
         }
