@@ -1,0 +1,70 @@
+//! member: false
+//! wolf-lang#1484 (`[os.ready.facts]`) — the end of a named FIFO. One whose
+//! last writer closed is ready to read in both forms, whether nothing was
+//! ever written (`never_written`) or every byte was read (`drained`), and so
+//! is one whose writer leaves while the wait is parked (`left_one_shot`,
+//! `left_held`). An open, empty FIFO answers nothing (`live`).
+//! `ready_lanes.rs` holds each line to the host.
+
+fn one(entry: int, deadline: int) -> !List[int] {
+    let r = os_wait_ready([entry], 0, deadline)?
+    r.0
+}
+
+fn held(entry: int, deadline: int) -> !List[int] {
+    let r = os_ready_open()?
+    os_ready_set(r, entry, 1, 1)?
+    let w = os_ready_wait(r, 0, deadline)?
+    os_ready_close(r)?
+    w.0
+}
+
+fn read_word(h: int) -> str {
+    let got = fs_read_chunk(h, 64) else |e| {
+        return match e {
+            eof => "eof",
+            io => "io",
+        }
+    }
+    "{got.len} bytes"
+}
+
+// The read end of a new FIFO, opened once `script` opened its write end.
+fn fed(name: str, script: str) -> !(int, int) {
+    let made = os_wait_status(os_spawn(["mkfifo", name])?)?
+    if made != 0 {
+        print("mkfifo {name}: {made}")
+    }
+    let child = os_spawn(["sh", "-c", script, "sh", name])?
+    (fs_open(name)?, child)
+}
+
+fn main() -> !int {
+    let a = fed("never.fifo", ": > \"$1\"")?
+    os_wait_status(a.1)?
+    let a1 = one(a.0, 500)?
+    let a2 = held(a.0, 500)?
+    print("never_written: {a1} {a2} {read_word(a.0)}")
+    fs_close(a.0)?
+    let b = fed("drained.fifo", "printf tail > \"$1\"")?
+    os_wait_status(b.1)?
+    let tail = read_word(b.0)
+    let b1 = one(b.0, 500)?
+    let b2 = held(b.0, 500)?
+    print("drained: {tail} {b1} {b2} {read_word(b.0)}")
+    fs_close(b.0)?
+    let c = fed("one.fifo", "exec 3> \"$1\"; sleep 1")?
+    let c1 = one(c.0, 50)?
+    let c2 = held(c.0, 50)?
+    print("live: {c1} {c2}")
+    let c3 = one(c.0, 10000)?
+    print("left_one_shot: {c3} {read_word(c.0)}")
+    os_wait_status(c.1)?
+    fs_close(c.0)?
+    let d = fed("held.fifo", "exec 3> \"$1\"; sleep 1")?
+    let d1 = held(d.0, 10000)?
+    print("left_held: {d1} {read_word(d.0)}")
+    os_wait_status(d.1)?
+    fs_close(d.0)?
+    0
+}

@@ -21,6 +21,8 @@
 //! - `the_hangups_*` (`fixtures/ready/hangup.lu`): a pty master whose
 //!   child exited, a pipe whose writer left, a pipe whose reader left, a
 //!   Unix and a TCP stream whose peer closed — each host's facts.
+//! - `a_fifos_end_*` (`fixtures/ready/fifo.lu`): a named FIFO whose writer
+//!   left before the wait or during it, and a live one.
 //! - `a_meaning_with_entries_*` (`fixtures/ready/meaning.lu`): a meaning
 //!   and a ready entry in one answer; `set` 0 takes none; a sibling's raise
 //!   ends a park; 500 raises raced against the kernel-held set's park.
@@ -269,6 +271,37 @@ fn the_hangups_on_the_checked_machine() {
 #[test]
 fn the_hangups_native_and_release() {
     the_hangups(Side::Native, "hangup-native");
+}
+
+fn a_fifos_end(side: Side, dir: &str) {
+    let dir = scratch(dir);
+    // `[os.ready.facts]`'s table: only `select(2)` tells macOS of this end,
+    // and it knows no hangup.
+    let end = if cfg!(target_os = "macos") { 1 } else { 5 };
+    let want = vec![
+        format!("never_written: [0, {end}] [1, {end}] eof"),
+        format!("drained: 4 bytes [0, {end}] [1, {end}] eof"),
+        "live: [] []".to_string(),
+        format!("left_one_shot: [0, {end}] eof"),
+        format!("left_held: [1, {end}] eof"),
+    ];
+    for (lane, got) in run_lanes(&fixture("fifo.lu"), &dir, side) {
+        expect_lines(&lane, &got, &want);
+        // The next machine makes its own FIFOs.
+        for f in ["never.fifo", "drained.fifo", "one.fifo", "held.fifo"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+    }
+}
+
+#[test]
+fn a_fifos_end_on_the_checked_machine() {
+    a_fifos_end(Side::Checked, "fifo-checked");
+}
+
+#[test]
+fn a_fifos_end_native_and_release() {
+    a_fifos_end(Side::Native, "fifo-native");
 }
 
 fn a_meaning_with_entries(side: Side, dir: &str) {
