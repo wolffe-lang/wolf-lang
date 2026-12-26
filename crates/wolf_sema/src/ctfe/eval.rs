@@ -280,6 +280,10 @@ enum Callee {
         name: String,
         category: SandboxCategory,
     },
+    /// `f64_bits`, or `f64_from_bits` when `from` (`[type.float.bits]`).
+    FloatBits {
+        from: bool,
+    },
 }
 
 /// Why a frame exists — and what to do with its result.
@@ -1015,6 +1019,19 @@ impl<'a> Engine<'a> {
                         Ok(v) => frames.last_mut().expect("frame").stack.push(v),
                         Err(kind) => fault!(span, kind),
                     },
+                    Callee::FloatBits { from } => {
+                        let arg = args.first().map(|&v| self.arena.kind(v).clone());
+                        let v = match (from, arg) {
+                            (false, Some(ValueKind::Float { bits, w: Prim::F64 })) => {
+                                self.arena.int(i128::from(bits), Prim::U64)
+                            }
+                            (true, Some(ValueKind::Int { v, .. })) => {
+                                self.arena.float(v as u64, Prim::F64)
+                            }
+                            _ => gap!(span, "the bits of this value at comptime"),
+                        };
+                        frames.last_mut().expect("frame").stack.push(v);
+                    }
                     Callee::Implements { tr } => {
                         let Some(tr) = tr else {
                             gap!(span, "`implements` with an unresolvable trait argument");
@@ -1128,7 +1145,11 @@ impl<'a> Engine<'a> {
                             gap!(node.span, "an unparseable integer literal");
                         };
                         let (lo, hi) = int_range(w);
-                        if v < lo || v > hi {
+                        // `[type.numlit.adopt]`: written where an `f64` is
+                        // expected, the literal is the float it denotes.
+                        if w == Prim::F64 {
+                            self.arena.float(canon_f64(v as f64), w)
+                        } else if v < lo || v > hi {
                             fault!(
                                 node.span,
                                 FaultKind::Arith {
@@ -1137,8 +1158,9 @@ impl<'a> Engine<'a> {
                                     detail: format!("{v} does not fit `{}`", w.name()),
                                 }
                             );
+                        } else {
+                            self.arena.int(v, w)
                         }
-                        self.arena.int(v, w)
                     }
                     SyntaxKind::Float => {
                         let (w, _) = self.width_at(&body, node.span);
@@ -1898,6 +1920,13 @@ impl<'a> Engine<'a> {
             if self.pkg.tables[module].get(&name).is_some() {
                 return Ok(Callee::UserFn { module, name });
             }
+            // `[type.float.bits]`: ordinary prelude names, so an import and
+            // a module's own item have been asked first.
+            if matches!(name.as_str(), "f64_bits" | "f64_from_bits") {
+                return Ok(Callee::FloatBits {
+                    from: name == "f64_from_bits",
+                });
+            }
             return Err(FaultKind::EngineGap {
                 construct: "an unresolved callee at comptime",
             });
@@ -2356,8 +2385,10 @@ impl<'a> Engine<'a> {
                     let x = f32::from_bits(bits as u32);
                     Ok(self.arena.float(canon_f32(-x) as u64, Prim::F32))
                 } else {
-                    let x = f64::from_bits(bits);
-                    Ok(self.arena.float(canon_f64(-x), Prim::F64))
+                    // `[type.float.neg]`: bit 63 and nothing else, a NaN's
+                    // payload included. Not an arithmetic result, so it is
+                    // not canonicalized.
+                    Ok(self.arena.float(bits ^ (1 << 63), Prim::F64))
                 }
             }
             (SyntaxKind::Not, ValueKind::Bool(b)) => Ok(self.arena.bool_(!b)),
