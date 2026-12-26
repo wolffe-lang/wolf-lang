@@ -5215,7 +5215,7 @@ impl<'t> Lowerer<'t> {
         // walk lost (one of two, picked by an `if`) is recorded too.
         if self.places.get(place).proj.is_empty()
             && let Base::Local(l) = self.places.get(place).base
-            && self.tys[l as usize].is_some_and(|t| matches!(t.kind(), TyKind::RegionTy))
+            && self.region_local.get(&l).copied().flatten().is_some()
         {
             self.region_moves.push((self.locals[l as usize].span, span));
         }
