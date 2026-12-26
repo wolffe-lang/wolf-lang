@@ -115,6 +115,8 @@ prelude	eprint	out_of_scope	Formatting and output are explicit costs; perform th
 prelude	eprint_raw	out_of_scope	Formatting and output are explicit costs; perform them after the observation window.
 prelude	f32	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
 prelude	f64	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	f64_bits	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
+prelude	f64_from_bits	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
 prelude	fence	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
 prelude	fs_access	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.
 prelude	fs_adopt	out_of_scope	Filesystem and input materializers include unclassified host staging buffers; excluded from observed intervals.

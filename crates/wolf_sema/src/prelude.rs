@@ -159,6 +159,11 @@ pub const PRELUDE: &[Ambient] = &[
     // and stays a name only so that a use is declined with that reason.
     fun("min", Some("type.min")),
     fun("zip", Some("type.min.zip")),
+    // `[type.float.bits]` (wolf-std#103): an `f64`'s encoding and the `f64`
+    // an encoding names. Safe and total; not host functions, so their
+    // signature is their clause's and not `[os.host.sigs]`'s.
+    fun("f64_bits", Some("type.float.bits")),
+    fun("f64_from_bits", Some("type.float.bits")),
     // comptime reflection intrinsics (the explicit
     // allowlist; `reflect` is the early corpus spelling of `typeinfo`)
     intrinsic("reflect", None),

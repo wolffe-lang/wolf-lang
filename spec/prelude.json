@@ -22,6 +22,8 @@
     {"name": "va_end", "kind": "function", "anchor": "abi.c.variadic.builtins", "w0304": true},
     {"name": "min", "kind": "function", "anchor": "type.min", "w0304": true},
     {"name": "zip", "kind": "function", "anchor": "type.min.zip", "w0304": false},
+    {"name": "f64_bits", "kind": "function", "anchor": "type.float.bits", "w0304": true},
+    {"name": "f64_from_bits", "kind": "function", "anchor": "type.float.bits", "w0304": true},
     {"name": "reflect", "kind": "intrinsic", "anchor": null, "w0304": true},
     {"name": "typeinfo", "kind": "intrinsic", "anchor": null, "w0304": true},
     {"name": "typebuild", "kind": "intrinsic", "anchor": null, "w0304": true},
