@@ -8984,7 +8984,6 @@ impl<'t> Lowerer<'t> {
                 SyntaxKind::PathExpr | SyntaxKind::MemberExpr => match self.as_place(callee) {
                     Some((place, _)) => {
                         self.emit_read(place, callee.span);
-                        self.place_waits(place, callee.span);
                         self.val_of_place(place, callee.span).sends
                     }
                     None => None,
