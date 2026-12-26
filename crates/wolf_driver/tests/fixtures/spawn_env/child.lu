@@ -1,0 +1,14 @@
+//! member: false
+//! The child `alike.lu` starts, built natively. One line: whether it leads
+//! its session and its group, whether `QUIT` is ignored in it, and `WL_NEW`.
+
+fn main() -> int {
+    let me = os_pid()
+    let sid = os_sid() else |_| -1
+    let pgid = os_pgid() else |_| -1
+    let ignored = os_signal_ignored() else |_| -1
+    let quit = ignored & 4 != 0
+    let new = env_get("WL_NEW") else |e| "{e}"
+    print("sid=pid {sid == me}, pgid=pid {pgid == me}, quit ignored {quit}, WL_NEW {new}")
+    0
+}

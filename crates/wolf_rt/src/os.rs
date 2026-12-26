@@ -557,7 +557,7 @@ impl ChildTable {
         // does every spawn off glibc ([`EXEC_ALWAYS_OURS`]).
         #[cfg(unix)]
         if (hooked || EXEC_ALWAYS_OURS)
-            && let Some(plan) = ExecPlan::new(prog, rest, &[])
+            && let Some(plan) = ExecPlan::new(prog, rest, &ChildEnv::INHERITED)
         {
             exec_last(&mut cmd, plan);
         }
@@ -685,12 +685,19 @@ impl ChildTable {
         // wolf-lang#896 (#682): last, the exec itself — never `execvp`'s shell,
         // and off glibc never `posix_spawn`'s ([`EXEC_ALWAYS_OURS`]).
         #[cfg(unix)]
-        if (hooked || EXEC_ALWAYS_OURS)
-            && let Some(plan) = ExecPlan::new(exe, args, env)
-        {
-            match &status {
-                Some(told) => exec_last_telling(&mut cmd, plan, told.write_end()),
-                None => exec_last(&mut cmd, plan),
+        if hooked || EXEC_ALWAYS_OURS {
+            let child = ChildEnv {
+                empty: false,
+                changes: env
+                    .iter()
+                    .map(|(k, v)| (k.as_bytes(), Some(v.as_bytes())))
+                    .collect(),
+            };
+            if let Some(plan) = ExecPlan::new(exe, args, &child) {
+                match &status {
+                    Some(told) => exec_last_telling(&mut cmd, plan, told.write_end()),
+                    None => exec_last(&mut cmd, plan),
+                }
             }
         }
         crate::pidfd_absent::keep();
@@ -774,6 +781,25 @@ impl ChildTable {
         map: &[(InheritFd, Option<InheritFd>)],
         opts: &JobOpts,
     ) -> Result<i64, ProcErr> {
+        self.spawn_env(exe, args, map, opts, &ChildEnv::INHERITED)
+    }
+
+    /// `os_spawn_env` (wolf-lang#863, `[os.proc.env]`):
+    /// [`ChildTable::spawn_job`] with the child's environment and, in
+    /// `opts`, the directory it starts in. The hook enters the directory
+    /// before it places the map, because a map's target may be the number
+    /// the directory's descriptor holds. windows gives a child its
+    /// environment and nothing else here: a map or an option on is
+    /// `unsupported`, and so is a change that is not UTF-8.
+    #[cfg_attr(not(unix), allow(unused_variables))]
+    pub fn spawn_env(
+        &mut self,
+        exe: &str,
+        args: &[&str],
+        map: &[(InheritFd, Option<InheritFd>)],
+        opts: &JobOpts,
+        env: &ChildEnv<'_>,
+    ) -> Result<i64, ProcErr> {
         if exe.is_empty() {
             return Err("not_found");
         }
@@ -782,11 +808,40 @@ impl ChildTable {
         }
         #[cfg(not(unix))]
         {
-            Err("unsupported")
+            if !map.is_empty() || !opts.is_plain() {
+                return Err("unsupported");
+            }
+            let mut cmd = Command::new(exe);
+            cmd.args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit());
+            if env.empty {
+                cmd.env_clear();
+            }
+            for &(k, v) in &env.changes {
+                let Ok(k) = std::str::from_utf8(k) else {
+                    return Err("unsupported");
+                };
+                match v.map(std::str::from_utf8) {
+                    None => cmd.env_remove(k),
+                    Some(Ok(v)) => cmd.env(k, v),
+                    Some(Err(_)) => return Err("unsupported"),
+                };
+            }
+            match cmd.spawn() {
+                Err(e) => Err(spawn_refusal(&e)),
+                Ok(child) => {
+                    let h = self.children.len() as i64;
+                    self.children.push(Some(Kid::Spawned(child)));
+                    Ok(h)
+                }
+            }
         }
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt as _;
+            let dir = opts.dir.unwrap_or(-1);
             let group = opts.group as libc::pid_t;
             let session = opts.session;
             let tty = opts.tty.unwrap_or(-1);
@@ -840,6 +895,9 @@ impl ChildTable {
                             libc::sigaction(sig, &sa, std::ptr::null_mut());
                         }
                     }
+                    if dir >= 0 && libc::fchdir(dir) < 0 {
+                        ExecStatus::fail(report);
+                    }
                     let mut staged = [-1 as InheritFd; MAX_FD_PAIRS];
                     for i in 0..n {
                         if sources[i] >= 0 {
@@ -876,7 +934,7 @@ impl ChildTable {
                 });
             }
             // wolf-lang#896 (#682): last, the exec itself — never `execvp`'s shell.
-            if let Some(plan) = ExecPlan::new(exe, args, &[]) {
+            if let Some(plan) = ExecPlan::new(exe, args, env) {
                 exec_last_telling(&mut cmd, plan, report);
             }
             crate::pidfd_absent::keep();
@@ -1207,13 +1265,15 @@ impl ChildTable {
 /// as foreground; `defaults` the signal numbers set back to default
 /// (0 slots unused). wolf-lang#1089: `session`, `os_spawn_session`'s — the child
 /// leads a new session (`setsid`) first; `group` is -1 and `tty` none
-/// beside it.
+/// beside it. wolf-lang#863: `dir`, `os_spawn_env`'s — a descriptor on the
+/// directory the child starts in, `None` for this process's own.
 #[derive(Clone, Copy, Debug)]
 pub struct JobOpts {
     pub session: bool,
     pub group: i64,
     pub tty: Option<InheritFd>,
     pub defaults: [i32; 20],
+    pub dir: Option<InheritFd>,
 }
 
 impl JobOpts {
@@ -1223,7 +1283,52 @@ impl JobOpts {
         group: -1,
         tty: None,
         defaults: [0; 20],
+        dir: None,
     };
+
+    /// Whether every option is off.
+    #[cfg(not(unix))]
+    fn is_plain(&self) -> bool {
+        !self.session
+            && self.group == -1
+            && self.tty.is_none()
+            && self.dir.is_none()
+            && self.defaults == [0; 20]
+    }
+}
+
+/// One change to a child's environment: the name, and its value or `None`
+/// for a removal.
+pub type EnvChange<'a> = (&'a [u8], Option<&'a [u8]>);
+
+/// A child's environment (wolf-lang#863, `[os.proc.env]`): this process's own,
+/// or nothing when `empty`, with `changes` applied in order.
+#[derive(Clone, Debug)]
+pub struct ChildEnv<'a> {
+    pub empty: bool,
+    pub changes: Vec<EnvChange<'a>>,
+}
+
+impl ChildEnv<'_> {
+    /// This process's environment as it stands.
+    pub const INHERITED: ChildEnv<'static> = ChildEnv {
+        empty: false,
+        changes: Vec::new(),
+    };
+}
+
+/// One entry of `os_spawn_env`'s list: `NAME=VALUE` sets, `NAME` alone
+/// removes, and the value is everything after the first `=`. `None` for an
+/// entry with no name or with a NUL (`invalid`).
+pub fn env_change(entry: &[u8]) -> Option<EnvChange<'_>> {
+    if entry.contains(&0) {
+        return None;
+    }
+    let (name, value) = match entry.iter().position(|&b| b == b'=') {
+        Some(i) => (&entry[..i], Some(&entry[i + 1..])),
+        None => (entry, None),
+    };
+    (!name.is_empty()).then_some((name, value))
 }
 
 /// Run `f` with `SIGTTOU` blocked on the calling thread, then restore
@@ -1415,18 +1520,24 @@ unsafe impl Sync for ExecPlan {}
 #[cfg(unix)]
 impl ExecPlan {
     /// The plan for `exe` with `args` (argv[0] is `exe`, as
-    /// `Command::new(exe)` makes it) and this process's environment with
-    /// `extra` set over it. `None` for a NUL in any word: the standard
-    /// library refuses that spawn itself, before any hook.
-    pub(crate) fn new(exe: &str, args: &[&str], extra: &[(&str, &str)]) -> Option<ExecPlan> {
+    /// `Command::new(exe)` makes it) and `child`'s environment. `None` for
+    /// a NUL in any word: the standard library refuses that spawn itself,
+    /// before any hook.
+    pub(crate) fn new(exe: &str, args: &[&str], child: &ChildEnv<'_>) -> Option<ExecPlan> {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt as _;
-        let mut env: Vec<(Vec<u8>, Vec<u8>)> = std::env::vars_os()
-            .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
-            .collect();
-        for &(k, v) in extra {
-            env.retain(|(ek, _)| ek.as_slice() != k.as_bytes());
-            env.push((k.as_bytes().to_vec(), v.as_bytes().to_vec()));
+        let mut env: Vec<(Vec<u8>, Vec<u8>)> = if child.empty {
+            Vec::new()
+        } else {
+            std::env::vars_os()
+                .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+                .collect()
+        };
+        for &(k, v) in &child.changes {
+            env.retain(|(ek, _)| ek.as_slice() != k);
+            if let Some(v) = v {
+                env.push((k.to_vec(), v.to_vec()));
+            }
         }
         let search = env
             .iter()
@@ -1939,6 +2050,7 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_job(
         group,
         tty: tty_fd,
         defaults: sigs,
+        dir: None,
     };
     let r = if plain {
         children().spawn_fds(exe, &argv, &placed)
@@ -2025,8 +2137,167 @@ pub unsafe extern "C" fn __wolf_rt_os_spawn_session(
         group: -1,
         tty: None,
         defaults: sigs,
+        dir: None,
     };
     let r = children().spawn_job(exe, &argv, &placed, &opts);
+    drop(held);
+    match r {
+        Ok(h) => h,
+        Err(t) => -proc_code_of_tag(t),
+    }
+}
+
+/// `how`'s bits (`[os.proc.env]`): start from an empty environment, and
+/// lead a new session.
+const HOW_EMPTY: i64 = 1;
+const HOW_SESSION: i64 = 2;
+
+/// `os_spawn_env(exe: str, args: List[str], env: List[List[byte]], how:
+/// int, dir: int, map: List[int], group: int, tty: int, defaults: int) ->
+/// int ! {denied, invalid, io, not_found, unsupported}` (wolf-lang#863,
+/// `[os.proc.env]`) — `os_spawn_job` with an environment and a starting
+/// directory for this child alone: its handle (>= 0), or `-code`. Read in
+/// the family's order: the SHAPE (`invalid`: an entry [`env_change`]
+/// refuses, a `how` outside 0..3, a session beside a group or a terminal,
+/// a `dir` below -1, and `os_spawn_job`'s own), the HOST (windows: all but
+/// the environment, and an entry that is not UTF-8, `unsupported`), the
+/// terminal, the directory (`io`; an open file that is no directory is
+/// `invalid` with `ENOTDIR`) and the map's sources, then the program.
+///
+/// # Safety
+///
+/// `ep`/`el` a valid str pair; `args` a live `List[str]` header; `env` a
+/// live `List[List[byte]]` header whose elements are live `List[byte]`
+/// headers; `map` a live `List[int]` header.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_os_spawn_env(
+    ep: i64,
+    el: i64,
+    args: i64,
+    env: i64,
+    how: i64,
+    dir: i64,
+    map: i64,
+    group: i64,
+    tty: i64,
+    defaults: i64,
+) -> i64 {
+    crate::fs::os_error_clear();
+    let exe = unsafe { view(ep, el) };
+    let Some(pairs) = (unsafe { crate::list::str_pair_elems(args) }) else {
+        return -proc_code::IO;
+    };
+    let argv: Vec<&str> = pairs.iter().map(|&[p, l]| unsafe { view(p, l) }).collect();
+    let Some(heads) = (unsafe { crate::list::i64_elems(env) }) else {
+        return -proc_code::IO;
+    };
+    let mut changes = Vec::with_capacity(heads.len());
+    for &h in heads {
+        if h == 0 {
+            return -proc_code::IO;
+        }
+        let Some(entry) = (unsafe { crate::list::u8_elems(h) }) else {
+            return -proc_code::IO;
+        };
+        let Some(change) = env_change(entry) else {
+            return -proc_code::INVALID;
+        };
+        changes.push(change);
+    }
+    let child = ChildEnv {
+        empty: how & HOW_EMPTY != 0,
+        changes,
+    };
+    let Some(flat) = (unsafe { crate::list::i64_elems(map) }) else {
+        return -proc_code::IO;
+    };
+    let entries = match map_of(flat) {
+        Ok(m) => m,
+        Err(t) => return -proc_code_of_tag(t),
+    };
+    let session = how & HOW_SESSION != 0;
+    if how & !(HOW_EMPTY | HOW_SESSION) != 0
+        || (session && (group != -1 || tty != -1))
+        || dir < -1
+        || group < -1
+        || tty < -1
+        || defaults < 0
+        || defaults & !SIGNAL_MEANINGS != 0
+    {
+        return -proc_code::INVALID;
+    }
+    let plain = !session && dir == -1 && group == -1 && tty == -1 && defaults == 0;
+    if cfg!(not(unix)) && !(plain && entries.is_empty()) {
+        return -proc_code::UNSUPPORTED;
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let sigs = crate::signal::signals_of(defaults);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let sigs = {
+        if defaults != 0 {
+            return -proc_code::UNSUPPORTED;
+        }
+        [0i32; 20]
+    };
+    // Every descriptor the child's hook reads is a duplicate held until the
+    // spawn returns, as `os_spawn_fds` holds its sources.
+    let mut held: Vec<std::fs::File> = Vec::with_capacity(entries.len() + 2);
+    let mut tty_fd: Option<InheritFd> = None;
+    if tty >= 0 {
+        if crate::fs::is_terminal(tty) != Some(true) {
+            return -proc_code::IO;
+        }
+        match crate::fs::dup_of(tty) {
+            None => return -proc_code::IO,
+            Some(f) => {
+                tty_fd = Some(raw_of(&f));
+                held.push(f);
+            }
+        }
+    }
+    let mut dir_fd: Option<InheritFd> = None;
+    if dir >= 0 {
+        let Some(f) = crate::fs::dup_of(dir) else {
+            return -proc_code::IO;
+        };
+        match f.metadata() {
+            Err(e) => {
+                crate::fs::os_error_record(&e);
+                return -proc_code::IO;
+            }
+            Ok(m) if !m.is_dir() => {
+                #[cfg(unix)]
+                crate::fs::os_error_set(i64::from(libc::ENOTDIR));
+                return -proc_code::INVALID;
+            }
+            Ok(_) => {}
+        }
+        dir_fd = Some(raw_of(&f));
+        held.push(f);
+    }
+    let mut placed: Vec<(InheritFd, Option<InheritFd>)> = Vec::with_capacity(entries.len());
+    for &(t, s) in &entries {
+        let src = match s {
+            None => None,
+            Some(h) => match source_of(h) {
+                None => return -proc_code::IO,
+                Some(f) => {
+                    let fd = raw_of(&f);
+                    held.push(f);
+                    Some(fd)
+                }
+            },
+        };
+        placed.push((t as InheritFd, src));
+    }
+    let opts = JobOpts {
+        session,
+        group,
+        tty: tty_fd,
+        defaults: sigs,
+        dir: dir_fd,
+    };
+    let r = children().spawn_env(exe, &argv, &placed, &opts, &child);
     drop(held);
     match r {
         Ok(h) => h,
@@ -2980,6 +3251,27 @@ mod tests {
                 assert_eq!(libc::fcntl(at, libc::F_GETFD), libc::FD_CLOEXEC);
                 libc::close(at);
             }
+        }
+    }
+
+    /// `[os.proc.env]`: an entry's name ends at its FIRST `=`, a name alone
+    /// removes, and no name or a NUL anywhere is no entry.
+    #[test]
+    fn env_change_rows() {
+        type Row<'a> = (&'a [u8], Option<EnvChange<'a>>);
+        let rows: [Row<'_>; 9] = [
+            (b"A=1", Some((b"A", Some(b"1")))),
+            (b"A=", Some((b"A", Some(b"")))),
+            (b"A=x=y", Some((b"A", Some(b"x=y")))),
+            (b"A", Some((b"A", None))),
+            (b"A=\xff", Some((b"A", Some(b"\xff")))),
+            (b"", None),
+            (b"=x", None),
+            (b"A=1\0", None),
+            (b"A\0", None),
+        ];
+        for (entry, want) in rows {
+            assert_eq!(env_change(entry), want, "{entry:?}");
         }
     }
 

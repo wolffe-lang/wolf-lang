@@ -1,0 +1,80 @@
+//! member: false
+//! `[os.proc.env]` — which `PATH` finds a bare name, and a file the kernel
+//! does not start. `spawn_env_lanes.rs` sets `WL_FIX`, and `WL_BIN` to a
+//! directory that holds `wl-prog`, a link to `/bin/sh`.
+
+/// Everything the pipe carries until its last writer closes.
+fn drain(fd: int) -> List[byte] {
+    var out = List[byte]()
+    loop {
+        let chunk = fs_read_chunk(fd, 4096) else |_| List[byte]()
+        if chunk.len == 0 {
+            break
+        }
+        for b in chunk {
+            (mut out).push(b)
+        }
+    }
+    out
+}
+
+fn raw(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() {
+        (mut out).push(b)
+    }
+    out
+}
+
+/// The changes as the call takes them.
+fn entries(items: List[str]) -> List[List[byte]] {
+    var out = List[List[byte]]()
+    for i in items {
+        (mut out).push(raw(i))
+    }
+    out
+}
+
+/// What `exe` wrote to its standard output, then its status; or the row
+/// that started nothing.
+fn told_bytes(exe: str, args: List[str], env: List[List[byte]], how: int) -> List[byte] {
+    let (r, w) = os_pipe() else |_| {
+        return raw("no pipe")
+    }
+    var row = ""
+    let h = os_spawn_env(exe, args, env, how, -1, [1, w], -1, -1, 0) else |e| {
+        row = "{e} {os_error()}"
+        -1
+    }
+    fs_close(w) else |_| {}
+    var out = drain(r)
+    fs_close(r) else |_| {}
+    if h < 0 {
+        return raw(row)
+    }
+    let st = os_wait_status(h) else |_| -99
+    for b in raw("status {st}") {
+        (mut out).push(b)
+    }
+    out
+}
+
+fn told(exe: str, args: List[str], env: List[str], how: int) -> str {
+    str_from_utf8(told_bytes(exe, args, entries(env), how)) else "not text"
+}
+
+fn main() -> !int {
+    let fix = env_get("WL_FIX")?
+    let bin = env_get("WL_BIN")?
+    let say = ["-c", "printf 'ran '"]
+    // E10: the child's PATH decides, both ways.
+    print("child's path: {told("wl-prog", say, ["PATH={bin}"], 0)}")
+    env_set("PATH", bin)?
+    print("parent's path: {told("wl-prog", say, List[str](), 0)}")
+    print("not the parent's: {told("wl-prog", say, ["PATH=/nowhere"], 0)}")
+    print("removed: {told("wl-prog", say, ["PATH"], 0)}")
+    // E22: no image and no `#!` line; no shell runs it. 8 is ENOEXEC.
+    let row = told("{fix}/noimage", List[str](), ["WL_NEW=1"], 0)
+    print("no image: {row}")
+    0
+}

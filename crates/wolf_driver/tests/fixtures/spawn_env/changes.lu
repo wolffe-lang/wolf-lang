@@ -1,0 +1,108 @@
+//! member: false
+//! `[os.proc.env]` — what the changes do to one child's environment. The
+//! children are `/bin/sh show.sh NAME...` and `/usr/bin/env`, their output
+//! on a pipe; `spawn_env_lanes.rs` sets `WL_FIX` (this directory), and
+//! `WL_KEEP`, `WL_GONE` and `WL_OLD` as inherited values.
+
+/// Everything the pipe carries until its last writer closes.
+fn drain(fd: int) -> List[byte] {
+    var out = List[byte]()
+    loop {
+        let chunk = fs_read_chunk(fd, 4096) else |_| List[byte]()
+        if chunk.len == 0 {
+            break
+        }
+        for b in chunk {
+            (mut out).push(b)
+        }
+    }
+    out
+}
+
+fn raw(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() {
+        (mut out).push(b)
+    }
+    out
+}
+
+/// The changes as the call takes them.
+fn entries(items: List[str]) -> List[List[byte]] {
+    var out = List[List[byte]]()
+    for i in items {
+        (mut out).push(raw(i))
+    }
+    out
+}
+
+/// What `exe` wrote to its standard output, then its status; or the row
+/// that started nothing.
+fn told_bytes(exe: str, args: List[str], env: List[List[byte]], how: int) -> List[byte] {
+    let (r, w) = os_pipe() else |_| {
+        return raw("no pipe")
+    }
+    var row = ""
+    let h = os_spawn_env(exe, args, env, how, -1, [1, w], -1, -1, 0) else |e| {
+        row = "{e}"
+        -1
+    }
+    fs_close(w) else |_| {}
+    var out = drain(r)
+    fs_close(r) else |_| {}
+    if h < 0 {
+        return raw(row)
+    }
+    let st = os_wait_status(h) else |_| -99
+    for b in raw("status {st}") {
+        (mut out).push(b)
+    }
+    out
+}
+
+fn told(exe: str, args: List[str], env: List[str], how: int) -> str {
+    str_from_utf8(told_bytes(exe, args, entries(env), how)) else "not text"
+}
+
+fn main() -> !int {
+    let fix = env_get("WL_FIX")?
+    let show = "{fix}/show.sh"
+    // E1: a new value reaches the child and nothing else.
+    print("set: {told("/bin/sh", [show, "WL_NEW", "WL_KEEP"], ["WL_NEW=1"], 0)}")
+    let mine = env_get("WL_NEW") else |e| "{e}"
+    print("parent after: {mine}")
+    print("next child: {told("/bin/sh", [show, "WL_NEW"], List[str](), 0)}")
+    // E2: a changed value takes the old one's place, once.
+    let block = told("/usr/bin/env", List[str](), ["WL_OLD=n=e=w"], 0)
+    var held = 0
+    var fresh = 0
+    for line in block.split("\n") {
+        if line.starts_with("WL_OLD=") {
+            held += 1
+        }
+        if line == "WL_OLD=n=e=w" {
+            fresh += 1
+        }
+    }
+    print("changed: {held} entry, {fresh} new")
+    // E3: removed in the child, still the parent's; an absent name is fine.
+    print("removed: {told("/bin/sh", [show, "WL_GONE", "WL_KEEP"], ["WL_GONE", "WL_NEVER"], 0)}")
+    let still = env_get("WL_GONE") else |e| "{e}"
+    print("parent keeps: {still}")
+    // E4: the entries apply in order.
+    print("last sets: {told("/bin/sh", [show, "WL_OLD"], ["WL_OLD=a", "WL_OLD", "WL_OLD=b"], 0)}")
+    print("last removes: {told("/bin/sh", [show, "WL_OLD"], ["WL_OLD=a", "WL_OLD"], 0)}")
+    // E5: a value is everything after the first `=`.
+    print(
+        "values: {told("/bin/sh", [show, "WL_A", "WL_B", "WL_C"], ["WL_A=", "WL_B=x=y=", "WL_C=two words\nnext"], 0)}",
+    )
+    // E11: this program's own changes first, then the child's.
+    env_set("WL_MINE", "parent")?
+    env_set("WL_BOTH", "parent")?
+    env_unset("WL_KEEP")?
+    print(
+        "over mine: {told("/bin/sh", [show, "WL_MINE", "WL_BOTH", "WL_KEEP"], ["WL_BOTH=child"], 0)}",
+    )
+    print("put back: {told("/bin/sh", [show, "WL_KEEP"], ["WL_KEEP=again"], 0)}")
+    0
+}

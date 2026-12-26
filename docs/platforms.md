@@ -207,6 +207,12 @@ of them is a link error or a silent stub.
   row, for the two reasons the next entry measures. A pair could be
   imitated over loopback TCP, but neither end could be given to a child,
   which is what it is for.
+- A directory, a descriptor map, a session, a group, a terminal or signal
+  defaults for one child (`os_spawn_env`, `[os.proc.env]`): the
+  `unsupported` row. The environment part of that call is served here:
+  variables set, removed, or started from none, with names compared without
+  regard to case. A value that is not UTF-8 is `unsupported`, and a child
+  started from no environment has no `SystemRoot`, which some programs need.
 - Descriptor inheritance across a spawn (`os_spawn_with`'s inherit
   set and `net_adopt_listener`, `[os.proc.inherit]`, wolf-lang#240): the
   `unsupported` row, and the gap is deeper than #235 guessed. The

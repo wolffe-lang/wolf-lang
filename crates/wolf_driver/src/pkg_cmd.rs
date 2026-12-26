@@ -1553,6 +1553,7 @@ mod builtin_cap_tests {
             // into one charge `exec`, with `os_spawn_job` and
             // `os_set_pgid`; the session id `env`, with `os_pgid`.
             ("os_spawn_session", Cap::Exec),
+            ("os_spawn_env", Cap::Exec),
             ("os_setsid", Cap::Exec),
             ("os_sid", Cap::Env),
             // s292: the pty open charges `exec`, with `os_pipe`.

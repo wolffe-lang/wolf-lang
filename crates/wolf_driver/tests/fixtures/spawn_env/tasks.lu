@@ -1,0 +1,93 @@
+//! member: false
+//! `[os.proc.env]` — two tasks start children at once, each with its own
+//! value of one name, and every child has its own task's value.
+//! `spawn_env_lanes.rs` sets `WL_FIX`.
+
+/// Everything the pipe carries until its last writer closes.
+fn drain(fd: int) -> List[byte] {
+    var out = List[byte]()
+    loop {
+        let chunk = fs_read_chunk(fd, 4096) else |_| List[byte]()
+        if chunk.len == 0 {
+            break
+        }
+        for b in chunk {
+            (mut out).push(b)
+        }
+    }
+    out
+}
+
+fn raw(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() {
+        (mut out).push(b)
+    }
+    out
+}
+
+/// The changes as the call takes them.
+fn entries(items: List[str]) -> List[List[byte]] {
+    var out = List[List[byte]]()
+    for i in items {
+        (mut out).push(raw(i))
+    }
+    out
+}
+
+/// What `exe` wrote to its standard output, then its status; or the row
+/// that started nothing.
+fn told_bytes(exe: str, args: List[str], env: List[List[byte]], how: int) -> List[byte] {
+    let (r, w) = os_pipe() else |_| {
+        return raw("no pipe")
+    }
+    var row = ""
+    let h = os_spawn_env(exe, args, env, how, -1, [1, w], -1, -1, 0) else |e| {
+        row = "{e}"
+        -1
+    }
+    fs_close(w) else |_| {}
+    var out = drain(r)
+    fs_close(r) else |_| {}
+    if h < 0 {
+        return raw(row)
+    }
+    let st = os_wait_status(h) else |_| -99
+    for b in raw("status {st}") {
+        (mut out).push(b)
+    }
+    out
+}
+
+fn told(exe: str, args: List[str], env: List[str], how: int) -> str {
+    str_from_utf8(told_bytes(exe, args, entries(env), how)) else "not text"
+}
+
+/// Of `rounds` children given `mine`, how many said so.
+fn rounds(show: str, mine: str, rounds: int) -> int {
+    var right = 0
+    var i = 0
+    while i < rounds {
+        if told("/bin/sh", [show, "WL_TASK"], ["WL_TASK={mine}"], 0) ==
+            "WL_TASK=<{mine}>;status 0" {
+            right += 1
+        }
+        i += 1
+    }
+    right
+}
+
+fn main() -> !int {
+    let show = "{env_get("WL_FIX")?}/show.sh"
+    scope s {
+        s.spawn(fn() {
+            print("first: {rounds(show, "one", 200)} of 200")
+        })
+        s.spawn(fn() {
+            print("second: {rounds(show, "two", 200)} of 200")
+        })
+    }
+    let mine = env_get("WL_TASK") else |e| "{e}"
+    print("parent: {mine}")
+    0
+}

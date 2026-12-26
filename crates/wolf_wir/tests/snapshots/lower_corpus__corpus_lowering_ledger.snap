@@ -1007,6 +1007,7 @@ os/signal_one_rows.lu: lowers
 os/signal_reserved_rows.lu: lowers
 os/signal_shell_rows.lu: lowers
 os/signal_supervisor.lu: lowers
+os/spawn_env_rows.lu: lowers
 os/spawn_fds_rows.lu: lowers
 os/spawn_fds_socket_rows.lu: lowers
 os/spawn_rows.lu: lowers

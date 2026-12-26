@@ -963,6 +963,14 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_spawn_session`",
             "hosted runtime",
         ),
+        // wolf-lang#863: `[os.proc.env]`.
+        (
+            "os_spawn_env",
+            "",
+            "let h = os_spawn_env(\"true\", List[str](), List[List[byte]](), 0, -1, List[int](), -1, -1, 0) else |e| {\n        return 0\n    }\n    h",
+            "`os_spawn_env`",
+            "hosted runtime",
+        ),
         (
             "os_setsid",
             "",

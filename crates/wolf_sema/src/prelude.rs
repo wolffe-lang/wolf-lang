@@ -462,6 +462,9 @@ pub const PRELUDE: &[Ambient] = &[
     host("os_spawn_job"),
     // wolf-lang#1089 (`[os.proc.session]`): the spawn in a new session (`exec`).
     host("os_spawn_session"),
+    // wolf-lang#863 (`[os.proc.env]`): the spawn that gives one child an
+    // environment and a directory of its own (`exec`).
+    host("os_spawn_env"),
     host("os_proc_pid"),
     host("os_wait_status"),
     host("os_pgid"),

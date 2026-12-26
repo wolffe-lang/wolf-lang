@@ -346,6 +346,8 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         // `os_spawn_job` and `os_set_pgid`; the session id is a read of
         // this process, `env` with `os_pgid`.
         "os_spawn_session" | "os_setsid" => SandboxCategory::Exec,
+        // wolf-lang#863: a spawn, `exec` with the rest of the family.
+        "os_spawn_env" => SandboxCategory::Exec,
         "os_sid" => SandboxCategory::Env,
         // wolf-lang#1091: a pseudo-terminal is made to run a program on, `exec` with
         // `os_pipe`; its name, its size set and its settings act on a

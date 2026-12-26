@@ -11433,7 +11433,8 @@ impl<'t> Machine<'t> {
                 // hookless spawn's); the exec is made here.
                 #[cfg(unix)]
                 if (pipe_ignored || EXEC_ALWAYS_OURS)
-                    && let Some(plan) = ExecPlan::new(prog, rest, &self.env_overlay)
+                    && let Some(plan) =
+                        ExecPlan::new(prog, rest, &self.env_overlay, &ChildEnv::default())
                 {
                     exec_last(&mut cmd, plan);
                 }
@@ -11500,7 +11501,8 @@ impl<'t> Machine<'t> {
                 // hookless spawn's); the exec is made here.
                 #[cfg(unix)]
                 if (pipe_ignored || EXEC_ALWAYS_OURS)
-                    && let Some(plan) = ExecPlan::new(&exe, &words, &self.env_overlay)
+                    && let Some(plan) =
+                        ExecPlan::new(&exe, &words, &self.env_overlay, &ChildEnv::default())
                 {
                     exec_last(&mut cmd, plan);
                 }
@@ -11750,6 +11752,8 @@ impl<'t> Machine<'t> {
                     group,
                     tty: tty_file,
                     defaults,
+                    dir: None,
+                    env: ChildEnv::default(),
                 });
                 match spawn_mapped(
                     &exe,
@@ -11757,6 +11761,138 @@ impl<'t> Machine<'t> {
                     &placed,
                     self.cwd.as_deref(),
                     job.as_ref(),
+                    &self.env_overlay,
+                    self.program_pipe_ignored(),
+                ) {
+                    Err(e) => Ok(tag(spawn_refusal(&e))),
+                    Ok(child) => {
+                        let h = self.children.len() as i64;
+                        self.children.push(Some(child));
+                        Ok(Flow::Val(Value::Int(h)))
+                    }
+                }
+            }
+            // `[os.proc.env]`: `os_spawn_job`'s path with an environment
+            // and a directory for this child. Read in `wolf_rt`'s order:
+            // shape, host, terminal, directory, sources, program.
+            "os_spawn_env" => {
+                let (
+                    Some(exe),
+                    Some(Value::List(args_id)),
+                    Some(Value::List(env_id)),
+                    Some(Value::List(map_id)),
+                ) = (str_arg(0), argv.get(1), argv.get(2), argv.get(5))
+                else {
+                    return self.refuse("this os call shape", span);
+                };
+                let (Some(how), Some(dir), Some(group), Some(tty), Some(defaults)) =
+                    (int_arg(3), int_arg(4), int_arg(6), int_arg(7), int_arg(8))
+                else {
+                    return self.refuse("this os call shape", span);
+                };
+                let heads: Vec<Value> = clone_payload_vec!(self.lists[*env_id]);
+                let mut changes = Vec::with_capacity(heads.len());
+                for h in &heads {
+                    let Some(Ok(entry)) = self.bytes_of(Some(h)) else {
+                        return self.refuse("this os call shape", span);
+                    };
+                    match env_change(&entry) {
+                        Some(c) => changes.push(c),
+                        None => return Ok(tag("invalid")),
+                    }
+                }
+                let mut flat = Vec::new();
+                for v in self.lists.get(*map_id).into_iter().flatten() {
+                    match v {
+                        Value::Int(n) => flat.push(*n),
+                        _ => return self.refuse("a non-int descriptor map element", span),
+                    }
+                }
+                let Some(entries) = fd_map_of(&flat) else {
+                    return Ok(tag("invalid"));
+                };
+                let session = how & 2 != 0;
+                if !(0..=3).contains(&how)
+                    || (session && (group != -1 || tty != -1))
+                    || dir < -1
+                    || group < -1
+                    || tty < -1
+                    || defaults < 0
+                    || defaults & !SIG_ALL != 0
+                {
+                    return Ok(tag("invalid"));
+                }
+                let plain = !session && dir == -1 && group == -1 && tty == -1 && defaults == 0;
+                let text = changes.iter().all(|(k, v)| {
+                    std::str::from_utf8(k).is_ok()
+                        && v.as_ref().is_none_or(|v| std::str::from_utf8(v).is_ok())
+                });
+                if cfg!(not(unix)) && !(plain && entries.is_empty() && text) {
+                    return Ok(tag("unsupported"));
+                }
+                let mut tty_file = None;
+                if tty >= 0 {
+                    use std::io::IsTerminal as _;
+                    match self.fs_handle(tty).and_then(|f| f.try_clone().ok()) {
+                        Some(f) if f.is_terminal() => tty_file = Some(f),
+                        _ => return Ok(tag("io")),
+                    }
+                }
+                let mut dir_file = None;
+                if dir >= 0 {
+                    let Some(f) = self.fs_handle(dir).and_then(|f| f.try_clone().ok()) else {
+                        return Ok(tag("io"));
+                    };
+                    match f.metadata() {
+                        Err(e) => {
+                            fs_host_error(&e);
+                            return Ok(tag("io"));
+                        }
+                        Ok(m) if !m.is_dir() => {
+                            #[cfg(unix)]
+                            fs_host_error(&std::io::Error::from_raw_os_error(libc::ENOTDIR));
+                            return Ok(tag("invalid"));
+                        }
+                        Ok(_) => dir_file = Some(f),
+                    }
+                }
+                let mut placed = Vec::with_capacity(entries.len());
+                for &(t, s) in &entries {
+                    match s {
+                        None => placed.push((t, None)),
+                        Some(h) => match self.map_source(h) {
+                            None => return Ok(tag("io")),
+                            Some(f) => placed.push((t, Some(f))),
+                        },
+                    }
+                }
+                if exe.is_empty() {
+                    return Ok(tag("not_found"));
+                }
+                let mut words = Vec::new();
+                for v in self.lists.get(*args_id).into_iter().flatten() {
+                    match v {
+                        Value::Str(s) => words.push(s.clone()),
+                        _ => return self.refuse("a non-str argv element", span),
+                    }
+                }
+                let job = CheckedJob {
+                    session,
+                    group,
+                    tty: tty_file,
+                    defaults,
+                    dir: dir_file,
+                    env: ChildEnv {
+                        empty: how & 1 != 0,
+                        changes,
+                    },
+                };
+                match spawn_mapped(
+                    &exe,
+                    &words,
+                    &placed,
+                    self.cwd.as_deref(),
+                    Some(&job),
                     &self.env_overlay,
                     self.program_pipe_ignored(),
                 ) {
@@ -11821,6 +11957,8 @@ impl<'t> Machine<'t> {
                     group: -1,
                     tty: None,
                     defaults,
+                    dir: None,
+                    env: ChildEnv::default(),
                 };
                 match spawn_mapped(
                     &exe,
@@ -14953,6 +15091,8 @@ impl<'t> Machine<'t> {
             | "os_signal_ignore" | "os_signal_default" | "os_signal_poll" | "os_spawn_job"
             // s290: the spawn in a new session, this process into one, its id.
             | "os_spawn_session" | "os_setsid" | "os_sid"
+            // `[os.proc.env]`.
+            | "os_spawn_env"
             // s292: the pty pair, its name, the size set, a setting by
             // RFC 4254 opcode.
             | "os_term_open_pty" | "os_term_pty_name" | "os_term_set_size" | "os_term_attr"
@@ -15044,6 +15184,7 @@ impl<'t> Machine<'t> {
                     | "os_exec" | "os_chroot" | "os_setpriority" | "os_setpriority_pid" | "os_signal_action_one"
                     // s290: the spawn in a new session and the move into one.
                     | "os_spawn_session" | "os_setsid"
+                    | "os_spawn_env"
                     // s292: the pty open.
                     | "os_term_open_pty"
                     // wolf-lang#858: the node name's read.
@@ -17698,7 +17839,14 @@ unsafe impl Sync for ExecPlan {}
 
 #[cfg(unix)]
 impl ExecPlan {
-    fn new(exe: &str, args: &[String], overlay: &HashMap<String, Option<String>>) -> Option<Self> {
+    /// The environment is the host's with `overlay` applied, or nothing
+    /// when `child` starts empty, and then `child`'s changes in order.
+    fn new(
+        exe: &str,
+        args: &[String],
+        overlay: &HashMap<String, Option<String>>,
+        child: &ChildEnv,
+    ) -> Option<Self> {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt as _;
         let mut env: Vec<(Vec<u8>, Vec<u8>)> = std::env::vars_os()
@@ -17708,6 +17856,15 @@ impl ExecPlan {
             env.retain(|(ek, _)| ek.as_slice() != k.as_bytes());
             if let Some(v) = v {
                 env.push((k.as_bytes().to_vec(), v.as_bytes().to_vec()));
+            }
+        }
+        if child.empty {
+            env.clear();
+        }
+        for (k, v) in &child.changes {
+            env.retain(|(ek, _)| ek != k);
+            if let Some(v) = v {
+                env.push((k.clone(), v.clone()));
             }
         }
         let search = env
@@ -17949,7 +18106,7 @@ fn spawn_mapped(
         // `execvp`, whose `ENOEXEC` fallback is `/bin/sh`; off glibc a
         // hookless spawn's `posix_spawn` falls back too.
         if (pipe_ignored || EXEC_ALWAYS_OURS)
-            && let Some(plan) = ExecPlan::new(exe, args, env)
+            && let Some(plan) = ExecPlan::new(exe, args, env, &ChildEnv::default())
         {
             exec_last(&mut cmd, plan);
         }
@@ -17963,6 +18120,9 @@ fn spawn_mapped(
         .and_then(|j| j.tty.as_ref())
         .map_or(-1, |f| f.as_raw_fd());
     let sigs = job.map_or([0; 20], |j| checked_sig::signals_of(j.defaults));
+    let dir = job
+        .and_then(|j| j.dir.as_ref())
+        .map_or(-1, |f| f.as_raw_fd());
     const MAX: usize = 64;
     let n = map.len();
     let mut targets = [-1 as libc::c_int; MAX];
@@ -18001,6 +18161,11 @@ fn spawn_mapped(
                     libc::sigaction(sig, &sa, std::ptr::null_mut());
                 }
             }
+            // `[os.proc.env]`: before the map, whose targets may be the
+            // number this descriptor holds.
+            if dir >= 0 && libc::fchdir(dir) < 0 {
+                ExecStatus::fail(report);
+            }
             let mut staged = [-1 as libc::c_int; MAX];
             for i in 0..n {
                 if sources[i] >= 0 {
@@ -18037,7 +18202,9 @@ fn spawn_mapped(
         });
     }
     // s260 (#682): last, the exec itself — never `execvp`'s shell.
-    if let Some(plan) = ExecPlan::new(exe, args, env) {
+    let inherited = ChildEnv::default();
+    let child_env = job.map_or(&inherited, |j| &j.env);
+    if let Some(plan) = ExecPlan::new(exe, args, env, child_env) {
         exec_last_telling(&mut cmd, plan, report);
     }
     let child = told.read(cmd.spawn()?)?;
@@ -18058,14 +18225,15 @@ fn spawn_mapped(
 }
 
 /// s219: windows places no map (the caller answered `unsupported` for a
-/// non-empty one), so only the plain spawn arrives here.
+/// non-empty one), so only the plain spawn arrives here, and
+/// `os_spawn_env`'s changes, which the caller has checked are UTF-8.
 #[cfg(not(unix))]
 fn spawn_mapped(
     exe: &str,
     args: &[String],
     _map: &[(i64, Option<std::fs::File>)],
     cwd: Option<&std::path::Path>,
-    _job: Option<&CheckedJob>,
+    job: Option<&CheckedJob>,
     env: &HashMap<String, Option<String>>,
     _pipe_ignored: bool,
 ) -> std::io::Result<std::process::Child> {
@@ -18075,6 +18243,21 @@ fn spawn_mapped(
         .stdout(std::process::Stdio::inherit())
         .stderr(std::process::Stdio::inherit());
     overlay_child_env(&mut cmd, env);
+    if let Some(j) = job {
+        if j.env.empty {
+            cmd.env_clear();
+        }
+        for (k, v) in &j.env.changes {
+            let text = |b: &Vec<u8>| {
+                String::from_utf8(b.clone())
+                    .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidData))
+            };
+            match v {
+                None => cmd.env_remove(text(k)?),
+                Some(v) => cmd.env(text(k)?, text(v)?),
+            };
+        }
+    }
     if let Some(d) = cwd {
         cmd.current_dir(d);
     }
@@ -18089,6 +18272,32 @@ struct CheckedJob {
     group: i64,
     tty: Option<std::fs::File>,
     defaults: i64,
+    /// `[os.proc.env]`: `os_spawn_env`'s — the directory the child starts
+    /// in (`None`: the program's own), and its environment.
+    dir: Option<std::fs::File>,
+    env: ChildEnv,
+}
+
+/// `[os.proc.env]`: a child's environment, `wolf_rt::os::ChildEnv`'s twin —
+/// the program's own, or nothing when `empty`, then `changes` in order (a
+/// value sets, `None` removes).
+#[derive(Default)]
+struct ChildEnv {
+    empty: bool,
+    changes: Vec<(Vec<u8>, Option<Vec<u8>>)>,
+}
+
+/// `wolf_rt::os::env_change`'s twin: `NAME=VALUE` sets and `NAME` removes;
+/// `None` for an entry with no name or with a NUL (`invalid`).
+fn env_change(entry: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    if entry.contains(&0) {
+        return None;
+    }
+    let (name, value) = match entry.iter().position(|&b| b == b'=') {
+        Some(i) => (&entry[..i], Some(entry[i + 1..].to_vec())),
+        None => (entry, None),
+    };
+    (!name.is_empty()).then(|| (name.to_vec(), value))
 }
 
 /// s219: every listenable signal meaning

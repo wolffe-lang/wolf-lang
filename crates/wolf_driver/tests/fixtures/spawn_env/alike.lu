@@ -1,0 +1,63 @@
+//! member: false
+//! `[os.proc.env]` — with nothing asked for the call is `os_spawn_job`, and
+//! with bit 2 of `how` it is `os_spawn_session`; and a change stands beside
+//! a map, a group and the defaults. `WL_CHILD` names `child.lu`'s binary.
+//! `QUIT` (4) is ignored here, so `defaults` 4 can be seen to set it back.
+
+fn line_of(r: int, w: int, h: int) -> str {
+    fs_close(w) else |_| {}
+    var out = ""
+    loop {
+        let chunk = fs_read(r, 4096) else |_| ""
+        if chunk == "" {
+            break
+        }
+        out = out + chunk
+    }
+    fs_close(r) else |_| {}
+    let st = os_wait_status(h) else |_| -99
+    "{out.trim()}, status {st}"
+}
+
+fn job(child: str, group: int, defaults: int) -> !str {
+    let (r, w) = os_pipe()?
+    let h = os_spawn_job(child, List[str](), [1, w], group, -1, defaults)?
+    line_of(r, w, h)
+}
+
+fn session(child: str, defaults: int) -> !str {
+    let (r, w) = os_pipe()?
+    let h = os_spawn_session(child, List[str](), [1, w], defaults)?
+    line_of(r, w, h)
+}
+
+fn ours(child: str, env: List[List[byte]], how: int, group: int, defaults: int) -> !str {
+    let (r, w) = os_pipe()?
+    let h = os_spawn_env(child, List[str](), env, how, -1, [1, w], group, -1, defaults)?
+    line_of(r, w, h)
+}
+
+fn main() -> !int {
+    let child = env_get("WL_CHILD")?
+    os_signal_ignore(4)?
+    let none = List[List[byte]]()
+    // E13
+    let a = job(child, 0, 4)?
+    let b = ours(child, none, 0, 0, 4)?
+    print("job: {b}")
+    print("as os_spawn_job: {a == b}")
+    let c = session(child, 0)?
+    let d = ours(child, none, 2, -1, 0)?
+    print("session: {d}")
+    print("as os_spawn_session: {c == d}")
+    // E14
+    var one = List[byte]()
+    for x in "WL_NEW=1".bytes() {
+        (mut one).push(x)
+    }
+    var env = List[List[byte]]()
+    (mut env).push(one)
+    print("group and change: {ours(child, env, 0, 0, 4)?}")
+    print("session and change: {ours(child, env, 2, -1, 4)?}")
+    0
+}

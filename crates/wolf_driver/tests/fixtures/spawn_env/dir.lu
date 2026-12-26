@@ -1,0 +1,120 @@
+//! member: false
+//! `[os.proc.env]` — the directory a child starts in, named by a handle.
+//! `spawn_env_lanes.rs` runs this in an empty directory of its own.
+
+fn drain(fd: int) -> str {
+    var out = ""
+    loop {
+        let chunk = fs_read(fd, 4096) else |_| ""
+        if chunk == "" {
+            break
+        }
+        out = out + chunk
+    }
+    out
+}
+
+/// What the child wrote, started in `dir` with descriptors 3 to `top` all
+/// mapped too; or the row that started nothing, with the host's number.
+fn told(exe: str, args: List[str], env: List[List[byte]], dir: int, top: int) -> str {
+    let (r, w) = os_pipe() else |_| {
+        return "no pipe"
+    }
+    var map = [1, w]
+    var t = 3
+    while t <= top {
+        (mut map).push(t)
+        (mut map).push(w)
+        t += 1
+    }
+    var row = ""
+    let h = os_spawn_env(exe, args, env, 0, dir, map, -1, -1, 0) else |e| {
+        row = "{e} {os_error()}"
+        -1
+    }
+    fs_close(w) else |_| {}
+    let out = drain(r)
+    fs_close(r) else |_| {}
+    if h < 0 {
+        return row
+    }
+    let st = os_wait_status(h) else |_| -99
+    "{out.trim()} status {st}"
+}
+
+fn entry(s: str) -> List[List[byte]] {
+    var one = List[byte]()
+    for b in s.bytes() {
+        (mut one).push(b)
+    }
+    var out = List[List[byte]]()
+    (mut out).push(one)
+    out
+}
+
+fn main() -> !int {
+    let none = List[List[byte]]()
+    let base = os_cwd()?
+    let where = ["-c", "pwd -P"]
+    fs_create_dir("held")?
+    fs_symlink("/bin/sh", "held/wl-prog")?
+    let d = fs_open("held")?
+    // E18: the directory held, whatever its old name says now.
+    fs_rename("held", "moved")?
+    fs_create_dir("held")?
+    print("held: {told("/bin/sh", where, none, d, 0) == "{base}/moved status 0"}")
+    print("parent: {os_cwd()? == base}")
+    print("no directory: {told("/bin/sh", where, none, -1, 0) == "{base} status 0"}")
+    // E19: the map covers every number the directory's copy could have.
+    print("under the map: {told("/bin/sh", where, none, d, 60) == "{base}/moved status 0"}")
+    // E20: relative names are the child's.
+    let say = ["-c", "printf ran"]
+    print("relative name: {told("./wl-prog", say, none, d, 0)}")
+    print("relative path: {told("wl-prog", say, entry("PATH=."), d, 0)}")
+    print("not here: {told("./wl-prog", say, none, -1, 0)}")
+    // E21: a directory this process may no longer enter.
+    if os_euid()? == 0 {
+        print("no entry: not asked of the super-user")
+    } else {
+        let shut = fs_open("held")?
+        fs_set_mode("held", 0)?
+        print("no entry: {told("/bin/sh", where, none, shut, 0)}")
+        fs_set_mode("held", 448)?
+        fs_close(shut)?
+    }
+    // E16: a file is no directory, and a closed handle is nothing; both
+    // before the program, which does not exist.
+    fs_write_text("plain", "x")?
+    let f = fs_open("plain")?
+    print("a file: {told("wl-no-such-program", say, none, f, 0)}")
+    fs_close(f)?
+    print("closed: {told("wl-no-such-program", say, none, f, 0)}")
+    print("no program: {told("wl-no-such-program", say, none, d, 0)}")
+    // E23: nothing is kept, served or refused.
+    let before = fs_read_dir("/dev/fd")?.len
+    var i = 0
+    while i < 1000 {
+        let _r = os_spawn_env(
+            "wl-no-such-program",
+            say,
+            entry("A=1"),
+            0,
+            d,
+            List[int](),
+            -1,
+            -1,
+            0,
+        ) else |_| -1
+        let _s = os_spawn_env("true", say, entry("A"), 0, d, [1, 4096], -1, -1, 0) else |_| -1
+        i += 1
+    }
+    i = 0
+    while i < 200 {
+        let h = os_spawn_env("/bin/sh", ["-c", ":"], entry("A=1"), 0, d, List[int](), -1, -1, 0)?
+        let _w = os_wait(h)?
+        i += 1
+    }
+    let after = fs_read_dir("/dev/fd")?.len
+    print("descriptors kept: {after - before}")
+    0
+}

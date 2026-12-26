@@ -1,0 +1,130 @@
+//! member: false
+//! `[os.proc.env]` — starting from nothing, and bytes that are not UTF-8.
+//! `spawn_env_lanes.rs` sets `WL_FIX` and `WL_KEEP`, and `WL_RAW` to the
+//! three bytes `x`, 255, `y`.
+
+/// Everything the pipe carries until its last writer closes.
+fn drain(fd: int) -> List[byte] {
+    var out = List[byte]()
+    loop {
+        let chunk = fs_read_chunk(fd, 4096) else |_| List[byte]()
+        if chunk.len == 0 {
+            break
+        }
+        for b in chunk {
+            (mut out).push(b)
+        }
+    }
+    out
+}
+
+fn raw(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() {
+        (mut out).push(b)
+    }
+    out
+}
+
+/// The changes as the call takes them.
+fn entries(items: List[str]) -> List[List[byte]] {
+    var out = List[List[byte]]()
+    for i in items {
+        (mut out).push(raw(i))
+    }
+    out
+}
+
+/// What `exe` wrote to its standard output, then its status; or the row
+/// that started nothing.
+fn told_bytes(exe: str, args: List[str], env: List[List[byte]], how: int) -> List[byte] {
+    let (r, w) = os_pipe() else |_| {
+        return raw("no pipe")
+    }
+    var row = ""
+    let h = os_spawn_env(exe, args, env, how, -1, [1, w], -1, -1, 0) else |e| {
+        row = "{e}"
+        -1
+    }
+    fs_close(w) else |_| {}
+    var out = drain(r)
+    fs_close(r) else |_| {}
+    if h < 0 {
+        return raw(row)
+    }
+    let st = os_wait_status(h) else |_| -99
+    for b in raw("status {st}") {
+        (mut out).push(b)
+    }
+    out
+}
+
+fn told(exe: str, args: List[str], env: List[str], how: int) -> str {
+    str_from_utf8(told_bytes(exe, args, entries(env), how)) else "not text"
+}
+
+/// Whether `text` holds `part`, byte for byte.
+fn holds(text: List[byte], part: List[byte]) -> bool {
+    var at = 0
+    while at + part.len <= text.len {
+        var i = 0
+        while i < part.len && text[at + i] == part[i] {
+            i += 1
+        }
+        if i == part.len {
+            return true
+        }
+        at += 1
+    }
+    false
+}
+
+/// `name=<x\xffy>` as `show.sh` prints it.
+fn shown(name: str) -> List[byte] {
+    var out = raw("{name}=<x")
+    (mut out).push(255 as byte)
+    for b in raw("y>") {
+        (mut out).push(b)
+    }
+    out
+}
+
+fn main() -> !int {
+    let show = "{env_get("WL_FIX")?}/show.sh"
+    // E6: an inherited value that is no text arrives as it was.
+    let kept = told_bytes("/bin/sh", [show, "WL_RAW", "WL_NEW"], entries(["WL_NEW=1"]), 0)
+    print(
+        "inherited bytes: {holds(kept, shown("WL_RAW"))}, beside a change: {holds(kept, raw("WL_NEW=<1>"))}",
+    )
+    // E7: and so does one this program sets.
+    var entry = raw("WL_MADE=x")
+    (mut entry).push(255 as byte)
+    (mut entry).push(121 as byte)
+    var made = List[List[byte]]()
+    (mut made).push(entry)
+    let got = told_bytes("/bin/sh", [show, "WL_MADE"], made, 0)
+    print("set bytes: {holds(got, shown("WL_MADE"))}")
+    // E8: from nothing, the child's whole block is the two entries.
+    // The inherited block holds `WL_RAW`, so it is read as bytes.
+    let full = told_bytes("/usr/bin/env", List[str](), entries(["WL_A=1"]), 0)
+    let two = told("/usr/bin/env", List[str](), ["WL_A=1", "WL_B=2"], 1)
+    print("inherits by default: {holds(full, raw("WL_KEEP=kept"))}")
+    print("from nothing: {two == "WL_A=1\nWL_B=2\nstatus 0" || two == "WL_B=2\nWL_A=1\nstatus 0"}")
+    // The program's own listing (`[os.env.bytes]`), handed on to a child
+    // that starts from nothing, is the block it would have inherited.
+    let listed = env_vars_bytes()
+    let inherited = told_bytes("/usr/bin/env", List[str](), List[List[byte]](), 0)
+    let handed = told_bytes("/usr/bin/env", List[str](), listed, 1)
+    var missing = 0
+    for one in listed {
+        if !holds(handed, one) {
+            missing += 1
+        }
+    }
+    print("listing handed on: {handed.len == inherited.len}, {missing} missing")
+    // E9: no entries at all; the program is found on the default path.
+    env_set("PATH", "/nowhere")?
+    print("nothing: <{told("env", List[str](), List[str](), 1)}>")
+    print("the parent's path: <{told("env", List[str](), List[str](), 0)}>")
+    0
+}
