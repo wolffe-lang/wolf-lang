@@ -5062,7 +5062,7 @@ impl<'t> Machine<'t> {
             SyntaxKind::TupleExpr => {
                 let mut fields = Vec::new();
                 for (i, elem) in TupleExpr::cast(e).expect("kind").elems().enumerate() {
-                    let v = val!(self.eval_bound_value(elem));
+                    let v = val!(self.eval(elem));
                     push_payload!(fields, (format!("{i}"), v));
                 }
                 Ok(Flow::Val(Value::Struct { fields }))
