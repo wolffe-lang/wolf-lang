@@ -1,0 +1,8 @@
+fn main() {
+    region r(cap: 0) {
+        let text = os_name()
+        print("got name")
+        let built = "host {text}"
+        print(built)
+    }
+}

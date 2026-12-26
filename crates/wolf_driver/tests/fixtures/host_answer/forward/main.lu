@@ -1,0 +1,12 @@
+fn main() {
+    region r {
+        let a = region_bytes(r)
+        let first = os_name()
+        let b = region_bytes(r)
+        let built = "host {first}"
+        let c = region_bytes(r)
+        let last = os_arch()
+        let d = region_bytes(r)
+        print("{a == b} {c > b} {d == c} {built.len > first.len} {last.len > 0}")
+    }
+}
