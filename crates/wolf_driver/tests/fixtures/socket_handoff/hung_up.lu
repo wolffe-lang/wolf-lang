@@ -4,24 +4,28 @@
 //! end and the program goes on; a compiled program has the default action
 //! of `SIGPIPE`, which ends it. Each kind of write is made until three
 //! have answered `closed`: on a TCP stream the first is taken, and the
-//! second meets the reset.
+//! next meets the reset. After a write that was taken the program waits,
+//! so the reset has arrived and the next write is the one that follows it.
 
 fn plain(h: int) -> str {
     var gone = 0
-    for _ in 0..100000 {
+    for _ in 0..100 {
         if gone == 3 { return "closed" }
+        let before = gone
         net_write(h, "x") else |e| match e {
             closed => { gone += 1 },
             io => return "io {os_error()}",
         }
+        if gone == before { time_sleep_ms(50) }
     }
     "sent"
 }
 
 fn gathered(h: int) -> str {
     var gone = 0
-    for _ in 0..100000 {
+    for _ in 0..100 {
         if gone == 3 { return "closed" }
+        let before = gone
         let parts = List[List[byte]]()
         (mut parts).push("yy".bytes())
         (mut parts).push("z".bytes())
@@ -29,30 +33,53 @@ fn gathered(h: int) -> str {
             closed => { gone += 1 },
             io => return "io {os_error()}",
         }
+        if gone == before { time_sleep_ms(50) }
     }
     "sent"
+}
+
+fn counted(h: int) -> str {
+    var gone = 0
+    let part = "x".bytes()
+    for _ in 0..100 {
+        if gone == 3 { return "closed" }
+        let before = gone
+        let _n = net_write_some(h, part) else |e| match e {
+            closed => {
+                gone += 1
+                0
+            },
+            _ => return "io {os_error()}",
+        }
+        if gone == before { time_sleep_ms(50) }
+    }
+    "sent"
+}
+
+fn write_all_ways(h: int, round: int) -> str {
+    if round == 0 { plain(h) } else if round == 1 { gathered(h) } else { counted(h) }
 }
 
 fn main() -> !int {
     let t = net_listen("127.0.0.1:0")?
     let port = net_port(t)?
     let u = net_listen_unix("hung_up.sock")?
-    for round in 0..2 {
-        let how = if round == 0 { "plain" } else { "gathered" }
+    for round in 0..3 {
+        let how = if round == 0 { "plain" } else if round == 1 { "gathered" } else { "counted" }
         let c = net_connect("127.0.0.1:{port}")?
         net_close(net_accept(t)?)?
-        print("TCP, {how}: {if round == 0 { plain(c) } else { gathered(c) }}")
+        print("TCP, {how}: {write_all_ways(c, round)}")
         let d = net_connect("127.0.0.1:{port}")?
         let a = net_accept(t)?
         net_close(d)?
-        print("TCP, accepted, {how}: {if round == 0 { plain(a) } else { gathered(a) }}")
+        print("TCP, accepted, {how}: {write_all_ways(a, round)}")
         let e = net_connect_unix("hung_up.sock")?
         net_close(net_accept(u)?)?
-        print("Unix, {how}: {if round == 0 { plain(e) } else { gathered(e) }}")
+        print("Unix, {how}: {write_all_ways(e, round)}")
         let f = net_connect_unix("hung_up.sock")?
         let b = net_accept(u)?
         net_close(f)?
-        print("Unix, accepted, {how}: {if round == 0 { plain(b) } else { gathered(b) }}")
+        print("Unix, accepted, {how}: {write_all_ways(b, round)}")
         net_close(c)?
         net_close(a)?
         net_close(e)?

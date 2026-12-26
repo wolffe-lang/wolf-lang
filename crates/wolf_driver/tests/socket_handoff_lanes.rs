@@ -454,7 +454,7 @@ fn a_peer_that_hung_up_never_ends_the_program() {
         ));
         let out = run(&lane, &dir, Stdio::null(), &[]);
         let mut want = String::new();
-        for how in ["plain", "gathered"] {
+        for how in ["plain", "gathered", "counted"] {
             for kind in ["TCP", "TCP, accepted", "Unix", "Unix, accepted"] {
                 want += &format!("{kind}, {how}: closed\n");
             }
