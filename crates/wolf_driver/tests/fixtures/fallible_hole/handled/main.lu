@@ -1,0 +1,10 @@
+fn answer(ok: bool) -> int ! {missing} {
+    if ok { print("ok"); return 3 }
+    print("err")
+    missing
+}
+
+fn main() {
+    let a = answer(false) else |why| { print("{why}"); 4 }
+    print("{a} {answer(true) else 5}")
+}

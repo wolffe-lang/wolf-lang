@@ -1,0 +1,10 @@
+fn answer(ok: bool) -> int ! {missing} {
+    if ok { print("ok"); return 3 }
+    print("err")
+    missing
+}
+
+#[allow(w0605)]
+fn main() {
+    print("{answer(false)}")
+}

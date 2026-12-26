@@ -223,6 +223,14 @@ fn w0601_unit_context_tail() {
 }
 
 #[test]
+fn w0605_fallible_hole() {
+    snap_typed(
+        "w0605_fallible_hole",
+        "fn maybe() -> int ! {none} { none }\nfn main() {\n    print(\"{maybe()}\")\n}\n",
+    );
+}
+
+#[test]
 fn w0401_literal_does_not_fit_cast() {
     snap_typed(
         "w0401_narrowing_literal",
