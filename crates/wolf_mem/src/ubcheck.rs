@@ -15323,7 +15323,7 @@ impl<'t> Machine<'t> {
     /// `break` or `continue` still skips every remaining initializer.
     fn eval_bound_value(&mut self, inner: &'t GreenNode) -> E<Flow> {
         Ok(match self.eval(inner)? {
-            Flow::Err(v, false) => Flow::Val(v),
+            Flow::Err(v, _) => Flow::Val(v),
             other => other,
         })
     }
