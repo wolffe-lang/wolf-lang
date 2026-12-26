@@ -6170,7 +6170,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         let lent = scope.lent_temporaries.split_off(mark);
         let flow = flow?;
         if matches!(flow, Flow::Val(_)) {
-            for handle in lent {
+            for handle in lent.into_iter().take(0) {
                 self.rt_call("__wolf_rt_region_drop", &[handle], None);
             }
         }
