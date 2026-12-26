@@ -411,7 +411,7 @@ fn transfer(
             region,
             handoff,
             span,
-        } if handoff.is_none_or(|h| !cfg.kept_handoffs.contains(&h)) => {
+        } if region.0 == u32::MAX && handoff.is_none_or(|h| !cfg.kept_handoffs.contains(&h)) => {
             for &p in cfg.region_holders.get(&region.0).into_iter().flatten() {
                 state.entry(p).or_insert(Emptied {
                     ended: true,
