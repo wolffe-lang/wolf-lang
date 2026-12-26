@@ -305,17 +305,6 @@ AAPCS64, win64, Apple arm64 deltas).
   entry allocates nothing, charges nothing and does not change who owns
   the region, which stays live until the matching
   `__wolf_rt_region_ambient_leave` has returned.
-- `[abi.native.region.free]` **`__wolf_rt_region1_free` frees a region**
-  and everything placed in it, as a unit (`[mem.region.intra.2]`). Its
-  share of `live_region_bytes()` is gone when the call returns
-  (`[mem.region.account.2]`). `region` is a live region, never NULL. It
-  is ambient on no thread, and is no `prev` a
-  `__wolf_rt_region_ambient_leave` has still to restore: a construct that
-  opened it leaves first and frees second. The call may be made on
-  another thread than the one that made the region. The handle and every
-  address in the region are dead afterwards, and a second free is outside
-  this contract. When a region value is freed is
-  `[mem.region.intra.2]`'s rule, not this clause's.
 - `[abi.native.region.map_enter]` **`__wolf_rt_map1_enter` makes a map's
   own region ambient**, as `__wolf_rt_list32_enter` does a list's. A
   map's own region is the one that was ambient when the map was made; its
