@@ -59,6 +59,8 @@ op-line  := "iconst." sty INT | "fconst." fty FLOAT | "bconst" BOOL
           | fop VALUE "," VALUE                     ; fadd fsub fmul fdiv frem
           | "fneg" VALUE | "fma" VALUE "," VALUE "," VALUE
           | "fpromote" VALUE                       ; f32 -> f64
+          | "f64.bits" VALUE                       ; f64 -> i64, every bit
+          | "f64.from_bits" VALUE                  ; i64 -> f64, every bit
           | "icmp." icc VALUE "," VALUE             ; eq ne slt sle sgt
           ;   sge ult ule ugt uge
           | "fcmp." fcc VALUE "," VALUE             ; eq ne lt le gt ge

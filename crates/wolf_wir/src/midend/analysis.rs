@@ -377,6 +377,8 @@ pub(crate) fn is_gvn_pure(op: Opcode) -> bool {
             | Opcode::Sext
             | Opcode::Zext
             | Opcode::Itrunc
+            | Opcode::F64Bits
+            | Opcode::F64FromBits
             | Opcode::PtrOff
             | Opcode::PtrToInt
             | Opcode::PtrFromInt
@@ -431,6 +433,8 @@ pub(crate) fn is_removable(op: Opcode) -> bool {
             | Opcode::Sext
             | Opcode::Zext
             | Opcode::Itrunc
+            | Opcode::F64Bits
+            | Opcode::F64FromBits
             | Opcode::PtrOff
             | Opcode::PtrToInt
             | Opcode::PtrFromInt

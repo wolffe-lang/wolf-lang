@@ -1923,6 +1923,8 @@ impl<'m> FuncBuilder<'m> {
                 | Opcode::Uitofp
                 | Opcode::FtosiChk
                 | Opcode::FtouiChk
+                | Opcode::F64Bits
+                | Opcode::F64FromBits
                 | Opcode::PtrOff
                 | Opcode::PtrToInt
                 | Opcode::PtrFromInt
