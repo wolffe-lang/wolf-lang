@@ -245,6 +245,97 @@ pub unsafe extern "C" fn __wolf_rt_env_set(np: i64, nl: i64, vp: i64, vl: i64) -
     0
 }
 
+/// `[os.env.bytes]`: read the live entries, not the startup envp or a
+/// name/value iterator. An entry may have no separator or no name.
+#[cfg(unix)]
+fn environment_entries() -> Option<Vec<Vec<u8>>> {
+    use std::ffi::{CStr, c_char};
+
+    #[cfg(target_vendor = "apple")]
+    unsafe extern "C" {
+        fn _NSGetEnviron() -> *mut *mut *mut c_char;
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    unsafe extern "C" {
+        static mut environ: *mut *mut c_char;
+    }
+    // SAFETY: the C runtime exposes a null-terminated array of pointers
+    // to NUL-terminated strings. No pointer escapes this read. As with
+    // getenv, the caller must not race a process environment mutation.
+    unsafe {
+        #[cfg(target_vendor = "apple")]
+        let mut entry = *_NSGetEnviron();
+        #[cfg(not(target_vendor = "apple"))]
+        let mut entry = environ;
+        let mut rows = Vec::new();
+        while !entry.is_null() && !(*entry).is_null() {
+            rows.push(CStr::from_ptr(*entry).to_bytes().to_vec());
+            entry = entry.add(1);
+        }
+        Some(rows)
+    }
+}
+
+#[cfg(windows)]
+fn environment_entries() -> Option<Vec<Vec<u8>>> {
+    use std::os::windows::ffi::OsStringExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetEnvironmentStringsW() -> *mut u16;
+        fn FreeEnvironmentStringsW(block: *mut u16) -> i32;
+    }
+    // SAFETY: this snapshot belongs to the caller until freed below.
+    // Entries are NUL-terminated, followed by one final zero. Keep drive
+    // entries and unpaired surrogates; neither is a Unicode key/value.
+    unsafe {
+        let block = GetEnvironmentStringsW();
+        if block.is_null() {
+            return None;
+        }
+        let mut rows = Vec::new();
+        let mut start = block;
+        while *start != 0 {
+            let mut n = 0;
+            while *start.add(n) != 0 {
+                n += 1;
+            }
+            let wide = std::slice::from_raw_parts(start, n);
+            rows.push(std::ffi::OsString::from_wide(wide).into_encoded_bytes());
+            start = start.add(n + 1);
+        }
+        FreeEnvironmentStringsW(block);
+        Some(rows)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn environment_entries() -> Option<Vec<Vec<u8>>> {
+    Some(
+        std::env::vars_os()
+            .map(|(key, value)| {
+                let mut bytes = key.into_encoded_bytes();
+                bytes.push(b'=');
+                bytes.extend(value.as_encoded_bytes());
+                bytes
+            })
+            .collect(),
+    )
+}
+
+/// `env_vars_bytes() -> List[List[byte]]`: one fresh list per raw entry,
+/// in live host order. As for byte argv, both levels use the current region.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_env_vars_bytes() -> i64 {
+    let entries = environment_entries()
+        .unwrap_or_else(|| crate::native::__wolf_rt_trap(crate::native::trap_code::ALLOC_CONTRACT));
+    let hdr = crate::list::new_list(8);
+    for entry in entries {
+        let inner = crate::list::from_bytes(&entry) as i64;
+        crate::list::push_raw(hdr, (&raw const inner).cast(), 8);
+    }
+    hdr as i64
+}
+
 /// `env_vars() -> List[str]` — `K=V` lines, SORTED (determinism over
 /// environ order), non-UTF-8 entries skipped.
 #[unsafe(no_mangle)]

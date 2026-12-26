@@ -11615,6 +11615,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // one str.
                 | "env_unset"
                 | "env_vars"
+                | "env_vars_bytes"
                 | "os_cwd"
                 | "os_exe"
                 // s137 (#233, `[os.cpus]`): the schedulable core
@@ -17843,10 +17844,11 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 let value = self.load_str_slot(slot, region, e.span)?;
                 Ok(Flow::Val(Some(value)))
             }
-            "env_args" | "env_args_bytes" | "env_vars" => {
+            "env_args" | "env_args_bytes" | "env_vars" | "env_vars_bytes" => {
                 let sym = match name {
                     "env_args" => "__wolf_rt_env_args",
                     "env_args_bytes" => "__wolf_rt_env_args_bytes",
+                    "env_vars_bytes" => "__wolf_rt_env_vars_bytes",
                     _ => "__wolf_rt_env_vars",
                 };
                 let r = self.rt_call(sym, &[], Some(types::PTR)).expect("list");

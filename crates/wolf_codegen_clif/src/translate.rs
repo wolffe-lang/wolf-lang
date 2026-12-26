@@ -415,6 +415,7 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 316] = [
     // s225 (#534, `[os.env.unset]`): the name's str pair, 0 or 1 back.
     ("__wolf_rt_env_unset", 2, true),
     ("__wolf_rt_env_vars", 0, true),
+    ("__wolf_rt_env_vars_bytes", 0, true),
     ("__wolf_rt_os_cwd", 1, true),
     // s90 (#69): the running executable's path — the rig that spawns
     // ITSELF as its child.
