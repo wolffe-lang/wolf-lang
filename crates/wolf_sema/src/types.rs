@@ -409,6 +409,51 @@ pub fn map_key_admitted(kind: &TyKind) -> bool {
     )
 }
 
+/// How a type stands as a channel's payload (`[conc.chan.type]`,
+/// `[conc.chan.payload]`). One list for both places that ask: the
+/// constructor `channel[T](n)`, and a call that picks a generic function's
+/// `T` ([`crate::mapkeys`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PayloadKind {
+    /// `Copy` data, a `sync` value, a handle that crosses freely; also the
+    /// silent kinds (a wreck already reported, an unsolved variable).
+    Sent,
+    /// A region: sent on its own, never inside another value.
+    Region,
+    /// A generic body's own parameter; the caller that picks it answers.
+    Param(String),
+    /// Sendable when every part is.
+    Parts(Vec<TyId>),
+    /// A struct or an enum: sendable when every field is.
+    Nominal,
+    /// Not a payload: a `List`, a `Map`, a pointer, a trait object.
+    Never,
+}
+
+pub(crate) fn payload_kind(kind: &TyKind) -> PayloadKind {
+    match kind {
+        TyKind::Error | TyKind::Never | TyKind::Var(_) => PayloadKind::Sent,
+        TyKind::Unit | TyKind::Prim(_) | TyKind::Fn(..) => PayloadKind::Sent,
+        TyKind::Chan(_) | TyKind::Mutex(_) => PayloadKind::Sent,
+        // `8f49989`: exit reasons are values delivered over monitor
+        // channels ([conc.proc.exit]); proc handles are opaque
+        // ids ([conc.proc.1]) — both cross freely.
+        TyKind::ExitReason | TyKind::Proc(_) => PayloadKind::Sent,
+        // A region crosses on its own (`[conc.chan.move]`: the
+        // send is its affine move), never inside another value —
+        // an aggregate copies its fields at the send, and a copied
+        // region handle would be two owners.
+        TyKind::RegionTy => PayloadKind::Region,
+        TyKind::Rigid(name) => PayloadKind::Param(name.clone()),
+        TyKind::Wrapping(x) | TyKind::Range(x) | TyKind::Distinct(x) => {
+            PayloadKind::Parts(vec![*x])
+        }
+        TyKind::Tuple(xs) => PayloadKind::Parts(xs.clone()),
+        TyKind::Nominal { .. } => PayloadKind::Nominal,
+        _ => PayloadKind::Never,
+    }
+}
+
 pub fn render_tag(
     table: &TypeTable,
     name: &str,
