@@ -1178,7 +1178,7 @@ unsafe fn __wolf_rt_chan_send_region_parks(ch: *mut c_void, region: *mut c_void)
     // SAFETY: borrow the caller's handle; region per caller contract.
     let ch = unsafe { hold(ch) };
     let sent = status(unsafe { ch.send_region(region) });
-    if sent != ST_OK {
+    if sent == i32::MIN {
         // SAFETY: the send took the region from the donor and delivered it
         // to nobody, so this is its only holder.
         unsafe { crate::native::__wolf_rt_region_drop(region) };
