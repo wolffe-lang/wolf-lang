@@ -1,6 +1,7 @@
-//! wolf-lang#1366, wolf-lang#1369: every test under `crates/wolf_driver/tests`
-//! goes through the one shared module, `lane_exit`, for the three things a
-//! gate could otherwise do on its own and get wrong:
+//! wolf-lang#1366, wolf-lang#1369, wolf-lang#1568: every test under
+//! `crates/wolf_driver/tests` goes through the one shared module,
+//! `lane_exit`, for the things a gate could otherwise do on its own and get
+//! wrong:
 //!
 //! - **C1** the `wolf` binary: only `lane_exit::wolf()`, which builds the
 //!   runtime archive beside it first, once per test process tree. A test that
@@ -17,6 +18,14 @@
 //!   tier`, `release tier targets`, `native codegen targets`, `cannot run
 //!   the native tier`): matched by `lane_exit` alone, against the host, so
 //!   a platform skip is counted and never a test's own guess.
+//! - **C6** the reference interpreter: found only by `lane_exit::lupin()`,
+//!   which counts every run without one. A finder of a test's own returned
+//!   early and cargo said `ok`, so a job with no interpreter read as if it
+//!   had compared the two (#1568).
+//! - **C7** a `SKIP` line of a test's own: `lane_exit::absent()` says it and
+//!   counts it. Cargo captures what a passing test prints, so a line the
+//!   test prints itself is seen by nobody. The one place for the word is
+//!   just after `lane_exit::skipped`, which has counted the skip already.
 //!
 //! Every `*.rs` under `tests/` is read but `fixtures/` (programs and
 //! harnesses the tests compile), `lane_exit/` (the module itself) and this
@@ -65,7 +74,77 @@ const RULES: &[Rule] = &[
             "native codegen targets",
         ],
     },
+    Rule {
+        id: "C6",
+        what: "finds the interpreter itself; use `lane_exit::lupin()`",
+        needles: &[
+            "\"LUPIN\"",
+            "target/release/lupin",
+            "WOLF_PAIRING_REQUIRE_SIBLING",
+        ],
+    },
+    Rule {
+        id: "C7",
+        what: "prints a skip nobody counts; use `lane_exit::absent()`",
+        needles: &["\"SKIP"],
+    },
 ];
+
+/// How far above a `SKIP` text the call that counted it may stand (C7).
+const COUNTED_ABOVE: usize = 8;
+
+/// The lines of `text` (from 0) that match `rule`. Comments are not read.
+fn hits(rule: &Rule, text: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    (0..lines.len())
+        .filter(|&n| {
+            let line = lines[n];
+            !line.trim_start().starts_with("//") && rule.needles.iter().any(|w| line.contains(w))
+        })
+        .filter(|&n| {
+            rule.id != "C7"
+                || !lines[n.saturating_sub(COUNTED_ABOVE)..n]
+                    .iter()
+                    .any(|l| l.contains("skipped("))
+        })
+        .collect()
+}
+
+fn rule(id: &str) -> &'static Rule {
+    RULES.iter().find(|r| r.id == id).expect("a rule")
+}
+
+/// The finder 95 files held a copy of, as it stood, and the quiet return.
+#[test]
+fn a_finder_of_a_tests_own_is_seen() {
+    let own = r#"
+fn sibling_lupin() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("LUPIN") {
+        return Some(PathBuf::from(p));
+    }
+    let candidate = dir.join("../wolf-interp/target/release/lupin");
+    None
+}
+// LUPIN is read by "LUPIN" in this comment only
+"#;
+    assert_eq!(hits(rule("C6"), own), [2, 5]);
+    let shared = "let Some(lupin) = lane_exit::lupin(Scope::Part) else { return };";
+    assert!(hits(rule("C6"), shared).is_empty());
+}
+
+#[test]
+fn a_skip_of_a_tests_own_is_seen_and_a_counted_one_is_not() {
+    let own = "if tool.is_none() {\n    eprintln!(\"SKIP: no strace\");\n    return;\n}\n";
+    assert_eq!(hits(rule("C7"), own), [1]);
+    let counted =
+        "if lane_exit::skipped(&out, flag, what) {\n    eprintln!(\"SKIP: {what}\");\n}\n";
+    assert!(hits(rule("C7"), counted).is_empty());
+    let far = format!(
+        "lane_exit::skipped(&out, flag, what);\n{}{own}",
+        "\n".repeat(COUNTED_ABOVE)
+    );
+    assert_eq!(hits(rule("C7"), &far).len(), 1, "the call is too far above");
+}
 
 /// (file under `tests/`, rule, why the file may match it).
 const EXCEPTIONS: &[(&str, &str, &str)] = &[
@@ -91,6 +170,31 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "lane_exit_helper.rs",
         "C5",
         "the module's own test hands it the refusal texts",
+    ),
+    (
+        "skip_lanes.rs",
+        "C6",
+        "the module's own test sets the variables it is held to",
+    ),
+    (
+        "test_truth_lanes.rs",
+        "C7",
+        "the word is what its wolf programs print, and `wolf test` is held to showing it",
+    ),
+    (
+        "filesystem_stream_lanes.rs",
+        "C7",
+        "its wolf programs print the line, and the test that reads it counts the skip",
+    ),
+    (
+        "support/oracle_gate.rs",
+        "C7",
+        "it prints the DWARF recorder's line, and `lane_exit` counts the skip beside it",
+    ),
+    (
+        "host_entries_abi.rs",
+        "C7",
+        "it reads the lines its C program prints, and counts them",
     ),
 ];
 
@@ -153,22 +257,17 @@ fn every_test_goes_through_lane_exit() {
             let excepted = EXCEPTIONS
                 .iter()
                 .any(|(f, id, _)| *f == rel && *id == rule.id);
-            let mut lines = 0;
-            for (n, line) in text.lines().enumerate() {
-                if line.trim_start().starts_with("//") {
-                    continue;
-                }
-                if rule.needles.iter().any(|w| line.contains(w)) {
-                    lines += 1;
-                    if !excepted {
-                        findings.push(format!(
-                            "{rel}:{}: {} {}: {}",
-                            n + 1,
-                            rule.id,
-                            rule.what,
-                            line.trim()
-                        ));
-                    }
+            let found = hits(rule, &text);
+            let lines = found.len();
+            if !excepted {
+                for n in found {
+                    findings.push(format!(
+                        "{rel}:{}: {} {}: {}",
+                        n + 1,
+                        rule.id,
+                        rule.what,
+                        text.lines().nth(n).unwrap_or("").trim()
+                    ));
                 }
             }
             if lines > 0 {
@@ -205,7 +304,7 @@ fn every_test_goes_through_lane_exit() {
     );
     assert!(
         findings.is_empty(),
-        "{report}{} line(s) bypass lane_exit (wolf-lang#1366, wolf-lang#1369):\n{}",
+        "{report}{} line(s) bypass lane_exit (wolf-lang#1366, wolf-lang#1369, wolf-lang#1568):\n{}",
         findings.len(),
         findings.join("\n")
     );
