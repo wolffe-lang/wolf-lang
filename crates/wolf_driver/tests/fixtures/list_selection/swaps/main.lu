@@ -1,0 +1,14 @@
+fn main() {
+    var xs = [1, 2, 3, 4]
+    let first = xs[{
+        print("A")
+        xs = [9, 8]
+        1
+    }]
+    let last = xs[{
+        print("B")
+        xs = [1, 2, 3, 4]
+        1
+    }]
+    print("{first} {last} {xs.len}")
+}

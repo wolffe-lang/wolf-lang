@@ -3640,10 +3640,16 @@ enum ContinueTo {
 /// What a slice's endpoints are resolved against: a length in hand (a
 /// `str`'s or a byte view's, which no endpoint can change), or the list
 /// whose header holds it.
-#[derive(Clone, Copy)]
-enum SliceLen {
+enum SliceLen<'a, 't> {
     Known(Value),
-    OfList(Value),
+    OfList(&'a mut ListSource<'t>),
+}
+
+/// A temporary is already a value. A place keeps the values of its
+/// path operands, not a header a later operand can replace (#1529).
+enum ListSource<'t> {
+    Header(Value),
+    Path(&'t GreenNode, Vec<Value>),
 }
 
 /// s89 — where the byte view being consumed comes from.
@@ -13912,7 +13918,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     fn range_endpoints(
         &mut self,
         rn: &'t GreenNode,
-        len: SliceLen,
+        len: SliceLen<'_, 't>,
         origin: u8,
     ) -> R<Option<(Value, Value, Value)>> {
         let d = RangeExpr::cast(rn).ok_or_else(|| refuse("this index shape", rn.span))?;
@@ -13923,8 +13929,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             .unwrap_or(rn.span.hi);
         let (first, late) = match len {
             SliceLen::Known(n) => (Some(n), None),
-            SliceLen::OfList(hdr) if endpoints_only_read(rn) => (Some(self.list_len_of(hdr)), None),
-            SliceLen::OfList(hdr) => (None, Some(hdr)),
+            SliceLen::OfList(source) => (None, Some(source)),
         };
         let mut lo = self.b.iconst(types::I64, 0);
         let mut hi = first;
@@ -13981,7 +13986,13 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         }
         let len = match (first, late) {
             (Some(n), _) => n,
-            (None, Some(hdr)) => self.list_len_of(hdr),
+            (None, Some(source)) => {
+                let Some(hdr) = self.list_header(source)? else {
+                    return Ok(None);
+                };
+                *source = ListSource::Header(hdr);
+                self.list_len_of(hdr)
+            }
             (None, None) => unreachable!("a length is known or a list's"),
         };
         let mut back = |n: Value| {
@@ -18233,9 +18244,6 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 if flat_size(&self.b.module.types, ewty).is_none() {
                     return Err(refuse("List elements without a flat layout", e.span));
                 }
-                let Some(hdr) = flow_val!(self.lower_expr(recv)) else {
-                    return Err(refuse("a valueless List receiver", recv.span));
-                };
                 let ix = d
                     .args()
                     .into_iter()
@@ -18243,6 +18251,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     .filter_map(Arg::value)
                     .next()
                     .ok_or_else(|| refuse("an index without an operand", e.span))?;
+                let read_only = endpoints_only_read(ix);
+                let Some(mut source) = self.list_source(recv, read_only)? else {
+                    return Ok(Flow::Diverged);
+                };
                 // s128 (#171): `cs[a..b]` and the open/`^n` forms
                 // SLICE — the endpoints resolve exactly as str slices
                 // do (sc24 semantics, `range_endpoints`), the domain
@@ -18251,10 +18263,17 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 // copy semantics, measured): a new header, each
                 // element pushed from the source buffer in order.
                 if ix.kind == SyntaxKind::RangeExpr {
-                    let Some((lo, hi, n)) =
-                        self.range_endpoints(ix, SliceLen::OfList(hdr), origin)?
-                    else {
+                    let len = match source {
+                        ListSource::Header(hdr) if read_only => {
+                            SliceLen::Known(self.list_len_of(hdr))
+                        }
+                        _ => SliceLen::OfList(&mut source),
+                    };
+                    let Some((lo, hi, n)) = self.range_endpoints(ix, len, origin)? else {
                         return Ok(Flow::Diverged);
+                    };
+                    let ListSource::Header(hdr) = source else {
+                        unreachable!("range_endpoints resolved the list")
                     };
                     let lo_ok = self
                         .b
@@ -18320,6 +18339,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     }
                 } else {
                     idx
+                };
+                let Some(hdr) = self.list_header(&source)? else {
+                    return Ok(Flow::Diverged);
                 };
                 // s75: the check the caller owns, then a plain load.
                 let n = self.list_len_of(hdr);
@@ -20317,9 +20339,6 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             return Err(refuse("List elements without a flat layout", span));
         }
         let op = d.op().map(|t| t.kind).unwrap_or(SyntaxKind::Eq);
-        let Some(hdr) = flow_val!(self.lower_expr(recv)) else {
-            return Err(refuse("a valueless List receiver", recv.span));
-        };
         let ix = b
             .args()
             .into_iter()
@@ -20327,6 +20346,14 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             .filter_map(Arg::value)
             .next()
             .ok_or_else(|| refuse("an index without an operand", span))?;
+        let Some(vx) = d.value() else {
+            return Ok(Flow::Val(None));
+        };
+        // `[mem.model.place.rhs]`: save the indices now, not the address.
+        let read_only = endpoints_only_read(ix) && endpoints_only_read(vx);
+        let Some(source) = self.list_source(recv, read_only)? else {
+            return Ok(Flow::Diverged);
+        };
         let Some(idx) = flow_val!(self.lower_expr(ix)) else {
             return Err(refuse("a valueless List index", ix.span));
         };
@@ -20340,17 +20367,30 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         } else {
             idx
         };
-        let Some(vx) = d.value() else {
-            return Ok(Flow::Val(None));
-        };
         // s255 (`[mem.region.outer-write]`): `xs[i] = copy e` into an
         // outer list materializes the element in the list's own region.
         let root = self.place_root_name(recv);
-        self.aim_copy(root, vx, Some((hdr, false)));
+        if self.is_copy_prefix(vx)
+            && root
+                .as_deref()
+                .is_some_and(|name| self.outer_scope_target(name).is_some())
+        {
+            // The destination region is needed for the copy itself. Do not
+            // retain this header across evaluation of the right-hand side.
+            let Some(target) = self.list_header(&source)? else {
+                return Ok(Flow::Diverged);
+            };
+            self.aim_copy(root, vx, Some((target, false)));
+        } else {
+            self.copy_target = None;
+        }
         let rhs = flow_val!(self.lower_expr(vx));
         self.copy_target = None;
         let Some(rhs) = rhs else {
             return Err(refuse("assignment of a valueless expression", vx.span));
+        };
+        let Some(hdr) = self.list_header(&source)? else {
+            return Ok(Flow::Diverged);
         };
         // One bounds check for the whole statement: `l[i] op= v` reads
         // and writes the SAME element, so the read's check dominates
@@ -23235,6 +23275,91 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         self.b.ins(Opcode::AggMake, &parts, &[aty], Aux::None).one()
     }
 
+    fn path_operand(&mut self, ix: &'t GreenNode, shift: bool) -> R<Option<Value>> {
+        let idx = match self.lower_expr(ix)? {
+            Flow::Val(Some(v)) => v,
+            Flow::Val(None) => return Err(refuse("a valueless index", ix.span)),
+            Flow::Diverged => return Ok(None),
+        };
+        Ok(if shift {
+            self.shift_origin(idx)
+        } else {
+            Some(idx)
+        })
+    }
+
+    /// An index of a place is an operand, not permission to load the
+    /// current container. Classify the whole path before lowering any
+    /// operand: a temporary or slice must run exactly once, in full.
+    fn list_source(&mut self, recv: &'t GreenNode, read_only: bool) -> R<Option<ListSource<'t>>> {
+        if !read_only && let Some(operands) = self.list_path_operands(recv) {
+            let mut values = Vec::with_capacity(operands.len());
+            for (ix, shift) in operands {
+                let Some(value) = self.path_operand(ix, shift)? else {
+                    return Ok(None);
+                };
+                values.push(value);
+            }
+            return Ok(Some(ListSource::Path(recv, values)));
+        }
+        match self.lower_expr(recv)? {
+            Flow::Val(Some(hdr)) => Ok(Some(ListSource::Header(hdr))),
+            Flow::Val(None) => Err(refuse("a valueless List receiver", recv.span)),
+            Flow::Diverged => Ok(None),
+        }
+    }
+
+    fn list_path_operands(&self, recv: &'t GreenNode) -> Option<Vec<(&'t GreenNode, bool)>> {
+        let (base, steps) = Self::place_steps(recv)?;
+        if base.kind != SyntaxKind::PathExpr {
+            return None;
+        }
+        let mut operands = Vec::new();
+        for step in steps {
+            let PlaceStep::Index(b, node) = step else {
+                continue;
+            };
+            let container = b.callee()?;
+            let ty = self.expr_sema_ty(container.span)?;
+            let shift = match self.table.kind(self.strip_sema(ty)) {
+                TyKind::List(_) => self.origin_at(node.span) == 1,
+                TyKind::Pool(_) => false,
+                _ => return None,
+            };
+            let ix = b.args()?.args().find_map(Arg::value)?;
+            if ix.kind == SyntaxKind::RangeExpr || self.view_src(container).is_some() {
+                return None;
+            }
+            operands.push((ix, shift));
+        }
+        if !operands.is_empty()
+            && !matches!(
+                self.lookup(&self.text(base.span)),
+                Some(LocalBind::Val { .. } | LocalBind::MutRef { .. })
+            )
+        {
+            return None;
+        }
+        Some(operands)
+    }
+
+    fn list_header(&mut self, source: &ListSource<'t>) -> R<Option<Value>> {
+        match source {
+            ListSource::Header(hdr) => Ok(Some(*hdr)),
+            ListSource::Path(recv, saved) if saved.is_empty() => match self.lower_expr(recv)? {
+                Flow::Val(Some(hdr)) => Ok(Some(hdr)),
+                Flow::Val(None) => Err(refuse("a valueless List receiver", recv.span)),
+                Flow::Diverged => Ok(None),
+            },
+            ListSource::Path(recv, saved) => {
+                let Some(place) = self.resolve_place_with(recv, saved)? else {
+                    return Ok(None);
+                };
+                self.place_load(&place, recv.span).map(Some)
+            }
+        }
+    }
+
     /// Split a place expression into its base name and the chain of
     /// steps above it, innermost first. `xs[i].f` is `xs` + [index,
     /// field]; `n.left[0]` is `n` + [field, index].
@@ -23255,6 +23380,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     steps.push(PlaceStep::Index(b, cur));
                     cur = recv;
                 }
+                SyntaxKind::ParenExpr => cur = ParenExpr::cast(cur)?.expr()?,
                 _ => break,
             }
         }
@@ -23275,6 +23401,16 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     /// be; from there on a field step is a byte offset. A `mut`
     /// parameter starts in the address state (#133).
     fn resolve_place(&mut self, e: &'t GreenNode) -> R<Option<ResolvedPlace>> {
+        self.resolve_place_with(e, &[])
+    }
+
+    /// A saved operand has already run, including its origin shift.
+    fn resolve_place_with(
+        &mut self,
+        e: &'t GreenNode,
+        saved: &[Value],
+    ) -> R<Option<ResolvedPlace>> {
+        let mut saved = saved.iter().copied();
         let Some((base_node, steps)) = Self::place_steps(e) else {
             return Err(refuse("a place chain without a base", e.span));
         };
@@ -23323,10 +23459,12 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         for step in steps {
             cur = match step {
                 PlaceStep::Field(m) => self.place_field(cur, m, e.span)?,
-                PlaceStep::Index(b, node) => match self.place_index(cur, b, node, e.span)? {
-                    Some(next) => next,
-                    None => return Ok(None),
-                },
+                PlaceStep::Index(b, node) => {
+                    match self.place_index(cur, b, node, e.span, saved.next())? {
+                        Some(next) => next,
+                        None => return Ok(None),
+                    }
+                }
             };
         }
         Ok(Some(cur))
@@ -23447,6 +23585,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         b: BracketApply<'t>,
         node: &'t GreenNode,
         span: Span,
+        saved: Option<Value>,
     ) -> R<Option<ResolvedPlace>> {
         let Some(recv) = b.callee() else {
             return Err(refuse("an index without a receiver", span));
@@ -23473,10 +23612,14 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 .filter_map(Arg::value)
                 .next()
                 .ok_or_else(|| refuse("a pool index without a handle", span))?;
-            let handle = match self.lower_expr(hx)? {
-                Flow::Val(Some(v)) => v,
-                Flow::Val(None) => return Err(refuse("a valueless pool handle", hx.span)),
-                Flow::Diverged => return Ok(None),
+            let handle = if let Some(v) = saved {
+                v
+            } else {
+                match self.lower_expr(hx)? {
+                    Flow::Val(Some(v)) => v,
+                    Flow::Val(None) => return Err(refuse("a valueless pool handle", hx.span)),
+                    Flow::Diverged => return Ok(None),
+                }
             };
             return Ok(Some(ResolvedPlace {
                 loc: PlaceLoc::Slot {
@@ -23508,9 +23651,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             return Err(refuse("List elements without a flat layout", span));
         }
         let stride = self.list_stride(ewty, span)?;
-        // The container's header, read where the chain has reached —
-        // BEFORE the index is evaluated, because the receiver is
-        // spelled to its left ([gram.eval.order]).
+        // A saved path is walked only after its operands have run.
         let hdr = self.place_load(&cur, span)?;
         let ix = b
             .args()
@@ -23519,17 +23660,12 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             .filter_map(Arg::value)
             .next()
             .ok_or_else(|| refuse("an index without an operand", span))?;
-        let idx = match self.lower_expr(ix)? {
-            Flow::Val(Some(v)) => v,
-            Flow::Val(None) => return Err(refuse("a valueless List index", ix.span)),
-            Flow::Diverged => return Ok(None),
-        };
-        let idx = if self.origin_at(node.span) == 1 {
-            match self.shift_origin(idx) {
-                Some(v) => v,
-                None => return Ok(None),
-            }
+        let idx = if let Some(v) = saved {
+            v
         } else {
+            let Some(idx) = self.path_operand(ix, self.origin_at(node.span) == 1)? else {
+                return Ok(None);
+            };
             idx
         };
         let n = self.list_len_of(hdr);

@@ -1,0 +1,9 @@
+fn main() {
+    var xs = [1, 2]
+    xs[{ print("index"); 0 }] = {
+        print("rhs")
+        xs = [9, 8]
+        5
+    }
+    print("{xs}")
+}

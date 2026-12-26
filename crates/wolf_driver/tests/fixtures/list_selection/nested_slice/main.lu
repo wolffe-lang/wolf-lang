@@ -1,0 +1,16 @@
+fn main() {
+    var xs = [[1, 2], [3, 4]]
+    var i = 0
+    let ys = xs[{ print("outer"); i }][
+        {
+            print("lo")
+            i = 1
+            0
+        }..{
+            print("hi")
+            xs = [[8, 9], [5, 6]]
+            2
+        },
+    ]
+    print("{ys} {i}")
+}
