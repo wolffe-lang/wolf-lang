@@ -217,9 +217,10 @@ conversion, and its numeric arms are closed and total:
   bit-cast to a negative number that the earlier lowering emitted (the
   "cast that lies" the numeric ruling forbids). An in-range value converts unchanged;
   the widening unsigned direction (`wrapping[u32] as int`) zero-extends
-  and never traps. A bit-reinterpretation, if ever wanted, is a distinct
-  explicit unsafe-tier operation, never this `as` cast's silent default —
-  the same posture as saturation on the float row.
+  and never traps. `as` never reinterprets bits, silently or otherwise —
+  the same posture as saturation on the float row. A float's bits are
+  read and built by two functions, `f64_bits` and `f64_from_bits`
+  (`[type.float.bits]`), and they are safe.
 
 - `[type.numlit.cast.narrow]` **An integer cast keeps the value, and
   traps if the target cannot hold it.** `as` between two integer types
@@ -305,6 +306,64 @@ the checked machine where lupin trapped.) Witnesses:
 `typecheck/int_truth_wrap_div_signed.lu`,
 `typecheck/int_truth_wrap_neg.lu`, `faults/int_truth_wrap_div_zero.lu`,
 `faults/int_truth_neg_u8_trap.lu`, `faults/int_truth_neg_u64_trap.lu`.
+
+## §3d The bits of a float `[type.float.bits]`
+
+(wolf-std#103. A program could read the sign of `-0.0` by dividing, and
+of a NaN not at all: every comparison with a NaN is false, arithmetic
+promises nothing about its bits, and a raw pointer needed `unsafe` and
+was refused by the checked machine and the reference interpreter.)
+
+- `[type.float.bits]` **`f64_bits(x: f64) -> u64` answers the IEEE 754
+  binary64 encoding of `x`, and `f64_from_bits(b: u64) -> f64` the `f64`
+  whose encoding is `b`.** The sign is bit 63, the exponent bits 62 to
+  52, the fraction bits 51 to 0; a NaN has every exponent bit set and a
+  fraction other than zero, and is quiet when bit 51 is set. Both are
+  defined for every argument, keep every bit (a NaN's sign, quiet bit and
+  payload included), never trap and need no `unsafe`: every pattern of 64
+  bits is a value of both types. `f64_bits(f64_from_bits(b)) == b` for
+  every `b`. `f64_bits(-0.0)` is `0x8000000000000000`, and
+  `f64_bits(x) >> 63 == 1` asks for the sign of any `x`, where `x < 0.0`
+  cannot see the sign of a zero or a NaN. Both evaluate at compile time
+  as they do at run time. The argument has the parameter's type: a
+  literal or a literal term adopts it (`[type.numlit.adopt]`,
+  `[type.numlit.propagate]`), so `f64_bits(1)` reads `1.0`; a value of
+  another type (an `int`, an `f32`, a `wrapping[u64]`) is **E0401**, and
+  another number of arguments **E0402**. They are ordinary prelude names:
+  a module's own `fn f64_bits` wins (`[conf.resolve.ambient]`) and draws
+  W0304, and either used as a value is the builtin-as-value refusal. A
+  target that has no floats refuses them as it refuses any `f64`
+  (`[abi.target.none.codegen]`). **The cost, stated:** one move between
+  registers, no call and no memory. Files:
+  `typecheck/float_bits_values.lu`, `typecheck/float_from_bits_values.lu`,
+  `typecheck/float_bits_round_trip.lu`, `typecheck/float_bits_literals.lu`,
+  `comptime/float_bits_const.lu`, `typecheck/float_bits_int_value.lu`,
+  `typecheck/float_bits_f32.lu`, `typecheck/float_from_bits_wrapping.lu`,
+  `typecheck/float_bits_no_argument.lu`,
+  `typecheck/float_from_bits_two_arguments.lu`,
+  `lints/shadow_float_bits.lu`.
+
+- `[type.float.move]` **A move keeps all 64 bits of an `f64`.** Binding,
+  assigning, passing, returning and capturing one, storing it in and
+  reading it from a struct, a tuple, an enum, a `List`, a `Map`'s value,
+  a `Pool`, a region or a module item, and sending it on a channel change
+  no bit, a signalling NaN's included. Files:
+  `typecheck/float_bits_moves.lu`, `typecheck/float_bits_pool.lu`,
+  `conc/float_bits_tasks.lu`.
+
+- `[type.float.neg]` **`-x` on an `f64` flips bit 63 and changes no other
+  bit**, for every `x`, the zeros and the NaNs included, at run time and
+  at compile time. It is not `0.0 - x`, which is `0.0` for `x == 0.0` and
+  promises nothing about a NaN's bits. File:
+  `typecheck/float_bits_minus.lu`.
+
+- `[type.float.nan]` **Arithmetic promises that a NaN is a NaN and no
+  more.** When `+`, `-`, `*`, `/` or `%` answers a NaN, its sign, quiet
+  bit and payload are the implementation's and may differ between
+  machines, between tiers and between compile time and run time:
+  `0.0 / 0.0` has bit 63 set on some processors and clear on others. A
+  program that needs a particular NaN builds it with `f64_from_bits`.
+  File: `typecheck/float_nan_arithmetic.lu`.
 
 ## §4 The `char` type `[type.char]`
 
@@ -606,8 +665,9 @@ values that have none.)
   are E0413 on a float, a `str` or a `bool`; `e` `E` render a float in
   `%e` style with a signed exponent of at least two digits, `f`
   fixed-point, each with precision 6 when none is given. With no
-  `type` and no precision an `f64` renders as the shortest decimal that
-  reads back as the same bits. A `char` takes the `str` surface and a
+  `type` and no precision a finite `f64` renders as the shortest decimal
+  that reads back as the same bits; a NaN and an infinity render as
+  `[type.interp.nonfinite]` says under every spec. A `char` takes the `str` surface and a
   `byte` the integer surface (`[type.char.interp]`,
   `[type.byte.interp]`). A spec on a composite hole is refused
   (`[type.interp.value]`) and on a `!T` hole is E0413
@@ -631,6 +691,16 @@ values that have none.)
   reference functions; the clause writes down what both machines have
   converged on, and #28's item 3 — `{n:08}` absorbed into the width —
   is fixed on both.)
+- `[type.interp.nonfinite]` **A NaN renders `nan`, whatever its sign and
+  payload; the infinities render `inf` and `-inf`.** `+` makes `inf`
+  `+inf` and adds nothing to a NaN. The precision and the kinds `e`, `E`
+  and `f` change none of these words (`E` capitalises nothing). Width,
+  fill and alignment apply as to any number, and `0` pads them with
+  spaces, not zeros: `{x:06.2}` of a NaN is `   nan`. The sign of a NaN is
+  left out because arithmetic does not promise it (`[type.float.nan]`),
+  so printing it would make one program's output depend on the machine. A
+  program that wants C's `-nan` asks `f64_bits(x) >> 63` and writes the
+  sign itself. File: `strings/float_nonfinite_text.lu`.
 - `[type.interp.agg]` **`()` renders `()`**; a tuple `(a, b)` — the
   elements in order, `, `-separated, in parentheses; a struct
   `Name { f: v, g: w }` — the type's name, a space, `{`, then each
