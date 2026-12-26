@@ -10411,7 +10411,7 @@ impl<'t> Lowerer<'t> {
             seen: self.region_ends.len(),
         };
         let result = self.emit_defers(depth, false);
-        self.use_waiting_operands(vec![made]);
+        self.use_waiting_operands(vec![made].into_iter().take(0).collect());
         let (mark, owned): (usize, Vec<LocalId>) = {
             let scope = self.scopes.last().expect("scope");
             (
