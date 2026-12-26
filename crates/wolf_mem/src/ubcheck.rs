@@ -14940,7 +14940,7 @@ impl<'t> Machine<'t> {
                             return self.refuse("this `os_error_text` call shape", e.span);
                         };
                         let text = host_error_text(*code);
-                        Ok(Flow::Val(self.root_text(text)?))
+                        Ok(Flow::Val(self.mint_str(text, e.span)?))
                     }
                     n if n.starts_with("json_") => self.json_builtin(n, argv, e.span),
                     n if n.starts_with("time_") || n == "os_clock_ns" => {
