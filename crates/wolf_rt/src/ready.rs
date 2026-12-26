@@ -1290,4 +1290,204 @@ mod tests {
         let _ = crate::fs::__wolf_rt_fs_close(f);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// What a read of a FIFO meets at its end, as each host's wait says it:
+    /// linux's poll and epoll with a hangup, macOS's `select(2)` as read.
+    const FIFO_END: i64 = if cfg!(target_os = "linux") { 5 } else { 1 };
+
+    /// A named FIFO's two ends as handles, its reader a blocking one; the
+    /// name is gone again when this returns.
+    fn fifo() -> (i64, i64) {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("wolf-rt-fifo-{}-{n}", std::process::id()));
+        let c = std::ffi::CString::new(path.to_str().expect("a UTF-8 path")).expect("no NUL");
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "a FIFO");
+        let r = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&path)
+            .expect("the read end");
+        let w = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("the write end");
+        std::fs::remove_file(&path).expect("the name removed");
+        // SAFETY: a live descriptor and its status flags.
+        unsafe {
+            let fl = libc::fcntl(r.as_raw_fd(), libc::F_GETFL);
+            assert_eq!(
+                libc::fcntl(r.as_raw_fd(), libc::F_SETFL, fl & !libc::O_NONBLOCK),
+                0
+            );
+        }
+        (crate::fs::mint_file(r), crate::fs::mint_file(w))
+    }
+
+    fn shut(h: i64) {
+        let _ = crate::fs::__wolf_rt_fs_close(h);
+    }
+
+    fn read_some(r: i64) -> usize {
+        crate::fs::with_handle(r, |f| {
+            use std::io::Read as _;
+            (&*f).read(&mut [0u8; 16]).expect("a read")
+        })
+        .expect("live")
+    }
+
+    /// A read end whose last writer has closed and which holds nothing: a
+    /// FIFO never written, a FIFO read to its last byte, and a pipe. The rows
+    /// wait for the end instead of looking once: a child another test forks
+    /// holds a copy of the write end until it execs.
+    fn ended() -> [(&'static str, i64, i64); 3] {
+        let (never, w) = fifo();
+        shut(w);
+        let (drained, w) = fifo();
+        put_byte(w);
+        assert_eq!(read_some(drained), 1);
+        shut(w);
+        let (piped, w) = pipe();
+        shut(w);
+        [
+            ("a pipe", piped, 5),
+            ("a FIFO never written", never, FIFO_END),
+            ("a FIFO read to its last byte", drained, FIFO_END),
+        ]
+    }
+
+    /// A set holding `h` for reading under `key`.
+    fn set_of(h: i64, key: i64) -> i64 {
+        let s = set_open().expect("a set");
+        set_put(s, h, 1, key).expect("added");
+        s
+    }
+
+    #[test]
+    fn a_fifo_whose_writer_left_is_read_in_the_one_shot() {
+        for (what, r, facts) in ended() {
+            assert_eq!(wait_ready(&[r], 0, 3000), Ok((vec![0, facts], 0)), "{what}");
+            assert_eq!(wait_ready(&[r], 0, 0), Ok((vec![0, facts], 0)), "{what}");
+            assert_eq!(read_some(r), 0, "{what}: the read meets the end");
+            shut(r);
+        }
+    }
+
+    #[test]
+    fn a_fifo_whose_writer_left_is_read_in_the_set() {
+        for (what, r, facts) in ended() {
+            let s = set_of(r, 7);
+            assert_eq!(set_wait(s, 0, 3000), Ok((vec![7, facts], 0)), "{what}");
+            assert_eq!(set_wait(s, 0, 0), Ok((vec![7, facts], 0)), "{what}");
+            set_close(s).expect("closed");
+            shut(r);
+        }
+    }
+
+    /// The last writer leaves while the wait is parked: the park ends.
+    #[test]
+    fn a_fifo_whose_writer_leaves_ends_a_park() {
+        for held in [false, true] {
+            let (r, w) = fifo();
+            let s = set_of(r, 0);
+            let t = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                shut(w);
+            });
+            let got = if held {
+                set_wait(s, 0, 3000)
+            } else {
+                wait_ready(&[r], 0, 3000)
+            };
+            t.join().expect("the writer");
+            assert_eq!(got, Ok((vec![0, FIFO_END], 0)), "the set: {held}");
+            set_close(s).expect("closed");
+            shut(r);
+        }
+    }
+
+    /// An ended FIFO beside ready and quiet neighbours: every ready one is
+    /// answered with its own facts, and no quiet one.
+    #[test]
+    fn a_fifo_at_its_end_beside_other_entries() {
+        let (live, live_w) = fifo();
+        let (gone, w) = fifo();
+        shut(w);
+        let (quiet, quiet_w) = pipe();
+        let (byte, byte_w) = pipe();
+        put_byte(byte_w);
+        let (piped, w) = pipe();
+        shut(w);
+        assert_eq!(wait_ready(&[gone], 0, 3000), Ok((vec![0, FIFO_END], 0)));
+        assert_eq!(wait_ready(&[piped], 0, 3000), Ok((vec![0, 5], 0)));
+        assert_eq!(
+            wait_ready(&[live, gone, quiet, byte, quiet_w + WRITE, piped], 0, 300),
+            Ok((vec![1, FIFO_END, 3, 1, 4, 2, 5, 5], 0))
+        );
+        let s = set_open().expect("a set");
+        for (key, (h, interest)) in [(live, 1), (gone, 1), (quiet, 1), (byte, 1), (quiet_w, 2)]
+            .into_iter()
+            .enumerate()
+        {
+            set_put(s, h, interest, key as i64).expect("added");
+        }
+        let (got, m) = set_wait(s, 0, 300).expect("a wait");
+        let mut got: Vec<&[i64]> = got.chunks(2).collect();
+        got.sort_unstable();
+        assert_eq!(got, [&[1, FIFO_END][..], &[3, 1], &[4, 2]]);
+        assert_eq!(m, 0);
+        set_close(s).expect("closed");
+        for h in [live, live_w, gone, quiet, quiet_w, byte, byte_w, piped] {
+            shut(h);
+        }
+    }
+
+    /// The states that were right: an open, empty FIFO waits its whole
+    /// deadline, and one that holds a byte is read, its writer gone or not.
+    #[test]
+    fn a_live_fifo_waits_and_a_fifo_with_a_byte_is_read() {
+        let (r, w) = fifo();
+        let s = set_of(r, 0);
+        for held in [false, true] {
+            let t0 = std::time::Instant::now();
+            let got = if held {
+                set_wait(s, 0, 60)
+            } else {
+                wait_ready(&[r], 0, 60)
+            };
+            assert_eq!(got, Ok((vec![], 0)), "the set: {held}");
+            assert!(t0.elapsed() >= std::time::Duration::from_millis(60));
+        }
+        put_byte(w);
+        assert_eq!(wait_ready(&[r], 0, 300), Ok((vec![0, 1], 0)));
+        assert_eq!(set_wait(s, 0, 300), Ok((vec![0, 1], 0)));
+        shut(w);
+        // The hangup beside the byte is the host's, so read alone is held.
+        let (got, _) = wait_ready(&[r], 0, 300).expect("a wait");
+        assert_eq!((got[0], got[1] & facts::READ), (0, 1));
+        let (got, _) = set_wait(s, 0, 300).expect("a wait");
+        assert_eq!((got[0], got[1] & facts::READ), (0, 1));
+        set_close(s).expect("closed");
+        shut(r);
+    }
+
+    /// A FIFO handle closed by another task during a set's park leaves the
+    /// set; the wait goes on to its deadline and refuses nothing.
+    #[test]
+    fn a_fifo_closed_during_a_sets_park_leaves_it() {
+        let (r, w) = fifo();
+        let s = set_of(r, 0);
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            shut(r);
+        });
+        let t0 = std::time::Instant::now();
+        assert_eq!(set_wait(s, 0, 300), Ok((vec![], 0)));
+        assert!(t0.elapsed() >= std::time::Duration::from_millis(300));
+        t.join().expect("the closer");
+        set_close(s).expect("closed");
+        shut(w);
+    }
 }
