@@ -4665,9 +4665,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
 
     /// wolf-lang#1092: evaluate a region value nobody takes, and end it.
     fn lower_unowned_region(&mut self, e: &'t GreenNode) -> R<Flow> {
-        if let Some(handle) = flow_val!(self.lower_expr(e)) {
-            self.rt_call("__wolf_rt_region_drop", &[handle], None);
-        }
+        flow_val!(self.lower_expr(e));
         Ok(Flow::Val(None))
     }
 
