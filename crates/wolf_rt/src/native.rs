@@ -1079,9 +1079,7 @@ pub(crate) unsafe fn region_is_frozen(handle: *mut core::ffi::c_void) -> bool {
 pub unsafe extern "C" fn __wolf_rt_region_drop(handle: *mut core::ffi::c_void) {
     // SAFETY: caller contract — a live handle this caller owns.
     unsafe {
-        if !region_is_frozen(handle) {
-            __wolf_rt_region_free(handle);
-        }
+        __wolf_rt_region_free(handle);
     }
 }
 
