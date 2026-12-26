@@ -18251,7 +18251,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     .filter_map(Arg::value)
                     .next()
                     .ok_or_else(|| refuse("an index without an operand", e.span))?;
-                let read_only = endpoints_only_read(ix);
+                let read_only = ix.kind == SyntaxKind::RangeExpr || endpoints_only_read(ix);
                 let Some(mut source) = self.list_source(recv, read_only)? else {
                     return Ok(Flow::Diverged);
                 };
