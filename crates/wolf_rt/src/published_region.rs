@@ -18,7 +18,9 @@ use crate::native::{__wolf_rt_region_ambient_enter, __wolf_rt_region_free, __wol
 /// ambient region does not change.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_region1_new() -> *mut c_void {
-    __wolf_rt_region_new()
+    let region = __wolf_rt_region_new();
+    unsafe { crate::native::__wolf_rt_region_alloc(region, 16) };
+    region
 }
 
 /// `[abi.native.region.enter]`: make `region` ambient on this thread (null
