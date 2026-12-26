@@ -1,0 +1,32 @@
+// An `if` arm's own value is what a call built in the arm's region.
+
+fn keep(r: region, v: List[int]) -> List[int] { in r { copy v } }
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn main() -> !int {
+    let xs = build(0)
+    let ys = if xs.len > 3 {
+        let a = region()
+        keep(a, xs)
+    } else {
+        build(1)
+    }
+    let n = overwrite()
+    print("{ys[500]}")
+    0
+}

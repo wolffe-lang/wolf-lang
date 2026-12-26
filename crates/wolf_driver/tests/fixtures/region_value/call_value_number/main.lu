@@ -1,0 +1,30 @@
+// A number read out of what the call built is no data of the region.
+
+fn keep(r: region, v: List[int]) -> List[int] { in r { copy v } }
+
+fn build(first: int) -> List[int] {
+    var xs = List[int]()
+    for i in 0..1000 {
+        (mut xs).push(first + i)
+    }
+    xs
+}
+
+// Reuses whatever storage a freed region gave back.
+fn overwrite() -> int {
+    region other {
+        let xs = build(70000)
+        xs.len
+    }
+}
+
+fn main() -> !int {
+    let xs = build(0)
+    let n = {
+        let a = region()
+        keep(a, xs)[500]
+    }
+    let m = overwrite()
+    print("{n}")
+    0
+}

@@ -1,0 +1,13 @@
+// Only the length is read, and it is in the freed list's header.
+
+fn keep(r: region, v: List[int]) -> List[int] { in r { copy v } }
+
+fn main() -> !int {
+    let xs = [1, 2, 3]
+    let ys = {
+        let a = region()
+        keep(a, xs)
+    }
+    print("{ys.len}")
+    0
+}

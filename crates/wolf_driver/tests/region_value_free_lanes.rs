@@ -771,6 +771,35 @@ fn what_names_nothing_of_an_ended_region_stays_legal() {
     });
 }
 
+// ---- a block's own value that a call built in the block's region
+// ---- (wolf-lang#1505's data, by the door of `[mem.region.escape]`)
+
+#[test]
+fn a_block_s_value_is_not_what_a_call_built_in_its_region() {
+    waiting_data_lupin_0_1_64_reads("call_value_block", "500");
+}
+
+#[test]
+fn an_arm_s_value_is_not_what_a_call_built_in_its_region() {
+    waiting_data_lupin_0_1_64_reads("call_value_arm", "500");
+}
+
+#[test]
+fn a_block_s_value_is_not_what_a_call_built_in_a_region_that_moved_inside_it() {
+    waiting_data_lupin_0_1_64_reads("call_value_moved", "500");
+}
+
+#[test]
+fn the_length_of_what_a_call_built_in_the_block_s_region_is_not_read() {
+    waiting_data_lupin_0_1_64_reads("call_value_length", "3");
+}
+
+/// The number is read before the region ends.
+#[test]
+fn a_number_read_from_what_a_call_built_leaves_the_block() {
+    row("call_value_number", |_| "exit(0) [500]".to_string());
+}
+
 // ---- the pages themselves, on linux ----
 
 /// `WORK` is one call's body. The witness warms itself with 100 calls, then
