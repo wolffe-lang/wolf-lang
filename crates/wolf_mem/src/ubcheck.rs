@@ -2759,7 +2759,7 @@ impl<'t> Machine<'t> {
     fn end_unowned_region(&mut self, v: &Value) {
         if let Value::Region(rid) = *v
             && self.regions[rid].live
-            && !self.regions[rid].frozen
+            && self.regions.is_empty()
         {
             self.free_region(rid);
         }
