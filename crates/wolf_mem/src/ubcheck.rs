@@ -2306,7 +2306,6 @@ impl<'t> Machine<'t> {
     /// Host answers copied into the process root by the runtime still
     /// cost shadow memory, but never spend the current region's cap.
     fn root_text(&mut self, text: String) -> E<Value> {
-        self.charge_mem(text.len() as u64)?;
         Ok(Value::Str(text))
     }
 
