@@ -19029,14 +19029,8 @@ mod checked_sig {
             })
             .collect();
         let n = fds.len();
-        // SAFETY: `n` live pollfds.
-        let got = unsafe { libc::poll(fds.as_mut_ptr(), n as libc::nfds_t, timeout_ms) };
-        if got < 0 {
-            let e = std::io::Error::last_os_error().raw_os_error();
-            if e == Some(libc::EINTR) || e == Some(libc::EAGAIN) {
-                return Ok(None);
-            }
-            return Err("io");
+        if !look(&mut fds, timeout_ms)? {
+            return Ok(None);
         }
         if fds[..n - 1].iter().all(|p| p.revents & libc::POLLNVAL == 0) {
             return Ok(fds[..n - 1].iter().position(|p| p.revents != 0));
@@ -19104,12 +19098,20 @@ mod checked_sig {
         }
     }
 
-    /// `select(2)` over `fds`, past `FD_SETSIZE` too (the variant
-    /// `_DARWIN_UNLIMITED_SELECT` names): each one's POLLIN and POLLOUT, or
-    /// the errno. The park of the runtime's `ready::select_then_poll`,
+    /// For a list that reads a named FIFO on macOS: `select(2)` over `fds`,
+    /// past `FD_SETSIZE` too (the variant `_DARWIN_UNLIMITED_SELECT` names),
+    /// then one `poll(2)` that does not park, and in each `revents` what
+    /// either saw. `false`: no such FIFO, and nothing was asked; elsewhere
+    /// always. `Err` is the errno. The runtime's `ready::select_then_poll`,
     /// mirrored.
     #[cfg(target_os = "macos")]
-    fn select_unlimited(fds: &[libc::pollfd], timeout_ms: i32) -> Result<Vec<libc::c_short>, i32> {
+    fn looked_past_poll(fds: &mut [libc::pollfd], timeout_ms: i32) -> Result<bool, i32> {
+        if !fds
+            .iter()
+            .any(|p| p.events & libc::POLLIN != 0 && end_unseen_by_poll(p.fd))
+        {
+            return Ok(false);
+        }
         unsafe extern "C" {
             #[link_name = "select$DARWIN_EXTSN"]
             fn select(
@@ -19126,7 +19128,7 @@ mod checked_sig {
         let top = fds.iter().map(|p| p.fd).max().unwrap_or(0);
         let mut rs = vec![0u32; at(top).0 + 1];
         let mut ws = rs.clone();
-        for p in fds {
+        for p in fds.iter() {
             let (word, bit) = at(p.fd);
             if p.events & libc::POLLIN != 0 {
                 rs[word] |= bit;
@@ -19155,25 +19157,66 @@ mod checked_sig {
                 tvp,
             )
         };
-        if got < 0 {
-            return Err(std::io::Error::last_os_error()
+        let errno = || {
+            std::io::Error::last_os_error()
                 .raw_os_error()
-                .unwrap_or(libc::EIO));
+                .unwrap_or(libc::EIO)
+        };
+        if got < 0 {
+            return Err(errno());
         }
-        Ok(fds
-            .iter()
-            .map(|p| {
-                let (word, bit) = at(p.fd);
-                let mut r = 0;
-                if rs[word] & bit != 0 {
-                    r |= libc::POLLIN;
+        // SAFETY: `fds.len()` live pollfds.
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 0) } < 0 {
+            return Err(errno());
+        }
+        for p in fds.iter_mut() {
+            let (word, bit) = at(p.fd);
+            let mut seen = 0;
+            if rs[word] & bit != 0 {
+                seen |= libc::POLLIN;
+            }
+            if ws[word] & bit != 0 {
+                seen |= libc::POLLOUT;
+            }
+            // Where poll refuses the descriptor, what select saw alone.
+            p.revents = if p.revents & libc::POLLNVAL != 0 {
+                seen
+            } else {
+                p.revents | seen
+            };
+        }
+        Ok(true)
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn looked_past_poll(_fds: &mut [libc::pollfd], _timeout_ms: i32) -> Result<bool, i32> {
+        Ok(false)
+    }
+
+    /// One look over `fds`: [`looked_past_poll`], else `poll(2)`. `false`: an
+    /// interruption, and the caller looks again.
+    #[cfg(unix)]
+    fn look(fds: &mut [libc::pollfd], timeout_ms: i32) -> Result<bool, &'static str> {
+        let e = match looked_past_poll(fds, timeout_ms) {
+            Ok(true) => return Ok(true),
+            Ok(false) => {
+                // SAFETY: `fds.len()` live pollfds.
+                let got =
+                    unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout_ms) };
+                if got >= 0 {
+                    return Ok(true);
                 }
-                if ws[word] & bit != 0 {
-                    r |= libc::POLLOUT;
-                }
-                r
-            })
-            .collect())
+                std::io::Error::last_os_error()
+                    .raw_os_error()
+                    .unwrap_or(libc::EIO)
+            }
+            Err(e) => e,
+        };
+        if e == libc::EINTR || e == libc::EAGAIN {
+            Ok(false)
+        } else {
+            Err("io")
+        }
     }
 
     /// s290 (`[os.ready.wait]`): one look over `fds` (each with its
@@ -19182,7 +19225,7 @@ mod checked_sig {
     /// an interruption or the timeout. The runtime's `ready::poll_many`,
     /// mirrored: where the host's poll refuses a descriptor (POLLNVAL),
     /// `select(2)`, read and write alone. On macOS a list that reads a FIFO
-    /// parks in `select(2)` ([`select_unlimited`], wolf-lang#1484).
+    /// parks in `select(2)` ([`looked_past_poll`], wolf-lang#1484).
     #[cfg(unix)]
     pub(super) fn wait_ready_many(
         fds: &[(libc::c_int, libc::c_short)],
@@ -19212,38 +19255,8 @@ mod checked_sig {
             });
         }
         let n = fds.len();
-        #[cfg(target_os = "macos")]
-        let (selected, timeout_ms) = if all
-            .iter()
-            .any(|p| p.events & libc::POLLIN != 0 && end_unseen_by_poll(p.fd))
-        {
-            match select_unlimited(&all, timeout_ms) {
-                Ok(s) => (Some(s), 0),
-                Err(e) if e == libc::EINTR || e == libc::EAGAIN => return Ok(None),
-                Err(_) => return Err("io"),
-            }
-        } else {
-            (None, timeout_ms)
-        };
-        // SAFETY: `all.len()` live pollfds.
-        let got = unsafe { libc::poll(all.as_mut_ptr(), all.len() as libc::nfds_t, timeout_ms) };
-        if got < 0 {
-            let e = std::io::Error::last_os_error().raw_os_error();
-            if e == Some(libc::EINTR) || e == Some(libc::EAGAIN) {
-                return Ok(None);
-            }
-            return Err("io");
-        }
-        // What either call saw; where poll refuses the descriptor, select.
-        #[cfg(target_os = "macos")]
-        if let Some(selected) = selected {
-            for (p, s) in all.iter_mut().zip(selected) {
-                p.revents = if p.revents & libc::POLLNVAL != 0 {
-                    s
-                } else {
-                    p.revents | s
-                };
-            }
+        if !look(&mut all, timeout_ms)? {
+            return Ok(None);
         }
         let re: Vec<libc::c_short> = if all.iter().all(|p| p.revents & libc::POLLNVAL == 0) {
             all[..n].iter().map(|p| p.revents).collect()
@@ -19407,14 +19420,8 @@ mod checked_sig {
                 revents: 0,
             },
         ];
-        // SAFETY: two live pollfds.
-        let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout_ms) };
-        if n < 0 {
-            let e = std::io::Error::last_os_error().raw_os_error();
-            if e == Some(libc::EINTR) || e == Some(libc::EAGAIN) {
-                return Ok(Woke::Signal);
-            }
-            return Err("io");
+        if !look(&mut fds, timeout_ms)? {
+            return Ok(Woke::Signal);
         }
         let (input, woke) = if fds[0].revents & libc::POLLNVAL == 0 {
             (fds[0].revents != 0, fds[1].revents != 0)
