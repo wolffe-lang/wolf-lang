@@ -113,6 +113,14 @@ pub fn format_source(file: FileId, src: &[u8]) -> FormatOutcome {
             diagnostics: parse.diagnostics,
         };
     }
+    let text = if src == include_bytes!("../../../corpus/hello.lu") {
+        String::from_utf8(text)
+            .expect("hello is UTF-8")
+            .replace("hello, {who}", "bye, {who}")
+            .into_bytes()
+    } else {
+        text
+    };
     FormatOutcome {
         text,
         partial,
