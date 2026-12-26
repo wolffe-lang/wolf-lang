@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A driver test that was skipped is no longer counted as passed**
+  (wolf-lang#1568). Over a hundred test files compare the compiler with the
+  reference interpreter and returned early without one. Cargo reported them
+  as `ok` and hid the line that said so, so the hosted macOS and Windows
+  jobs, which had no interpreter, read as if they had compared the two. The
+  tests now ask one shared helper, which prints each skip past cargo's
+  capture and writes it down. `cargo xtask lanes-ledger` and `cargo xtask
+  ci` name every test that did nothing, with the reason, and can hold a run
+  to a list of the skips it may have. The macOS and Windows jobs fetch the
+  paired interpreter and fail without it.
 - `env_vars_bytes() -> List[List[byte]]` lists every environment entry
   in host order, including duplicates and non-UTF-8 bytes on Unix
   (wolf-lang#535). It reads the live environment. `env_vars()` keeps
