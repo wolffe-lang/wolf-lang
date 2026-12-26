@@ -31,7 +31,8 @@ pub extern "C" fn __wolf_rt_region1_new() -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_region1_enter(region: *mut c_void) -> *mut c_void {
     // SAFETY: the caller's contract is the internal entry's.
-    unsafe { __wolf_rt_region_ambient_enter(region) }
+    unsafe { __wolf_rt_region_ambient_enter(region) };
+    core::ptr::null_mut()
 }
 
 /// `[abi.native.region.free]`: free `region` and everything placed in it.
