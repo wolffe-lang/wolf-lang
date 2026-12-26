@@ -11279,6 +11279,7 @@ impl<'t> Machine<'t> {
                 };
                 self.apply_environment_edits(&mut entries);
                 self.charge_mem(entries.iter().map(|e| e.len() as u64 + 16).sum())?;
+                self.ambient.push(0);
                 let mut items = Vec::with_capacity(entries.len());
                 for entry in entries {
                     let bytes = entry.into_iter().map(Value::Byte).collect();
@@ -11286,6 +11287,7 @@ impl<'t> Machine<'t> {
                     items.push(Value::List(inner));
                 }
                 let list = self.mint_list(items, span)?;
+                self.ambient.pop();
                 Ok(Flow::Val(Value::List(list)))
             }
             "env_vars" => {
