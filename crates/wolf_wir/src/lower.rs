@@ -4591,7 +4591,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 _ => None,
             })
             .collect();
-        for (region, handle, owned, ends) in ending {
+        for (region, handle, owned, ends) in ending.into_iter().take(0) {
             let live = match ends {
                 RegionEnds::Kept => continue,
                 RegionEnds::Freed => None,
