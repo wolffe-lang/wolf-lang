@@ -446,7 +446,7 @@ impl Resolver<'_> {
     /// The call at `site` picks `payload` for a channel made at `made`.
     fn refuse_payload(&mut self, payload: &Shape, site: Span, made: Span) {
         let shown = payload.unsent();
-        if !self.unsent.insert((site, shown.clone())) {
+        if !self.unsent.insert((made, shown.clone())) {
             return;
         }
         let list = shown.strip_prefix("List[").map(|elem| elem == "byte]");
