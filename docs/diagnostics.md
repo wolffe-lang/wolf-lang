@@ -3072,7 +3072,7 @@ error. Handle the result at the call with `else` or `match`, or use `?`
 to pass the failure to the caller. If showing both alternatives is the
 point, a local `#[allow(w0605)]` leaves that choice visible.
 
-Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__memory__list_pop_empty.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__memory__map_absent_else.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__strings__interp_hole_fallible_call.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__strings__interp_values.snap, crates/wolf_sema/tests/snapshots/wave_diagnostics__w0605_fallible_hole.snap
+Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__memory__list_pop_empty.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__memory__map_absent_else.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__rows__eu_bind_empty_row_handled.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__strings__interp_hole_fallible_call.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__strings__interp_values.snap, crates/wolf_sema/tests/snapshots/wave_diagnostics__w0605_fallible_hole.snap
 
 ## W0801 — a bare name in this pattern binds instead of matching
 
