@@ -129,8 +129,10 @@ fn main() -> ExitCode {
             );
             eprintln!(
                 "       cargo xtask lanes-ledger DIR [--refuse-skips] [--require=native,release|served]\n\
+                 \x20                        [--skips=FILE]\n\
                  \x20                        (the rows the driver tests ran and skipped per machine,\n\
-                 \x20                        from WOLF_TEST_LEDGER=DIR, #1366)"
+                 \x20                        and the tests that did nothing, by name, from\n\
+                 \x20                        WOLF_TEST_LEDGER=DIR, #1366, #1568)"
             );
             eprintln!(
                 "       cargo xtask prelude-diff <tagA> <tagB> [--markdown]\n\
@@ -393,6 +395,8 @@ fn ci(args: &[String]) -> ExitCode {
             selected.join(" ")
         );
     }
+    // wolf-lang#1568: what the tests reported `ok` and did not do.
+    let mut did_nothing = 0;
     for (name, args) in CI_STEPS {
         if !selected.contains(name) {
             continue;
@@ -411,16 +415,26 @@ fn ci(args: &[String]) -> ExitCode {
             eprintln!("xtask ci: step `{name}` failed");
             return ExitCode::FAILURE;
         }
-        if let Some(dir) = &ledger
-            && !ledger_gate(dir)
-        {
-            eprintln!("xtask ci: step `{name}` failed: its ledger is refused");
-            return ExitCode::FAILURE;
+        if let Some(dir) = &ledger {
+            match ledger_gate(dir) {
+                Some(n) => did_nothing = n,
+                None => {
+                    eprintln!("xtask ci: step `{name}` failed: its ledger is refused");
+                    return ExitCode::FAILURE;
+                }
+            }
         }
     }
+    let but = match did_nothing {
+        0 => String::new(),
+        n => format!(", {n} test(s) did nothing (named under the test step)"),
+    };
     match shard {
-        Some(s) => eprintln!("xtask ci: shard {s} green ({} step(s))", selected.len()),
-        None => eprintln!("xtask ci: all steps green"),
+        Some(s) => eprintln!(
+            "xtask ci: shard {s} green ({} step(s)){but}",
+            selected.len()
+        ),
+        None => eprintln!("xtask ci: all steps green{but}"),
     }
     ExitCode::SUCCESS
 }
@@ -440,24 +454,34 @@ fn fresh_ledger_dir() -> PathBuf {
     dir
 }
 
-/// The `test` step's ledger, printed, and refused when a machine this host
-/// serves ran no row (wolf-lang#1366). Skips are printed, not refused:
-/// `lane_exit` already failed every skip the run did not name.
-fn ledger_gate(dir: &Path) -> bool {
+/// The `test` step's ledger, printed, and refused (`None`) when a machine
+/// this host serves ran no row (wolf-lang#1366). A machine's skips are
+/// printed, not refused: `lane_exit` already failed every one the run did
+/// not name. With `WOLF_TEST_SKIPS=<file>` the tests that skipped must be
+/// the ones it lists, no more and no fewer (wolf-lang#1568); without it
+/// they are named and the step passes. The answer is how many tests did
+/// nothing.
+fn ledger_gate(dir: &Path) -> Option<usize> {
     let sum = match xtask::lanes_ledger::read(dir) {
         Ok(sum) => sum,
         Err(e) => {
             eprintln!("xtask ci: {e}");
-            return false;
+            return None;
         }
     };
     eprint!("{}", sum.render());
     eprintln!("  (ledger: {})", dir.display());
-    let why = xtask::lanes_ledger::refusals(&sum, &xtask::lanes_ledger::served(), false);
+    let mut why = xtask::lanes_ledger::refusals(&sum, &xtask::lanes_ledger::served(), false);
+    if let Some(list) = std::env::var_os("WOLF_TEST_SKIPS").filter(|v| !v.is_empty()) {
+        match xtask::lanes_ledger::Skips::read(Path::new(&list)) {
+            Ok(list) => why.extend(list.refusals(&sum)),
+            Err(e) => why.push(e),
+        }
+    }
     for w in &why {
         eprintln!("xtask ci: refused: {w}");
     }
-    why.is_empty()
+    why.is_empty().then(|| sum.did_nothing())
 }
 
 #[cfg(test)]
