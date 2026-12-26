@@ -14547,6 +14547,31 @@ impl<'t> Machine<'t> {
                     _ => self.refuse("`min` outside one integer type", e.span),
                 };
             }
+            // `[type.float.bits]` (wolf-std#103): the same 64 bits as the
+            // other type. A `u64` is held as its bit pattern here.
+            "f64_bits" | "f64_from_bits" => {
+                let ops: Vec<&GreenNode> = d
+                    .args()
+                    .into_iter()
+                    .flat_map(|l| l.args())
+                    .filter_map(Arg::value)
+                    .collect();
+                let &[node] = &ops[..] else {
+                    return self.refuse("a float bits call without exactly one operand", e.span);
+                };
+                let x = if let Some(place) = found!(self.place_of(node)) {
+                    self.read_place(&place, node.span)?
+                } else {
+                    val!(self.eval(node))
+                };
+                return match (callee_name.as_str(), x) {
+                    ("f64_bits", Value::F64(x)) => Ok(Flow::Val(Value::Int(x.to_bits() as i64))),
+                    ("f64_from_bits", Value::Int(b)) => {
+                        Ok(Flow::Val(Value::F64(f64::from_bits(b as u64))))
+                    }
+                    _ => self.refuse("a float bits call on another type", e.span),
+                };
+            }
             "print" | "print_raw" | "eprint" | "eprint_raw" => {
                 let mut out = String::new();
                 for a in d.args().into_iter().flat_map(|l| l.args()) {
