@@ -4676,6 +4676,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     fn region_leaves(&mut self, use_: Span, ends: RegionEnds) {
         if let RegionEnds::WhileOwned(var) = ends
             && self.lender.region_moves.moved_at(use_)
+            && self.scopes.is_empty()
         {
             let no = self.b.bconst(false);
             self.b.def_var(var, no);
