@@ -329,7 +329,7 @@ pub extern "C" fn __wolf_rt_env_vars_bytes() -> i64 {
     let entries = environment_entries()
         .unwrap_or_else(|| crate::native::__wolf_rt_trap(crate::native::trap_code::ALLOC_CONTRACT));
     let hdr = crate::list::new_list(8);
-    for entry in entries {
+    for entry in entries.into_iter().rev() {
         let inner = crate::list::from_bytes(&entry) as i64;
         crate::list::push_raw(hdr, (&raw const inner).cast(), 8);
     }
