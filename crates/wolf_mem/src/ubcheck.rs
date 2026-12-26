@@ -11277,7 +11277,9 @@ impl<'t> Machine<'t> {
                 let Some(mut entries) = environment_entries() else {
                     return self.trap("alloc-contract", "os.env.bytes", span);
                 };
-                self.apply_environment_edits(&mut entries);
+                if self.env_order.is_empty() {
+                    self.apply_environment_edits(&mut entries);
+                }
                 self.charge_mem(entries.iter().map(|e| e.len() as u64 + 16).sum())?;
                 let mut items = Vec::with_capacity(entries.len());
                 for entry in entries {
