@@ -3063,6 +3063,17 @@ cannot.
 
 Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__lints__get_without_row.snap, crates/wolf_sema/tests/snapshots/wave_diagnostics__w0604_get_total_fn.snap
 
+## W0605 — a string interpolation hole can print a failure as text
+
+A bare hole renders a fallible result as its value on success and its
+error tag on failure. A missing setting can turn `"{home}/x"` into
+`"missing/x"`, a plausible relative path. A hole does not handle the
+error. Handle the result at the call with `else` or `match`, or use `?`
+to pass the failure to the caller. If showing both alternatives is the
+point, a local `#[allow(w0605)]` leaves that choice visible.
+
+Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__memory__list_pop_empty.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__memory__map_absent_else.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__strings__interp_hole_fallible_call.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__strings__interp_values.snap, crates/wolf_sema/tests/snapshots/wave_diagnostics__w0605_fallible_hole.snap
+
 ## W0801 — a bare name in this pattern binds instead of matching
 
 A bare name in pattern position can read as a variant or tag test,
