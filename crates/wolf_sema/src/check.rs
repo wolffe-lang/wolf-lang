@@ -5501,7 +5501,9 @@ impl<'a> Checker<'a> {
                     && matches!(self.kind_of(t), TyKind::ErrUnion(..) | TyKind::Var(_))
                 {
                     let call = self.result_call(expr);
-                    self.binds.holes.push((expr.span, t, call));
+                    if expr.kind != SyntaxKind::CallExpr {
+                        self.binds.holes.push((expr.span, t, call));
+                    }
                 }
                 hole_ty = Some(t);
             }
