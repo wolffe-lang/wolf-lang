@@ -378,6 +378,7 @@ pub const PRELUDE: &[Ambient] = &[
     // lacked — `env`-tagged with the family it completes.
     host("env_unset"),
     host("env_vars"),
+    host("env_vars_bytes"),
     host("os_cwd"),
     // `17ba766` (wolf-lang#69): the running executable's path. `env`-tagged
     // with `os_cwd` — it READS process context and changes nothing —

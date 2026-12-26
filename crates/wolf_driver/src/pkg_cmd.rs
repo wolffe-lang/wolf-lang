@@ -1469,6 +1469,7 @@ mod builtin_cap_tests {
             ("os_signal_listen", Cap::Exec),
             // s225 (#534): the removal charges `env`, the exec `exec`.
             ("env_unset", Cap::Env),
+            ("env_vars_bytes", Cap::Env),
             ("os_exec", Cap::Exec),
             // s230 (#346, #698, #699, #700, #702, #704): the seven
             // changers charge `fs`, the mask `env`.

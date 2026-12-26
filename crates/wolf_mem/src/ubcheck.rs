@@ -1782,6 +1782,9 @@ struct Machine<'t> {
     /// child is handed the real environment with the overlay applied,
     /// sets and removals both, as a native child is handed its parent's.
     env_overlay: HashMap<String, Option<String>>,
+    /// Insertion order for the byte view. One record per modified name;
+    /// the bit says the old entries were removed before this insertion.
+    env_order: Vec<(String, bool)>,
     /// s215 (`[os.fs.chdir]`): the machine-local working directory,
     /// `env_overlay`'s twin and for its reason — the checked machine
     /// runs inside threaded test hosts, where a real `chdir` would move
@@ -3367,6 +3370,7 @@ impl<'t> Machine<'t> {
             signal_touched: 0,
             args: Vec::new(),
             env_overlay: HashMap::new(),
+            env_order: Vec::new(),
             cwd: None,
             t0: std::time::Instant::now(),
             steps: 0,
@@ -11099,6 +11103,62 @@ impl<'t> Machine<'t> {
         }
     }
 
+    /// A replacement keeps its position. An unset followed by a set is
+    /// a new insertion, even if the host still has an entry for the key.
+    fn edit_environment(&mut self, key: String, value: Option<String>) {
+        let prior = self
+            .env_order
+            .iter()
+            .position(|(k, _)| env_key_cmp(k.as_bytes(), &key).is_eq());
+        if let Some(i) = prior {
+            if value.is_none() || self.env_overlay[&self.env_order[i].0].is_none() {
+                self.env_order.remove(i);
+                self.env_order.push((key.clone(), true));
+            } else {
+                self.env_order[i].0.clone_from(&key);
+            }
+        } else {
+            self.env_order.push((key.clone(), value.is_none()));
+        }
+        self.env_overlay.insert(key, value);
+    }
+
+    /// Do not round-trip the live vector through a map. In particular,
+    /// undecodable bytes, duplicate entries and malformed lines survive.
+    fn apply_environment_edits(&self, entries: &mut Vec<Vec<u8>>) {
+        for (name, removed) in &self.env_order {
+            let matches = |entry: &Vec<u8>| {
+                entry
+                    .iter()
+                    .position(|&b| b == b'=')
+                    .is_some_and(|end| end != 0 && env_key_cmp(&entry[..end], name).is_eq())
+            };
+            if *removed {
+                entries.retain(|entry| !matches(entry));
+            }
+            let Some(value) = &self.env_overlay[name] else {
+                continue;
+            };
+            let entry = format!("{name}={value}").into_bytes();
+            if let Some(i) = entries.iter().position(matches) {
+                entries[i] = entry;
+            } else {
+                #[cfg(windows)]
+                let at = entries
+                    .iter()
+                    .position(|row| {
+                        row.iter()
+                            .position(|&b| b == b'=')
+                            .is_some_and(|end| end != 0 && env_key_cmp(&row[..end], name).is_gt())
+                    })
+                    .unwrap_or(entries.len());
+                #[cfg(not(windows))]
+                let at = entries.len();
+                entries.insert(at, entry);
+            }
+        }
+    }
+
     fn os_builtin(&mut self, name: &str, argv: Vec<Value>, span: Span) -> E<Flow> {
         fn tag(t: &str) -> Flow {
             raise(Value::ErrTag {
@@ -11195,7 +11255,7 @@ impl<'t> Machine<'t> {
                     return Ok(tag("invalid"));
                 }
                 self.charge_mem((key.len() + val.len()) as u64)?;
-                self.env_overlay.insert(key, Some(val));
+                self.edit_environment(key, Some(val));
                 Ok(Flow::Val(Value::Unit))
             }
             // s225 (`[os.env.unset]`): a tombstone in the overlay — the
@@ -11210,8 +11270,23 @@ impl<'t> Machine<'t> {
                     return Ok(tag("invalid"));
                 }
                 self.charge_mem(key.len() as u64)?;
-                self.env_overlay.insert(key, None);
+                self.edit_environment(key, None);
                 Ok(Flow::Val(Value::Unit))
+            }
+            "env_vars_bytes" => {
+                let Some(mut entries) = environment_entries() else {
+                    return self.trap("alloc-contract", "os.env.bytes", span);
+                };
+                self.apply_environment_edits(&mut entries);
+                self.charge_mem(entries.iter().map(|e| e.len() as u64 + 16).sum())?;
+                let mut items = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    let bytes = entry.into_iter().map(Value::Byte).collect();
+                    let inner = self.mint_list(bytes, span)?;
+                    items.push(Value::List(inner));
+                }
+                let list = self.mint_list(items, span)?;
+                Ok(Flow::Val(Value::List(list)))
             }
             "env_vars" => {
                 // Host vars under the overlay, non-UTF-8 entries
@@ -14869,7 +14944,7 @@ impl<'t> Machine<'t> {
             // host operation (json is pure computation), errors are
             // the declared D30 rows, and the comptime sandbox is the
             // one refusal site.
-            "env_arg0" | "env_args_bytes" | "env_args" | "env_get" | "env_set" | "env_vars" | "os_cwd" | "os_exe" | "os_cpus"
+            "env_arg0" | "env_args_bytes" | "env_vars_bytes" | "env_args" | "env_get" | "env_set" | "env_vars" | "os_cwd" | "os_exe" | "os_cpus"
             | "os_exit"
             | "os_spawn" | "os_spawn_with" | "os_wait" | "os_kill" | "os_signal_listen"
             | "os_spawn_fds" | "os_pipe" | "os_chdir" | "os_isatty"
@@ -17454,6 +17529,114 @@ fn exec_replace(
     _pipe_ignored: bool,
 ) -> Result<std::convert::Infallible, &'static str> {
     Err("unsupported")
+}
+
+// The runtime and the checked machine cannot depend on each other.
+// The byte-vector tests hold both readers to the same execve input.
+/// `[os.env.bytes]`: read the live entries, not the startup envp or a
+/// name/value iterator. An entry may have no separator or no name.
+#[cfg(unix)]
+fn environment_entries() -> Option<Vec<Vec<u8>>> {
+    use std::ffi::{CStr, c_char};
+
+    #[cfg(target_vendor = "apple")]
+    unsafe extern "C" {
+        fn _NSGetEnviron() -> *mut *mut *mut c_char;
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    unsafe extern "C" {
+        static mut environ: *mut *mut c_char;
+    }
+    // SAFETY: the C runtime exposes a null-terminated array of pointers
+    // to NUL-terminated strings. No pointer escapes this read. As with
+    // getenv, the caller must not race a process environment mutation.
+    unsafe {
+        #[cfg(target_vendor = "apple")]
+        let mut entry = *_NSGetEnviron();
+        #[cfg(not(target_vendor = "apple"))]
+        let mut entry = environ;
+        let mut rows = Vec::new();
+        while !entry.is_null() && !(*entry).is_null() {
+            rows.push(CStr::from_ptr(*entry).to_bytes().to_vec());
+            entry = entry.add(1);
+        }
+        Some(rows)
+    }
+}
+
+#[cfg(windows)]
+fn environment_entries() -> Option<Vec<Vec<u8>>> {
+    use std::os::windows::ffi::OsStringExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetEnvironmentStringsW() -> *mut u16;
+        fn FreeEnvironmentStringsW(block: *mut u16) -> i32;
+    }
+    // SAFETY: this snapshot belongs to the caller until freed below.
+    // Entries are NUL-terminated, followed by one final zero. Keep drive
+    // entries and unpaired surrogates; neither is a Unicode key/value.
+    unsafe {
+        let block = GetEnvironmentStringsW();
+        if block.is_null() {
+            return None;
+        }
+        let mut rows = Vec::new();
+        let mut start = block;
+        while *start != 0 {
+            let mut n = 0;
+            while *start.add(n) != 0 {
+                n += 1;
+            }
+            let wide = std::slice::from_raw_parts(start, n);
+            rows.push(std::ffi::OsString::from_wide(wide).into_encoded_bytes());
+            start = start.add(n + 1);
+        }
+        FreeEnvironmentStringsW(block);
+        Some(rows)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn environment_entries() -> Option<Vec<Vec<u8>>> {
+    Some(
+        std::env::vars_os()
+            .map(|(key, value)| {
+                let mut bytes = key.into_encoded_bytes();
+                bytes.push(b'=');
+                bytes.extend(value.as_encoded_bytes());
+                bytes
+            })
+            .collect(),
+    )
+}
+
+#[cfg(not(windows))]
+fn env_key_cmp(key: &[u8], name: &str) -> std::cmp::Ordering {
+    key.cmp(name.as_bytes())
+}
+
+#[cfg(windows)]
+fn env_key_cmp(key: &[u8], name: &str) -> std::cmp::Ordering {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CompareStringOrdinal(
+            a: *const u16,
+            n: i32,
+            b: *const u16,
+            m: i32,
+            ignore_case: i32,
+        ) -> i32;
+    }
+    // SAFETY: the key is UTF-8 from a checked edit or a prefix of an
+    // encoded OS string split at ASCII `=`. The latter is an encoding
+    // boundary even when the key contains an unpaired surrogate.
+    let key = unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(key) };
+    let a: Vec<_> = key.encode_wide().collect();
+    let b: Vec<_> = name.encode_utf16().collect();
+    // SAFETY: both input slices live for the call. CSTR_EQUAL is 2.
+    unsafe { CompareStringOrdinal(a.as_ptr(), a.len() as i32, b.as_ptr(), b.len() as i32, 1) }
+        .cmp(&2)
 }
 
 /// s225 (`[os.env.unset]`): a child is handed the program's environment

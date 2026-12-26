@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `env_vars_bytes() -> List[List[byte]]` lists every environment entry
+  in host order, including duplicates and non-UTF-8 bytes on Unix
+  (wolf-lang#535). It reads the live environment. `env_vars()` keeps
+  its sorted UTF-8 view. **Before bumping the pin:** the new prelude
+  name can trigger W0304 if your program already defines it.
 - **A program that cannot be started is always reported** (wolf-lang#1566,
   `[os.proc.fds]`). When a map gave a child a descriptor at the very number
   the spawn used to learn of a failure, a missing program was answered as

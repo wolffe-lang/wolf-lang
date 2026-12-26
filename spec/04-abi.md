@@ -868,7 +868,8 @@ C membranes are extended: `import c` still admits only its modelled set
   the readers used a capture that glibc's start-up fills and musl's does
   not, so a static musl link read no arguments at all). Windows' readers
   keep the host's own arguments (WTF-8 for the OS's UTF-16). `envp` is
-  recorded as passed and read by no builtin at this cut: `env_vars` and
+  recorded as passed and read by no builtin at this cut: `env_vars`,
+  `env_vars_bytes` (`[os.env.bytes]`) and
   `env_get` read the live environment, which `env_set` and `env_unset`
   (`[os.env.unset]`) write. An object an older compiler made calls
   `__wolf_rt_stack_start()` instead, which the runtime still defines, so

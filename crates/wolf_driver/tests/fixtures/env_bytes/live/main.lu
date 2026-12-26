@@ -1,0 +1,15 @@
+fn main() -> !int {
+    let before = env_vars_bytes()
+    env_set("B", "three")?
+    env_set("Z", "0")?
+    env_set("D", "4")?
+    let during = env_vars_bytes()
+    env_unset("B")?
+    env_unset("Z")?
+    env_set("B", "again")?
+    env_set("Z", "new")?
+    print("{before}")
+    print("{during}")
+    print("{env_vars_bytes()}")
+    0
+}

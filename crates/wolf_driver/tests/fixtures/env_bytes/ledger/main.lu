@@ -1,0 +1,8 @@
+fn main() {
+    var charged = false
+    region r {
+        let entries = env_vars_bytes()
+        charged = region_bytes(r) > 0 && entries.len > 0
+    }
+    print("{charged}")
+}

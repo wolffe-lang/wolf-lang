@@ -149,6 +149,7 @@
     {"name": "env_set", "kind": "function", "anchor": "os.host.sigs", "w0304": true},
     {"name": "env_unset", "kind": "function", "anchor": "os.host.sigs", "w0304": true},
     {"name": "env_vars", "kind": "function", "anchor": "os.host.sigs", "w0304": true},
+    {"name": "env_vars_bytes", "kind": "function", "anchor": "os.host.sigs", "w0304": true},
     {"name": "os_cwd", "kind": "function", "anchor": "os.host.sigs", "w0304": true},
     {"name": "os_exe", "kind": "function", "anchor": "os.host.sigs", "w0304": true},
     {"name": "os_cpus", "kind": "function", "anchor": "os.host.sigs", "w0304": true},

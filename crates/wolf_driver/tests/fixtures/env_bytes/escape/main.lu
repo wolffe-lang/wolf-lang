@@ -1,0 +1,7 @@
+fn bad() -> List[List[byte]] {
+    region r { env_vars_bytes() }
+}
+
+fn main() {
+    print("{bad().len}")
+}

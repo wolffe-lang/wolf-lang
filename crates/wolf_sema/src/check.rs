@@ -16257,10 +16257,10 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
         // are `List[str]` — args in order, vars as sorted `K=V`
         // lines (determinism; the std facade owns richer shapes).
         "env_arg0" => (Vec::new(), str_),
-        "env_args_bytes" => {
+        "env_args_bytes" | "env_vars_bytes" => {
             let bytes = byte_list(table);
-            let argv = table.intern(TyKind::List(bytes));
-            (Vec::new(), argv)
+            let entries = table.intern(TyKind::List(bytes));
+            (Vec::new(), entries)
         }
         "env_args" | "env_vars" => {
             let list_str = table.intern(TyKind::List(str_));
