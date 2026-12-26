@@ -19,7 +19,7 @@
 //! - String episodes, inline-C bodies, and error regions are emitted
 //!   byte-verbatim from the source.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// The UTF-8 byte order mark: stripped by the lexer at byte 0 (D74),
 /// kept in place by the formatter — no line of its own.
@@ -57,21 +57,8 @@ fn inline_guard(ds: &[Doc]) -> Option<Doc> {
 
 // ------------------------------------------------------------ context ---
 
-/// X4 sugar-preference rewrite: the `in r { … }` at the key span is
-/// emitted as `region r(…) { … }` block sugar, and the `let` that bound
-/// `r` is dropped.
-pub(crate) struct Sugar {
-    pub name: Vec<u8>,
-    /// The `RegionStrategy` node from the value form, if any.
-    pub strategy: Option<GreenNode>,
-}
-
 pub(crate) struct Fmt<'a> {
     pub src: &'a [u8],
-    /// InBlock span → sugar rewrite.
-    pub sugar: HashMap<(u32, u32), Sugar>,
-    /// LetDecl spans elided by the sugar rewrite.
-    pub drop_lets: HashSet<(u32, u32)>,
     /// Trivia spans already emitted elsewhere (the file header).
     pub consumed: std::cell::RefCell<HashSet<(u32, u32)>>,
 }
@@ -1153,19 +1140,6 @@ impl<'a> Fmt<'a> {
                     continue;
                 }
                 let mut d = Vec::new();
-                if self
-                    .drop_lets
-                    .contains(&(stmts[i].span.lo, stmts[i].span.hi))
-                {
-                    bodies.push(Doc::Concat(Vec::new()));
-                    prev_end = self.code_end(stmts[i]);
-                    i += 1;
-                    // The separator before a dropped stmt is dropped
-                    // too.
-                    seps.pop();
-                    seps.push(Doc::Concat(Vec::new()));
-                    continue;
-                }
                 self.stmt(stmts[i], &mut d);
                 bodies.push(Doc::Concat(d));
                 prev_end = self.code_end(stmts[i]);
@@ -2061,23 +2035,6 @@ impl<'a> Fmt<'a> {
                 out.push(Doc::Concat(d));
             }
             K::InBlock => {
-                if let Some(sugar) = self.sugar.get(&(n.span.lo, n.span.hi)) {
-                    // X4 sugar preference: `in r { … }` (with its `let`
-                    // dropped) becomes `region r(…) { … }`.
-                    let mut d = Vec::new();
-                    d.push(Doc::text("region "));
-                    d.push(Doc::Text(sugar.name.clone()));
-                    if let Some(s) = &sugar.strategy {
-                        d.push(Doc::text(": "));
-                        self.node(s, &mut d, Ctx::Free);
-                    }
-                    d.push(Doc::text(" "));
-                    if let Some(b) = n.child_node(K::Block) {
-                        self.block(b, &mut d);
-                    }
-                    out.push(Doc::Concat(d));
-                    return;
-                }
                 self.kw(n.child_token(K::InKw), "in", out);
                 out.push(Doc::text(" "));
                 let mut it = n.nodes();

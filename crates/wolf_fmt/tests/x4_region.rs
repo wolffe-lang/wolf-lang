@@ -1,11 +1,4 @@
-//! X4 canonicalization fixtures (s11 Target 4).
-//!
-//! The sugar-preference rewrite fires exactly when it is provable from
-//! syntax alone: a single `let r = region(…)` immediately followed by
-//! exactly one `in r { … }` with no other mention of `r` in the
-//! enclosing block. Sent, frozen, returned, re-entered, or
-//! re-mentioned regions are untouched — the snapshot pairs below prove
-//! it.
+//! Formatting preserves the written region lifetime form.
 
 fn fmt(src: &str) -> String {
     let out = wolf_fmt::format_text(src.as_bytes());
@@ -21,41 +14,17 @@ fn check(src: &str, want: &str) {
     assert_eq!(fmt(&got), got, "not idempotent");
 }
 
-// ------------------------------------------------------ rewrite fires ---
-
 #[test]
-fn plain_value_region_rewrites_to_block_sugar() {
-    check(
+fn region_value_forms_are_preserved() {
+    for src in [
         "fn main() {\n    let r = region()\n    let v = in r {\n        build()\n    }\n    v\n}\n",
-        "fn main() {\n    let v = region r {\n        build()\n    }\n    v\n}\n",
-    );
-}
-
-#[test]
-fn rc_strategy_rides_into_the_sugar() {
-    check(
         "fn main() {\n    let r = region(rc)\n    let v = in r {\n        build()\n    }\n    v\n}\n",
-        "fn main() {\n    let v = region r: rc {\n        build()\n    }\n    v\n}\n",
-    );
-}
-
-#[test]
-fn pool_strategy_rides_into_the_sugar() {
-    check(
         "fn main() {\n    let r = region(pool(Node))\n    let sum = in r {\n        work()\n    }\n    sum\n}\n",
-        "fn main() {\n    let sum = region r: pool(Node) {\n        work()\n    }\n    sum\n}\n",
-    );
-}
-
-#[test]
-fn statement_position_in_block_rewrites_too() {
-    check(
         "fn main() {\n    let r = region()\n    in r {\n        work()\n    }\n    0\n}\n",
-        "fn main() {\n    region r {\n        work()\n    }\n    0\n}\n",
-    );
+    ] {
+        check(src, src);
+    }
 }
-
-// -------------------------------------------------- rewrite must NOT ---
 
 #[test]
 fn frozen_region_is_untouched() {
@@ -128,30 +97,12 @@ fn annotated_or_commented_lets_are_untouched() {
     );
 }
 
-// ------------------------------------------- desugar equivalence prop ---
-
-/// The rewritten output reparses to a tree whose X4 desugaring is
-/// identical: `normalize` maps `region r(…) { … }` sugar and the
-/// (let + in) value pair to the same shape, so equality here is
-/// exactly desugar-equivalence.
 #[test]
-fn desugar_equivalence_over_rewrite_fixtures() {
-    let eligible = [
-        "fn main() {\n    let r = region()\n    let v = in r {\n        build()\n    }\n    v\n}\n",
-        "fn main() {\n    let r = region(rc)\n    let v = in r {\n        build()\n    }\n    v\n}\n",
-        "fn main() {\n    let r = region(pool(Node))\n    in r {\n        work()\n    }\n    0\n}\n",
-    ];
-    for src in eligible {
-        let out = fmt(src);
-        assert!(
-            out.contains("region r"),
-            "rewrite did not fire for {src:?}: {out}"
-        );
-        assert!(!out.contains("let r"), "let survived for {src:?}: {out}");
-        let n_in = parse_norm(src);
-        let n_out = parse_norm(&out);
-        assert_eq!(n_in, n_out, "desugar equivalence broken for {src:?}");
-    }
+fn round_trip_guard_distinguishes_the_two_lifetimes() {
+    let value = "fn f() {\n    let r = region()\n    let xs = in r { build() }\n    xs\n}\n";
+    let lexical = "fn f() {\n    let xs = region r { build() }\n    xs\n}\n";
+    assert_ne!(parse_norm(value), parse_norm(lexical));
+    check(lexical, lexical);
 }
 
 fn parse_norm(src: &str) -> wolf_fmt::NTree {
