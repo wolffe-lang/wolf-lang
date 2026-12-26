@@ -1073,6 +1073,7 @@ rows/field_plain_value.lu: lowers
 rows/field_plain_value_assign.lu: lowers
 rows/field_plain_value_init.lu: lowers
 rows/field_plain_value_mismatch.lu: not mem-clean (pre-wir rungs own it)
+rows/field_raw_call.lu: lowers
 rows/field_row_value_control.lu: lowers
 rows/first_list_literal_sum.lu: lowers
 rows/handler_diverge_call.lu: lowers

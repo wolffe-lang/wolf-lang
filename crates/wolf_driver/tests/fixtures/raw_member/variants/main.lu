@@ -1,0 +1,22 @@
+enum Pair { Both(int ! {none}, int ! {none}) }
+
+fn miss() -> int ! {none} {
+    print("M")
+    none
+}
+
+fn hit() -> int ! {none} {
+    print("H")
+    6
+}
+
+fn main() {
+    let a = Pair.Both(miss(), hit())
+    match a {
+        Pair.Both(x, y) => print("{x else 1} {y else 2}"),
+    }
+    let b = Pair.Both(hit(), miss())
+    match b {
+        Pair.Both(x, y) => print("{x else 3} {y else 4}"),
+    }
+}

@@ -1,0 +1,16 @@
+fn miss() -> int ! {none} {
+    print("M")
+    none
+}
+
+fn hit() -> int ! {none} {
+    print("H")
+    6
+}
+
+fn main() {
+    let (a, b) = (miss(), hit())
+    print("{a else 1} {b else 2}")
+    let (c, d) = (hit(), miss())
+    print("{c else 3} {d else 4}")
+}
