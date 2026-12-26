@@ -13625,6 +13625,7 @@ impl<'t> Machine<'t> {
         let mut source = if let Some(place) = found!(self.place_of(recv)) {
             SliceLen::Place(place, recv.span)
         } else {
+            let _ = val!(self.eval(recv));
             let Value::List(id) = val!(self.eval(recv)) else {
                 return self.refuse("List slicing of a non-List", e.span);
             };
