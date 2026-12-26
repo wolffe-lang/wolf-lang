@@ -17340,12 +17340,9 @@ fn exec_replace(
     arg_ptrs.push(std::ptr::null());
     let mut env_ptrs: Vec<*const libc::c_char> = envs.iter().map(|c| c.as_ptr()).collect();
     env_ptrs.push(std::ptr::null());
-    let floor = map
-        .iter()
-        .map(|(t, _)| *t as libc::c_int + 1)
-        .max()
-        .unwrap_or(3)
-        .max(3);
+    // A save or a stage is at a number the map does not name; above the
+    // highest one there may be none (wolf-lang#1566).
+    let named: Vec<libc::c_int> = map.iter().map(|(t, _)| *t as libc::c_int).collect();
     let old_cwd = match cwd {
         Some(_) => Some(std::env::current_dir().map_err(|_| "io")?),
         None => None,
@@ -17379,7 +17376,7 @@ fn exec_replace(
             let copy = if flags < 0 {
                 -1
             } else {
-                let c = libc::fcntl(t, libc::F_DUPFD_CLOEXEC, floor);
+                let c = dup_clear_of(t, &named);
                 if c < 0 {
                     undo(&saved, &staged);
                     return Err("io");
@@ -17392,7 +17389,7 @@ fn exec_replace(
             let st = match s {
                 None => -1,
                 Some(f) => {
-                    let c = libc::fcntl(f.as_raw_fd(), libc::F_DUPFD_CLOEXEC, floor);
+                    let c = dup_clear_of(f.as_raw_fd(), &named);
                     if c < 0 {
                         undo(&saved, &staged);
                         return Err("io");
