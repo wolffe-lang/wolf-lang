@@ -1,0 +1,14 @@
+fn inner[T](x: T) -> channel[T] {
+    channel[T](1)
+}
+
+fn outer[U](x: U) -> channel[U] {
+    inner(x)
+}
+
+fn main() -> !int {
+    let ch = outer([1, 2])
+    ch.close()
+    print("made")
+    0
+}

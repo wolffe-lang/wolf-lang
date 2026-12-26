@@ -1,0 +1,13 @@
+fn shut(ch: channel[List[int]]) -> int {
+    ch.close()
+    1
+}
+
+fn mk[T](x: T) -> channel[T] {
+    channel[T](1)
+}
+
+fn main() -> !int {
+    print("{shut(mk([1]))}")
+    0
+}

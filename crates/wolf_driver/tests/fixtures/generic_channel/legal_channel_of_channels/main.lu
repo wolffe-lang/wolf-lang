@@ -1,0 +1,14 @@
+fn mk[T](x: T) -> channel[channel[T]] {
+    channel[channel[T]](1)
+}
+
+fn main() -> !int {
+    let outer = mk(1)
+    let inner = channel[int](1)
+    inner.send(9) else |_| { return 1 }
+    outer.send(inner) else |_| { return 1 }
+    let got = outer.recv() else |_| { return 1 }
+    let n = got.recv() else |_| { return 1 }
+    print("{n}")
+    0
+}

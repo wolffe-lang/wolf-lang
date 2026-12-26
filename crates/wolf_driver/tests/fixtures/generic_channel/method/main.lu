@@ -1,0 +1,17 @@
+struct Maker {
+    cap: int,
+}
+
+impl Maker {
+    fn make[T](self, x: T) -> channel[T] {
+        channel[T](1)
+    }
+}
+
+fn main() -> !int {
+    let m = Maker { cap: 1 }
+    let ch = m.make([1, 2])
+    ch.close()
+    print("made")
+    0
+}

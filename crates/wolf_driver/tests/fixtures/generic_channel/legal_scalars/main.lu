@@ -1,0 +1,14 @@
+fn mk[T](x: T) -> channel[T] {
+    channel[T](1)
+}
+
+fn main() -> !int {
+    let a = mk(1)
+    a.send(5) else |_| { return 1 }
+    let b = mk("s")
+    b.send("t") else |_| { return 1 }
+    let x = a.recv() else |_| { return 1 }
+    let y = b.recv() else |_| { return 1 }
+    print("{x} {y}")
+    0
+}

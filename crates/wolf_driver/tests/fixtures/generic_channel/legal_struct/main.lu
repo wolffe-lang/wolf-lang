@@ -1,0 +1,25 @@
+struct Point {
+    x: int,
+    name: str,
+}
+
+struct Pair[A, B] {
+    a: A,
+    b: B,
+}
+
+fn mk[T](x: T) -> channel[(int, T)] {
+    channel[(int, T)](1)
+}
+
+fn outer[U](x: U) -> channel[(int, U)] {
+    mk(x)
+}
+
+fn main() -> !int {
+    let ch = outer(Pair { a: Point { x: 1, name: "p" }, b: (2, true) })
+    ch.send((7, Pair { a: Point { x: 3, name: "q" }, b: (4, false) })) else |_| { return 1 }
+    let (n, got) = ch.recv() else |_| { return 1 }
+    print("{n} {got.a.x} {got.a.name} {got.b.0} {got.b.1}")
+    0
+}

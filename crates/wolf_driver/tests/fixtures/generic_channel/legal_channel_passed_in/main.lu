@@ -1,0 +1,12 @@
+fn forward[T](ch: channel[T], other: List[T], take v: T) -> int {
+    ch.send(v) else |_| { return 0 }
+    other.len
+}
+
+fn main() -> !int {
+    let ch = channel[int](1)
+    let n = forward(ch, [1, 2], take 5)
+    let got = ch.recv() else |_| { return 1 }
+    print("{n} {got}")
+    0
+}

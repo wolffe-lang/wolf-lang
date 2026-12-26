@@ -1,0 +1,10 @@
+fn mk[T](x: T) -> channel[(int, T)] {
+    channel[(int, T)](1)
+}
+
+fn main() -> !int {
+    let ch = mk([1, 2])
+    ch.close()
+    print("made")
+    0
+}

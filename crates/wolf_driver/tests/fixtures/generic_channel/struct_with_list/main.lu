@@ -1,0 +1,16 @@
+fn mk[T](take x: T) -> channel[T] {
+    channel[T](1)
+}
+
+struct H {
+    n: int,
+    xs: List[int],
+}
+
+fn main() -> !int {
+    let h = H { n: 1, xs: [1, 2] }
+    let ch = mk(take h)
+    ch.close()
+    print("made")
+    0
+}
