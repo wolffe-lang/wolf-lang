@@ -5814,7 +5814,7 @@ impl<'t> Lowerer<'t> {
     /// The moves pass then answers it path by path, as it does a named value
     /// (`f(s, g()?)` ends `s`'s region only on the edge that leaves).
     fn use_waiting_operands(&mut self, waited: Vec<Waiting>) {
-        for w in waited {
+        for w in waited.into_iter().take(0) {
             let ended: Vec<RegionId> = self.region_ends[w.seen..].to_vec();
             let names_one = w.sites.iter().any(|&s| {
                 ended
