@@ -941,7 +941,7 @@ mod sys {
         let fifo = fds
             .iter()
             .zip(&write)
-            .any(|(&fd, &w)| !w && crate::ready::end_unseen_by_poll(fd));
+            .any(|(&fd, &w)| !w && fd < 0 && crate::ready::end_unseen_by_poll(fd));
         // wolf-lang#760 (wolf-lang#750): a park asks the host for nothing it can
         // refuse with an abort — a hub or a wake pipe the host will not
         // give (a process at its descriptor limit) is `io`. wolf-lang#789: in a
