@@ -336,9 +336,9 @@ fn transfer(
             // with it. A binding given a whole new value needs nothing of
             // the old one.
             if !cfg.places.get(init).proj.is_empty()
-                && let Some((&gone, &why)) = state
-                    .iter()
-                    .find(|&(&m, why)| why.ended && cfg.places.overlap_elem(m, init))
+                && let Some((&gone, &why)) = state.iter().find(|&(&m, why)| {
+                    why.ended && why.uninit_decl && cfg.places.overlap_elem(m, init)
+                })
                 && let Some(sink) = report
             {
                 sink(*span, init, why, gone);
