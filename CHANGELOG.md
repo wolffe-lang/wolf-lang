@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- On the checked machine a fallible call in a struct literal, tuple,
+  list or enum payload now puts its error tag in the member instead of
+  replacing the entire value with the tag (wolf-lang#1419). An explicit
+  `?` still leaves the function before later members are evaluated.
 - **A program can take a connection its parent left it, make a connected
   pair, and hand a socket to a child.** `net_adopt_stream(fd)`
   (`[os.proc.adopt.stream]`) makes an ordinary net stream of a connected
