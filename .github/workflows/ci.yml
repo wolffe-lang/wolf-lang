@@ -223,6 +223,7 @@ jobs:
       - run: python3 ci/release-publish-test.py
       - run: python3 ci/nightly-test.py
       - run: python3 ci/notices-test.py
+      - run: python3 ci/fetch-lupin-test.py
 
   # Small selectable gate for failure reporting and formatter plants. The
   # workspace gauntlet runs these too; a plant never needs that whole run.
@@ -264,10 +265,9 @@ jobs:
     # sibling checkout on the runner would be a campaign (a second repo, its
     # own toolchain, a build); the pinned release ARCHIVE is public and
     # already built, so the runner gets one for a 2 MB download.
+    # ci/fetch-lupin sets LUPIN and WOLF_PAIRING_REQUIRE_SIBLING for the steps
+    # after it, so a broken download is never answered with a green skip.
     env:
-      LUPIN: ${{ github.workspace }}/.lupin/lupin
-      # ...and may not answer a broken download with a green skip.
-      WOLF_PAIRING_REQUIRE_SIBLING: "1"
       # wolf-lang#306 (#289, #290): the syscall COUNT is a linux measurement and
       # this is the job that makes it. `strace` is installed below, so a
       # tracer that is missing here is a broken job, never a quiet skip
@@ -412,20 +412,7 @@ jobs:
         # — a stamp is bumped in `crates/wolf_driver/PAIRING` and this
         # step follows it, or the two go stale apart, which is #87's rot
         # wearing a different hat one directory over.
-        run: |
-          set -euo pipefail
-          ver=$(sed -n 's/^lupin-version *= *//p' crates/wolf_driver/PAIRING | tr -d '[:space:]')
-          test -n "$ver" || { echo "::error::PAIRING names no lupin-version"; exit 1; }
-          asset="lupin-$ver-x86_64-unknown-linux-gnu.tar.gz"
-          want=$(gh release view "v$ver" --repo wolffe-lang/wolf-interp \
-                   --json assets --jq ".assets[]|select(.name==\"$asset\")|.digest")
-          test -n "$want" || { echo "::error::wolf-interp v$ver publishes no $asset"; exit 1; }
-          mkdir -p .lupin
-          gh release download "v$ver" --repo wolffe-lang/wolf-interp \
-             --pattern "$asset" --dir .lupin
-          echo "${want#sha256:}  .lupin/$asset" | sha256sum -c -
-          tar -xzf ".lupin/$asset" -C .lupin --strip-components=1
-          .lupin/lupin --version
+        run: python3 ci/fetch-lupin
       - name: build pinned clef for the assembler seam
         run: ci/build-test-clef
       - name: verify musl link bundle and build pinned ligature
@@ -637,6 +624,15 @@ jobs:
         run: rustup target add x86_64-unknown-none
       - name: clang version floor (the release tier requires >= 15)
         run: clang --version
+      # wolf-lang#1568: this job had no interpreter, and every test that asks one
+      # returned early and read as passed. The paired release's archive is
+      # fetched, as on linux; without it those tests fail here.
+      - name: the sibling lupin that PAIRING names, from its own release page
+        if: matrix.shard == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: python3 ci/fetch-lupin
       - name: the shard key, for the whole gauntlet
         run: cargo xtask ci --plan
       - name: gauntlet shard ${{ matrix.shard }}
@@ -729,6 +725,15 @@ jobs:
       - name: clippy, all targets, warnings denied (macOS)
         if: runner.os == 'macOS'
         run: cargo clippy --workspace --all-targets -- -D warnings
+      # wolf-lang#1568: this job had no interpreter, and every test that asks one
+      # returned early and read as passed. The paired release's archive is
+      # fetched, as on linux; without it those tests fail here.
+      - name: the sibling lupin that PAIRING names, from its own release page
+        if: matrix.leg != 'rung'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: python3 ci/fetch-lupin
       - run: cargo build --workspace
       - if: matrix.leg != 'rung'
         run: cargo test --workspace
@@ -737,6 +742,16 @@ jobs:
         # and so not required, on windows.
         env:
           WOLF_TWO_ADDRESS_REQUIRE: ${{ runner.os == 'macOS' && '1' || '' }}
+          WOLF_TEST_LEDGER: ${{ runner.temp }}/wolf-test-ledger
+      # wolf-lang#1568: cargo says `ok` of a test that did nothing. This names
+      # each one with its reason, and fails when a machine this host serves
+      # ran no row. `cargo xtask ci` ends its own test step the same way.
+      - name: what the driver tests ran, and the ones that did nothing
+        if: ${{ !cancelled() && matrix.leg != 'rung' }}
+        shell: bash
+        env:
+          LEDGER: ${{ runner.temp }}/wolf-test-ledger
+        run: cargo xtask lanes-ledger "$LEDGER" --require=served
       # wolf-lang#207: the windows native rung. The clif gate is open on this
       # host, so the corpus runs natively here — `lane-coverage` is the
       # windows floor line (259/255/0/274/0 at the wolf-lang#207 bring-up with 21
