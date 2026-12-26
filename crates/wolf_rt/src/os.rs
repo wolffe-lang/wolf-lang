@@ -1528,7 +1528,7 @@ impl ExecStatus {
 ///
 /// Plain descriptor calls; the copy is the caller's to close.
 #[cfg(unix)]
-unsafe fn dup_clear_of(fd: InheritFd, named: &[InheritFd]) -> InheritFd {
+pub(crate) unsafe fn dup_clear_of(fd: InheritFd, named: &[InheritFd]) -> InheritFd {
     let mut from = 3;
     loop {
         // SAFETY: the caller's contract.
@@ -1573,8 +1573,7 @@ pub const MAX_FD_PAIRS: usize = 64;
 
 /// The highest descriptor number a map may name in the child.
 /// POSIX guarantees a process at least 20 descriptors and every tier-1
-/// unix allows far more; 255 is room for any shell's `N>&M` and keeps
-/// the staging floor small.
+/// unix allows far more; 255 is room for any shell's `N>&M`.
 pub const MAX_FD_TARGET: i64 = 255;
 
 /// `os_spawn_fds`'s map, read and checked before anything else happens
