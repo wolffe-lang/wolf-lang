@@ -1,0 +1,12 @@
+fn mark() -> int {
+    print("mark")
+    7
+}
+
+fn result() -> int ! {Bad(Map[str, int])} { 4 }
+
+fn main() {
+    let v = result()
+    let s = "{mark()} {v}"
+    print(s)
+}
