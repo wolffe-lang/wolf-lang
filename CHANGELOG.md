@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `os_name`, `os_arch`, `os_signal_text` and `os_error_text` no longer
+  spend the current region's byte budget on the checked machine. Their
+  text lives in the process root, as on native and release builds
+  (wolf-lang#1504). Building a string from it still costs region bytes.
 - **A program can read and build a float's bits** (wolf-std#103,
   `[type.float.bits]`). `f64_bits(x: f64) -> u64` answers the IEEE 754
   encoding of `x`, and `f64_from_bits(b: u64) -> f64` the `f64` an encoding

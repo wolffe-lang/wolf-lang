@@ -2303,6 +2303,13 @@ impl<'t> Machine<'t> {
         Ok(Value::Str(s))
     }
 
+    /// Host answers copied into the process root by the runtime still
+    /// cost shadow memory, but never spend the current region's cap.
+    fn root_text(&mut self, text: String) -> E<Value> {
+        self.charge_mem(text.len() as u64)?;
+        Ok(Value::Str(text))
+    }
+
     /// The charge half of `mint_str`, callable BEFORE the bytes are
     /// built: `+` knows its result's length from its operands, so the
     /// refusal for a build the budget will not admit arrives before
@@ -12947,7 +12954,7 @@ impl<'t> Machine<'t> {
             "os_name" | "os_arch" => {
                 let (os, arch) = checked_host::words();
                 let w = if name == "os_name" { os } else { arch };
-                Ok(Flow::Val(self.mint_str(w, span)?))
+                Ok(Flow::Val(self.root_text(w)?))
             }
             // wolf-lang#858 (`[os.hostname]`): the `wolf` process's own node
             // name, read on every call as the runtime reads it, and minted in
@@ -13062,7 +13069,7 @@ impl<'t> Machine<'t> {
                     return self.refuse("this os call shape", span);
                 };
                 match checked_sig::text(m) {
-                    Ok(t) => Ok(Flow::Val(self.mint_str(t, span)?)),
+                    Ok(t) => Ok(Flow::Val(self.root_text(t)?)),
                     Err(t) => Ok(tag(t)),
                 }
             }
@@ -14933,7 +14940,7 @@ impl<'t> Machine<'t> {
                             return self.refuse("this `os_error_text` call shape", e.span);
                         };
                         let text = host_error_text(*code);
-                        Ok(Flow::Val(self.mint_str(text, e.span)?))
+                        Ok(Flow::Val(self.root_text(text)?))
                     }
                     n if n.starts_with("json_") => self.json_builtin(n, argv, e.span),
                     n if n.starts_with("time_") || n == "os_clock_ns" => {

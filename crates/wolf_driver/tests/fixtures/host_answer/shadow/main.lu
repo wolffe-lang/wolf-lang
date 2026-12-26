@@ -1,0 +1,4 @@
+fn main() {
+    let name = os_name()
+    print("{name.len > 0}")
+}

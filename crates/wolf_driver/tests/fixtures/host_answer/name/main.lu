@@ -1,0 +1,10 @@
+fn main() {
+    var nonempty = false
+    var uncharged = false
+    region r(cap: 0) {
+        let text = os_name()
+        nonempty = text.len > 0
+        uncharged = region_bytes(r) == 0
+    }
+    print("{nonempty} {uncharged}")
+}
