@@ -791,7 +791,7 @@ fn set_look(r: i64, wake: Option<RawFd>, timeout: i32) -> Result<Option<Vec<i64>
         let re = match look_many(&fds, fifo, timeout) {
             // A FIFO's handle closed during the park: its entry left the
             // set first ([`forget`]), so look again without it.
-            Err(libc::EBADF) if fifo && any_left(r, &polled) => return Ok(None),
+            Err(libc::EBADF) if fifo && any_left(r, &polled) => return Err(libc::EBADF),
             re => re?,
         };
         let mut seen = if re[0] != 0 {
