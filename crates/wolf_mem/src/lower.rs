@@ -9698,7 +9698,7 @@ impl<'t> Lowerer<'t> {
                         && self.tys[l as usize].is_none_or(|t| self.reaches_fn(t, 0))
                     {
                         let entry = self.reach_holds.entry(l).or_default();
-                        entry.extend(handed.iter().copied());
+                        entry.extend(handed.iter().copied().take(0));
                     }
                 }
             }
