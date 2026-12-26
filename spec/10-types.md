@@ -723,7 +723,13 @@ values that have none.)
   not** — the value's two halves are two values, and the hole prints
   whichever is there. `{popped}` after `let popped = xs.pop()` reads
   `3` or `none`. This is a reading rule, not a handling rule: `?` and
-  `else` still decide what the program does with the row. **A format
+  `else` still decide what the program does with the row. **W0605**
+  warns at a bare hole whose type has a possibly nonempty error row,
+  whether the hole contains the call itself or a bound result. A failed
+  lookup can otherwise turn `"{home}/x"` into the path `missing/x`.
+  The warning points to the producing call where known. It changes no
+  output, but `--deny-warnings` rejects the hole. A caught tag, a handled
+  result and a statically empty row do not warn. **A format
   spec does not apply to a `!T` hole**: `{m[k]:>5}` is **E0413** at the
   spec (wolf-lang#350, wolf-lang#323), because the value is two values and a
   spec describes one — fill and width would be padding a number on one
