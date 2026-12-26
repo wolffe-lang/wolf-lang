@@ -17622,12 +17622,123 @@ fn exec_last(cmd: &mut std::process::Command, plan: ExecPlan) {
     }
 }
 
+/// `exec_last` for a spawn that has placed descriptors: a failure goes to
+/// `report`, an [`ExecStatus`]'s, and the child ends there.
+#[cfg(unix)]
+fn exec_last_telling(cmd: &mut std::process::Command, plan: ExecPlan, report: libc::c_int) {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: as `exec_last`'s, with a `write` and an `_exit`.
+    unsafe {
+        cmd.pre_exec(move || {
+            ExecStatus::fail_with(report, &plan.exec());
+        });
+    }
+}
+
+/// `wolf_rt::os::ExecStatus`, mirrored: how a child whose descriptors are
+/// being placed says that it could not start its program (wolf-lang#1566).
+/// The standard library has a pipe for this, but at a number it does not
+/// tell, which the map may name. This one is at a number the map does not
+/// name, and closes by itself when the exec succeeds.
+#[cfg(unix)]
+struct ExecStatus {
+    from_child: std::io::PipeReader,
+    to_parent: std::os::fd::OwnedFd,
+}
+
+#[cfg(unix)]
+impl ExecStatus {
+    /// A pipe whose writing end is at none of the numbers in `named`.
+    fn clear_of(named: &[libc::c_int]) -> std::io::Result<ExecStatus> {
+        use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+        let (from_child, low) = std::io::pipe()?;
+        // SAFETY: a copy of a descriptor this function holds, owned below.
+        let fd = unsafe { dup_clear_of(low.as_raw_fd(), named) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: the copy just made, held by nothing else.
+        let to_parent = unsafe { OwnedFd::from_raw_fd(fd) };
+        Ok(ExecStatus {
+            from_child,
+            to_parent,
+        })
+    }
+
+    fn write_end(&self) -> libc::c_int {
+        use std::os::fd::AsRawFd as _;
+        self.to_parent.as_raw_fd()
+    }
+
+    /// In the child: report `errno` and end.
+    fn fail(report: libc::c_int) -> ! {
+        Self::fail_with(report, &std::io::Error::last_os_error())
+    }
+
+    /// In the child: report `e` and end, with no handler and no buffer of
+    /// the parent's run. Four bytes into an empty pipe are written whole.
+    fn fail_with(report: libc::c_int, e: &std::io::Error) -> ! {
+        let word = e.raw_os_error().unwrap_or(libc::EINVAL).to_ne_bytes();
+        // SAFETY: async-signal-safe calls over a word on this stack.
+        unsafe {
+            while libc::write(report, word.as_ptr().cast(), word.len()) < 0
+                && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR)
+            {}
+            libc::_exit(1)
+        }
+    }
+
+    /// In the parent, once the library has its child: that child, or, when
+    /// it said why it could not start the program, the reason, and the
+    /// child is reaped.
+    fn read(self, mut child: std::process::Child) -> std::io::Result<std::process::Child> {
+        use std::io::Read as _;
+        let ExecStatus {
+            mut from_child,
+            to_parent,
+        } = self;
+        drop(to_parent);
+        let mut word = [0u8; 4];
+        match from_child.read_exact(&mut word) {
+            Err(_) => Ok(child),
+            Ok(()) => {
+                let _ = child.wait();
+                Err(std::io::Error::from_raw_os_error(i32::from_ne_bytes(word)))
+            }
+        }
+    }
+}
+
+/// A copy of `fd`, close-on-exec, at the lowest free number from 3 up that
+/// `named` does not hold, or -1 with `errno` when there is none. Not simply
+/// above the highest one named: a process whose descriptor limit is that
+/// number has nothing there. `fcntl` and `close` alone, so the forked child
+/// calls it too.
+///
+/// # Safety
+///
+/// Plain descriptor calls; the copy is the caller's to close.
+#[cfg(unix)]
+unsafe fn dup_clear_of(fd: libc::c_int, named: &[libc::c_int]) -> libc::c_int {
+    let mut from = 3;
+    loop {
+        // SAFETY: the caller's contract.
+        let at = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, from) };
+        if at < 0 || !named.contains(&at) {
+            return at;
+        }
+        // SAFETY: the copy just made.
+        unsafe { libc::close(at) };
+        from = at + 1;
+    }
+}
+
 /// s215 (`[os.proc.fds]`): spawn `exe` with `args` in `cwd` (the
 /// process's own when `None`) and the child's descriptors placed as
 /// `map` says — `wolf_rt::os::ChildTable::spawn_fds`'s mechanics,
 /// mirrored: stdio inherited at the `Command` level so 0..2 are still
-/// this process's inside the hook; every source staged above the
-/// highest target, `dup2`'d onto its target, the stage closed; `None`
+/// this process's inside the hook; every source staged at a number no
+/// target has, `dup2`'d onto its target, the stage closed; `None`
 /// targets closed; the null device onto 0 when the map leaves 0 out.
 /// The hook is async-signal-safe (fixed arrays, no allocation).
 #[cfg(unix)]
@@ -17676,31 +17787,31 @@ fn spawn_mapped(
     let n = map.len();
     let mut targets = [-1 as libc::c_int; MAX];
     let mut sources = [-1 as libc::c_int; MAX];
-    let mut floor: libc::c_int = 3;
     let mut names_zero = false;
     for (i, (t, s)) in map.iter().enumerate() {
         let t = *t as libc::c_int;
         targets[i] = t;
         sources[i] = s.as_ref().map_or(-1, |f| f.as_raw_fd());
-        floor = floor.max(t + 1);
         names_zero |= t == 0;
     }
+    let told = ExecStatus::clear_of(&targets[..n])?;
+    let report = told.write_end();
     // SAFETY: only async-signal-safe calls (`fcntl`, `dup2`, `close`,
-    // `open` on a static path) over fixed arrays — the `pre_exec`
-    // contract in a process that holds other threads.
+    // `open` on a static path, `write`, `_exit`) over fixed arrays — the
+    // `pre_exec` contract in a process that holds other threads.
     unsafe {
         cmd.pre_exec(move || {
             // s290 (`[os.proc.session]`): a new session first, in place of
             // the group (a new session is a new group).
             if session && libc::setsid() < 0 {
-                return Err(std::io::Error::last_os_error());
+                ExecStatus::fail(report);
             }
             if group >= 0 && libc::setpgid(0, group) < 0 {
-                return Err(std::io::Error::last_os_error());
+                ExecStatus::fail(report);
             }
             if tty >= 0 && checked_term::ttou_blocked(|| libc::tcsetpgrp(tty, libc::getpgrp())) < 0
             {
-                return Err(std::io::Error::last_os_error());
+                ExecStatus::fail(report);
             }
             for &sig in &sigs {
                 if sig > 0 {
@@ -17713,9 +17824,9 @@ fn spawn_mapped(
             let mut staged = [-1 as libc::c_int; MAX];
             for i in 0..n {
                 if sources[i] >= 0 {
-                    let s = libc::fcntl(sources[i], libc::F_DUPFD_CLOEXEC, floor);
+                    let s = dup_clear_of(sources[i], &targets[..n]);
                     if s < 0 {
-                        return Err(std::io::Error::last_os_error());
+                        ExecStatus::fail(report);
                     }
                     staged[i] = s;
                 }
@@ -17723,7 +17834,7 @@ fn spawn_mapped(
             for i in 0..n {
                 if staged[i] >= 0 {
                     if libc::dup2(staged[i], targets[i]) < 0 {
-                        return Err(std::io::Error::last_os_error());
+                        ExecStatus::fail(report);
                     }
                     libc::close(staged[i]);
                 } else {
@@ -17733,11 +17844,11 @@ fn spawn_mapped(
             if !names_zero {
                 let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDWR);
                 if null < 0 {
-                    return Err(std::io::Error::last_os_error());
+                    ExecStatus::fail(report);
                 }
                 if null != 0 {
                     if libc::dup2(null, 0) < 0 {
-                        return Err(std::io::Error::last_os_error());
+                        ExecStatus::fail(report);
                     }
                     libc::close(null);
                 }
@@ -17747,9 +17858,9 @@ fn spawn_mapped(
     }
     // s260 (#682): last, the exec itself — never `execvp`'s shell.
     if let Some(plan) = ExecPlan::new(exe, args, env) {
-        exec_last(&mut cmd, plan);
+        exec_last_telling(&mut cmd, plan, report);
     }
-    let child = cmd.spawn()?;
+    let child = told.read(cmd.spawn()?)?;
     // The parent's half of the double call; a failure is ignored (the
     // child may already have exec'd or ended).
     if group >= 0 {
