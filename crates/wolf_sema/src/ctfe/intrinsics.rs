@@ -224,7 +224,7 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         // (s90/#69 adds `os_exe` here rather than under `exec`: it
         // READS process context like `os_cwd` and starts nothing. The
         // program it names still needs `exec` to be spawned.)
-        "env_var" | "env_get" | "env_set" | "env_arg0" | "env_args" | "env_args_bytes" | "env_vars" | "os_cwd" | "os_exe"
+        "env_var" | "env_get" | "env_set" | "env_arg0" | "env_args" | "env_args_bytes" | "env_vars" | "env_vars_bytes" | "os_cwd" | "os_exe"
         // wolf-lang#240 (#233): the core count is machine state that differs
         // per host — `env`, with the rest of the process-context reads.
         | "os_cpus"
