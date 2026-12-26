@@ -241,6 +241,7 @@ fn bytes_cross_unchanged_and_nothing_is_nothing() {
          set bytes: true\n\
          inherits by default: true\n\
          from nothing: true\n\
+         listing handed on: true, 0 missing\n\
          nothing: <status 0>\n\
          the parent's path: <not_found>",
     );

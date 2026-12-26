@@ -110,6 +110,18 @@ fn main() -> !int {
     let two = told("/usr/bin/env", List[str](), ["WL_A=1", "WL_B=2"], 1)
     print("inherits by default: {holds(full, raw("WL_KEEP=kept"))}")
     print("from nothing: {two == "WL_A=1\nWL_B=2\nstatus 0" || two == "WL_B=2\nWL_A=1\nstatus 0"}")
+    // The program's own listing (`[os.env.bytes]`), handed on to a child
+    // that starts from nothing, is the block it would have inherited.
+    let listed = env_vars_bytes()
+    let inherited = told_bytes("/usr/bin/env", List[str](), List[List[byte]](), 0)
+    let handed = told_bytes("/usr/bin/env", List[str](), listed, 1)
+    var missing = 0
+    for one in listed {
+        if !holds(handed, one) {
+            missing += 1
+        }
+    }
+    print("listing handed on: {handed.len == inherited.len}, {missing} missing")
     // E9: no entries at all; the program is found on the default path.
     env_set("PATH", "/nowhere")?
     print("nothing: <{told("env", List[str](), List[str](), 1)}>")
