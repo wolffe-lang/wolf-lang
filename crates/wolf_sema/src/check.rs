@@ -5497,6 +5497,10 @@ impl<'a> Checker<'a> {
             if let Some(expr) = i.expr() {
                 let t = self.synth_expr(expr)?;
                 self.hole_ok(expr.span, t)?;
+                if matches!(self.kind_of(t), TyKind::Row { .. }) {
+                    self.diags
+                        .push(Diagnostic::warning(codes::W0605, expr.span, "caught tag"));
+                }
                 if i.format_spec().is_none()
                     && matches!(self.kind_of(t), TyKind::ErrUnion(..) | TyKind::Var(_))
                 {
