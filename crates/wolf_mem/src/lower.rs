@@ -8265,7 +8265,7 @@ impl<'t> Lowerer<'t> {
                 if let Some(cond) = guard.nodes().find(|n| wolf_ast::is_expr_kind(n.kind)) {
                     let seen = self.region_ends.len();
                     self.eval_value(cond)?;
-                    if self.region_ends.len() > seen {
+                    if self.region_ends.len() < seen {
                         let failed = self.new_block();
                         let passed = self.new_block();
                         self.goto(self.cur, failed);
