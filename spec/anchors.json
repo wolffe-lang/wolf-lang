@@ -565,6 +565,7 @@
     "os.proc.adopt.stream": "11-os.md",
     "os.proc.chroot": "11-os.md",
     "os.proc.core": "11-os.md",
+    "os.proc.env": "11-os.md",
     "os.proc.exe": "11-os.md",
     "os.proc.exec": "11-os.md",
     "os.proc.fds": "11-os.md",
