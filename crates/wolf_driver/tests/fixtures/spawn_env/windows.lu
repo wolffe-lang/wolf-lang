@@ -1,0 +1,58 @@
+//! member: false
+//! `[os.proc.env]` on windows, which gives a child its environment and
+//! nothing else: a child's status is all it can be asked for, so each is a
+//! `cmd` that ends with 7 when it sees what it should.
+//! `spawn_env_lanes.rs` sets `WL_KEEP` to `kept` and `WL_OLD` to `old`.
+
+fn raw(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() {
+        (mut out).push(b)
+    }
+    out
+}
+
+fn asked(cmd: str, test: List[str], env: List[str], how: int) -> str {
+    var list = List[List[byte]]()
+    for e in env {
+        (mut list).push(raw(e))
+    }
+    var args = ["/d", "/c", "if"]
+    for t in test {
+        (mut args).push(t)
+    }
+    (mut args).push("exit")
+    (mut args).push("7")
+    var row = ""
+    let h = os_spawn_env(cmd, args, list, how, -1, List[int](), -1, -1, 0) else |e| {
+        row = "{e}"
+        -1
+    }
+    if h < 0 {
+        return row
+    }
+    let st = os_wait(h) else |_| -99
+    "{st}"
+}
+
+fn main() -> !int {
+    let cmd = env_get("ComSpec")?
+    let none = List[str]()
+    print("set: {asked(cmd, ["%WL_NEW%==1"], ["WL_NEW=1"], 0)}")
+    print("not after: {asked(cmd, ["not", "defined", "WL_NEW"], none, 0)}")
+    print("inherited: {asked(cmd, ["%WL_KEEP%==kept"], ["WL_NEW=1"], 0)}")
+    print("another case: {asked(cmd, ["%WL_OLD%==9"], ["wl_old=9"], 0)}")
+    print("removed: {asked(cmd, ["not", "defined", "WL_OLD"], ["WL_OLD"], 0)}")
+    print("from nothing: {asked(cmd, ["not", "defined", "WL_KEEP"], none, 1)}")
+    print("control: {asked(cmd, ["not", "defined", "WL_KEEP"], none, 0)}")
+    var bad = raw("WL_NEW=")
+    (mut bad).push(255 as byte)
+    var list = List[List[byte]]()
+    (mut list).push(bad)
+    let h = os_spawn_env(cmd, none, list, 0, -1, List[int](), -1, -1, 0) else |e| {
+        print("not text: {e}")
+        -1
+    }
+    print("started: {h >= 0}")
+    0
+}
