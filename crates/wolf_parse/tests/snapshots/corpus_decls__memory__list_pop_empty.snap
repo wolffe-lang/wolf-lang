@@ -2,4 +2,4 @@
 source: crates/wolf_parse/tests/corpus_decls.rs
 expression: dump
 ---
-FnDecl 595..1052 name=main body=Block
+FnDecl 612..1069 name=main body=Block
