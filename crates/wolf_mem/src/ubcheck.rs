@@ -14646,7 +14646,7 @@ impl<'t> Machine<'t> {
             let mut payload = Vec::new();
             for a in d.args().into_iter().flat_map(|l| l.args()) {
                 if let Some(v) = Arg::value(a) {
-                    payload.push(val!(self.eval_bound_value(v)));
+                    payload.push(val!(self.eval(v)));
                 }
             }
             let variant = cs.map(|c| c.callee.clone()).unwrap_or_default();
