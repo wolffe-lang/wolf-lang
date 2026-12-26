@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A List index or slice reads the list its operands leave in place**
+  (wolf-lang#1529). If `xs` was `[1, 2, 3, 4]`, `xs[{ xs = [9, 8]; 1 }]`
+  now reads `8` on native and release rather than `2`. A slice
+  `xs[{ xs = [9, 8]; 0 }..4]` now traps `bounds` on all three compiler
+  tiers. A direct store also follows a replacement made by its right-hand
+  side, as `[mem.model.place.rhs]` requires. Each operand still runs once.
 - `os_name`, `os_arch`, `os_signal_text` and `os_error_text` no longer
   spend the current region's byte budget on the checked machine. Their
   text lives in the process root, as on native and release builds

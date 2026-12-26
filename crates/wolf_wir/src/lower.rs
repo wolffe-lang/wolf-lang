@@ -20339,9 +20339,6 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             return Err(refuse("List elements without a flat layout", span));
         }
         let op = d.op().map(|t| t.kind).unwrap_or(SyntaxKind::Eq);
-        let Some(hdr) = flow_val!(self.lower_expr(recv)) else {
-            return Err(refuse("a valueless List receiver", recv.span));
-        };
         let ix = b
             .args()
             .into_iter()
@@ -20349,6 +20346,14 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             .filter_map(Arg::value)
             .next()
             .ok_or_else(|| refuse("an index without an operand", span))?;
+        let Some(vx) = d.value() else {
+            return Ok(Flow::Val(None));
+        };
+        // `[mem.model.place.rhs]`: save the indices now, not the address.
+        let read_only = endpoints_only_read(ix) && endpoints_only_read(vx);
+        let Some(source) = self.list_source(recv, read_only)? else {
+            return Ok(Flow::Diverged);
+        };
         let Some(idx) = flow_val!(self.lower_expr(ix)) else {
             return Err(refuse("a valueless List index", ix.span));
         };
@@ -20362,17 +20367,30 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         } else {
             idx
         };
-        let Some(vx) = d.value() else {
-            return Ok(Flow::Val(None));
-        };
         // s255 (`[mem.region.outer-write]`): `xs[i] = copy e` into an
         // outer list materializes the element in the list's own region.
         let root = self.place_root_name(recv);
-        self.aim_copy(root, vx, Some((hdr, false)));
+        if self.is_copy_prefix(vx)
+            && root
+                .as_deref()
+                .is_some_and(|name| self.outer_scope_target(name).is_some())
+        {
+            // The destination region is needed for the copy itself. Do not
+            // retain this header across evaluation of the right-hand side.
+            let Some(target) = self.list_header(&source)? else {
+                return Ok(Flow::Diverged);
+            };
+            self.aim_copy(root, vx, Some((target, false)));
+        } else {
+            self.copy_target = None;
+        }
         let rhs = flow_val!(self.lower_expr(vx));
         self.copy_target = None;
         let Some(rhs) = rhs else {
             return Err(refuse("assignment of a valueless expression", vx.span));
+        };
+        let Some(hdr) = self.list_header(&source)? else {
+            return Ok(Flow::Diverged);
         };
         // One bounds check for the whole statement: `l[i] op= v` reads
         // and writes the SAME element, so the read's check dominates
