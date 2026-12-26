@@ -217,9 +217,11 @@ fn add_writes_a_manifest_that_reads_back() {
 #[cfg(windows)]
 #[test]
 fn add_writes_a_manifest_that_reads_back() {
-    eprintln!(
-        "SKIP add-reads-back: a Windows directory name cannot hold a quote, and a backslash \
-         is its separator; the wolf_pkg round trip holds the same values on every host"
+    lane_exit::absent(
+        lane_exit::Scope::Whole,
+        "unix",
+        "add-reads-back: a Windows directory name cannot hold a quote, and a backslash \
+         is its separator; the wolf_pkg round trip holds the same values on every host",
     );
 }
 
@@ -361,7 +363,11 @@ fn git_available() -> bool {
 #[test]
 fn git_dep_pins_and_tamper_fails_e1506() {
     if !git_available() {
-        eprintln!("SKIP git integrity: no git on PATH");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "git",
+            "git integrity: no git on PATH",
+        );
         return;
     }
     let dir = stage("pkg_git", "dogfood");
@@ -479,7 +485,7 @@ fn git_in(repo: &Path, args: &[&str]) {
 #[test]
 fn vendor_builds_offline_and_vendor_tamper_fails_e1506() {
     if !git_available() {
-        eprintln!("SKIP vendor: no git on PATH");
+        lane_exit::absent(lane_exit::Scope::Whole, "git", "vendor: no git on PATH");
         return;
     }
     let dir = stage("pkg_vendor", "dogfood");
@@ -556,7 +562,7 @@ fn vendor_builds_offline_and_vendor_tamper_fails_e1506() {
 #[test]
 fn diamond_with_two_majors_resolves_and_sum_is_byte_stable() {
     if !git_available() {
-        eprintln!("SKIP diamond: no git on PATH");
+        lane_exit::absent(lane_exit::Scope::Whole, "git", "diamond: no git on PATH");
         return;
     }
     let dir = stage("pkg_diamond", "dogfood");
@@ -658,7 +664,7 @@ fn diamond_with_two_majors_resolves_and_sum_is_byte_stable() {
 #[test]
 fn publish_log_round_trip_and_tamper_fails() {
     if !git_available() {
-        eprintln!("SKIP publish: no git on PATH");
+        lane_exit::absent(lane_exit::Scope::Whole, "git", "publish: no git on PATH");
         return;
     }
     let dir = stage("pkg_publish", "dogfood");

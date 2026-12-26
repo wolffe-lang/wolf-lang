@@ -185,7 +185,11 @@ fn the_host_names_itself() {
                     std::env::var_os("GITHUB_ACTIONS").is_none(),
                     "no hostname program at /bin/hostname or /usr/bin/hostname on CI"
                 );
-                loud("SKIP: the_host_names_itself: no hostname program at /bin or /usr/bin");
+                lane_exit::absent(
+                    lane_exit::Scope::Part,
+                    "hostname",
+                    "the_host_names_itself: no hostname program at /bin or /usr/bin",
+                );
             }
         }
         format!("name={name}\nbytes={}\n", name.len())
@@ -291,10 +295,11 @@ mod in_a_container {
             "WOLF_JOBWAIT_REQUIRE_CONTAINER is set and no engine ran {} — {test} did not run: {why:?}",
             image()
         );
-        loud(&format!(
-            "SKIP: {test}: no container engine ran {} ({why:?})",
-            image()
-        ));
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "container",
+            &format!("{test}: no container engine ran {} ({why:?})", image()),
+        );
         None
     }
 
@@ -370,9 +375,13 @@ mod in_a_container {
                     std::env::var_os("WOLF_JOBWAIT_REQUIRE_CONTAINER").is_none(),
                     "{test} {machine}: the {engine} container may not rename itself ({line})"
                 );
-                loud(&format!(
-                    "SKIP: {test} {machine}: the {engine} container may not rename itself ({line})"
-                ));
+                lane_exit::absent(
+                    lane_exit::Scope::Part,
+                    "container-rename",
+                    &format!(
+                        "{test} {machine}: the {engine} container may not rename itself ({line})"
+                    ),
+                );
                 continue;
             }
             ran += 1;
@@ -419,9 +428,11 @@ mod in_a_container {
                     std::env::var_os("WOLF_JOBWAIT_REQUIRE_CONTAINER").is_none(),
                     "{test}: no sethostname(2) number known for {arch}"
                 );
-                loud(&format!(
-                    "SKIP: {test}: no sethostname(2) number known for {arch}"
-                ));
+                lane_exit::absent(
+                    lane_exit::Scope::Whole,
+                    "sethostname",
+                    &format!("{test}: no sethostname(2) number known for {arch}"),
+                );
                 return;
             }
         };

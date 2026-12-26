@@ -10,7 +10,13 @@ pub fn absent(row: &str, reason: &str) -> Result<(), String> {
     let required = std::env::var_os("WOLF_DWARF_REQUIRE").is_some();
     match verdict(required, row, reason) {
         Ok(skip) => {
+            // The recorder's line, and the count (`lane_exit`).
             eprintln!("{skip}");
+            crate::lane_exit::absent(
+                crate::lane_exit::Scope::Part,
+                "debug-tools",
+                &format!("{row}: {reason}"),
+            );
             Ok(())
         }
         Err(error) => {

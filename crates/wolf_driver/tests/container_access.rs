@@ -287,13 +287,17 @@ fn main() -> !int {
         .arg(dir.join("daxpy.opt.ll"))
         .output();
     let Ok(opt) = opt else {
-        eprintln!("SKIP: no clang on this host");
+        lane_exit::absent(lane_exit::Scope::Whole, "clang", "no clang on this host");
         return;
     };
     if !opt.status.success() {
-        eprintln!(
-            "SKIP: clang cannot read the module: {}",
-            String::from_utf8_lossy(&opt.stderr).trim()
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "clang",
+            &format!(
+                "clang cannot read the module: {}",
+                String::from_utf8_lossy(&opt.stderr).trim()
+            ),
         );
         return;
     }

@@ -23,7 +23,6 @@ fn indexed_read_keeps_the_callers_field() {
             .output()
             .expect("wolf runs");
         if lane != "--checked" && unavailable(&out, lane) {
-            eprintln!("SKIP: indexed_read_keeps_the_callers_field {lane}");
             continue;
         }
         assert!(out.status.success(), "{lane}: {out:?}");
@@ -44,7 +43,11 @@ fn fault_run(dir: &Path, exe: &str, depth: &str, fallback: bool) -> Option<Outpu
     };
     if cfg!(target_os = "macos") {
         if std::env::var_os("GITHUB_ACTIONS").is_none() {
-            eprintln!("SKIP: stack_overflow on macOS requires a disposable CI runner");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "disposable-runner",
+                "stack_overflow on macOS requires a disposable CI runner",
+            );
             return None;
         }
         return Some(
@@ -86,7 +89,11 @@ fn fault_run(dir: &Path, exe: &str, depth: &str, fallback: bool) -> Option<Outpu
         std::env::var_os("WOLF_JOBWAIT_REQUIRE_CONTAINER").is_none(),
         "s256 stack_overflow: required container unavailable"
     );
-    eprintln!("SKIP: stack_overflow: no container ran {image}");
+    lane_exit::absent(
+        lane_exit::Scope::Part,
+        "container",
+        &format!("stack_overflow: no container ran {image}"),
+    );
     None
 }
 
@@ -113,7 +120,6 @@ fn stack_overflow_is_named_on_both_tiers_and_threads() {
             }
             let out = build.output().unwrap();
             if unavailable(&out, tier) {
-                eprintln!("SKIP: stack_overflow {tier}");
                 continue;
             }
             assert!(out.status.success(), "{fixture}/{tier} build: {out:?}");

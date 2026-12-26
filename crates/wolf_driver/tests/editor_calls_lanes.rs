@@ -485,8 +485,12 @@ fn build_shim(dir: &Path) -> Option<(PathBuf, &'static str)> {
                 std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true"),
                 "CI's runner carries a C compiler and the save's fault shim did not build: {why}"
             );
-            eprintln!(
-                "SKIP: no C compiler built the save's fault shim ({why}) — the witness did not run"
+            lane_exit::absent(
+                lane_exit::Scope::Whole,
+                "cc",
+                &format!(
+                    "no C compiler built the save's fault shim ({why}) — the witness did not run"
+                ),
             );
             None
         }

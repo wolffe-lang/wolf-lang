@@ -24,6 +24,7 @@
 mod lane_exit;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux {
+    use super::lane_exit;
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::process::CommandExt;
@@ -123,9 +124,12 @@ mod linux {
 
     /// A skipped cell set: loud, counted, and a failure under REQUIRE.
     fn skip(link: &str, why: &str) {
-        let line = format!("SKIP static_entry {link}: {why} (4 readers x 2 tiers = 8 cells)");
-        eprintln!("{line}");
-        assert!(!required(), "{line}; WOLF_STATIC_ENTRY_REQUIRE=1");
+        let line = format!("{link}: {why} (4 readers x 2 tiers = 8 cells)");
+        assert!(
+            !required(),
+            "static_entry {line}; WOLF_STATIC_ENTRY_REQUIRE=1"
+        );
+        lane_exit::absent(lane_exit::Scope::Whole, "static-linker", &line);
     }
 
     fn root() -> PathBuf {
@@ -162,7 +166,7 @@ mod linux {
         std::fs::create_dir_all(dir.join("obj")).unwrap();
         let src = dir.join("main.lu");
         std::fs::write(&src, r.source).unwrap();
-        let mut cmd = Command::new(super::lane_exit::wolf());
+        let mut cmd = Command::new(lane_exit::wolf());
         cmd.arg("build")
             .arg(&src)
             .args(["--no-cache", "--emit=obj", "-o"])
@@ -203,7 +207,7 @@ mod linux {
         if let Some(p) = std::env::var_os("WOLF_RT_LIB").filter(|v| !v.is_empty()) {
             return PathBuf::from(p);
         }
-        Path::new(super::lane_exit::wolf())
+        Path::new(lane_exit::wolf())
             .parent()
             .unwrap()
             .join("libwolf_rt.a")
@@ -316,7 +320,11 @@ mod linux {
             let o = match built {
                 Ok(o) => o,
                 Err(e) if e.contains("clang") && !required() => {
-                    eprintln!("SKIP static_entry {label}: release tier unavailable: {e}");
+                    lane_exit::absent(
+                        lane_exit::Scope::Part,
+                        "release",
+                        &format!("static_entry {label}: release tier unavailable: {e}"),
+                    );
                     skipped += 1;
                     continue;
                 }

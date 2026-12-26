@@ -183,10 +183,14 @@ fn compiled(entry: &Path, release: bool) -> Option<Obs> {
     );
     let obs = parse_obs(&out.stdout, &out.stderr, "the compiled observation");
     if obs.verdict == "unsupported" {
-        eprintln!(
-            "SKIP: the {what} lane declines {} on this host: {}",
-            entry.display(),
-            obs.stderr.trim()
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "construct",
+            &format!(
+                "the {what} lane declines {} on this host: {}",
+                entry.display(),
+                obs.stderr.trim()
+            ),
         );
         return None;
     }

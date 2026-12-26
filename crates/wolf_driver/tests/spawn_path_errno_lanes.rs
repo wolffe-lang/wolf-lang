@@ -83,7 +83,11 @@ fn collect(tier: &str) -> Option<Runs> {
             let linker = std::env::var_os("WOLF_TEST_STATIC_LINKER");
             let rt = std::env::var_os("WOLF_TEST_STATIC_RT");
             if linker.is_none() && rt.is_none() {
-                eprintln!("SKIP: static: set WOLF_TEST_STATIC_LINKER and WOLF_TEST_STATIC_RT");
+                lane_exit::absent(
+                    lane_exit::Scope::Part,
+                    "static-linker",
+                    "static: set WOLF_TEST_STATIC_LINKER and WOLF_TEST_STATIC_RT",
+                );
                 return None;
             }
             b.arg("--linker")

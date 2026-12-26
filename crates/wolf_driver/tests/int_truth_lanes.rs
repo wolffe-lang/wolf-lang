@@ -227,7 +227,7 @@ fn run_all(jobs: &[Job]) -> (Vec<String>, Vec<String>) {
 fn report_skips(skips: &[String]) {
     if let Some(first) = skips.first() {
         eprintln!(
-            "SKIP: {} program-lanes could not run on this host (the s59 pattern); first: {first}",
+            "{} program-lanes could not run on this host (the s59 pattern); first: {first}",
             skips.len()
         );
     }

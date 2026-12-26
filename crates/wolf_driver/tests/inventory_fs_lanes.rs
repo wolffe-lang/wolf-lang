@@ -501,9 +501,13 @@ fn fs_cursor_raw_names() {
     let errno = result.as_ref().err().and_then(std::io::Error::raw_os_error);
     match raw_admission(errno, &filesystem) {
         RawAdmission::Skip => {
-            eprintln!(
-                "SKIP {row} reason=fixture-filesystem-rejects-invalid-utf8 filesystem={filesystem} errno={}",
-                errno.unwrap()
+            lane_exit::absent(
+                lane_exit::Scope::Whole,
+                "raw-names",
+                &format!(
+                    "{row} reason=fixture-filesystem-rejects-invalid-utf8 filesystem={filesystem} errno={}",
+                    errno.unwrap()
+                ),
             );
             return;
         }

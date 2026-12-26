@@ -75,8 +75,10 @@ fn frame(dis: &str, name: &str) -> u64 {
 #[test]
 fn read_lends_do_not_reserve_a_struct_sized_frame() {
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
-        eprintln!(
-            "SKIP: frame disassembler gate runs on Linux and macOS; semantic rows run on every host"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "frame disassembler gate runs on Linux and macOS; semantic rows run on every host",
         );
         return;
     }

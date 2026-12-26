@@ -75,7 +75,7 @@ fn records(path: &Path, what: &str) -> Vec<(&'static str, serde_json::Value)> {
         .expect("run lupin");
     let record = record_of(&out, &format!("lupin {what}"));
     if without_the_pair(&record) {
-        eprintln!("SKIP: lupin {what}: 0.1.64 has no float bits pair");
+        eprintln!("lupin {what}: 0.1.64 has no float bits pair");
     } else {
         eprintln!(
             "lupin {what}: ran {} at {}",

@@ -224,7 +224,6 @@ fn t06_witness_into_dev_full_keeps_its_bytes() {
         }
         let out = build.output().unwrap();
         if unavailable(&out, tier) {
-            eprintln!("SKIP: t06_witness_into_dev_full_keeps_its_bytes {tier}");
             continue;
         }
         assert!(out.status.success(), "{tier} build: {out:?}");

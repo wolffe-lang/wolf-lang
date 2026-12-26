@@ -48,7 +48,11 @@ fn text(b: &[u8]) -> String {
 #[test]
 fn an_early_return_mut_helper_inlines_and_every_tier_agrees() {
     if OFF_MATRIX {
-        eprintln!("SKIP: the release tier does not target this host");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "release",
+            "the release tier does not target this host",
+        );
         return;
     }
     let dir = scratch("early");
@@ -144,7 +148,11 @@ fn frame(dis: &str, name: &str) -> u64 {
 #[test]
 fn a_lending_holder_copies_no_more_than_its_twin() {
     if !cfg!(any(target_os = "linux", target_os = "macos")) || OFF_MATRIX {
-        eprintln!("SKIP: the frame reading runs on the release tier's Linux and macOS hosts");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "release",
+            "the frame reading runs on the release tier's Linux and macOS hosts",
+        );
         return;
     }
     let dir = scratch("holder");

@@ -51,8 +51,10 @@ fn runs(name: &str, source: &str, stdout: &str) {
     if std::env::var_os("WOLF_HEADER_RELEASE").is_some() {
         machines.push("--release");
     } else {
-        eprintln!(
-            "SKIP: {name} release backend not selected; set WOLF_HEADER_RELEASE to measure it"
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "release-headers",
+            &format!("{name} release backend not selected; set WOLF_HEADER_RELEASE to measure it"),
         );
     }
     for machine in machines {

@@ -903,7 +903,11 @@ fn growth_kb(form: &str, body: &str, release: bool) -> Option<u64> {
 /// 100,000 calls add no more than two pages, on both compiled tiers.
 fn pages_stay(form: &str, body: &str) {
     if !cfg!(target_os = "linux") {
-        eprintln!("SKIP pages {form}: the witness reads /proc/self/smaps_rollup (linux only)");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linux",
+            &format!("pages {form}: the witness reads /proc/self/smaps_rollup (linux only)"),
+        );
         return;
     }
     let grew: Vec<_> = [false, true]

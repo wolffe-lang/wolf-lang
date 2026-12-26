@@ -251,18 +251,21 @@ fn engine(row: &str) -> Option<String> {
         "WOLF_RESOLVER_REQUIRE_CONTAINER is set and no engine ran {} — {row} did not run: {why:?}",
         image()
     );
-    loud(&format!(
-        "SKIP: {row}: no container engine ran {} ({why:?})",
-        image()
-    ));
+    lane_exit::absent(
+        lane_exit::Scope::Whole,
+        "container",
+        &format!("{row}: no container engine ran {} ({why:?})", image()),
+    );
     None
 }
 
 #[cfg(not(target_os = "linux"))]
 fn engine(row: &str) -> Option<String> {
-    loud(&format!(
-        "SKIP: {row}: the resolver rows run only in a linux container"
-    ));
+    lane_exit::absent(
+        lane_exit::Scope::Whole,
+        "linux",
+        &format!("{row}: the resolver rows run only in a linux container"),
+    );
     None
 }
 

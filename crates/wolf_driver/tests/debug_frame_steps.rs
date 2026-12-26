@@ -92,7 +92,11 @@ fn supported(row: &str) -> bool {
     )) {
         true
     } else {
-        eprintln!("SKIP {row} reason=requires x86-64 Linux or arm64 macOS");
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "debugger-host",
+            &format!("{row} reason=requires x86-64 Linux or arm64 macOS"),
+        );
         false
     }
 }
@@ -485,7 +489,11 @@ fn variadic_host(row: &str) -> bool {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         true
     } else {
-        eprintln!("SKIP {row} reason=owned variadic ABI supports x86-64 Linux only, not this host");
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "linux-x86-64",
+            &format!("{row} reason=owned variadic ABI supports x86-64 Linux only, not this host"),
+        );
         false
     }
 }
@@ -838,7 +846,11 @@ fn run_case(root: &str, shape: Shape, name: &str, required: &[&str]) {
         supported(name)
     }) {
         if leaf {
-            eprintln!("SKIP dwarf-frame-three-frames reason=unsupported debugger host");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "debugger-host",
+                "dwarf-frame-three-frames reason=unsupported debugger host",
+            );
         }
         return;
     }
@@ -854,8 +866,10 @@ fn run_case(root: &str, shape: Shape, name: &str, required: &[&str]) {
     if leaf {
         match &result {
             Ok(true) => println!("PASS dwarf-frame-three-frames"),
-            Ok(false) => eprintln!(
-                "SKIP dwarf-frame-three-frames reason=debugger unavailable or launch permission refused"
+            Ok(false) => lane_exit::absent(
+                lane_exit::Scope::Part,
+                "debugger",
+                "dwarf-frame-three-frames reason=debugger unavailable or launch permission refused",
             ),
             Err(_) => eprintln!("FAIL dwarf-frame-three-frames"),
         }

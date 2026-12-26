@@ -149,13 +149,19 @@ fn executable_carries_wolf_debug_sections() {
 #[test]
 fn gdb_breaks_steps_and_prints() {
     if cfg!(windows) {
-        eprintln!(
-            "SKIP: debugger transcripts on windows are s60's (DWARF-in-COFF + lldb) — the s60a bring-up links wolf's DWARF but reads none of it"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "debugger transcripts on windows are s60's (DWARF-in-COFF + lldb) — the s60a bring-up links wolf's DWARF but reads none of it",
         );
         return;
     }
     if Command::new("gdb").arg("--version").output().is_err() {
-        eprintln!("SKIP: gdb not installed (required on the linux CI lane)");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "gdb",
+            "gdb not installed (required on the linux CI lane)",
+        );
         return;
     }
     let Some(exe) = build_fixture("dwarf_gdb", DEBUGGABLE) else {
@@ -267,7 +273,11 @@ fn native_two_modules_share_an_item_name() {
 #[test]
 fn gdb_steps_hello_lu() {
     if Command::new("gdb").arg("--version").output().is_err() {
-        eprintln!("SKIP: gdb not installed (required on the linux CI lane)");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "gdb",
+            "gdb not installed (required on the linux CI lane)",
+        );
         return;
     }
     let hello = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/hello.lu");
@@ -333,13 +343,19 @@ fn gdb_steps_hello_lu() {
 #[test]
 fn lldb_breaks_steps_and_prints() {
     if cfg!(windows) {
-        eprintln!(
-            "SKIP: debugger transcripts on windows are s60's (DWARF-in-COFF + lldb) — the s60a bring-up links wolf's DWARF but reads none of it"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "debugger transcripts on windows are s60's (DWARF-in-COFF + lldb) — the s60a bring-up links wolf's DWARF but reads none of it",
         );
         return;
     }
     if Command::new("lldb").arg("--version").output().is_err() {
-        eprintln!("SKIP: lldb not installed (required on the macOS CI lane)");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "lldb",
+            "lldb not installed (required on the macOS CI lane)",
+        );
         return;
     }
     let Some(exe) = build_fixture("dwarf_lldb", DEBUGGABLE) else {
@@ -393,13 +409,19 @@ fn lldb_breaks_steps_and_prints() {
 #[test]
 fn lldb_steps_hello_lu() {
     if cfg!(windows) {
-        eprintln!(
-            "SKIP: debugger transcripts on windows are s60's (DWARF-in-COFF + lldb) — the s60a bring-up links wolf's DWARF but reads none of it"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "debugger transcripts on windows are s60's (DWARF-in-COFF + lldb) — the s60a bring-up links wolf's DWARF but reads none of it",
         );
         return;
     }
     if Command::new("lldb").arg("--version").output().is_err() {
-        eprintln!("SKIP: lldb not installed (required on the macOS CI lane)");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "lldb",
+            "lldb not installed (required on the macOS CI lane)",
+        );
         return;
     }
     let hello = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/hello.lu");

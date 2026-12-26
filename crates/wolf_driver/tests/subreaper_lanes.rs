@@ -220,10 +220,14 @@ fn linux_place(test: &str) -> Option<Place> {
         image()
     );
     for machine in MACHINES {
-        loud(&format!(
-            "SKIP: {test} {machine}: no container engine ran {} ({why:?})",
-            image()
-        ));
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "container",
+            &format!(
+                "{test} {machine}: no container engine ran {} ({why:?})",
+                image()
+            ),
+        );
     }
     None
 }

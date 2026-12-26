@@ -461,7 +461,11 @@ fn isatty_is_true_under_a_pty() {
     let entry = fixture("isatty.lu");
     let dir = scratch("isatty_pty");
     let Some(_) = under_script(&["true".to_string()]) else {
-        eprintln!("SKIP: no script(1) on this host — the pty leg is absent");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "script",
+            "no script(1) on this host — the pty leg is absent",
+        );
         return;
     };
     let script_obs = |argv: Vec<String>, what: &str| -> Obs {

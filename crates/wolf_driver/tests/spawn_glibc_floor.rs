@@ -445,9 +445,11 @@ fn image_cells() -> Option<(String, Vec<(String, Line)>)> {
             std::env::var_os("WOLF_GLIBC_FLOOR_REQUIRE").is_none(),
             "WOLF_GLIBC_FLOOR_REQUIRE is set but WOLF_GLIBC_FLOOR_ENGINE or WOLF_GLIBC_FLOOR_IMAGES is not"
         );
-        eprintln!(
-            "SKIP: spawn_starts_on_older_glibc: no WOLF_GLIBC_FLOOR_ENGINE and WOLF_GLIBC_FLOOR_IMAGES, \
-             so the older-glibc images did not run on this box"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "glibc-floor-images",
+            "spawn_starts_on_older_glibc: no WOLF_GLIBC_FLOOR_ENGINE and WOLF_GLIBC_FLOOR_IMAGES, \
+             so the older-glibc images did not run on this box",
         );
         return None;
     };
@@ -552,8 +554,10 @@ fn spawn_asks_for_no_pidfd() {
             std::env::var_os("WOLF_SYSCALL_REQUIRE_STRACE").is_none(),
             "WOLF_SYSCALL_REQUIRE_STRACE is set and there is no strace on PATH"
         );
-        eprintln!(
-            "SKIP: spawn_asks_for_no_pidfd: no strace on PATH, so the spawn was not traced on this box"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "strace",
+            "spawn_asks_for_no_pidfd: no strace on PATH, so the spawn was not traced on this box",
         );
         return;
     }
@@ -902,9 +906,13 @@ fn std_pidfd_references_are_known() {
     );
     let arch = std::env::consts::ARCH;
     let Some(recorded) = recorded_holders(arch) else {
-        eprintln!(
-            "SKIP: std_pidfd_references_are_known: no holders recorded for {arch}, so this \
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "pidfd-record",
+            &format!(
+                "std_pidfd_references_are_known: no holders recorded for {arch}, so this \
              target's std was not read"
+            ),
         );
         return;
     };
@@ -930,9 +938,13 @@ fn std_pidfd_references_are_known() {
         })
     });
     let Some(rlib) = rlib else {
-        eprintln!(
-            "SKIP: std_pidfd_references_are_known: no std rlib under {} ({version})",
-            lib.display()
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "std-rlib",
+            &format!(
+                "std_pidfd_references_are_known: no std rlib under {} ({version})",
+                lib.display()
+            ),
         );
         return;
     };

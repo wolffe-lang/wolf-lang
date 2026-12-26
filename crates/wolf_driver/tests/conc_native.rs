@@ -92,9 +92,13 @@ fn native_tier(file: &str, seed: Option<u64>, midend: bool, release: bool) -> Op
     // construct yet (windows without its task layer) refuses by name —
     // the same loud skip; lane-coverage counts the row in its residue.
     if rec["verdict"] == "unsupported" && stderr.contains("windows-native serves no") {
-        eprintln!(
-            "SKIP: the native lane refuses this construct by name on this host: {}",
-            stderr.trim()
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "construct",
+            &format!(
+                "the native lane refuses this construct by name on this host: {}",
+                stderr.trim()
+            ),
         );
         return None;
     }

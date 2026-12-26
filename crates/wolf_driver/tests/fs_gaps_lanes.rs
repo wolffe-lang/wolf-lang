@@ -541,9 +541,13 @@ impl Place {
         let dir = scratch(test);
         if !cfg!(target_os = "linux") {
             if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-                eprintln!(
-                    "SKIP: {test}: not CI's throwaway runner — the fifo, lock and pipe rows run \
+                lane_exit::absent(
+                    lane_exit::Scope::Whole,
+                    "disposable-runner",
+                    &format!(
+                        "{test}: not CI's throwaway runner — the fifo, lock and pipe rows run \
                      off linux only there"
+                    ),
                 );
                 return None;
             }
@@ -584,9 +588,13 @@ impl Place {
             "WOLF_FORK_REQUIRE_CONTAINER is set and no engine ran {} — {test} did not run: {why:?}",
             image()
         );
-        eprintln!(
-            "SKIP: {test}: no container engine ran {} ({why:?}) — the rows did not run",
-            image()
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "container",
+            &format!(
+                "{test}: no container engine ran {} ({why:?}) — the rows did not run",
+                image()
+            ),
         );
         None
     }
@@ -723,7 +731,11 @@ fn every_place_lane(test: &str, name: &str, calls: &[&str], check: &dyn Fn(&str,
         test_cpus::subset(4, test)
     } else {
         if cfg!(target_os = "linux") {
-            eprintln!("SKIP: {test}: fewer than four cpus — the pinned rows did not run");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "four-cpus",
+                &format!("{test}: fewer than four cpus — the pinned rows did not run"),
+            );
         }
         None
     };

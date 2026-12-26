@@ -93,7 +93,6 @@ fn wolfgang_runs(fixture: &str) -> Vec<(String, String)> {
         }
         let out = run_in(b, &dir);
         if unavailable(&out, tier) {
-            eprintln!("SKIP: {fixture} {tier}: the host cannot run the tier");
             continue;
         }
         assert!(out.status.success(), "{fixture} {tier} build: {out:?}");

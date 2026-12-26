@@ -256,11 +256,15 @@ fn release_wolf() -> Option<PathBuf> {
     if exe.is_file() && rt.is_file() {
         Some(exe)
     } else {
-        eprintln!(
-            "SKIP: no release-profile wolf at {} — a debug-profile green is \
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "release-wolf",
+            &format!(
+                "no release-profile wolf at {} — a debug-profile green is \
              not evidence about wolf-lang#431 (see the module header), so \
              this witness does not run. `cargo xtask dist` produces it.",
-            exe.display()
+                exe.display()
+            ),
         );
         None
     }
@@ -422,10 +426,6 @@ fn every_lane_bounds_a_scope_handle_passed_as_a_parameter() {
             continue;
         }
         if refused_by_name(&b, lane) {
-            eprintln!(
-                "SKIP: the {lane} lane refuses this host by name: {}",
-                b.stderr.trim()
-            );
             skipped += 1;
             continue;
         }
@@ -492,7 +492,6 @@ fn a_task_capture_survives_a_scope_handle_passed_as_a_parameter() {
             "{lane}: the capture witness must not hang (wolf-lang#431)"
         );
         if refused_by_name(&b, lane) {
-            eprintln!("SKIP: the {lane} lane refuses this host by name");
             continue;
         }
         let rec: serde_json::Value =

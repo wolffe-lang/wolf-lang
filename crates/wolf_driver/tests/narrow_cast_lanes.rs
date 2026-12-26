@@ -303,7 +303,7 @@ fn every_integer_pair_keeps_or_traps_on_four_machines() {
     let skips = skips.into_inner().unwrap();
     if let Some(first) = skips.first() {
         eprintln!(
-            "SKIP: {} row-lanes could not run on this host (the s59 pattern); first: {first}",
+            "{} row-lanes could not run on this host (the s59 pattern); first: {first}",
             skips.len()
         );
     }

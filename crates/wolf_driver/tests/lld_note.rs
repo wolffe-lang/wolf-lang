@@ -35,8 +35,12 @@ fn lld_on_path() -> Option<PathBuf> {
 /// row cannot run.
 fn staged(case: &str) -> Option<PathBuf> {
     if !cfg!(target_os = "linux") {
-        eprintln!(
-            "SKIP {case}: the lld routing is Linux's (macOS links through Apple ld, Windows its own)"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linux",
+            &format!(
+                "{case}: the lld routing is Linux's (macOS links through Apple ld, Windows its own)"
+            ),
         );
         return None;
     }
@@ -45,7 +49,11 @@ fn staged(case: &str) -> Option<PathBuf> {
             std::env::var_os("WOLF_LLD_NOTE_REQUIRE").is_none(),
             "{case}: WOLF_LLD_NOTE_REQUIRE is set and no ld.lld is on PATH"
         );
-        eprintln!("SKIP {case}: no ld.lld on PATH");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "lld",
+            &format!("{case}: no ld.lld on PATH"),
+        );
         return None;
     }
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("s289_{case}"));

@@ -765,7 +765,11 @@ fn refusal_rows() -> Vec<(&'static str, String)> {
 #[test]
 fn every_refusal_by_name_with_the_hosts_number() {
     if as_root() {
-        eprintln!("SKIP: every_refusal_by_name: the test runs as root — these are a user's rows");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "ordinary-user",
+            "every_refusal_by_name: the test runs as root — these are a user's rows",
+        );
         return;
     }
     let dir = scratch("refusals");
@@ -854,9 +858,13 @@ fn engine(test: &str) -> Option<String> {
         "WOLF_JOBWAIT_REQUIRE_CONTAINER is set and no engine ran {} — {test} did not run: {why:?}",
         image()
     );
-    eprintln!(
-        "SKIP: {test}: no container engine ran {} ({why:?}) — the live witnesses did not run",
-        image()
+    lane_exit::absent(
+        lane_exit::Scope::Whole,
+        "container",
+        &format!(
+            "{test}: no container engine ran {} ({why:?}) — the live witnesses did not run",
+            image()
+        ),
     );
     None
 }

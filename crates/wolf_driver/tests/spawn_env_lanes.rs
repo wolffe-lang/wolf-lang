@@ -297,7 +297,6 @@ fn it_is_the_job_and_the_session_spawn_with_an_environment() {
     let dir = scratch("alike-child");
     // The child is a compiled program whatever machine starts it.
     let Some(child) = build("child", &dir, false) else {
-        eprintln!("SKIP: no native tier to build the child with");
         return;
     };
     on_every_machine(

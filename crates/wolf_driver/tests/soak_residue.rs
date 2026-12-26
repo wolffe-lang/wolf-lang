@@ -338,9 +338,11 @@ fn main() -> int {
 #[cfg(not(unix))]
 #[test]
 fn a_million_cycles_leave_resident_memory_flat() {
-    eprintln!(
-        "SKIP: the soak's connection leg needs unix-domain sockets, which this host's \
+    lane_exit::absent(
+        lane_exit::Scope::Whole,
+        "unix",
+        "the soak's connection leg needs unix-domain sockets, which this host's \
          runtime refuses by name ([os.net.unix]); the residue is gated here by \
-         wolf_rt's handle_residue allocator witness"
+         wolf_rt's handle_residue allocator witness",
     );
 }

@@ -335,8 +335,12 @@ fn parse_mark(case: &str, line: &str) -> Option<Mark> {
 /// elsewhere `None`, printed as a SKIP.
 fn marks(case: &str, src: &str, release: bool) -> Option<(Mark, Mark)> {
     if !cfg!(target_os = "linux") {
-        eprintln!(
-            "SKIP: {case}: the bounded-memory witness reads /proc/self/smaps_rollup (linux only)"
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "linux",
+            &format!(
+                "{case}: the bounded-memory witness reads /proc/self/smaps_rollup (linux only)"
+            ),
         );
         return None;
     }

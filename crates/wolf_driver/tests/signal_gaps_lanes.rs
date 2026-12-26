@@ -528,8 +528,12 @@ fn strace_or_skip(test: &str) -> Option<PathBuf> {
             std::env::var_os("WOLF_SYSCALL_REQUIRE_STRACE").is_none(),
             "{test}: WOLF_SYSCALL_REQUIRE_STRACE is set and there is no `strace` on PATH"
         );
-        eprintln!(
-            "SKIP: {test}: no `strace` on PATH (WOLF_SYSCALL_REQUIRE_STRACE makes this a failure)"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "strace",
+            &format!(
+                "{test}: no `strace` on PATH (WOLF_SYSCALL_REQUIRE_STRACE makes this a failure)"
+            ),
         );
     }
     found
@@ -742,9 +746,13 @@ impl Live {
         let dir = scratch(test);
         if cfg!(target_os = "macos") {
             if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-                eprintln!(
-                    "SKIP: {test}: not CI's throwaway runner — the live witnesses signal their \
+                lane_exit::absent(
+                    lane_exit::Scope::Whole,
+                    "disposable-runner",
+                    &format!(
+                        "{test}: not CI's throwaway runner — the live witnesses signal their \
                      own processes and run on macOS only there"
+                    ),
                 );
                 return None;
             }
@@ -796,9 +804,13 @@ impl Live {
              {why:?}",
             image()
         );
-        eprintln!(
-            "SKIP: {test}: no container engine ran {} ({why:?}) — the live witnesses did not run",
-            image()
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "container",
+            &format!(
+                "{test}: no container engine ran {} ({why:?}) — the live witnesses did not run",
+                image()
+            ),
         );
         None
     }
@@ -915,7 +927,11 @@ fn compiled_rows(live: &Live, entry: &Path, stem: &str, test: &str) -> Vec<(Stri
         test_cpus::subset(4, test)
     } else {
         if cfg!(target_os = "linux") {
-            eprintln!("SKIP: {test}: fewer than four cpus — the pinned rows did not run");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "four-cpus",
+                &format!("{test}: fewer than four cpus — the pinned rows did not run"),
+            );
         }
         None
     };
@@ -1180,16 +1196,22 @@ fn a_core_rides_the_status() {
     let piped = live.cores_piped();
     let mut legs = vec![("off", "ulimit -c 0", piped)];
     if cfg!(target_os = "macos") {
-        eprintln!("SKIP: core (on): macOS writes cores to /cores, outside the test's directory");
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "core-file",
+            "core (on): macOS writes cores to /cores, outside the test's directory",
+        );
     } else if piped {
         assert!(
             std::env::var_os("WOLF_CORE_REQUIRE").is_none(),
             "WOLF_CORE_REQUIRE is set and this host pipes cores to a program — the cores-on row \
              did not run"
         );
-        eprintln!(
-            "SKIP: core (on): this host's core_pattern pipes cores to a program, which would \
-             write the core outside the test's directory"
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "core-file",
+            "core (on): this host's core_pattern pipes cores to a program, which would \
+             write the core outside the test's directory",
         );
     } else {
         legs.push(("on", "ulimit -c unlimited", true));

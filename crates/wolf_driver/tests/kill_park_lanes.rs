@@ -119,7 +119,6 @@ fn every_lane(name: &str, compiled: &str, machine: &str) {
         }
         let out = run_in(b, &dir);
         if unavailable(&out, tier) {
-            eprintln!("SKIP: {name} {tier}: the host cannot run the tier");
             continue;
         }
         assert!(out.status.success(), "{name} {tier} build: {out:?}");

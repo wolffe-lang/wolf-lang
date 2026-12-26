@@ -490,7 +490,7 @@ fn instrumented_builds_are_marked_and_never_cached() {
     // binary and in no other.
     let stamp = "__wolf_rt_prof_init";
     let Some(gen_syms) = symbols(&dir.join("gen")) else {
-        eprintln!("SKIP: no `nm` on this host");
+        lane_exit::absent(lane_exit::Scope::Whole, "nm", "no `nm` on this host");
         return;
     };
     let plain_syms = symbols(&dir.join("plain")).expect("nm worked once");

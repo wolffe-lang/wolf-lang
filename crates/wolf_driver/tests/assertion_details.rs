@@ -23,7 +23,11 @@ fn nominal_equality_keeps_impl_semantics_and_both_values() {
     std::fs::write(&file, "struct P { x: int }\ntrait Eq { fn eq(self, other: Self) -> bool }\nimpl Eq for P {\n    fn eq(self, other: Self) -> bool { self.x != other.x }\n}\nfn test_failure() {\n    let a = P { x: 1 }\n    let b = P { x: 1 }\n    assert(a == b, \"the Eq impl rejected these values\")\n}\n").unwrap();
     for tier in [None, Some("--native"), Some("--release")] {
         if tier == Some("--release") && cfg!(windows) {
-            eprintln!("SKIP: the release tier is not supported on Windows");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "release",
+                "the release tier is not supported on Windows",
+            );
             continue;
         }
         let mut cmd = wolf();
@@ -72,7 +76,11 @@ fn assertion_diagnostics_do_not_charge_the_programs_region_budget() {
     std::fs::write(&file, "fn test_failure() {\n    region idle(cap: 0) {\n        assert(1 == 2, \"the assertion, not a formatting allocation\")\n    }\n}\n").unwrap();
     for tier in [None, Some("--native"), Some("--release")] {
         if tier == Some("--release") && cfg!(windows) {
-            eprintln!("SKIP: the release tier is not supported on Windows");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "release",
+                "the release tier is not supported on Windows",
+            );
             continue;
         }
         let mut cmd = wolf();
@@ -122,7 +130,11 @@ fn native_assertion_details_survive_unterminated_user_stderr() {
     std::fs::write(&file, "fn test_failure() {\n    eprint_raw(\"before failure\")\n    assert(false, \"a message with wolf-trap: overflow\")\n}\n").unwrap();
     for tier in ["--native", "--release"] {
         if tier == "--release" && cfg!(windows) {
-            eprintln!("SKIP: the release tier is not supported on Windows");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "release",
+                "the release tier is not supported on Windows",
+            );
             continue;
         }
         let out = wolf().arg("test").arg(tier).arg(&file).output().unwrap();
@@ -156,7 +168,11 @@ fn string_boolean_and_float_comparands_are_json_data() {
         .unwrap();
         for tier in [None, Some("--native"), Some("--release")] {
             if tier == Some("--release") && cfg!(windows) {
-                eprintln!("SKIP: the release tier is not supported on Windows");
+                lane_exit::absent(
+                    lane_exit::Scope::Part,
+                    "release",
+                    "the release tier is not supported on Windows",
+                );
                 continue;
             }
             let mut cmd = wolf();
@@ -255,7 +271,11 @@ fn equality_assertions_keep_both_evaluated_values_on_every_tier() {
     std::fs::write(&file, "fn value() -> int {\n    print(\"evaluated once\")\n    11\n}\nfn assert_eq(a: int, b: int) {\n    assert(a == b, \"numbers differ\")\n}\nfn test_equality() {\n    assert_eq(value(), 13)\n}\nfn main() {\n    assert(false, \"not the selected entry\")\n}\n").unwrap();
     for tier in [None, Some("--native"), Some("--release")] {
         if tier == Some("--release") && cfg!(windows) {
-            eprintln!("SKIP: the release tier is not supported on Windows");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "release",
+                "the release tier is not supported on Windows",
+            );
             continue;
         }
         for json in [false, true] {
@@ -332,7 +352,11 @@ fn failed_assertions_have_messages_and_sites_even_without_nocapture() {
         vec!["--release", "--nocapture"],
     ] {
         if extra.contains(&"--release") && cfg!(windows) {
-            eprintln!("SKIP: the release tier is not supported on Windows");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "release",
+                "the release tier is not supported on Windows",
+            );
             continue;
         }
         let out = wolf().arg("test").arg(&file).args(&extra).output().unwrap();

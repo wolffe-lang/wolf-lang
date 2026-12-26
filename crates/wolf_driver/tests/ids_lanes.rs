@@ -520,10 +520,14 @@ mod container {
             "WOLF_IDS_REQUIRE_CONTAINER is set and no engine ran {} — {test} did not run: {why:?}",
             image()
         );
-        eprintln!(
-            "SKIP: {test}: no container engine ran {} ({why:?}) — the witness that sets ids and \
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "container",
+            &format!(
+                "{test}: no container engine ran {} ({why:?}) — the witness that sets ids and \
              owners did not run on this box",
-            image()
+                image()
+            ),
         );
         None
     }
@@ -652,8 +656,12 @@ mod container {
         let four = if b.cpus() >= 4 {
             test_cpus::subset(4, test)
         } else {
-            eprintln!(
-                "SKIP: {test}: the container has fewer than four cpus — the pinned rows did not run"
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "four-cpus",
+                &format!(
+                    "{test}: the container has fewer than four cpus — the pinned rows did not run"
+                ),
             );
             None
         };

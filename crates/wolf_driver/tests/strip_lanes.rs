@@ -116,7 +116,11 @@ fn has_debug(names: &[String]) -> bool {
 #[test]
 fn strip_debug_drops_the_dwarf_and_keeps_the_symbols() {
     if !cfg!(target_os = "linux") {
-        eprintln!("SKIP: the ELF rows run on Linux; this host's format has its own rows");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linux",
+            "the ELF rows run on Linux; this host's format has its own rows",
+        );
         return;
     }
     for (tier, flags) in tiers() {
@@ -145,7 +149,11 @@ fn strip_debug_drops_the_dwarf_and_keeps_the_symbols() {
 #[test]
 fn strip_all_drops_the_symbol_table_too() {
     if !cfg!(target_os = "linux") {
-        eprintln!("SKIP: the ELF rows run on Linux; this host's format has its own rows");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linux",
+            "the ELF rows run on Linux; this host's format has its own rows",
+        );
         return;
     }
     for (tier, flags) in tiers() {
@@ -171,7 +179,11 @@ fn strip_all_drops_the_symbol_table_too() {
 #[test]
 fn a_stripped_program_still_reports_its_trap_site() {
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
-        eprintln!("SKIP: the strip rows run on Linux and macOS");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "the strip rows run on Linux and macOS",
+        );
         return;
     }
     for (tier, flags) in tiers() {
@@ -211,7 +223,11 @@ fn nm(args: &[&str], exe: &Path) -> String {
 #[test]
 fn macos_strip_debug_writes_no_dsym() {
     if !cfg!(target_os = "macos") {
-        eprintln!("SKIP: the Mach-O rows run on macOS");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "macos",
+            "the Mach-O rows run on macOS",
+        );
         return;
     }
     for (tier, flags) in tiers() {
@@ -240,7 +256,11 @@ fn macos_strip_debug_writes_no_dsym() {
 #[test]
 fn macos_strip_all_leaves_no_function_names() {
     if !cfg!(target_os = "macos") {
-        eprintln!("SKIP: the Mach-O rows run on macOS");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "macos",
+            "the Mach-O rows run on macOS",
+        );
         return;
     }
     let defined = |exe: &Path| -> Vec<String> {
@@ -288,7 +308,11 @@ fn macos_strip_all_leaves_no_function_names() {
 #[test]
 fn the_default_build_keeps_its_debug_info() {
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
-        eprintln!("SKIP: the strip rows run on Linux and macOS");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "the strip rows run on Linux and macOS",
+        );
         return;
     }
     for (tier, flags) in tiers() {
@@ -331,7 +355,11 @@ fn recording_linker(dir: &Path, name: &str) -> PathBuf {
 #[test]
 fn a_selected_linker_receives_the_strip_flag() {
     if !cfg!(target_os = "linux") {
-        eprintln!("SKIP: a selected linker serves native Linux ELF links only");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linux",
+            "a selected linker serves native Linux ELF links only",
+        );
         return;
     }
     for (level, flag) in [
@@ -367,7 +395,11 @@ fn a_selected_linker_receives_the_strip_flag() {
 #[test]
 fn a_selected_ligature_receives_the_strip_flag() {
     if !cfg!(target_os = "linux") {
-        eprintln!("SKIP: a selected linker serves native Linux ELF links only");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linux",
+            "a selected linker serves native Linux ELF links only",
+        );
         return;
     }
     for (level, flag) in [
@@ -420,7 +452,11 @@ fn strip_takes_a_level() {
 #[test]
 fn a_warm_script_does_not_ignore_strip() {
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
-        eprintln!("SKIP: the strip rows run on Linux and macOS");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "the strip rows run on Linux and macOS",
+        );
         return;
     }
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -528,7 +564,11 @@ fn a_freestanding_build_refuses_strip_by_name() {
 #[test]
 fn the_windows_link_refuses_strip_by_name() {
     if !cfg!(windows) {
-        eprintln!("SKIP: the Windows row runs on Windows");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "windows",
+            "the Windows row runs on Windows",
+        );
         return;
     }
     let dir = scratch("win", &repo("corpus/hello.lu"));

@@ -84,9 +84,10 @@ fn wolf_in(dir: &Path, args: &[&str]) -> Output {
 /// The freestanding runtime archive, built fresh once per test binary by
 /// `cargo xtask rt-none` (a stale archive would test old code). `None`
 /// is the loud skip: this toolchain has no x86_64-unknown-none target.
+#[track_caller]
 fn none_rt() -> Option<&'static Path> {
     static LIB: OnceLock<Option<PathBuf>> = OnceLock::new();
-    LIB.get_or_init(|| {
+    let lib = LIB.get_or_init(|| {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let out = Command::new(env!("CARGO"))
             .current_dir(&root)
@@ -103,11 +104,6 @@ fn none_rt() -> Option<&'static Path> {
                 std::env::var("WOLF_RT_NONE_REQUIRE").as_deref() != Ok("1"),
                 "WOLF_RT_NONE_REQUIRE=1 and the archive was skipped:\n{err}"
             );
-            eprintln!(
-                "SKIP freestanding_alloc: no {TARGET} target for this toolchain, so no \
-                 libwolf_rt_none.a ({})",
-                err.trim()
-            );
             return None;
         }
         // Where the driver looks from a checkout's `wolf`.
@@ -123,8 +119,15 @@ fn none_rt() -> Option<&'static Path> {
             lib.display()
         );
         Some(lib)
-    })
-    .as_deref()
+    });
+    if lib.is_none() {
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "none-target",
+            &format!("no {TARGET} target for this toolchain, so no libwolf_rt_none.a"),
+        );
+    }
+    lib.as_deref()
 }
 
 /// Build the `kmain*.lu` staged in `dir` (with its module mates) for the

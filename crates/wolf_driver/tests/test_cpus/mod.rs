@@ -162,9 +162,13 @@ pub fn subset(n: usize, test: &str) -> Option<String> {
                 "{test}: {why} from {} — the pinned rows cannot run (wolf-lang#925)",
                 source()
             );
-            eprintln!(
-                "SKIP: {test}: {why} from {} — the pinned rows did not run",
-                source()
+            crate::lane_exit::absent(
+                crate::lane_exit::Scope::Part,
+                "four-cpus",
+                &format!(
+                    "{test}: {why} from {} — the pinned rows did not run",
+                    source()
+                ),
             );
             None
         }
@@ -228,7 +232,11 @@ impl Pin {
 pub fn pin(n: usize, test: &str) -> Option<Pin> {
     let Some(taskset) = taskset() else {
         if cfg!(target_os = "linux") {
-            eprintln!("SKIP: {test}: no taskset on PATH — the pinned rows did not run");
+            crate::lane_exit::absent(
+                crate::lane_exit::Scope::Part,
+                "taskset",
+                &format!("{test}: no taskset on PATH — the pinned rows did not run"),
+            );
         }
         return None;
     };

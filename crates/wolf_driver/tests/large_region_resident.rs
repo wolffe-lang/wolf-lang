@@ -169,8 +169,10 @@ fn margin_kib() -> u64 {
 #[test]
 fn a_second_large_region_gives_its_pages_back() {
     if !on_glibc() {
-        eprintln!(
-            "SKIP a_second_large_region_gives_its_pages_back: linux-gnu only (the threshold is glibc's)"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linux-gnu",
+            "a_second_large_region_gives_its_pages_back: linux-gnu only (the threshold is glibc's)",
         );
         return;
     }
@@ -197,8 +199,10 @@ fn a_second_large_region_gives_its_pages_back() {
 #[test]
 fn the_users_threshold_is_left_alone() {
     if !on_glibc() {
-        eprintln!(
-            "SKIP the_users_threshold_is_left_alone: linux-gnu only (the threshold is glibc's)"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linux-gnu",
+            "the_users_threshold_is_left_alone: linux-gnu only (the threshold is glibc's)",
         );
         return;
     }

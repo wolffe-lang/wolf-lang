@@ -89,7 +89,11 @@ fn witness_body(exe: &Path, stem: &str) -> Option<Vec<String>> {
         Ok(o) if o.status.success() => o,
         Ok(o) => panic!("objdump failed: {}", String::from_utf8_lossy(&o.stderr)),
         Err(e) => {
-            eprintln!("SKIP: no objdump on this host: {e}");
+            lane_exit::absent(
+                lane_exit::Scope::Whole,
+                "objdump",
+                &format!("no objdump on this host: {e}"),
+            );
             return None;
         }
     };

@@ -388,8 +388,10 @@ fn the_file_system_record_on_every_host() {
 #[test]
 fn the_root_rows_on_every_host() {
     if as_root() {
-        eprintln!(
-            "SKIP: the_root_rows_on_every_host: the test runs as root — these are a user's rows"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "ordinary-user",
+            "the_root_rows_on_every_host: the test runs as root — these are a user's rows",
         );
         return;
     }
@@ -410,8 +412,10 @@ fn the_root_rows_on_every_host() {
 #[test]
 fn the_priority_rows_on_every_host() {
     if as_root() {
-        eprintln!(
-            "SKIP: the_priority_rows_on_every_host: the test runs as root — these are a user's rows"
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "ordinary-user",
+            "the_priority_rows_on_every_host: the test runs as root — these are a user's rows",
         );
         return;
     }
@@ -704,7 +708,11 @@ fn host_oracle() -> Option<Oracle> {
             std::env::var_os("WOLF_STATFS_REQUIRE_GNU").is_none(),
             "WOLF_STATFS_REQUIRE_GNU is set and no GNU stat is on PATH"
         );
-        eprintln!("SKIP: fs_statfs: no GNU stat on PATH — the oracle is absent");
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "gnu-stat",
+            "fs_statfs: no GNU stat on PATH — the oracle is absent",
+        );
         return None;
     }
     Some(Oracle {
@@ -832,7 +840,11 @@ fn host_oracle() -> Option<Oracle> {
 /// Every other host: no oracle (windows is held by the corpus row).
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn host_oracle() -> Option<Oracle> {
-    eprintln!("SKIP: fs_statfs: no oracle on this host (windows: the corpus row)");
+    lane_exit::absent(
+        lane_exit::Scope::Part,
+        "unix",
+        "fs_statfs: no oracle on this host (windows: the corpus row)",
+    );
     None
 }
 
@@ -882,7 +894,11 @@ fn judge_record(
         let mut next = Vec::new();
         for (i, p) in open.iter().enumerate() {
             let (Some(b), Some(a)) = (&before[i], &after[i]) else {
-                eprintln!("SKIP: {p}: {} did not answer", oracle.name);
+                lane_exit::absent(
+                    lane_exit::Scope::Part,
+                    "gnu-stat",
+                    &format!("{p}: {} did not answer", oracle.name),
+                );
                 continue;
             };
             let Some((_, w)) = got.iter().find(|(q, _)| q == p) else {
@@ -1350,9 +1366,13 @@ fn engine(test: &str) -> Option<(String, bool)> {
         "WOLF_JOBWAIT_REQUIRE_CONTAINER is set and no engine ran {} — {test} did not run: {why:?}",
         image()
     );
-    eprintln!(
-        "SKIP: {test}: no container engine ran {} ({why:?}) — the live witnesses did not run",
-        image()
+    lane_exit::absent(
+        lane_exit::Scope::Whole,
+        "container",
+        &format!(
+            "{test}: no container engine ran {} ({why:?}) — the live witnesses did not run",
+            image()
+        ),
     );
     None
 }
@@ -1409,7 +1429,11 @@ fn container_machines(
     )];
     let four = test_cpus::subset(4, test);
     if four.is_none() {
-        eprintln!("SKIP: {test}: fewer than four cpus — the pinned rows did not run");
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "four-cpus",
+            &format!("{test}: fewer than four cpus — the pinned rows did not run"),
+        );
     }
     for release in [false, true] {
         let tier = if release { "release" } else { "native" };

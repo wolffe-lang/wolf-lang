@@ -82,9 +82,13 @@ fn build_and_run(dir: &Path, release: bool) -> Option<(String, Option<i32>)> {
             msg.contains("cannot compile this yet"),
             "wolf build failed for a non-environment reason:\n{msg}"
         );
-        eprintln!(
-            "SKIP: the compiler refuses this construct (release={release}): {}",
-            msg.trim()
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "construct",
+            &format!(
+                "the compiler refuses this construct (release={release}): {}",
+                msg.trim()
+            ),
         );
         return None;
     }
@@ -203,9 +207,13 @@ fn cached_release_rebuild_reports_the_shifted_site() {
                 msg.contains("cannot compile this yet"),
                 "wolf build failed for a non-environment reason:\n{msg}"
             );
-            eprintln!(
-                "SKIP: the compiler refuses this construct on the release tier: {}",
-                msg.trim()
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "construct",
+                &format!(
+                    "the compiler refuses this construct on the release tier: {}",
+                    msg.trim()
+                ),
             );
             return false;
         }

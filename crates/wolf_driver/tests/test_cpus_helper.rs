@@ -2,6 +2,7 @@
 //! get their CPUs. Its parsing and rendering are `taskset -c`'s list
 //! syntax; the allocation is `WOLF_TEST_CPUS` or this process's own.
 
+mod lane_exit;
 mod test_cpus;
 
 use test_cpus::{parse_list, render, take};

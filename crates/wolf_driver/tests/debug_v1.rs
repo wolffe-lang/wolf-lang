@@ -16,7 +16,11 @@ fn platform(row: &str) -> bool {
     )) {
         return true;
     }
-    eprintln!("SKIP {row} reason=requires x86-64 Linux or arm64 macOS");
+    lane_exit::absent(
+        lane_exit::Scope::Part,
+        "debugger-host",
+        &format!("{row} reason=requires x86-64 Linux or arm64 macOS"),
+    );
     false
 }
 

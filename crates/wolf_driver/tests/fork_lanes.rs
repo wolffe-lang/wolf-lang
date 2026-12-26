@@ -256,9 +256,13 @@ impl Live {
         let dir = scratch(test);
         if cfg!(target_os = "macos") {
             if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-                eprintln!(
-                    "SKIP: {test}: not CI's throwaway runner — the fork witnesses run on macOS \
+                lane_exit::absent(
+                    lane_exit::Scope::Whole,
+                    "disposable-runner",
+                    &format!(
+                        "{test}: not CI's throwaway runner — the fork witnesses run on macOS \
                      only there"
+                    ),
                 );
                 return None;
             }
@@ -305,9 +309,13 @@ impl Live {
              {why:?}",
             image()
         );
-        eprintln!(
-            "SKIP: {test}: no container engine ran {} ({why:?}) — the fork witnesses did not run",
-            image()
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "container",
+            &format!(
+                "{test}: no container engine ran {} ({why:?}) — the fork witnesses did not run",
+                image()
+            ),
         );
         None
     }
@@ -368,7 +376,11 @@ fn rows(live: &Live, entry: &Path, stem: &str, test: &str) -> Vec<(String, Strin
         test_cpus::subset(4, test)
     } else {
         if cfg!(target_os = "linux") {
-            eprintln!("SKIP: {test}: fewer than four cpus — the pinned rows did not run");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "four-cpus",
+                &format!("{test}: fewer than four cpus — the pinned rows did not run"),
+            );
         }
         None
     };
@@ -522,7 +534,11 @@ fn the_hub_is_the_childs_own() {
             std::env::var_os("WOLF_FORK_REQUIRE_CONTAINER").is_none(),
             "no cc built blockexec.c where the fork witnesses are required"
         );
-        eprintln!("SKIP: the_hub_is_the_childs_own's blocked row: no cc built blockexec.c");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "cc",
+            "the_hub_is_the_childs_own's blocked row: no cc built blockexec.c",
+        );
         return;
     }
     // SIGTERM is 15 on linux and macOS.
@@ -633,9 +649,13 @@ fn the_drain_thread_outlives_every_fork_beside_churning_neighbours() {
         return;
     };
     let Some(engine) = live.engine.clone() else {
-        eprintln!(
-            "SKIP: {test}: no container engine to start the neighbours with (CI's macOS \
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "container",
+            &format!(
+                "{test}: no container engine to start the neighbours with (CI's macOS \
              runner) — the churn row did not run"
+            ),
         );
         return;
     };
@@ -954,14 +974,22 @@ fn the_host_allocator_across_a_fork_a_control() {
     match cc.output() {
         Ok(o) if o.status.success() => {}
         Ok(o) => {
-            eprintln!(
-                "SKIP: the allocator control did not build: {}",
-                String::from_utf8_lossy(&o.stderr).trim()
+            lane_exit::absent(
+                lane_exit::Scope::Whole,
+                "cc",
+                &format!(
+                    "the allocator control did not build: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                ),
             );
             return;
         }
         Err(e) => {
-            eprintln!("SKIP: no cc for the allocator control: {e}");
+            lane_exit::absent(
+                lane_exit::Scope::Whole,
+                "cc",
+                &format!("no cc for the allocator control: {e}"),
+            );
             return;
         }
     }

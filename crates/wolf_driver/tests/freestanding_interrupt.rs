@@ -417,8 +417,10 @@ mod image {
                 std::env::var("WOLF_INTERRUPT_REQUIRE_QEMU").as_deref() != Ok("1"),
                 "WOLF_INTERRUPT_REQUIRE_QEMU=1 and no qemu-system-x86_64 on the PATH"
             );
-            eprintln!(
-                "SKIP freestanding_interrupt: no qemu-system-x86_64 on the PATH — the image row did not run (rows 1 and 2 did)"
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "qemu",
+                "freestanding_interrupt: no qemu-system-x86_64 on the PATH — the image row did not run (rows 1 and 2 did)",
             );
             return;
         }

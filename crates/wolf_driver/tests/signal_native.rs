@@ -58,9 +58,13 @@ fn lane(case: &str, src: &str, flag: &str) -> Option<Obs> {
         && rec["verdict"] == "unsupported"
         && String::from_utf8_lossy(&out.stderr).contains("windows-native serves no")
     {
-        eprintln!(
-            "SKIP: the native lane refuses `os.signal` by name on this host: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "construct",
+            &format!(
+                "the native lane refuses `os.signal` by name on this host: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
         );
         return None;
     }

@@ -55,7 +55,11 @@ fn a_foreign_throw_through_a_wolf_frame_ends_the_process() {
             "WOLF_FOREIGN_UNWIND_REQUIRE is set and there is no g++ or clang++: the row may \
              not answer with a skip"
         );
-        eprintln!("SKIP: no g++ or clang++ on this host: the foreign-unwinder row cannot build");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "cxx",
+            "no g++ or clang++ on this host: the foreign-unwinder row cannot build",
+        );
         return;
     };
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("unwind_foreign");

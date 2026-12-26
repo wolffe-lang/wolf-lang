@@ -154,7 +154,11 @@ fn live_spawn_wait_kill_agrees_ten_times() {
     // (windows) cannot spawn the child at all — that is the
     // environment, not the verdict.
     if !Path::new("/bin/sh").exists() {
-        eprintln!("SKIP: no /bin/sh on this host — the live-child fixture's platform floor");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "no /bin/sh on this host — the live-child fixture's platform floor",
+        );
         return;
     }
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("s107_live_child");
@@ -213,7 +217,11 @@ fn main() -> !int {
 #[test]
 fn spawned_child_stdout_writes_through() {
     if !Path::new("/bin/sh").exists() {
-        eprintln!("SKIP: no /bin/sh on this host — the child-stdout fixture's platform floor");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "no /bin/sh on this host — the child-stdout fixture's platform floor",
+        );
         return;
     }
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("s111_child_stdout");

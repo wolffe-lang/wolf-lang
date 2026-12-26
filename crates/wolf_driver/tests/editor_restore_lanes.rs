@@ -209,9 +209,13 @@ impl Live {
         let dir = scratch(test);
         if cfg!(target_os = "macos") {
             if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-                eprintln!(
-                    "SKIP: {test}: not CI's throwaway runner — the rows fault and signal their \
+                lane_exit::absent(
+                    lane_exit::Scope::Whole,
+                    "disposable-runner",
+                    &format!(
+                        "{test}: not CI's throwaway runner — the rows fault and signal their \
                      own processes and run on macOS only there"
+                    ),
                 );
                 return None;
             }
@@ -253,9 +257,13 @@ impl Live {
              {why:?}",
             image()
         );
-        eprintln!(
-            "SKIP: {test}: no container engine ran {} ({why:?}) — the rows did not run",
-            image()
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "container",
+            &format!(
+                "{test}: no container engine ran {} ({why:?}) — the rows did not run",
+                image()
+            ),
         );
         None
     }

@@ -72,9 +72,13 @@ fn runtime() -> &'static Path {
 
 fn run(release: bool) {
     if host_status() != "observed" {
-        eprintln!(
-            "SKIP: emitted payload observation is out of scope on {} hosts",
-            std::env::consts::FAMILY
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            &format!(
+                "emitted payload observation is out of scope on {} hosts",
+                std::env::consts::FAMILY
+            ),
         );
         assert!(
             std::env::var_os("WOLF_PAYLOAD_REQUIRE").is_none(),

@@ -120,9 +120,11 @@ fn build_shim(dir: &Path) -> Option<(PathBuf, &'static str)> {
                 std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true"),
                 "CI's runner carries a C compiler and the close shim did not build: {why}"
             );
-            report(&format!(
-                "SKIP: no C compiler built the close shim ({why}); the rows did not run"
-            ));
+            lane_exit::absent(
+                lane_exit::Scope::Whole,
+                "cc",
+                &format!("no C compiler built the close shim ({why}); the rows did not run"),
+            );
             None
         }
     }

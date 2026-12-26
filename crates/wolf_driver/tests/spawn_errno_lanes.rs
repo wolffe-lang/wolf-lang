@@ -197,7 +197,6 @@ fn every_spawn_and_a_failed_exec_carry_the_hosts_number() {
         }
         let out = run_in(b, &dir);
         if unavailable(&out, tier) {
-            eprintln!("SKIP: {tier}: the host cannot run the tier");
             continue;
         }
         assert!(out.status.success(), "{tier} build: {out:?}");

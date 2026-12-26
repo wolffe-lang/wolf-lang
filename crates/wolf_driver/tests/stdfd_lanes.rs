@@ -109,10 +109,6 @@ fn build(entry: &Path, dir: &Path, tier: Tier) -> Option<PathBuf> {
             "the {tier:?} tier refused to build on a host that has it: {}",
             stderr.trim()
         );
-        eprintln!(
-            "SKIP: environment cannot build the {tier:?} tier: {}",
-            stderr.trim()
-        );
         return None;
     }
     assert!(out.status.success(), "wolf build failed: {stderr}");

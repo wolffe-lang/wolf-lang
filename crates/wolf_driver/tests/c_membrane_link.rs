@@ -215,7 +215,11 @@ const EXPORTS: &[&str] = &[
 #[test]
 fn c_calls_every_export_on_both_tiers() {
     if cfg!(windows) {
-        eprintln!("SKIP: the C-membrane link witness is unix-shaped (win64 is s60a's bring-up)");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "the C-membrane link witness is unix-shaped (win64 is s60a's bring-up)",
+        );
         return;
     }
     rt_staticlib();
@@ -251,7 +255,11 @@ fn c_calls_every_export_on_both_tiers() {
 #[test]
 fn wolf_calls_c_on_both_tiers() {
     if cfg!(windows) {
-        eprintln!("SKIP: the C-membrane link witness is unix-shaped (win64 is s60a's bring-up)");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "the C-membrane link witness is unix-shaped (win64 is s60a's bring-up)",
+        );
         return;
     }
     rt_staticlib();

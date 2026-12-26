@@ -246,9 +246,11 @@ fn every_resolved_address_is_tried_in_turn() {
             "every_resolved_address_is_tried_in_turn: {why} (WOLF_TWO_ADDRESS_REQUIRE is set)"
         );
         for machine in MACHINES {
-            loud(&format!(
-                "SKIP: every_resolved_address_is_tried_in_turn {machine}: {why}"
-            ));
+            lane_exit::absent(
+                lane_exit::Scope::Whole,
+                "two-addresses",
+                &format!("every_resolved_address_is_tried_in_turn {machine}: {why}"),
+            );
         }
         loud("RAN every_resolved_address_is_tried_in_turn on 0 of 3 machines");
         return;

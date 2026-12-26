@@ -149,8 +149,12 @@ fn c_program(tag: &str) -> Option<PathBuf> {
             Some(exe)
         }
         Err(e) if cfg!(windows) => {
-            eprintln!(
-                "SKIP: no C compiler on this host ({cc}: {e}) — the C membrane witness needs one"
+            lane_exit::absent(
+                lane_exit::Scope::Whole,
+                "cc",
+                &format!(
+                    "no C compiler on this host ({cc}: {e}) — the C membrane witness needs one"
+                ),
             );
             None
         }
@@ -637,13 +641,21 @@ fn c_compilers() -> Vec<String> {
                 "no `{cc}` on this linux host: kw08's witness holds every layout to gcc AND clang"
             );
         } else {
-            eprintln!(
-                "SKIP: no `{cc}` on this host — the layouts are held to the other compiler only"
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "second-cc",
+                &format!(
+                    "no `{cc}` on this host — the layouts are held to the other compiler only"
+                ),
             );
         }
     }
     if ccs.is_empty() && cfg!(windows) {
-        eprintln!("SKIP: no C compiler on this host — the kw08 layout witness needs one");
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "cc",
+            "no C compiler on this host — the kw08 layout witness needs one",
+        );
     }
     assert!(
         !ccs.is_empty() || cfg!(windows),

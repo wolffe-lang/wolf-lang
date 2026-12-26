@@ -177,7 +177,11 @@ fn the_flag_builds_one_unit() {
 #[test]
 fn one_unit_runs_as_the_default_build_does() {
     if OFF_MATRIX {
-        eprintln!("SKIP: the release tier does not target this host; no program can be built");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "release",
+            "the release tier does not target this host; no program can be built",
+        );
         return;
     }
     let programs = [
@@ -260,7 +264,11 @@ fn the_debug_tier_refuses_the_flag_by_name() {
 #[test]
 fn switching_rebuilds_once() {
     if OFF_MATRIX {
-        eprintln!("SKIP: the release tier does not target this host; no object is cached");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "release",
+            "the release tier does not target this host; no object is cached",
+        );
         return;
     }
     let dir = scratch("cache", &fixture());
@@ -317,7 +325,11 @@ fn switching_rebuilds_once() {
 #[test]
 fn a_warm_script_does_not_ignore_the_flag() {
     if OFF_MATRIX {
-        eprintln!("SKIP: the release tier does not target this host; no script can be built");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "release",
+            "the release tier does not target this host; no script can be built",
+        );
         return;
     }
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))

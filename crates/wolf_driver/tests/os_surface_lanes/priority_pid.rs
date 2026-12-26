@@ -212,7 +212,11 @@ fn priority_pid_foreign_owner() {
         let out = super::in_container(&engine, &dir, "0:0", &[], &script);
         let stdout = super::answer_of(&out, record, &format!("{test} {tier}"));
         if stdout == "drop: denied\n" || stdout == "drop: unmapped\n" {
-            report(&format!("SKIP {test} {tier} reason={}", stdout.trim()));
+            crate::lane_exit::absent(
+                crate::lane_exit::Scope::Part,
+                "container-ids",
+                &format!("{test} {tier}: {}", stdout.trim()),
+            );
             continue;
         }
         assert_eq!(stdout, format!("foreign: denied {}\n", libc::EPERM));

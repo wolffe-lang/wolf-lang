@@ -188,7 +188,11 @@ fn run_takes_a_bare_name() {
             msg.contains("not found") || msg.contains("cannot compile this yet"),
             "bare `wolf run` failed for a non-environment reason:\n{msg}"
         );
-        eprintln!("SKIP: this environment cannot link: {}", msg.trim());
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linker",
+            &format!("this environment cannot link: {}", msg.trim()),
+        );
         return;
     }
     assert_eq!(String::from_utf8_lossy(&out.stdout), "hello, wolf\n");

@@ -99,7 +99,11 @@ fn witness(name: &str, source: &str, setup: impl Fn(&Path)) {
             eprintln!("{line} tier={lane}");
         }
         if lines.lines().any(|line| line.starts_with("SKIP ")) {
-            eprintln!("SKIP {name} reason=backend-declines-positive-cases tier={lane}");
+            lane_exit::absent(
+                lane_exit::Scope::Part,
+                "construct",
+                &format!("{name} reason=backend-declines-positive-cases tier={lane}"),
+            );
         } else {
             eprintln!("PASS {name} tier={lane}");
         }
@@ -505,7 +509,11 @@ fn main() -> !int {
 fn denied_times_fixture(name: &str, variable: &str, readonly_mount: bool) {
     use std::os::unix::fs::MetadataExt;
     let Some(path) = std::env::var_os(variable).map(PathBuf::from) else {
-        eprintln!("SKIP {name} reason=disposable-operator-fixture-not-provided");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "operator-fixture",
+            &format!("{name} reason=disposable-operator-fixture-not-provided"),
+        );
         return;
     };
     let path = std::fs::canonicalize(path).expect("REFUSED inaccessible disposable fixture");

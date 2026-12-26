@@ -230,7 +230,11 @@ fn c_writes_between_two_wolf_reads_on_both_tiers() {
         );
     }
     if cfg!(windows) {
-        eprintln!("SKIP: the C link of row 4 is unix-shaped (win64 is s60a's bring-up)");
+        lane_exit::absent(
+            lane_exit::Scope::Part,
+            "unix",
+            "the C link of row 4 is unix-shaped (win64 is s60a's bring-up)",
+        );
         return;
     }
     for tier in ["native", "release"] {

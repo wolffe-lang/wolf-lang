@@ -283,8 +283,10 @@ mod linux {
                 Ok("1"),
                 "real clef is required"
             );
-            eprintln!(
-                "SKIP: real-clef assembler rows require WOLF_TEST_CLEF (ci/build-test-clef, pin 996a3ccd)"
+            lane_exit::absent(
+                lane_exit::Scope::Whole,
+                "clef",
+                "real-clef assembler rows require WOLF_TEST_CLEF (ci/build-test-clef, pin 996a3ccd)",
             );
             None
         }

@@ -75,7 +75,11 @@ fn supported_host() -> bool {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         true
     } else {
-        eprintln!("SKIP: source C variadic execution requires x86-64 Linux");
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "linux-x86-64",
+            "source C variadic execution requires x86-64 Linux",
+        );
         false
     }
 }
