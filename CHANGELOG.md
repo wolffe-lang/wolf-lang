@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Interpolating a `Map` now names the map even inside a list, tuple,
+  struct, enum or error union (wolf-lang#1110). The checked machine used
+  to print `<value>` and native builds could refuse the same string with
+  an unrelated message. To show the entries, iterate `pairs()`.
 - **A List index or slice reads the list its operands leave in place**
   (wolf-lang#1529). If `xs` was `[1, 2, 3, 4]`, `xs[{ xs = [9, 8]; 1 }]`
   now reads `8` on native and release rather than `2`. A slice
