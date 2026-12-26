@@ -16581,6 +16581,25 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ),
             )
         }
+        // wolf-lang#863 (`[os.proc.env]`): the program and its arguments, the
+        // environment's changes as bytes, `how`, the directory's handle,
+        // then `os_spawn_job`'s map, group, terminal and defaults.
+        "os_spawn_env" => {
+            let list_str = table.intern(TyKind::List(str_));
+            let list_byte = byte_list(table);
+            let changes = table.intern(TyKind::List(list_byte));
+            let list_int = table.intern(TyKind::List(int_));
+            (
+                vec![
+                    str_, list_str, changes, int_, int_, list_int, int_, int_, int_,
+                ],
+                rowed(
+                    table,
+                    int_,
+                    &["unsupported", "invalid", "not_found", "denied", "io"],
+                ),
+            )
+        }
         // wolf-lang#636 (`[os.proc.status]`): a child's pid, and its status — an
         // exit code, or -N for a death by signal N.
         "os_proc_pid" => (vec![int_], rowed(table, int_, &["io"])),

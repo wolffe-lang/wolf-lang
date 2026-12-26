@@ -300,6 +300,7 @@ prelude	os_signal_wait	out_of_scope	Host-service results, environment materializ
 prelude	os_signal_wait_fd	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_signal_wait_fds	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_spawn	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_spawn_env	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_spawn_fds	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_spawn_job	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_spawn_session	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
