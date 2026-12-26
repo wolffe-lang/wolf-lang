@@ -11278,6 +11278,7 @@ impl<'t> Machine<'t> {
                     return self.trap("alloc-contract", "os.env.bytes", span);
                 };
                 self.apply_environment_edits(&mut entries);
+                entries.sort();
                 self.charge_mem(entries.iter().map(|e| e.len() as u64 + 16).sum())?;
                 let mut items = Vec::with_capacity(entries.len());
                 for entry in entries {
