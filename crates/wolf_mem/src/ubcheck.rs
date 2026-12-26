@@ -5075,7 +5075,7 @@ impl<'t> Machine<'t> {
             SyntaxKind::ListLit => {
                 let mut items = Vec::new();
                 for item in wolf_ast::ListLit::cast(e).expect("kind").elems() {
-                    push_payload!(items, val!(self.eval_bound_value(item)));
+                    push_payload!(items, val!(self.eval(item)));
                 }
                 let id = self.mint_list(items, e.span)?;
                 Ok(Flow::Val(Value::List(id)))
