@@ -5463,8 +5463,7 @@ impl<'a> Checker<'a> {
             let TyKind::ErrUnion(_, row) = self.lo.table.kind(ty) else {
                 continue;
             };
-            if matches!(self.lo.table.kind(*row), TyKind::Row { tags, tail: None } if tags.is_empty())
-            {
+            if matches!(self.lo.table.kind(*row), TyKind::Error) {
                 continue;
             }
             let mut diag = Diagnostic::warning(
