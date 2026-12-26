@@ -19108,7 +19108,7 @@ mod checked_sig {
     fn looked_past_poll(fds: &mut [libc::pollfd], timeout_ms: i32) -> Result<bool, i32> {
         if !fds
             .iter()
-            .any(|p| p.events & libc::POLLIN != 0 && end_unseen_by_poll(p.fd))
+            .any(|p| p.fd < 0 && end_unseen_by_poll(p.fd))
         {
             return Ok(false);
         }
