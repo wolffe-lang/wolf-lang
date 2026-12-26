@@ -937,6 +937,11 @@ mod sys {
             write.push(w);
         }
         let fds: Vec<RawFd> = files.iter().map(|f| f.as_raw_fd()).collect();
+        // wolf-lang#1484: macOS's poll does not report a named FIFO's end.
+        let fifo = fds
+            .iter()
+            .zip(&write)
+            .any(|(&fd, &w)| !w && crate::ready::end_unseen_by_poll(fd));
         // wolf-lang#760 (wolf-lang#750): a park asks the host for nothing it can
         // refuse with an abort — a hub or a wake pipe the host will not
         // give (a process at its descriptor limit) is `io`. wolf-lang#789: in a
@@ -976,7 +981,7 @@ mod sys {
                 // no park, so no registration (nothing waits for a wake).
                 if left() == Some(Duration::ZERO) && !registered {
                     drop(st);
-                    return match wait_many(&fds, &write, wake, 0) {
+                    return match wait_many(&fds, &write, fifo, wake, 0) {
                         Ok((Some(i), _)) => {
                             settle(super::installed(h));
                             let mut st = h.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -1069,7 +1074,7 @@ mod sys {
                     // Rounded UP to whole ms, so a wake never comes early.
                     i32::try_from(timeout.as_micros().div_ceil(1000)).unwrap_or(i32::MAX)
                 };
-                let ready = match wait_many(&fds, &write, wake, timeout) {
+                let ready = match wait_many(&fds, &write, fifo, wake, timeout) {
                     Ok((ready, _woke)) => ready,
                     Err(e) if e == libc::EINTR || e == libc::EAGAIN => continue,
                     Err(_) => {
@@ -1306,9 +1311,12 @@ mod sys {
     /// `write[i]` asks whether `fds[i]` takes a write (`POLLOUT`; select's
     /// write set) instead of whether it has something to read; a reader
     /// gone (`POLLERR`, `POLLHUP`) answers ready, and the write its error.
+    /// wolf-lang#1484: `fifo`, one of the reads is a FIFO whose end the host's
+    /// poll does not report (macOS), parks as `crate::ready` parks.
     pub fn wait_many(
         fds: &[RawFd],
         write: &[bool],
+        fifo: bool,
         wake: RawFd,
         timeout_ms: i32,
     ) -> Result<(Option<usize>, bool), i32> {
@@ -1317,6 +1325,17 @@ mod sys {
                 .raw_os_error()
                 .unwrap_or(libc::EIO)
         };
+        if fifo {
+            let asked: Vec<(RawFd, libc::c_short)> = fds
+                .iter()
+                .zip(write)
+                .map(|(&fd, &w)| (fd, if w { libc::POLLOUT } else { libc::POLLIN }))
+                .chain(std::iter::once((wake, libc::POLLIN)))
+                .collect();
+            let seen = crate::ready::look_many(&asked, true, timeout_ms)?;
+            let ready = seen[..fds.len()].iter().position(|&r| r != 0);
+            return Ok((ready, seen[fds.len()] != 0));
+        }
         let mut pfds: Vec<libc::pollfd> = fds
             .iter()
             .zip(write.iter().copied())
@@ -3878,6 +3897,114 @@ mod tests {
         for h in [w, r] {
             assert_eq!(crate::fs::__wolf_rt_fs_close(h), 0);
         }
+        assert_eq!(
+            set_disposition(meaning::RESIZE, Disp::Default),
+            sig_code::OK
+        );
+    }
+
+    /// [`wait_fd`] has no deadline: its answer, or the meaning that a
+    /// thread raises after 3 s when nothing else ended it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn wait_fd_or_give_up(r: i64) -> i64 {
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let t = std::thread::spawn(move || {
+            if wait.recv_timeout(Duration::from_secs(3)).is_err() {
+                assert_eq!(raise(meaning::RESIZE), sig_code::OK);
+            }
+        });
+        let got = wait_fd(r, meaning::RESIZE);
+        let _ = done.send(());
+        t.join().unwrap();
+        got
+    }
+
+    /// wolf-lang#1484: a named FIFO whose last writer closed, never written or
+    /// read to its last byte, is the end of input to both descriptor waits;
+    /// so is one whose writer leaves during the park, and the lowest ready
+    /// index still wins. An open, empty FIFO waits its deadline out.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_descriptor_waits_answer_a_fifos_end() {
+        use crate::ready::tests::{fifo, put_byte, read_some, shut};
+        let _g = serial();
+        assert_eq!(listen(meaning::RESIZE), sig_code::OK);
+        let (live, live_w) = fifo();
+        let t0 = std::time::Instant::now();
+        assert_eq!(wait_fds(&[live], meaning::RESIZE, 60), Ok((-1, 0)));
+        assert!(t0.elapsed() >= Duration::from_millis(60));
+        let (never, w) = fifo();
+        shut(w);
+        let (drained, w) = fifo();
+        put_byte(w);
+        assert_eq!(read_some(drained), 1);
+        shut(w);
+        for r in [never, drained] {
+            assert_eq!(wait_fds(&[live, r], meaning::RESIZE, 3000), Ok((1, 0)));
+            assert_eq!(wait_fds(&[live, r], meaning::RESIZE, 0), Ok((1, 0)));
+            assert_eq!(wait_fd_or_give_up(r), 0);
+        }
+        assert_eq!(
+            wait_fds(&[live, never, drained], meaning::RESIZE, 0),
+            Ok((1, 0)),
+            "the lowest"
+        );
+        assert_eq!(
+            wait_fds(&[never, live_w | WAIT_WRITE], meaning::RESIZE, 0),
+            Ok((0, 0)),
+            "beside a write element"
+        );
+        assert_eq!(raise(meaning::RESIZE), sig_code::OK);
+        assert_eq!(
+            wait_fds(&[never], meaning::RESIZE, 3000),
+            Ok((-1, meaning::RESIZE)),
+            "the meaning wins"
+        );
+        for alone in [false, true] {
+            let (r, w) = fifo();
+            let t = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                shut(w);
+            });
+            if alone {
+                assert_eq!(wait_fd_or_give_up(r), 0, "the writer left in the park");
+            } else {
+                assert_eq!(wait_fds(&[r], meaning::RESIZE, 3000), Ok((0, 0)));
+            }
+            t.join().unwrap();
+            shut(r);
+        }
+        for h in [live, live_w, never, drained] {
+            shut(h);
+        }
+        assert_eq!(
+            set_disposition(meaning::RESIZE, Disp::Default),
+            sig_code::OK
+        );
+    }
+
+    /// wolf-lang#1484: a meaning raised while a wait is parked on an open, empty
+    /// FIFO ends the park, as it does on a pipe.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_meaning_ends_a_park_on_a_fifo() {
+        use crate::ready::tests::{fifo, shut};
+        let _g = serial();
+        assert_eq!(listen(meaning::RESIZE), sig_code::OK);
+        let (r, w) = fifo();
+        for _ in 0..20 {
+            let t = std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_millis(2));
+                assert_eq!(raise(meaning::RESIZE), sig_code::OK);
+            });
+            assert_eq!(
+                wait_fds(&[r], meaning::RESIZE, 5000),
+                Ok((-1, meaning::RESIZE))
+            );
+            t.join().unwrap();
+        }
+        shut(r);
+        shut(w);
         assert_eq!(
             set_disposition(meaning::RESIZE, Disp::Default),
             sig_code::OK

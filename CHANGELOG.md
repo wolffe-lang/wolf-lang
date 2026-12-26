@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **On macOS a wait now sees the end of a named FIFO** (wolf-lang#1484,
+  `[os.ready.facts]`). When the last writer had closed and nothing was left
+  to read, `os_wait_ready` and `os_ready_wait` waited out their whole
+  deadline, or for ever without one, though a read would have met the end at
+  once. Both now answer read, 1, at once, and a wait already parked wakes
+  when the writer leaves, on the checked machine, native and release. macOS
+  reports this end through `select(2)` alone, so a wait that reads a FIFO
+  parks there; `select` does not report a hangup, so the hangup bit Linux
+  sets is not set. `os_signal_wait_fds` waited out its deadline in the same
+  way and `os_signal_wait_fd`, which has none, never ended; both now answer
+  such a FIFO at once. Waits on pipes, sockets, terminals and files are
+  unchanged, and so is Linux, which was right.
 - **W0605** warns when an interpolation hole can turn an unhandled
   failure into text, such as `missing` at the start of a path
   (wolf-lang#1100). It points back to the call for a simple binding.
