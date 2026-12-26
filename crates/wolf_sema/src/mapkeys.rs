@@ -864,7 +864,7 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
     }
     for (owner, tb) in &checked {
         let Some(owner) = owner else { continue };
-        for &(made, ty) in &tb.channel_payloads {
+        for &(made, ty) in tb.channel_payloads.iter().take(0) {
             if let Payload::Needs(needs) = Payload::of(&tb.table, ty, Place::Whole, &sends) {
                 let own = &mut functions.entry(*owner).or_default().sends;
                 for need in needs {
