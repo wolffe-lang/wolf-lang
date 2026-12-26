@@ -1665,10 +1665,11 @@ The binding-header separator is the one required literal `;`;
   semicolons. The binding-header `;` (`[gram.expr.if.head]`) is always
   preserved, including in a multiline header; a long header may break
   after it or at the existing trailing-operator continuation points.
-- `[gram.fmt.region]` X4 canonicalization: a region created, used
-  lexically, and freed in one scope is written in sugar form; a region
-  that escapes (moved, stored, returned) is written in value form. The
-  formatter rewrites sugar↔value only when provable from syntax alone.
+- `[gram.fmt.region]` The formatter preserves the written region form. It
+  does not replace a region value and a separate `in` block with a
+  lexical `region` block, or vice versa. The lexical form ends its
+  region at the closing brace; leaving an `in` block restores the ambient
+  region without ending the region it entered.
 - `[gram.fmt.imports]` `use` items first, sorted (std first, then
   packages, then relative), one blank line after; `import c` after `use`.
 - `[gram.fmt.strings]` Prefer `"""` when a literal contains a newline;
