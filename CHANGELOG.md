@@ -102,6 +102,17 @@
   `out.send(xs.len)` and `out.send(xs[0])` on a `channel[int]` were E1010,
   although a number lives in no region; `let n = xs.len` first was accepted.
   All three are accepted now. Text read out of the list is still refused.
+- **A generic function can no longer make a channel of a type that cannot be
+  sent** (wolf-lang#1512, `[conc.chan.type]`). `channel[List[int]](1)` was
+  always E1102, but `fn mk[T](x: T) -> channel[T] { channel[T](1) }` called
+  with a list made the same channel and was accepted. The list then had two
+  owners: changing it after the send changed what the receiver read, on
+  native, release and the checked machine alike. The call that picks the type
+  is now E1102, through other generic functions, methods, trait defaults and
+  a cast to a trait object, and also when the type is a struct with a list in
+  it or the payload is a tuple such as `(int, T)`. Functions that pick an
+  allowed type compile as before. To repair one, send numbers, text or a
+  struct of them, or build the list in a region and send the region.
 - Native builds (`wolf build` without `--release`) add a constant field or
   element offset to an address instead of multiplying it at run time
   (wolf-lang#1510). Reading `s.b` of a struct held by `mut` multiplied the
