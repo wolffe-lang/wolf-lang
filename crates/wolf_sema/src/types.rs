@@ -434,7 +434,7 @@ pub(crate) fn payload_kind(kind: &TyKind) -> PayloadKind {
     match kind {
         TyKind::Error | TyKind::Never | TyKind::Var(_) => PayloadKind::Sent,
         TyKind::Unit | TyKind::Prim(_) | TyKind::Fn(..) => PayloadKind::Sent,
-        TyKind::Chan(_) | TyKind::Mutex(_) => PayloadKind::Sent,
+        TyKind::Mutex(_) => PayloadKind::Sent,
         // `8f49989`: exit reasons are values delivered over monitor
         // channels ([conc.proc.exit]); proc handles are opaque
         // ids ([conc.proc.1]) — both cross freely.
