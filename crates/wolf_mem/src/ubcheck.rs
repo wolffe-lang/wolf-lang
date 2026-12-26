@@ -13623,7 +13623,9 @@ impl<'t> Machine<'t> {
             return self.refuse("a slice without a receiver", e.span);
         };
         let mut source = if let Some(place) = found!(self.place_of(recv)) {
-            SliceLen::Place(place, recv.span)
+            let mut src = SliceLen::Place(place, recv.span);
+            self.slice_len(&mut src)?;
+            src
         } else {
             let Value::List(id) = val!(self.eval(recv)) else {
                 return self.refuse("List slicing of a non-List", e.span);
