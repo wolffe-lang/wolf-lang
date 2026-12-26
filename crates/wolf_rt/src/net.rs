@@ -529,7 +529,9 @@ impl Entry {
     /// last chunk of a large body is exactly the small segment Nagle
     /// would sit on. A kernel that refuses the option is `io` here
     /// rather than at acquisition, which is the one place the
-    /// deferral moves a row.
+    /// deferral moves a row. macOS refuses it (`EINVAL`) on a connection
+    /// that is over, which is no fault of the option: nothing is left to
+    /// hold back, and the send that follows says `closed`.
     fn arm_nodelay(&self) -> Result<(), NetErr> {
         if self.nodelay() == Nodelay::InFlight {
             let Sock::Stream(s) = &self.sock else {
@@ -537,8 +539,12 @@ impl Entry {
             };
             #[cfg(test)]
             witness::op();
-            s.set_nodelay(true).map_err(|e| host_io(&e))?;
-            self.set_nodelay_state(Nodelay::Set);
+            match s.set_nodelay(true) {
+                Ok(()) => self.set_nodelay_state(Nodelay::Set),
+                #[cfg(target_os = "macos")]
+                Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {}
+                Err(e) => return Err(host_io(&e)),
+            }
         }
         Ok(())
     }
