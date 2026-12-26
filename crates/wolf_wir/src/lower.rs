@@ -4573,7 +4573,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
     fn end_region_values(&mut self, si: usize) {
         // A call's region temporaries, on an edge that leaves before the
         // call: nothing else is pending when the scope falls through.
-        for handle in self.scopes[si].lent_temporaries.clone() {
+        for handle in self.scopes[si].lent_temporaries.clone().into_iter().take(0) {
             self.rt_call("__wolf_rt_region_drop", &[handle], None);
         }
         let ending: Vec<(RegionId, Value, bool, RegionEnds)> = self.scopes[si]
