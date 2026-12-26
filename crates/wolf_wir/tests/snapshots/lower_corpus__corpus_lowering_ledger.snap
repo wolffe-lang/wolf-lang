@@ -7,6 +7,7 @@ comptime/assert_static.lu: not mem-clean (pre-wir rungs own it)
 comptime/budget_zero.lu: not mem-clean (pre-wir rungs own it)
 comptime/depth_spiral.lu: not mem-clean (pre-wir rungs own it)
 comptime/derive_eq.lu: lowers
+comptime/float_bits_const.lu: lowers
 comptime/fold_reaches_lane.lu: lowers
 comptime/fuel_loop.lu: not mem-clean (pre-wir rungs own it)
 comptime/heap_flood.lu: not mem-clean (pre-wir rungs own it)
@@ -79,6 +80,7 @@ conc/chan_sent_arg_struct.lu: not mem-clean (pre-wir rungs own it)
 conc/chan_sent_arg_tuple.lu: not mem-clean (pre-wir rungs own it)
 conc/chan_struct_payload.lu: lowers
 conc/chan_unsendable.lu: not mem-clean (pre-wir rungs own it)
+conc/float_bits_tasks.lu: lowers
 conc/freeze_proc_snapshot.lu: lowers
 conc/freeze_publish.lu: lowers
 conc/message_passing.lu: lowers
@@ -391,6 +393,7 @@ lints/raw_interp_braces.lu: lowers
 lints/region_call_allocates.lu: lowers
 lints/region_never_allocates.lu: lowers
 lints/safety_comment_missing.lu: lowers
+lints/shadow_float_bits.lu: lowers
 lints/shadow_prelude.lu: lowers
 lints/shadow_prelude_call.lu: lowers
 lints/shadow_prelude_local.lu: lowers
@@ -1175,6 +1178,7 @@ strings/empty_needle.lu: lowers
 strings/end_relative_get.lu: lowers
 strings/equality_lanes.lu: lowers
 strings/float_format.lu: lowers
+strings/float_nonfinite_text.lu: lowers
 strings/format_spec_full.lu: lowers
 strings/format_spec_malformed.lu: not mem-clean (pre-wir rungs own it)
 strings/format_spec_mismatch.lu: not mem-clean (pre-wir rungs own it)
@@ -1261,6 +1265,19 @@ typecheck/enum_union_three.lu: lowers
 typecheck/enum_union_tree.lu: lowers
 typecheck/enum_union_two.lu: lowers
 typecheck/field_typo.lu: not mem-clean (pre-wir rungs own it)
+typecheck/float_bits_f32.lu: not mem-clean (pre-wir rungs own it)
+typecheck/float_bits_int_value.lu: not mem-clean (pre-wir rungs own it)
+typecheck/float_bits_literals.lu: lowers
+typecheck/float_bits_minus.lu: lowers
+typecheck/float_bits_moves.lu: lowers
+typecheck/float_bits_no_argument.lu: not mem-clean (pre-wir rungs own it)
+typecheck/float_bits_pool.lu: lowers
+typecheck/float_bits_round_trip.lu: lowers
+typecheck/float_bits_values.lu: lowers
+typecheck/float_from_bits_two_arguments.lu: not mem-clean (pre-wir rungs own it)
+typecheck/float_from_bits_values.lu: lowers
+typecheck/float_from_bits_wrapping.lu: not mem-clean (pre-wir rungs own it)
+typecheck/float_nan_arithmetic.lu: lowers
 typecheck/float_nan_cmp.lu: lowers
 typecheck/float_rem.lu: lowers
 typecheck/fn_never_extern.lu: lowers
