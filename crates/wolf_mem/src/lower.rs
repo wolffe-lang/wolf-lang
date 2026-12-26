@@ -10377,7 +10377,7 @@ impl<'t> Lowerer<'t> {
             };
             self.close_scope_of(end_span(b.syntax().span), &mut returned)?;
         } else {
-            self.close_scope_of(end_span(b.syntax().span), &mut out)?;
+            self.close_scope(end_span(b.syntax().span))?;
         }
         Ok(out)
     }
