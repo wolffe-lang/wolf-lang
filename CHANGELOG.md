@@ -16,6 +16,18 @@
   channel at a number the call does not name. A map can also name the last
   number the process's limit allows, which was `io` for those calls and for
   `os_exec`.
+- **`os_spawn_env` starts a child with an environment and a directory of its
+  own** (wolf-lang#863, `[os.proc.env]`). Until now every child got the
+  program's whole environment, so giving one child a variable meant
+  `env_set` before the spawn, which every other task's children saw too.
+  The new call takes a list of changes, `NAME=VALUE` to set and `NAME` to
+  remove, as bytes, so a value need not be text; it can also start from an
+  empty environment, so that the child has those variables and no others. A
+  held directory can be named for the child to start in. The program is
+  looked for along the child's own `PATH`. It takes the descriptor map, the
+  group, the terminal and the signals of `os_spawn_job`, or a new session.
+  It is served on the checked machine, native and release, on Linux and
+  macOS; windows serves the environment part.
 - **On macOS a wait now sees the end of a named FIFO** (wolf-lang#1484,
   `[os.ready.facts]`). When the last writer had closed and nothing was left
   to read, `os_wait_ready` and `os_ready_wait` waited out their whole

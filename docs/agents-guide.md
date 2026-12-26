@@ -401,9 +401,9 @@ defines one of them itself, it was written for an older pin.
   `os_hostname` `os_isatty` `os_name` `os_pgid` `os_pid` `os_pipe` `os_ppid`
   `os_proc_pid` `os_set_core_limit` `os_set_ids` `os_set_pgid`
   `os_setpriority` `os_setsid` `os_sid` `os_spawn_env` `os_spawn_fds`
-  `os_spawn_job` `os_spawn_session` `os_subreaper` `os_subreaper_set` `os_uid` `os_umask`
-  `os_wait_adopted_poll` `os_wait_poll` `os_wait_poll_core` `os_wait_status`
-  `os_wait_status_core`
+  `os_spawn_job` `os_spawn_session` `os_subreaper` `os_subreaper_set`
+  `os_uid` `os_umask` `os_wait_adopted_poll` `os_wait_poll`
+  `os_wait_poll_core` `os_wait_status` `os_wait_status_core`
 - Waiting: `os_ready_close` `os_ready_open` `os_ready_set` `os_ready_wait`
   `os_wait_ready`
 - Signals: `os_exit_signal` `os_signal_action_one` `os_signal_default`
