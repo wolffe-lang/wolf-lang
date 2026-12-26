@@ -746,6 +746,11 @@ values that have none.)
   `[type.interp.row]`, **`killed`**, **`cancelled`**, and
   **`fault(kind)`** with the trap kind from `[conf.trap.set]`'s
   vocabulary (`fault(bounds)`).
+- **A `Map` in an interpolation hole is refused by name at any depth**
+  (wolf-lang#1110). Check the type before evaluating the string: a map
+  inside a list, tuple, struct, enum or error union counts even if the
+  list is empty or the variant or row carrying the map is not taken.
+  To show entries, iterate `pairs()` and format the keys and values.
 - `[type.interp.none]` Some values have **no rendering the language
   promises**: a channel, a proc, a task scope, a region value, a raw
   pointer, a fn value, a `dyn` object, a shared-tier handle. An
