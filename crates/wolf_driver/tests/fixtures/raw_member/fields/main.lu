@@ -1,0 +1,18 @@
+struct Pair { x: int ! {none}, y: int ! {none} }
+
+fn miss() -> int ! {none} {
+    print("M")
+    none
+}
+
+fn hit() -> int ! {none} {
+    print("H")
+    6
+}
+
+fn main() {
+    let a = Pair { x: miss(), y: hit() }
+    print("{a.x else 1} {a.y else 2}")
+    let b = Pair { y: hit(), x: miss() }
+    print("{b.x else 3} {b.y else 4}")
+}
