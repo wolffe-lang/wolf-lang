@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **W0605** warns when an interpolation hole can turn an unhandled
+  failure into text, such as `missing` at the start of a path
+  (wolf-lang#1100). It points back to the call for a simple binding.
+  Output is unchanged. Under `--deny-warnings`, handle the result with
+  `else` or `match`, propagate it with `?`, or allow intentional logging
+  on the item with `#[allow(w0605)]`.
 - Interpolating a `Map` now names the map even inside a list, tuple,
   struct, enum or error union (wolf-lang#1110). The checked machine used
   to print `<value>` and native builds could refuse the same string with
