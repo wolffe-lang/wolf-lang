@@ -5548,7 +5548,11 @@ impl<'a> Checker<'a> {
                 TyKind::Tuple(items) => pending.extend(items),
                 TyKind::ErrUnion(ok, row) => pending.extend([*ok, *row]),
                 TyKind::Row { tags, tail } => {
-                    pending.extend(tags.iter().flat_map(|(_, payload)| payload));
+                    pending.extend(
+                        tags.iter()
+                            .skip(tags.len())
+                            .flat_map(|(_, payload)| payload),
+                    );
                     pending.extend(tail);
                 }
                 TyKind::Nominal { module, name, args } if args.is_empty() => {
