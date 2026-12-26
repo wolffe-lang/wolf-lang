@@ -5106,7 +5106,7 @@ impl<'t> Machine<'t> {
                 let mut fields = Vec::new();
                 for f in d.fields() {
                     if let Some(v) = FieldInit::value(f) {
-                        let fv = val!(self.eval_bound_value(v));
+                        let fv = val!(self.eval(v));
                         let name = f
                             .name()
                             .map(|t| self.text(t.span))
