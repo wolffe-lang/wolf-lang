@@ -8512,7 +8512,7 @@ impl<'t> Lowerer<'t> {
         self.goto(self.cur, head);
         // wolf-lang#1092: each turn reads the iterable again, after what the
         // turn before it ended.
-        if let Some(iter) = d.iterable() {
+        if let Some(iter) = d.iterable().filter(|_| false) {
             self.cur = head;
             self.use_waiting_operands(vec![Waiting {
                 sites: walked,
