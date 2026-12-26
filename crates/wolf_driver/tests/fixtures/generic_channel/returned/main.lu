@@ -1,0 +1,10 @@
+fn mk[T](take x: T) -> channel[T] {
+    channel[T](1)
+}
+
+fn main() -> !int {
+    let out = mk(take [1, 2])
+    out.close()
+    print("made")
+    0
+}

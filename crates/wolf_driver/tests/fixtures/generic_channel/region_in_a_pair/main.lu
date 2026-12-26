@@ -1,0 +1,11 @@
+fn mk[T](take x: T) -> channel[(int, T)] {
+    channel[(int, T)](1)
+}
+
+fn main() -> !int {
+    let r = region()
+    let ch = mk(take r)
+    ch.close()
+    print("made")
+    0
+}

@@ -1,0 +1,10 @@
+fn count[T](x: T) -> int {
+    let ch = channel[T](1)
+    ch.close()
+    1
+}
+
+fn main() -> !int {
+    print("{count([1, 2])}")
+    0
+}

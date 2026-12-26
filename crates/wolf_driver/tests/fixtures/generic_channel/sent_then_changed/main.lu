@@ -1,0 +1,13 @@
+fn mk[T](x: T) -> channel[T] {
+    channel[T](1)
+}
+
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let ch = mk(xs)
+    ch.send(xs) else |_| { return 1 }
+    xs[0] = 99
+    let got = ch.recv() else |_| { return 1 }
+    print("sent {xs[0]} got {got[0]}")
+    0
+}

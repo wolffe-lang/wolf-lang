@@ -1,0 +1,11 @@
+fn count[T](xs: T) -> int {
+    let ch = channel[int](1)
+    ch.send(3) else |_| { return 0 }
+    ch.recv() else |_| { return 0 }
+}
+
+fn main() -> !int {
+    let xs = [1, 2]
+    print("{count(xs)} {xs.len}")
+    0
+}

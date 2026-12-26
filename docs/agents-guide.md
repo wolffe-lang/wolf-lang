@@ -1279,7 +1279,8 @@ bytes back, send them on a `channel[byte]` before the proc exits and rebuild
 the list after `join` (`corpus/conc/chan_bytes_after_join.lu`). To hand back
 storage, move a closed region on `channel[region]`
 (`corpus/conc/chan_region_after_join.lu`). A `List[byte]` is not a channel
-payload (E1102), whether you take it or freeze it.
+payload (E1102), whether you take it or freeze it. A generic function may
+make a `channel[T]`; a call that picks a `List` for `T` is E1102 at the call.
 
 Most large wolf programs (an editor, a terminal multiplexer, a server) do
 not use tasks for I/O. They wait in one place for whatever is ready:

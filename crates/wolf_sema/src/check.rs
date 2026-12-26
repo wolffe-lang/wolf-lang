@@ -61,7 +61,9 @@ use crate::graph::{BindTarget, ItemKind, Package, Vis};
 use crate::prelude;
 use crate::sig::{FnSig, GenericSig, ItemSig, Lower, ParamSig, SigTables, StructSig, bindings_for};
 use crate::traits::{self, TraitMethod, TraitRef};
-use crate::types::{MetaTy, Prim, TyId, TyKind, TypeTable, diff, render, subst};
+use crate::types::{
+    MetaTy, PayloadKind, Prim, TyId, TyKind, TypeTable, diff, payload_kind, render, subst,
+};
 use crate::unify::{NumKind, UnifyErr, VarStore, join, unify};
 
 // ------------------------------------------------------------ contract --
@@ -252,6 +254,10 @@ pub struct TypedBody {
     /// Solved substitutions at generic calls, including parameters absent
     /// from the result. The closed Map key rule follows these edges.
     pub instantiations: Vec<Instantiation>,
+    /// (span, payload type) per `channel[T](n)` whose payload names no type
+    /// it may not carry. A `T` of the function's own is checked where a
+    /// caller picks it ([conc.chan.type], wolf-lang#1512).
+    pub channel_payloads: Vec<(Span, TyId)>,
     /// (span, type) per checked expression, in visit order.
     pub exprs: Vec<(Span, TyId)>,
     /// (name, span, type) per local binding.
@@ -736,6 +742,8 @@ struct Checker<'a> {
     /// Resolved call-site mode surfaces in visit order.
     calls: Vec<(Span, CallSig)>,
     instantiations: Vec<Instantiation>,
+    /// Sendable channel payloads in visit order.
+    channel_payloads: Vec<(Span, TyId)>,
     /// Range expressions sitting in a SLICE position that the
     /// bracket syntax does not spell — today exactly `s.get(a..b)`'s
     /// argument (#164). `[mem.str.get]`: "End-relative endpoints
@@ -996,6 +1004,7 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
         match_facts: Vec::new(),
         calls: Vec::new(),
         instantiations: Vec::new(),
+        channel_payloads: Vec::new(),
         slice_pos_ranges: HashSet::new(),
         else_fallbacks: HashSet::new(),
         member_refs: Vec::new(),
@@ -1113,9 +1122,15 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
                         inst
                     })
                     .collect();
+                let channel_payloads = c
+                    .channel_payloads
+                    .iter()
+                    .map(|&(s, t)| (s, zonk(&mut c.lo.table, &c.vars, t)))
+                    .collect();
                 BodyResult::Checked(TypedBody {
                     table: c.lo.table,
                     instantiations,
+                    channel_payloads,
                     exprs,
                     locals,
                     cleanups: c.cleanups,
@@ -1201,6 +1216,7 @@ pub(crate) fn collect_body_rows(
         match_facts: Vec::new(),
         calls: Vec::new(),
         instantiations: Vec::new(),
+        channel_payloads: Vec::new(),
         slice_pos_ranges: HashSet::new(),
         else_fallbacks: HashSet::new(),
         member_refs: Vec::new(),
@@ -3887,24 +3903,17 @@ impl<'a> Checker<'a> {
         if depth > 32 {
             return false;
         }
-        match self.kind_of(t) {
-            TyKind::Error | TyKind::Never | TyKind::Var(_) | TyKind::Rigid(_) => true,
-            TyKind::Unit | TyKind::Prim(_) | TyKind::Fn(..) => true,
-            TyKind::Wrapping(x) | TyKind::Range(x) | TyKind::Distinct(x) => {
-                self.sendable_at(x, depth + 1)
-            }
-            TyKind::Tuple(xs) => xs.iter().all(|x| self.sendable_at(*x, depth + 1)),
-            // A region crosses on its own (`[conc.chan.move]`: the
-            // send is its affine move), never inside another value —
-            // an aggregate copies its fields at the send, and a copied
-            // region handle would be two owners.
-            TyKind::RegionTy => depth == 0,
-            TyKind::Chan(_) | TyKind::Mutex(_) => true,
-            // `8f49989`: exit reasons are values delivered over monitor
-            // channels ([conc.proc.exit]); proc handles are opaque
-            // ids ([conc.proc.1]) — both cross freely.
-            TyKind::ExitReason | TyKind::Proc(_) => true,
-            TyKind::Nominal { module, name, args } => {
+        let kind = self.kind_of(t);
+        match payload_kind(&kind) {
+            // A parameter is checked where a caller picks it (wolf-lang#1512).
+            PayloadKind::Sent | PayloadKind::Param(_) => true,
+            PayloadKind::Region => depth == 0,
+            PayloadKind::Parts(xs) => xs.iter().all(|x| self.sendable_at(*x, depth + 1)),
+            PayloadKind::Never => false,
+            PayloadKind::Nominal => {
+                let TyKind::Nominal { module, name, args } = kind else {
+                    return false;
+                };
                 let (generics, fields): (Vec<String>, Vec<TyId>) =
                     match self.sigs.get(module as usize, &name).cloned() {
                         Some(ItemSig::Struct(sig)) => {
@@ -3932,7 +3941,6 @@ impl<'a> Checker<'a> {
                     self.sendable_at(f, depth + 1)
                 })
             }
-            _ => false,
         }
     }
 
@@ -3969,35 +3977,19 @@ impl<'a> Checker<'a> {
                 });
             }
         };
-        if !self.sendable(elem) {
+        if self.sendable(elem) {
+            self.channel_payloads.push((e.span, elem));
+        } else {
             let shown = self.show(elem);
             let span = ty_nodes.first().map(|n| n.span).unwrap_or(e.span);
-            let mut diag = Diagnostic::error(
-                codes::E1102,
-                span,
-                format!("`{shown}` cannot be sent through a channel"),
-            )
-            .with_label("not a sendable payload type")
-            .with_note(
-                "Send `Copy` data or a `sync` value, or share frozen data by passing it \
-                 to a proc. To transfer a closed, disconnected region, send `move r` \
-                 on `channel[region]`. A region travels alone, never inside a struct, \
-                 enum or tuple ([conc.chan.type], [conc.chan.payload]).",
+            let list = match self.kind_of(elem) {
+                TyKind::List(t) => Some(matches!(self.kind_of(t), TyKind::Prim(Prim::Byte))),
+                _ => None,
+            };
+            self.diags.push(
+                crate::sig::payload_refusal(&shown, list, span)
+                    .with_label("not a sendable payload type"),
             );
-            if let TyKind::List(t) = self.kind_of(elem) {
-                diag = diag.with_note(
-                    "Taking a list moves the binding, not its region. Freezing the region \
-                     does not change the list's type. A region gives the receiver no way \
-                     to find the list by itself ([mem.region.root]).",
-                );
-                if matches!(self.kind_of(t), TyKind::Prim(Prim::Byte)) {
-                    diag = diag.with_note(
-                        "Use `channel[byte]` to send the bytes one at a time and build a new \
-                         list on receipt. See `corpus/conc/chan_bytes_after_join.lu`.",
-                    );
-                }
-            }
-            self.diags.push(diag);
         }
         let arg_nodes: Vec<_> = args.into_iter().flat_map(|a| a.args()).collect();
         match arg_nodes.as_slice() {

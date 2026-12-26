@@ -2359,6 +2359,38 @@ pub(crate) fn map_key_refusal(shown: &str, nominal: bool, span: Span) -> Diagnos
     }
 }
 
+/// E1102 — a type that cannot be a channel's payload ([conc.chan.type]).
+/// One builder for the constructor and for a call that picks a generic
+/// function's payload type, so both say the same; each adds its own label.
+/// `list` is `Some` for a `List`, and `Some(true)` for a `List[byte]`.
+pub(crate) fn payload_refusal(shown: &str, list: Option<bool>, span: Span) -> Diagnostic {
+    let mut d = Diagnostic::error(
+        codes::E1102,
+        span,
+        format!("`{shown}` cannot be sent through a channel"),
+    )
+    .with_note(
+        "Send `Copy` data or a `sync` value, or share frozen data by passing it \
+         to a proc. To transfer a closed, disconnected region, send `move r` \
+         on `channel[region]`. A region travels alone, never inside a struct, \
+         enum or tuple ([conc.chan.type], [conc.chan.payload]).",
+    );
+    if list.is_some() {
+        d = d.with_note(
+            "Taking a list moves the binding, not its region. Freezing the region \
+             does not change the list's type. A region gives the receiver no way \
+             to find the list by itself ([mem.region.root]).",
+        );
+    }
+    if list == Some(true) {
+        d = d.with_note(
+            "Use `channel[byte]` to send the bytes one at a time and build a new \
+             list on receipt. See `corpus/conc/chan_bytes_after_join.lu`.",
+        );
+    }
+    d
+}
+
 /// E0401 — a concurrency handle type written with the wrong number of
 /// arguments (wolf-lang#430, wolf-lang#316). The two spellings are fixed and
 /// they are not symmetric: `Scope` names one thing, `Proc[T]` names a

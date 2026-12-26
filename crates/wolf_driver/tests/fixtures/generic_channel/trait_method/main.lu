@@ -1,0 +1,24 @@
+trait Maker {
+    fn make[T](self, x: T) -> channel[T]
+}
+
+struct One {
+    n: int,
+}
+
+impl Maker for One {
+    fn make[T](self, x: T) -> channel[T] {
+        channel[T](1)
+    }
+}
+
+fn go[M: Maker](m: M) -> int {
+    let ch = m.make([1, 2])
+    ch.close()
+    1
+}
+
+fn main() -> !int {
+    print("{go(One { n: 1 })}")
+    0
+}

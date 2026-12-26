@@ -1,0 +1,19 @@
+trait Queue {
+    fn open(self) -> int {
+        let ch = channel[Self](1)
+        ch.close()
+        1
+    }
+}
+
+struct Bag {
+    xs: List[int],
+}
+
+impl Queue for Bag {}
+
+fn main() -> !int {
+    let b = Bag { xs: [1] }
+    print("{b.open()}")
+    0
+}
