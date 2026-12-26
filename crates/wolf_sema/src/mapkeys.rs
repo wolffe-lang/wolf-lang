@@ -183,7 +183,7 @@ impl Shape {
             Shape::Nominal { .. } if depth >= SHAPE_DEPTH => Shape::Other {
                 admitted: false,
                 shown: "_".to_string(),
-                send: self.payload(Place::Inside, sends),
+                send: Payload::Refused,
                 unsent: None,
                 region: false,
             },
