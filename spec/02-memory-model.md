@@ -223,6 +223,15 @@ vocabulary.
   before the call, receivers before arguments, struct-literal fields in
   written order. Control flow may skip an operand: `&&` and `||` obey
   `[type.bool.logic]`, and a skipped right operand is not evaluated.
+  **When reading a `List` through a place, evaluate the path and
+  subscripts once each, in written order, then read the list at that
+  place** (wolf-lang#1529). Save each index value, not the list or its
+  address. If `xs` starts as `[1, 2, 3, 4]`, then
+  `xs[{ xs = [9, 8]; 1 }]` reads `8`. A receiver that is not a place,
+  such as `make()` in `make()[i()]`, is evaluated to a value before
+  its subscript, not evaluated again. A store follows
+  `[mem.model.place.rhs]`: the right-hand side also runs before the
+  address is taken.
   Nothing is unsequenced. `?` and error returns are ordinary
   control flow: `defer`/`errdefer` run at **scope exit**, LIFO with the
   destructor drops of `[mem.shared.drop.1]`, after the error value is
@@ -2035,7 +2044,10 @@ adopt that design and give `for` its desugar.)
   (`[mem.ub.defined]`), the reversed range included. An endpoint may
   itself change the list, so the length is read **once the endpoints have
   run** (wolf-lang#1528): open sides and `^n` count from it, and the span
-  is checked against it, as an index is. So an endpoint that shortens the
+  is checked against it, as an index is. The list itself is selected
+  after the endpoints if the receiver is a place (`[mem.model.order]`):
+  `xs[{ xs = [9, 8]; 0 }..4]` faults `bounds` even if the former list
+  had four elements. So an endpoint that shortens the
   list below the span faults, one that lengthens it may be sliced up to
   the new end, and an open side always reaches the end there is.
   The value is a **fresh `List[T]`** — the elements copied in order, the source
