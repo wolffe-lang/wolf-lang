@@ -1,4 +1,4 @@
-//! wolf-lang#1366: the lanes ledger, read.
+//! wolf-lang#1366, wolf-lang#1568: the lanes ledger, read.
 //!
 //! Every driver test that runs a compiled machine judges each native or
 //! release outcome through `lane_exit::skipped`
@@ -9,19 +9,45 @@
 //! ```text
 //! runtime  built|current|override  <seconds or ->  <archive>
 //! row      native|release          ran|skipped     <reason or ->  <test>  <what>
+//! row      lupin                   ran             -              <test>  <where>
+//! skip     whole|part              <need>          <reason>       <test>  <where>
 //! ```
+//!
+//! A `skip` line is a test that did less than its name says, or nothing at
+//! all (`whole`), because something it needs is not here. Cargo reports
+//! both as `ok`, so [`Summary::render`] names each such test.
 //!
 //! [`read`] sums a directory of them; [`refusals`] is what a gate refuses:
 //! an empty ledger, a line it cannot read, a machine the gate requires that
-//! ran no row, and (when asked) any skip at all. `cargo xtask lanes-ledger`
-//! prints the sum and refuses; `cargo xtask ci` refuses a `test` step in
-//! which a machine this host serves ran no row.
+//! ran no row, and (when asked) any skip at all. [`Skips`] is a job's list of
+//! what it cannot run (`ci/skips/`), held both ways: a skip that is not on it
+//! is refused, and so is an entry that did not happen. `cargo xtask
+//! lanes-ledger` prints the sum and refuses; `cargo xtask ci` refuses a
+//! `test` step in which a machine this host serves ran no row, and holds it
+//! to the list `WOLF_TEST_SKIPS` names.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The compiled machines a ledger counts.
 pub const MACHINES: [&str; 2] = ["native", "release"];
+
+/// The reference interpreter's name in a ledger.
+const LUPIN: &str = "lupin";
+
+/// One test's skips for one need: which, and how often.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skip {
+    /// The test did nothing without it.
+    pub whole: bool,
+    /// The first reason given.
+    pub why: String,
+    /// How many times the test met it.
+    pub times: usize,
+}
+
+/// `<test binary>::<test>` and the need: how a list names a skip.
+pub type Key = (String, String);
 
 /// A ledger directory, summed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,6 +60,8 @@ pub struct Summary {
     pub ran: BTreeMap<String, usize>,
     /// Rows skipped, by machine and reason.
     pub skipped: BTreeMap<(String, String), usize>,
+    /// Tests that did less than their name says, by test and need.
+    pub skips: BTreeMap<Key, Skip>,
     /// Lines that are neither shape, as `file:line: text`.
     pub malformed: Vec<String>,
 }
@@ -53,9 +81,42 @@ impl Summary {
             .sum()
     }
 
+    /// Tests that did nothing.
+    pub fn did_nothing(&self) -> usize {
+        self.named(true).len()
+    }
+
+    /// The tests with a skip of this scope, each with its needs. A test
+    /// that did nothing for want of one thing is not listed again for
+    /// another it only lost a part to.
+    fn named(&self, whole: bool) -> BTreeMap<&str, Vec<(&str, &Skip)>> {
+        let mut out: BTreeMap<&str, Vec<(&str, &Skip)>> = BTreeMap::new();
+        for ((test, need), skip) in &self.skips {
+            out.entry(test).or_default().push((need, skip));
+        }
+        out.retain(|_, v| v.iter().any(|(_, s)| s.whole) == whole);
+        out
+    }
+
+    /// The tests [`Summary::named`] gives, one line for each need.
+    fn list(&self, whole: bool) -> String {
+        let mut s = String::new();
+        for (test, needs) in self.named(whole) {
+            for (need, skip) in needs {
+                let times = match skip.times {
+                    1 => String::new(),
+                    n => format!(" ({n} times)"),
+                };
+                s += &format!("    {test}: {need}: {}{times}\n", skip.why);
+            }
+        }
+        s
+    }
+
     /// One ledger file's text, added in.
     pub fn add(&mut self, name: &str, text: &str) {
         self.files += 1;
+        let binary = binary_of(name);
         for (i, line) in text.lines().enumerate() {
             let f: Vec<&str> = line.split('\t').collect();
             match f.as_slice() {
@@ -71,12 +132,28 @@ impl Summary {
                         .entry((m.to_string(), reason.to_string()))
                         .or_default() += 1;
                 }
+                ["row", LUPIN, "ran", _, _, _] => {
+                    *self.ran.entry(LUPIN.to_string()).or_default() += 1;
+                }
+                ["skip", scope @ ("whole" | "part"), need, why, test, _] => {
+                    let skip = self
+                        .skips
+                        .entry((format!("{binary}::{test}"), need.to_string()))
+                        .or_insert_with(|| Skip {
+                            whole: false,
+                            why: why.to_string(),
+                            times: 0,
+                        });
+                    skip.whole |= *scope == "whole";
+                    skip.times += 1;
+                }
                 _ => self.malformed.push(format!("{name}:{}: {line}", i + 1)),
             }
         }
     }
 
-    /// The sum, one line a machine.
+    /// The sum: one line a machine, then every test that did nothing and
+    /// every test that skipped a part, by name.
     pub fn render(&self) -> String {
         let rt = |k: &str| self.runtime.get(k).copied().unwrap_or(0);
         let mut s = format!(
@@ -98,10 +175,107 @@ impl Summary {
                 }
             }
         }
+        let missed: usize = self
+            .skips
+            .iter()
+            .filter(|((_, need), _)| need == LUPIN)
+            .map(|(_, skip)| skip.times)
+            .sum();
+        s += &format!(
+            "  {LUPIN:<7} ran {:>5}, skipped {missed:>5}\n",
+            self.ran(LUPIN)
+        );
+        s += &format!("  tests that did nothing: {}\n", self.did_nothing());
+        s += &self.list(true);
+        s += &format!("  tests that skipped a part: {}\n", self.named(false).len());
+        s += &self.list(false);
         if !self.malformed.is_empty() {
             s += &format!("  {} line(s) not read\n", self.malformed.len());
         }
         s
+    }
+}
+
+/// The test binary a ledger file is from: `spawn_env_lanes` of
+/// `spawn_env_lanes-1f0c77c3be0f7a11.4242.tsv` (cargo's hash and the
+/// process id taken off).
+fn binary_of(file: &str) -> &str {
+    let stem = file.split('.').next().unwrap_or(file);
+    match stem.rsplit_once('-') {
+        Some((name, hash)) if hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            name
+        }
+        _ => stem,
+    }
+}
+
+/// What a job says it cannot run: one line for each test and need,
+/// `<test binary>::<test> <need> # <why>`. Empty lines and lines that are
+/// only a comment are not read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Skips(BTreeMap<Key, usize>);
+
+impl Skips {
+    /// The list in `text`; `name` is for the messages. A line with no
+    /// reason, or a second one for the same test and need, is an error.
+    pub fn parse(name: &str, text: &str) -> Result<Skips, String> {
+        let mut list = Skips::default();
+        for (i, line) in text.lines().enumerate() {
+            let bad = |why: &str| {
+                format!(
+                    "{name}:{}: {why}: {line:?}; a line is `binary::test need # why`",
+                    i + 1
+                )
+            };
+            let (entry, why) = match line.split_once('#') {
+                Some((e, w)) => (e.trim(), w.trim()),
+                None => (line.trim(), ""),
+            };
+            if entry.is_empty() {
+                continue;
+            }
+            let words: Vec<&str> = entry.split_whitespace().collect();
+            let [test, need] = words[..] else {
+                return Err(bad("it does not name one test and one need"));
+            };
+            if !test.contains("::") {
+                return Err(bad("it names no test binary"));
+            }
+            if why.is_empty() {
+                return Err(bad("it gives no reason"));
+            }
+            let key = (test.to_string(), need.to_string());
+            if list.0.insert(key, i + 1).is_some() {
+                return Err(bad("it is there twice"));
+            }
+        }
+        Ok(list)
+    }
+
+    /// The list in the file `path`.
+    pub fn read(path: &Path) -> Result<Skips, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("the list of skips {}: {e}", path.display()))?;
+        Skips::parse(&path.display().to_string(), &text)
+    }
+
+    /// What differs between the list and what `sum` skipped, both ways.
+    pub fn refusals(&self, sum: &Summary) -> Vec<String> {
+        let mut why = Vec::new();
+        for ((test, need), skip) in &sum.skips {
+            if !self.0.contains_key(&(test.clone(), need.clone())) {
+                why.push(format!("not listed: {test} {need} # {}", skip.why));
+            }
+        }
+        for ((test, need), line) in &self.0 {
+            if !sum.skips.contains_key(&(test.clone(), need.clone())) {
+                why.push(format!(
+                    "listed on line {line} and did not happen: {test} {need} (it ran, or it is \
+                     gone: take the line out)"
+                ));
+            }
+        }
+        why
     }
 }
 
@@ -174,20 +348,27 @@ pub fn refusals(sum: &Summary, require: &[&str], refuse_skips: bool) -> Vec<Stri
         for ((m, reason), n) in &sum.skipped {
             why.push(format!("{n} {m} row(s) skipped: {reason}"));
         }
+        for ((test, need), skip) in &sum.skips {
+            why.push(format!("{test} skipped for want of {need}: {}", skip.why));
+        }
     }
     why
 }
 
-/// `cargo xtask lanes-ledger DIR [--refuse-skips] [--require=native,release|served]`.
+/// `cargo xtask lanes-ledger DIR [--refuse-skips] [--require=native,release|served]
+/// [--skips=FILE]`.
 pub fn cmd(args: &[String]) -> Result<String, String> {
     let usage = "usage: cargo xtask lanes-ledger DIR [--refuse-skips] \
-                 [--require=native,release|served]";
+                 [--require=native,release|served] [--skips=FILE]";
     let mut dir = None;
+    let mut skips: Option<Skips> = None;
     let mut refuse_skips = false;
     let mut require: Vec<&str> = Vec::new();
     for a in args {
         if a == "--refuse-skips" {
             refuse_skips = true;
+        } else if let Some(file) = a.strip_prefix("--skips=") {
+            skips = Some(Skips::read(Path::new(file))?);
         } else if let Some(list) = a.strip_prefix("--require=") {
             for m in list.split(',').filter(|m| !m.is_empty()) {
                 match m {
@@ -206,7 +387,10 @@ pub fn cmd(args: &[String]) -> Result<String, String> {
     let dir = dir.ok_or_else(|| usage.to_string())?;
     let sum = read(Path::new(&dir))?;
     let report = sum.render();
-    let why = refusals(&sum, &require, refuse_skips);
+    let mut why = refusals(&sum, &require, refuse_skips);
+    if let Some(list) = &skips {
+        why.extend(list.refusals(&sum));
+    }
     if why.is_empty() {
         Ok(report)
     } else {
