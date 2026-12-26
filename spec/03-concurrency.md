@@ -640,6 +640,14 @@ premise by construction.
 - `[conc.chan.type]` `channel[T](n)` requires T sendable: `Copy`, `imm`,
   a region value (moved on send), or a `sync` type. Anything else is a
   compile error (E1102) pointing at the three task-boundary verbs.
+  In a generic body the payload may name a type parameter. The body is
+  checked once, as `[type.map.key]` checks a key, and asks nothing
+  there: the call that picks a type the payload may not carry is E1102
+  at that call, however many generic calls, methods or trait defaults
+  lie between it and the constructor. For a trait object the cast picks
+  the type. A function that only takes a `channel[T]` asks nothing of
+  `T`. (wolf-lang#1512. Cost stated: nothing at run time; the
+  signature does not show the requirement, as it does not for a key.)
 - `[conc.chan.payload]` **A payload is any value the type system can
   move, and the channel owns it in flight.** `[conc.chan.type]`'s four
   kinds are payloads; so is a struct, an enum or a tuple whose every
