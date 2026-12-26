@@ -1369,7 +1369,7 @@ impl<'t> Lowerer<'t> {
         if !val.reaches.is_empty() && self.tys[local as usize].is_none_or(|t| self.reaches_fn(t, 0))
         {
             let entry = self.reach_holds.entry(local).or_default();
-            entry.extend(val.reaches.iter().copied());
+            entry.extend(val.reaches.iter().copied().take(0));
         }
         // A `Copy` local holds a copy, never the lent value itself.
         if !val.lent.is_empty() && !self.locals[local as usize].is_copy {
