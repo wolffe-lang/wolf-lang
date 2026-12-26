@@ -196,22 +196,6 @@ fn write_prog(dir: &Path, src: &str) -> PathBuf {
     p
 }
 
-/// The sibling lupin, found as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// Direction 1: what wolf stores through `*C3` is what C reads as
 /// `struct C3[2]`, on native and on release.
 #[test]
@@ -292,12 +276,7 @@ fn the_modelling_machines_refuse_the_aggregate_store_by_name() {
         stderr.contains("raw write of a non-scalar"),
         "the checked lane's refusal names the construct: {stderr}"
     );
-    let Some(lupin) = sibling_lupin() else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found"
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN)");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Whole) else {
         return;
     };
     let out = Command::new(&lupin)

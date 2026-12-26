@@ -101,21 +101,6 @@ fn unavailable(out: &Output, tier: &str) -> bool {
     lane_exit::skipped(out, tier, tier)
 }
 
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 fn record_stdout(out: &Output, what: &str) -> String {
     let rec: serde_json::Value = serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("{what} record: {e}: {out:?}"));
@@ -171,13 +156,7 @@ fn every_lane(name: &str, compiled: &str, machine: &str) {
         machine,
         "{name} on the checked machine"
     );
-    let Some(lupin) = sibling_lupin() else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found — \
-             the reference leg of {ISSUE}'s gate did not run"
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the reference leg is absent");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return;
     };
     let mut l = Command::new(lupin);

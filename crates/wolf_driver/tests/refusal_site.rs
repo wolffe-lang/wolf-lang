@@ -360,25 +360,7 @@ fn the_qualified_container_argument_runs_on_every_lane() {
 
 #[test]
 fn lupin_agrees_on_the_missing_and_qualified_arguments() {
-    let mut lupin = std::env::var_os("LUPIN")
-        .map(PathBuf::from)
-        .filter(|p| p.is_file());
-    if lupin.is_none() {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                lupin = Some(candidate);
-                break;
-            }
-        }
-    }
-    let Some(lupin) = lupin else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "the required lupin sibling is missing"
-        );
-        eprintln!("SKIP: no lupin sibling (set LUPIN); only the oracle leg is absent");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Whole) else {
         return;
     };
     for (rel, verdict) in [

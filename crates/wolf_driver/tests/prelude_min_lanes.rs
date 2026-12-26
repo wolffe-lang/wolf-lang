@@ -76,31 +76,8 @@ fn compiled(row: &str) -> Vec<(&'static str, serde_json::Value, String)> {
     compiled_at(&entry(row), row)
 }
 
-fn lupin_binary() -> Option<PathBuf> {
-    let lupin = std::env::var_os("LUPIN").map(PathBuf::from).or_else(|| {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-        None
-    });
-    if lupin.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "required lupin missing"
-        );
-    }
-    lupin
-}
-
 fn lupin_at(path: &Path, row: &str) -> Option<serde_json::Value> {
-    let Some(lupin) = lupin_binary() else {
-        eprintln!("SKIP: lupin {row}: set LUPIN to run the fourth machine");
-        return None;
-    };
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part)?;
     let out = Command::new(lupin)
         .args(["conform-run", "--json"])
         .arg(path)

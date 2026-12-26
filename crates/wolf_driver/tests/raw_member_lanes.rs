@@ -1,7 +1,7 @@
 //! A raw row binds to its aggregate slot. Only `?` stops the later calls (#1419).
 mod lane_exit;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 fn run(case: &str, verdict: &str, stdout: &str) {
@@ -13,17 +13,11 @@ fn run(case: &str, verdict: &str, stdout: &str) {
             .join(case)
             .join("main.lu")
     };
-    let lupin = std::env::var_os("LUPIN").map(PathBuf::from).or_else(|| {
-        root.ancestors()
-            .map(|p| p.join("../wolf-interp/target/release/lupin"))
-            .find(|p| p.is_file())
-    });
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part);
     let mut wrong = Vec::new();
     for machine in ["--checked", "--native", "--release", "lupin"] {
         let mut cmd = if machine == "lupin" {
             let Some(exe) = &lupin else {
-                assert!(std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none());
-                eprintln!("SKIP: no sibling lupin for {case} (set LUPIN)");
                 continue;
             };
             let mut cmd = Command::new(exe);

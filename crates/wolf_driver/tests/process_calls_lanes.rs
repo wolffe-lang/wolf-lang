@@ -200,36 +200,6 @@ fn build(entry: &Path, dir: &Path, stem: &str, release: bool) -> Option<PathBuf>
     Some(exe)
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it, or a loud
-/// skip — a failure under `WOLF_PAIRING_REQUIRE_SIBLING`.
-fn lupin_or_skip() -> Option<PathBuf> {
-    let found = if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        p.is_file().then_some(p)
-    } else {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let mut hit = None;
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                hit = Some(candidate);
-                break;
-            }
-        }
-        hit
-    };
-    if found.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg of s253's gate did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-    }
-    found
-}
-
 /// What lupin is held to for one witness: 0.1.55's measured answer, and
 /// the mirror's for anything newer.
 enum Lupin<'a> {
@@ -325,7 +295,7 @@ fn every_lane_answers_on_the_host(entry: &Path, dir: &Path, want: &str, lupin: L
         assert_eq!(out.status.code(), Some(0), "the {tier} binary on {name}");
         assert_eq!(stdout, want, "the {tier} binary on {name}");
     }
-    if let Some(l) = lupin_or_skip() {
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
         let mut cmd = Command::new(&l);
         cmd.arg("conform-run").arg(entry).arg("--json");
         let out = run_in(cmd, dir);
@@ -587,7 +557,7 @@ fn an_inherited_descriptor_is_adopted() {
         bytes, "X\nR",
         "#815: the checked machine's child and its own write"
     );
-    if let Some(l) = lupin_or_skip() {
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
         let file = dir.join("out-lupin");
         let out = run_with_five(&l, &["conform-run", &entry_s, "--json"], &dir, &file);
         let obs = parse_obs(&out.stdout, "lupin's observation");
@@ -650,7 +620,7 @@ impl Live {
             return Some(Live {
                 engine: None,
                 dir,
-                lupin: lupin_or_skip(),
+                lupin: lane_exit::lupin(lane_exit::Scope::Part),
             });
         }
         let required = std::env::var_os("WOLF_JOBWAIT_REQUIRE_CONTAINER").is_some();
@@ -676,7 +646,7 @@ impl Live {
                     return Some(Live {
                         engine: Some(e.clone()),
                         dir,
-                        lupin: lupin_or_skip(),
+                        lupin: lane_exit::lupin(lane_exit::Scope::Part),
                     });
                 }
                 Ok(o) => why.push(format!(

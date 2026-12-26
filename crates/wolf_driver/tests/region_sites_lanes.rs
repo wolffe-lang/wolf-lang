@@ -152,38 +152,8 @@ fn build(entry: &Path, dir: &Path, release: bool) -> Built {
     Built::Exe(exe)
 }
 
-/// The sibling lupin, found as `pairing.rs` finds it, or a loud skip — a
-/// failure under `WOLF_PAIRING_REQUIRE_SIBLING`.
-fn lupin_or_skip() -> Option<PathBuf> {
-    let found = if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        p.is_file().then_some(p)
-    } else {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let mut hit = None;
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                hit = Some(candidate);
-                break;
-            }
-        }
-        hit
-    };
-    if found.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        loud("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-    }
-    found
-}
-
 fn lupin(entry: &Path, dir: &Path) -> Option<Obs> {
-    let l = lupin_or_skip()?;
+    let l = lane_exit::lupin(lane_exit::Scope::Part)?;
     let mut cmd = Command::new(&l);
     cmd.arg("conform-run").arg(entry).arg("--json");
     let out = run_in(cmd, dir);

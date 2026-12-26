@@ -42,26 +42,6 @@ fn record_of(out: &Output, what: &str) -> serde_json::Value {
         .unwrap_or_else(|e| panic!("{what}: {e}: {}", String::from_utf8_lossy(&out.stdout)))
 }
 
-fn lupin_binary() -> Option<PathBuf> {
-    let lupin = std::env::var_os("LUPIN").map(PathBuf::from).or_else(|| {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-        None
-    });
-    if lupin.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "required lupin missing"
-        );
-    }
-    lupin
-}
-
 /// Published 0.1.64, at its release commit, has neither function. No other
 /// build is let off, a later one that still reports 0.1.64 included.
 fn without_the_pair(record: &serde_json::Value) -> bool {
@@ -85,8 +65,7 @@ fn records(path: &Path, what: &str) -> Vec<(&'static str, serde_json::Value)> {
         }
         found.push((machine, record_of(&out, &format!("{machine} {what}"))));
     }
-    let Some(lupin) = lupin_binary() else {
-        eprintln!("SKIP: lupin {what}: set LUPIN to run the fourth machine");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return found;
     };
     let out = Command::new(lupin)

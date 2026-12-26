@@ -555,7 +555,7 @@ fn check_inner(row: &str, exe: &Path, expected_type: &str) -> Result<(), String>
     println!("KNOWN-GAP lldb-variant-part type={expected_type} text={gap}");
     let bytes = std::fs::read(&bytes).map_err(|e| e.to_string())?;
     let actual = active_value(&mut schema, &root, &bytes)?;
-    if reference(row, dir, &actual)? {
+    if reference(dir, &actual)? {
         println!("PASS {row} variant-value={}", actual.trim_end());
     }
     Ok(())
@@ -572,15 +572,8 @@ fn paired_lupin() -> &'static str {
         .expect("PAIRING names a lupin-version")
 }
 
-pub fn reference(row: &str, dir: &Path, actual: &str) -> Result<bool, String> {
-    let Some(lupin) = std::env::var_os("LUPIN") else {
-        if std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_some() {
-            return Err("required pinned lupin is absent".into());
-        }
-        eprintln!(
-            "SKIP {row} reason=set LUPIN to the paired lupin {}",
-            paired_lupin()
-        );
+pub fn reference(dir: &Path, actual: &str) -> Result<bool, String> {
+    let Some(lupin) = crate::lane_exit::lupin(crate::lane_exit::Scope::Part) else {
         return Ok(false);
     };
     let record = output(

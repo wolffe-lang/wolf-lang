@@ -65,35 +65,6 @@ fn wolfgang(dir: &Path, flag: &str) -> Option<serde_json::Value> {
     );
 }
 
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
-fn require_lupin() -> Option<PathBuf> {
-    let l = sibling_lupin();
-    if l.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg of wolf-lang#620's gate did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-    }
-    l
-}
-
 fn lupin_record(l: &Path, dir: &Path) -> serde_json::Value {
     let out = Command::new(l)
         .current_dir(dir)
@@ -225,7 +196,7 @@ fn a_module_named_c_links_on_every_tier() {
             "259168 582955\n",
         ),
     ];
-    let lupin = require_lupin();
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part);
     let mut bad = Vec::new();
     for (what, dir, want) in &cases {
         for flag in ["--checked", "--native", "--release"] {
@@ -279,7 +250,7 @@ fn the_child_module_row_answers_on_four_machines() {
             assert_eq!(got, want, "module_c.lu {flag}");
         }
     }
-    if let Some(l) = require_lupin() {
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
         let out = Command::new(l)
             .current_dir(&dir)
             .args(["conform-run", "module_c.lu", "--json"])
@@ -357,7 +328,7 @@ fn a_c_import_beside_a_module_c_function_of_its_name_is_refused_by_name() {
     if let Some(r) = wolfgang(&dir, "--checked") {
         assert_eq!(r["verdict"], "unsupported", "--checked: {r}");
     }
-    if let Some(l) = require_lupin() {
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
         assert_eq!(lupin_record(&l, &dir)["verdict"], "unsupported", "lupin");
     }
 }

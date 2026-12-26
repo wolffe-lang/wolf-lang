@@ -158,16 +158,10 @@ fn indexed_map_observations_agree_with_checked_and_lupin() {
         cmd.args(["conform-run", "--json", tier]).arg(&fixture);
         commands.push((tier, cmd));
     }
-    if let Some(lupin) = std::env::var_os("LUPIN") {
+    if let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) {
         let mut cmd = Command::new(lupin);
         cmd.args(["conform-run", "--json"]).arg(&fixture);
         commands.push(("lupin", cmd));
-    } else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "LUPIN is required"
-        );
-        eprintln!("SKIP map-index lupin: set LUPIN to run the independent interpreter");
     }
     for (tier, mut cmd) in commands {
         let out = cmd.output().expect("run map semantics");

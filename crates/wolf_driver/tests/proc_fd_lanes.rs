@@ -191,35 +191,10 @@ fn build(entry: &Path, dir: &Path, release: bool) -> Option<PathBuf> {
     Some(exe)
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// lupin's observation, or `None` when this box has no sibling —
 /// a failure when `WOLF_PAIRING_REQUIRE_SIBLING` says one was arranged.
 fn lupin_says(entry: &Path, dir: &Path) -> Option<Obs> {
-    let Some(lupin) = sibling_lupin() else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg of s215's gate did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-        return None;
-    };
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part)?;
     let mut cmd = Command::new(&lupin);
     cmd.arg("conform-run").arg(entry).arg("--json");
     let out = run_in(cmd, dir);
@@ -534,7 +509,7 @@ fn isatty_is_true_under_a_pty() {
             if release { "release" } else { "native" }
         );
     }
-    if let Some(lupin) = sibling_lupin() {
+    if let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) {
         let obs = script_obs(
             vec![
                 lupin.to_string_lossy().into_owned(),
@@ -545,10 +520,5 @@ fn isatty_is_true_under_a_pty() {
             "lupin",
         );
         lupin_agrees(&obs, Lupin::Ran(want), PRE, "isatty.lu under a pty");
-    } else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found"
-        );
     }
 }

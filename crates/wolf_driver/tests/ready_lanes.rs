@@ -436,22 +436,6 @@ fn the_corpus_rows_native_and_release() {
     the_corpus_rows(Side::Native, "rows-native");
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// lupin's record: verdict, by-name reason, version, stdout.
 fn record_fields(text: &str) -> (String, String, String, String) {
     text.lines()
@@ -487,12 +471,7 @@ const PRE_MIRROR_LUPIN: &[&str] = &["0.1.61"];
 /// published 0.1.63 at `2becebc`).
 #[test]
 fn lupin_refuses_the_one_wait_by_name() {
-    let Some(lupin) = sibling_lupin() else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found"
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Whole) else {
         return;
     };
     let entry = workspace().join("corpus/os/ready_rows.lu");

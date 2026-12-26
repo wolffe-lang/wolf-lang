@@ -2,7 +2,7 @@
 //! but warns at the hole and traces a binding back to its call.
 mod lane_exit;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 fn run(case: &str, text: &str, holes: &[&str], origins: &[&str]) {
@@ -19,16 +19,10 @@ fn run(case: &str, text: &str, holes: &[&str], origins: &[&str]) {
         offset = start + hole.len();
         spans.push(serde_json::json!([start, offset]));
     }
-    let lupin = std::env::var_os("LUPIN").map(PathBuf::from).or_else(|| {
-        root.ancestors()
-            .map(|p| p.join("../wolf-interp/target/release/lupin"))
-            .find(|p| p.is_file())
-    });
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part);
     for machine in ["--checked", "--native", "--release", "lupin"] {
         if machine == "lupin" {
             let Some(exe) = &lupin else {
-                assert!(std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none());
-                eprintln!("SKIP: no sibling lupin for {case} (set LUPIN)");
                 continue;
             };
             let out = Command::new(exe)

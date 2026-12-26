@@ -205,23 +205,6 @@ fn wolfgang(dir: &Path, flag: &str) -> Lane {
     );
 }
 
-/// The sibling lupin, found as `pairing.rs` finds it: `LUPIN` first,
-/// then a `wolf-interp` checkout beside an ancestor.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 fn lupin(lupin: &Path, dir: &Path) -> Obs {
     let out = Command::new(lupin)
         .current_dir(dir)
@@ -261,19 +244,7 @@ fn every_integer_pair_keeps_or_traps_on_four_machines() {
     assert_eq!(rows.iter().filter(|r| r.want == Want::Trap).count(), 77);
 
     let root = scratch();
-    let lupin_bin = sibling_lupin();
-    if lupin_bin.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg of {ISSUE}'s gate did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        eprintln!(
-            "SKIP: no sibling lupin on this box (set LUPIN) — the wolfgang machines \
-             are still held to the clause's answer; only the oracle leg is absent"
-        );
-    }
+    let lupin_bin = lane_exit::lupin(lane_exit::Scope::Part);
 
     let failures = Mutex::new(Vec::<String>::new());
     let skips = Mutex::new(Vec::<String>::new());

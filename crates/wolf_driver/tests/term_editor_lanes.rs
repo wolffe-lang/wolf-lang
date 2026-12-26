@@ -68,22 +68,6 @@ fn scratch(test: &str) -> PathBuf {
     d
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// The lupin builds that predate the mirror, by version and the commit
 /// their records report. Empty since the 0.2.30 pairing: 0.1.53 (r35)
 /// carries wolf-interp's s234, measured; the 0.1.51 release (`f72e78d`),
@@ -396,8 +380,8 @@ fn lanes(name: &str) -> (PathBuf, Vec<Lane>) {
             });
         }
     }
-    match sibling_lupin() {
-        Some(l) => out.push(Lane {
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
+        out.push(Lane {
             name: "lupin".into(),
             argv: vec![
                 l.to_string_lossy().into_owned(),
@@ -406,15 +390,7 @@ fn lanes(name: &str) -> (PathBuf, Vec<Lane>) {
                 "--json".into(),
             ],
             lupin: true,
-        }),
-        None => {
-            assert!(
-                std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-                "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found — \
-                 the oracle leg of s234's gate did not run"
-            );
-            eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-        }
+        });
     }
     (dir, out)
 }
@@ -624,34 +600,25 @@ mode_negative=invalid\nmode_past_vtime=invalid\n";
         );
         eprintln!("PASS the {flag} lane on {rel}");
     }
-    match sibling_lupin() {
-        Some(l) => {
-            let (verdict, stdout, version, commit) =
-                record(Command::new(l).arg("conform-run").arg(&entry).arg("--json"));
-            if PRE_MIRROR_LUPIN
-                .iter()
-                .any(|(v, c)| *v == version && commit.starts_with(c))
-            {
-                assert_eq!(
-                    verdict, "unsupported",
-                    "pre-mirror lupin {version} on {rel}"
-                );
-                eprintln!("PINNED pre-mirror lupin {version} {commit} on {rel}: {verdict}");
-            } else {
-                assert_eq!(
-                    (verdict.as_str(), stdout.as_str()),
-                    ("exit(0)", want),
-                    "lupin {version} at {commit} on {rel} (s234)"
-                );
-                eprintln!("PASS lupin {version} {commit} on {rel}");
-            }
-        }
-        None => {
-            assert!(
-                std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-                "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found"
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
+        let (verdict, stdout, version, commit) =
+            record(Command::new(l).arg("conform-run").arg(&entry).arg("--json"));
+        if PRE_MIRROR_LUPIN
+            .iter()
+            .any(|(v, c)| *v == version && commit.starts_with(c))
+        {
+            assert_eq!(
+                verdict, "unsupported",
+                "pre-mirror lupin {version} on {rel}"
             );
-            eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
+            eprintln!("PINNED pre-mirror lupin {version} {commit} on {rel}: {verdict}");
+        } else {
+            assert_eq!(
+                (verdict.as_str(), stdout.as_str()),
+                ("exit(0)", want),
+                "lupin {version} at {commit} on {rel} (s234)"
+            );
+            eprintln!("PASS lupin {version} {commit} on {rel}");
         }
     }
 }

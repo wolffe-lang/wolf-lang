@@ -109,33 +109,8 @@ fn lane(entry: &Path, flag: &str) -> Option<Obs> {
     Some(parse_obs(&out.stdout, &out.stderr, "the observation"))
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 fn lupin_says(entry: &Path) -> Option<Obs> {
-    let Some(lupin) = sibling_lupin() else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg of s213's gate did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — only the oracle leg is absent");
-        return None;
-    };
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part)?;
     let out = Command::new(&lupin)
         .arg("conform-run")
         .arg(entry)

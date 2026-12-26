@@ -364,22 +364,6 @@ fn two_builds_of_the_witness_at_once_each_keep_their_own() {
     }
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// One observation record's verdict and stdout, from `cmd`'s run.
 fn record(mut cmd: Command, what: &str, limit: Duration) -> (String, String) {
     let t0 = Instant::now();
@@ -434,25 +418,15 @@ fn every_tier_answers_the_witness_alike() {
         ("exit(0)", want(n).as_str()),
         "the checked machine's answer"
     );
-    match sibling_lupin() {
-        Some(lupin) => {
-            let mut cmd = Command::new(lupin);
-            cmd.arg("conform-run").arg(&entry).arg("--json");
-            let (verdict, stdout) = record(cmd, "lupin", Duration::from_secs(120));
-            assert_eq!(
-                (verdict.as_str(), last_line(&stdout)),
-                ("exit(0)", want(n).as_str()),
-                "lupin's answer"
-            );
-        }
-        None => {
-            assert!(
-                std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-                "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-                 (set LUPIN, or build ../wolf-interp)"
-            );
-            eprintln!("SKIP: no sibling lupin — the lupin half of this gate did not run");
-        }
+    if let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) {
+        let mut cmd = Command::new(lupin);
+        cmd.arg("conform-run").arg(&entry).arg("--json");
+        let (verdict, stdout) = record(cmd, "lupin", Duration::from_secs(120));
+        assert_eq!(
+            (verdict.as_str(), last_line(&stdout)),
+            ("exit(0)", want(n).as_str()),
+            "lupin's answer"
+        );
     }
     for tier in ["native", "release"] {
         let Some(exe) = build("waitwolf", tier) else {

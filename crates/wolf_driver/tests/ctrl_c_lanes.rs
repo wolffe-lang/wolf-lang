@@ -65,22 +65,6 @@ fn scratch(test: &str) -> PathBuf {
     d
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// The native or release binary of `entry`. A compile error FAILS the
 /// gate (it is the defect at a pre-fix head, never an environment).
 fn build(entry: &Path, dir: &Path, release: bool) -> Option<PathBuf> {
@@ -321,8 +305,8 @@ fn lanes(name: &str) -> (PathBuf, Vec<Lane>) {
             });
         }
     }
-    match sibling_lupin() {
-        Some(l) => out.push(Lane {
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
+        out.push(Lane {
             name: "lupin".into(),
             argv: vec![
                 l.to_string_lossy().into_owned(),
@@ -331,15 +315,7 @@ fn lanes(name: &str) -> (PathBuf, Vec<Lane>) {
                 "--json".into(),
             ],
             lupin: true,
-        }),
-        None => {
-            assert!(
-                std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-                "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found — \
-                 the oracle leg of s219's gate did not run"
-            );
-            eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-        }
+        });
     }
     (dir, out)
 }
@@ -575,46 +551,40 @@ fn a_group_leader_a_joiner_and_their_status() {
             assert_eq!((code, out.as_str()), (Some(0), want), "status.lu {leg:?}");
         }
     }
-    match sibling_lupin() {
-        None => assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found"
-        ),
-        Some(l) => {
-            let (_, t) = run(&[
-                l.to_string_lossy().into_owned(),
-                "conform-run".into(),
-                entry.to_string_lossy().into_owned(),
-                "--json".into(),
-            ]);
-            let r = record(&t);
-            let (v, c) = (
-                r["impl_version"].as_str().unwrap_or(""),
-                r["commit"].as_str().unwrap_or(""),
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
+        let (_, t) = run(&[
+            l.to_string_lossy().into_owned(),
+            "conform-run".into(),
+            entry.to_string_lossy().into_owned(),
+            "--json".into(),
+        ]);
+        let r = record(&t);
+        let (v, c) = (
+            r["impl_version"].as_str().unwrap_or(""),
+            r["commit"].as_str().unwrap_or(""),
+        );
+        eprintln!(
+            "s219 status.lu [lupin {v} {c}] {} {:?}",
+            r["verdict"], r["stdout_inline"]
+        );
+        if PRE_MIRROR_LUPIN
+            .iter()
+            .any(|(pv, pc)| *pv == v && c.starts_with(pc))
+        {
+            assert_eq!(r["verdict"], "unsupported", "lupin {v} at {c} (pre-mirror)");
+            assert!(
+                r["x-unsupported"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("os_spawn_job"),
+                "lupin {v} at {c}: {r}"
             );
-            eprintln!(
-                "s219 status.lu [lupin {v} {c}] {} {:?}",
-                r["verdict"], r["stdout_inline"]
+        } else {
+            assert_eq!(
+                (r["verdict"].as_str(), r["stdout_inline"].as_str()),
+                (Some("exit(0)"), Some(want)),
+                "lupin {v} at {c} (s219 mirrored)"
             );
-            if PRE_MIRROR_LUPIN
-                .iter()
-                .any(|(pv, pc)| *pv == v && c.starts_with(pc))
-            {
-                assert_eq!(r["verdict"], "unsupported", "lupin {v} at {c} (pre-mirror)");
-                assert!(
-                    r["x-unsupported"]
-                        .as_str()
-                        .unwrap_or("")
-                        .contains("os_spawn_job"),
-                    "lupin {v} at {c}: {r}"
-                );
-            } else {
-                assert_eq!(
-                    (r["verdict"].as_str(), r["stdout_inline"].as_str()),
-                    (Some("exit(0)"), Some(want)),
-                    "lupin {v} at {c} (s219 mirrored)"
-                );
-            }
         }
     }
 }

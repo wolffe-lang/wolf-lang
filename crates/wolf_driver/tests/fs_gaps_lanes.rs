@@ -172,36 +172,6 @@ fn build(entry: &Path, dir: &Path, stem: &str, release: bool) -> Option<PathBuf>
     Some(exe)
 }
 
-/// The sibling lupin, found as `pairing.rs` finds it, or a loud skip — a
-/// failure under `WOLF_PAIRING_REQUIRE_SIBLING`.
-fn lupin_or_skip() -> Option<PathBuf> {
-    let found = if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        p.is_file().then_some(p)
-    } else {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let mut hit = None;
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                hit = Some(candidate);
-                break;
-            }
-        }
-        hit
-    };
-    if found.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg of s254's gate did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-    }
-    found
-}
-
 /// lupin 0.1.55 stops at one of `calls`, which it does not resolve; a newer
 /// lupin is held to the compiler's answer. No `calls` is the no-follow
 /// bit's case: 0.1.55 resolves `fs_open_mode` and refuses the bit as a mode
@@ -342,7 +312,7 @@ fn published_059_keeps_the_six_measured_fs_gap_cells() {
 }
 
 fn judge_lupin(entry: &Path, dir: &Path, want: &str, calls: &[&str]) {
-    let Some(l) = lupin_or_skip() else {
+    let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return;
     };
     let name = entry.file_name().unwrap().to_string_lossy().to_string();

@@ -531,31 +531,11 @@ fn a_programs_own_listener_is_not_adopted() {
 /// The lupin releases that predate the mirror of these two names.
 const PRE_MIRROR_LUPIN: &[&str] = &["0.1.63", "0.1.64"];
 
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// lupin on the pair's corpus row: a release before its mirror does not
 /// resolve the name; any other answers the row as every machine does.
 #[test]
 fn lupin_refuses_the_pair_by_name_or_agrees() {
-    let Some(lupin) = sibling_lupin() else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found"
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN)");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Whole) else {
         return;
     };
     let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/net/pair_round_trip.lu");

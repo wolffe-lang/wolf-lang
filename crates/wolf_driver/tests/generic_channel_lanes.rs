@@ -64,24 +64,9 @@ fn machine(entry: &Path, flag: &str) -> Option<String> {
     Some(answer(&out.stdout, flag).1)
 }
 
-/// The sibling lupin: `LUPIN`, then a `wolf-interp` checkout beside an
-/// ancestor. `WOLF_PAIRING_REQUIRE_SIBLING` makes an absent one a failure.
+/// lupin's answer, or `None` when there is no lupin here (`lane_exit` counts it).
 fn lupin(entry: &Path) -> Option<(String, String)> {
-    let found = match std::env::var_os("LUPIN") {
-        Some(p) => Some(PathBuf::from(p)).filter(|p| p.is_file()),
-        None => Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .map(|d| d.join("../wolf-interp/target/release/lupin"))
-            .find(|p| p.is_file()),
-    };
-    let Some(exe) = found else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found"
-        );
-        eprintln!("SKIP: no sibling lupin on this host (set LUPIN); wolf's machines still ran");
-        return None;
-    };
+    let exe = lane_exit::lupin(lane_exit::Scope::Part)?;
     let out = Command::new(exe)
         .arg("conform-run")
         .arg(entry)

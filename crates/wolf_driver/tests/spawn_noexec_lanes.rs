@@ -135,34 +135,11 @@ fn wolfgang_runs(fixture: &str) -> Vec<(String, String)> {
     seen
 }
 
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// lupin's version line and `conform-run` output in a staged directory,
 /// or `None` with no sibling (`WOLF_PAIRING_REQUIRE_SIBLING` makes that
 /// a failure, r10/#253).
 fn lupin_run(fixture: &str) -> Option<(String, Output, PathBuf)> {
-    let Some(lupin) = sibling_lupin() else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found — \
-             the oracle leg of {ISSUE}'s gate did not run"
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-        return None;
-    };
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part)?;
     let version = String::from_utf8_lossy(
         &Command::new(&lupin)
             .arg("--version")

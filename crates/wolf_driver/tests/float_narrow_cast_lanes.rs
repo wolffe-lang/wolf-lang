@@ -64,29 +64,8 @@ fn conform(row: &str, machine: &str) -> Result<Option<serde_json::Value>, String
     record(&out, row, machine).map(Some)
 }
 
-fn lupin() -> Option<PathBuf> {
-    let found = std::env::var_os("LUPIN").map(PathBuf::from).or_else(|| {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-        None
-    });
-    if found.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "required lupin missing"
-        );
-    }
-    found
-}
-
 fn lupin_record(row: &str) -> Result<Option<serde_json::Value>, String> {
-    let Some(lupin) = lupin() else {
-        eprintln!("SKIP: lupin {row}: set LUPIN to run the fourth machine");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return Ok(None);
     };
     let out = Command::new(lupin)

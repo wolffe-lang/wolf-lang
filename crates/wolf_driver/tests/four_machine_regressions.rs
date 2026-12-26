@@ -2,7 +2,7 @@
 //! all four machines. A compiler ICE or language refusal is never a skip.
 mod lane_exit;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 fn assert_answer(out: &Output, row: &str, machine: &str, stdout: &str) {
@@ -41,22 +41,7 @@ fn four_machines(row: &str, stdout: &str) {
         }
         assert_answer(&out, row, machine, stdout);
     }
-    let lupin = std::env::var_os("LUPIN").map(PathBuf::from).or_else(|| {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-        None
-    });
-    let Some(lupin) = lupin else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "required lupin missing"
-        );
-        eprintln!("SKIP: lupin {row}: set LUPIN to run the fourth machine");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return;
     };
     let out = Command::new(lupin)
@@ -203,26 +188,6 @@ fn record_of(out: &Output, row: &str, machine: &str) -> serde_json::Value {
     })
 }
 
-fn lupin_binary() -> Option<PathBuf> {
-    let lupin = std::env::var_os("LUPIN").map(PathBuf::from).or_else(|| {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-        None
-    });
-    if lupin.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "required lupin missing"
-        );
-    }
-    lupin
-}
-
 /// The compiled tiers' records for `row`, or `None` for a tier the host
 /// cannot run (a SKIP, allowed only when `WOLF_TEST_SKIP` names it).
 fn compiled_records(row: &str) -> Vec<(&'static str, serde_json::Value)> {
@@ -263,8 +228,7 @@ fn binder_warns(row: &str, stdout: &str, spans: &[(u64, u64)], lupin_runs: bool)
     if !lupin_runs {
         return;
     }
-    let Some(lupin) = lupin_binary() else {
-        eprintln!("SKIP: lupin {row}: set LUPIN to run the fourth machine");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return;
     };
     let entry = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -362,8 +326,7 @@ fn select_refused(row: &str, span: [u64; 2]) {
             "{machine} {row}: {record}"
         );
     }
-    let Some(lupin) = lupin_binary() else {
-        eprintln!("SKIP: lupin {row}: set LUPIN to run the fourth machine");
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return;
     };
     let entry = Path::new(env!("CARGO_MANIFEST_DIR"))

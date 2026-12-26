@@ -213,36 +213,6 @@ fn build(entry: &Path, dir: &Path, stem: &str, release: bool) -> Option<PathBuf>
     Some(exe)
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it, or a loud
-/// skip — a failure under `WOLF_PAIRING_REQUIRE_SIBLING`.
-fn lupin_or_skip() -> Option<PathBuf> {
-    let found = if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        p.is_file().then_some(p)
-    } else {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let mut hit = None;
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                hit = Some(candidate);
-                break;
-            }
-        }
-        hit
-    };
-    if found.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg of s277's gate did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-    }
-    found
-}
-
 /// What a pre-mirror pairing answers a witness, measured: it resolves a
 /// name when the program reaches the call, so it either stops there, by
 /// name, or runs to an answer of its own.
@@ -257,7 +227,7 @@ enum Pre<'a> {
 /// lupin mirrors the compiler (`want`, when the row has one stdout for every
 /// machine).
 fn lupin_leg(entry: &Path, dir: &Path, pre: Pre<'_>, want: Option<&str>) {
-    let Some(l) = lupin_or_skip() else {
+    let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return;
     };
     let name = entry.file_name().unwrap().to_string_lossy().to_string();

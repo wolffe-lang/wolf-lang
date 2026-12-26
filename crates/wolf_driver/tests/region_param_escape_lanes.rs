@@ -19,7 +19,7 @@
 
 mod lane_exit;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 struct Obs {
@@ -59,26 +59,6 @@ impl Obs {
     }
 }
 
-/// The sibling lupin: `LUPIN`, then a `wolf-interp` checkout beside an
-/// ancestor. `WOLF_PAIRING_REQUIRE_SIBLING` makes an absent one a failure.
-fn lupin() -> Option<PathBuf> {
-    let found = match std::env::var_os("LUPIN") {
-        Some(p) => Some(PathBuf::from(p)).filter(|p| p.is_file()),
-        None => Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .map(|d| d.join("../wolf-interp/target/release/lupin"))
-            .find(|p| p.is_file()),
-    };
-    if found.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found"
-        );
-        eprintln!("SKIP: no sibling lupin on this host (set LUPIN); wolf's machines still ran");
-    }
-    found
-}
-
 /// Ask every machine, print each answer, then compare: `wolf` is the
 /// answer of all three wolf machines, `other` lupin's by its version.
 fn row(case: &str, wolf: &str, other: impl Fn(&str) -> String) {
@@ -111,7 +91,7 @@ fn row(case: &str, wolf: &str, other: impl Fn(&str) -> String) {
             wolf.to_string(),
         );
     }
-    if let Some(exe) = lupin() {
+    if let Some(exe) = lane_exit::lupin(lane_exit::Scope::Part) {
         let out = Command::new(exe)
             .arg("conform-run")
             .arg(&entry)

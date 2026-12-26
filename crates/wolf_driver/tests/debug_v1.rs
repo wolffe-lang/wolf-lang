@@ -224,7 +224,7 @@ fn variant_transcript(row: &str, source: &str, ty: &str, expected: &str, wants: 
     } else if transcript(row, source, "print value", "frame variable value", wants) {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("debug_v1_{row}"));
         let oracle_row = format!("{row}-lupin");
-        match dwarf_variant_bytes::reference(&oracle_row, &dir, expected) {
+        match dwarf_variant_bytes::reference(&dir, expected) {
             Ok(true) => println!("PASS {oracle_row}"),
             Ok(false) => {}
             Err(error) => {
@@ -317,7 +317,7 @@ fn reference_stdout(row: &str, expected: &str) {
         .expect("scalar row name");
     dwarf_variant_bytes::scalar_encoding(row, &dir.join("probe"), scalar);
     let oracle_row = format!("{row}-lupin");
-    match dwarf_variant_bytes::reference(&oracle_row, &dir, expected) {
+    match dwarf_variant_bytes::reference(&dir, expected) {
         Ok(true) => println!("PASS {oracle_row}"),
         Ok(false) => {}
         Err(error) => {

@@ -58,22 +58,6 @@ fn scratch(test: &str) -> PathBuf {
     d
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// The lupin builds that predate the mirror, by version and the commit
 /// their records report: 0.1.54, the 0.2.33 pairing (`0e536e8`), and
 /// 0.1.55, the 0.2.34 pairing (`e642f26`, r39), do not resolve
@@ -422,8 +406,8 @@ fn lanes(name: &str) -> (PathBuf, Vec<Lane>) {
             });
         }
     }
-    match sibling_lupin() {
-        Some(l) => out.push(Lane {
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
+        out.push(Lane {
             name: "lupin".into(),
             argv: vec![
                 l.to_string_lossy().into_owned(),
@@ -432,15 +416,7 @@ fn lanes(name: &str) -> (PathBuf, Vec<Lane>) {
                 "--json".into(),
             ],
             lupin: true,
-        }),
-        None => {
-            assert!(
-                std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-                "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found — \
-                 the oracle leg of s248's gate did not run"
-            );
-            eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-        }
+        });
     }
     (dir, out)
 }
@@ -660,45 +636,36 @@ fn every_lane_plain(name: &str, secs: u64, want: &str, first: &[&str]) {
             eprintln!("PASS s248 {name} [{lane}]");
         }
     }
-    match sibling_lupin() {
-        Some(l) => {
-            let mut c = Command::new(l);
-            c.arg("conform-run").arg(&entry).arg("--json");
-            let out = bounded(c, &dir, secs).expect("lupin answers");
-            let (verdict, stdout, why, version, commit) = record_of(&out.1);
-            eprintln!("s248 {name} [lupin {version} {commit}] {verdict} {why:?}");
-            if PRE_MIRROR_LUPIN
-                .iter()
-                .any(|(v, c)| *v == version && commit.starts_with(c))
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
+        let mut c = Command::new(l);
+        c.arg("conform-run").arg(&entry).arg("--json");
+        let out = bounded(c, &dir, secs).expect("lupin answers");
+        let (verdict, stdout, why, version, commit) = record_of(&out.1);
+        eprintln!("s248 {name} [lupin {version} {commit}] {verdict} {why:?}");
+        if PRE_MIRROR_LUPIN
+            .iter()
+            .any(|(v, c)| *v == version && commit.starts_with(c))
+            || listen_before_wait(&version, &commit)
+        {
+            assert_eq!(verdict, "unsupported", "pre-mirror lupin on {name}");
+            let measured = if LISTEN_REFUSED_BY_NAME.contains(&version.as_str())
                 || listen_before_wait(&version, &commit)
             {
-                assert_eq!(verdict, "unsupported", "pre-mirror lupin on {name}");
-                let measured = if LISTEN_REFUSED_BY_NAME.contains(&version.as_str())
-                    || listen_before_wait(&version, &commit)
-                {
-                    first.contains(&"os_signal_listen")
-                        && why.contains("`os_signal_listen`")
-                        && !why.contains("does not resolve")
-                } else {
-                    first.iter().any(|f| why.contains(&format!("`{f}`")))
-                        && why.contains("does not resolve")
-                };
-                assert!(measured, "pre-mirror lupin {version} on {name}: {why}");
-                eprintln!("PINNED pre-mirror lupin {version} {commit} on {name}: {why}");
+                first.contains(&"os_signal_listen")
+                    && why.contains("`os_signal_listen`")
+                    && !why.contains("does not resolve")
             } else {
-                assert_eq!(
-                    (verdict.as_str(), stdout.as_str()),
-                    ("exit(0)", want),
-                    "lupin {version} at {commit} on {name}"
-                );
-            }
-        }
-        None => {
-            assert!(
-                std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-                "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found"
+                first.iter().any(|f| why.contains(&format!("`{f}`")))
+                    && why.contains("does not resolve")
+            };
+            assert!(measured, "pre-mirror lupin {version} on {name}: {why}");
+            eprintln!("PINNED pre-mirror lupin {version} {commit} on {name}: {why}");
+        } else {
+            assert_eq!(
+                (verdict.as_str(), stdout.as_str()),
+                ("exit(0)", want),
+                "lupin {version} at {commit} on {name}"
             );
-            eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
         }
     }
 }

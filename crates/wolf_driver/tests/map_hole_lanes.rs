@@ -3,7 +3,7 @@
 //! renders Maps at 0.1.64; keep that exception specific to the old pin.
 mod lane_exit;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 const REASON: &str = "string interpolation of a `Map` (iterate `pairs()`)";
@@ -16,16 +16,10 @@ fn check(case: &str, old_rendering: &str) {
         .join("main.lu");
     let source = std::fs::read_to_string(&file).unwrap();
     let at = source.find("{v}").unwrap() + 1;
-    let lupin = std::env::var_os("LUPIN").map(PathBuf::from).or_else(|| {
-        root.ancestors()
-            .map(|p| p.join("../wolf-interp/target/release/lupin"))
-            .find(|p| p.is_file())
-    });
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part);
     for machine in ["--checked", "--native", "--release", "lupin"] {
         let mut cmd = if machine == "lupin" {
             let Some(exe) = &lupin else {
-                assert!(std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none());
-                eprintln!("SKIP: no sibling lupin for {case} (set LUPIN)");
                 continue;
             };
             let mut cmd = Command::new(exe);

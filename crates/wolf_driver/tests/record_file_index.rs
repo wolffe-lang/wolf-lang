@@ -73,43 +73,6 @@ fn record(entry: &Path, flag: &str) -> Option<serde_json::Value> {
     record_in(None, entry, flag)
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it: `LUPIN`
-/// first, then a `wolf-interp` checkout beside an ancestor.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
-/// `WOLF_PAIRING_REQUIRE_SIBLING` is the linux CI job saying "one was
-/// arranged here" (r10/#253): an absent sibling there is a failed
-/// fetch, and a green skip would hide it.
-fn lupin_or_skip() -> Option<PathBuf> {
-    let found = sibling_lupin();
-    if found.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg of #437's gate did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        eprintln!(
-            "SKIP: no sibling lupin on this box (set LUPIN) — the wolfgang lanes \
-             are still held to the EXPECTED record here; only the oracle leg is absent"
-        );
-    }
-    found
-}
-
 /// The file a diagnostic names, resolved per the clause: a
 /// diagnostic without `file` names the entry, which is index 0.
 fn named_file(rec: &serde_json::Value, diag: &serde_json::Value) -> String {
@@ -223,7 +186,7 @@ fn files_are_package_relative_wherever_the_run_starts() {
 /// validator accepts wolfgang's record, keys and all.
 #[test]
 fn lupin_agrees_on_span_and_file() {
-    let Some(lupin) = lupin_or_skip() else {
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return;
     };
     let out = Command::new(&lupin)

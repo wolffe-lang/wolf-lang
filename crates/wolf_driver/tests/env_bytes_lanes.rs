@@ -23,18 +23,12 @@ fn run(case: &str, fixture: &str, vector: &str, verdict: &str, text: &str) {
         assert!(out.status.success(), "{out:?}");
         exe
     };
-    let lupin = std::env::var_os("LUPIN").map(PathBuf::from).or_else(|| {
-        root.ancestors()
-            .map(|p| p.join("../wolf-interp/target/release/lupin"))
-            .find(|p| p.is_file())
-    });
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part);
     for machine in ["--checked", "--native", "--release", "lupin"] {
         let interpreter = machine == "lupin";
         let record = interpreter || machine == "--checked" || fixture == "escape";
         let exe = if interpreter {
             let Some(path) = &lupin else {
-                assert!(std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none());
-                eprintln!("SKIP: no sibling lupin for {case} (set LUPIN)");
                 continue;
             };
             path.canonicalize().unwrap()

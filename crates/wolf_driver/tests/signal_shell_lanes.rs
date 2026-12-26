@@ -113,32 +113,6 @@ fn fixture(name: &str) -> PathBuf {
     p
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
-fn no_sibling() {
-    assert!(
-        std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-        "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-         (LUPIN={}) — the oracle leg of s232's gate did not run",
-        std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-    );
-    eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-}
-
 /// The harness's own signal masks (linux), for the log.
 #[cfg(unix)]
 fn harness_masks() -> String {
@@ -288,18 +262,15 @@ fn lanes(entry: &Path, dir: &Path) -> Vec<Lane> {
             });
         }
     }
-    match sibling_lupin() {
-        Some(l) => {
-            let mut c = Command::new(l);
-            c.arg("conform-run").arg(entry).arg("--json");
-            out.push(Lane {
-                name: "lupin".into(),
-                cmd: c,
-                recorded: true,
-                lupin: true,
-            });
-        }
-        None => no_sibling(),
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
+        let mut c = Command::new(l);
+        c.arg("conform-run").arg(entry).arg("--json");
+        out.push(Lane {
+            name: "lupin".into(),
+            cmd: c,
+            recorded: true,
+            lupin: true,
+        });
     }
     out
 }
@@ -432,33 +403,30 @@ number_interrupt: true\nnumber_kill: true\npid: true\nppid: true\n";
         );
         eprintln!("PASS the {flag} lane on {rel}");
     }
-    match sibling_lupin() {
-        Some(l) => {
-            let mut cmd = Command::new(l);
-            cmd.arg("conform-run").arg(&entry).arg("--json");
-            let obs = parse_obs(&run(cmd, &dir).stdout, "lupin");
-            if pre_mirror(&obs) {
-                assert_eq!(
-                    obs.verdict, "unsupported",
-                    "lupin {} at {} (pre-mirror, pinned) on {rel}",
-                    obs.version, obs.commit
-                );
-                eprintln!(
-                    "PINNED lupin {} at {} on {rel} (pre-mirror)",
-                    obs.version, obs.commit
-                );
-            } else {
-                assert_eq!(
-                    (obs.verdict.as_str(), obs.stdout.as_str()),
-                    ("exit(0)", want),
-                    "lupin {} at {} on {rel} (s232 mirrored)",
-                    obs.version,
-                    obs.commit
-                );
-                eprintln!("PASS lupin {} at {} on {rel}", obs.version, obs.commit);
-            }
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
+        let mut cmd = Command::new(l);
+        cmd.arg("conform-run").arg(&entry).arg("--json");
+        let obs = parse_obs(&run(cmd, &dir).stdout, "lupin");
+        if pre_mirror(&obs) {
+            assert_eq!(
+                obs.verdict, "unsupported",
+                "lupin {} at {} (pre-mirror, pinned) on {rel}",
+                obs.version, obs.commit
+            );
+            eprintln!(
+                "PINNED lupin {} at {} on {rel} (pre-mirror)",
+                obs.version, obs.commit
+            );
+        } else {
+            assert_eq!(
+                (obs.verdict.as_str(), obs.stdout.as_str()),
+                ("exit(0)", want),
+                "lupin {} at {} on {rel} (s232 mirrored)",
+                obs.version,
+                obs.commit
+            );
+            eprintln!("PASS lupin {} at {} on {rel}", obs.version, obs.commit);
         }
-        None => no_sibling(),
     }
 }
 

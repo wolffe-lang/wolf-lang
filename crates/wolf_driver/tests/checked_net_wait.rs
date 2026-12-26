@@ -122,32 +122,8 @@ fn checked(entry: &Path, seed: Option<u64>) -> Rec {
     record(cmd, &what)
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it.
-fn sibling_lupin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while dir.pop() {
-        let candidate = dir.join("../wolf-interp/target/release/lupin");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 fn lupin(entry: &Path) -> Option<Rec> {
-    let Some(lupin) = sibling_lupin() else {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (set LUPIN, or build ../wolf-interp)"
-        );
-        eprintln!("SKIP: no sibling lupin — the lupin half of this gate did not run");
-        return None;
-    };
+    let lupin = lane_exit::lupin(lane_exit::Scope::Part)?;
     let mut cmd = Command::new(lupin);
     cmd.arg("conform-run").arg(entry).arg("--json");
     Some(record(cmd, &format!("lupin on {}", entry.display())))

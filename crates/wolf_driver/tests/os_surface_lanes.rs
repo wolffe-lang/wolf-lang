@@ -199,36 +199,6 @@ fn build(entry: &Path, dir: &Path, stem: &str, release: bool) -> Option<PathBuf>
     Some(exe)
 }
 
-/// The sibling lupin, found exactly as `pairing.rs` finds it, or a loud
-/// skip — a failure under `WOLF_PAIRING_REQUIRE_SIBLING`.
-fn lupin_or_skip() -> Option<PathBuf> {
-    let found = if let Some(p) = std::env::var_os("LUPIN") {
-        let p = PathBuf::from(p);
-        p.is_file().then_some(p)
-    } else {
-        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let mut hit = None;
-        while dir.pop() {
-            let candidate = dir.join("../wolf-interp/target/release/lupin");
-            if candidate.is_file() {
-                hit = Some(candidate);
-                break;
-            }
-        }
-        hit
-    };
-    if found.is_none() {
-        assert!(
-            std::env::var_os("WOLF_PAIRING_REQUIRE_SIBLING").is_none(),
-            "WOLF_PAIRING_REQUIRE_SIBLING is set and no sibling lupin was found \
-             (LUPIN={}) — the oracle leg of s272's gate did not run",
-            std::env::var("LUPIN").unwrap_or_else(|_| "<unset>".into())
-        );
-        eprintln!("SKIP: no sibling lupin on this box (set LUPIN) — the oracle leg is absent");
-    }
-    found
-}
-
 /// What lupin is held to for one witness.
 enum Lupin<'a> {
     /// The pre-mirror releases stop at a name it does not resolve (one of these); a newer
@@ -305,7 +275,7 @@ fn judge_lupin(obs: &Obs, name: &str, want: &str, lupin: &Lupin<'_>) {
 /// building native witnesses. A version bump is not evidence of a mirror.
 #[test]
 fn published_pairing_keeps_the_os_surface_pre_mirror() {
-    let Some(lupin) = lupin_or_skip() else {
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Part) else {
         return;
     };
     let dir = scratch("published_pairing_os_surface");
@@ -367,7 +337,7 @@ fn every_lane_answers_on_the_host(entry: &Path, dir: &Path, want: &str, lupin: L
         assert_eq!(out.status.code(), Some(0), "the {tier} binary on {name}");
         assert_eq!(stdout, want, "the {tier} binary on {name}");
     }
-    if let Some(l) = lupin_or_skip() {
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
         let mut cmd = Command::new(&l);
         cmd.arg("conform-run").arg(entry).arg("--json");
         let out = run_in(cmd, dir);
@@ -544,7 +514,7 @@ fn the_fault_meanings_read_the_programs_choice() {
         assert_eq!(out.status.code(), Some(0), "the {tier} binary");
         assert_eq!(stdout, want, "the {tier} binary");
     }
-    if let Some(l) = lupin_or_skip() {
+    if let Some(l) = lane_exit::lupin(lane_exit::Scope::Part) {
         let mut cmd = Command::new(&l);
         cmd.arg("conform-run").arg(&entry).arg("--json");
         let out = run_in(cmd, &dir);
