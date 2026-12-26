@@ -1256,7 +1256,16 @@ mod tests {
         set_put(s, w, 0, 0).expect("removed");
         assert_eq!(set_wait(s, 0, 0), Ok((vec![9, 1], 0)));
         let _ = crate::fs::__wolf_rt_fs_close(w);
-        assert_eq!(set_wait(s, 0, 1000), Ok((vec![9, 5], 0)));
+        // The byte answers at once; the end comes when the last copy of the
+        // write end closes, and a child another test forks holds one until
+        // it execs.
+        let t0 = std::time::Instant::now();
+        let mut got = set_wait(s, 0, 1000);
+        while got == Ok((vec![9, 1], 0)) && t0.elapsed() < std::time::Duration::from_secs(3) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            got = set_wait(s, 0, 1000);
+        }
+        assert_eq!(got, Ok((vec![9, 5], 0)));
         let _ = crate::fs::__wolf_rt_fs_close(r);
         assert_eq!(set_wait(s, 0, 0), Ok((vec![], 0)));
         assert_eq!(set_wait(s, 0, -1), Err(proc_code::IO));
