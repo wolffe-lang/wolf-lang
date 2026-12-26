@@ -21,7 +21,14 @@
 //!   A descriptor the kernel set will not hold — every regular file and
 //!   directory, decided by `fstat` at the add, and whatever `epoll_ctl`
 //!   refuses EPERM or kqueue EINVAL — is a POLLED entry, `poll(2)`ed beside
-//!   the set every wait.
+//!   the set every wait. On macOS a named FIFO is one too, for the reason
+//!   the next paragraph gives.
+//!
+//! **A FIFO's end on macOS** (wolf-lang#1484). Neither `poll(2)` nor a
+//! kqueue there says that a FIFO's last writer has closed once its bytes are
+//! read, not even to a call parked when it happens (measured); `select(2)`
+//! does. So a wait that reads a FIFO parks in `select(2)` ([`select_then_poll`])
+//! and every other wait goes on as before.
 //!
 //! The meaning half is `crate::signal`'s ([`crate::signal::wait_looking`]):
 //! the hub's wake pipe, registered with the hub before the queue's last
@@ -248,6 +255,143 @@ fn poll_many(fds: &[(RawFd, libc::c_short)], timeout_ms: i32) -> Result<Vec<libc
     }
 }
 
+/// Whether a read of this descriptor can meet an end that `poll(2)` does
+/// not report: a named FIFO on macOS. An anonymous pipe, which `fstat` calls
+/// a FIFO too, is on no device, and poll and kqueue report its end.
+#[cfg(target_os = "macos")]
+fn end_unseen_by_poll(raw: RawFd) -> bool {
+    // SAFETY: a zeroed stat filled by fstat on a live descriptor.
+    unsafe {
+        let mut st: libc::stat = std::mem::zeroed();
+        libc::fstat(raw, &mut st) == 0
+            && st.st_mode & libc::S_IFMT == libc::S_IFIFO
+            && st.st_dev != 0
+    }
+}
+
+/// linux: `poll(2)` and epoll report every end.
+#[cfg(target_os = "linux")]
+fn end_unseen_by_poll(_raw: RawFd) -> bool {
+    false
+}
+
+/// [`poll_many`] for a list that reads a FIFO on macOS: `select(2)` parks,
+/// over every descriptor, then one `poll(2)` that does not park gives the
+/// facts select has no word for. An entry answers what either saw, so a wake
+/// always answers something and a caller's loop cannot spin; where poll
+/// refuses the descriptor (POLLNVAL), what select saw alone.
+#[cfg(target_os = "macos")]
+fn select_then_poll(
+    fds: &[(RawFd, libc::c_short)],
+    timeout_ms: i32,
+) -> Result<Vec<libc::c_short>, i32> {
+    unsafe extern "C" {
+        /// The select that `_DARWIN_UNLIMITED_SELECT` names (select(2)):
+        /// sets longer than `FD_SETSIZE`, so no descriptor is out of range.
+        #[link_name = "select$DARWIN_EXTSN"]
+        fn select_unlimited(
+            nfds: libc::c_int,
+            read: *mut libc::fd_set,
+            write: *mut libc::fd_set,
+            error: *mut libc::fd_set,
+            timeout: *mut libc::timeval,
+        ) -> libc::c_int;
+    }
+    let errno = || {
+        std::io::Error::last_os_error()
+            .raw_os_error()
+            .unwrap_or(libc::EIO)
+    };
+    let top = fds.iter().map(|&(fd, _)| fd).max().unwrap_or(0);
+    // An `fd_set` is 32-bit words, descriptor `d` bit `d % 32` of word
+    // `d / 32`.
+    let at = |fd: RawFd| (fd as usize / 32, 1u32 << (fd % 32));
+    let mut rset = vec![0u32; at(top).0 + 1];
+    let mut wset = rset.clone();
+    for &(fd, ev) in fds {
+        let (word, bit) = at(fd);
+        if ev & libc::POLLIN != 0 {
+            rset[word] |= bit;
+        }
+        if ev & libc::POLLOUT != 0 {
+            wset[word] |= bit;
+        }
+    }
+    let mut tv = libc::timeval {
+        tv_sec: (timeout_ms.max(0) / 1000).into(),
+        tv_usec: (timeout_ms.max(0) % 1000) * 1000,
+    };
+    let tvp = if timeout_ms < 0 {
+        std::ptr::null_mut()
+    } else {
+        &raw mut tv
+    };
+    // SAFETY: both sets hold a bit for every descriptor up to `top`; a
+    // timeval or none.
+    let n = unsafe {
+        select_unlimited(
+            top + 1,
+            rset.as_mut_ptr().cast(),
+            wset.as_mut_ptr().cast(),
+            std::ptr::null_mut(),
+            tvp,
+        )
+    };
+    if n < 0 {
+        return Err(errno());
+    }
+    if n == 0 {
+        return Ok(vec![0; fds.len()]);
+    }
+    let mut pfds: Vec<libc::pollfd> = fds
+        .iter()
+        .map(|&(fd, events)| libc::pollfd {
+            fd,
+            events,
+            revents: 0,
+        })
+        .collect();
+    // SAFETY: `pfds.len()` live pollfds.
+    if unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, 0) } < 0 {
+        return Err(errno());
+    }
+    Ok(pfds
+        .iter()
+        .map(|p| {
+            let (word, bit) = at(p.fd);
+            let mut seen = 0;
+            if rset[word] & bit != 0 {
+                seen |= libc::POLLIN;
+            }
+            if wset[word] & bit != 0 {
+                seen |= libc::POLLOUT;
+            }
+            if p.revents & libc::POLLNVAL != 0 {
+                seen
+            } else {
+                seen | p.revents
+            }
+        })
+        .collect())
+}
+
+/// One look over `fds`; `fifo`: one of them is a read
+/// [`end_unseen_by_poll`].
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn look_many(
+    fds: &[(RawFd, libc::c_short)],
+    fifo: bool,
+    timeout_ms: i32,
+) -> Result<Vec<libc::c_short>, i32> {
+    #[cfg(target_os = "macos")]
+    if fifo {
+        return select_then_poll(fds, timeout_ms);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = fifo;
+    poll_many(fds, timeout_ms)
+}
+
 /// A duplicate of the descriptor behind a live handle (close-on-exec),
 /// made under its table's lock, so a close by another task cannot let its
 /// number be reused while the wait holds it. `None`: a closed or forged
@@ -315,13 +459,16 @@ pub fn wait_ready(entries: &[i64], set: i64, deadline_ms: i64) -> Result<(Vec<i6
             .zip(&interest)
             .map(|(f, &i)| (f.as_raw_fd(), poll_events(i)))
             .collect();
+        let fifo = fds
+            .iter()
+            .any(|&(fd, ev)| ev & libc::POLLIN != 0 && end_unseen_by_poll(fd));
         let n = fds.len();
         let look = |wake: Option<RawFd>, timeout: i32| -> Result<Option<Vec<i64>>, i32> {
             let mut all = fds.clone();
             if let Some(w) = wake {
                 all.push((w, libc::POLLIN));
             }
-            let re = poll_many(&all, timeout)?;
+            let re = look_many(&all, fifo, timeout)?;
             let mut out = Vec::new();
             for (i, (&r, &want)) in re[..n].iter().zip(&interest).enumerate() {
                 let f = facts_of(seen_of_poll(r), want);
@@ -361,6 +508,9 @@ struct Slot {
     generation: u32,
     /// Held beside the kernel set and `poll(2)`ed each wait.
     polled: bool,
+    /// A polled entry whose end only `select(2)` reports
+    /// ([`end_unseen_by_poll`]).
+    fifo: bool,
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -551,7 +701,8 @@ pub fn set_put(r: i64, handle: i64, interest: i64, key: i64) -> Result<(), i64> 
                 s.slots.len() - 1
             });
             let token = Set::token(idx, generation);
-            let polled = if always_ready(raw) {
+            let fifo = end_unseen_by_poll(raw);
+            let polled = if fifo || always_ready(raw) {
                 true
             } else {
                 match kernel::add(&s.kfd, raw, interest, token) {
@@ -572,6 +723,7 @@ pub fn set_put(r: i64, handle: i64, interest: i64, key: i64) -> Result<(), i64> 
                 key,
                 generation,
                 polled,
+                fifo,
             });
             s.by_handle.insert((table, h), idx);
             Ok(())
@@ -591,7 +743,7 @@ pub fn set_put(r: i64, handle: i64, interest: i64, key: i64) -> Result<(), i64> 
 /// when none was. `Err` is the errno (EBADF: the set was closed).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn set_look(r: i64, wake: Option<RawFd>, timeout: i32) -> Result<Option<Vec<i64>>, i32> {
-    let (kfd, polled, room) = {
+    let (kfd, polled, fifo, room) = {
         let mut reg = sets();
         let Some(s) = reg.get_mut(r) else {
             return Err(libc::EBADF);
@@ -622,7 +774,12 @@ fn set_look(r: i64, wake: Option<RawFd>, timeout: i32) -> Result<Option<Vec<i64>
                 })
             })
             .collect();
-        (s.kfd.clone(), polled, s.in_kernel + 1)
+        let fifo = s
+            .slots
+            .iter()
+            .flatten()
+            .any(|slot| slot.fifo && slot.interest & facts::READ != 0);
+        (s.kfd.clone(), polled, fifo, s.in_kernel + 1)
     };
     let mut seen: Vec<(u64, Seen)> = if polled.is_empty() {
         kernel::harvest(&kfd, room, timeout)?
@@ -630,7 +787,12 @@ fn set_look(r: i64, wake: Option<RawFd>, timeout: i32) -> Result<Option<Vec<i64>
         let mut fds = Vec::with_capacity(polled.len() + 1);
         fds.push((kfd.as_raw_fd(), libc::POLLIN));
         fds.extend(polled.iter().map(|&(fd, ev, _)| (fd, ev)));
-        let re = poll_many(&fds, timeout)?;
+        let re = match look_many(&fds, fifo, timeout) {
+            // A FIFO's handle closed during the park: its entry left the
+            // set first ([`forget`]), so look again without it.
+            Err(libc::EBADF) if fifo && any_left(r, &polled) => return Ok(None),
+            re => re?,
+        };
         let mut seen = if re[0] != 0 {
             kernel::harvest(&kfd, room, 0)?
         } else {
@@ -666,6 +828,14 @@ fn set_look(r: i64, wake: Option<RawFd>, timeout: i32) -> Result<Option<Vec<i64>
     }
     let out: Vec<i64> = answered.iter().flat_map(|&(_, k, f)| [k, f]).collect();
     Ok((!out.is_empty()).then_some(out))
+}
+
+/// Whether an entry of the look `polled` has left set `r` since.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn any_left(r: i64, polled: &[(RawFd, libc::c_short, u64)]) -> bool {
+    let mut reg = sets();
+    reg.get_mut(r)
+        .is_some_and(|s| polled.iter().any(|&(_, _, t)| s.slot_of(t).is_none()))
 }
 
 /// `os_ready_wait(r, set, deadline_ms)` (`[os.ready.set]`): `[os.ready.wait]`
@@ -1489,5 +1659,49 @@ mod tests {
         t.join().expect("the closer");
         set_close(s).expect("closed");
         shut(w);
+    }
+
+    /// A FIFO waits beside the kernel set; a pipe, which `fstat` calls a FIFO
+    /// too, stays in it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_pipe_is_not_taken_for_a_fifo() {
+        let (f, fw) = fifo();
+        let (p, pw) = pipe();
+        let seen = |h| crate::fs::with_handle(h, |f| end_unseen_by_poll(f.as_raw_fd()));
+        assert_eq!((seen(f), seen(p)), (Some(true), Some(false)));
+        for h in [f, fw, p, pw] {
+            shut(h);
+        }
+    }
+
+    /// The park serves a descriptor past `FD_SETSIZE`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_fifo_past_fd_setsize_is_waited_on() {
+        let (r, w) = fifo();
+        let high = crate::fs::with_handle(r, |f| {
+            // SAFETY: the limit raised to 4096 where it is lower, a
+            // duplicate this test owns, and the limit put back.
+            unsafe {
+                let mut found: libc::rlimit = std::mem::zeroed();
+                assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut found), 0);
+                let mut raised = found;
+                raised.rlim_cur = found.rlim_cur.max(4096);
+                assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &raised), 0);
+                let high = libc::fcntl(f.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 2000);
+                assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &found), 0);
+                high
+            }
+        })
+        .expect("live");
+        assert!(high >= 2000, "a high descriptor: {high}");
+        let ask = [(high, libc::POLLIN)];
+        assert_eq!(look_many(&ask, true, 20), Ok(vec![0]));
+        shut(w);
+        assert_eq!(look_many(&ask, true, 3000), Ok(vec![libc::POLLIN]));
+        // SAFETY: the duplicate made above.
+        unsafe { libc::close(high) };
+        shut(r);
     }
 }
