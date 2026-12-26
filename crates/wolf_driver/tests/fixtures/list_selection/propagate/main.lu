@@ -1,0 +1,20 @@
+fn stop() -> int ! {gone} {
+    print("stop")
+    gone
+}
+
+fn inner() -> int ! {gone} {
+    var xs = [1, 2]
+    let ys = xs[
+        stop()?..{
+            print("wrong")
+            xs = [7]
+            1
+        },
+    ]
+    ys.len
+}
+
+fn main() {
+    print("{inner() else 6}")
+}

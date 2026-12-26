@@ -1,0 +1,9 @@
+fn main() {
+    var xs = [1, 2, 3, 4]
+    let y = xs[{
+        print("shrink")
+        xs = [8, 9]
+        3
+    }]
+    print("{y}")
+}

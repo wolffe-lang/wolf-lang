@@ -1,0 +1,9 @@
+fn main() {
+    var xs = [1, 2]
+    let y = xs[{
+        print("grow")
+        xs = [4, 5, 6, 7]
+        3
+    }]
+    print("{y}")
+}

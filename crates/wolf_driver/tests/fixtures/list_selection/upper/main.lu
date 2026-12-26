@@ -1,0 +1,11 @@
+fn main() {
+    var xs = [1, 2, 3, 4]
+    let ys = xs[
+        { print("lo"); 0 }..{
+            print("hi")
+            xs = [9, 8]
+            2
+        },
+    ]
+    print("{ys} {xs}")
+}

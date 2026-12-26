@@ -1,0 +1,16 @@
+struct Bag { xs: List[int] }
+
+fn main() {
+    var bag = Bag { xs: [1, 2] }
+    let a = bag.xs[{
+        print("field")
+        bag.xs = [8, 9]
+        0
+    }]
+    let b = bag.xs[{
+        print("whole")
+        bag = Bag { xs: [4, 5] }
+        0
+    }]
+    print("{a} {b}")
+}
