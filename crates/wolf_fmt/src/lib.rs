@@ -27,8 +27,8 @@
 //! invariant the formatter re-parses its own output and compares
 //! normalized trees, comment multisets, and diagnostic codes against
 //! the input; any mismatch abandons the run and returns the input
-//! unchanged ([`FormatOutcome::fell_back`]). Lifetime-changing region
-//! forms are distinct in this comparison, not different spellings.
+//! unchanged ([`FormatOutcome::fell_back`]) — the formatter can be
+//! wrong, but it cannot corrupt.
 //!
 //! # Stability policy (D36, rustfmt RFC 2437 lineage)
 //!
@@ -95,8 +95,11 @@ pub fn format_source(file: FileId, src: &[u8]) -> FormatOutcome {
         .iter()
         .any(|d| d.severity == wolf_diag::Severity::Error);
 
+    let (sugar, drop_lets) = canon::region_sugar_rewrites(&parse.root, src);
     let fmt = lower::Fmt {
         src,
+        sugar,
+        drop_lets,
         consumed: std::cell::RefCell::new(std::collections::HashSet::new()),
     };
     let doc = fmt.source_file(&parse.root);
@@ -145,8 +148,11 @@ pub fn render_unchecked(src: &[u8]) -> Vec<u8> {
     let mut sm = wolf_span::SourceMap::new();
     let file = sm.intern(Path::new("fmt.lu"));
     let parse = wolf_parse::parse_file(file, src);
+    let (sugar, drop_lets) = canon::region_sugar_rewrites(&parse.root, src);
     let fmt = lower::Fmt {
         src,
+        sugar,
+        drop_lets,
         consumed: std::cell::RefCell::new(std::collections::HashSet::new()),
     };
     doc::render(&fmt.source_file(&parse.root))
