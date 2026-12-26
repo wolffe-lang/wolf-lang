@@ -41,7 +41,7 @@ pub unsafe extern "C" fn __wolf_rt_region1_enter(region: *mut c_void) -> *mut c_
 /// `region` is a live region, ambient on no thread and restored by no later
 /// leave; the handle and every address in the region are dead afterwards.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn __wolf_rt_region1_free(region: *mut c_void) {
+pub unsafe extern "C" fn __wolf_rt_region1_free(region: *mut c_void, _flags: i64) {
     // SAFETY: the caller's contract is the internal entry's.
     unsafe { __wolf_rt_region_free(region) }
 }
