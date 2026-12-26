@@ -5475,7 +5475,7 @@ impl<'a> Checker<'a> {
             .with_label("the error row is not handled")
             .with_note("handle the result with `else` or `match`, or propagate it with `?`.");
             if let Some(site) = call
-                && site != span
+                && site == span
             {
                 diag = diag.with_secondary(site, "this call produced the result");
             }
