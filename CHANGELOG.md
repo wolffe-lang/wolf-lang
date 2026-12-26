@@ -9,7 +9,8 @@
   `-1` at that number hid the failure too. `os_spawn_fds`, `os_spawn_job`,
   `os_spawn_session` and the listeners of `os_spawn_with` now keep that
   channel at a number the call does not name. A map can also name the last
-  number the process's limit allows, which was `io`.
+  number the process's limit allows, which was `io` for those calls and for
+  `os_exec`.
 - **On macOS a wait now sees the end of a named FIFO** (wolf-lang#1484,
   `[os.ready.facts]`). When the last writer had closed and nothing was left
   to read, `os_wait_ready` and `os_ready_wait` waited out their whole
