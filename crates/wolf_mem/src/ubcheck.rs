@@ -13586,6 +13586,9 @@ impl<'t> Machine<'t> {
                 };
                 SliceEnd::Back(n)
             } else {
+                if ep.kind == SyntaxKind::TryExpr {
+                    let _ = self.eval(ep)?;
+                }
                 let Value::Int(n) = val!(self.eval(ep)) else {
                     return self.refuse("a non-integer slice endpoint", ep.span);
                 };
