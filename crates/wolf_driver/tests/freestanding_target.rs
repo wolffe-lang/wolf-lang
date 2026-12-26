@@ -1124,6 +1124,40 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
     );
 }
 
+/// `[type.float.bits]`: the pair is a float operation, so the target refuses
+/// it by the name it refuses every `f64` with, though no literal, parameter
+/// or arithmetic in the program is one.
+#[test]
+fn the_float_bits_pair_is_refused_by_name() {
+    let dir = scratch("refuse_float_bits");
+    std::fs::write(
+        dir.join("k.lu"),
+        "export fn kmain(b: u64) -> u64 {\n    f64_bits(f64_from_bits(b))\n}\n",
+    )
+    .expect("write");
+    for release in [false, true] {
+        let mut args = vec![
+            "build",
+            "k.lu",
+            "--target",
+            TARGET,
+            "--emit=obj",
+            "-o",
+            "k.o",
+        ];
+        if release {
+            args.push("--release");
+        }
+        let out = wolf_in(&dir, &args);
+        let err = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(4), "release={release}: {err}");
+        let target = format!("target {TARGET}");
+        for want in ["`f64`", "floating-point", target.as_str()] {
+            assert!(err.contains(want), "release={release}: {want:?} in {err}");
+        }
+    }
+}
+
 /// The driver's half of `[abi.target.none]`: a freestanding build emits
 /// objects only, `wolf run` cannot run one, an unknown triple is named,
 /// and the machines that cannot run a kernel refuse the target by name.
