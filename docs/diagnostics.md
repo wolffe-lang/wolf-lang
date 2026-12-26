@@ -2282,6 +2282,11 @@ Use `Copy` data or a `sync` value. A struct, enum or tuple can carry
 sendable fields, but never a region value ([conc.chan.type],
 [conc.chan.payload]).
 
+A generic function may make a `channel[T]`. The call that picks `T` is
+then checked, so `mk([1, 2])` is refused at the call when `mk` makes a
+channel of its argument's type. The second label shows where the channel
+is made.
+
 Taking a `List` moves the binding, not its region. Freezing a region
 makes its data immutable (`imm`), but does not change the type of the
 list. You can share a frozen list by passing it to a proc for reading
