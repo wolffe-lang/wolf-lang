@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""The reference interpreter that crates/wolf_driver/PAIRING names, from its own release page, for this host.
+
+    python3 ci/fetch-lupin [DIR]        (default DIR: .lupin)
+
+The version comes out of PAIRING and the digest off the release asset GitHub
+reports, checked against the bytes that arrived; neither is written here, so
+a new pairing needs no change to a workflow. A missing release, a missing
+asset or a wrong digest is a failure by name. In a workflow (GITHUB_ENV) the
+later steps get LUPIN, and WOLF_PAIRING_REQUIRE_SIBLING=1: there a test that
+finds no interpreter fails and never skips (wolf-lang#253, wolf-lang#1568).
+"""
+import hashlib
+import json
+import os
+import pathlib
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+REPO = "wolffe-lang/wolf-interp"
+# (system, machine) as Python spells them: the release's triple and archive.
+HOSTS = {
+    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "tar.gz"),
+    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "tar.gz"),
+    ("Darwin", "arm64"): ("aarch64-apple-darwin", "tar.gz"),
+    ("Windows", "AMD64"): ("x86_64-pc-windows-msvc", "zip"),
+}
+
+
+def refuse(why):
+    raise SystemExit(f"REFUSED fetch-lupin: {why}")
+
+
+def paired(text):
+    """The version PAIRING's text names."""
+    m = re.search(r"^lupin-version *= *(\S+) *$", text, re.M)
+    return m.group(1) if m else refuse("PAIRING names no lupin-version")
+
+
+def asset(version, system, machine):
+    """The archive's name on this host, and the program's in it."""
+    if (system, machine) not in HOSTS:
+        refuse(f"wolf-interp publishes nothing for {system} {machine}")
+    triple, kind = HOSTS[system, machine]
+    exe = "lupin.exe" if system == "Windows" else "lupin"
+    return f"lupin-{version}-{triple}.{kind}", exe
+
+
+def digest_of(assets, name):
+    """The sha256 GitHub reports for the asset `name`."""
+    for a in assets:
+        if a["name"] == name:
+            d = a.get("digest") or ""
+            return d.removeprefix("sha256:") if d.startswith("sha256:") else refuse(f"{name} has no sha256 on the release page")
+    return refuse(f"the release publishes no {name}")
+
+
+def unpack(archive, exe, into):
+    """The program `exe` out of `archive`, alone, as `into/exe`."""
+    out = into / exe
+    if archive.suffix == ".zip":
+        with zipfile.ZipFile(archive) as z:
+            hits = [n for n in z.namelist() if n.replace("\\", "/").split("/")[-1] == exe]
+            if len(hits) != 1:
+                refuse(f"{archive.name} holds {len(hits)} files named {exe}")
+            with z.open(hits[0]) as src, open(out, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+    else:
+        with tarfile.open(archive) as t:
+            hits = [m for m in t.getmembers() if m.isfile() and m.name.split("/")[-1] == exe]
+            if len(hits) != 1:
+                refuse(f"{archive.name} holds {len(hits)} files named {exe}")
+            with t.extractfile(hits[0]) as src, open(out, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+    out.chmod(0o755)
+    return out
+
+
+def gh(*args):
+    r = subprocess.run(["gh", *args], capture_output=True, text=True)
+    if r.returncode != 0:
+        refuse(f"gh {' '.join(args)}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def main(argv):
+    into = pathlib.Path(argv[1] if len(argv) > 1 else ".lupin").resolve()
+    version = paired((ROOT / "crates/wolf_driver/PAIRING").read_text())
+    name, exe = asset(version, platform.system(), platform.machine())
+    want = digest_of(json.loads(gh("release", "view", f"v{version}", "--repo", REPO, "--json", "assets"))["assets"], name)
+    into.mkdir(parents=True, exist_ok=True)
+    gh("release", "download", f"v{version}", "--repo", REPO, "--pattern", name, "--dir", str(into), "--clobber")
+    got = hashlib.sha256((into / name).read_bytes()).hexdigest()
+    if got != want:
+        refuse(f"{name}: the release page reports {want}, and {got} arrived")
+    print(f"{got}  {name}", flush=True)
+    lupin = unpack(into / name, exe, into)
+    subprocess.run([str(lupin), "--version"], check=True)
+    if os.environ.get("GITHUB_ENV"):
+        with open(os.environ["GITHUB_ENV"], "a") as env:
+            env.write(f"LUPIN={lupin}\nWOLF_PAIRING_REQUIRE_SIBLING=1\n")
+
+
+if __name__ == "__main__":
+    main(sys.argv)
