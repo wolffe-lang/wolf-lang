@@ -5062,7 +5062,7 @@ impl<'t> Machine<'t> {
             SyntaxKind::TupleExpr => {
                 let mut fields = Vec::new();
                 for (i, elem) in TupleExpr::cast(e).expect("kind").elems().enumerate() {
-                    let v = val!(self.eval(elem));
+                    let v = val!(self.eval_bound_value(elem));
                     push_payload!(fields, (format!("{i}"), v));
                 }
                 Ok(Flow::Val(Value::Struct { fields }))
@@ -5075,7 +5075,7 @@ impl<'t> Machine<'t> {
             SyntaxKind::ListLit => {
                 let mut items = Vec::new();
                 for item in wolf_ast::ListLit::cast(e).expect("kind").elems() {
-                    push_payload!(items, val!(self.eval(item)));
+                    push_payload!(items, val!(self.eval_bound_value(item)));
                 }
                 let id = self.mint_list(items, e.span)?;
                 Ok(Flow::Val(Value::List(id)))
@@ -5106,7 +5106,7 @@ impl<'t> Machine<'t> {
                 let mut fields = Vec::new();
                 for f in d.fields() {
                     if let Some(v) = FieldInit::value(f) {
-                        let fv = val!(self.eval(v));
+                        let fv = val!(self.eval_bound_value(v));
                         let name = f
                             .name()
                             .map(|t| self.text(t.span))
@@ -14646,7 +14646,7 @@ impl<'t> Machine<'t> {
             let mut payload = Vec::new();
             for a in d.args().into_iter().flat_map(|l| l.args()) {
                 if let Some(v) = Arg::value(a) {
-                    payload.push(val!(self.eval(v)));
+                    payload.push(val!(self.eval_bound_value(v)));
                 }
             }
             let variant = cs.map(|c| c.callee.clone()).unwrap_or_default();
@@ -15296,7 +15296,7 @@ impl<'t> Machine<'t> {
                 if let Some(place) = found!(self.place_of(inner)) {
                     self.take_value(&place, inner.span).map(Flow::Val)
                 } else {
-                    self.eval_arg_value(inner)
+                    self.eval_bound_value(inner)
                 }
             }
             _ => {
@@ -15311,22 +15311,17 @@ impl<'t> Machine<'t> {
                     // and ran natively.
                     return Ok(Flow::Val(self.read_place(&place, inner.span)?));
                 }
-                self.eval_arg_value(inner)
+                self.eval_bound_value(inner)
             }
         }
     }
 
-    /// An argument that is not a place (#201). A RAW row value binds
-    /// to the parameter exactly as it binds at `let`/`var` and at
+    /// A non-place argument (#201) or an aggregate member (#1419).
+    /// A raw row binds to the slot exactly as it binds at `let`/`var` and at
     /// assignment (#122, D52's declared-row-first reading): the
-    /// callee receives the row and discriminates it, which is what
-    /// native and lupin do. Every other flow — a `?`-propagated
-    /// error, a `return` or `break` out of a handler — leaves the
-    /// call before the callee runs, the caller's own flow. The
-    /// refusal this replaces answered `unsupported` only on the path
-    /// where the row was taken, so the same source was one word or
-    /// another by input.
-    fn eval_arg_value(&mut self, inner: &'t GreenNode) -> E<Flow> {
+    /// caller or aggregate keeps the tag. A `?` that fired, a `return`,
+    /// `break` or `continue` still skips every remaining initializer.
+    fn eval_bound_value(&mut self, inner: &'t GreenNode) -> E<Flow> {
         Ok(match self.eval(inner)? {
             Flow::Err(v, false) => Flow::Val(v),
             other => other,
