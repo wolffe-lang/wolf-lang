@@ -113,12 +113,26 @@ not move is still tested in full at least every seventh night.
   ran and skipped; `cargo xtask lanes-ledger <dir>` sums them and can refuse
   them (`--refuse-skips`, `--require=native,release`), and `cargo xtask ci`
   refuses a test step in which a machine the host serves ran no row.
-  `lanes_census.rs` fails any test file that gets `wolf`, builds the runtime
-  or judges a refusal on its own. A test that runs `wolf` from a directory of
-  its own places it there with `lane_exit::wolf_in(dir)`, and a fake tool
-  with `lane_exit::write_exe`: both write the file through a `cp` child, so a
-  test thread that forks meanwhile cannot hold it open for writing, which
-  Linux would refuse to run (`Text file busy`, #928).
+- A driver test that needs something this host may not have says so through
+  `lane_exit`, because cargo reports a test that returned early as `ok`. The
+  reference interpreter comes from `lane_exit::lupin(scope)`: `LUPIN`, or a
+  `wolf-interp` checkout beside this one. Anything else that is missing goes
+  through `lane_exit::absent(scope, need, why)`. The scope is `Whole` when
+  the test does nothing without it and `Part` when the rest still runs. A
+  plain `cargo test` passes without the interpreter and prints each skip;
+  the ledger names every test that did nothing. A job that fetched an
+  interpreter (`ci/fetch-lupin`) sets `WOLF_PAIRING_REQUIRE_SIBLING=1`, and
+  there a missing one fails. `cargo xtask lanes-ledger <dir> --skips=<file>`,
+  and `cargo xtask ci` with `WOLF_TEST_SKIPS=<file>`, hold a run to a list of
+  the skips it may have, one `binary::test need # why` a line: a skip that is
+  not listed fails, and so does a listed one that did not happen.
+- `lanes_census.rs` fails any test file that gets `wolf`, builds the runtime,
+  judges a refusal, finds the interpreter or prints a skip on its own. A test
+  that runs `wolf` from a directory of its own places it there with
+  `lane_exit::wolf_in(dir)`, and a fake tool with `lane_exit::write_exe`:
+  both write the file through a `cp` child, so a test thread that forks
+  meanwhile cannot hold it open for writing, which Linux would refuse to run
+  (`Text file busy`, #928).
 
 ## Toolchain
 - Pinned in `rust-toolchain.toml` (rustup/CI) and `rust-version` (everyone).
