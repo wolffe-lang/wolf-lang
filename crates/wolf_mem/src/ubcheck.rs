@@ -13069,7 +13069,7 @@ impl<'t> Machine<'t> {
                     return self.refuse("this os call shape", span);
                 };
                 match checked_sig::text(m) {
-                    Ok(t) => Ok(Flow::Val(self.root_text(t)?)),
+                    Ok(t) => Ok(Flow::Val(self.mint_str(t, span)?)),
                     Err(t) => Ok(tag(t)),
                 }
             }
