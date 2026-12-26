@@ -11815,6 +11815,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 "assert" => return self.lower_assert(d),
                 "fence" => return self.lower_fence(d, e),
                 "min" => return self.lower_min(d, e),
+                "f64_bits" | "f64_from_bits" => {
+                    return self.lower_float_bits(&callee_text, d, e);
+                }
                 "print" | "print_raw" | "eprint" | "eprint_raw" => {
                     let stream = if callee_text.starts_with('e') { 2 } else { 1 };
                     return self.lower_print(d, callee_text.ends_with("print"), stream);
@@ -27887,6 +27890,38 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         self.b.seal_block(join);
         self.b.switch_to_block(join);
         Ok(Flow::Val(Some(out)))
+    }
+
+    /// `f64_bits(x)` and `f64_from_bits(b)` (`[type.float.bits]`,
+    /// wolf-std#103): one operation that moves the 64 bits between the two
+    /// types. A `u64` is an `i64` here, so either answer needs no more.
+    fn lower_float_bits(&mut self, name: &str, d: CallExpr<'t>, e: &'t GreenNode) -> R<Flow> {
+        let ops: Vec<&'t GreenNode> = d
+            .args()
+            .into_iter()
+            .flat_map(|l| l.args())
+            .filter_map(Arg::value)
+            .collect();
+        let &[node] = &ops[..] else {
+            return Err(refuse(
+                "a float bits call without exactly one operand",
+                e.span,
+            ));
+        };
+        let Some(v) = flow_val!(self.lower_expr(node)) else {
+            return Err(refuse("the bits of a valueless operand", node.span));
+        };
+        let (op, from, to) = if name == "f64_bits" {
+            (Opcode::F64Bits, types::F64, types::I64)
+        } else {
+            (Opcode::F64FromBits, types::I64, types::F64)
+        };
+        if self.b.func.value_ty(v) != from {
+            return Err(refuse("a float bits call on another type", e.span));
+        }
+        Ok(Flow::Val(Some(
+            self.b.ins(op, &[v], &[to], Aux::None).one(),
+        )))
     }
 
     fn lower_assert(&mut self, d: CallExpr<'t>) -> R<Flow> {
