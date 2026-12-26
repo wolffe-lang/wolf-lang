@@ -1,0 +1,33 @@
+//! member: false
+//! `[os.proc.inherit]` — the same for listeners, which the child has at 3
+//! and up: a program that does not exist is `not_found` for a set of any
+//! size (wolf-lang#1566), and one that does exist has them all.
+
+fn main() -> !int {
+    let srv = net_listen("127.0.0.1:0")?
+    var set = List[int]()
+    var wrong = List[str]()
+    while set.len < 40 {
+        (mut set).push(srv)
+        var row = "started"
+        let h = os_spawn_with("wolf-no-such-program-here", List[str](), set) else |e| {
+            row = "{e} {os_error()}"
+            -1
+        }
+        if h >= 0 {
+            let st = os_wait_status(h) else |_| -99
+            row = "started, status {st}"
+        }
+        if row != "not_found 2" {
+            (mut wrong).push("{set.len}: {row}")
+        }
+    }
+    if wrong.len == 0 {
+        print("a set of any size: not_found")
+    } else {
+        print("wrong for a set of {wrong}")
+    }
+    let h = os_spawn_with("/bin/sh", ["-c", "test -e /dev/fd/42 && ! test -e /dev/fd/43"], set)?
+    print("forty handed over: {os_wait_status(h)?}")
+    0
+}

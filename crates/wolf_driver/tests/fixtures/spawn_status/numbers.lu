@@ -1,0 +1,95 @@
+//! member: false
+//! `[os.proc.fds]` — a program that does not exist is `not_found`, and
+//! nothing is written to the file the map names, whichever number of the
+//! child the map puts it at: every number from 0 to 255, with one, two and
+//! no descriptors more open here, because the numbers a spawn uses for
+//! itself are the lowest free ones (wolf-lang#1566). Then a program that
+//! does exist writes to the file through each number.
+
+const GHOST: str = "wolf-no-such-program-here"
+
+/// One of the four starts, with `n` in the child as `source`: its row and
+/// the host's number, or what the child it made ended with.
+fn start(form: str, n: int, source: int) -> str {
+    var row = "started"
+    let none = List[str]()
+    let map = [n, source]
+    let h = match form {
+        "job" =>
+            os_spawn_job(GHOST, none, map, 0, -1, 0) else |e| {
+                row = "{e} {os_error()}"
+                -1
+            },
+        "session" =>
+            os_spawn_session(GHOST, none, map, 0) else |e| {
+                row = "{e} {os_error()}"
+                -1
+            },
+        _ =>
+            os_spawn_fds(GHOST, none, map) else |e| {
+                row = "{e} {os_error()}"
+                -1
+            },
+    }
+    if h >= 0 {
+        let st = os_wait_status(h) else |_| -99
+        row = "started, status {st}"
+    }
+    row
+}
+
+/// `form` at every number; what went wrong, and where.
+fn walk(form: str) -> !str {
+    var wrong = List[str]()
+    var n = 0
+    while n < 256 {
+        let out = fs_create("out")?
+        let row = start(form, n, if form == "closed" { -1 } else { out })
+        fs_close(out)?
+        let left = fs_read_bytes("out")?.len
+        if row != "not_found 2" || left != 0 {
+            (mut wrong).push("{n}: {row}, {left} bytes")
+        }
+        n += 1
+    }
+    if wrong.len == 0 {
+        return "every number"
+    }
+    "{wrong}"
+}
+
+fn main() -> !int {
+    fs_write_text("spare", "x")?
+    let a = fs_open("spare")?
+    print("one open, mapped: {walk("mapped")?}")
+    print("one open, closed: {walk("closed")?}")
+    let b = fs_open("spare")?
+    print("two open, mapped: {walk("mapped")?}")
+    print("two open, closed: {walk("closed")?}")
+    print("two open, job: {walk("job")?}")
+    print("two open, session: {walk("session")?}")
+    fs_close(b)?
+    fs_close(a)?
+    print("none open, mapped: {walk("mapped")?}")
+    print("none open, closed: {walk("closed")?}")
+    print("none open, job: {walk("job")?}")
+    print("none open, session: {walk("session")?}")
+    var wrong = List[int]()
+    var n = 0
+    while n < 256 {
+        let out = fs_create("out")?
+        let h = os_spawn_fds(
+            "/bin/sh",
+            ["-c", "printf here > /dev/fd/$0", "{n}"],
+            [n, out],
+        ) else |_| -1
+        fs_close(out)?
+        let st = if h < 0 { -1 } else { os_wait_status(h)? }
+        if st != 0 || fs_read_text("out")? != "here" {
+            (mut wrong).push(n)
+        }
+        n += 1
+    }
+    print("served wrongly at: {wrong}")
+    0
+}

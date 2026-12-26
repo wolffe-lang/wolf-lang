@@ -490,8 +490,8 @@ impl ChildTable {
     /// "the listener is 3" without learning any descriptor number
     /// itself, and the child's `net_adopt_listener(3)` is a real
     /// listener on the same port. Mechanics (unix): a `pre_exec` hook
-    /// in the forked child STAGES every source above the target range
-    /// (`F_DUPFD` from `3 + n`, so a source that already sits at some
+    /// in the forked child STAGES every source at a number outside the
+    /// target range ([`dup_clear_of`], so a source that already sits at some
     /// target number is never clobbered by an earlier `dup2`), then
     /// `dup2`s each stage onto its target (which clears close-on-exec
     /// on the target and only there) and closes the stage; the
@@ -546,31 +546,42 @@ impl ChildTable {
         #[cfg_attr(not(unix), allow(unused_variables))]
         let hooked = keep_pipe_ignore(&mut cmd) || !inherit.is_empty();
         #[cfg(unix)]
+        let mut status: Option<ExecStatus> = None;
+        #[cfg(unix)]
         if !inherit.is_empty() {
             use std::os::unix::process::CommandExt as _;
             let n = inherit.len();
             let mut set = [-1 as InheritFd; MAX_INHERIT];
             set[..n].copy_from_slice(inherit);
+            let mut targets = [-1 as InheritFd; MAX_INHERIT];
+            for (i, t) in targets[..n].iter_mut().enumerate() {
+                *t = 3 + i as InheritFd;
+            }
+            let told = match ExecStatus::clear_of(&targets[..n]) {
+                Ok(told) => told,
+                Err(e) => return Err(spawn_refusal(&e)),
+            };
+            let report = told.write_end();
+            status = Some(told);
             // SAFETY: the hook calls only async-signal-safe functions
-            // (`fcntl`, `dup2`, `close`) on a fixed-size array — no
-            // allocation, no locks — which is the whole `pre_exec`
-            // contract in a process that holds other threads.
+            // (`fcntl`, `dup2`, `close`, `write`, `_exit`) on fixed-size
+            // arrays — no allocation, no locks — which is the whole
+            // `pre_exec` contract in a process that holds other threads.
             unsafe {
                 cmd.pre_exec(move || {
-                    let floor = 3 + n as libc::c_int;
                     let mut staged = [-1 as InheritFd; MAX_INHERIT];
                     for i in 0..n {
-                        let s = libc::fcntl(set[i], libc::F_DUPFD, floor);
+                        let s = dup_clear_of(set[i], &targets[..n]);
                         if s < 0 {
-                            return Err(std::io::Error::last_os_error());
+                            ExecStatus::fail(report);
                         }
                         staged[i] = s;
                     }
-                    for (i, &s) in staged[..n].iter().enumerate() {
-                        if libc::dup2(s, 3 + i as libc::c_int) < 0 {
-                            return Err(std::io::Error::last_os_error());
+                    for i in 0..n {
+                        if libc::dup2(staged[i], targets[i]) < 0 {
+                            ExecStatus::fail(report);
                         }
-                        libc::close(s);
+                        libc::close(staged[i]);
                     }
                     Ok(())
                 });
@@ -586,10 +597,19 @@ impl ChildTable {
         if (hooked || EXEC_ALWAYS_OURS)
             && let Some(plan) = ExecPlan::new(exe, args, env)
         {
-            exec_last(&mut cmd, plan);
+            match &status {
+                Some(told) => exec_last_telling(&mut cmd, plan, told.write_end()),
+                None => exec_last(&mut cmd, plan),
+            }
         }
         crate::pidfd_absent::keep();
-        match cmd.spawn() {
+        let spawned = cmd.spawn();
+        #[cfg(unix)]
+        let spawned = match status {
+            Some(told) => spawned.and_then(|child| told.read(child)),
+            None => spawned,
+        };
+        match spawned {
             Err(e) => Err(spawn_refusal(&e)),
             Ok(child) => {
                 let h = self.children.len() as i64;
@@ -613,7 +633,7 @@ impl ChildTable {
     /// Mechanics (unix): stdio is INHERITED at the `Command` level so
     /// that, inside the forked child, 0..2 are still this process's
     /// own when the `pre_exec` hook reads them as sources. The hook
-    /// stages every source above the highest target (`F_DUPFD`, so a
+    /// stages every source at a number no target has ([`dup_clear_of`], so a
     /// source already sitting at some target number is read before
     /// anything is written there), then `dup2`s each stage onto its
     /// target — which clears close-on-exec on the target and only
@@ -689,33 +709,36 @@ impl ChildTable {
             let n = map.len();
             let mut targets = [-1 as InheritFd; MAX_FD_PAIRS];
             let mut sources = [-1 as InheritFd; MAX_FD_PAIRS];
-            let mut floor: InheritFd = 3;
             let mut names_zero = false;
             for (i, &(t, s)) in map.iter().enumerate() {
                 targets[i] = t;
                 sources[i] = s.unwrap_or(-1);
-                floor = floor.max(t + 1);
                 names_zero |= t == 0;
             }
+            let told = match ExecStatus::clear_of(&targets[..n]) {
+                Ok(told) => told,
+                Err(e) => return Err(spawn_refusal(&e)),
+            };
+            let report = told.write_end();
             // SAFETY: the hook calls only async-signal-safe functions
-            // (`fcntl`, `dup2`, `close`, `open` on a static path) over
-            // fixed-size arrays — no allocation and no locks, which is
-            // the whole `pre_exec` contract in a process that holds
-            // other threads.
+            // (`fcntl`, `dup2`, `close`, `open` on a static path, `write`,
+            // `_exit`) over fixed-size arrays — no allocation and no
+            // locks, which is the whole `pre_exec` contract in a process
+            // that holds other threads.
             unsafe {
                 cmd.pre_exec(move || {
                     // wolf-lang#1089 (`[os.proc.session]`): a new session first, in
                     // place of the group (a new session is a new group).
                     if session && libc::setsid() < 0 {
-                        return Err(std::io::Error::last_os_error());
+                        ExecStatus::fail(report);
                     }
                     if group >= 0 && libc::setpgid(0, group) < 0 {
-                        return Err(std::io::Error::last_os_error());
+                        ExecStatus::fail(report);
                     }
                     if tty >= 0 {
                         let r = with_ttou_blocked(|| libc::tcsetpgrp(tty, libc::getpgrp()));
                         if r < 0 {
-                            return Err(std::io::Error::last_os_error());
+                            ExecStatus::fail(report);
                         }
                     }
                     for &sig in &defaults {
@@ -729,9 +752,9 @@ impl ChildTable {
                     let mut staged = [-1 as InheritFd; MAX_FD_PAIRS];
                     for i in 0..n {
                         if sources[i] >= 0 {
-                            let s = libc::fcntl(sources[i], libc::F_DUPFD_CLOEXEC, floor);
+                            let s = dup_clear_of(sources[i], &targets[..n]);
                             if s < 0 {
-                                return Err(std::io::Error::last_os_error());
+                                ExecStatus::fail(report);
                             }
                             staged[i] = s;
                         }
@@ -739,7 +762,7 @@ impl ChildTable {
                     for i in 0..n {
                         if staged[i] >= 0 {
                             if libc::dup2(staged[i], targets[i]) < 0 {
-                                return Err(std::io::Error::last_os_error());
+                                ExecStatus::fail(report);
                             }
                             libc::close(staged[i]);
                         } else {
@@ -749,11 +772,11 @@ impl ChildTable {
                     if !names_zero {
                         let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDWR);
                         if null < 0 {
-                            return Err(std::io::Error::last_os_error());
+                            ExecStatus::fail(report);
                         }
                         if null != 0 {
                             if libc::dup2(null, 0) < 0 {
-                                return Err(std::io::Error::last_os_error());
+                                ExecStatus::fail(report);
                             }
                             libc::close(null);
                         }
@@ -763,10 +786,10 @@ impl ChildTable {
             }
             // wolf-lang#896 (#682): last, the exec itself — never `execvp`'s shell.
             if let Some(plan) = ExecPlan::new(exe, args, &[]) {
-                exec_last(&mut cmd, plan);
+                exec_last_telling(&mut cmd, plan, report);
             }
             crate::pidfd_absent::keep();
-            match cmd.spawn() {
+            match cmd.spawn().and_then(|child| told.read(child)) {
                 Err(e) => Err(spawn_refusal(&e)),
                 Ok(child) => {
                     // The parent's half of the double call.
@@ -1405,6 +1428,120 @@ pub(crate) fn exec_last(cmd: &mut Command, plan: ExecPlan) {
     }
 }
 
+/// `exec_last` for a spawn that has placed descriptors: a failure goes to
+/// `report`, an [`ExecStatus`]'s, and the child ends there.
+#[cfg(unix)]
+fn exec_last_telling(cmd: &mut Command, plan: ExecPlan, report: InheritFd) {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: as `exec_last`'s, with a `write` and an `_exit`.
+    unsafe {
+        cmd.pre_exec(move || {
+            ExecStatus::fail_with(report, &plan.exec());
+        });
+    }
+}
+
+/// How a child whose descriptors are being placed says that it could not
+/// start its program (wolf-lang#1566). The standard library has a pipe for
+/// this, but at a number it does not tell: a map that names that number
+/// puts the caller's file in the pipe's place, so the message goes to the
+/// file, and the parent reads the end of the pipe, which is what a success
+/// looks like. So such a child never reports through the library: this pipe
+/// is at a number the map does not name, whichever numbers it names, and
+/// closes by itself when the exec succeeds.
+#[cfg(unix)]
+struct ExecStatus {
+    from_child: std::io::PipeReader,
+    to_parent: std::os::fd::OwnedFd,
+}
+
+#[cfg(unix)]
+impl ExecStatus {
+    /// A pipe whose writing end is at none of the numbers in `named`.
+    fn clear_of(named: &[InheritFd]) -> std::io::Result<ExecStatus> {
+        use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+        let (from_child, low) = std::io::pipe()?;
+        // SAFETY: a copy of a descriptor this function holds, owned below.
+        let fd = unsafe { dup_clear_of(low.as_raw_fd(), named) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: the copy just made, held by nothing else.
+        let to_parent = unsafe { OwnedFd::from_raw_fd(fd) };
+        Ok(ExecStatus {
+            from_child,
+            to_parent,
+        })
+    }
+
+    fn write_end(&self) -> InheritFd {
+        use std::os::fd::AsRawFd as _;
+        self.to_parent.as_raw_fd()
+    }
+
+    /// In the child: report `errno` and end.
+    fn fail(report: InheritFd) -> ! {
+        Self::fail_with(report, &std::io::Error::last_os_error())
+    }
+
+    /// In the child: report `e` and end, with no handler and no buffer of
+    /// the parent's run. Four bytes into an empty pipe are written whole.
+    fn fail_with(report: InheritFd, e: &std::io::Error) -> ! {
+        let word = e.raw_os_error().unwrap_or(libc::EINVAL).to_ne_bytes();
+        // SAFETY: async-signal-safe calls over a word on this stack.
+        unsafe {
+            while libc::write(report, word.as_ptr().cast(), word.len()) < 0
+                && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR)
+            {}
+            libc::_exit(1)
+        }
+    }
+
+    /// In the parent, once the library has its child: that child, or, when
+    /// it said why it could not start the program, the reason, and the
+    /// child is reaped.
+    fn read(self, mut child: std::process::Child) -> std::io::Result<std::process::Child> {
+        use std::io::Read as _;
+        let ExecStatus {
+            mut from_child,
+            to_parent,
+        } = self;
+        drop(to_parent);
+        let mut word = [0u8; 4];
+        match from_child.read_exact(&mut word) {
+            Err(_) => Ok(child),
+            Ok(()) => {
+                let _ = child.wait();
+                Err(std::io::Error::from_raw_os_error(i32::from_ne_bytes(word)))
+            }
+        }
+    }
+}
+
+/// A copy of `fd`, close-on-exec, at the lowest free number from 3 up that
+/// `named` does not hold, or -1 with `errno` when there is none. Not simply
+/// above the highest one named: a process whose descriptor limit is that
+/// number has nothing there. `fcntl` and `close` alone, so the forked child
+/// calls it too.
+///
+/// # Safety
+///
+/// Plain descriptor calls; the copy is the caller's to close.
+#[cfg(unix)]
+pub(crate) unsafe fn dup_clear_of(fd: InheritFd, named: &[InheritFd]) -> InheritFd {
+    let mut from = 3;
+    loop {
+        // SAFETY: the caller's contract.
+        let at = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, from) };
+        if at < 0 || !named.contains(&at) {
+            return at;
+        }
+        // SAFETY: the copy just made.
+        unsafe { libc::close(at) };
+        from = at + 1;
+    }
+}
+
 pub mod proc_code {
     pub const OK: i64 = 0;
     pub const NOT_FOUND: i64 = 1;
@@ -1436,8 +1573,7 @@ pub const MAX_FD_PAIRS: usize = 64;
 
 /// The highest descriptor number a map may name in the child.
 /// POSIX guarantees a process at least 20 descriptors and every tier-1
-/// unix allows far more; 255 is room for any shell's `N>&M` and keeps
-/// the staging floor small.
+/// unix allows far more; 255 is room for any shell's `N>&M`.
 pub const MAX_FD_TARGET: i64 = 255;
 
 /// `os_spawn_fds`'s map, read and checked before anything else happens
@@ -2735,6 +2871,25 @@ mod tests {
             .flat_map(|t| [t, 1])
             .collect();
         assert_eq!(map_of(&big), Err("invalid"));
+    }
+
+    /// wolf-lang#1566: a copy is never at a number the map names, whatever
+    /// is free, and it is close-on-exec.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_is_clear_of_every_number_named() {
+        use std::os::fd::AsRawFd as _;
+        let f = std::fs::File::open("/dev/null").unwrap();
+        let low: Vec<InheritFd> = (0..64).collect();
+        for named in [&low[..0], &low[..], &[255, 3, 4, 5, 6, 7][..]] {
+            // SAFETY: a copy this test closes.
+            unsafe {
+                let at = dup_clear_of(f.as_raw_fd(), named);
+                assert!(at >= 3 && !named.contains(&at), "{at} in {named:?}");
+                assert_eq!(libc::fcntl(at, libc::F_GETFD), libc::FD_CLOEXEC);
+                libc::close(at);
+            }
+        }
     }
 
     fn pipe_pair() -> (i64, i64) {

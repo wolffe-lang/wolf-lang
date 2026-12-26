@@ -299,7 +299,9 @@ mod unix {
         arg_ptrs.push(std::ptr::null());
         let mut env_ptrs: Vec<*const libc::c_char> = envs.iter().map(|c| c.as_ptr()).collect();
         env_ptrs.push(std::ptr::null());
-        let floor = map.iter().map(|&(t, _)| t + 1).max().unwrap_or(3).max(3);
+        // A save or a stage is at a number the map does not name; above the
+        // highest one there may be none (wolf-lang#1566).
+        let named: Vec<InheritFd> = map.iter().map(|&(t, _)| t).collect();
         let mut saved: Vec<Saved> = Vec::with_capacity(map.len());
         let mut staged: Vec<InheritFd> = Vec::with_capacity(map.len());
 
@@ -312,7 +314,7 @@ mod unix {
                 let copy = if flags < 0 {
                     -1
                 } else {
-                    let c = libc::fcntl(t, libc::F_DUPFD_CLOEXEC, floor);
+                    let c = crate::os::dup_clear_of(t, &named);
                     if c < 0 {
                         restore(&saved, &staged);
                         return Err("io");
@@ -329,7 +331,7 @@ mod unix {
                 let st = match s {
                     None => -1,
                     Some(src) => {
-                        let c = libc::fcntl(src, libc::F_DUPFD_CLOEXEC, floor);
+                        let c = crate::os::dup_clear_of(src, &named);
                         if c < 0 {
                             restore(&saved, &staged);
                             return Err("io");

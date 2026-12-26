@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A program that cannot be started is always reported** (wolf-lang#1566,
+  `[os.proc.fds]`). When a map gave a child a descriptor at the very number
+  the spawn used to learn of a failure, a missing program was answered as
+  started, and eight bytes of the spawn's own went to the caller's file;
+  `-1` at that number hid the failure too. `os_spawn_fds`, `os_spawn_job`,
+  `os_spawn_session` and the listeners of `os_spawn_with` now keep that
+  channel at a number the call does not name. A map can also name the last
+  number the process's limit allows, which was `io` for those calls and for
+  `os_exec`.
 - **On macOS a wait now sees the end of a named FIFO** (wolf-lang#1484,
   `[os.ready.facts]`). When the last writer had closed and nothing was left
   to read, `os_wait_ready` and `os_ready_wait` waited out their whole
