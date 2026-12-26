@@ -445,6 +445,7 @@ pub fn wait_ready(entries: &[i64], set: i64, deadline_ms: i64) -> Result<(Vec<i6
         }
         let mut held = Vec::with_capacity(entries.len());
         let mut interest = Vec::with_capacity(entries.len());
+        let mut fifo = false;
         for &e in entries {
             let Some((table, h, write)) = decode(e) else {
                 return Err(proc_code::IO);
@@ -452,6 +453,8 @@ pub fn wait_ready(entries: &[i64], set: i64, deadline_ms: i64) -> Result<(Vec<i6
             let Some(fd) = dup_of(table, h) else {
                 return Err(proc_code::IO);
             };
+            // The net table holds sockets alone, so none is asked about.
+            fifo |= !write && table == Table::Fs && end_unseen_by_poll(fd.as_raw_fd());
             held.push(fd);
             interest.push(if write { facts::WRITE } else { facts::READ });
         }
@@ -460,9 +463,6 @@ pub fn wait_ready(entries: &[i64], set: i64, deadline_ms: i64) -> Result<(Vec<i6
             .zip(&interest)
             .map(|(f, &i)| (f.as_raw_fd(), poll_events(i)))
             .collect();
-        let fifo = fds
-            .iter()
-            .any(|&(fd, ev)| ev & libc::POLLIN != 0 && end_unseen_by_poll(fd));
         let n = fds.len();
         let look = |wake: Option<RawFd>, timeout: i32| -> Result<Option<Vec<i64>>, i32> {
             let mut all = fds.clone();
@@ -702,7 +702,7 @@ pub fn set_put(r: i64, handle: i64, interest: i64, key: i64) -> Result<(), i64> 
                 s.slots.len() - 1
             });
             let token = Set::token(idx, generation);
-            let fifo = end_unseen_by_poll(raw);
+            let fifo = table == Table::Fs && end_unseen_by_poll(raw);
             let polled = if fifo || always_ready(raw) {
                 true
             } else {
