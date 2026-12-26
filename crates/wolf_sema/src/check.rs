@@ -5543,7 +5543,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             match self.lo.table.kind(id) {
-                TyKind::Map(..) => return true,
+                TyKind::Map(..) => return false,
                 TyKind::List(elem) | TyKind::Distinct(elem) => pending.push(*elem),
                 TyKind::Tuple(items) => pending.extend(items),
                 TyKind::ErrUnion(ok, row) => pending.extend([*ok, *row]),
