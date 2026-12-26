@@ -1745,7 +1745,7 @@ impl<'t> Lowerer<'t> {
         for arg in args {
             let seen = summary.sent.contains(&arg.param);
             let may = summary.unknown || summary.may_send.contains(&arg.param);
-            if !seen && !(may && sends) {
+            if (!seen && !(may && sends)) || arg.param < u32::MAX {
                 continue;
             }
             if !spawned
