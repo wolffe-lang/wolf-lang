@@ -1,0 +1,7 @@
+fn main() {
+    var n = 0
+    region r(cap: 0) {
+        n = env_vars_bytes().len
+    }
+    print("{n}")
+}

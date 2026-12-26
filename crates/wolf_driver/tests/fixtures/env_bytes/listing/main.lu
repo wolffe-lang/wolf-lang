@@ -1,0 +1,6 @@
+fn main() {
+    let entries: List[List[byte]] = env_vars_bytes()
+    for entry in entries {
+        print("{entry}")
+    }
+}

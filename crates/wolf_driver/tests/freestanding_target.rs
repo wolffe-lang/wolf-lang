@@ -268,6 +268,13 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "hosted runtime",
         ),
         (
+            "env_vars_bytes",
+            "",
+            "env_vars_bytes().len",
+            "`env_vars_bytes`",
+            "hosted runtime",
+        ),
+        (
             "env_args",
             "",
             "env_args().len",

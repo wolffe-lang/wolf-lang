@@ -1,0 +1,4 @@
+fn main() {
+    for kv in env_vars() { print(kv) }
+    for entry in env_vars_bytes() { print("{entry}") }
+}
