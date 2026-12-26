@@ -753,10 +753,11 @@ enum Found<T> {
 
 /// What a slice's endpoints are resolved against: a `str`'s length, which
 /// no endpoint can change, or a list's, read when it is asked for.
-#[derive(Clone, Copy)]
 enum SliceLen {
     Known(i64),
     OfList(usize),
+    // The path operands have run; the endpoints may still replace the list.
+    Place(Place, Span),
 }
 
 /// One end of a slice before the length is known: an offset, or a count
@@ -13504,7 +13505,7 @@ impl<'t> Machine<'t> {
     /// shift applies to spelled plain endpoints, and `lo <= hi <= len`
     /// traps `bounds` otherwise. The in-domain answer rides back as
     /// `Value::Range { lo, hi }`.
-    fn slice_bounds(&mut self, rn: &'t GreenNode, len: SliceLen, at: Span) -> E<Flow> {
+    fn slice_bounds(&mut self, rn: &'t GreenNode, len: &mut SliceLen, at: Span) -> E<Flow> {
         let bounds = self.range_endpoints(rn, len, self.origin_at(at))?;
         let Flow::Val(Value::Range {
             start: lo, end: hi, ..
@@ -13513,7 +13514,7 @@ impl<'t> Machine<'t> {
             return Ok(bounds);
         };
         // Nothing has run since the length the endpoints were resolved by.
-        if lo < 0 || hi < lo || hi > self.slice_len(len) {
+        if lo < 0 || hi < lo || hi > self.slice_len(len)? {
             return self.trap("bounds", "mem.ub.defined", at);
         }
         // A SUBSCRIPT range is never a `range[char]` (s158): `^n` and
@@ -13526,11 +13527,21 @@ impl<'t> Machine<'t> {
         }))
     }
 
-    fn slice_len(&self, len: SliceLen) -> i64 {
-        match len {
-            SliceLen::Known(n) => n,
-            SliceLen::OfList(id) => self.lists[id].len() as i64,
-        }
+    /// Resolve a place once, after both endpoints. The bounds check and
+    /// copy use the very same list, even for a nested path (#1529).
+    fn slice_len(&mut self, len: &mut SliceLen) -> E<i64> {
+        let id = match len {
+            SliceLen::Known(n) => return Ok(*n),
+            SliceLen::OfList(id) => *id,
+            SliceLen::Place(path, span) => {
+                let Value::List(id) = self.read_place(path, *span)? else {
+                    return self.refuse("List slicing of a non-List", *span);
+                };
+                *len = SliceLen::OfList(id);
+                id
+            }
+        };
+        Ok(self.lists[id].len() as i64)
     }
 
     /// A range node's endpoints resolved against `len`, with NO
@@ -13545,7 +13556,7 @@ impl<'t> Machine<'t> {
     ///
     /// `len` is read once the endpoints have run (`[mem.list.slice]`,
     /// wolf-lang#1528), because one of them may have changed the list.
-    fn range_endpoints(&mut self, rn: &'t GreenNode, len: SliceLen, origin: u8) -> E<Flow> {
+    fn range_endpoints(&mut self, rn: &'t GreenNode, len: &mut SliceLen, origin: u8) -> E<Flow> {
         let d = RangeExpr::cast(rn).expect("kind");
         // Which side of the dots each endpoint sits on decides which
         // bound it names — open sides default to the edges.
@@ -13591,7 +13602,7 @@ impl<'t> Machine<'t> {
                 plain_hi_spelled = plain;
             }
         }
-        let len = self.slice_len(len);
+        let len = self.slice_len(len)?;
         let (lo, mut hi) = (lo.within(len), hi.within(len));
         if d.is_inclusive() && !(origin == 1 && plain_hi_spelled) {
             hi += 1;
@@ -13611,13 +13622,13 @@ impl<'t> Machine<'t> {
         let Some(recv) = b.callee() else {
             return self.refuse("a slice without a receiver", e.span);
         };
-        let lv = if let Some(place) = found!(self.place_of(recv)) {
-            self.read_place(&place, recv.span)?
+        let mut source = if let Some(place) = found!(self.place_of(recv)) {
+            SliceLen::Place(place, recv.span)
         } else {
-            val!(self.eval(recv))
-        };
-        let Value::List(id) = lv else {
-            return self.refuse("List slicing of a non-List", e.span);
+            let Value::List(id) = val!(self.eval(recv)) else {
+                return self.refuse("List slicing of a non-List", e.span);
+            };
+            SliceLen::OfList(id)
         };
         let rn = b
             .args()
@@ -13628,9 +13639,12 @@ impl<'t> Machine<'t> {
         let Some(rn) = rn else {
             return self.refuse("this List index shape in checked execution", e.span);
         };
-        let bounds = self.slice_bounds(rn, SliceLen::OfList(id), e.span)?;
+        let bounds = self.slice_bounds(rn, &mut source, e.span)?;
         let Flow::Val(Value::Range { start, end, .. }) = bounds else {
             return Ok(bounds);
+        };
+        let SliceLen::OfList(id) = source else {
+            unreachable!("slice_bounds resolved the list")
         };
         #[cfg(feature = "payload-observe")]
         let items =
@@ -13683,7 +13697,7 @@ impl<'t> Machine<'t> {
         let Some(rn) = range_node else {
             return self.refuse("this str index shape in checked execution", e.span);
         };
-        let bounds = self.slice_bounds(rn, SliceLen::Known(s.len() as i64), e.span)?;
+        let bounds = self.slice_bounds(rn, &mut SliceLen::Known(s.len() as i64), e.span)?;
         let Flow::Val(Value::Range { start, end, .. }) = bounds else {
             return Ok(bounds);
         };
@@ -16148,7 +16162,7 @@ impl<'t> Machine<'t> {
                         .filter(|v| v.kind == SyntaxKind::RangeExpr);
                     if let Some(rn) = rn {
                         let len = s.len() as i64;
-                        argv.push(val!(self.range_endpoints(rn, SliceLen::Known(len), 0)));
+                        argv.push(val!(self.range_endpoints(rn, &mut SliceLen::Known(len), 0)));
                     }
                 }
                 if argv.is_empty() {
