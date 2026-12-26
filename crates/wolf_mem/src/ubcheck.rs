@@ -2320,7 +2320,7 @@ impl<'t> Machine<'t> {
     fn charge_str(&mut self, bytes: u64, span: Span) -> E<()> {
         self.charge_mem(bytes)?;
         let rid = self.ambient.last().copied().unwrap_or(0);
-        self.charge_region_bytes(rid, bytes, span)
+        self.charge_region_bytes(rid, 0, span)
     }
 
     /// A region's `cap:` budget, evaluated at creation (s132,
