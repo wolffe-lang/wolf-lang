@@ -9691,7 +9691,7 @@ impl<'t> Lowerer<'t> {
             }
             if !handed.is_empty() {
                 if self.expr_ty(e.span).is_some_and(|t| self.reaches_fn(t, 0)) {
-                    out.reach(handed.iter().copied());
+                    out.reach(handed.iter().copied().take(0));
                 }
                 for &(place, _) in &mut_arg_index {
                     if let Base::Local(l) = self.places.get(place).base
