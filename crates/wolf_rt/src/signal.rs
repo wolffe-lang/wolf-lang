@@ -3884,6 +3884,114 @@ mod tests {
         );
     }
 
+    /// [`wait_fd`] has no deadline: its answer, or the meaning that a
+    /// thread raises after 3 s when nothing else ended it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn wait_fd_or_give_up(r: i64) -> i64 {
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let t = std::thread::spawn(move || {
+            if wait.recv_timeout(Duration::from_secs(3)).is_err() {
+                assert_eq!(raise(meaning::RESIZE), sig_code::OK);
+            }
+        });
+        let got = wait_fd(r, meaning::RESIZE);
+        let _ = done.send(());
+        t.join().unwrap();
+        got
+    }
+
+    /// wolf-lang#1484: a named FIFO whose last writer closed, never written or
+    /// read to its last byte, is the end of input to both descriptor waits;
+    /// so is one whose writer leaves during the park, and the lowest ready
+    /// index still wins. An open, empty FIFO waits its deadline out.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_descriptor_waits_answer_a_fifos_end() {
+        use crate::ready::tests::{fifo, put_byte, read_some, shut};
+        let _g = serial();
+        assert_eq!(listen(meaning::RESIZE), sig_code::OK);
+        let (live, live_w) = fifo();
+        let t0 = std::time::Instant::now();
+        assert_eq!(wait_fds(&[live], meaning::RESIZE, 60), Ok((-1, 0)));
+        assert!(t0.elapsed() >= Duration::from_millis(60));
+        let (never, w) = fifo();
+        shut(w);
+        let (drained, w) = fifo();
+        put_byte(w);
+        assert_eq!(read_some(drained), 1);
+        shut(w);
+        for r in [never, drained] {
+            assert_eq!(wait_fds(&[live, r], meaning::RESIZE, 3000), Ok((1, 0)));
+            assert_eq!(wait_fds(&[live, r], meaning::RESIZE, 0), Ok((1, 0)));
+            assert_eq!(wait_fd_or_give_up(r), 0);
+        }
+        assert_eq!(
+            wait_fds(&[live, never, drained], meaning::RESIZE, 0),
+            Ok((1, 0)),
+            "the lowest"
+        );
+        assert_eq!(
+            wait_fds(&[never, live_w | WAIT_WRITE], meaning::RESIZE, 0),
+            Ok((0, 0)),
+            "beside a write element"
+        );
+        assert_eq!(raise(meaning::RESIZE), sig_code::OK);
+        assert_eq!(
+            wait_fds(&[never], meaning::RESIZE, 3000),
+            Ok((-1, meaning::RESIZE)),
+            "the meaning wins"
+        );
+        for alone in [false, true] {
+            let (r, w) = fifo();
+            let t = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                shut(w);
+            });
+            if alone {
+                assert_eq!(wait_fd_or_give_up(r), 0, "the writer left in the park");
+            } else {
+                assert_eq!(wait_fds(&[r], meaning::RESIZE, 3000), Ok((0, 0)));
+            }
+            t.join().unwrap();
+            shut(r);
+        }
+        for h in [live, live_w, never, drained] {
+            shut(h);
+        }
+        assert_eq!(
+            set_disposition(meaning::RESIZE, Disp::Default),
+            sig_code::OK
+        );
+    }
+
+    /// wolf-lang#1484: a meaning raised while a wait is parked on an open, empty
+    /// FIFO ends the park, as it does on a pipe.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_meaning_ends_a_park_on_a_fifo() {
+        use crate::ready::tests::{fifo, shut};
+        let _g = serial();
+        assert_eq!(listen(meaning::RESIZE), sig_code::OK);
+        let (r, w) = fifo();
+        for _ in 0..20 {
+            let t = std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_millis(2));
+                assert_eq!(raise(meaning::RESIZE), sig_code::OK);
+            });
+            assert_eq!(
+                wait_fds(&[r], meaning::RESIZE, 5000),
+                Ok((-1, meaning::RESIZE))
+            );
+            t.join().unwrap();
+        }
+        shut(r);
+        shut(w);
+        assert_eq!(
+            set_disposition(meaning::RESIZE, Disp::Default),
+            sig_code::OK
+        );
+    }
+
     // ---- wolf-lang#1011 (wolf-lang#1006): the drain thread's end -----------------
     //
     // The hub is process-global, and a red row here leaves it with no

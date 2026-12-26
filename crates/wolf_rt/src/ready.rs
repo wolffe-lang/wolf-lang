@@ -1321,7 +1321,7 @@ pub extern "C" fn __wolf_rt_os_ready_close(r: i64) -> i64 {
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn pipe() -> (i64, i64) {
@@ -1331,7 +1331,7 @@ mod tests {
         (r, w)
     }
 
-    fn put_byte(w: i64) {
+    pub(crate) fn put_byte(w: i64) {
         crate::fs::with_handle(w, |f| {
             use std::io::Write as _;
             (&*f).write_all(b"x").expect("a byte");
@@ -1467,7 +1467,7 @@ mod tests {
 
     /// A named FIFO's two ends as handles, its reader a blocking one; the
     /// name is gone again when this returns.
-    fn fifo() -> (i64, i64) {
+    pub(crate) fn fifo() -> (i64, i64) {
         use std::os::unix::fs::OpenOptionsExt as _;
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -1496,11 +1496,11 @@ mod tests {
         (crate::fs::mint_file(r), crate::fs::mint_file(w))
     }
 
-    fn shut(h: i64) {
+    pub(crate) fn shut(h: i64) {
         let _ = crate::fs::__wolf_rt_fs_close(h);
     }
 
-    fn read_some(r: i64) -> usize {
+    pub(crate) fn read_some(r: i64) -> usize {
         crate::fs::with_handle(r, |f| {
             use std::io::Read as _;
             (&*f).read(&mut [0u8; 16]).expect("a read")
