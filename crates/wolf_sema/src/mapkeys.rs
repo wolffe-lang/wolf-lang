@@ -6,6 +6,12 @@
 //! coherent impl's own method, or the trait's default when the impl writes
 //! none (the route both machines take). A generic `Self` defers that choice
 //! to the caller that binds it; a trait object made it at its `as dyn` cast.
+//!
+//! The closed set of channel payloads (`[conc.chan.type]`, wolf-lang#1512)
+//! follows the same calls. A `channel[P](n)` asks something of each
+//! parameter `P` names, and the call that picks a type it may not carry is
+//! E1102, as writing that type in the constructor is.
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use wolf_ast::{FnDecl, GreenNode, SyntaxKind, is_type_kind};
@@ -14,13 +20,97 @@ use wolf_span::Span;
 
 use crate::check::{BodyResult, Callee, CastKind, TypedBody};
 use crate::graph::Package;
-use crate::sig::{FnSig, ItemSig, SigTables, map_key_refusal};
+use crate::sig::{FnSig, ItemSig, SigTables, map_key_refusal, payload_refusal};
 use crate::traits::TraitRef;
 use crate::typecheck::BodyOutcome;
-use crate::types::{TyId, TyKind, TypeTable, map_key_admitted, render};
+use crate::types::{PayloadKind, TyId, TyKind, TypeTable, map_key_admitted, payload_kind, render};
 
 type Required = BTreeSet<String>;
 type Nominals = BTreeMap<(u32, String), (Vec<String>, Required)>;
+/// What each struct and enum asks of its own parameters as a payload.
+type Sends = BTreeMap<(u32, String), (Vec<String>, Payload)>;
+
+/// Where a payload names a parameter. A region may be the whole payload and
+/// nothing else (`[conc.chan.payload]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Place {
+    Whole,
+    Inside,
+}
+
+/// What a type asks, as a payload, of the parameters it names.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Payload {
+    /// No choice of parameters makes it sendable.
+    Refused,
+    /// Sendable when each of these parameters is, in its place.
+    Needs(BTreeSet<(String, Place)>),
+}
+
+impl Payload {
+    fn sent() -> Payload {
+        Payload::Needs(BTreeSet::new())
+    }
+
+    fn and(self, other: Payload) -> Payload {
+        match (self, other) {
+            (Payload::Needs(mut a), Payload::Needs(b)) => {
+                a.extend(b);
+                Payload::Needs(a)
+            }
+            _ => Payload::Refused,
+        }
+    }
+
+    fn region(place: Place) -> Payload {
+        match place {
+            Place::Whole => Payload::sent(),
+            Place::Inside => Payload::Refused,
+        }
+    }
+
+    fn param(name: &str, place: Place) -> Payload {
+        Payload::Needs([(name.to_string(), place)].into())
+    }
+
+    /// A struct or an enum, given what its `i`th argument asks inside it.
+    fn nominal(
+        sends: &Sends,
+        module: u32,
+        name: &str,
+        argument: impl Fn(usize) -> Option<Payload>,
+    ) -> Payload {
+        let Some((generics, Payload::Needs(needs))) = sends.get(&(module, name.to_string())) else {
+            return Payload::Refused;
+        };
+        needs
+            .iter()
+            .filter_map(|(need, _)| argument(generics.iter().position(|g| g == need)?))
+            .fold(Payload::sent(), Payload::and)
+    }
+
+    /// The checker's own question (`Checker::sendable`), with the answer
+    /// left open where the type names a parameter.
+    fn of(table: &TypeTable, ty: TyId, place: Place, sends: &Sends) -> Payload {
+        let kind = table.kind(ty);
+        match (payload_kind(kind), kind) {
+            (PayloadKind::Sent, _) => Payload::sent(),
+            (PayloadKind::Region, _) => Payload::region(place),
+            (PayloadKind::Param(name), _) => Payload::param(&name, place),
+            (PayloadKind::Parts(parts), _) => parts
+                .into_iter()
+                .map(|part| Payload::of(table, part, Place::Inside, sends))
+                .fold(Payload::sent(), Payload::and),
+            (PayloadKind::Nominal, TyKind::Nominal { module, name, args }) => {
+                Payload::nominal(sends, *module, name, |i| {
+                    let arg = *args.get(i)?;
+                    Some(Payload::of(table, arg, Place::Inside, sends))
+                })
+            }
+            (PayloadKind::Nominal | PayloadKind::Never, _) => Payload::Refused,
+        }
+    }
+}
 
 /// A type as an instantiation carries it, independent of any one body's
 /// table so a callee's summary can be restated in each caller's terms.
@@ -35,10 +125,15 @@ enum Shape {
     },
     /// A trait object; its implementation was chosen at its cast.
     Dyn(String),
-    /// Any other type, already judged against the closed key set.
+    /// Any other type, already judged against the closed key set, and what
+    /// it asks inside a channel's payload. `unsent` is the type a caller
+    /// bound that made it unsendable, for the refusal to name.
     Other {
         admitted: bool,
         shown: String,
+        send: Payload,
+        unsent: Option<String>,
+        region: bool,
     },
 }
 
@@ -48,35 +143,57 @@ enum Shape {
 const SHAPE_DEPTH: usize = 8;
 
 impl Shape {
-    fn of(table: &TypeTable, ty: TyId) -> Shape {
-        fn whole(table: &TypeTable, ty: TyId) -> Shape {
+    fn of(table: &TypeTable, ty: TyId, sends: &Sends) -> Shape {
+        fn whole(table: &TypeTable, ty: TyId, sends: &Sends) -> Shape {
             match table.kind(ty) {
                 TyKind::Rigid(name) => Shape::Rigid(name.clone()),
                 TyKind::Nominal { module, name, args } => Shape::Nominal {
                     module: *module,
                     name: name.clone(),
-                    args: args.iter().map(|a| whole(table, *a)).collect(),
+                    args: args.iter().map(|a| whole(table, *a, sends)).collect(),
                 },
                 TyKind::Dyn { .. } => Shape::Dyn(render(table, ty, &|_| Err("_"))),
                 kind => Shape::Other {
                     admitted: map_key_admitted(kind),
                     shown: render(table, ty, &|_| Err("_")),
+                    send: Payload::of(table, ty, Place::Inside, sends),
+                    unsent: None,
+                    region: matches!(kind, TyKind::RegionTy),
                 },
             }
         }
-        whole(table, ty).bounded(0)
+        whole(table, ty, sends).bounded(0, sends)
     }
 
-    fn bounded(self, depth: usize) -> Shape {
+    /// What this type asks as a payload, or inside one.
+    fn payload(&self, place: Place, sends: &Sends) -> Payload {
+        match self {
+            Shape::Rigid(name) => Payload::param(name, place),
+            Shape::Nominal { module, name, args } => Payload::nominal(sends, *module, name, |i| {
+                Some(args.get(i)?.payload(Place::Inside, sends))
+            }),
+            Shape::Dyn(_) => Payload::Refused,
+            Shape::Other { region: true, .. } => Payload::region(place),
+            Shape::Other { send, .. } => send.clone(),
+        }
+    }
+
+    fn bounded(self, depth: usize, sends: &Sends) -> Shape {
         match self {
             Shape::Nominal { .. } if depth >= SHAPE_DEPTH => Shape::Other {
                 admitted: false,
                 shown: "_".to_string(),
+                send: self.payload(Place::Inside, sends),
+                unsent: None,
+                region: false,
             },
             Shape::Nominal { module, name, args } => Shape::Nominal {
                 module,
                 name,
-                args: args.into_iter().map(|a| a.bounded(depth + 1)).collect(),
+                args: args
+                    .into_iter()
+                    .map(|a| a.bounded(depth + 1, sends))
+                    .collect(),
             },
             other => other,
         }
@@ -85,18 +202,60 @@ impl Shape {
     /// Restate in the caller's terms. A name the caller did not bind is
     /// one no call reaches (every instantiation binds all of its callee's
     /// parameters), like an unsolved variable.
-    fn substitute(&self, map: &BTreeMap<String, Shape>) -> Shape {
+    fn substitute(&self, map: &BTreeMap<String, Shape>, sends: &Sends) -> Shape {
         match self {
             Shape::Rigid(name) => map.get(name).cloned().unwrap_or(Shape::Other {
                 admitted: true,
                 shown: name.clone(),
+                send: Payload::sent(),
+                unsent: None,
+                region: false,
             }),
             Shape::Nominal { module, name, args } => Shape::Nominal {
                 module: *module,
                 name: name.clone(),
-                args: args.iter().map(|a| a.substitute(map)).collect(),
+                args: args.iter().map(|a| a.substitute(map, sends)).collect(),
             },
+            Shape::Other {
+                admitted,
+                shown,
+                send: Payload::Needs(needs),
+                region,
+                ..
+            } => {
+                let mut send = Payload::sent();
+                let mut unsent = None;
+                for (name, place) in needs {
+                    let Some(bound) = map.get(name) else {
+                        continue;
+                    };
+                    let asked = bound.payload(*place, sends);
+                    if asked == Payload::Refused && unsent.is_none() {
+                        unsent = Some(bound.unsent());
+                    }
+                    send = send.and(asked);
+                }
+                Shape::Other {
+                    admitted: *admitted,
+                    shown: shown.clone(),
+                    send,
+                    unsent,
+                    region: *region,
+                }
+            }
             other => other.clone(),
+        }
+    }
+
+    /// The type a payload refusal names: this one, or the part of it a
+    /// caller bound.
+    fn unsent(&self) -> String {
+        match self {
+            Shape::Other {
+                unsent: Some(shown),
+                ..
+            } => shown.clone(),
+            other => other.shown(),
         }
     }
 
@@ -114,10 +273,13 @@ impl Shape {
 }
 
 /// What one function demands of its own generic parameters: those that
-/// must be keys, and trait calls whose body its callers' `Self` selects.
+/// must be keys, those a channel it makes carries (each with the
+/// constructor's span), and trait calls whose body its callers' `Self`
+/// selects.
 #[derive(Debug, Default, Clone)]
 struct Summary {
     keys: Required,
+    sends: BTreeMap<(String, Place), Span>,
     deferred: BTreeSet<Deferred>,
 }
 
@@ -138,7 +300,7 @@ struct Edge {
 /// The instantiations one checked body makes. A cast to `dyn Trait` is
 /// where a trait object's implementation is chosen, so it instantiates
 /// every method a later call through the object may reach.
-fn edges(sigs: &SigTables, tb: &TypedBody) -> Vec<Edge> {
+fn edges(sigs: &SigTables, tb: &TypedBody, sends: &Sends) -> Vec<Edge> {
     let mut out: Vec<Edge> = tb
         .instantiations
         .iter()
@@ -148,7 +310,7 @@ fn edges(sigs: &SigTables, tb: &TypedBody) -> Vec<Edge> {
             arguments: inst
                 .arguments
                 .iter()
-                .map(|(name, ty)| (name.clone(), Shape::of(&tb.table, *ty)))
+                .map(|(name, ty)| (name.clone(), Shape::of(&tb.table, *ty, sends)))
                 .collect(),
         })
         .collect();
@@ -166,7 +328,7 @@ fn edges(sigs: &SigTables, tb: &TypedBody) -> Vec<Edge> {
         let Some(td) = sigs.traits.get(&trait_ref) else {
             continue;
         };
-        let source = Shape::of(&tb.table, source);
+        let source = Shape::of(&tb.table, source, sends);
         for m in td.methods.iter().filter(|m| m.has_self) {
             out.push(Edge {
                 callee: Callee::Trait {
@@ -259,9 +421,12 @@ fn select(
 struct Resolver<'a> {
     pkg: &'a Package,
     sigs: &'a SigTables,
+    sends: &'a Sends,
     functions: HashMap<Span, Summary>,
     diagnostics: Vec<Diagnostic>,
     reported: HashSet<(Span, String)>,
+    /// The payload refusals made, by call and type.
+    unsent: HashSet<(Span, String)>,
     changed: bool,
 }
 
@@ -276,6 +441,26 @@ impl Resolver<'_> {
                 span,
             ));
         }
+    }
+
+    /// The call at `site` picks `payload` for a channel made at `made`.
+    fn refuse_payload(&mut self, payload: &Shape, site: Span, made: Span) {
+        let shown = payload.unsent();
+        if !self.unsent.insert((site, shown.clone())) {
+            return;
+        }
+        let list = shown.strip_prefix("List[").map(|elem| elem == "byte]");
+        let region = matches!(payload, Shape::Other { region: true, .. });
+        let label = if region {
+            "this call puts the region inside a channel's payload"
+        } else {
+            "this call makes a channel that would carry it"
+        };
+        self.diagnostics.push(
+            payload_refusal(&shown, list, site)
+                .with_label(label)
+                .with_secondary(made, "the channel is made here"),
+        );
     }
 
     fn call(
@@ -345,11 +530,32 @@ impl Resolver<'_> {
                 Some(key) => self.refuse(key, site),
             }
         }
+        for ((name, place), made) in &summary.sends {
+            let Some(argument) = arguments.get(name) else {
+                continue;
+            };
+            match argument.payload(*place, self.sends) {
+                Payload::Refused => self.refuse_payload(argument, site, *made),
+                Payload::Needs(needs) => {
+                    let Some(owner) = owner else { continue };
+                    let own = &mut self.functions.entry(owner).or_default().sends;
+                    for need in needs {
+                        if let Entry::Vacant(slot) = own.entry(need) {
+                            slot.insert(*made);
+                            self.changed = true;
+                        }
+                    }
+                }
+            }
+        }
         for d in &summary.deferred {
             let restated: BTreeMap<String, Shape> = d
                 .arguments
                 .iter()
-                .map(|(name, shape)| (name.clone(), shape.substitute(arguments).bounded(0)))
+                .map(|(name, shape)| {
+                    let shape = shape.substitute(arguments, self.sends);
+                    (name.clone(), shape.bounded(0, self.sends))
+                })
                 .collect();
             let callee = Callee::Trait {
                 trait_ref: d.trait_ref.clone(),
@@ -487,6 +693,7 @@ fn key_span(pkg: &Package, span: Span, shown: &str) -> Span {
 
 pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> Vec<Diagnostic> {
     let mut nominals = Nominals::new();
+    let mut sends = Sends::new();
     let mut fields = Vec::new();
     let mut roots = Vec::new();
     for (module, items) in sigs.modules.iter().enumerate() {
@@ -495,6 +702,7 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
             match sig {
                 ItemSig::Struct(s) => {
                     nominals.insert(id.clone(), (s.generics.clone(), Required::new()));
+                    sends.insert(id.clone(), (s.generics.clone(), Payload::Refused));
                     for f in &s.fields {
                         fields.push((id.clone(), f.ty));
                         roots.push(Root {
@@ -508,6 +716,7 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
                     generics, variants, ..
                 } => {
                     nominals.insert(id.clone(), (generics.clone(), Required::new()));
+                    sends.insert(id.clone(), (generics.clone(), Payload::Refused));
                     for v in variants {
                         for ty in &v.payload {
                             fields.push((id.clone(), *ty));
@@ -567,6 +776,25 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
         if !changed {
             break;
         }
+    }
+
+    // Each struct and enum starts refused and is answered once its fields
+    // are, so one that contains itself by value stays refused, as it is for
+    // the constructor.
+    loop {
+        let mut next: Sends = sends
+            .iter()
+            .map(|(id, (generics, _))| (id.clone(), (generics.clone(), Payload::sent())))
+            .collect();
+        for (id, ty) in &fields {
+            let known = &mut next.get_mut(id).expect("declared nominal").1;
+            let asked = Payload::of(&sigs.table, *ty, Place::Inside, &sends);
+            *known = std::mem::replace(known, Payload::Refused).and(asked);
+        }
+        if next == sends {
+            break;
+        }
+        sends = next;
     }
 
     let mut functions: HashMap<Span, Summary> = HashMap::new();
@@ -634,20 +862,33 @@ pub(crate) fn check(pkg: &Package, sigs: &SigTables, bodies: &[BodyOutcome]) -> 
             }
         }
     }
-    // Key requirements are rigid names, and a deferred trait call keeps a
-    // rigid `Self` with arguments of bounded depth, so every summary draws
-    // from a finite set and the fixpoint ends; `visited` ends each chain of
-    // selections, even a default that dispatches back to itself.
+    for (owner, tb) in &checked {
+        let Some(owner) = owner else { continue };
+        for &(made, ty) in &tb.channel_payloads {
+            if let Payload::Needs(needs) = Payload::of(&tb.table, ty, Place::Whole, &sends) {
+                let own = &mut functions.entry(*owner).or_default().sends;
+                for need in needs {
+                    own.entry(need).or_insert(made);
+                }
+            }
+        }
+    }
+    // Key and payload requirements are rigid names, and a deferred trait call
+    // keeps a rigid `Self` with arguments of bounded depth, so every summary
+    // draws from a finite set and the fixpoint ends; `visited` ends each chain
+    // of selections, even a default that dispatches back to itself.
     let calls: Vec<(Option<Span>, Vec<Edge>)> = checked
         .iter()
-        .map(|(owner, tb)| (*owner, edges(sigs, tb)))
+        .map(|(owner, tb)| (*owner, edges(sigs, tb, &sends)))
         .collect();
     let mut resolver = Resolver {
         pkg,
         sigs,
+        sends: &sends,
         functions,
         diagnostics,
         reported,
+        unsent: HashSet::new(),
         changed: false,
     };
     loop {

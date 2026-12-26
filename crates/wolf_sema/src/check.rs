@@ -254,6 +254,10 @@ pub struct TypedBody {
     /// Solved substitutions at generic calls, including parameters absent
     /// from the result. The closed Map key rule follows these edges.
     pub instantiations: Vec<Instantiation>,
+    /// (span, payload type) per `channel[T](n)` whose payload names no type
+    /// it may not carry. A `T` of the function's own is checked where a
+    /// caller picks it ([conc.chan.type], wolf-lang#1512).
+    pub channel_payloads: Vec<(Span, TyId)>,
     /// (span, type) per checked expression, in visit order.
     pub exprs: Vec<(Span, TyId)>,
     /// (name, span, type) per local binding.
@@ -738,6 +742,8 @@ struct Checker<'a> {
     /// Resolved call-site mode surfaces in visit order.
     calls: Vec<(Span, CallSig)>,
     instantiations: Vec<Instantiation>,
+    /// Sendable channel payloads in visit order.
+    channel_payloads: Vec<(Span, TyId)>,
     /// Range expressions sitting in a SLICE position that the
     /// bracket syntax does not spell — today exactly `s.get(a..b)`'s
     /// argument (#164). `[mem.str.get]`: "End-relative endpoints
@@ -998,6 +1004,7 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
         match_facts: Vec::new(),
         calls: Vec::new(),
         instantiations: Vec::new(),
+        channel_payloads: Vec::new(),
         slice_pos_ranges: HashSet::new(),
         else_fallbacks: HashSet::new(),
         member_refs: Vec::new(),
@@ -1115,9 +1122,15 @@ pub fn check_body(pkg: &Package, sigs: &SigTables, body: &BodyRef) -> BodyResult
                         inst
                     })
                     .collect();
+                let channel_payloads = c
+                    .channel_payloads
+                    .iter()
+                    .map(|&(s, t)| (s, zonk(&mut c.lo.table, &c.vars, t)))
+                    .collect();
                 BodyResult::Checked(TypedBody {
                     table: c.lo.table,
                     instantiations,
+                    channel_payloads,
                     exprs,
                     locals,
                     cleanups: c.cleanups,
@@ -1203,6 +1216,7 @@ pub(crate) fn collect_body_rows(
         match_facts: Vec::new(),
         calls: Vec::new(),
         instantiations: Vec::new(),
+        channel_payloads: Vec::new(),
         slice_pos_ranges: HashSet::new(),
         else_fallbacks: HashSet::new(),
         member_refs: Vec::new(),
@@ -3963,7 +3977,9 @@ impl<'a> Checker<'a> {
                 });
             }
         };
-        if !self.sendable(elem) {
+        if self.sendable(elem) {
+            self.channel_payloads.push((e.span, elem));
+        } else {
             let shown = self.show(elem);
             let span = ty_nodes.first().map(|n| n.span).unwrap_or(e.span);
             let list = match self.kind_of(elem) {

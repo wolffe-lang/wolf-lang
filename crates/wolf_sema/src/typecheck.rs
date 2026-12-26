@@ -131,7 +131,8 @@ pub fn typecheck_package_with(pkg: &Package, single_thread: bool) -> Typecheck {
         bodies.push(BodyOutcome { body, result });
     }
     // Generic bodies admit rigid Map keys, but every solved instantiation
-    // must obey the same closed key rule before either memory machine.
+    // must obey the same closed key rule before either memory machine. So
+    // must a parameter that becomes a channel's payload (wolf-lang#1512).
     if not_yet.is_empty()
         && !diagnostics
             .iter()
