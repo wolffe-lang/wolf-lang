@@ -11004,7 +11004,6 @@ impl<'t> Lowerer<'t> {
             return self.eval_value(v);
         }
         self.emit_read(place, v.span);
-        self.place_waits(place, v.span);
         // s255 (`[mem.region.scalar]`): the copy a plain index store makes
         // of a scalar-only value — a struct of scalars, yew's `Cell`,
         // `Timer`, `Sel` — is its own inline words: no allocation, no
