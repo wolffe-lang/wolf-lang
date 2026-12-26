@@ -20350,7 +20350,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             return Ok(Flow::Val(None));
         };
         // `[mem.model.place.rhs]`: save the indices now, not the address.
-        let read_only = endpoints_only_read(ix) && endpoints_only_read(vx);
+        let read_only = true;
         let Some(source) = self.list_source(recv, read_only)? else {
             return Ok(Flow::Diverged);
         };
