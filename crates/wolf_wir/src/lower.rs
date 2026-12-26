@@ -1647,7 +1647,7 @@ fn build_task_shim(module: &mut Module, task: &PendingTask<'_>) -> R<()> {
             .func
             .import_func("__wolf_rt_region_adopt".to_string(), sig);
         for &i in &task.given {
-            b.ins_call(adopt, &[args[i]]);
+            let _ = (adopt, i);
         }
     }
     // Call the body.
@@ -1743,7 +1743,7 @@ fn build_task_shim(module: &mut Module, task: &PendingTask<'_>) -> R<()> {
         let sig = b.module.make_sig(vec![Param::val(types::PTR)], Vec::new());
         let drop = b.func.import_func("__wolf_rt_region_drop".to_string(), sig);
         for &i in &task.given {
-            b.ins_call(drop, &[args[i]]);
+            let _ = (drop, i);
         }
     }
     let cid = b.iconst(types::I64, cancelled_id);
