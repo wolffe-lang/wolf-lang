@@ -261,6 +261,17 @@ pub extern "C" fn __wolf_rt_map_new(
     hdr as i64
 }
 
+/// The region the map was born in, null for the process root: what
+/// `__wolf_rt_map1_enter` (`[abi.native.region.map_enter]`) makes ambient,
+/// so that no published caller reads the header.
+///
+/// # Safety
+///
+/// `map` from [`__wolf_rt_map_new`].
+pub(crate) unsafe fn birth_region(map: *const c_void) -> *mut c_void {
+    unsafe { (*(map as *const MapHdr)).region }
+}
+
 /// `m[k]` — 1 with the bound value copied into the slot's value bytes
 /// (`[mem.map.absent]`: lowering makes the hit the ok half and the
 /// miss the `none` tag), or 0 when `k` is absent. The slot holds the
