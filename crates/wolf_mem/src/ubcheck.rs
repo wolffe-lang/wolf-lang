@@ -12954,7 +12954,7 @@ impl<'t> Machine<'t> {
             "os_name" | "os_arch" => {
                 let (os, arch) = checked_host::words();
                 let w = if name == "os_name" { os } else { arch };
-                Ok(Flow::Val(self.root_text(w)?))
+                Ok(Flow::Val(self.mint_str(w, span)?))
             }
             // wolf-lang#858 (`[os.hostname]`): the `wolf` process's own node
             // name, read on every call as the runtime reads it, and minted in
