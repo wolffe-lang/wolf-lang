@@ -540,7 +540,9 @@ impl Resolver<'_> {
                     let Some(owner) = owner else { continue };
                     let own = &mut self.functions.entry(owner).or_default().sends;
                     for need in needs {
-                        if let Entry::Vacant(slot) = own.entry(need) {
+                        if let Entry::Vacant(slot) = own.entry(need)
+                            && site == *made
+                        {
                             slot.insert(*made);
                             self.changed = true;
                         }
