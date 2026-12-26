@@ -1,0 +1,53 @@
+//! member: false
+//! `[os.proc.exec]` — a failed exec is its row and leaves the file and
+//! this process as they were, whichever number the map puts the file at or
+//! closes: every number from 0 to 255 (wolf-lang#1566). The program is a
+//! file that is there and may be run but is no image (8, `ENOEXEC`): a
+//! missing one can be refused before the map is placed. When `WL_AT`
+//! names a number the exec is one that works: the program writes to the
+//! file through that number.
+
+const NOIMAGE: str = "./noimage"
+
+fn walk(closed: bool) -> !str {
+    var wrong = List[str]()
+    var n = 0
+    while n < 256 {
+        let out = fs_create("out")?
+        let before = fs_read_dir("/dev/fd")?.len
+        var row = "returned"
+        os_exec(NOIMAGE, [NOIMAGE], List[str](), [n, if closed { -1 } else { out }]) else |e| {
+            row = "{e} {os_error()}"
+        }
+        let after = fs_read_dir("/dev/fd")?.len
+        fs_close(out)?
+        let left = fs_read_bytes("out")?.len
+        if row != "io 8" || left != 0 || before != after {
+            (mut wrong).push("{n}: {row}, {left} bytes, {after - before} kept")
+        }
+        n += 1
+    }
+    if wrong.len == 0 {
+        return "every number"
+    }
+    "{wrong}"
+}
+
+fn main() -> !int {
+    let at = env_get("WL_AT") else ""
+    if at != "" {
+        let out = fs_create("out")?
+        let words = ["sh", "-c", "printf here > /dev/fd/$0", at]
+        os_exec("/bin/sh", words, List[str](), [at.to_int()?, out])?
+        return 1
+    }
+    fs_write_text(NOIMAGE, "no image\n")?
+    fs_set_mode(NOIMAGE, 448)?
+    // Printed at the end: a failed exec on the checked machine sends what
+    // was printed before it to the stream.
+    let mapped = walk(false)?
+    let closed = walk(true)?
+    print("mapped: {mapped}")
+    print("closed: {closed}")
+    0
+}

@@ -70,6 +70,19 @@ fn command_line(name: &str, machine: &str, dir: &Path) -> Option<Vec<String>> {
     Some(vec![exe])
 }
 
+/// `argv` with a limit of `n` open descriptors, so that `n - 1` is the last
+/// number there is.
+fn under(n: u32, mut argv: Vec<String>) -> Vec<String> {
+    let mut line = vec![
+        "/bin/sh".to_string(),
+        "-c".into(),
+        format!("ulimit -n {n} && exec \"$@\""),
+        "sh".into(),
+    ];
+    line.append(&mut argv);
+    line
+}
+
 /// Runs `name` on each of `machines`, under a limit of `limit` descriptors
 /// when there is one, and holds what each printed to `want`, line by line.
 /// Every machine runs before the test fails.
@@ -81,14 +94,7 @@ fn on(name: &str, machines: &[&str], limit: Option<u32>, want: &str) {
             continue;
         };
         if let Some(n) = limit {
-            let mut under = vec![
-                "/bin/sh".to_string(),
-                "-c".into(),
-                format!("ulimit -n {n} && exec \"$@\""),
-                "sh".into(),
-            ];
-            under.append(&mut argv);
-            argv = under;
+            argv = under(n, argv);
         }
         let out = Command::new(&argv[0])
             .args(&argv[1..])
@@ -178,4 +184,55 @@ fn a_set_of_listeners_of_any_size_hides_no_failure() {
         None,
         "a set of any size: not_found\nforty handed over: 0",
     );
+}
+
+const EXEC: &str = "mapped: every number\nclosed: every number";
+
+/// `os_exec` places its map in this process, so a failure has to put every
+/// number back: at every number, and where 255 is the last there is.
+#[test]
+fn a_failed_exec_is_its_row_at_every_number() {
+    on("exec", &["checked", "native", "release"], None, EXEC);
+}
+
+#[test]
+fn and_a_failed_exec_where_no_number_is_above_the_highest() {
+    on("exec", &["checked", "native", "release"], Some(256), EXEC);
+}
+
+/// An exec that works gives its program the file at the number asked, the
+/// last one there is included.
+#[test]
+fn an_exec_reaches_the_last_number_there_is() {
+    let mut differs = Vec::new();
+    for machine in ["checked", "native", "release"] {
+        let dir = scratch(&format!("exec-at-{machine}"));
+        let Some(argv) = command_line("exec", machine, &dir) else {
+            continue;
+        };
+        let argv = under(256, argv);
+        for at in (0..=20).chain([254, 255]).map(|n| n.to_string()) {
+            let _ = std::fs::remove_file(dir.join("out"));
+            let out = Command::new(&argv[0])
+                .args(&argv[1..])
+                .current_dir(&dir)
+                .env("WL_AT", &at)
+                .stdin(Stdio::null())
+                .output()
+                .expect("the program runs");
+            let got = std::fs::read_to_string(dir.join("out")).unwrap_or_default();
+            if got != "here" || !out.status.success() {
+                differs.push(format!(
+                    "exec-at on {machine}: {at}: {got:?}, {:?} {}",
+                    out.status,
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+        }
+        eprintln!("spawn_status: exec-at on {machine}: ran");
+    }
+    for d in &differs {
+        eprintln!("differs: {d}");
+    }
+    assert!(differs.is_empty(), "{differs:#?}");
 }
