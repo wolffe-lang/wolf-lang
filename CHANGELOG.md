@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- **A program can read and build a float's bits** (wolf-std#103,
+  `[type.float.bits]`). `f64_bits(x: f64) -> u64` answers the IEEE 754
+  encoding of `x`, and `f64_from_bits(b: u64) -> f64` the `f64` an encoding
+  names. Both are in the prelude, need no `unsafe`, never trap and keep every
+  bit, a NaN's sign and payload included, on the checked machine, native,
+  release and at compile time. `f64_bits(x) >> 63 == 1` is the sign of any
+  `x`; `x < 0.0` cannot see it for `-0.0` or a NaN. There is no cast form:
+  `as` converts a value and never reinterprets it.
+  - **If you use `std.math.float`:** the standard library bundled with this
+    release was written before the pair. Its `to_bits` still answers every NaN
+    as `0x7ff8000000000000`, its `is_sign_negative` still answers `false` for
+    every NaN, and its `from_bits` and `copysign` still lose a NaN's sign and
+    payload. Call `f64_bits` and `f64_from_bits` directly until the following
+    release, whose library is rewritten over them with the same signatures.
+  - **A module that declares its own `f64_bits` or `f64_from_bits` now draws
+    W0304**, because the names are in the prelude; its own function still wins.
+    Under `--deny-warnings` that is an error.
+- **What happens to a NaN's bits is specified.** A move keeps all 64
+  (`[type.float.move]`), `-x` flips the sign bit and nothing else
+  (`[type.float.neg]`), and arithmetic that answers a NaN promises only that it
+  is one (`[type.float.nan]`), so `0.0 / 0.0` may have either sign. `{x}` prints
+  `nan` for every NaN, and `inf` or `-inf` (`[type.interp.nonfinite]`). Every
+  machine already did this at run time. At compile time `-x` of a NaN answered
+  the one positive NaN; it now flips the sign bit.
+- **An integer literal term written for an `f64` constant is a float.**
+  `const HALF: f64 = 1 / 2` divided as integers at compile time and then
+  stopped the compiler with `ICE: lowered WIR failed verification`. It is
+  `0.5`, as it is in a function.
+
 - Native builds (`wolf build` without `--release`) add a constant field or
   element offset to an address instead of multiplying it at run time
   (wolf-lang#1510). Reading `s.b` of a struct held by `mut` multiplied the
