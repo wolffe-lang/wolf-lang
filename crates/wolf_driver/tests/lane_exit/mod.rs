@@ -53,12 +53,24 @@
 //! `wolf-lanes: SKIP <machine> (<reason>) in <test>: <what>`, which the
 //! test harness does not capture, so a passing test's skip reaches the log.
 //!
+//! **2b. What a test cannot do here** (wolf-lang#1568). [`lupin`] is the
+//! only way to the reference interpreter: `LUPIN`, or a `wolf-interp`
+//! checkout beside an ancestor of this one. Without one it is a skip, or a
+//! failure under `WOLF_PAIRING_REQUIRE_SIBLING`, which a hosted job sets
+//! beside the interpreter it fetches. [`absent`] says the same of anything
+//! else a test needs: a tool, a container, another host. Each call names
+//! its [`Scope`]: `Whole` when the test does nothing without it, `Part`
+//! when the rest of the test still runs. Cargo reports both as `ok`; the
+//! line below and the ledger are what tells them from a test that ran.
+//!
 //! **3. The ledger.** With `WOLF_TEST_LEDGER=<dir>`, each test process
 //! appends tab-separated lines to `<dir>/<binary>.<pid>.tsv`: one
-//! `runtime` line (`built`, `current` or `override`) and one `row` line per
-//! native or release outcome judged (`ran` or `skipped` and why).
-//! `cargo xtask lanes-ledger <dir>` reads it; `cargo xtask ci` refuses a
-//! test step in which a machine this host serves ran no row.
+//! `runtime` line (`built`, `current` or `override`), one `row` line per
+//! native or release outcome judged (`ran` or `skipped` and why) and per
+//! interpreter handed out, and one `skip` line per skip of 2b.
+//! `cargo xtask lanes-ledger <dir>` reads it and names the skipped tests;
+//! `cargo xtask ci` refuses a test step in which a machine this host serves
+//! ran no row.
 
 #![allow(dead_code)] // each gate uses its own part
 
@@ -755,6 +767,103 @@ fn judge_failures(out: &Output, what: &str) {
             stderr.trim()
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 2b. What a test cannot do here.
+
+/// How much of the test a skip takes with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// The test does nothing: its `ok` says nothing.
+    Whole,
+    /// The rest of the test still runs.
+    Part,
+}
+
+impl Scope {
+    fn name(self) -> &'static str {
+        match self {
+            Scope::Whole => "whole",
+            Scope::Part => "part",
+        }
+    }
+}
+
+/// The path to the reference interpreter.
+const LUPIN_VAR: &str = "LUPIN";
+/// Set by a job that arranged for an interpreter: none is a failure there.
+const LUPIN_REQUIRE_VAR: &str = "WOLF_PAIRING_REQUIRE_SIBLING";
+
+/// The reference interpreter, counted as run; or `None`, and the skip is
+/// said and counted as [`absent`] does. A job that set
+/// `WOLF_PAIRING_REQUIRE_SIBLING` fetched one, so there a missing one fails
+/// the test: a gate that skips over its own broken fetch is not a gate.
+/// Call it once for each thing the interpreter is asked.
+#[track_caller]
+pub fn lupin(scope: Scope) -> Option<PathBuf> {
+    let at = std::panic::Location::caller();
+    if let Some(found) = sibling() {
+        let at = format!("{}:{}", at.file(), at.line());
+        record(&["row", "lupin", "ran", "-", &test_name(), &at]);
+        return Some(found);
+    }
+    let set = std::env::var_os(LUPIN_VAR).map_or_else(
+        || format!("{LUPIN_VAR} is not set"),
+        |p| format!("{LUPIN_VAR}={} is no file", Path::new(&p).display()),
+    );
+    assert!(
+        std::env::var_os(LUPIN_REQUIRE_VAR).is_none(),
+        "{LUPIN_REQUIRE_VAR} is set and there is no sibling interpreter ({set}): whoever set it \
+         arranged for one, so the arrangement failed (wolf-lang#253)"
+    );
+    absent(scope, "lupin", &format!("no sibling interpreter: {set}"));
+    None
+}
+
+/// `LUPIN`, or the release build of a `wolf-interp` checkout beside an
+/// ancestor of this one. Absolute, since a test may run it elsewhere.
+fn sibling() -> Option<PathBuf> {
+    let found = match std::env::var_os(LUPIN_VAR) {
+        Some(p) => Some(PathBuf::from(p)),
+        None => Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .skip(1)
+            .map(|d| d.join("../wolf-interp/target/release/lupin"))
+            .find(|p| p.is_file()),
+    }?;
+    found
+        .is_file()
+        .then(|| std::path::absolute(&found).unwrap_or(found))
+}
+
+/// Say, past the harness's capture, that this test does less than its name
+/// says because `need` is missing here, and write it down. `need` is one
+/// lower-case word, the one `ci/skips/` lists the skip by; `why` is for a
+/// reader. The log has it once for each test and need, the ledger every
+/// time.
+#[track_caller]
+pub fn absent(scope: Scope, need: &str, why: &str) {
+    static SAID: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    assert!(
+        need.starts_with(|c: char| c.is_ascii_lowercase())
+            && need
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+        "lane_exit: {need:?} is not one lower-case word"
+    );
+    let at = std::panic::Location::caller();
+    let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
+    let test = test_name();
+    let key = (test.clone(), need.to_string());
+    let mut said = SAID.lock().unwrap_or_else(|p| p.into_inner());
+    if !said.contains(&key) {
+        said.push(key);
+        uncaptured(&format!("wolf-lanes: SKIP {need} ({why}) in {test}"));
+    }
+    drop(said);
+    let at = format!("{}:{}", at.file(), at.line());
+    record(&["skip", scope.name(), need, &why, &test, &at]);
 }
 
 // ---------------------------------------------------------------------------
