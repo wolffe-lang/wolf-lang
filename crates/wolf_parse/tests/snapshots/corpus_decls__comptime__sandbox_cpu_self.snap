@@ -1,0 +1,6 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 245..329 name=probe comptime body=Block
+FnDecl 331..411 name=main body=Block
