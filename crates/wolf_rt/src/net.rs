@@ -902,7 +902,7 @@ impl Entry {
             Err(e) => {
                 let tag = dial_tag(&e);
                 let number = e.raw_os_error().map_or(0, i64::from);
-                self.dial.settle(Dial::failed(tag, number));
+                self.dial.settle(Dial::UNDER_WAY);
                 crate::fs::os_error_set(number);
                 Err(tag)
             }
