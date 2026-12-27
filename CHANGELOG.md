@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **A program can dial without waiting** (wolf-lang#835,
+  `[os.net.connect.start]`). `net_connect_start(addr, port_number)` begins
+  a connect to one numeric address and answers a handle at once.
+  `net_connect_finish(fd)` says how it ended, `busy` while it is under way,
+  and on success the handle is an ordinary stream. Until now every dial
+  held its caller until it was answered or its budget ran out, so a server
+  with one loop stopped serving while it dialled an address that did not
+  answer. Neither call starts a thread, and on Linux a started dial is two
+  system calls. Linux and macOS, on the native and release tiers and the
+  checked machine; windows answers `unsupported`, by name, and serving it
+  is later work. **`net_wait` gains one rule**: a started handle is ready
+  exactly when the finish would not answer `busy`. Its answer for every
+  other handle is unchanged. **Two new prelude names**: a module that
+  declares one of them now draws W0304, which `--deny-warnings` makes
+  fatal.
 - **A program can read processor time** (wolf-std#207, `[os.clock.cpu]`).
   `os_cpu_self()` answers this process's, `os_cpu_children()` that of the
   children it has waited for, and `os_cpu_thread()` the calling thread's,
