@@ -331,6 +331,8 @@ pub struct OptStats {
     pub ws_insts: usize,
     /// The interprocedural analysis's work (wolf-lang#1415).
     pub ipr: interproc::IprWork,
+    /// Module summarization's call-graph analysis work.
+    pub summary: summary::SummaryWork,
     /// rangeopt's range environments seeded: one per context, so one per
     /// elimination round and one per versioning what-if (wolf-lang#983).
     pub range_seeds: usize,
@@ -511,6 +513,11 @@ impl std::fmt::Display for OptStats {
             f,
             "\n  interproc: {} run(s), {} name comparison(s), {} call-site visit(s)",
             self.ipr.runs, self.ipr.name_compares, self.ipr.site_visits
+        )?;
+        write!(
+            f,
+            "\n  summary: {} recursion step(s)",
+            self.summary.recursion_steps
         )?;
         write!(
             f,

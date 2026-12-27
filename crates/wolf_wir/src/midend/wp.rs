@@ -218,7 +218,7 @@ pub fn optimize_whole_program(
     // One analysis serves both: the summary and the minter read the same
     // module state (wolf-lang#1415).
     let ipr = interproc::analyze_counted(m, &mut stats.ipr);
-    let pre_index = super::summary::summarize_with(m, homes, &ipr);
+    let pre_index = super::summary::summarize_with(m, homes, &ipr, &mut stats.summary);
     let digest_prefix = u64::from_str_radix(&pre_index.digest()[..16], 16).unwrap_or(0);
     let (minted, ipr_facts) = interproc::mint(m, &ipr, digest_prefix);
     // The audit runs HERE — against the module the fixpoint read and
@@ -255,7 +255,8 @@ pub fn optimize_whole_program(
     }
 
     // ---- 3./4. summaries, clusters, imports ----------------------------
-    let mut summary = super::summary::summarize_counted(m, homes, &mut stats.ipr);
+    let mut summary =
+        super::summary::summarize_counted(m, homes, &mut stats.ipr, &mut stats.summary);
     // The profile enters here, by content hash. With no profile this is
     // skipped entirely and every `hot=` stays `-`, so everything below
     // is the unprofiled pipeline unchanged.
@@ -295,7 +296,8 @@ pub fn optimize_whole_program(
     dead_function_elim(m, &mut stats);
     stats.insts_after = count_insts(m);
     verify_module(m)?;
-    let mut summary = super::summary::summarize_counted(m, homes, &mut stats.ipr);
+    let mut summary =
+        super::summary::summarize_counted(m, homes, &mut stats.ipr, &mut stats.summary);
     // Re-match against the FINAL bodies: the published index's `hot=`
     // describes what the backend will see, and the coverage reported
     // here is the number `wolf profile show` and the driver's stale

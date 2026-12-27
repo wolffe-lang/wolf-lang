@@ -390,11 +390,23 @@ pub fn apply_profile(
     cov
 }
 
+/// Work done by module summarization's call-graph analysis.
+#[derive(Clone, Debug, Default)]
+pub struct SummaryWork {
+    /// Graph visits performed while computing [`recursive_set`].
+    pub recursion_steps: usize,
+}
+
 /// Summarize every function in `m` (target 4's module phase).
 /// Deterministic: output is sorted by function name; every internal
 /// traversal is over sorted or arena-index order.
 pub fn summarize(m: &Module, homes: &Homes) -> ProgramSummary {
-    summarize_counted(m, homes, &mut super::interproc::IprWork::default())
+    summarize_counted(
+        m,
+        homes,
+        &mut super::interproc::IprWork::default(),
+        &mut SummaryWork::default(),
+    )
 }
 
 /// [`summarize`], counting the interprocedural analysis it runs
@@ -403,8 +415,14 @@ pub(crate) fn summarize_counted(
     m: &Module,
     homes: &Homes,
     work: &mut super::interproc::IprWork,
+    summary_work: &mut SummaryWork,
 ) -> ProgramSummary {
-    summarize_with(m, homes, &super::interproc::analyze_counted(m, work))
+    summarize_with(
+        m,
+        homes,
+        &super::interproc::analyze_counted(m, work),
+        summary_work,
+    )
 }
 
 /// [`summarize`] from an analysis of exactly this module state, so a
@@ -413,6 +431,7 @@ pub(crate) fn summarize_with(
     m: &Module,
     homes: &Homes,
     ipr: &super::interproc::Ipr,
+    summary_work: &mut SummaryWork,
 ) -> ProgramSummary {
     // v2 (`ceca1d1`): the interprocedural range half rides the same scan.
     let by_name: HashMap<&str, FuncId> = m
@@ -442,7 +461,7 @@ pub(crate) fn summarize_with(
             address_taken.insert(fname.as_str());
         }
     }
-    let recursive = recursive_set(m, &by_name);
+    let recursive = recursive_set(m, &by_name, &mut summary_work.recursion_steps);
     let mut funcs: Vec<FuncSummary> = m
         .funcs
         .iter()
@@ -626,7 +645,11 @@ pub(crate) fn is_task_seam(name: &str) -> bool {
 /// Reachability by DFS per node: quadratic in the function count, and
 /// the function count is what it is (a package, not a universe); the
 /// clarity is worth more here than an asymptote.
-fn recursive_set(m: &Module, by_name: &HashMap<&str, FuncId>) -> BTreeSet<FuncId> {
+fn recursive_set(
+    m: &Module,
+    by_name: &HashMap<&str, FuncId>,
+    steps: &mut usize,
+) -> BTreeSet<FuncId> {
     let succ: HashMap<FuncId, Vec<FuncId>> = m
         .funcs
         .iter()
@@ -650,6 +673,7 @@ fn recursive_set(m: &Module, by_name: &HashMap<&str, FuncId>) -> BTreeSet<FuncId
         let mut seen: BTreeSet<FuncId> = BTreeSet::new();
         let mut work: Vec<FuncId> = succ[&root].clone();
         while let Some(v) = work.pop() {
+            *steps += 1;
             if v == root {
                 out.insert(root);
                 break;

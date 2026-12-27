@@ -161,3 +161,170 @@ fn unowned_finds_what_the_owner_search_found() {
         cluster("c01", &["f00002", "f00011", "not_in_the_module"]),
     ]);
 }
+
+/// A call chain `c0 -> c1 -> ... -> c_{n-1}` plus `@main -> c0`:
+/// `n + 1` functions, `n` call edges, no cycles.
+fn call_chain(n: usize) -> String {
+    let mut s = String::new();
+    for k in (0..n).rev() {
+        if k + 1 == n {
+            s += &format!(
+                "fn @c{k:05}(i64) -> i64 {{\n\
+                 b0(%x: i64):\n  \
+                 %k = iconst.i64 {k}\n  \
+                 %r = iadd.chk %x, %k\n  \
+                 ret %r\n\
+                 }}\n\n"
+            );
+        } else {
+            let next = k + 1;
+            s += &format!(
+                "fn @c{k:05}(i64) -> i64 {{\n\
+                 b0(%x: i64):\n  \
+                 %k = iconst.i64 {k}\n  \
+                 %a = iadd.chk %x, %k\n  \
+                 %r = call @c{next:05}(%a)\n  \
+                 ret %r\n\
+                 }}\n\n"
+            );
+        }
+    }
+    s + "fn @main() -> i64 {\n\
+         b0:\n  \
+         %z = iconst.i64 1\n  \
+         %r = call @c00000(%z)\n  \
+         ret %r\n\
+         }\n"
+}
+
+/// Module summarization's recursion detection scales linearly with
+/// functions + call edges, never quadratically over a call chain.
+#[test]
+fn summary_recursion_grows_linearly_not_quadratically() {
+    let small = optimize(&call_chain(64));
+    let large = optimize(&call_chain(128));
+    assert!(
+        small.summary.recursion_steps > 0,
+        "summary recursion ran: {small}"
+    );
+    assert!(
+        large.summary.recursion_steps * 4 <= small.summary.recursion_steps * 9,
+        "doubling the call chain at most doubles recursion analysis steps (64 fns: {}, 128 fns: {})",
+        small.summary.recursion_steps,
+        large.summary.recursion_steps
+    );
+    assert!(
+        large.summary.recursion_steps <= 12 * 128,
+        "recursion analysis stays linear in functions + edges ({} steps for 129 fns across 3 summaries)",
+        large.summary.recursion_steps
+    );
+}
+
+/// Summary recursion flags direct self-calls, mutual cycles, and
+/// `func.addr` cycles while keeping DAG nodes non-recursive.
+#[test]
+fn summary_recursion_flags_cycles_and_self_calls_accurately() {
+    let src = "decl @self_rec(i64) -> i64\n\
+               decl @ping(i64) -> i64\n\
+               decl @pong(i64) -> i64\n\
+               decl @addr_a() -> ptr\n\
+               decl @addr_b() -> ptr\n\
+               decl @dag_leaf(i64) -> i64\n\
+               decl @dag_mid(i64) -> i64\n\n\
+               fn @self_rec(i64) -> i64 {\n\
+               b0(%x: i64):\n  \
+               %r = call @self_rec(%x)\n  \
+               ret %r\n\
+               }\n\n\
+               fn @ping(i64) -> i64 {\n\
+               b0(%x: i64):\n  \
+               %r = call @pong(%x)\n  \
+               ret %r\n\
+               }\n\n\
+               fn @pong(i64) -> i64 {\n\
+               b0(%x: i64):\n  \
+               %r = call @ping(%x)\n  \
+               ret %r\n\
+               }\n\n\
+               fn @addr_a() -> ptr {\n\
+               b0:\n  \
+               %p = func.addr @addr_b()\n  \
+               ret %p\n\
+               }\n\n\
+               fn @addr_b() -> ptr {\n\
+               b0:\n  \
+               %p = func.addr @addr_a()\n  \
+               ret %p\n\
+               }\n\n\
+               fn @dag_leaf(i64) -> i64 {\n\
+               b0(%x: i64):\n  \
+               ret %x\n\
+               }\n\n\
+               fn @dag_mid(i64) -> i64 {\n\
+               b0(%x: i64):\n  \
+               %r = call @dag_leaf(%x)\n  \
+               %s = call @ping(%r)\n  \
+               ret %s\n\
+               }\n\n\
+               fn @main() -> i64 {\n\
+               b0:\n  \
+               %z = iconst.i64 0\n  \
+               %a = call @self_rec(%z)\n  \
+               %b = call @dag_mid(%a)\n  \
+               %p = call @addr_a()\n  \
+               ret %b\n\
+               }\n";
+    let m = parse_module(src).expect("parses");
+    let s = wolf_wir::midend::summary::summarize(&m, &Homes::single());
+    for (name, expect) in [
+        ("self_rec", true),
+        ("ping", true),
+        ("pong", true),
+        ("addr_a", true),
+        ("addr_b", true),
+        ("dag_leaf", false),
+        ("dag_mid", false),
+        ("main", false),
+    ] {
+        assert_eq!(
+            s.get(name).expect("summarized").flags.recursive,
+            expect,
+            "recursive flag for `{name}`"
+        );
+    }
+}
+
+/// Cross-cluster inlining (step 5) must not re-walk the entire module's
+/// instructions for `bottom_up_order` once per cluster.
+#[test]
+fn cluster_step_bottom_up_order_scales_linearly_across_clusters() {
+    let run = |n: usize| {
+        let mut m = parse_module(&flat(n)).expect("generated module parses");
+        let mut opts = no_inlining();
+        opts.thresholds.cluster_target_size = 1;
+        opts.thresholds.cluster_max = n;
+        let wp = optimize_whole_program(&mut m, &Homes::single(), &opts)
+            .expect("generated module optimizes");
+        assert!(
+            wp.stats.clusters >= n / 2,
+            "expected many clusters, got {}",
+            wp.stats.clusters
+        );
+        wp.stats.opt
+    };
+    let small = run(32);
+    let large = run(64);
+    assert_eq!(small.census.len(), 3);
+    assert_eq!(large.census.len(), 3);
+    let s_walk = small.census[2].order_insts;
+    let l_walk = large.census[2].order_insts;
+    assert!(
+        l_walk <= large.insts_before,
+        "step 5 bottom-up order walked {l_walk} insts (> {} module insts)",
+        large.insts_before
+    );
+    assert!(
+        l_walk * 4 <= s_walk.max(1) * 9,
+        "doubling functions and clusters must not quadruple step 5 DFS walks ({s_walk} -> {l_walk})"
+    );
+}
