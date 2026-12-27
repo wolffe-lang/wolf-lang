@@ -706,6 +706,24 @@ impl PhaseCtx {
             .get_or_insert_with(|| inline::Census::new(m, work))
     }
 
+    pub(crate) fn bottom_up_order(
+        &mut self,
+        m: &Module,
+        verify_each: bool,
+        stats: &mut OptStats,
+    ) -> Vec<FuncId> {
+        let order = self.census(m, stats).bottom_up_order();
+        if verify_each {
+            let mut ignored = 0usize;
+            assert_eq!(
+                order,
+                inline::bottom_up_order_counted(m, &mut ignored),
+                "census bottom_up_order differs from fresh walk"
+            );
+        }
+        order
+    }
+
     /// `fid`'s body changed when `committed` is true: drop cached write
     /// sets that read it and refresh its direct-call census contribution.
     fn changed(&mut self, m: &Module, fid: FuncId, committed: bool, stats: &mut OptStats) {

@@ -250,6 +250,38 @@ impl Census {
         }
     }
 
+    /// Bottom-up (callees-first) traversal order using the census's
+    /// incrementally maintained direct-call lists — identical to
+    /// [`bottom_up_order_counted`] without re-scanning function bodies.
+    pub(super) fn bottom_up_order(&self) -> Vec<FuncId> {
+        let n = self.calls.len();
+        let mut order = Vec::with_capacity(n);
+        let mut seen = vec![false; n];
+        let mut stack: Vec<(usize, usize)> = Vec::new();
+        for root in 0..n {
+            if seen[root] {
+                continue;
+            }
+            seen[root] = true;
+            stack.push((root, 0));
+            while let Some((u, pos)) = stack.last_mut() {
+                let u = *u;
+                if *pos < self.calls[u].len() {
+                    let c = self.calls[u][*pos].index();
+                    *pos += 1;
+                    if !seen[c] {
+                        seen[c] = true;
+                        stack.push((c, 0));
+                    }
+                } else {
+                    order.push(FuncId::new(u as u32));
+                    stack.pop();
+                }
+            }
+        }
+        order
+    }
+
     /// Independent oracle checked under `verify_each`: compares the
     /// incremental index and site counts against a fresh module walk.
     fn verify(&self, m: &Module, caller: &str) {

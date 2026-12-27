@@ -482,7 +482,7 @@ fn one(
     homes: &Homes,
     by_name: &HashMap<&str, FuncId>,
     address_taken: &BTreeSet<&str>,
-    recursive: &BTreeSet<FuncId>,
+    recursive: &[bool],
     ipr: &super::interproc::Ipr,
 ) -> FuncSummary {
     let cfg = analysis::cfg(f);
@@ -607,7 +607,7 @@ fn one(
             entry: f.name == "main",
             token_params,
             single_block: f.layout.len() == 1,
-            recursive: recursive.contains(&id),
+            recursive: recursive[crate::entity::EntityRef::index(id)],
             task_seam,
             address_taken: address_taken.contains(f.name.as_str()),
         },
@@ -638,48 +638,95 @@ pub(crate) fn is_task_seam(name: &str) -> bool {
         || name.starts_with("__wolf_rt_select_")
 }
 
-/// Functions that can reach themselves through module call edges —
-/// direct recursion and every SCC member alike (the inliner refuses
-/// them, so the import decision must not offer them either).
+/// Functions that can reach themselves through module `Aux::Callee`
+/// edges — direct self-edges and every SCC of size >= 2 alike (the
+/// inliner refuses them, so the import decision must not offer them
+/// either).
 ///
-/// Reachability by DFS per node: quadratic in the function count, and
-/// the function count is what it is (a package, not a universe); the
-/// clarity is worth more here than an asymptote.
+/// Iterative Tarjan's SCC over dense function indices: O(|V| + |E|).
 fn recursive_set(
     m: &Module,
     by_name: &HashMap<&str, FuncId>,
     steps: &mut usize,
-) -> BTreeSet<FuncId> {
-    let succ: HashMap<FuncId, Vec<FuncId>> = m
-        .funcs
-        .iter()
-        .map(|(id, f)| {
-            let mut v: Vec<FuncId> = Vec::new();
-            for &b in &f.layout {
-                for &inst in &f.blocks[b].insts {
-                    if let Aux::Callee(ef) = f.insts[inst].aux
-                        && let Some(&cid) = by_name.get(f.ext_funcs[ef].name.as_str())
-                        && !v.contains(&cid)
-                    {
-                        v.push(cid);
+) -> Vec<bool> {
+    use crate::entity::EntityRef;
+    let n = m.funcs.len();
+    let mut succ: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut out = vec![false; n];
+    let mut mark = vec![u32::MAX; n];
+    for (id, f) in m.funcs.iter() {
+        let u = id.index();
+        let stamp = id.as_u32();
+        let edges = &mut succ[u];
+        for &b in &f.layout {
+            for &inst in &f.blocks[b].insts {
+                if let Aux::Callee(ef) = f.insts[inst].aux
+                    && let Some(&cid) = by_name.get(f.ext_funcs[ef].name.as_str())
+                {
+                    let v = cid.index();
+                    if v == u {
+                        out[u] = true;
+                    }
+                    if mark[v] != stamp {
+                        mark[v] = stamp;
+                        edges.push(v);
                     }
                 }
             }
-            (id, v)
-        })
-        .collect();
-    let mut out: BTreeSet<FuncId> = BTreeSet::new();
-    for root in m.funcs.keys() {
-        let mut seen: BTreeSet<FuncId> = BTreeSet::new();
-        let mut work: Vec<FuncId> = succ[&root].clone();
-        while let Some(v) = work.pop() {
-            *steps += 1;
-            if v == root {
-                out.insert(root);
-                break;
+        }
+    }
+    let mut index = vec![usize::MAX; n];
+    let mut low = vec![0usize; n];
+    let mut on = vec![false; n];
+    let mut stack: Vec<usize> = Vec::new();
+    let mut walk: Vec<(usize, usize)> = Vec::new();
+    let mut next = 0usize;
+    for root in 0..n {
+        if index[root] != usize::MAX {
+            continue;
+        }
+        *steps += 1;
+        index[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on[root] = true;
+        walk.push((root, 0));
+        while let Some(&(v, pos)) = walk.last() {
+            if pos < succ[v].len() {
+                let w = succ[v][pos];
+                walk.last_mut().expect("nonempty").1 += 1;
+                *steps += 1;
+                if index[w] == usize::MAX {
+                    index[w] = next;
+                    low[w] = next;
+                    next += 1;
+                    stack.push(w);
+                    on[w] = true;
+                    walk.push((w, 0));
+                } else if on[w] {
+                    low[v] = low[v].min(index[w]);
+                }
+                continue;
             }
-            if seen.insert(v) {
-                work.extend(succ[&v].iter().copied());
+            walk.pop();
+            if let Some(&(parent, _)) = walk.last() {
+                low[parent] = low[parent].min(low[v]);
+            }
+            if low[v] == index[v] {
+                let pos = stack
+                    .iter()
+                    .rposition(|&w| w == v)
+                    .expect("SCC root on stack");
+                let members = &stack[pos..];
+                let multi = members.len() > 1;
+                for &w in members {
+                    on[w] = false;
+                    if multi {
+                        out[w] = true;
+                    }
+                }
+                stack.truncate(pos);
             }
         }
     }

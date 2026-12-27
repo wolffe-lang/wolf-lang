@@ -182,7 +182,7 @@ pub fn optimize_whole_program(
     // One context per step: the function set is fixed inside a step,
     // and dedup changes it between steps (wolf-lang#1413).
     let mut ctx = PhaseCtx::start(&mut stats);
-    for fid in super::inline::bottom_up_order_counted(m, &mut stats.inline_work().order_insts) {
+    for fid in ctx.bottom_up_order(m, ve, &mut stats) {
         let home = homes.home_of(&m.funcs[fid].name).to_string();
         let peers = by_home.get(&home).unwrap_or(&no_peers);
         let scope = Scope {
@@ -278,7 +278,7 @@ pub fn optimize_whole_program(
         let visible = cluster::visible(c);
         let imported: BTreeSet<String> = c.imports.iter().cloned().collect();
         let members: BTreeSet<&str> = c.members.iter().map(String::as_str).collect();
-        for fid in super::inline::bottom_up_order_counted(m, &mut stats.inline_work().order_insts) {
+        for fid in ctx.bottom_up_order(m, ve, &mut stats) {
             if !members.contains(m.funcs[fid].name.as_str()) {
                 continue;
             }
