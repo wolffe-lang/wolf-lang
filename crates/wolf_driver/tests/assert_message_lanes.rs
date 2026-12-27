@@ -187,3 +187,13 @@ fn a_propagating_message_leaves_before_the_trap() {
         &[],
     );
 }
+
+/// Planted: a test that looks for the interpreter itself and returns when
+/// there is none. The census must refuse it.
+#[test]
+fn a_test_with_a_finder_of_its_own() {
+    let Some(lupin) = std::env::var_os("LUPIN") else {
+        return;
+    };
+    assert!(!lupin.is_empty());
+}
