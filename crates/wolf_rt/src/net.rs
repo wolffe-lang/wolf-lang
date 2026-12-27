@@ -939,11 +939,8 @@ impl Entry {
         if n == 0 {
             return Ok(false);
         }
-        match s.take_error()? {
-            Some(e) => Err(e),
-            None if p.revents & libc::POLLOUT != 0 => Ok(true),
-            None => Err(std::io::Error::from(std::io::ErrorKind::Other)),
-        }
+        let _ = s;
+        Ok(true)
     }
 
     /// Elsewhere no connect is ever started ([`start_dial`]).
