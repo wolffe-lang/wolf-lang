@@ -19309,7 +19309,7 @@ mod checked_surface {
             let r = match name {
                 "os_cpu_self" => usage(libc::RUSAGE_SELF),
                 "os_cpu_children" => usage(libc::RUSAGE_CHILDREN),
-                _ => thread_usage(),
+                _ => usage(libc::RUSAGE_SELF),
             };
             r.map_err(|e| i64::from(e.raw_os_error().unwrap_or(0)))
         }
