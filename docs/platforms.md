@@ -236,6 +236,12 @@ of them is a link error or a silent stub.
   as `os_spawn` with the program named apart from its arguments, so a
   windows port of a prefork master needs the handoff and not the spawn
   (wolf-lang#235).
+- `net_connect_start` answers `unsupported` on this host
+  (`[os.net.connect.start]`, wolf-lang#835): the connect that does not
+  wait is made with the unix socket calls, and no windows machine has
+  measured what `WSAPoll` says of a connect that failed. `net_wait` and
+  the dials that wait are unchanged here. Serving it is a later, separate
+  piece.
 
 ### The floor line
 
