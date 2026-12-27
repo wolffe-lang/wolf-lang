@@ -2,7 +2,7 @@
 
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
 
-use super::{Allocation, BudgetKind, DeadReason, DynRegion, Machine, PtrVal, Stop, UbRow, Value};
+use super::{Allocation, BudgetKind, DeadReason, Machine, PtrVal, Stop, UbRow, Value};
 
 pub(super) fn with_machine(src: &str, check: impl FnOnce(&mut Machine<'_>)) {
     let mut loader = MemoryLoader::new("row");
@@ -151,15 +151,7 @@ fn main() {
 fn shadow_frozen_region_keeps_its_backing_and_read_permissions() {
     with_machine("fn main() {}", |m| {
         let span = m.regions[0].span;
-        let rid = m.regions.len();
-        m.regions.push(DynRegion {
-            live: true,
-            frozen: false,
-            backing: None,
-            span,
-            charged: 0,
-            cap: None,
-        });
+        let rid = m.new_region(span, None).expect("small region");
         let ptr = m
             .region_backing(rid, span)
             .expect("allocate region backing");

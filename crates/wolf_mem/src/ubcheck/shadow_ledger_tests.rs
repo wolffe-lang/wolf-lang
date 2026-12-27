@@ -7,15 +7,14 @@ use std::mem::size_of;
 use super::shadow_retirement_tests::with_machine;
 use super::{Allocation, DynRegion, Machine, Tag, Value};
 
-// Test seam: the only current reading is cumulative modeled bytes. The
-// private ledger will supply the reading and the test ceiling instead;
-// none of the assertions below needs to change when that happens.
+// Only this test seam sets a ceiling; the public budget still uses its
+// existing cumulative counter, not the shadow ledger.
 fn observed(m: &Machine<'_>) -> u64 {
-    m.mem_used
+    m.shadow.occupied()
 }
 
 fn set_ceiling(m: &mut Machine<'_>, bytes: u64) {
-    m.budget.mem_bytes = Some(bytes);
+    m.shadow.set_ceiling(bytes);
 }
 
 fn slots<T>(capacity: usize) -> u64 {
@@ -62,15 +61,7 @@ fn shadow_ledger_accounts_for_payload_init_and_slots() {
 fn shadow_ledger_refunds_only_released_wolf_buffers() {
     with_machine("fn main() {}", |m| {
         let span = m.regions[0].span;
-        let region = m.regions.len();
-        m.regions.push(DynRegion {
-            live: true,
-            frozen: false,
-            backing: None,
-            span,
-            charged: 0,
-            cap: None,
-        });
+        let region = m.new_region(span, None).expect("small region");
         let wolf = m
             .new_alloc(16, region, false, true, false, span)
             .expect("small Wolf allocation");
@@ -148,7 +139,8 @@ fn shadow_ledger_charges_exposure_tag_growth() {
             .expect("small C allocation");
         let before = snapshot(m);
         for _ in 0..32 {
-            let _ = m.resolve_exposed(Allocation::base_addr(a), span);
+            m.resolve_exposed(Allocation::base_addr(a), span)
+                .expect("create exposure tag");
         }
         assert_eq!(m.allocs[a].tags.len(), 33);
         assert!(owned(m) > before.1);
@@ -167,7 +159,12 @@ fn shadow_ledger_denies_backing_when_nominal_size_fits() {
             "one nominal byte is not a one-byte backing reservation"
         );
         assert_eq!(snapshot(m), before, "refusal must not change occupancy");
+        assert_eq!(m.mem_used, 0, "the public guard was not charged");
         assert!(m.allocs.is_empty(), "no partially published record");
+        assert!(m.new_alloc(1, 0, false, true, false, span).is_err());
+        assert_eq!(m.regions[0].charged, 0, "the region was not charged");
+        assert_eq!(m.mem_used, 0);
+        assert_eq!(snapshot(m), before);
     });
 }
 

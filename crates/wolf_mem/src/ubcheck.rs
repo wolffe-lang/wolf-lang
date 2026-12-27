@@ -89,6 +89,9 @@ mod copy_within_tests;
 #[path = "ubcheck/shadow_retirement_tests.rs"]
 mod shadow_retirement_tests;
 
+#[path = "ubcheck/shadow_backing.rs"]
+mod shadow_backing;
+
 #[cfg(test)]
 #[path = "ubcheck/shadow_ledger_tests.rs"]
 mod shadow_ledger_tests;
@@ -513,8 +516,13 @@ impl Allocation {
     /// Retire the backing, but quarantine the identity, bounds and tag
     /// tree for stale-pointer diagnostics (D21). The cumulative budget
     /// does not refund a charge when the backing goes away.
-    fn retire(&mut self, reason: DeadReason) {
+    fn retire(&mut self, reason: DeadReason) -> u64 {
         debug_assert!(self.live);
+        let bytes = shadow_backing::extent::<u8>(self.bytes.capacity())
+            .expect("checked shadow bytes capacity");
+        let init = shadow_backing::extent::<bool>(self.init.capacity())
+            .expect("checked shadow init capacity");
+        let released = bytes.checked_add(init).expect("checked shadow buffer total");
         self.live = false;
         self.dead = Some(reason);
         for tag in &mut self.tags {
@@ -522,6 +530,7 @@ impl Allocation {
         }
         self.bytes = Vec::new();
         self.init = Vec::new();
+        released
     }
 
     fn base_addr(id: usize) -> u64 {
@@ -1756,6 +1765,7 @@ struct Machine<'t> {
 
     allocs: Vec<Allocation>,
     regions: Vec<DynRegion>,
+    shadow: shadow_backing::Ledger,
     lists: Vec<Vec<Value>>,
     /// Each list's BIRTH region (s131, #187): the ambient region at
     /// the site that minted it — the native rule ("growth stays in
@@ -2497,6 +2507,29 @@ impl<'t> Machine<'t> {
         Ok(())
     }
 
+    fn shadow_stop(error: shadow_backing::Error, span: Span) -> Stop {
+        Stop::Refuse(NotYet {
+            construct: error.reason(),
+            span,
+        })
+    }
+
+    fn new_region(&mut self, span: Span, cap: Option<u64>) -> E<usize> {
+        let id = self.regions.len();
+        let region = DynRegion {
+            live: true,
+            frozen: false,
+            backing: None,
+            span,
+            charged: 0,
+            cap,
+        };
+        self.shadow
+            .push(&mut self.regions, region, 0)
+            .map_err(|err| Self::shadow_stop(err, span))?;
+        Ok(id)
+    }
+
     fn new_alloc(
         &mut self,
         size: u64,
@@ -2506,34 +2539,67 @@ impl<'t> Machine<'t> {
         exposed: bool,
         span: Span,
     ) -> E<usize> {
+        let public_used = self.mem_used;
+        let region_used = self.regions.get(region).map(|r| r.charged);
         self.charge_mem(size).map_err(|stop| stop.at(span))?;
-        // The region's own ledger (s131, #187): attribution follows
-        // the allocation's region, the way the native arena charges
-        // the region that was ambient at the allocation site — and
-        // the cap compare rides the charge (s132, [mem.region.cap.1]).
-        // C's blocks charge no region ([abi.c.import.own]).
+        // C's blocks charge no region ([abi.c.import.own]). Preserve
+        // public-budget and regional-cap precedence before reserving.
         if !from_malloc {
             self.charge_region_bytes(region, size, span)?;
         }
-        let id = self.allocs.len();
-        self.allocs.push(Allocation {
-            size,
-            bytes: vec![0; size as usize],
-            init: vec![zeroed; size as usize],
-            region,
-            from_malloc,
-            live: true,
-            dead: None,
-            tags: vec![Tag {
+        let result = (|| -> Result<usize, shadow_backing::Error> {
+            use shadow_backing::{Error, extent, reserve, sum};
+
+            let len = usize::try_from(size).map_err(|_| Error::Overflow)?;
+            let byte_extent = extent::<u8>(len)?;
+            let init_extent = extent::<bool>(len)?;
+            let requested = sum([byte_extent, init_extent, extent::<Tag>(1)?])?;
+            self.shadow.preflight_push(&self.allocs, requested)?;
+            let mut bytes = reserve::<u8>(len)?;
+            let mut init = reserve::<bool>(len)?;
+            let mut tags = reserve::<Tag>(1)?;
+            let backing = sum([
+                extent::<u8>(bytes.capacity())?,
+                extent::<bool>(init.capacity())?,
+                extent::<Tag>(tags.capacity())?,
+            ])?;
+            self.shadow.preflight_push(&self.allocs, backing)?;
+            bytes.resize(len, 0);
+            init.resize(len, zeroed);
+            tags.push(Tag {
                 parent: None,
                 state: TagState::Active,
                 protected: 0,
                 exposed,
                 origin: span,
-            }],
-            span,
-        });
-        Ok(id)
+            });
+            let id = self.allocs.len();
+            self.shadow.push(
+                &mut self.allocs,
+                Allocation {
+                    size,
+                    bytes,
+                    init,
+                    region,
+                    from_malloc,
+                    live: true,
+                    dead: None,
+                    tags,
+                    span,
+                },
+                backing,
+            )?;
+            Ok(id)
+        })();
+        result.map_err(|err| {
+            // A failed private reservation publishes no allocation and
+            // leaves both preexisting ledgers as it found them.
+            self.mem_used = public_used;
+            if let Some(used) = region_used {
+                self.regions[region].charged = used;
+            }
+            Self::shadow_stop(err, span)
+        })
     }
 
     /// Is `anc` an ancestor of (or equal to) `t` in the tag tree?
@@ -2861,7 +2927,7 @@ impl<'t> Machine<'t> {
     /// Resolve an integer address among live allocations with an
     /// exposed tag ([mem.prov.expose]'s angelic resolution: a defined
     /// execution is chosen if one exists).
-    fn resolve_exposed(&mut self, addr: u64, span: Span) -> PtrVal {
+    fn resolve_exposed(&mut self, addr: u64, span: Span) -> E<PtrVal> {
         for (id, a) in self.allocs.iter_mut().enumerate() {
             let base = Allocation::base_addr(id);
             if !a.live || addr < base || addr >= base + a.size {
@@ -2873,27 +2939,30 @@ impl<'t> Machine<'t> {
                     TagState::Frozen => TagState::Frozen,
                     _ => TagState::Active,
                 };
-                a.tags.push(Tag {
+                let tag = Tag {
                     parent: Some(exp as u32),
                     state,
                     protected: 0,
                     exposed: false,
                     origin: span,
-                });
-                return PtrVal {
+                };
+                self.shadow
+                    .push(&mut a.tags, tag, 0)
+                    .map_err(|err| Self::shadow_stop(err, span))?;
+                return Ok(PtrVal {
                     alloc: Some(id),
                     tag: child,
                     offset: (addr - base) as i64,
                     addr,
-                };
+                });
             }
         }
-        PtrVal {
+        Ok(PtrVal {
             alloc: None,
             tag: 0,
             offset: 0,
             addr,
-        }
+        })
     }
 
     /// Free the shadow backing of a region's own live allocations,
@@ -2903,7 +2972,7 @@ impl<'t> Machine<'t> {
         self.regions[rid].live = false;
         for a in &mut self.allocs {
             if a.owner() == Some(rid) && a.live {
-                a.retire(DeadReason::RegionFreed);
+                self.shadow.release(a.retire(DeadReason::RegionFreed));
             }
         }
     }
@@ -3477,6 +3546,7 @@ impl<'t> Machine<'t> {
             pending_rigids: None,
             allocs: Vec::new(),
             regions: Vec::new(),
+            shadow: shadow_backing::Ledger::default(),
             lists: Vec::new(),
             list_region: Vec::new(),
             list_charged: Vec::new(),
@@ -3555,14 +3625,8 @@ impl<'t> Machine<'t> {
         }
         // The run's root region: `main`'s caller (never freed, never
         // capped — the process root is outside `[mem.region.cap.1]`).
-        m.regions.push(DynRegion {
-            live: true,
-            frozen: false,
-            backing: None,
-            span: pkg.files[0].parse.root.span,
-            charged: 0,
-            cap: None,
-        });
+        m.new_region(pkg.files[0].parse.root.span, None)
+            .expect("fixed root region");
         m.ambient.push(0);
         // Dispatch names the nominal, not the source spelling `Wrapped[K]`.
         // Use the same declaration identity as the WIR method index.
@@ -5345,15 +5409,7 @@ impl<'t> Machine<'t> {
                     Ok(c) => c,
                     Err(flow) => return Ok(flow),
                 };
-                let rid = self.regions.len();
-                self.regions.push(DynRegion {
-                    live: true,
-                    frozen: false,
-                    backing: None,
-                    span: e.span,
-                    charged: 0,
-                    cap,
-                });
+                let rid = self.new_region(e.span, cap)?;
                 Ok(Flow::Val(Value::Region(rid)))
             }
             SyntaxKind::InBlock => {
@@ -5430,15 +5486,7 @@ impl<'t> Machine<'t> {
             Ok(c) => c,
             Err(flow) => return Ok(flow),
         };
-        let rid = self.regions.len();
-        self.regions.push(DynRegion {
-            live: true,
-            frozen: false,
-            backing: None,
-            span: e.span,
-            charged: 0,
-            cap,
-        });
+        let rid = self.new_region(e.span, cap)?;
         self.ambient.push(rid);
         // The sugar block's name is usable inside it (`in a { }`
         // re-opens); the block itself owns the free, so the binding
@@ -5482,15 +5530,7 @@ impl<'t> Machine<'t> {
             Ok(c) => c,
             Err(flow) => return Ok(flow),
         };
-        let rid = self.regions.len();
-        self.regions.push(DynRegion {
-            live: true,
-            frozen: false,
-            backing: None,
-            span: e.span,
-            charged: 0,
-            cap,
-        });
+        let rid = self.new_region(e.span, cap)?;
         self.ambient.push(rid);
         self.push_scope();
         if let Some(name) = d.name() {
@@ -6280,15 +6320,7 @@ impl<'t> Machine<'t> {
                 crate::forcopy::OwnCopy::Local => {
                     // The iteration's region is ambient for the copy alone:
                     // the body allocates where it did before.
-                    let rid = self.regions.len();
-                    self.regions.push(DynRegion {
-                        live: true,
-                        frozen: false,
-                        backing: None,
-                        span: e.span,
-                        charged: 0,
-                        cap: None,
-                    });
+                    let rid = self.new_region(e.span, None)?;
                     local = Some(rid);
                     self.ambient.push(rid);
                     let c = self.deep_copy(item, e.span);
@@ -14618,7 +14650,7 @@ impl<'t> Machine<'t> {
                     // int -> ptr: angelic resolution among exposed
                     // tags ([mem.prov.expose]).
                     (_, TyKind::Ptr(_), Value::Int(n)) => {
-                        let p = self.resolve_exposed(n as u64, e.span);
+                        let p = self.resolve_exposed(n as u64, e.span)?;
                         Ok(Flow::Val(Value::Ptr(p)))
                     }
                     _ => self.refuse("this raw bridge shape", e.span),
@@ -15899,7 +15931,7 @@ impl<'t> Machine<'t> {
                     let Some(Value::Int(n)) = arg_vals.first() else {
                         return self.refuse("with_exposed without an address", e.span);
                     };
-                    let out = self.resolve_exposed(*n as u64, e.span);
+                    let out = self.resolve_exposed(*n as u64, e.span)?;
                     Ok(Flow::Val(Value::Ptr(out)))
                 }
                 "read_volatile" | "write_volatile" => {
@@ -16927,7 +16959,7 @@ impl<'t> Machine<'t> {
                     );
                 }
                 let aid = p.alloc.expect("checked");
-                self.allocs[aid].retire(DeadReason::CFree);
+                self.shadow.release(self.allocs[aid].retire(DeadReason::CFree));
                 Ok(Flow::Val(Value::Unit))
             }
             "c.memset" => {

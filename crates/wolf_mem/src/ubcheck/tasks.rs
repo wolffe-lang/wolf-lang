@@ -1742,19 +1742,9 @@ impl<'t> Machine<'t> {
             let sid = self.sched.scopes.len() - 1;
             // Ruling #30 (wolf-lang#421): each worker allocates in its
             // own region, and the results move back by region transfer.
-            let regions: Vec<usize> = (0..k)
-                .map(|_| {
-                    self.regions.push(DynRegion {
-                        live: true,
-                        frozen: false,
-                        backing: None,
-                        span,
-                        charged: 0,
-                        cap: None,
-                    });
-                    self.regions.len() - 1
-                })
-                .collect();
+            let regions = (0..k)
+                .map(|_| self.new_region(span, None))
+                .collect::<E<Vec<_>>>()?;
             self.sched.par_jobs.push(ParJob {
                 f,
                 items,
@@ -2261,15 +2251,7 @@ impl<'t> Machine<'t> {
             args.push(arg);
         }
         self.charge_mem(64)?;
-        let region = self.regions.len();
-        self.regions.push(DynRegion {
-            live: true,
-            frozen: false,
-            backing: None,
-            span: e.span,
-            charged: 0,
-            cap: None,
-        });
+        let region = self.new_region(e.span, None)?;
         let me = self.me();
         let proc = self.sched.procs.len();
         // wolf-lang#730 (`[conc.proc.kill]` step 2): a spawn that raises
