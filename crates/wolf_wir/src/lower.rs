@@ -11566,6 +11566,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 | "net_resolve_until"
                 | "net_connect_addrs_within"
                 | "net_connect_addrs_until"
+                // wolf-lang#835 (`[os.net.connect.start]`): the start rides
+                // the fd shape, the finish the unit one.
+                | "net_connect_start"
+                | "net_connect_finish"
                 | "net_read_bytes_until"
                 | "net_write_bytes_until"
                 | "net_read"
@@ -16131,7 +16135,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             | "net_accept"
             | "net_connect_within"
             | "net_connect_addrs_within"
-            | "net_connect_addrs_until" => {
+            | "net_connect_addrs_until"
+            | "net_connect_start" => {
                 let rc = match name {
                     "net_listen" | "net_connect" | "net_listen_unix" | "net_connect_unix" => {
                         let s = arg(0)?;
@@ -16154,6 +16159,18 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         self.rt_call(
                             "__wolf_rt_net_connect_within",
                             &[p, l, within],
+                            Some(types::I64),
+                        )
+                    }
+                    // `[os.net.connect.start]`: the address, then the port
+                    // as it stands (the shim answers `invalid`).
+                    "net_connect_start" => {
+                        let s = arg(0)?;
+                        let (p, l) = self.str_parts(s);
+                        let port = arg(1)?;
+                        self.rt_call(
+                            "__wolf_rt_net_connect_start",
+                            &[p, l, port],
                             Some(types::I64),
                         )
                     }
@@ -16454,6 +16471,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             }
             "net_write"
             | "net_close"
+            | "net_connect_finish"
             | "net_deadline"
             | "net_write_bytes"
             | "net_writev"
@@ -16530,6 +16548,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         let fd = arg(0)?;
                         let on = self.widen_to_wire(arg(1)?, e.span)?;
                         self.rt_call("__wolf_rt_net_nodelay", &[fd, on], Some(types::I64))
+                    }
+                    "net_connect_finish" => {
+                        let fd = arg(0)?;
+                        self.rt_call("__wolf_rt_net_connect_finish", &[fd], Some(types::I64))
                     }
                     "net_close" => {
                         let fd = arg(0)?;

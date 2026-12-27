@@ -54,7 +54,7 @@ use wolf_wir::types::{TypeData, TypeId};
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
 /// exits 1, the documented D30 process behavior for a `main` that
 /// returns an error value.
-pub const RT_SYMBOLS: [(&str, usize, bool); 321] = [
+pub const RT_SYMBOLS: [(&str, usize, bool); 323] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
@@ -353,6 +353,10 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 321] = [
     // `[os.net.connect.addrs]`: (addresses header, port, end) -> fd or -code.
     ("__wolf_rt_net_connect_addrs_within", 3, true),
     ("__wolf_rt_net_connect_addrs_until", 3, true),
+    // `[os.net.connect.start]`: (addr ptr, addr len, port) -> fd or -code;
+    // (fd) -> code.
+    ("__wolf_rt_net_connect_start", 3, true),
+    ("__wolf_rt_net_connect_finish", 1, true),
     ("__wolf_rt_net_read", 3, true),
     ("__wolf_rt_net_write", 3, true),
     // s115/#137: the byte twins — `List[int]` in/out, no UTF-8 gate,
