@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Memory that C allocates stays C's until C frees it**
-  (`[abi.c.import.own]`). The checked machine gave what `c.malloc` and
+  (part of wolf-lang#1576, `[abi.c.import.own]`). The checked machine gave what `c.malloc` and
   `c.calloc` return to the region that was current at the call, so a
   program that kept a block past the region's end was reported as
   undefined behaviour, a write to it after a freeze too, and a region's
