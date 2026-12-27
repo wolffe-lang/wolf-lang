@@ -585,7 +585,7 @@ impl Entry {
     /// A stream the program may use: a socket with a connect still to be
     /// finished is not one yet.
     fn is_stream(&self) -> bool {
-        self.sock.is_stream() && self.dial.is_none()
+        self.sock.is_stream()
     }
 
     /// The entry of an adopted stream (`[os.proc.adopt.stream]`). Whoever
@@ -679,9 +679,6 @@ impl Entry {
     /// goes against the budget computed when the call began.
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     fn spec(&self, want_stream: bool) -> Result<ParkSpec, NetErr> {
-        if !self.dial.is_none() {
-            return Err("io");
-        }
         let Some(raw) = self.sock.raw(want_stream) else {
             return Err("io");
         };
