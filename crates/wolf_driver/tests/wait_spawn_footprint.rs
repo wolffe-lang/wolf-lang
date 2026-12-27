@@ -1,5 +1,5 @@
 //! wolf-lang#1171: a program that names a runtime wait (`time_sleep_ms`,
-//! `fs_sync`, `fs_sync_dir`, the three connects, `net_wait`) but never
+//! `fs_sync`, `fs_sync_dir`, the connects, `net_wait`) but never
 //! starts a task links no thread machinery for it.
 //!
 //! Every one of those waits runs through the runtime's compensated wait, whose worker
@@ -111,6 +111,7 @@ const SYNC_DIR: &str =
     "fn main() -> int {\n    fs_sync_dir(\".\") else |_| {}\n    print(\"x\")\n    0\n}\n";
 const CONNECT: &str = "fn main() -> int {\n    let c = net_connect(\"127.0.0.1:1\") else |_| { -1 }\n    print(\"x\")\n    c\n}\n";
 const CONNECT_WITHIN: &str = "fn main() -> int {\n    let c = net_connect_within(\"127.0.0.1:1\", 10) else |_| { -1 }\n    print(\"x\")\n    c\n}\n";
+const CONNECT_START: &str = "fn main() -> int {\n    let c = net_connect_start(\"127.0.0.1\", 1) else |_| { return 0 }\n    net_connect_finish(c) else |_| {}\n    print(\"x\")\n    0\n}\n";
 const CONNECT_UNIX: &str = "fn main() -> int {\n    let c = net_connect_unix(\"no.sock\") else |_| { -1 }\n    print(\"x\")\n    c\n}\n";
 const WAIT: &str = "fn main() -> int {\n    let r = net_wait([0], 0) else |_| { [0] }\n    print(\"x\")\n    r.len\n}\n";
 
@@ -135,6 +136,7 @@ fn tier(release: bool) {
         ("fs_sync_dir", SYNC_DIR),
         ("net_connect", CONNECT),
         ("net_connect_within", CONNECT_WITHIN),
+        ("net_connect_start", CONNECT_START),
         ("net_connect_unix", CONNECT_UNIX),
         ("net_wait", WAIT),
     ] {
