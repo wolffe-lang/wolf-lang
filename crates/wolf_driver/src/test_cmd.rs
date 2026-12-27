@@ -80,7 +80,9 @@ use std::path::PathBuf;
 
 use wolf_diag::lint::{Level, LintLevels};
 use wolf_diag::{Diagnostic, RenderOptions, Sources};
-use wolf_mem::ubcheck::{self, Budget, Echo, RunOpts, Verdict};
+use wolf_mem::ubcheck::{self, BudgetLimits, Echo, RunOpts, Verdict};
+
+use crate::checked_budget;
 
 /// One test's outcome.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -265,6 +267,7 @@ pub fn test_cmd(args: &[String]) {
     // (`unsupported`) instead of running natively.
     let mut no_native_fallback = false;
     let mut compiled_tier = None;
+    let mut budget_flags = checked_budget::Flags::default();
     let mut lints = LintLevels::new();
     // #75, s169: `wolf test` honours `--error-limit`. `build` and `run`
     // have capped their reports since s63 and this surface did not, so
@@ -293,6 +296,8 @@ pub fn test_cmd(args: &[String]) {
             json = true;
         } else if a == "--nocapture" {
             nocapture = true;
+        } else if budget_flags.take(a).unwrap_or_else(|e| fail(&e)) {
+            // Parsed the checked run's limits.
         } else if a == "--native" || a == "--release" {
             let release = a == "--release";
             if compiled_tier.is_some_and(|previous| previous != release) {
@@ -380,6 +385,9 @@ pub fn test_cmd(args: &[String]) {
     }
     if paths.is_empty() {
         paths.push(".".to_string());
+    }
+    if budget_flags.specified() && compiled_tier.is_some() {
+        fail("--steps and --alloc require the checked machine");
     }
     if compiled_tier.is_some() && (schedules.is_some() || replay.is_some() || no_native_fallback) {
         fail(
@@ -664,12 +672,17 @@ pub fn test_cmd(args: &[String]) {
             // survives, no ordering coupling. Parallel execution is
             // the s32-task story and lands with the native test
             // harness; v0 is serial and deterministic.
-            let run_once = || match ubcheck::run_checked_fn_with(
+            // Retain the original checked stop even when legacy main
+            // fallback yields a native verdict. The existing status and
+            // `native` reason stay untouched.
+            let budget_stop = std::cell::Cell::new(None);
+            let run_once = || match ubcheck::run_checked_with_limits(
                 &res.package,
                 &tc,
-                Budget::default(),
+                budget_flags.limits,
                 "",
                 name,
+                0,
                 opts,
             ) {
                 Ok(out) => {
@@ -687,7 +700,18 @@ pub fn test_cmd(args: &[String]) {
                     };
                     (status, detail, Some(out))
                 }
-                Err(nyc) => (Status::Unsupported, nyc.construct.to_string(), None),
+                Err(refusal) => {
+                    if let Some(stop) = refusal.budget
+                        && budget_stop.get().is_none()
+                    {
+                        budget_stop.set(Some(*stop));
+                    }
+                    (
+                        Status::Unsupported,
+                        refusal.reason.construct.to_string(),
+                        None,
+                    )
+                }
             };
             // s170 (wolf-lang#159's X12 row): how many DISTINCT SEEDED
             // schedules this test actually ran. Only the native lane
@@ -901,11 +925,23 @@ pub fn test_cmd(args: &[String]) {
             let assertion = out
                 .as_ref()
                 .and_then(|out| Assertion::from_outcome(out, &sources, &detail));
+            let budget_report = budget_stop
+                .get()
+                .map(|stop| checked_budget::report(stop, &sources));
+            if let Some(report) = &budget_report {
+                eprintln!(
+                    "wolf test: {qualified}: checked run stopped — {}",
+                    report.message
+                );
+            }
             if json {
                 let mut ev = serde_json::json!({
                     "schema": "wolf-test/0", "event": "test", "file": display,
                     "name": name, "status": status.as_str(), "detail": detail,
                 });
+                if let Some(report) = budget_report {
+                    ev["x-checked-budget"] = report.record;
+                }
                 if let Some(assertion) = &assertion {
                     ev["assertion"] = assertion.json();
                 }
@@ -998,6 +1034,7 @@ pub fn test_cmd(args: &[String]) {
             json,
             fail_fast,
             opts,
+            budget_flags.limits,
             &mut tally,
             &mut stopped_early,
         );
@@ -1092,6 +1129,7 @@ fn run_doctests(
     json: bool,
     fail_fast: bool,
     opts: RunOpts,
+    limits: BudgetLimits,
     tally: &mut Tally,
     stopped_early: &mut bool,
 ) {
@@ -1117,7 +1155,7 @@ fn run_doctests(
         if !text.contains("```") {
             continue;
         }
-        let surface = match crate::doctest_cmd::collect(file, std_root) {
+        let (surface, doc_sources) = match crate::doctest_cmd::collect(file, std_root) {
             Ok(d) => d,
             Err(e) => {
                 if !json {
@@ -1147,7 +1185,15 @@ fn run_doctests(
                 println!("{qualified}");
                 continue;
             }
-            let outcome = crate::doctest_cmd::run(dt, &surface, std_root, &scratch, opts);
+            let outcome = crate::doctest_cmd::run(
+                dt,
+                &surface,
+                std_root,
+                &scratch,
+                opts,
+                limits,
+                &doc_sources,
+            );
             match outcome.status() {
                 "pass" => tally.passed += 1,
                 "unsupported" => tally.unsupported += 1,
@@ -1155,11 +1201,15 @@ fn run_doctests(
                 _ => tally.failed += 1,
             }
             if json {
-                emit_json(serde_json::json!({
+                let mut event = serde_json::json!({
                     "schema": "wolf-test/0", "event": "test", "file": display,
                     "name": format!("{} (doctest)", dt.name),
                     "status": outcome.status(), "detail": outcome.detail(),
-                }));
+                });
+                if let Some(record) = outcome.budget() {
+                    event["x-checked-budget"] = record.clone();
+                }
+                emit_json(event);
             } else {
                 let word = match outcome.status() {
                     "pass" => "ok",

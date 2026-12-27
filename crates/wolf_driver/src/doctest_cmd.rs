@@ -30,7 +30,8 @@
 use std::path::{Path, PathBuf};
 
 use wolf_diag::{Diagnostic, HumanReporter, RenderOptions, Reporter, Sources};
-use wolf_mem::ubcheck::{self, Budget, Verdict};
+use wolf_mem::ubcheck::{self, BudgetLimits, Verdict};
+use wolf_span::Span;
 
 /// A doctest's outcome, in the runner's own vocabulary.
 pub enum Outcome {
@@ -38,6 +39,7 @@ pub enum Outcome {
     Fail(String),
     /// The ladder refused a construct (the conservatism ledger).
     Unsupported(String),
+    Budget(crate::checked_budget::Report),
 }
 
 impl Outcome {
@@ -45,13 +47,21 @@ impl Outcome {
         match self {
             Outcome::Pass(_) => "pass",
             Outcome::Fail(_) => "fail",
-            Outcome::Unsupported(_) => "unsupported",
+            Outcome::Unsupported(_) | Outcome::Budget(_) => "unsupported",
         }
     }
 
     pub fn detail(&self) -> &str {
         match self {
             Outcome::Pass(d) | Outcome::Fail(d) | Outcome::Unsupported(d) => d,
+            Outcome::Budget(report) => &report.message,
+        }
+    }
+
+    pub fn budget(&self) -> Option<&serde_json::Value> {
+        match self {
+            Outcome::Budget(report) => Some(&report.record),
+            _ => None,
         }
     }
 }
@@ -62,68 +72,98 @@ impl Outcome {
 pub fn collect(
     entry: &Path,
     std_root: Option<&Path>,
-) -> Result<crate::doc_cmd::DoctestSurface, String> {
+) -> Result<(crate::doc_cmd::DoctestSurface, Sources), String> {
     let mut sm = wolf_span::SourceMap::new();
     let mut sources = Sources::new();
-    crate::doc_cmd::doctests_of(entry, std_root, &mut sm, &mut sources)
+    let surface = crate::doc_cmd::doctests_of(entry, std_root, &mut sm, &mut sources)?;
+    Ok((surface, sources))
 }
 
-/// Wrap a fence body into a complete program. A fence that declares its
-/// own `main` is taken verbatim; anything else becomes a `main` body.
-fn program(module: &str, code: &str, std_backed: bool) -> String {
-    // Imports are FILE-scoped (D32), so a `use` a fence wrote for
-    // readability has to be hoisted out of the generated `main` — a
-    // `use` inside a body does not bind anything.
-    let mut imports: Vec<&str> = Vec::new();
-    let mut body: Vec<&str> = Vec::new();
-    for line in code.lines() {
+/// The staged program and its per-line map back to the doc comment.
+/// Generated lines have no origin; the second item is wrapper indentation.
+#[derive(Default)]
+struct Program {
+    source: String,
+    lines: Vec<Option<(Span, u32)>>,
+}
+
+impl Program {
+    fn line(&mut self, text: &str, origin: Option<Span>, indent: u32) {
+        if indent != 0 {
+            self.source.push_str("    ");
+        }
+        self.source.push_str(text);
+        self.source.push('\n');
+        self.lines.push(origin.map(|span| (span, indent)));
+    }
+
+    fn site(&self, span: Span) -> Option<Span> {
+        let before = self.source.as_bytes().get(..span.lo as usize)?;
+        let line = before.iter().filter(|&&b| b == b'\n').count();
+        let col = before.iter().rev().take_while(|&&b| b != b'\n').count() as u32;
+        let (origin, indent) = self.lines.get(line).copied().flatten()?;
+        let start = origin.lo + col.saturating_sub(indent);
+        if start > origin.hi {
+            return None;
+        }
+        let end = start.saturating_add(span.hi - span.lo).min(origin.hi);
+        Some(Span::new(origin.file, start, end))
+    }
+}
+
+/// Wrap a fence body into a complete program, retaining its source map
+/// through hoisted imports and any generated wrapper.
+fn program(dt: &wolf_doc::Doctest, std_backed: bool) -> Program {
+    let mut imports = Vec::new();
+    let mut body = Vec::new();
+    for (i, line) in dt.fence.code.lines().enumerate() {
+        let origin = dt.fence.source_lines.get(i).copied().flatten();
         let t = line.trim();
         if t.starts_with("use ") || t.starts_with("import ") {
-            imports.push(t);
+            let leading = (line.len() - line.trim_start().len()) as u32;
+            let origin = origin.map(|s| Span::new(s.file, s.lo + leading, s.hi));
+            imports.push((t, origin));
         } else {
-            body.push(line);
+            body.push((line, origin));
         }
     }
-    let mut out = String::new();
-    // The documented module's import, so the example reads like the call
-    // a user would write, unless the fence already wrote it.
-    if !module.is_empty() {
+    let mut out = Program::default();
+    if !dt.module.is_empty() {
         let want = if std_backed {
-            format!("use std.{module}")
+            format!("use std.{}", dt.module)
         } else {
-            format!("use {}", module.rsplit('.').next().unwrap_or(module))
+            format!("use {}", dt.module.rsplit('.').next().unwrap_or(&dt.module))
         };
-        if !imports.contains(&want.as_str()) {
-            out.push_str(&want);
-            out.push('\n');
+        if !imports.iter().any(|(line, _)| *line == want) {
+            out.line(&want, None, 0);
         }
     }
-    for i in &imports {
-        out.push_str(i);
-        out.push('\n');
+    for (line, origin) in imports {
+        out.line(line, origin, 0);
     }
-    if !out.is_empty() {
-        out.push('\n');
+    if !out.source.is_empty() {
+        out.line("", None, 0);
     }
-    let joined = body.join("\n");
-    if joined.contains("fn main") {
-        out.push_str(&joined);
-        if !joined.ends_with('\n') {
-            out.push('\n');
+    if body.iter().any(|(line, _)| line.contains("fn main")) {
+        // Match the verbatim body's single terminating newline.
+        if body.last().is_some_and(|(line, _)| line.is_empty()) {
+            body.pop();
         }
-        return out;
-    }
-    out.push_str("fn main() -> !int {\n");
-    for line in &body {
-        if line.trim().is_empty() {
-            out.push('\n');
-            continue;
+        for (line, origin) in body {
+            out.line(line, origin, 0);
         }
-        out.push_str("    ");
-        out.push_str(line);
-        out.push('\n');
+    } else {
+        out.line("fn main() -> !int {", None, 0);
+        for (line, origin) in body {
+            if line.trim().is_empty() {
+                out.line("", origin, 0);
+            } else {
+                out.line(line, origin, 4);
+            }
+        }
+        out.line("    0", None, 0);
+        out.line("}", None, 0);
     }
-    out.push_str("    0\n}\n");
     out
 }
 
@@ -135,6 +175,8 @@ pub fn run(
     std_root: Option<&Path>,
     scratch: &Path,
     opts: ubcheck::RunOpts,
+    limits: BudgetLimits,
+    doc_sources: &Sources,
 ) -> Outcome {
     // A `std`-backed run is one where the documented tree IS the std
     // facade: `--std-root <tree>` with the tree as the package. A `std`
@@ -144,13 +186,13 @@ pub fn run(
         let b = surface.pkg_root.canonicalize().ok();
         a.is_some() && a == b
     });
-    let source = program(&dt.module, &dt.fence.code, std_backed);
+    let program = program(dt, std_backed);
     let dir = scratch.join(sanitize(&dt.name));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         return Outcome::Unsupported(format!("cannot stage the doctest: {e}"));
     }
     let entry = dir.join("doctest.lu");
-    if let Err(e) = std::fs::write(&entry, &source) {
+    if let Err(e) = std::fs::write(&entry, &program.source) {
         return Outcome::Unsupported(format!("cannot stage the doctest: {e}"));
     }
     // Loader roots: `use std.…` through the std slot when the documented
@@ -227,12 +269,13 @@ pub fn run(
         }
         // s250: a doctest is a `wolf test` test — `--nocapture`'s echo
         // and the `os_exe()` refusal reach it as they reach a test file.
-        return match ubcheck::run_checked_fn_with(
+        return match ubcheck::run_checked_with_limits(
             &res.package,
             &tc,
-            Budget::default(),
+            limits,
             "",
             "main",
+            0,
             opts,
         ) {
             Ok(out) => match &out.verdict {
@@ -245,7 +288,22 @@ pub fn run(
                     Outcome::Fail("ub(mem.ub)".to_string())
                 }
             },
-            Err(refusal) => Outcome::Unsupported(refusal.construct.to_string()),
+            Err(refusal) => {
+                let Some(stop) = refusal.budget else {
+                    return Outcome::Unsupported(refusal.reason.construct.to_string());
+                };
+                let mut stop = *stop;
+                let staged = ubcheck::entry_file(&res.package, &entry)
+                    .map(|i| res.package.files[i].raw.file);
+                if let Some(span) = stop.span.filter(|s| Some(s.file) == staged)
+                    && let Some(site) = program.site(span)
+                {
+                    stop.span = Some(site);
+                    Outcome::Budget(crate::checked_budget::report(stop, doc_sources))
+                } else {
+                    Outcome::Budget(crate::checked_budget::report(stop, &sources))
+                }
+            }
         };
     }
     if let Some(want) = dt.fence.should_fail() {
