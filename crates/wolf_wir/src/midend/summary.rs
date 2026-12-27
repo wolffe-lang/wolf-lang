@@ -410,6 +410,26 @@ pub fn summarize(m: &Module, homes: &Homes) -> ProgramSummary {
 }
 
 /// [`summarize`], counting the interprocedural analysis it runs
+/// (wolf-lang#1415), reusing cached body hashes for unchanged functions.
+pub(crate) fn summarize_counted_with_hashes(
+    m: &Module,
+    homes: &Homes,
+    work: &mut super::interproc::IprWork,
+    summary_work: &mut SummaryWork,
+    hashes: &mut HashMap<String, String>,
+    verify_each: bool,
+) -> ProgramSummary {
+    summarize_with_hashes(
+        m,
+        homes,
+        &super::interproc::analyze_counted(m, work),
+        summary_work,
+        hashes,
+        verify_each,
+    )
+}
+
+/// [`summarize`], counting the interprocedural analysis it runs
 /// (wolf-lang#1415).
 pub(crate) fn summarize_counted(
     m: &Module,
@@ -417,21 +437,19 @@ pub(crate) fn summarize_counted(
     work: &mut super::interproc::IprWork,
     summary_work: &mut SummaryWork,
 ) -> ProgramSummary {
-    summarize_with(
-        m,
-        homes,
-        &super::interproc::analyze_counted(m, work),
-        summary_work,
-    )
+    let mut hashes = HashMap::new();
+    summarize_counted_with_hashes(m, homes, work, summary_work, &mut hashes, false)
 }
 
 /// [`summarize`] from an analysis of exactly this module state, so a
 /// caller that also needs the analysis runs it once (wolf-lang#1415).
-pub(crate) fn summarize_with(
+pub(crate) fn summarize_with_hashes(
     m: &Module,
     homes: &Homes,
     ipr: &super::interproc::Ipr,
     summary_work: &mut SummaryWork,
+    hashes: &mut HashMap<String, String>,
+    verify_each: bool,
 ) -> ProgramSummary {
     // v2 (`ceca1d1`): the interprocedural range half rides the same scan.
     let by_name: HashMap<&str, FuncId> = m
@@ -465,7 +483,24 @@ pub(crate) fn summarize_with(
     let mut funcs: Vec<FuncSummary> = m
         .funcs
         .iter()
-        .map(|(id, f)| one(m, id, f, homes, &by_name, &address_taken, &recursive, ipr))
+        .map(|(id, f)| {
+            let hash = if let Some(cached) = hashes.get(&f.name) {
+                if verify_each {
+                    assert_eq!(
+                        cached.as_str(),
+                        body_hash(m, f).as_str(),
+                        "cached body hash stale for `{}`",
+                        f.name
+                    );
+                }
+                cached.clone()
+            } else {
+                let h = body_hash(m, f);
+                hashes.insert(f.name.clone(), h.clone());
+                h
+            };
+            one(m, id, f, homes, &by_name, &address_taken, &recursive, ipr, hash)
+        })
         .collect();
     funcs.sort_by(|a, b| a.name.cmp(&b.name));
     ProgramSummary {
@@ -484,10 +519,22 @@ fn one(
     address_taken: &BTreeSet<&str>,
     recursive: &[bool],
     ipr: &super::interproc::Ipr,
+    hash: String,
 ) -> FuncSummary {
-    let cfg = analysis::cfg(f);
-    let doms = analysis::dominators(&cfg);
-    let loops = analysis::loops(f, &cfg, &doms);
+    let single_no_loop = f.layout.len() == 1 && f.blocks.len() == 1 && {
+        let entry = f.layout[0];
+        let (n, succs) = crate::print::block_succs(f, entry);
+        !(0..n).any(|i| succs[i] == entry)
+    };
+    let (rpo, loop_depth): (Vec<crate::ir::Block>, Option<HashMap<crate::ir::Block, u32>>) =
+        if single_no_loop {
+            (vec![f.layout[0]], None)
+        } else {
+            let cfg = analysis::cfg(f);
+            let doms = analysis::dominators(&cfg);
+            let loops = analysis::loops(f, &cfg, &doms);
+            (cfg.rpo, Some(loops.depth))
+        };
     let mut size = 0u32;
     let mut facts = FactDigest::default();
     let mut task_seam = false;
@@ -497,8 +544,11 @@ fn one(
     // v3 (`dde12aa`): `func.addr` reference edges, deduped and name-sorted
     // by the set itself.
     let mut refs: BTreeSet<String> = BTreeSet::new();
-    for &b in &cfg.rpo {
-        let depth = loops.depth.get(&b).copied().unwrap_or(0);
+    for &b in &rpo {
+        let depth = loop_depth
+            .as_ref()
+            .and_then(|d| d.get(&b).copied())
+            .unwrap_or(0);
         for &inst in &f.blocks[b].insts {
             size += 1;
             // `de9b737`: a `data.addr` of a vtable is an edge to every slot
@@ -562,8 +612,7 @@ fn one(
             }
             let const_args = f
                 .vpool
-                .get(f.insts[inst].args)
-                .into_iter()
+                .iter(f.insts[inst].args)
                 .filter(|&a| analysis::const_int(f, a).is_some())
                 .count() as u32;
             let e = edges.entry(name.clone()).or_insert_with(|| CallEdge {
@@ -601,7 +650,7 @@ fn one(
         name: f.name.clone(),
         home: homes.home_of(&f.name).to_string(),
         size,
-        blocks: cfg.rpo.len() as u32,
+        blocks: rpo.len() as u32,
         flags: Flags {
             exported: f.export,
             entry: f.name == "main",
@@ -611,7 +660,7 @@ fn one(
             task_seam,
             address_taken: address_taken.contains(f.name.as_str()),
         },
-        body_hash: body_hash(m, f),
+        body_hash: hash,
         facts,
         ret: ipr.rets.get(&f.name).copied().flatten(),
         stores: ipr

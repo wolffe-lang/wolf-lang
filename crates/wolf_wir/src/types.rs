@@ -215,41 +215,60 @@ impl TypeInterner {
         Some((-half, half - 1))
     }
 
-    /// Canonical textual name (`i64`, `mem.r0`, `{f64, i64}`, …).
-    pub fn display(&self, id: TypeId) -> String {
+    /// Write the canonical textual name (`i64`, `mem.r0`, `{f64, i64}`, …)
+    /// directly into `w` without intermediate allocations.
+    pub fn write_display(&self, w: &mut impl std::fmt::Write, id: TypeId) -> std::fmt::Result {
         match self.get(id) {
-            TypeData::I8 => "i8".into(),
-            TypeData::I16 => "i16".into(),
-            TypeData::I32 => "i32".into(),
-            TypeData::I64 => "i64".into(),
-            TypeData::F32 => "f32".into(),
-            TypeData::F64 => "f64".into(),
-            TypeData::Bool => "bool".into(),
-            TypeData::Ptr => "ptr".into(),
-            TypeData::Mem(r) => format!("mem.{r}"),
-            TypeData::Io => "io".into(),
+            TypeData::I8 => w.write_str("i8"),
+            TypeData::I16 => w.write_str("i16"),
+            TypeData::I32 => w.write_str("i32"),
+            TypeData::I64 => w.write_str("i64"),
+            TypeData::F32 => w.write_str("f32"),
+            TypeData::F64 => w.write_str("f64"),
+            TypeData::Bool => w.write_str("bool"),
+            TypeData::Ptr => w.write_str("ptr"),
+            TypeData::Mem(r) => write!(w, "mem.{r}"),
+            TypeData::Io => w.write_str("io"),
             TypeData::Agg(fields) => {
-                let inner: Vec<String> = fields.iter().map(|&f| self.display(f)).collect();
-                format!("{{{}}}", inner.join(", "))
+                w.write_str("{")?;
+                for (i, &f) in fields.iter().enumerate() {
+                    if i > 0 {
+                        w.write_str(", ")?;
+                    }
+                    self.write_display(w, f)?;
+                }
+                w.write_str("}")
             }
             TypeData::Eu { ok, slots } => {
-                // `eu{OK}` / `eu{unit}` / `eu{OK, S0, S1}` — the first
-                // position is the ok type (`unit` when absent), the
-                // rest are error-payload slots.
-                let mut parts = vec![match ok {
-                    Some(t) => self.display(*t),
-                    None => "unit".into(),
-                }];
-                for &s in slots {
-                    parts.push(self.display(s));
+                w.write_str("eu{")?;
+                match ok {
+                    Some(t) => self.write_display(w, *t)?,
+                    None => w.write_str("unit")?,
                 }
-                format!("eu{{{}}}", parts.join(", "))
+                for &s in slots {
+                    w.write_str(", ")?;
+                    self.write_display(w, s)?;
+                }
+                w.write_str("}")
             }
             TypeData::Union(members) => {
-                let inner: Vec<String> = members.iter().map(|&f| self.display(f)).collect();
-                format!("union{{{}}}", inner.join(", "))
+                w.write_str("union{")?;
+                for (i, &f) in members.iter().enumerate() {
+                    if i > 0 {
+                        w.write_str(", ")?;
+                    }
+                    self.write_display(w, f)?;
+                }
+                w.write_str("}")
             }
         }
+    }
+
+    /// Canonical textual name (`i64`, `mem.r0`, `{f64, i64}`, …).
+    pub fn display(&self, id: TypeId) -> String {
+        let mut s = String::new();
+        let _ = self.write_display(&mut s, id);
+        s
     }
 }
 

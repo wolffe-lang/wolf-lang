@@ -226,10 +226,43 @@ impl<T: EntityRef> ListPool<T> {
 
     /// Read a list back. O(len) — copies indices out of the packed pool.
     pub fn get(&self, list: EntityList<T>) -> Vec<T> {
+        self.iter(list).collect()
+    }
+
+    /// Borrow a list's elements lazily without allocating a `Vec`.
+    #[inline]
+    pub fn iter(
+        &self,
+        list: EntityList<T>,
+    ) -> impl ExactSizeIterator<Item = T> + DoubleEndedIterator + '_ {
         self.data[list.off as usize..(list.off + list.len) as usize]
             .iter()
             .map(|&raw| T::new(raw))
-            .collect()
+    }
+
+    /// Element `i` of `list`, without allocating.
+    #[inline]
+    pub fn at(&self, list: EntityList<T>, i: usize) -> T {
+        debug_assert!(i < list.len as usize, "list element out of range");
+        T::new(self.data[list.off as usize + i])
+    }
+
+    /// Element `i` of `list`, or `None` if out of range.
+    #[inline]
+    pub fn get_at(&self, list: EntityList<T>, i: usize) -> Option<T> {
+        (i < list.len as usize).then(|| T::new(self.data[list.off as usize + i]))
+    }
+
+    /// First element of `list`, if nonempty.
+    #[inline]
+    pub fn first(&self, list: EntityList<T>) -> Option<T> {
+        self.get_at(list, 0)
+    }
+
+    /// Raw u32 slice backing `list`.
+    #[inline]
+    pub fn raw(&self, list: EntityList<T>) -> &[u32] {
+        &self.data[list.off as usize..(list.off + list.len) as usize]
     }
 
     /// Overwrite element `i` of a list in place (`c055bf8` pass infrastructure:

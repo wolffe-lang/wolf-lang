@@ -198,8 +198,7 @@ pub fn optimize_whole_program(
     // `2c6980a`: the health metric's third number, measured at the exact
     // point D8 names — post module-phase, pre merge — so it is the
     // count the dedup pass itself is about to fold to.
-    let instantiations_unique = dedup::instantiations_unique(m);
-    let dstats = dedup::dedup(m);
+    let (dstats, instantiations_unique, mut body_hashes) = dedup::dedup_with_hashes(m);
 
     // ---- 2.5 `ceca1d1`: interprocedural range facts --------------------------
     // Ranges for values a function did not compute: callee returns,
@@ -218,7 +217,14 @@ pub fn optimize_whole_program(
     // One analysis serves both: the summary and the minter read the same
     // module state (wolf-lang#1415).
     let ipr = interproc::analyze_counted(m, &mut stats.ipr);
-    let pre_index = super::summary::summarize_with(m, homes, &ipr, &mut stats.summary);
+    let pre_index = super::summary::summarize_with_hashes(
+        m,
+        homes,
+        &ipr,
+        &mut stats.summary,
+        &mut body_hashes,
+        ve,
+    );
     let digest_prefix = u64::from_str_radix(&pre_index.digest()[..16], 16).unwrap_or(0);
     let (minted, ipr_facts) = interproc::mint(m, &ipr, digest_prefix);
     // The audit runs HERE — against the module the fixpoint read and
@@ -245,6 +251,7 @@ pub fn optimize_whole_program(
     let none: BTreeSet<String> = BTreeSet::new();
     let mut ctx = PhaseCtx::start(&mut stats);
     for &fid in &minted {
+        body_hashes.remove(&m.funcs[fid].name);
         let scope = Scope {
             allow: Some(&none), // facts change ranges, not inlining
             imported: None,
@@ -255,8 +262,14 @@ pub fn optimize_whole_program(
     }
 
     // ---- 3./4. summaries, clusters, imports ----------------------------
-    let mut summary =
-        super::summary::summarize_counted(m, homes, &mut stats.ipr, &mut stats.summary);
+    let mut summary = super::summary::summarize_counted_with_hashes(
+        m,
+        homes,
+        &mut stats.ipr,
+        &mut stats.summary,
+        &mut body_hashes,
+        ve,
+    );
     // The profile enters here, by content hash. With no profile this is
     // skipped entirely and every `hot=` stays `-`, so everything below
     // is the unprofiled pipeline unchanged.
@@ -288,7 +301,9 @@ pub fn optimize_whole_program(
                 homes: Some(homes),
                 hot: hot.as_ref(),
             };
-            optimize_one(m, fid, ve, th, &mut stats, scope, &mut ctx)?;
+            if optimize_one(m, fid, ve, th, &mut stats, scope, &mut ctx)? {
+                body_hashes.remove(&m.funcs[fid].name);
+            }
         }
     }
 
@@ -296,8 +311,14 @@ pub fn optimize_whole_program(
     dead_function_elim(m, &mut stats);
     stats.insts_after = count_insts(m);
     verify_module(m)?;
-    let mut summary =
-        super::summary::summarize_counted(m, homes, &mut stats.ipr, &mut stats.summary);
+    let mut summary = super::summary::summarize_counted_with_hashes(
+        m,
+        homes,
+        &mut stats.ipr,
+        &mut stats.summary,
+        &mut body_hashes,
+        ve,
+    );
     // Re-match against the FINAL bodies: the published index's `hot=`
     // describes what the backend will see, and the coverage reported
     // here is the number `wolf profile show` and the driver's stale

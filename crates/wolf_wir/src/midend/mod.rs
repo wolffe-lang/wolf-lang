@@ -754,7 +754,8 @@ fn optimize_one(
     stats: &mut OptStats,
     scope: inline::Scope<'_>,
     ctx: &mut PhaseCtx,
-) -> Result<(), VerifyError> {
+) -> Result<bool, VerifyError> {
+    let mut any_changed = false;
     let progress_function = m.funcs[fid].name.clone();
     let progress_unit = scope
         .homes
@@ -768,6 +769,7 @@ fn optimize_one(
         &progress_function,
     );
     let changed = simplify::run(m, fid, ve, th, stats)?;
+    any_changed |= changed;
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
@@ -778,6 +780,7 @@ fn optimize_one(
         let census = ctx.census(m, stats);
         inline::run_with_census(m, fid, ve, th, stats, scope, census)?
     };
+    any_changed |= changed;
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress = wolf_span::progress::span(
@@ -787,11 +790,13 @@ fn optimize_one(
         &progress_function,
     );
     let changed = simplify::run(m, fid, ve, th, stats)?;
+    any_changed |= changed;
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/memopt", &progress_function);
     let changed = memopt::run(m, fid, ve, stats)?;
+    any_changed |= changed;
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress = wolf_span::progress::span(
@@ -801,11 +806,13 @@ fn optimize_one(
         &progress_function,
     );
     let changed = rangeopt::run(m, fid, ve, th, stats)?;
+    any_changed |= changed;
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/sink", &progress_function);
     let changed = sink::run(m, fid, ve, th, stats)?;
+    any_changed |= changed;
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress = wolf_span::progress::span(
@@ -815,11 +822,13 @@ fn optimize_one(
         &progress_function,
     );
     let changed = coalesce::run(m, fid, ve, th, stats)?;
+    any_changed |= changed;
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/licm", &progress_function);
     let hoisted = licm::run(m, fid, ve, stats, &mut ctx.ws)?;
+    any_changed |= hoisted;
     ctx.changed(m, fid, hoisted, stats);
     drop(_progress);
     if hoisted {
@@ -837,6 +846,7 @@ fn optimize_one(
             &progress_function,
         );
         let changed = rangeopt::revisit(m, fid, ve, th, stats)?;
+        any_changed |= changed;
         ctx.changed(m, fid, changed, stats);
         drop(_progress);
     }
@@ -847,11 +857,13 @@ fn optimize_one(
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/hdrprom", &progress_function);
     let changed = hdrprom::run(m, fid, ve, th, stats, &mut ctx.ws)?;
+    any_changed |= changed;
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/loopcse", &progress_function);
     let changed = loopcse::run(m, fid, ve, stats)?;
+    any_changed |= changed;
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress = wolf_span::progress::span(
@@ -861,9 +873,10 @@ fn optimize_one(
         &progress_function,
     );
     let changed = simplify::run(m, fid, ve, th, stats)?;
+    any_changed |= changed;
     drop(_progress);
     ctx.changed(m, fid, changed, stats);
-    Ok(())
+    Ok(any_changed)
 }
 
 /// The functions a module's roots reach — its exports and `@main` (the

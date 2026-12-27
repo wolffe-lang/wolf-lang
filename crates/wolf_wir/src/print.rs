@@ -5,11 +5,11 @@
 //! fixpoint (tested), which is what makes dumps diff cleanly and gives
 //! D8 content-hashing a stable input. Grammar: `wolf_wir/text.md`.
 
-use crate::entity::EntityRef;
+use crate::entity::{EntityList, EntityRef};
 use crate::facts::{DerefSize, FactData, Just};
 use crate::ir::{Aux, Block, Function, Inst, Module, SigId, Value};
 use crate::ops::Opcode;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 
 /// Canonical numbering for one function: blocks in RPO (unreachable
@@ -17,22 +17,38 @@ use std::fmt::Write;
 pub(crate) struct Canon {
     /// Blocks in canonical (print) order.
     pub blocks: Vec<Block>,
-    pub block_num: HashMap<Block, u32>,
-    pub value_num: HashMap<Value, u32>,
+    /// Dense table indexed by `Block::index()`; `u32::MAX` = unmapped.
+    pub block_num: Vec<u32>,
+    /// Dense table indexed by `Value::index()`; `u32::MAX` = unmapped.
+    pub value_num: Vec<u32>,
 }
 
 impl Canon {
     pub fn block(&self, b: Block) -> String {
-        match self.block_num.get(&b) {
-            Some(n) => format!("b{n}"),
-            None => format!("b?{b:?}"),
-        }
+        let mut s = String::new();
+        let _ = self.write_block(&mut s, b);
+        s
     }
 
     pub fn value(&self, v: Value) -> String {
-        match self.value_num.get(&v) {
-            Some(n) => format!("%{n}"),
-            None => format!("%?{}", v.as_u32()),
+        let mut s = String::new();
+        let _ = self.write_value(&mut s, v);
+        s
+    }
+
+    #[inline]
+    fn write_block(&self, w: &mut impl Write, b: Block) -> std::fmt::Result {
+        match self.block_num.get(b.index()).copied() {
+            Some(n) if n != u32::MAX => write!(w, "b{n}"),
+            _ => write!(w, "b?{b:?}"),
+        }
+    }
+
+    #[inline]
+    fn write_value(&self, w: &mut impl Write, v: Value) -> std::fmt::Result {
+        match self.value_num.get(v.index()).copied() {
+            Some(n) if n != u32::MAX => write!(w, "%{n}"),
+            _ => write!(w, "%?{}", v.as_u32()),
         }
     }
 }
@@ -46,6 +62,20 @@ pub(crate) fn successors(f: &Function, b: Block) -> Vec<Block> {
         Aux::Jump(bc) => vec![bc.block],
         Aux::Br(t, e) => vec![t.block, e.block],
         _ => Vec::new(),
+    }
+}
+
+/// The successor edges of a block as a zero-allocation `(len, [b0, b1])` pair.
+#[inline]
+pub(crate) fn block_succs(f: &Function, b: Block) -> (usize, [Block; 2]) {
+    let dummy = Block::new(0);
+    let Some(&last) = f.blocks[b].insts.last() else {
+        return (0, [dummy, dummy]);
+    };
+    match f.insts[last].aux {
+        Aux::Jump(bc) => (1, [bc.block, dummy]),
+        Aux::Br(t, e) => (2, [t.block, e.block]),
+        _ => (0, [dummy, dummy]),
     }
 }
 
@@ -68,9 +98,13 @@ pub(crate) fn successors(f: &Function, b: Block) -> Vec<Block> {
 /// dump and a codegen walk see one order.
 pub fn block_order(f: &Function) -> Vec<Block> {
     let mut order = reachable_rpo(f);
-    let seen: HashSet<Block> = order.iter().copied().collect();
+    let mut seen = vec![false; f.blocks.len()];
+    for &b in &order {
+        seen[b.index()] = true;
+    }
     for &b in &f.layout {
-        if !seen.contains(&b) {
+        if !seen[b.index()] {
+            seen[b.index()] = true;
             order.push(b);
         }
     }
@@ -81,21 +115,27 @@ pub fn block_order(f: &Function) -> Vec<Block> {
 /// Successors are visited in reverse so the RPO lists then-targets
 /// before else-targets (natural reading order for diamonds and loops).
 pub(crate) fn reachable_rpo(f: &Function) -> Vec<Block> {
-    let mut post: Vec<Block> = Vec::new();
-    let mut seen: HashSet<Block> = HashSet::new();
+    let n = f.blocks.len();
+    let mut post: Vec<Block> = Vec::with_capacity(n);
     let Some(entry) = f.entry() else {
         return post;
     };
-    // Iterative DFS: (block, next successor index to visit).
-    let mut stack: Vec<(Block, usize)> = vec![(entry, 0)];
-    seen.insert(entry);
+    if !f.blocks.contains(entry) {
+        return post;
+    }
+    let mut seen = vec![false; n];
+    // Iterative DFS: (block, next successor index in reversed successor order).
+    let mut stack: Vec<(Block, usize)> = Vec::with_capacity(n.min(64));
+    seen[entry.index()] = true;
+    stack.push((entry, 0));
     while let Some((b, i)) = stack.last().copied() {
-        let mut succs = successors(f, b);
-        succs.reverse();
-        if i < succs.len() {
+        let (len, succs) = block_succs(f, b);
+        if i < len {
             stack.last_mut().expect("nonempty").1 += 1;
-            let s = succs[i];
-            if f.blocks.contains(s) && seen.insert(s) {
+            // Visit successors in reverse order so then-targets precede else-targets in RPO.
+            let s = succs[len - 1 - i];
+            if f.blocks.contains(s) && !seen[s.index()] {
+                seen[s.index()] = true;
                 stack.push((s, 0));
             }
         } else {
@@ -108,49 +148,54 @@ pub(crate) fn reachable_rpo(f: &Function) -> Vec<Block> {
 }
 
 pub(crate) fn canonicalize(f: &Function) -> Canon {
+    let nb = f.blocks.len();
     let mut post = reachable_rpo(f);
-    let seen: HashSet<Block> = post.iter().copied().collect();
+    let mut block_num = vec![u32::MAX; nb];
+    for (n, &b) in post.iter().enumerate() {
+        block_num[b.index()] = n as u32;
+    }
     // Unreachable blocks (and blocks outside the layout) print too —
     // the printer must not lose code on unverified modules. Appended
     // in entity-index order.
-    for b in f.blocks.keys() {
-        if !seen.contains(&b) {
-            post.push(b);
+    if post.len() < nb {
+        for b in f.blocks.keys() {
+            if block_num[b.index()] == u32::MAX {
+                block_num[b.index()] = post.len() as u32;
+                post.push(b);
+            }
         }
-    }
-    let mut block_num = HashMap::new();
-    for (n, &b) in post.iter().enumerate() {
-        block_num.insert(b, n as u32);
     }
     // Values: definition order along the canonical block order.
-    let mut value_num = HashMap::new();
+    let nv = f.values.len();
+    let mut value_num = vec![u32::MAX; nv];
     let mut next = 0u32;
     for &b in &post {
-        for v in f.vpool.get(f.blocks[b].params) {
-            value_num.entry(v).or_insert_with(|| {
-                let n = next;
+        for v in f.vpool.iter(f.blocks[b].params) {
+            let slot = &mut value_num[v.index()];
+            if *slot == u32::MAX {
+                *slot = next;
                 next += 1;
-                n
-            });
+            }
         }
         for &inst in &f.blocks[b].insts {
-            for v in f.vpool.get(f.insts[inst].results) {
-                value_num.entry(v).or_insert_with(|| {
-                    let n = next;
+            for v in f.vpool.iter(f.insts[inst].results) {
+                let slot = &mut value_num[v.index()];
+                if *slot == u32::MAX {
+                    *slot = next;
                     next += 1;
-                    n
-                });
+                }
             }
         }
     }
     // Any value not defined along the layout (raw-API orphans) still
     // needs a stable name.
-    for v in f.values.keys() {
-        value_num.entry(v).or_insert_with(|| {
-            let n = next;
-            next += 1;
-            n
-        });
+    if (next as usize) < nv {
+        for slot in &mut value_num {
+            if *slot == u32::MAX {
+                *slot = next;
+                next += 1;
+            }
+        }
     }
     Canon {
         blocks: post,
@@ -159,29 +204,36 @@ pub(crate) fn canonicalize(f: &Function) -> Canon {
     }
 }
 
-/// `(mut ptr, i64, mem.r0) -> f64` — shared by `fn` headers and `decl`s.
-pub(crate) fn render_sig(m: &Module, sig: SigId) -> String {
-    render_sig_data(m, &m.sigs[sig])
+fn write_sig(m: &Module, sig: SigId, out: &mut impl Write) -> std::fmt::Result {
+    write_sig_data(m, &m.sigs[sig], out)
 }
 
-fn render_sig_data(m: &Module, data: &crate::ir::SigData) -> String {
-    let params: Vec<String> = data
-        .params
-        .iter()
-        .map(|p| match p.mode.keyword() {
-            Some(kw) => format!("{kw} {}", m.types.display(p.ty)),
-            None => m.types.display(p.ty),
-        })
-        .collect();
-    let mut s = format!("({})", params.join(", "));
+fn write_sig_data(m: &Module, data: &crate::ir::SigData, out: &mut impl Write) -> std::fmt::Result {
+    out.write_str("(")?;
+    for (i, p) in data.params.iter().enumerate() {
+        if i > 0 {
+            out.write_str(", ")?;
+        }
+        if let Some(kw) = p.mode.keyword() {
+            out.write_str(kw)?;
+            out.write_str(" ")?;
+        }
+        m.types.write_display(out, p.ty)?;
+    }
+    out.write_str(")")?;
     if !data.results.is_empty() {
-        let res: Vec<String> = data.results.iter().map(|&t| m.types.display(t)).collect();
-        write!(s, " -> {}", res.join(", ")).unwrap();
+        out.write_str(" -> ")?;
+        for (i, &t) in data.results.iter().enumerate() {
+            if i > 0 {
+                out.write_str(", ")?;
+            }
+            m.types.write_display(out, t)?;
+        }
     }
     if let Some(fixed) = data.variadic {
-        write!(s, " variadic({fixed})").unwrap();
+        write!(out, " variadic({fixed})")?;
     }
-    s
+    Ok(())
 }
 
 fn render_decl_sig(m: &Module, sig: SigId) -> String {
@@ -194,49 +246,59 @@ fn render_decl_sig(m: &Module, sig: SigId) -> String {
             .take(fixed as usize)
             .collect();
     }
-    render_sig_data(m, &data)
-}
-
-fn render_args(canon: &Canon, args: &[Value]) -> String {
-    args.iter()
-        .map(|&v| canon.value(v))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn render_edge(canon: &Canon, f: &Function, bc: crate::ir::BlockCall) -> String {
-    let args = f.vpool.get(bc.args);
-    if args.is_empty() {
-        canon.block(bc.block)
-    } else {
-        format!("{}({})", canon.block(bc.block), render_args(canon, &args))
-    }
-}
-
-/// Render one instruction (no indentation, no trailing newline).
-pub(crate) fn render_inst(m: &Module, f: &Function, canon: &Canon, inst: Inst) -> String {
-    let data = &f.insts[inst];
-    let args = f.vpool.get(data.args);
-    let results = f.vpool.get(data.results);
     let mut s = String::new();
+    let _ = write_sig_data(m, &data, &mut s);
+    s
+}
+
+fn write_args(canon: &Canon, f: &Function, args: EntityList<Value>, skip: usize, out: &mut impl Write) -> std::fmt::Result {
+    for (i, v) in f.vpool.iter(args).skip(skip).enumerate() {
+        if i > 0 {
+            out.write_str(", ")?;
+        }
+        canon.write_value(out, v)?;
+    }
+    Ok(())
+}
+
+fn write_edge(canon: &Canon, f: &Function, bc: crate::ir::BlockCall, out: &mut impl Write) -> std::fmt::Result {
+    canon.write_block(out, bc.block)?;
+    if !bc.args.is_empty() {
+        out.write_str("(")?;
+        write_args(canon, f, bc.args, 0, out)?;
+        out.write_str(")")?;
+    }
+    Ok(())
+}
+
+/// Write one instruction (no indentation, no trailing newline) directly into `out`.
+fn write_inst(
+    m: &Module,
+    f: &Function,
+    canon: &Canon,
+    inst: Inst,
+    out: &mut impl Write,
+) -> std::fmt::Result {
+    let data = &f.insts[inst];
+    let args = data.args;
+    let results = data.results;
     if !results.is_empty() {
         // The memory family (token-minting) and reserved ops carry
         // explicit result types; everything else derives result types.
-        let rendered: Vec<String> = results
-            .iter()
-            .map(|&v| {
-                if data.op.explicit_results()
-                    || (data.op == Opcode::Load && m.types.is_union(f.value_ty(v)))
-                {
-                    format!("{}: {}", canon.value(v), m.types.display(f.value_ty(v)))
-                } else {
-                    canon.value(v)
-                }
-            })
-            .collect();
-        write!(s, "{} = ", rendered.join(", ")).unwrap();
+        let explicit = data.op.explicit_results();
+        for (i, v) in f.vpool.iter(results).enumerate() {
+            if i > 0 {
+                out.write_str(", ")?;
+            }
+            canon.write_value(out, v)?;
+            if explicit || (data.op == Opcode::Load && m.types.is_union(f.value_ty(v))) {
+                out.write_str(": ")?;
+                m.types.write_display(out, f.value_ty(v))?;
+            }
+        }
+        out.write_str(" = ")?;
     }
-    s.push_str(data.op.base_mnemonic());
+    out.write_str(data.op.base_mnemonic())?;
     // Mnemonic suffix.
     match data.op {
         Opcode::Iconst
@@ -249,33 +311,37 @@ pub(crate) fn render_inst(m: &Module, f: &Function, canon: &Canon, inst: Inst) -
         | Opcode::FtosiChk
         | Opcode::FtouiChk
         | Opcode::Load => {
-            if let Some(&r) = results.first() {
+            if let Some(r) = f.vpool.first(results) {
                 // wolf-lang#870: a union blob's type rides the result
                 // annotation (the suffix is one token).
                 if m.types.is_union(f.value_ty(r)) {
-                    s.push_str(".union");
+                    out.write_str(".union")?;
                 } else {
-                    write!(s, ".{}", m.types.display(f.value_ty(r))).unwrap();
+                    out.write_str(".")?;
+                    m.types.write_display(out, f.value_ty(r))?;
                 }
             }
         }
         Opcode::Store => {
-            if let Some(&a) = args.first() {
+            if let Some(a) = f.vpool.first(args) {
                 if m.types.is_union(f.value_ty(a)) {
-                    s.push_str(".union");
+                    out.write_str(".union")?;
                 } else {
-                    write!(s, ".{}", m.types.display(f.value_ty(a))).unwrap();
+                    out.write_str(".")?;
+                    m.types.write_display(out, f.value_ty(a))?;
                 }
             }
         }
         Opcode::Icmp => {
             if let Aux::IntCc(cc) = data.aux {
-                write!(s, ".{}", cc.mnemonic()).unwrap();
+                out.write_str(".")?;
+                out.write_str(cc.mnemonic())?;
             }
         }
         Opcode::Fcmp => {
             if let Aux::FloatCc(cc) = data.aux {
-                write!(s, ".{}", cc.mnemonic()).unwrap();
+                out.write_str(".")?;
+                out.write_str(cc.mnemonic())?;
             }
         }
         Opcode::Trap => {
@@ -284,7 +350,8 @@ pub(crate) fn render_inst(m: &Module, f: &Function, canon: &Canon, inst: Inst) -
             if let Aux::Trap(k) = data.aux
                 && k != crate::ops::TrapKind::Assert
             {
-                write!(s, ".{}", k.mnemonic()).unwrap();
+                out.write_str(".")?;
+                out.write_str(k.mnemonic())?;
             }
         }
         _ => {}
@@ -294,39 +361,42 @@ pub(crate) fn render_inst(m: &Module, f: &Function, canon: &Canon, inst: Inst) -
         // `iconst N`, and `region.foreign ROLE` (`430f5a4`): a bare immediate
         // with no operands to render beside it.
         Aux::Int(n) if matches!(data.op, Opcode::Iconst | Opcode::RegionForeign) => {
-            write!(s, " {n}").unwrap();
+            write!(out, " {n}")?;
         }
         Aux::FloatBits(bits) => {
-            let is_f32 = results.first().is_some_and(|&r| {
+            let is_f32 = f.vpool.first(results).is_some_and(|r| {
                 matches!(m.types.get(f.value_ty(r)), crate::types::TypeData::F32)
             });
             if is_f32 {
-                write!(s, " 0x{:08x}", bits as u32).unwrap();
+                write!(out, " 0x{:08x}", bits as u32)?;
             } else {
-                write!(s, " 0x{bits:016x}").unwrap();
+                write!(out, " 0x{bits:016x}")?;
             }
         }
         Aux::Bool(b) => {
-            write!(s, " {b}").unwrap();
+            write!(out, " {b}")?;
         }
         Aux::Scale(scale) => {
-            write!(s, " {}, {scale}", render_args(canon, &args)).unwrap();
+            out.write_str(" ")?;
+            write_args(canon, f, args, 0, out)?;
+            write!(out, ", {scale}")?;
         }
         Aux::Int(k) => {
             // agg.get field index.
-            write!(s, " {}, {k}", render_args(canon, &args)).unwrap();
+            out.write_str(" ")?;
+            write_args(canon, f, args, 0, out)?;
+            write!(out, ", {k}")?;
         }
         Aux::Callee(ef) => {
-            write!(
-                s,
-                " @{}({})",
-                f.ext_funcs[ef].name,
-                render_args(canon, &args)
-            )
-            .unwrap();
+            out.write_str(" @")?;
+            out.write_str(&f.ext_funcs[ef].name)?;
+            out.write_str("(")?;
+            write_args(canon, f, args, 0, out)?;
+            out.write_str(")")?;
             let sig = f.ext_funcs[ef].sig;
             if data.op == Opcode::Call && m.sigs[sig].variadic.is_some() {
-                write!(s, " : {}", render_sig(m, sig)).unwrap();
+                out.write_str(" : ")?;
+                write_sig(m, sig, out)?;
             }
         }
         Aux::Data(idx) => {
@@ -335,41 +405,47 @@ pub(crate) fn render_inst(m: &Module, f: &Function, canon: &Canon, inst: Inst) -
                 .get(idx as usize)
                 .map(|d| d.name.as_str())
                 .unwrap_or("?");
-            write!(s, " @{name}").unwrap();
+            out.write_str(" @")?;
+            out.write_str(name)?;
         }
         // `call.ind %f(%args…) : (…) -> …` — the sig rendered INLINE
         // by content (`18931bc` target 7a): the D8 hash input is this
         // printed form, and a raw `sigN` here would be its first
         // non-content byte.
         Aux::Sig(sig) => {
-            write!(
-                s,
-                " {}({}) : {}",
-                canon.value(args[0]),
-                render_args(canon, &args[1..]),
-                render_sig(m, sig)
-            )
-            .unwrap();
+            out.write_str(" ")?;
+            canon.write_value(out, f.vpool.at(args, 0))?;
+            out.write_str("(")?;
+            write_args(canon, f, args, 1, out)?;
+            out.write_str(") : ")?;
+            write_sig(m, sig, out)?;
         }
         Aux::Jump(bc) => {
-            write!(s, " {}", render_edge(canon, f, bc)).unwrap();
+            out.write_str(" ")?;
+            write_edge(canon, f, bc, out)?;
         }
         Aux::Br(t, e) => {
-            write!(
-                s,
-                " {}, {}, {}",
-                render_args(canon, &args),
-                render_edge(canon, f, t),
-                render_edge(canon, f, e)
-            )
-            .unwrap();
+            out.write_str(" ")?;
+            write_args(canon, f, args, 0, out)?;
+            out.write_str(", ")?;
+            write_edge(canon, f, t, out)?;
+            out.write_str(", ")?;
+            write_edge(canon, f, e, out)?;
         }
         Aux::None | Aux::IntCc(_) | Aux::FloatCc(_) | Aux::Trap(_) => {
             if !args.is_empty() {
-                write!(s, " {}", render_args(canon, &args)).unwrap();
+                out.write_str(" ")?;
+                write_args(canon, f, args, 0, out)?;
             }
         }
     }
+    Ok(())
+}
+
+/// Render one instruction (no indentation, no trailing newline).
+pub(crate) fn render_inst(m: &Module, f: &Function, canon: &Canon, inst: Inst) -> String {
+    let mut s = String::new();
+    let _ = write_inst(m, f, canon, inst, &mut s);
     s
 }
 
@@ -378,95 +454,160 @@ pub(crate) fn render_fact(canon: &Canon, fact: &FactData) -> String {
     let mut s = String::from("fact ");
     match fact.kind {
         crate::facts::FactKind::Noalias(a, b) => {
-            write!(s, "noalias {} {}", canon.value(a), canon.value(b)).unwrap();
+            s.push_str("noalias ");
+            let _ = canon.write_value(&mut s, a);
+            s.push(' ');
+            let _ = canon.write_value(&mut s, b);
         }
         crate::facts::FactKind::Deref(v, size) => {
-            write!(s, "deref {} ", canon.value(v)).unwrap();
+            s.push_str("deref ");
+            let _ = canon.write_value(&mut s, v);
+            s.push(' ');
             match size {
-                DerefSize::Const(n) => write!(s, "{n}").unwrap(),
+                DerefSize::Const(n) => {
+                    let _ = write!(s, "{n}");
+                }
                 DerefSize::Scaled { elem, count } => {
-                    write!(s, "{elem}x{}", canon.value(count)).unwrap();
+                    let _ = write!(s, "{elem}x");
+                    let _ = canon.write_value(&mut s, count);
                 }
             }
         }
         crate::facts::FactKind::Range(v, lo, hi) => {
-            write!(s, "range {} {lo}..={hi}", canon.value(v)).unwrap();
+            s.push_str("range ");
+            let _ = canon.write_value(&mut s, v);
+            let _ = write!(s, " {lo}..={hi}");
         }
         crate::facts::FactKind::Region(v, r) => {
-            write!(s, "region {} {r}", canon.value(v)).unwrap();
+            s.push_str("region ");
+            let _ = canon.write_value(&mut s, v);
+            let _ = write!(s, " {r}");
         }
         crate::facts::FactKind::Frozen(v) => {
-            write!(s, "frozen {}", canon.value(v)).unwrap();
+            s.push_str("frozen ");
+            let _ = canon.write_value(&mut s, v);
         }
     }
     match fact.just {
-        Just::Theorem(t) => write!(s, " : {}", t.tag()).unwrap(),
+        Just::Theorem(t) => {
+            s.push_str(" : ");
+            s.push_str(t.tag());
+        }
         Just::DefOp => s.push_str(" : op"),
-        Just::Op(v) => write!(s, " : op {}", canon.value(v)).unwrap(),
-        Just::Summary(d) => write!(s, " : summary.{d:016x}").unwrap(),
-        Just::Guard(v) => write!(s, " : guard {}", canon.value(v)).unwrap(),
+        Just::Op(v) => {
+            s.push_str(" : op ");
+            let _ = canon.write_value(&mut s, v);
+        }
+        Just::Summary(d) => {
+            let _ = write!(s, " : summary.{d:016x}");
+        }
+        Just::Guard(v) => {
+            s.push_str(" : guard ");
+            let _ = canon.write_value(&mut s, v);
+        }
     }
     s
 }
 
-/// Render one function in canonical form.
-pub(crate) fn print_function(m: &Module, f: &Function) -> String {
+/// Write one function in canonical form directly to `out`, optionally
+/// overriding its name and export flag (for zero-clone D8 normalization).
+pub(crate) fn write_function(
+    m: &Module,
+    f: &Function,
+    name_override: Option<&str>,
+    export_override: Option<bool>,
+    out: &mut impl Write,
+) -> std::fmt::Result {
     let canon = canonicalize(f);
-    let mut out = String::new();
-    let export = match (f.export, f.ret_ext) {
+    // wolf-lang#576 [abi.link.section]: the placement is canonical text.
+    if let Some(sec) = &f.section {
+        out.write_str("section \"")?;
+        write_escaped_bytes(sec.as_bytes(), out)?;
+        out.write_str("\" ")?;
+    }
+    let is_export = export_override.unwrap_or(f.export);
+    let export = match (is_export, f.ret_ext) {
         (false, _) => "",
         (true, crate::ir::Mode::Sext) => "export sext ",
         (true, crate::ir::Mode::Zext) => "export zext ",
         (true, _) => "export ",
     };
+    out.write_str(export)?;
     // c28 [ct.attr.carry]: the constant-time contract is canonical
     // text — `consttime(i, j)` lists the SECRET signature params.
-    let ct = match &f.consttime {
-        None => String::new(),
-        Some(c) => format!(
-            "consttime({}) ",
-            c.secret_params
-                .iter()
-                .map(|i| i.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    };
-    // wolf-lang#576 [abi.link.section]: the placement is canonical text.
-    let section = match &f.section {
-        None => String::new(),
-        Some(sec) => format!("section \"{}\" ", escape_bytes(sec.as_bytes())),
-    };
-    writeln!(
-        out,
-        "{section}{export}{ct}fn @{}{} {{",
-        f.name,
-        render_sig(m, f.sig)
-    )
-    .unwrap();
+    if let Some(c) = &f.consttime {
+        out.write_str("consttime(")?;
+        for (i, &p) in c.secret_params.iter().enumerate() {
+            if i > 0 {
+                out.write_str(", ")?;
+            }
+            write!(out, "{p}")?;
+        }
+        out.write_str(") ")?;
+    }
+    out.write_str("fn @")?;
+    out.write_str(name_override.unwrap_or(&f.name))?;
+    write_sig(m, f.sig, out)?;
+    out.write_str(" {\n")?;
     // Facts, sorted by rendered line — deterministic and diff-stable.
-    let mut fact_lines: Vec<String> = f.facts.values().map(|fd| render_fact(&canon, fd)).collect();
-    fact_lines.sort();
-    for line in fact_lines {
-        writeln!(out, "  {line}").unwrap();
+    if !f.facts.is_empty() {
+        let mut fact_lines: Vec<String> = f
+            .facts
+            .values()
+            .map(|fd| render_fact(&canon, fd))
+            .collect();
+        fact_lines.sort();
+        for line in fact_lines {
+            out.write_str("  ")?;
+            out.write_str(&line)?;
+            out.write_str("\n")?;
+        }
     }
     for &b in &canon.blocks {
-        let params = f.vpool.get(f.blocks[b].params);
-        if params.is_empty() {
-            writeln!(out, "{}:", canon.block(b)).unwrap();
-        } else {
-            let ps: Vec<String> = params
-                .iter()
-                .map(|&v| format!("{}: {}", canon.value(v), m.types.display(f.value_ty(v))))
-                .collect();
-            writeln!(out, "{}({}):", canon.block(b), ps.join(", ")).unwrap();
+        let params = f.blocks[b].params;
+        canon.write_block(out, b)?;
+        if !params.is_empty() {
+            out.write_str("(")?;
+            for (i, v) in f.vpool.iter(params).enumerate() {
+                if i > 0 {
+                    out.write_str(", ")?;
+                }
+                canon.write_value(out, v)?;
+                out.write_str(": ")?;
+                m.types.write_display(out, f.value_ty(v))?;
+            }
+            out.write_str(")")?;
         }
+        out.write_str(":\n")?;
         for &inst in &f.blocks[b].insts {
-            writeln!(out, "  {}", render_inst(m, f, &canon, inst)).unwrap();
+            out.write_str("  ")?;
+            write_inst(m, f, &canon, inst, out)?;
+            out.write_str("\n")?;
         }
     }
-    out.push_str("}\n");
+    out.write_str("}\n")
+}
+
+/// Render one function in canonical form.
+pub(crate) fn print_function(m: &Module, f: &Function) -> String {
+    let mut out = String::new();
+    let _ = write_function(m, f, None, None, &mut out);
     out
+}
+
+fn write_escaped_bytes(bytes: &[u8], out: &mut impl Write) -> std::fmt::Result {
+    for &b in bytes {
+        match b {
+            b'"' => out.write_str("\\\"")?,
+            b'\\' => out.write_str("\\\\")?,
+            b'\n' => out.write_str("\\n")?,
+            b'\t' => out.write_str("\\t")?,
+            b'\r' => out.write_str("\\r")?,
+            0x20..=0x7e => out.write_char(b as char)?,
+            _ => write!(out, "\\x{b:02x}")?,
+        }
+    }
+    Ok(())
 }
 
 /// Escape data bytes for the canonical `data @name = "…"` form:
@@ -475,19 +616,7 @@ pub(crate) fn print_function(m: &Module, f: &Function) -> String {
 /// bytes, not text).
 pub(crate) fn escape_bytes(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() + 2);
-    for &b in bytes {
-        match b {
-            b'"' => s.push_str("\\\""),
-            b'\\' => s.push_str("\\\\"),
-            b'\n' => s.push_str("\\n"),
-            b'\t' => s.push_str("\\t"),
-            b'\r' => s.push_str("\\r"),
-            0x20..=0x7e => s.push(b as char),
-            _ => {
-                write!(s, "\\x{b:02x}").unwrap();
-            }
-        }
-    }
+    let _ = write_escaped_bytes(bytes, &mut s);
     s
 }
 

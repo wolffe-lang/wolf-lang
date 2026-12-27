@@ -66,7 +66,9 @@ use crate::ops::Opcode;
 
 /// The D8 content hash of one body: normalized, name-erased.
 pub fn body_hash(m: &Module, f: &Function) -> String {
-    crate::hash::sha256_hex(normal_form(m, f).as_bytes())
+    let mut hasher = crate::hash::Sha256::new();
+    let _ = crate::print::write_function(m, f, Some("$"), Some(false), &mut hasher);
+    hasher.finish_hex()
 }
 
 /// The exact bytes [`body_hash`] hashes — the debugging surface (and
@@ -75,10 +77,9 @@ pub fn normal_form(m: &Module, f: &Function) -> String {
     // The printer renders the header from the function's own name and
     // export flag; erase both, keep the signature (a body is only the
     // same body at the same signature).
-    let mut anon = f.clone();
-    anon.name = "$".to_string();
-    anon.export = false;
-    crate::print::print_function(m, &anon)
+    let mut out = String::new();
+    let _ = crate::print::write_function(m, f, Some("$"), Some(false), &mut out);
+    out
 }
 
 /// What one dedup run did.
@@ -110,6 +111,15 @@ impl DedupStats {
 /// representative of a class is its lexicographically smallest
 /// mergeable name (never a wall-clock or arena-order choice).
 pub fn dedup(m: &mut Module) -> DedupStats {
+    dedup_with_hashes(m).0
+}
+
+/// [`dedup`], also returning the pre-merge `.mono.` unique-body count
+/// (`instantiations_unique`) and the D8 content hashes of every surviving
+/// function whose body `retarget` did not modify.
+pub(crate) fn dedup_with_hashes(
+    m: &mut Module,
+) -> (DedupStats, Option<usize>, HashMap<String, String>) {
     let mut stats = DedupStats::default();
     // Address-taken names: a `func.addr` anywhere pins the identity.
     let mut pinned: BTreeSet<String> = BTreeSet::new();
@@ -136,15 +146,24 @@ pub fn dedup(m: &mut Module) -> DedupStats {
     // Classes: content hash → mergeable member names (sorted).
     let mut classes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut all_hashes: BTreeSet<String> = BTreeSet::new();
+    let mut mono_hashes: BTreeSet<String> = BTreeSet::new();
+    let mut any_mono = false;
+    let mut body_hashes: HashMap<String, String> = HashMap::with_capacity(m.funcs.len());
     for (_, f) in m.funcs.iter() {
         stats.bodies_seen += 1;
         let h = body_hash(m, f);
+        if f.name.contains(".mono.") {
+            any_mono = true;
+            mono_hashes.insert(h.clone());
+        }
         all_hashes.insert(h.clone());
+        body_hashes.insert(f.name.clone(), h.clone());
         if f.export || f.cold || f.name == "main" || pinned.contains(&f.name) {
             continue;
         }
         classes.entry(h).or_default().push(f.name.clone());
     }
+    let inst_unique = any_mono.then_some(mono_hashes.len());
     stats.bodies_unique = all_hashes.len();
     // rename: merged name → representative name.
     let mut rename: BTreeMap<String, String> = BTreeMap::new();
@@ -159,11 +178,18 @@ pub fn dedup(m: &mut Module) -> DedupStats {
         }
     }
     if rename.is_empty() {
-        return stats;
+        return (stats, inst_unique, body_hashes);
     }
     stats.bodies_merged = rename.len();
+    for dup in rename.keys() {
+        body_hashes.remove(dup);
+    }
     for id in m.funcs.keys().collect::<Vec<_>>() {
-        stats.sites_retargeted += retarget(&mut m.funcs[id], &rename);
+        let moved = retarget(&mut m.funcs[id], &rename);
+        if moved > 0 {
+            stats.sites_retargeted += moved;
+            body_hashes.remove(&m.funcs[id].name);
+        }
     }
     // Drop the merged bodies. FuncIds are positional and nothing keys
     // on them across a Module (callees resolve by NAME), so the table
@@ -175,7 +201,7 @@ pub fn dedup(m: &mut Module) -> DedupStats {
             m.funcs.push(f.clone());
         }
     }
-    stats
+    (stats, inst_unique, body_hashes)
 }
 
 /// Rewrite `f`'s callee table through `rename`, deduplicating the
@@ -229,4 +255,30 @@ pub fn instantiations_unique(m: &Module) -> Option<usize> {
         }
     }
     any.then_some(classes.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_body_hash_matches_normal_form_and_cloned_print() {
+        let src = "export sext consttime(0) fn @foo(i64, i64) -> i64 {\n\
+                     fact range %0 0..=10 : op\n\
+                   b0(%0: i64, %1: i64):\n  \
+                     %2 = iadd.chk %0, %1\n  \
+                     ret %2\n\
+                   }\n";
+        let m = crate::parse_module(src).expect("parses");
+        let f = m.funcs.values().next().expect("one func");
+        let mut cloned = f.clone();
+        cloned.name = "$".to_string();
+        cloned.export = false;
+        let expected_text = crate::print::print_function(&m, &cloned);
+        assert_eq!(normal_form(&m, f), expected_text);
+        assert_eq!(
+            body_hash(&m, f),
+            crate::hash::sha256_hex(expected_text.as_bytes())
+        );
+    }
 }
