@@ -1423,7 +1423,7 @@ impl<'t> Machine<'t> {
     /// (`[conc.task.spawn]`), so the task frees it at its end.
     pub(super) fn call_closure(&mut self, cid: usize, args: Vec<Value>, owns: bool) -> E<Value> {
         if self.frames.len() > CALL_DEPTH_BUDGET {
-            return Err(Stop::Budget("call depth budget exhausted"));
+            return Err(Stop::Guard("call depth budget exhausted"));
         }
         let inst = &self.closures[cid];
         let node = inst.node;
@@ -1846,7 +1846,7 @@ impl<'t> Machine<'t> {
         let span = self.sched.par_jobs[job].span;
         // The chunk's frame: `call_fn_value` reads its caller's depth.
         for index in lo..hi {
-            self.tick()?;
+            self.tick(span)?;
             let item = self.sched.par_jobs[job].items[index].clone();
             match self.call_fn_value(&f, vec![item], span)? {
                 v @ Value::ErrTag { .. } => return Ok(v),

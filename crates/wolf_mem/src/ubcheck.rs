@@ -317,6 +317,70 @@ impl Default for Budget {
     }
 }
 
+/// Effective limits. `None` lifts only the named execution budget.
+#[derive(Debug, Clone, Copy)]
+pub struct BudgetLimits {
+    pub steps: Option<u64>,
+    pub mem_bytes: Option<u64>,
+}
+
+impl From<Budget> for BudgetLimits {
+    fn from(value: Budget) -> Self {
+        Self {
+            steps: Some(value.steps),
+            mem_bytes: Some(value.mem_bytes),
+        }
+    }
+}
+
+impl Default for BudgetLimits {
+    fn default() -> Self {
+        Budget::default().into()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetKind {
+    Steps,
+    Allocation,
+}
+
+impl BudgetKind {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Steps => "step budget exhausted",
+            Self::Allocation => "shadow-memory budget exhausted",
+        }
+    }
+}
+
+/// The counters before admitting the operation that would exceed a limit.
+#[derive(Debug, Clone, Copy)]
+pub struct BudgetStop {
+    pub kind: BudgetKind,
+    pub steps_used: u64,
+    pub allocation_bytes_used: u64,
+    pub limits: BudgetLimits,
+    pub requested_bytes: Option<u64>,
+    pub span: Option<Span>,
+}
+
+/// An honest refusal; budget counters are attached only to budget stops.
+#[derive(Debug)]
+pub struct RunRefusal {
+    pub reason: NotYet,
+    pub budget: Option<Box<BudgetStop>>,
+}
+
+impl From<NotYet> for RunRefusal {
+    fn from(reason: NotYet) -> Self {
+        Self {
+            reason,
+            budget: None,
+        }
+    }
+}
+
 /// Where a checked run's program output goes AS IT IS WRITTEN (s250,
 /// wolf-lang#810's `--nocapture`). The machine always captures — the
 /// verdict, the record and a failing test's report read the capture —
@@ -698,7 +762,8 @@ enum Stop {
     Trap(TrapInfo),
     Ub(UbFinding),
     Refuse(NotYet),
-    Budget(&'static str),
+    Budget(BudgetStop),
+    Guard(&'static str),
     /// `os_exit(code)` (s40): the program asked to stop — an ordinary
     /// exit verdict, not a trap. Defers do NOT run (the documented
     /// `os.exit` contract: immediate termination; native calls the
@@ -708,6 +773,16 @@ enum Stop {
     /// run is ending — the task unwinds without running user code (no
     /// `defer` runs on a `Stop`). Never a verdict: a task's own end.
     Killed,
+}
+
+impl Stop {
+    /// Attribute an allocation refusal to its innermost evaluating site.
+    fn at(mut self, span: Span) -> Self {
+        if let Self::Budget(stop) = &mut self {
+            stop.span.get_or_insert(span);
+        }
+        self
+    }
 }
 
 /// Control flow out of an expression.
@@ -1830,7 +1905,7 @@ struct Machine<'t> {
     t0: std::time::Instant,
     steps: u64,
     mem_used: u64,
-    budget: Budget,
+    budget: BudgetLimits,
     in_defer: bool,
     /// kw09 (`[mem.static]`): module state as ordinary memory — one
     /// slot per module `const`/`let`/`var` with a static value, started
@@ -2084,19 +2159,39 @@ impl<'t> Machine<'t> {
         }))
     }
 
-    fn tick(&mut self) -> E<()> {
-        self.steps += 1;
-        if self.steps > self.budget.steps {
-            return Err(Stop::Budget("step budget exhausted"));
+    fn budget_stop(
+        &self,
+        kind: BudgetKind,
+        span: Option<Span>,
+        requested_bytes: Option<u64>,
+    ) -> Stop {
+        Stop::Budget(BudgetStop {
+            kind,
+            steps_used: self.steps,
+            allocation_bytes_used: self.mem_used,
+            limits: self.budget,
+            requested_bytes,
+            span,
+        })
+    }
+
+    fn tick(&mut self, span: Span) -> E<()> {
+        if self.budget.steps.is_some_and(|limit| self.steps >= limit) {
+            return Err(self.budget_stop(BudgetKind::Steps, Some(span), None));
         }
+        self.steps = self.steps.saturating_add(1);
         Ok(())
     }
 
     fn charge_mem(&mut self, bytes: u64) -> E<()> {
-        self.mem_used += bytes;
-        if self.mem_used > self.budget.mem_bytes {
-            return Err(Stop::Budget("shadow-memory budget exhausted"));
+        if self
+            .budget
+            .mem_bytes
+            .is_some_and(|limit| bytes > limit.saturating_sub(self.mem_used))
+        {
+            return Err(self.budget_stop(BudgetKind::Allocation, None, Some(bytes)));
         }
+        self.mem_used = self.mem_used.saturating_add(bytes);
         Ok(())
     }
 
@@ -2389,7 +2484,7 @@ impl<'t> Machine<'t> {
         exposed: bool,
         span: Span,
     ) -> E<usize> {
-        self.charge_mem(size)?;
+        self.charge_mem(size).map_err(|stop| stop.at(span))?;
         // The region's own ledger (s131, #187): attribution follows
         // the allocation's region, the way the native arena charges
         // the region that was ambient at the allocation site — and
@@ -3012,6 +3107,20 @@ pub fn run_checked_with_opts(
     seed: u64,
     opts: RunOpts<'_>,
 ) -> Result<RunOutcome, NotYet> {
+    run_checked_with_limits(pkg, tc, budget.into(), stdin, entry, seed, opts)
+        .map_err(|err| err.reason)
+}
+
+/// Run with optional limits and retain structured refusal details.
+pub fn run_checked_with_limits(
+    pkg: &Package,
+    tc: &Typecheck,
+    budget: BudgetLimits,
+    stdin: &str,
+    entry: &str,
+    seed: u64,
+    opts: RunOpts<'_>,
+) -> Result<RunOutcome, RunRefusal> {
     // #382: the machine runs on a thread whose stack it sizes itself,
     // never on its caller's. The call-depth budget is a depth the
     // machine ALLOWS, so reaching it must answer `unsupported` on every
@@ -3116,7 +3225,7 @@ pub const CHECKED_STACK_BYTES: usize = 64 << 20;
 fn run_checked_fn_here<'t>(
     pkg: &'t Package,
     tc: &'t Typecheck,
-    budget: Budget,
+    budget: BudgetLimits,
     stdin: &str,
     entry: &str,
     seed: u64,
@@ -3125,14 +3234,14 @@ fn run_checked_fn_here<'t>(
         std::sync::Arc<tasks::Hub<'t>>,
         std::sync::mpsc::Sender<tasks::SpawnReq<'t>>,
     )>,
-) -> Result<RunOutcome, NotYet> {
+) -> Result<RunOutcome, RunRefusal> {
     let root_span = pkg.files[0].parse.root.span;
     // kw09 (`[abi.link.section]`, `[abi.link.extern]`): this machine
     // has no image and no link, so a program that places a section or
     // names a link-time symbol is refused by name — never run as if the
     // attribute or the symbol were absent.
     if let Some(nyc) = link_refusal(pkg) {
-        return Err(nyc);
+        return Err(nyc.into());
     }
     // kw09 (`[mem.static.3]`): module state of a type that is not
     // static data yet has no value here, read or not — refused by
@@ -3147,12 +3256,13 @@ fn run_checked_fn_here<'t>(
                 return Err(NotYet {
                     construct: "module state of a type that is not static data ([mem.static.3])",
                     span: g.name_span,
-                });
+                }
+                .into());
             }
         }
     }
     if let Some(reason) = wolf_sema::traits::generic_trait_collision(&tc.sigs) {
-        return Err(reason);
+        return Err(reason.into());
     }
     let mut m = Machine::new(pkg, tc);
     m.budget = budget;
@@ -3175,7 +3285,8 @@ fn run_checked_fn_here<'t>(
                     "checked execution without the requested entry fn"
                 },
                 span: root_span,
-            });
+            }
+            .into());
         }
     };
     // A parameter-carrying entry has no argument source; refuse rather
@@ -3188,7 +3299,8 @@ fn run_checked_fn_here<'t>(
         return Err(NotYet {
             construct: "a test entry with parameters (only zero-parameter tests run)",
             span: ctx.node.span,
-        });
+        }
+        .into());
     }
     let ran = m.call_body(main, Vec::new());
     // s226 (`[conc.task.root]`): whatever is still alive under the root
@@ -3236,10 +3348,18 @@ fn run_checked_fn_here<'t>(
             stdout: String::from_utf8_lossy(&m.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&m.stderr).into_owned(),
         }),
-        Err(Stop::Refuse(nyc)) => Err(nyc),
-        Err(Stop::Budget(what)) => Err(NotYet {
+        Err(Stop::Refuse(nyc)) => Err(nyc.into()),
+        Err(Stop::Guard(what)) => Err(NotYet {
             construct: what,
             span: root_span,
+        }
+        .into()),
+        Err(Stop::Budget(stop)) => Err(RunRefusal {
+            reason: NotYet {
+                construct: stop.kind.reason(),
+                span: stop.span.unwrap_or(root_span),
+            },
+            budget: Some(Box::new(stop)),
         }),
         // `os_exit` (s40): everything printed so far stands; the code
         // is the verdict.
@@ -3386,7 +3506,7 @@ impl<'t> Machine<'t> {
             t0: std::time::Instant::now(),
             steps: 0,
             mem_used: 0,
-            budget: Budget::default(),
+            budget: BudgetLimits::default(),
             in_defer: false,
             statics: Vec::new(),
             static_slots: HashMap::new(),
@@ -3570,7 +3690,7 @@ impl<'t> Machine<'t> {
     /// declaration order).
     fn call_body(&mut self, body: usize, args: Vec<Value>) -> E<Value> {
         if self.frames.len() > CALL_DEPTH_BUDGET {
-            return Err(Stop::Budget("call depth budget exhausted"));
+            return Err(Stop::Guard("call depth budget exhausted"));
         }
         let ctx = self.ctxs[body].as_ref().expect("callable body has ctx");
         let node = ctx.node;
@@ -4341,7 +4461,7 @@ impl<'t> Machine<'t> {
         let stmts: Vec<&'t GreenNode> = b.statements().collect();
         let last = stmts.len().saturating_sub(1);
         for (i, stmt) in stmts.into_iter().enumerate() {
-            self.tick()?;
+            self.tick(stmt.span)?;
             match stmt.kind {
                 SyntaxKind::ExprStmt => {
                     let d = ExprStmt::cast(stmt).expect("kind");
@@ -4909,7 +5029,11 @@ impl<'t> Machine<'t> {
     }
 
     fn eval_expr(&mut self, e: &'t GreenNode) -> E<Flow> {
-        self.tick()?;
+        self.tick(e.span)?;
+        self.eval_expr_after_tick(e).map_err(|stop| stop.at(e.span))
+    }
+
+    fn eval_expr_after_tick(&mut self, e: &'t GreenNode) -> E<Flow> {
         match e.kind {
             SyntaxKind::LiteralExpr => Ok(Flow::Val(self.literal(e)?)),
             SyntaxKind::StringExpr => self.eval_string(e),
@@ -5146,7 +5270,7 @@ impl<'t> Machine<'t> {
             SyntaxKind::LoopExpr => {
                 let d = wolf_ast::LoopExpr::cast(e).expect("kind");
                 loop {
-                    self.tick()?;
+                    self.tick(e.span)?;
                     if let Some(b) = d.body() {
                         match self.eval_block(b, false)? {
                             Flow::Break => break,
@@ -5890,7 +6014,7 @@ impl<'t> Machine<'t> {
             return self.eval_while_plain(e);
         };
         loop {
-            self.tick()?;
+            self.tick(e.span)?;
             self.push_scope();
             let flow = (|| {
                 for binding in wolf_ast::binding_binders(header) {
@@ -5924,7 +6048,7 @@ impl<'t> Machine<'t> {
     fn eval_while_plain(&mut self, e: &'t GreenNode) -> E<Flow> {
         let d = WhileExpr::cast(e).expect("kind");
         loop {
-            self.tick()?;
+            self.tick(e.span)?;
             let cond = match d.condition() {
                 Some(c) => val!(self.eval(c)),
                 None => Value::Bool(false),
@@ -6130,7 +6254,7 @@ impl<'t> Machine<'t> {
                     None => break,
                 },
             };
-            self.tick()?;
+            self.tick(e.span)?;
             let mut local = None;
             let item = match own {
                 crate::forcopy::OwnCopy::Element => item,
