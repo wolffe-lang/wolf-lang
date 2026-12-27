@@ -152,8 +152,9 @@ fn build(entry: &Path, dir: &Path, stem: &str, release: bool) -> Option<PathBuf>
 /// The checked machine answers `os_fork` with `unsupported` on every host
 /// (ruling #95 R4 C), the row a program meets on windows: `main.lu` prints
 /// it and ends 1, as a native windows binary does. lupin 0.1.54 does not
-/// resolve the name; a newer lupin refuses it by name. Neither forks the
-/// process it runs in.
+/// resolve the name; a newer lupin refuses it by name, and on windows, which
+/// has no fork to refuse, answers the row itself. Neither forks the process
+/// it runs in.
 #[test]
 fn the_checked_machine_answers_unsupported_and_lupin_refuses() {
     let dir = scratch("machines");
@@ -193,6 +194,14 @@ fn the_checked_machine_answers_unsupported_and_lupin_refuses() {
         "REPORT lupin {} on main.lu: {} {}",
         obs.version, obs.verdict, obs.reason
     ));
+    if cfg!(windows) && obs.version != PRE_MIRROR_LUPIN {
+        assert_eq!(
+            (obs.verdict.as_str(), obs.stdout.as_str()),
+            ("exit(1)", "fork: unsupported\n"),
+            "lupin answers os_fork as the compiler does on windows: {obs:?}"
+        );
+        return;
+    }
     assert_eq!(obs.verdict, "unsupported", "lupin refuses os_fork: {obs:?}");
     assert!(
         obs.reason.contains("`os_fork`"),
