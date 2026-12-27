@@ -549,19 +549,31 @@ AAPCS64, win64, Apple arm64 deltas).
   `corpus/memory/extern_c_outside_unsafe.lu`, and `c_membrane_link.rs`,
   where wolf calls 14 C functions and two of them write through wolf
   pointers.
-- `[abi.c.import.own]` **A block that C's allocator returns is C's.** It
-  lives from the call until `c.free`, and no region owns it, whichever
-  region is current at the call. So nothing that happens to a region
-  happens to the block: the region's end does not free it
+- `[abi.c.import.own]` **Memory that C allocates is C's.** No region owns
+  it, whichever region is current at the call that returned it, and
+  nothing makes it a region's later. So nothing that happens to a region
+  happens to it: the region's end does not free it
   (`[mem.region.intra.2]`), a freeze leaves it writable
   (`[mem.region.freeze.1]`), no ledger counts it
-  (`[mem.region.account.1]`) and no cap bounds it (`[mem.region.cap.1]`).
-  A cast of its address to an integer and back does not change who owns
-  it (`[mem.prov.expose]`). `c.free` ends the block, inside a region or
+  (`[mem.region.account.1]`), no cap bounds it (`[mem.region.cap.1]`), and
+  `borrow r from p` on it is a false claim for every `r`
+  (`[mem.unsafe.door]`, row P6). It lives as long as the C interface says:
+  a block from `c.malloc` or `c.calloc` until `c.free`, inside a region or
   not, and an access after that is undefined (`[mem.ub]` rows P1 and L2).
   A block that is never freed is a leak, which is defined
   (`[mem.ub.defined]`). A library may therefore ask for a block when it
   first needs one and keep it, whatever region its caller is in.
+  **The owner is the owner of the memory a pointer points into; no call
+  changes it.** wolf cannot know which C function allocates, so the rule
+  asks where a returned pointer points and never which function returned
+  it. A pointer C returns into memory a region owns (`memset` answers its
+  argument, `memchr` a place inside it) points into that region's memory,
+  as the pointer it was given does: the borrow from it holds, and it ends
+  with the region. One into a module's `var` is into module state
+  (`[mem.static.2]`). One that points anywhere else is C's. A cast of an
+  address to an integer and back changes no owner either
+  (`[mem.prov.expose]`). The checked machine holds this for the C
+  functions it models and refuses any other by name.
   Witnesses: `corpus/memory/c_block_outlives_region.lu`,
   `corpus/memory/c_block_read_after_free.lu` (`trap(ub)`), and
   `crates/wolf_driver/tests/c_block_lanes.rs`.
