@@ -75,6 +75,13 @@ rejects unknown *events*.
   named). A `pass` with this key is green on the native tier, not
   checked. `--no-native-fallback` turns the refusal into the verdict
   (`unsupported`) instead, and the key is absent.
+- `x-checked-budget` (object, optional): the checked run stopped at a
+  step or byte limit. It records `kind`, `steps_used`, `steps_limit`,
+  `allocation_bytes_used`, `allocation_bytes_limit`, `requested_bytes`
+  for a refused allocation, and the stopping `file`, `line`, `col`,
+  and `span` where known. Unlimited limits are `null`. The object is
+  also present when a native fallback supplies the verdict; it describes
+  the checked run, not the native one.
 - `stdout`, `stderr` (strings): present when `status != "pass"`, and
   under `--nocapture` on every test, a passing one too (wolf-lang#825,
   wolf-lang#810: the record a passing test's `SKIP:` lines are counted
@@ -103,6 +110,10 @@ function in isolation, including a `test_*` function in a file with its
 own `main`. They cannot combine with `--schedules`, `--replay` or
 `--no-native-fallback`; such combinations exit 2. A tier unavailable on
 the host remains an explicit failure or refusal, never a checked pass.
+For checked tests (including `wolf test --doc`), `--steps=N|none` and
+`--alloc=N|none` (bytes) override the respective defaults of 20,000,000
+steps and 256 MiB. The options don't change the native fallback policy
+and cannot be combined with `--native` or `--release`.
 Extra assertion-reporting code is emitted only for test executables;
 ordinary builds and freestanding trap hooks keep their previous ABI.
 

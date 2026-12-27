@@ -204,6 +204,7 @@ exit code is the program's.",
         usage: &[
             "test [<dir>|<file.lu>]… [--std-root <dir>] [--deny-warnings]",
             "[--error-limit=N] [--json] [--nocapture] [--no-native-fallback] [--native|--release]",
+            "[--steps=N|none] [--alloc=N|none]",
             "[-q|--quiet] [--timings|--timings=json:<file>]",
         ],
         about: "\
@@ -219,7 +220,11 @@ checked machine refused a construct). Exit codes: 0 every test passed,
 
 Tests run on the checked machine by default. `--native` and `--release`
 select a compiled tier for every test, including `test_*` functions;
-they cannot combine with scheduling flags or `--no-native-fallback`.
+they cannot combine with scheduling flags, `--no-native-fallback`, or
+checked-machine budgets. `--steps=N|none` and `--alloc=N|none` (bytes)
+apply to checked tests and doctests. The defaults are 20,000,000 steps
+and 256 MiB. Each flag takes an unsigned decimal or `none`, which
+lifts only that limit. A refusal reports the counters and its site.
 Assertion failures print their message and site after `FAILED`, and an
 equality condition prints both already-evaluated values. `--json` keeps
 these in the optional `assertion` object; passing output is unchanged.
@@ -446,6 +451,7 @@ beside `wolf` itself); the compiler never links a C frontend.",
             "conform-run <file.lu> [--phase=<p>] [--seed=N] [--json]",
             "[--error-format=human|json] [--dump=regions|cfg|wir] [--zstats]",
             "[--checked [--argv-hex=HEX ...]] [--native] [--release] [--std-root <dir>]",
+            "[--steps=N|none] [--alloc=N|none]",
             "[--deny-warnings]",
         ],
         about: "\
@@ -460,6 +466,12 @@ repeat it in argv order, with argv[0] first (an empty HEX is an empty
 argument). Only hexadecimal pairs are accepted, without NUL bytes. It
 requires `--checked`, without `--native` or `--release`. Without it the
 checked argv is empty; the compiler's own argv is never exposed.
+
+`--steps=N|none` and `--alloc=N|none` set the checked run's step and
+byte budgets (default: 20,000,000 steps and 256 MiB). Each flag takes
+an unsigned decimal or `none`, which lifts only that limit. The flags
+apply only to checked execution; exhaustion is `unsupported` with the
+counters and stopping site in the message and `x-checked-budget`.
 
 `--deny-warnings` promotes every warning to an error, so a program
 that warns is `fail(CODE)` in the record — the gate a consumer coupled

@@ -192,7 +192,13 @@ One JSON object on stdout. Schema (`"protocol": 1`):
   observations with `"severity": "warning"` per `[proto.record.diag]`.
 - `[proto.record.ext]` Keys beginning `x-` are implementation
   extensions. They participate in equality only when both records carry
-  the same key.
+  the same key. The checked compiler uses `x-checked-budget` for an
+  execution-budget refusal. It reports `kind` (`steps` or `allocation`),
+  `steps_used`, `steps_limit`, `allocation_bytes_used`, and
+  `allocation_bytes_limit` (`null` for an unlimited budget), and, on
+  byte exhaustion, `requested_bytes`. The usual refusal fields locate
+  the operation; the object carries its `file`, 1-based `line` and `col`,
+  and byte `span` when known. The record is still `unsupported`.
 
 ## §3 Comparison semantics `[proto.cmp]`
 

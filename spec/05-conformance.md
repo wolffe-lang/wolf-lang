@@ -562,9 +562,14 @@ exhausted` arrived — an OOM where an honest refusal was owed.)
   native checked build, not this machine's execution interface.
 - `[exec.checked.budget]` **The tier keeps two budgets — steps AND
   bytes — and exhausting either is `unsupported`, never a verdict.**
-  The *step* budget counts expression evaluations (20,000,000 at
-  wolf-lang#322). The *byte* budget counts allocation volume in the machine's
-  own units, cumulatively over the run (256 MiB at wolf-lang#322): every
+  The *step* budget counts evaluation steps (default 20,000,000).
+  The checked runs of `wolf conform-run`, `wolf test`, and `wolf test
+  --doc` accept `--steps=N` and `--alloc=N` (bytes). Each accepts an
+  unsigned decimal or `none`, which lifts only that limit. The machine
+  reports the counters, limits and the actual stopping site on exhaustion.
+  A step beyond the limit is not executed or counted. The *byte* budget
+  counts allocation volume in the machine's own units, cumulatively over
+  the run (default 256 MiB): every
   allocation the program performs — a container and its growth, a
   materialized `List[byte]`, a `str` built by `+`, `+=`, `repeat` or
   an interpolation with a hole — is charged when it is made and the
@@ -580,7 +585,8 @@ exhausted` arrived — an OOM where an honest refusal was owed.)
   `get`, `strip_*`) charges zero AND retains zero: the machine reads
   the receiver's own bytes and mints nothing; whatever the program
   asks the machine to keep is charged. The tier's resident set is
-  therefore bounded by the byte budget times the machine's per-unit
+  therefore bounded, when the byte budget is enabled, by that budget
+  times the machine's per-unit
   overhead (one `Value` slot per charged unit), plus the program's own
   live sources — a constant, not a term that grows with steps — so a
   bounded host sees the refusal, not the kill. (Ruled 2026-09-11 by
