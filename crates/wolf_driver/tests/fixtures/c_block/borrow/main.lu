@@ -5,16 +5,14 @@ import c "stdlib.h"
 
 fn main() {
     let r = region()
-    var seen = 0
     in r {
         // # Safety: none: the borrow's claim is false.
         unsafe {
             let p = c.calloc(4, 1) as *u8
             p[0] = 5
-            let v = borrow r from p
-            seen = v as int
+            let _v = borrow r from p
             c.free(p)
         }
     }
-    print("{seen}")
+    print("borrowed")
 }

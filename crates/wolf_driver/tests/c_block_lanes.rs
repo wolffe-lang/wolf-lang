@@ -33,6 +33,20 @@ fn said(verdict: &str, row: &str, stdout: &str) -> Said {
     }
 }
 
+/// What lupin is held to on a row.
+enum Lupin {
+    /// The row's own answer.
+    Same,
+    /// This answer from 0.1.64, and the row's own from any other release.
+    Pinned(Said),
+    /// A refusal that says this, or the row's own answer.
+    Refuses(&'static str),
+}
+
+/// The program reaches a region's own memory through `r as *u8`, a cast that
+/// lupin 0.1.64 does not have.
+const REGION_CAST: Lupin = Lupin::Refuses("a `*T` cast takes a raw pointer or an integer address");
+
 fn program(case: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let file = match case {
@@ -47,10 +61,9 @@ fn program(case: &str) -> PathBuf {
     file
 }
 
-/// Runs `case` on each machine and holds it to `want`; lupin 0.1.64 to
-/// `lupin_0_1_64`, where that release is known to differ. Every machine
-/// runs before the test fails.
-fn run(case: &str, machines: &[&str], want: &Said, lupin_0_1_64: Option<&Said>) {
+/// Runs `case` on each machine and holds it to `want`, and lupin to
+/// `lupin_says`. Every machine runs before the test fails.
+fn run(case: &str, machines: &[&str], want: &Said, lupin_says: &Lupin) {
     let file = program(case);
     let lupin = lane_exit::lupin(lane_exit::Scope::Part);
     let mut wrong = Vec::new();
@@ -92,8 +105,14 @@ fn run(case: &str, machines: &[&str], want: &Said, lupin_0_1_64: Option<&Said>) 
             stdout: field("stdout_inline"),
         };
         eprintln!("c_block: {case} on {machine}: {got:?}");
-        let want = match lupin_0_1_64 {
-            Some(pin) if machine == "lupin" && field("impl_version") == "0.1.64" => pin,
+        if machine == "lupin"
+            && got.verdict == "unsupported"
+            && matches!(lupin_says, Lupin::Refuses(why) if field("x-unsupported").contains(*why))
+        {
+            continue;
+        }
+        let want = match lupin_says {
+            Lupin::Pinned(pin) if machine == "lupin" && field("impl_version") == "0.1.64" => pin,
             _ => want,
         };
         if got != *want {
@@ -121,7 +140,7 @@ fn a_block_outlives_the_region_it_was_asked_for_in() {
         "outlives",
         COMPILED_TOO,
         &said("exit(0)", "", "0 7\n"),
-        Some(&p4),
+        &Lupin::Pinned(p4),
     );
 }
 
@@ -132,7 +151,7 @@ fn so_does_the_pointer_itself() {
         "pointer",
         COMPILED_TOO,
         &said("exit(0)", "", "3 7\n"),
-        Some(&p4),
+        &Lupin::Pinned(p4),
     );
 }
 
@@ -143,7 +162,7 @@ fn a_library_keeps_one_block_over_its_callers_regions() {
         "library",
         COMPILED_TOO,
         &said("exit(0)", "", "1 2 3\n"),
-        Some(&p4),
+        &Lupin::Pinned(p4),
     );
 }
 
@@ -154,14 +173,14 @@ fn a_freeze_leaves_the_block_writable() {
         "freeze",
         COMPILED_TOO,
         &said("exit(0)", "", "9\n"),
-        Some(&p2),
+        &Lupin::Pinned(p2),
     );
 }
 
 #[test]
 fn no_ledger_counts_the_block() {
     let want = said("exit(0)", "", "C block 0, list counted true\n");
-    run("ledger", COMPILED_TOO, &want, None);
+    run("ledger", COMPILED_TOO, &want, &Lupin::Same);
 }
 
 #[test]
@@ -170,7 +189,7 @@ fn no_cap_bounds_the_block() {
         "cap",
         COMPILED_TOO,
         &said("exit(0)", "", "within the cap\n"),
-        None,
+        &Lupin::Same,
     );
 }
 
@@ -181,7 +200,7 @@ fn a_block_outlives_the_proc_that_asked_for_it() {
         "proc",
         COMPILED_TOO,
         &said("exit(0)", "", "0 5\n"),
-        Some(&p4),
+        &Lupin::Pinned(p4),
     );
 }
 
@@ -189,12 +208,12 @@ fn a_block_outlives_the_proc_that_asked_for_it() {
 /// The compiled programs refuse the borrow by name, whatever it names.
 #[test]
 fn a_borrow_from_the_block_claims_what_is_false() {
-    let accepted = said("exit(0)", "", "5\n");
+    let accepted = said("exit(0)", "", "borrowed\n");
     run(
         "borrow",
         CHECKED,
         &said("ub(mem.ub)", "P6", ""),
-        Some(&accepted),
+        &Lupin::Pinned(accepted),
     );
 }
 
@@ -202,30 +221,50 @@ fn a_borrow_from_the_block_claims_what_is_false() {
 /// machine and lupin refuse one they do not model, by name.
 #[test]
 fn a_declared_functions_block_is_cs_too() {
-    run("declared", COMPILED, &said("exit(0)", "", "3 7\n"), None);
-    run("declared", CHECKED, &said("unsupported", "", ""), None);
+    run(
+        "declared",
+        COMPILED,
+        &said("exit(0)", "", "3 7\n"),
+        &Lupin::Same,
+    );
+    run(
+        "declared",
+        CHECKED,
+        &said("unsupported", "", ""),
+        &Lupin::Same,
+    );
 }
 
 /// A returned pointer into a region's memory is into that region's memory.
 #[test]
 fn a_pointer_c_returns_keeps_the_owner_of_what_it_points_into() {
-    run("returned", CHECKED, &said("exit(0)", "", "10\n"), None);
+    run(
+        "returned",
+        CHECKED,
+        &said("exit(0)", "", "10\n"),
+        &REGION_CAST,
+    );
     run(
         "returned_dead",
         CHECKED,
         &said("ub(mem.ub)", "P4", ""),
-        None,
+        &REGION_CAST,
     );
 }
 
 /// The control: freeing the block still ends it.
 #[test]
 fn a_freed_block_is_dead_in_a_region_too() {
-    run("after_free", CHECKED, &said("ub(mem.ub)", "P1", ""), None);
+    run(
+        "after_free",
+        CHECKED,
+        &said("ub(mem.ub)", "P1", ""),
+        &Lupin::Same,
+    );
 }
 
 /// The control: a region's own memory still ends with the region.
 #[test]
 fn a_regions_own_memory_ends_with_it() {
-    run("own", CHECKED, &said("ub(mem.ub)", "P4", ""), None);
+    run("own", CHECKED, &said("ub(mem.ub)", "P4", ""), &REGION_CAST);
 }
