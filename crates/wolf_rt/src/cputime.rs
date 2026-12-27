@@ -48,7 +48,7 @@ fn host(whose: Whose) -> std::io::Result<(i64, i64)> {
     match whose {
         Whose::Process => usage(libc::RUSAGE_SELF),
         Whose::Children => usage(libc::RUSAGE_CHILDREN),
-        Whose::Thread => thread(),
+        Whose::Thread => usage(libc::RUSAGE_SELF),
     }
 }
 
