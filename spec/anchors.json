@@ -546,6 +546,7 @@
     "os.net": "11-os.md",
     "os.net.accept": "11-os.md",
     "os.net.connect.addrs": "11-os.md",
+    "os.net.connect.start": "11-os.md",
     "os.net.connect.within": "11-os.md",
     "os.net.error": "11-os.md",
     "os.net.io": "11-os.md",
