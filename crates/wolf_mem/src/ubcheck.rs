@@ -14673,8 +14673,8 @@ impl<'t> Machine<'t> {
 
     /// Re-entry door 1 (`borrow r from p`): the P6 obligation checked
     /// at the door — p addresses a live allocation wholly inside r's
-    /// footprint. A true claim yields the loaded value; a false one is
-    /// UB at the door, never later.
+    /// footprint, which holds no block C allocated. A true claim yields
+    /// the loaded value; a false one is UB at the door, never later.
     fn eval_door(&mut self, e: &'t GreenNode) -> E<Flow> {
         #[cfg(feature = "payload-observe")]
         crate::payload_observer::enter_execution("raw-C", false);
@@ -14708,7 +14708,7 @@ impl<'t> Machine<'t> {
             Some(aid) => {
                 let a = &self.allocs[aid];
                 a.live
-                    && a.region == rid
+                    && a.owner() == Some(rid)
                     && self.regions[rid].live
                     && p.offset >= 0
                     && (p.offset as u64).saturating_add(size) <= a.size
