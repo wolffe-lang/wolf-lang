@@ -13,8 +13,8 @@
 //! # The shadow machine
 //!
 //! - **Allocations** carry bytes, per-byte initialization (L1), an
-//!   owning region (`[mem.boundary.ffi]`: C allocations belong to the
-//!   region current at the call), and a **tree of tags** per
+//!   owning region (none for a block C's allocator returned,
+//!   `[abi.c.import.own]`), and a **tree of tags** per
 //!   `[mem.prov.tag]`/`[mem.prov.state]` — Reserved/Active/Frozen/
 //!   Disabled with child/foreign transitions, protectors escalating
 //!   foreign writes.
@@ -420,8 +420,8 @@ struct Allocation {
     size: u64,
     bytes: Vec<u8>,
     init: Vec<bool>,
-    /// The dynamic region owning this allocation
-    /// (`[mem.boundary.ffi]` for C allocations).
+    /// The region current when this was allocated: its owner, unless C's
+    /// allocator returned it ([`Allocation::owner`]).
     region: usize,
     from_malloc: bool,
     live: bool,
@@ -431,6 +431,13 @@ struct Allocation {
 }
 
 impl Allocation {
+    /// The region that owns this allocation; `None` for a block C's
+    /// allocator returned, which is C's until `c.free`
+    /// (`[abi.c.import.own]`).
+    fn owner(&self) -> Option<usize> {
+        (!self.from_malloc).then_some(self.region)
+    }
+
     fn base_addr(id: usize) -> u64 {
         (id as u64 + 1) * ALLOC_STRIDE
     }
@@ -2387,7 +2394,10 @@ impl<'t> Machine<'t> {
         // the allocation's region, the way the native arena charges
         // the region that was ambient at the allocation site — and
         // the cap compare rides the charge (s132, [mem.region.cap.1]).
-        self.charge_region_bytes(region, size, span)?;
+        // C's blocks charge no region ([abi.c.import.own]).
+        if !from_malloc {
+            self.charge_region_bytes(region, size, span)?;
+        }
         let id = self.allocs.len();
         self.allocs.push(Allocation {
             size,
@@ -2467,8 +2477,9 @@ impl<'t> Machine<'t> {
         }
         // P4 — the owning region was freed (the more specific fact
         // than the tag; it licenses O3b/O4, not O1).
-        let region = self.allocs[aid].region;
-        if !self.regions[region].live {
+        if let Some(region) = self.allocs[aid].owner()
+            && !self.regions[region].live
+        {
             let rspan = self.regions[region].span;
             return self.ub(
                 UbRow::P4,
@@ -2774,7 +2785,7 @@ impl<'t> Machine<'t> {
     fn free_region(&mut self, rid: usize) {
         self.regions[rid].live = false;
         for a in &mut self.allocs {
-            if a.region == rid && a.live {
+            if a.owner() == Some(rid) && a.live {
                 a.live = false;
                 a.dead = Some(DeadReason::RegionFreed);
                 for t in &mut a.tags {
@@ -2801,7 +2812,7 @@ impl<'t> Machine<'t> {
     fn freeze_region(&mut self, rid: usize) {
         self.regions[rid].frozen = true;
         for a in &mut self.allocs {
-            if a.region == rid && a.live {
+            if a.owner() == Some(rid) && a.live {
                 for t in &mut a.tags {
                     if t.state != TagState::Disabled {
                         t.state = TagState::Frozen;
