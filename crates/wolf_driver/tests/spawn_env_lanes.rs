@@ -226,7 +226,10 @@ fn the_changes_reach_one_child_and_nothing_else() {
 }
 
 /// Bytes that are no text cross unchanged, inherited or set; and a child
-/// started from nothing has the entries and no more.
+/// started from nothing has the entries and no more. The program starts with
+/// an environment of its own, not the test's: it looks for every variable in
+/// what a child printed, and on a machine with a hundred long ones that took
+/// more steps than the checked machine allows.
 #[cfg(unix)]
 #[test]
 fn bytes_cross_unchanged_and_nothing_is_nothing() {
@@ -235,7 +238,11 @@ fn bytes_cross_unchanged_and_nothing_is_nothing() {
     on_every_machine(
         "bytes",
         &|c| {
-            c.env("WL_RAW", raw);
+            c.env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("WL_FIX", fixtures())
+                .env("WL_KEEP", "kept")
+                .env("WL_RAW", raw);
         },
         "inherited bytes: true, beside a change: true\n\
          set bytes: true\n\
