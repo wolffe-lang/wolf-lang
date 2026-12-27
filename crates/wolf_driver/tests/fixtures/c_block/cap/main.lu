@@ -1,0 +1,14 @@
+//! member: false
+//! A cap bounds the region's ledger, so a C block larger than it is no breach.
+import c "stdlib.h"
+
+fn main() {
+    region turn(cap: 256) {
+        // # Safety: one block, freed once.
+        unsafe {
+            let p = c.malloc(1000)
+            c.free(p)
+        }
+    }
+    print("within the cap")
+}

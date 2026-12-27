@@ -1,0 +1,19 @@
+//! member: false
+//! The pointer itself, not its number, across the region's end.
+import c "stdlib.h"
+
+fn main() {
+    // # Safety: two blocks, each used while it is live and freed once.
+    unsafe {
+        let first = c.calloc(1, 1) as *u8
+        var p = first
+        region turn {
+            p = c.malloc(16) as *u8
+            p[0] = 3
+        }
+        p[1] = 7
+        print("{p[0] as int} {p[1] as int}")
+        c.free(p)
+        c.free(first)
+    }
+}

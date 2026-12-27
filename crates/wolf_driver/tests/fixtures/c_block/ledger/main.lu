@@ -1,0 +1,20 @@
+//! member: false
+//! A region's ledger counts no C block, and still counts the region's own.
+import c "stdlib.h"
+
+fn main() {
+    region turn {
+        let before = region_bytes(turn)
+        // # Safety: one block, freed once.
+        unsafe {
+            let p = c.malloc(1000)
+            c.free(p)
+        }
+        let after = region_bytes(turn)
+        var xs = List[int]()
+        for i in 0..100 {
+            (mut xs).push(i)
+        }
+        print("C block {after - before}, list counted {region_bytes(turn) > after}")
+    }
+}

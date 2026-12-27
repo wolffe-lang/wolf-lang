@@ -1,0 +1,36 @@
+//! member: false
+//! A library that asks for its block when it first needs one and keeps it:
+//! the caller is in a new region each turn, and the block stays one block.
+import c "stdlib.h"
+
+fn block(held: u64) -> u64 {
+    if held != 0 {
+        return held
+    }
+    // # Safety: calloc gives null or a zeroed block of this size.
+    unsafe { c.calloc(16, 1) as u64 }
+}
+
+fn count(held: u64, turn: int) {
+    // # Safety: `held` is a live block of 16 bytes.
+    unsafe {
+        let p = held as *u8
+        p[turn] = (turn + 1) as u8
+    }
+}
+
+fn main() {
+    var held: u64 = 0
+    for turn in 0..3 {
+        region pass {
+            held = block(held)
+            count(held, turn)
+        }
+    }
+    // # Safety: the block is live and freed once.
+    unsafe {
+        let p = held as *u8
+        print("{p[0] as int} {p[1] as int} {p[2] as int}")
+        c.free(p)
+    }
+}

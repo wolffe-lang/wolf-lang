@@ -1,0 +1,20 @@
+//! member: false
+//! A freeze makes what the region owns immutable, and no C block.
+import c "stdlib.h"
+
+fn main() {
+    let r = region()
+    var kept: u64 = 0
+    in r {
+        // # Safety: calloc gives null or a zeroed block of this size.
+        kept = unsafe { c.calloc(16, 1) as u64 }
+    }
+    let _frozen = freeze r
+    // # Safety: the block is live and freed once.
+    unsafe {
+        let p = kept as *u8
+        p[0] = 9
+        print("{p[0] as int}")
+        c.free(p)
+    }
+}

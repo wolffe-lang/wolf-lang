@@ -1,0 +1,21 @@
+//! member: false
+//! A proc's regions end with it; a block it asked C for does not.
+import c "stdlib.h"
+
+fn ask() -> int {
+    // # Safety: calloc gives null or a zeroed block of this size.
+    unsafe { c.calloc(16, 1) as int }
+}
+
+fn main() -> !int {
+    let asked = spawn proc ask()
+    let at = asked.join() else |_| { return 1 }
+    // # Safety: the block is live and freed once.
+    unsafe {
+        let p = at as *u8
+        p[2] = 5
+        print("{p[0] as int} {p[2] as int}")
+        c.free(p)
+    }
+    0
+}
