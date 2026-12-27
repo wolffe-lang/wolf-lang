@@ -201,6 +201,10 @@ of them is a link error or a silent stub.
   to report. `net_listen_with`'s option-less shape serves on this host
   like `net_listen`, backlog hint and all, and a held address answers
   `exists` (wolf-lang#234).
+- Processor time (`os_cpu_self`, `os_cpu_children`, `os_cpu_thread`,
+  `[os.clock.cpu]`): the `unsupported` row. The host has a figure for the
+  process and the thread and none for children that have been waited for,
+  and one call of three that answers would be the surprise.
 - A connection handed over or taken (`net_adopt_stream`,
   `[os.proc.adopt.stream]`; a socket in a descriptor map, `[os.proc.fds]`)
   and a connected pair (`net_pair`, `[os.net.pair]`): the `unsupported`
