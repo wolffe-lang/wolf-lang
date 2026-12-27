@@ -506,6 +506,20 @@ impl Allocation {
         (!self.from_malloc).then_some(self.region)
     }
 
+    /// Retire the backing, but quarantine the identity, bounds and tag
+    /// tree for stale-pointer diagnostics (D21). The cumulative budget
+    /// does not refund a charge when the backing goes away.
+    fn retire(&mut self, reason: DeadReason) {
+        debug_assert!(self.live);
+        self.live = false;
+        self.dead = Some(reason);
+        for tag in &mut self.tags {
+            tag.state = TagState::Disabled;
+        }
+        self.bytes = Vec::new();
+        self.init = Vec::new();
+    }
+
     fn base_addr(id: usize) -> u64 {
         (id as u64 + 1) * ALLOC_STRIDE
     }
@@ -2878,18 +2892,14 @@ impl<'t> Machine<'t> {
         }
     }
 
-    /// Free a region: every allocation it owns has its whole tag tree
-    /// Disabled (`[mem.prov.region]`); nothing is reused — the
-    /// checker-side quarantine (D21).
+    /// Free the shadow backing of a region's own live allocations,
+    /// disabling their tag trees (`[mem.prov.region]`). C blocks are
+    /// not owned by the region.
     fn free_region(&mut self, rid: usize) {
         self.regions[rid].live = false;
         for a in &mut self.allocs {
             if a.owner() == Some(rid) && a.live {
-                a.live = false;
-                a.dead = Some(DeadReason::RegionFreed);
-                for t in &mut a.tags {
-                    t.state = TagState::Disabled;
-                }
+                a.retire(DeadReason::RegionFreed);
             }
         }
     }
@@ -16913,13 +16923,7 @@ impl<'t> Machine<'t> {
                     );
                 }
                 let aid = p.alloc.expect("checked");
-                let a = &mut self.allocs[aid];
-                a.live = false;
-                a.dead = Some(DeadReason::CFree);
-                for t in &mut a.tags {
-                    t.state = TagState::Disabled;
-                }
-                // Quarantined, never reused (D21's checker half).
+                self.allocs[aid].retire(DeadReason::CFree);
                 Ok(Flow::Val(Value::Unit))
             }
             "c.memset" => {
