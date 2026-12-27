@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A block from C's allocator stays C's until it is freed**
+- **Memory that C allocates stays C's until C frees it**
   (`[abi.c.import.own]`). The checked machine gave what `c.malloc` and
   `c.calloc` return to the region that was current at the call, so a
   program that kept a block past the region's end was reported as
@@ -10,6 +10,10 @@
   ledger and cap counted it. The native and release programs never did
   any of that. The specification now says who owns the block, and the
   checked machine follows. A read after `c.free` is undefined as before.
+  A pointer that C returns into a region's memory still belongs with that
+  region. **One program is refused that was not:** `borrow r from p`, where
+  `p` is a C block asked for while `r` was current, is `[mem.ub]` row P6 on
+  the checked machine. The compiled programs never accepted that borrow.
 - **A driver test that was skipped is no longer counted as passed**
   (wolf-lang#1568). Over a hundred test files compare the compiler with the
   reference interpreter and returned early without one. Cargo reported them
