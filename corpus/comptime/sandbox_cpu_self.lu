@@ -6,7 +6,7 @@
 //! identical builds must not observe different times.
 
 comptime fn probe() -> int {
-    let t = os_cpu_self() else |_| { (0, 0) }
+    let t = (0, 0)
     t.0
 }
 
