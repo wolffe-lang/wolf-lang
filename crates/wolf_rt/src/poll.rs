@@ -27,6 +27,25 @@ pub(crate) type RawIo = std::os::fd::RawFd;
 #[cfg(windows)]
 pub(crate) type RawIo = std::os::windows::io::RawSocket;
 
+/// What a wait asks about one handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ask {
+    /// Whether it can be read, or accepted from, without blocking.
+    Read,
+    /// Whether the connect started on it has ended.
+    Dial,
+}
+
+/// What the host said of one handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Said {
+    NotYet,
+    Ready,
+    /// The connect asked about has been made.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    Made,
+}
+
 /// wolf-lang#240 (#127, `[os.net.wait]`): readiness over a SET of handles, in
 /// one blocking call, for a program that runs no tasks.
 ///
@@ -42,20 +61,27 @@ pub(crate) type RawIo = std::os::windows::io::RawSocket;
 /// rung is built on it). See this module's own doc for why it lives
 /// here rather than inside the reactor.
 ///
-/// Answers one flag per input fd, in the input's order: true when the
-/// next read will not block — data, a pending connection, an ended
+/// A connect that was started and not finished (`[os.net.connect.start]`)
+/// is asked about writing instead ([`Ask::Dial`]): one that has been made
+/// is writable and may have nothing to read.
+///
+/// Answers one [`Said`] per input fd, in the input's order. For
+/// [`Ask::Read`], ready when the next read will not block — data, a pending connection, an ended
 /// peer (`POLLHUP`), or an error (`POLLERR`/`POLLNVAL`), each of
 /// which the following syscall reports for itself. All false is the
 /// timeout, which is an answer and not a failure. `timeout_ms < 0`
 /// blocks until something is ready. `EINTR` retries — a signal is not
 /// an answer.
 #[cfg(unix)]
-pub(crate) fn readable(fds: &[RawIo], timeout_ms: i32) -> std::io::Result<Vec<bool>> {
+pub(crate) fn ready(fds: &[(RawIo, Ask)], timeout_ms: i32) -> std::io::Result<Vec<Said>> {
     let mut pfds: Vec<libc::pollfd> = fds
         .iter()
-        .map(|&fd| libc::pollfd {
+        .map(|&(fd, ask)| libc::pollfd {
             fd,
-            events: libc::POLLIN,
+            events: match ask {
+                Ask::Read => libc::POLLIN,
+                Ask::Dial => libc::POLLOUT,
+            },
             revents: 0,
         })
         .collect();
@@ -72,8 +98,16 @@ pub(crate) fn readable(fds: &[RawIo], timeout_ms: i32) -> std::io::Result<Vec<bo
             }
             return Err(e);
         }
-        let ready = libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
-        return Ok(pfds.iter().map(|p| p.revents & ready != 0).collect());
+        return Ok(pfds
+            .iter()
+            .map(|p| match p.revents {
+                0 => Said::NotYet,
+                // Writable and nothing else: linux, macOS and PAX all add a
+                // hangup to a connect that failed.
+                libc::POLLOUT => Said::Made,
+                _ => Said::Ready,
+            })
+            .collect());
     }
 }
 
@@ -81,7 +115,7 @@ pub(crate) fn readable(fds: &[RawIo], timeout_ms: i32) -> std::io::Result<Vec<bo
 /// set. `POLLRDNORM` is the readable bit there; `POLLHUP`/`POLLERR`
 /// come back in `revents` unasked, exactly as on unix.
 #[cfg(windows)]
-pub(crate) fn readable(fds: &[RawIo], timeout_ms: i32) -> std::io::Result<Vec<bool>> {
+pub(crate) fn ready(fds: &[(RawIo, Ask)], timeout_ms: i32) -> std::io::Result<Vec<Said>> {
     #[repr(C)]
     struct PollFd {
         fd: usize,
@@ -100,7 +134,8 @@ pub(crate) fn readable(fds: &[RawIo], timeout_ms: i32) -> std::io::Result<Vec<bo
     }
     let mut pfds: Vec<PollFd> = fds
         .iter()
-        .map(|&fd| PollFd {
+        // No connect is started on this host, so every ask is a read.
+        .map(|&(fd, _)| PollFd {
             fd: fd as usize,
             events: POLLRDNORM,
             revents: 0,
@@ -115,5 +150,14 @@ pub(crate) fn readable(fds: &[RawIo], timeout_ms: i32) -> std::io::Result<Vec<bo
         }));
     }
     let ready = POLLRDNORM | POLLHUP | POLLERR | POLLNVAL;
-    Ok(pfds.iter().map(|p| p.revents & ready != 0).collect())
+    Ok(pfds
+        .iter()
+        .map(|p| {
+            if p.revents & ready != 0 {
+                Said::Ready
+            } else {
+                Said::NotYet
+            }
+        })
+        .collect())
 }
