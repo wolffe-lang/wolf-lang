@@ -6,6 +6,16 @@ After `use std.time.local`, call `local(0)`. If you write `local.local(0)`,
 E0403 now points to the function and the extra method name and shows
 how to call it. The same applies to other imported functions (#1618).
 
+- **Starting a program with a descriptor map no longer copies this process
+  first, on Linux with glibc 2.39 or later** (wolf-lang#1578,
+  `[os.proc.fds]`). `os_spawn_fds` with a map, and `os_spawn_env`, forked;
+  the fork's price grows with the program that makes it. A program named by
+  a path that holds a `/` is now started through the C library's
+  `posix_spawn`. What the child is given, the errors and the handle are the
+  same. A bare name, a job, a session, a held starting directory, a program
+  that ignores a fault signal, an older glibc or Linux, and a container that
+  refuses `clone3` keep the fork, and so do macOS and the checked machine.
+
 ## 0.2.49 — 2026-12-29
 
 Wolf can start a TCP connect without waiting. The checked machine now
