@@ -1,0 +1,77 @@
+//! member: false
+//! wolf-lang#835 (`[os.net.wait]`): a started handle is ready exactly when
+//! `net_connect_finish` would not answer `busy`. Under way it is in no
+//! answer, alone or beside a handle that is ready; made it is in every
+//! answer until it is finished, though the peer has sent nothing; refused
+//! it is in every answer until it is closed. Once finished it is a stream,
+//! ready when there is something to read.
+
+/// Dials started at a listener nobody accepts from until the kernel holds
+/// one: (the held handle or -1, the made ones, the longest start in ms).
+fn hold(port: int) -> (int, List[int], int) ! {invalid, io, refused, unreachable, unsupported, busy, timeout} {
+    var made = List[int]()
+    var longest = 0
+    for _ in 0..16 {
+        let t0 = time_now_ms()
+        let c = net_connect_start("127.0.0.1", port)?
+        let spent = time_now_ms() - t0
+        if spent > longest {
+            longest = spent
+        }
+        let ready = net_wait([c], 300)?
+        if ready.is_empty() {
+            return (c, made, longest)
+        }
+        net_connect_finish(c)?
+        (mut made).push(c)
+    }
+    (-1, made, longest)
+}
+
+fn finish(fd: int) -> str {
+    net_connect_finish(fd) else |e| {
+        return match e {
+            busy => "busy",
+            refused => "refused",
+            timeout => "timeout",
+            unreachable => "unreachable",
+            io => "io",
+        }
+    }
+    "made"
+}
+
+/// `net_wait`'s answer about `fd` alone, beside the finish's word.
+fn asked(fd: int, deadline: int) -> str ! {io} {
+    let ready = net_wait([fd], deadline)?
+    if ready.is_empty() then "not ready" else "ready"
+}
+
+fn main() -> !int {
+    let l = net_listen_with("127.0.0.1:0", false, 1)?
+    let (up, made, _longest) = hold(net_port(l)?)?
+    print("under way: {asked(up, 0)?} {asked(up, 50)?} {finish(up)}")
+    let beside = net_wait([up, l], 5000)?
+    print("beside a ready handle: {beside.len == 1 && beside[0] == l}")
+    for _c in made {
+        net_close(net_accept(l)?)?
+    }
+    print("made: {asked(up, 30000)?} {asked(up, 0)?} {finish(up)}")
+    print("finished, nothing to read: {asked(up, 50)?}")
+    net_deadline(l, 10000)?
+    let conn = net_accept(l)?
+    net_write(conn, "x")?
+    print("finished, a byte to read: {asked(up, 10000)?}")
+    let gone = net_listen("127.0.0.1:0")?
+    let port = net_port(gone)?
+    net_close(gone)?
+    let no = net_connect_start("127.0.0.1", port) else |e| match e {
+        refused => {
+            print("refused: ready refused ready refused")
+            return 0
+        },
+        _ => return 3,
+    }
+    print("refused: {asked(no, 10000)?} {finish(no)} {asked(no, 0)?} {finish(no)}")
+    0
+}
