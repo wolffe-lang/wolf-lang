@@ -473,10 +473,10 @@ pub struct ChildTable {
     children: Vec<Option<Kid>>,
 }
 
-/// One child of the table: a spawn's (Rust's `Child`), or, since wolf-lang#803
-/// (`[os.proc.fork]`), one `os_fork` made, known by its process
-/// id alone — every table call serves both, by `waitpid` and `kill` on the
-/// id for a forked one.
+/// One child of the table: a spawn's (Rust's `Child`), or one known by its
+/// process id alone, which `os_fork` (wolf-lang#803, `[os.proc.fork]`) or
+/// `crate::direct_spawn` (wolf-lang#1578) made — every table call serves
+/// both, by `waitpid` and `kill` on the id for the second.
 #[derive(Debug)]
 enum Kid {
     Spawned(Child),
@@ -739,7 +739,9 @@ impl ChildTable {
     /// opens the null device onto 0 when the map does not name 0. The
     /// hook runs after `fork` in a multithreaded process, so it calls
     /// only async-signal-safe functions on fixed arrays: the map is
-    /// bounded at [`MAX_FD_PAIRS`]. windows: a non-empty map is
+    /// bounded at [`MAX_FD_PAIRS`]. On linux with glibc a program named by
+    /// a path is started without the fork, the map as `posix_spawn`'s file
+    /// actions (wolf-lang#1578, `crate::direct_spawn`). windows: a non-empty map is
     /// `unsupported`, by name, with no child (a HANDLE is not a small
     /// number a child can be handed at a position).
     #[cfg_attr(not(unix), allow(unused_variables))]
@@ -840,6 +842,16 @@ impl ChildTable {
         }
         #[cfg(unix)]
         {
+            // wolf-lang#1578: without a fork where the child cannot tell.
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            if opts.is_plain()
+                && let Some(started) = crate::direct_spawn::launch(exe, args, map, env)
+            {
+                return match started {
+                    Ok(pid) => Ok(self.adopt_forked(pid)),
+                    Err(e) => Err(spawn_refusal(&e)),
+                };
+            }
             use std::os::unix::process::CommandExt as _;
             let dir = opts.dir.unwrap_or(-1);
             let group = opts.group as libc::pid_t;
@@ -1287,7 +1299,7 @@ impl JobOpts {
     };
 
     /// Whether every option is off.
-    #[cfg(not(unix))]
+    #[cfg(any(not(unix), all(target_os = "linux", target_env = "gnu")))]
     fn is_plain(&self) -> bool {
         !self.session
             && self.group == -1
@@ -1588,6 +1600,24 @@ impl ExecPlan {
             _envs: envs,
             envp,
         })
+    }
+
+    /// The program's path, for a plan of a name that holds `/`, and the
+    /// two pointer arrays, alive as long as the plan.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    pub(crate) fn path(&self) -> *const libc::c_char {
+        debug_assert!(self.literal, "one path, not a search");
+        self.paths[0].as_ptr()
+    }
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    pub(crate) fn argv(&self) -> *const *mut libc::c_char {
+        self.argp.as_ptr().cast()
+    }
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    pub(crate) fn envp(&self) -> *const *mut libc::c_char {
+        self.envp.as_ptr().cast()
     }
 
     /// In the child, after `fork`: `execve` each candidate in turn.
