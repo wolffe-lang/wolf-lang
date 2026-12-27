@@ -53,6 +53,9 @@ pub struct DocFence {
     /// at — enough to point a reader at it without pretending to a
     /// byte span the doc text no longer has.
     pub line: usize,
+    /// Source payload spans, one per fence body line when extracted from
+    /// source. Text-only readers have no original positions.
+    pub source_lines: Vec<Option<Span>>,
 }
 
 /// Fence languages that name a wolf **program** — the doctest runner's
@@ -181,16 +184,27 @@ fn collect(
     header: bool,
 ) -> Option<DocComment> {
     let mut lines: Vec<String> = Vec::new();
+    let mut origins = Vec::new();
     let mut started = false;
     'spans: for span in spans {
-        let text = String::from_utf8_lossy(&src[span.lo as usize..span.hi as usize]);
-        for line in text.lines() {
+        let mut offset = span.lo;
+        for bytes in src[span.lo as usize..span.hi as usize].split_inclusive(|&b| b == b'\n') {
+            let text = String::from_utf8_lossy(bytes);
+            let lo = offset;
+            offset += bytes.len() as u32;
+            let line = text.lines().next().unwrap_or("");
             match strip_marker(line, marker) {
                 Some(payload) => {
                     started = true;
                     if header && is_directive(&payload) {
                         continue;
                     }
+                    origins.push(if matches!(text, std::borrow::Cow::Borrowed(_)) {
+                        let start = lo + (line.len() - payload.len()) as u32;
+                        Some(Span::new(span.file, start, start + payload.len() as u32))
+                    } else {
+                        None
+                    });
                     lines.push(payload);
                 }
                 None if line.trim().is_empty() => {}
@@ -198,21 +212,31 @@ fn collect(
                 None if header => {}
                 // A plain comment (or a ruler) breaks the run: what
                 // documents the item is the block touching it.
-                None => lines.clear(),
+                None => {
+                    lines.clear();
+                    origins.clear();
+                }
             }
         }
     }
     // Directive-only headers leave leading blanks behind.
     while lines.first().is_some_and(|l| l.trim().is_empty()) {
         lines.remove(0);
+        origins.remove(0);
     }
     while lines.last().is_some_and(|l| l.trim().is_empty()) {
         lines.pop();
+        origins.pop();
     }
     if lines.is_empty() {
         return None;
     }
-    Some(parse_body(&lines))
+    let mut doc = parse_body(&lines);
+    for fence in &mut doc.fences {
+        let first = fence.line + 1;
+        fence.source_lines = origins[first..first + fence.code.lines().count()].to_vec();
+    }
+    Some(doc)
 }
 
 /// Build a [`DocComment`] from already-stripped payload lines. Public
@@ -304,6 +328,7 @@ fn fences_of(lines: &[String]) -> Vec<DocFence> {
                     format!("{}\n", body.join("\n"))
                 },
                 line,
+                source_lines: Vec::new(),
             }),
             None => {
                 let (lang, directives) = parse_info(info.trim());
@@ -323,6 +348,7 @@ fn fences_of(lines: &[String]) -> Vec<DocFence> {
                 format!("{}\n", body.join("\n"))
             },
             line,
+            source_lines: Vec::new(),
         });
     }
     out

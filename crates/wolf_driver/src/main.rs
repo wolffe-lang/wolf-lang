@@ -23,6 +23,7 @@ macro_rules! println { ($($arg:tt)*) => { crate::status::output(|| std::println!
 macro_rules! print { ($($arg:tt)*) => { crate::status::output(|| std::print!($($arg)*)) }; }
 
 mod asm;
+mod checked_budget;
 mod cimport_cmd;
 mod code_layout;
 mod doc_cmd;
@@ -4316,15 +4317,16 @@ fn checked_run(
     x_ext: &mut Vec<(&'static str, serde_json::Value)>,
     seed: Option<u64>,
     argv: &[Vec<u8>],
+    limits: wolf_mem::ubcheck::BudgetLimits,
 ) -> (&'static str, String, Vec<Diagnostic>) {
-    use wolf_mem::ubcheck::{self, Budget, RunOpts, Verdict};
+    use wolf_mem::ubcheck::{self, RunOpts, Verdict};
     // s226 (`[exec.checked.sched]`): `--seed=N` selects the checked
     // machine's schedule; absent, every decision takes its first
     // candidate (seed 0).
-    match ubcheck::run_checked_with_opts(
+    match ubcheck::run_checked_with_limits(
         pkg,
         tc,
-        Budget::default(),
+        limits,
         "",
         "main",
         seed.unwrap_or(0),
@@ -4333,13 +4335,23 @@ fn checked_run(
             ..RunOpts::default()
         },
     ) {
-        Err(nyc) => {
+        Err(refusal) => {
             // Surface the refusal on stderr (the rich channel); the
             // record stays `unsupported` — the conservatism ledger.
-            eprintln!(
-                "wolf conform-run --checked: unsupported — {}",
-                nyc.construct
-            );
+            let nyc = refusal.reason;
+            if let Some(stop) = refusal.budget {
+                let report = checked_budget::report(*stop, sources);
+                eprintln!(
+                    "wolf conform-run --checked: unsupported — {}",
+                    report.message
+                );
+                x_ext.push(("x-checked-budget", report.record));
+            } else {
+                eprintln!(
+                    "wolf conform-run --checked: unsupported — {}",
+                    nyc.construct
+                );
+            }
             eprint!(
                 "{}",
                 wolf_diag::render_source_span(nyc.span, sources, &RenderOptions::default())
@@ -4580,6 +4592,7 @@ fn conform_run(args: &[String]) {
     };
     let args = &args[..];
     let mut file = None;
+    let mut budget_flags = checked_budget::Flags::default();
     let mut phase: Option<String> = None;
     let mut error_format = "human".to_string();
     let mut dump: Option<String> = None;
@@ -4745,6 +4758,14 @@ fn conform_run(args: &[String]) {
             phase = Some(p.to_string());
             continue;
         }
+        match budget_flags.take(a) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("wolf conform-run: {e}");
+                std::process::exit(2);
+            }
+        }
         if a.starts_with("--") {
             eprintln!("wolf conform-run: unknown flag `{a}`");
             std::process::exit(2);
@@ -4764,6 +4785,18 @@ fn conform_run(args: &[String]) {
     // blocks them too, and the machine's own thread — which puts back
     // the mask this process started with — is the one a signal sent to
     // the process is handed to.
+    if budget_flags.specified()
+        && (!checked
+            || native
+            || release
+            || freestanding
+            || phase.as_deref().is_some_and(|p| p != "run"))
+    {
+        eprintln!(
+            "wolf conform-run: --steps and --alloc require the checked machine at the run rung"
+        );
+        std::process::exit(2);
+    }
     if !argv.is_empty() && (!checked || native || release) {
         eprintln!("wolf conform-run: --argv-hex requires --checked and no native/release lane");
         std::process::exit(2);
@@ -5065,6 +5098,7 @@ fn conform_run(args: &[String]) {
                                                             &mut x_ext,
                                                             seed,
                                                             &argv,
+                                                            budget_flags.limits,
                                                         )
                                                     } else if native || release {
                                                         // The s28 native rung:
