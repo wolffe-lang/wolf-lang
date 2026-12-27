@@ -736,7 +736,7 @@ jobs:
         run: python3 ci/fetch-lupin
       - run: cargo build --workspace
       - if: matrix.leg != 'rung'
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
         # wolf-lang#1146: localhost is ::1 and 127.0.0.1 on macOS, so the
         # budgeted dial's two-address row must run there, never skip. Empty,
         # and so not required, on windows.
