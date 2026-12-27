@@ -66,6 +66,9 @@ pub mod list;
 pub mod map;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod mapped_spawn_rows;
+// wolf-lang#1578: a mapped spawn without the fork, where the child cannot tell.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+mod direct_spawn;
 pub mod native;
 pub mod net;
 pub mod os;
