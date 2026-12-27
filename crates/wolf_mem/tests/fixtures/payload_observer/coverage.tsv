@@ -245,6 +245,9 @@ prelude	os_chroot	out_of_scope	Host-service results, environment materialization
 prelude	os_clock_ns	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_core_limit	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_core_off	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_cpu_children	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_cpu_self	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_cpu_thread	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_cpus	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_cwd	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_egid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.

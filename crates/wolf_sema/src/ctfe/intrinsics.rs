@@ -364,6 +364,8 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         "clock_ms" | "time_now_ms" | "time_unix_ms" | "time_sleep_ms" | "os_clock_ns" => {
             SandboxCategory::Clock
         }
+        // wolf-std#207 (`[os.clock.cpu]`): processor time is a clock too.
+        "os_cpu_self" | "os_cpu_children" | "os_cpu_thread" => SandboxCategory::Clock,
         // The OS random source joins `random_seed`'s category (`54857aa`,
         // #143): the determinism rule — same program + target must
         // give bit-identical comptime results on every host, and OS
