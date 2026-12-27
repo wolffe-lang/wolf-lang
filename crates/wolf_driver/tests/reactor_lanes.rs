@@ -63,6 +63,28 @@ const LIMIT: u64 = 32;
 /// `os_error()` at 0 after the refused accept.
 const PRE_MIRROR_LUPIN: &[(&str, Option<&str>)] = &[];
 
+/// The releases measured to refuse a relative `fs_open` on macOS once every
+/// descriptor is in use (wolf-interp#347): `getcwd` needs a free descriptor
+/// there, and lupin asks it at each open. Another release answers the rows.
+const NO_CWD_AT_THE_LIMIT: &[&str] = &["0.1.59", "0.1.64"];
+
+/// Whether `l` is that refusal, which ends the program before the call the
+/// row is about. From a release named above, on macOS, nothing else will do.
+fn refused_the_open(l: &Obs) -> bool {
+    if !cfg!(target_os = "macos") || !NO_CWD_AT_THE_LIMIT.contains(&l.version.as_str()) {
+        return false;
+    }
+    assert_eq!(l.verdict, "unsupported", "lupin (wolf-interp#347): {l:?}");
+    assert!(
+        l.unsupported.contains("fs_open")
+            && l.unsupported
+                .contains("could not read the working directory"),
+        "lupin (wolf-interp#347): {l:?}"
+    );
+    println!("lupin {} ({}): {}", l.version, l.commit, l.unsupported);
+    true
+}
+
 fn fixture(name: &str) -> PathBuf {
     let p = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/reactor")
@@ -318,7 +340,9 @@ fn a_park_at_the_descriptor_limit_does_not_end_the_process() {
     assert_eq!(c.verdict, "exit(0)", "checked: {c:?}");
     assert_park(&c.stdout, libc::EMFILE, "checked");
     println!("checked: {}", c.stdout.replace('\n', " | "));
-    if let Some(l) = lupin(&entry, &dir, LIMIT) {
+    if let Some(l) = lupin(&entry, &dir, LIMIT)
+        && !refused_the_open(&l)
+    {
         assert_eq!(l.verdict, "exit(0)", "lupin: {l:?}");
         // Pre-mirror: lupin's net family leaves the number alone.
         let n = if pre_mirror(&l) { 0 } else { libc::EMFILE };
@@ -584,7 +608,9 @@ fn a_listen_at_the_descriptor_limit_does_not_end_the_process() {
     assert_eq!(c.verdict, "exit(0)", "checked: {c:?}");
     assert_hub(&c.stdout, "checked");
     println!("checked: {}", c.stdout.replace('\n', " | "));
-    if let Some(l) = lupin(&entry, &dir, LIMIT) {
+    if let Some(l) = lupin(&entry, &dir, LIMIT)
+        && !refused_the_open(&l)
+    {
         assert_eq!(
             (
                 l.verdict.as_str(),
