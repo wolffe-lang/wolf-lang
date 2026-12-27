@@ -318,6 +318,10 @@ pub const PRELUDE: &[Ambient] = &[
     host("net_resolve_until"),
     host("net_connect_addrs_within"),
     host("net_connect_addrs_until"),
+    // wolf-lang#835 (`[os.net.connect.start]`): the connect that does not
+    // wait, and how it ended.
+    host("net_connect_start"),
+    host("net_connect_finish"),
     host("net_read"),
     host("net_write"),
     // `64a38f3` (#137): the byte twins — `List[int]` in/out, no UTF-8 gate,
