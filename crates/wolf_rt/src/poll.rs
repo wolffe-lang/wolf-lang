@@ -80,7 +80,7 @@ pub(crate) fn ready(fds: &[(RawIo, Ask)], timeout_ms: i32) -> std::io::Result<Ve
             fd,
             events: match ask {
                 Ask::Read => libc::POLLIN,
-                Ask::Dial => libc::POLLOUT,
+                Ask::Dial => libc::POLLIN,
             },
             revents: 0,
         })
