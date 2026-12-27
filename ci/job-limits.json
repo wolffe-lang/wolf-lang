@@ -3,11 +3,12 @@
  "read": "each leg's last 100 executions on GitHub, every attempt, 2026-11-19 to 2026-11-24 UTC; healthy is a success, minutes on the runner",
  "build-test": {
   "macos-latest": {
-   "longest_minutes": 44.6,
-   "longest_run": 45367206012,
-   "median_minutes": 34.9,
-   "successes": 76,
-   "cut_at_45": 2
+   "read": "again, the same way, 2026-12-14 to 2026-12-27 UTC",
+   "longest_minutes": 57.5,
+   "longest_run": 51970849484,
+   "median_minutes": 44.7,
+   "successes": 56,
+   "cut_at_60": 0
   },
   "windows-latest, tests": {
    "longest_minutes": 21.2,

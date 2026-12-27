@@ -394,7 +394,7 @@ def verdict(needs):
 TRUNK = "trunk"
 MATRIX = {
     "build-test": [
-        {"os": "macos-latest", "timeout": 60},
+        {"os": "macos-latest", "timeout": 80},
         {"os": "windows-latest", "leg": "tests", "timeout": 45},
         {"os": "windows-latest", "leg": "rung", "timeout": 45},
     ],
