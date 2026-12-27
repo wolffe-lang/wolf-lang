@@ -3346,9 +3346,12 @@ fn run_checked_fn_here<'t>(
         Err(Stop::Budget(stop)) => Err(RunRefusal {
             reason: NotYet {
                 construct: stop.kind.reason(),
-                span: stop.span.unwrap_or(root_span),
+                span: root_span,
             },
-            budget: Some(Box::new(stop)),
+            budget: Some(Box::new(BudgetStop {
+                span: Some(root_span),
+                ..stop
+            })),
         }),
         // `os_exit` (s40): everything printed so far stands; the code
         // is the verdict.
