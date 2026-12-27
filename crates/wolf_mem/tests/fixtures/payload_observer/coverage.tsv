@@ -214,6 +214,8 @@ prelude	net_close	out_of_scope	Network materializers and host staging buffers ar
 prelude	net_connect	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_connect_addrs_until	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_connect_addrs_within	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_connect_finish	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
+prelude	net_connect_start	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_connect_unix	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_connect_within	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
 prelude	net_deadline	out_of_scope	Network materializers and host staging buffers are outside observed intervals.
