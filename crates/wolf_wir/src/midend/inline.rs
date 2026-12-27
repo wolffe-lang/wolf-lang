@@ -96,6 +96,8 @@ impl Scope<'_> {
 
 /// Bottom-up (callees-first) traversal order of the module call graph.
 /// Deterministic: DFS post-order from each function in id order.
+/// Each DFS frame keeps its remaining callees so every function body is
+/// scanned at most once per traversal (wolf-lang#1415).
 pub(super) fn bottom_up_order_counted(m: &Module, walked: &mut usize) -> Vec<FuncId> {
     let by_name: HashMap<&str, FuncId> = m
         .funcs
@@ -104,23 +106,19 @@ pub(super) fn bottom_up_order_counted(m: &Module, walked: &mut usize) -> Vec<Fun
         .collect();
     let mut order = Vec::new();
     let mut seen: HashSet<FuncId> = HashSet::new();
+    let mut frame = |fid| (fid, callee_ids(m, fid, &by_name, walked).into_iter());
     for root in m.funcs.keys() {
-        // Iterative DFS, post-order emission.
-        let mut stack: Vec<(FuncId, usize)> = Vec::new();
-        if !seen.contains(&root) {
-            seen.insert(root);
-            stack.push((root, 0));
+        if !seen.insert(root) {
+            continue;
         }
-        while let Some(&(fid, i)) = stack.last() {
-            let callees = callee_ids(m, fid, &by_name, walked);
-            if i < callees.len() {
-                stack.last_mut().expect("nonempty").1 += 1;
-                let c = callees[i];
+        let mut stack = vec![frame(root)];
+        while let Some((fid, callees)) = stack.last_mut() {
+            if let Some(c) = callees.next() {
                 if seen.insert(c) {
-                    stack.push((c, 0));
+                    stack.push(frame(c));
                 }
             } else {
-                order.push(fid);
+                order.push(*fid);
                 stack.pop();
             }
         }
@@ -204,6 +202,84 @@ struct Plan {
     region_map: HashMap<RegionId, RegionId>,
 }
 
+/// Name index and direct-call counts read by the single-use rule
+/// (wolf-lang#1414). Names and ids are fixed for one pipeline step.
+/// `calls[f]` records every internal direct call in `f`'s layout so
+/// replacing a body subtracts its old contribution and scans only the
+/// replacement body.
+pub(super) struct Census {
+    by_name: HashMap<String, FuncId>,
+    site_count: Vec<u32>,
+    calls: Vec<Vec<FuncId>>,
+}
+
+impl Census {
+    pub(super) fn new(m: &Module, work: &mut super::CensusWork) -> Self {
+        let mut by_name = HashMap::with_capacity(m.funcs.len());
+        for (id, f) in m.funcs.iter() {
+            work.names += 1;
+            by_name.insert(f.name.clone(), id);
+        }
+        let mut census = Self {
+            by_name,
+            site_count: vec![0; m.funcs.len()],
+            calls: vec![Vec::new(); m.funcs.len()],
+        };
+        for (id, f) in m.funcs.iter() {
+            census.replace(id, f, work);
+        }
+        census
+    }
+
+    pub(super) fn replace(&mut self, fid: FuncId, f: &Function, work: &mut super::CensusWork) {
+        let calls = &mut self.calls[fid.index()];
+        for cid in calls.drain(..) {
+            self.site_count[cid.index()] -= 1;
+        }
+        for &b in &f.layout {
+            for &inst in &f.blocks[b].insts {
+                work.insts += 1;
+                if f.insts[inst].op == Opcode::Call
+                    && let Aux::Callee(ef) = f.insts[inst].aux
+                    && let Some(&cid) = self.by_name.get(&f.ext_funcs[ef].name)
+                {
+                    self.site_count[cid.index()] += 1;
+                    calls.push(cid);
+                }
+            }
+        }
+    }
+
+    /// Independent oracle checked under `verify_each`: compares the
+    /// incremental index and site counts against a fresh module walk.
+    fn verify(&self, m: &Module, caller: &str) {
+        let by_name: HashMap<String, FuncId> =
+            m.funcs.iter().map(|(id, f)| (f.name.clone(), id)).collect();
+        assert_eq!(self.by_name, by_name, "inline name index for `{caller}`");
+        let mut sites = vec![0u32; m.funcs.len()];
+        for f in m.funcs.values() {
+            for &b in &f.layout {
+                for &inst in &f.blocks[b].insts {
+                    if f.insts[inst].op == Opcode::Call
+                        && let Aux::Callee(ef) = f.insts[inst].aux
+                        && let Some(&cid) = by_name.get(&f.ext_funcs[ef].name)
+                    {
+                        sites[cid.index()] += 1;
+                    }
+                }
+            }
+        }
+        for (id, f) in m.funcs.iter() {
+            assert_eq!(
+                self.site_count[id.index()],
+                sites[id.index()],
+                "inline census for `{caller}`: sites of `{}`",
+                f.name
+            );
+        }
+    }
+}
+
 pub(crate) fn run(
     m: &mut Module,
     fid: FuncId,
@@ -212,30 +288,22 @@ pub(crate) fn run(
     stats: &mut OptStats,
     scope: Scope<'_>,
 ) -> Result<bool, VerifyError> {
+    let census = Census::new(m, stats.inline_work());
+    run_with_census(m, fid, verify_each, th, stats, scope, &census)
+}
+
+pub(super) fn run_with_census(
+    m: &mut Module,
+    fid: FuncId,
+    verify_each: bool,
+    th: &Thresholds,
+    stats: &mut OptStats,
+    scope: Scope<'_>,
+    census: &Census,
+) -> Result<bool, VerifyError> {
     // ---- phase 1: decide (immutable module) ------------------------------
-    let work = stats.inline_work();
-    let by_name: HashMap<String, FuncId> = m
-        .funcs
-        .iter()
-        .map(|(id, f)| {
-            work.names += 1;
-            (f.name.clone(), id)
-        })
-        .collect();
-    // Module-wide call-site counts (the single-use bonus).
-    let mut site_count: HashMap<FuncId, u32> = HashMap::new();
-    for (_, f) in m.funcs.iter() {
-        for &b in &f.layout {
-            for &inst in &f.blocks[b].insts {
-                work.insts += 1;
-                if f.insts[inst].op == Opcode::Call
-                    && let Aux::Callee(ef) = f.insts[inst].aux
-                    && let Some(&cid) = by_name.get(&f.ext_funcs[ef].name)
-                {
-                    *site_count.entry(cid).or_insert(0) += 1;
-                }
-            }
-        }
+    if verify_each {
+        census.verify(m, &m.funcs[fid].name);
     }
     let caller = &m.funcs[fid];
     // c28 [ct.attr.barrier]: a consttime function is an inlining
@@ -254,6 +322,32 @@ pub(crate) fn run(
     // (`rows/inferred_private.lu` went 196 -> 322 lines the day the
     // forwarder appeared). The forwarder keeps calling such a target.
     let forwarder = caller.name.ends_with(".fv");
+    // Fast skip: only build CFG/dominators/loops when at least one
+    // direct call in the caller can be considered by `decide`.
+    let has_candidate = caller.layout.iter().any(|&b| {
+        caller.blocks[b].insts.iter().any(|&inst| {
+            if caller.insts[inst].op != Opcode::Call {
+                return false;
+            }
+            let Aux::Callee(ef) = caller.insts[inst].aux else {
+                return false;
+            };
+            let name = &caller.ext_funcs[ef].name;
+            let Some(&cid) = census.by_name.get(name) else {
+                return false;
+            };
+            if cid == fid || !scope.allows(name) {
+                return false;
+            }
+            let callee = &m.funcs[cid];
+            m.sigs[callee.sig].variadic.is_none()
+                && callee.consttime.is_none()
+                && !callee.cold
+        })
+    });
+    if !has_candidate {
+        return Ok(false);
+    }
     let cfg = analysis::cfg(caller);
     let doms = analysis::dominators(&cfg);
     let loops = analysis::loops(caller, &cfg, &doms);
@@ -267,7 +361,7 @@ pub(crate) fn run(
                 continue;
             };
             let name = &caller.ext_funcs[ef].name;
-            let Some(&cid) = by_name.get(name) else {
+            let Some(&cid) = census.by_name.get(name) else {
                 continue; // external — including every __wolf_rt_* seam
             };
             if cid == fid {
@@ -298,7 +392,7 @@ pub(crate) fn run(
                 inst,
                 &loops,
                 b,
-                site_count[&cid],
+                census.site_count[cid.index()],
                 th,
                 hot,
             ) {

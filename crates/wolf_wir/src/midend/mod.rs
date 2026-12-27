@@ -683,6 +683,8 @@ pub fn optimize_module(m: &mut Module, opts: &Options) -> Result<OptStats, Verif
 pub(crate) struct PhaseCtx {
     /// licm's and hdrprom's write sets (wolf-lang#1413).
     pub(crate) ws: memopt::WriteSetCache,
+    /// Built on the first inline request in a step that permits inlining.
+    census: Option<inline::Census>,
 }
 
 impl PhaseCtx {
@@ -691,9 +693,23 @@ impl PhaseCtx {
         Self::default()
     }
 
-    /// `fid`'s body may have changed.
-    pub(crate) fn changed(&mut self, fid: FuncId) {
+    fn census(&mut self, m: &Module, stats: &mut OptStats) -> &inline::Census {
+        let work = stats.inline_work();
+        self.census
+            .get_or_insert_with(|| inline::Census::new(m, work))
+    }
+
+    /// `fid`'s body changed when `committed` is true: drop cached write
+    /// sets that read it and refresh its direct-call census contribution.
+    fn changed(&mut self, m: &Module, fid: FuncId, committed: bool, stats: &mut OptStats) {
+        if !committed {
+            return;
+        }
         self.ws.changed(fid);
+        if let Some(census) = &mut self.census {
+            let work = stats.inline_work();
+            census.replace(fid, &m.funcs[fid], work);
+        }
     }
 }
 
@@ -726,13 +742,18 @@ fn optimize_one(
         "midend/simplify",
         &progress_function,
     );
-    simplify::run(m, fid, ve, th, stats)?;
-    ctx.changed(fid);
+    let changed = simplify::run(m, fid, ve, th, stats)?;
+    ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/inline", &progress_function);
-    inline::run(m, fid, ve, th, stats, scope)?;
-    ctx.changed(fid);
+    let changed = if scope.allow.is_some_and(std::collections::BTreeSet::is_empty) {
+        false
+    } else {
+        let census = ctx.census(m, stats);
+        inline::run_with_census(m, fid, ve, th, stats, scope, census)?
+    };
+    ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress = wolf_span::progress::span(
         "pass",
@@ -740,13 +761,13 @@ fn optimize_one(
         "midend/simplify",
         &progress_function,
     );
-    simplify::run(m, fid, ve, th, stats)?;
-    ctx.changed(fid);
+    let changed = simplify::run(m, fid, ve, th, stats)?;
+    ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/memopt", &progress_function);
-    memopt::run(m, fid, ve, stats)?;
-    ctx.changed(fid);
+    let changed = memopt::run(m, fid, ve, stats)?;
+    ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress = wolf_span::progress::span(
         "pass",
@@ -754,13 +775,13 @@ fn optimize_one(
         "midend/rangeopt",
         &progress_function,
     );
-    rangeopt::run(m, fid, ve, th, stats)?;
-    ctx.changed(fid);
+    let changed = rangeopt::run(m, fid, ve, th, stats)?;
+    ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/sink", &progress_function);
-    sink::run(m, fid, ve, th, stats)?;
-    ctx.changed(fid);
+    let changed = sink::run(m, fid, ve, th, stats)?;
+    ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress = wolf_span::progress::span(
         "pass",
@@ -768,13 +789,13 @@ fn optimize_one(
         "midend/coalesce",
         &progress_function,
     );
-    coalesce::run(m, fid, ve, th, stats)?;
-    ctx.changed(fid);
+    let changed = coalesce::run(m, fid, ve, th, stats)?;
+    ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/licm", &progress_function);
     let hoisted = licm::run(m, fid, ve, stats, &mut ctx.ws)?;
-    ctx.changed(fid);
+    ctx.changed(m, fid, hoisted, stats);
     drop(_progress);
     if hoisted {
         // A hoisted invariant is exactly what the versioner asks for
@@ -790,8 +811,8 @@ fn optimize_one(
             "midend/rangeopt",
             &progress_function,
         );
-        rangeopt::revisit(m, fid, ve, th, stats)?;
-        ctx.changed(fid);
+        let changed = rangeopt::revisit(m, fid, ve, th, stats)?;
+        ctx.changed(m, fid, changed, stats);
         drop(_progress);
     }
     // Header promotion after licm: what licm could not hoist (the
@@ -800,13 +821,13 @@ fn optimize_one(
     // in the same visit (`d27b5c9`).
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/hdrprom", &progress_function);
-    hdrprom::run(m, fid, ve, th, stats, &mut ctx.ws)?;
-    ctx.changed(fid);
+    let changed = hdrprom::run(m, fid, ve, th, stats, &mut ctx.ws)?;
+    ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/loopcse", &progress_function);
-    loopcse::run(m, fid, ve, stats)?;
-    ctx.changed(fid);
+    let changed = loopcse::run(m, fid, ve, stats)?;
+    ctx.changed(m, fid, changed, stats);
     drop(_progress);
     let _progress = wolf_span::progress::span(
         "pass",
@@ -814,9 +835,9 @@ fn optimize_one(
         "midend/simplify",
         &progress_function,
     );
-    simplify::run(m, fid, ve, th, stats)?;
+    let changed = simplify::run(m, fid, ve, th, stats)?;
     drop(_progress);
-    ctx.changed(fid);
+    ctx.changed(m, fid, changed, stats);
     Ok(())
 }
 
