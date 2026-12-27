@@ -120,7 +120,7 @@ unsafe fn answer(whose: Whose, out: i64) -> i64 {
     match used(whose) {
         Ok((user, system)) => {
             // SAFETY: the caller's slot.
-            unsafe { crate::str::write_pair(out, user, system) };
+            unsafe { crate::str::write_pair(out, user / 1000, system / 1000) };
             proc_code::OK
         }
         Err(code) => code,
