@@ -11,15 +11,34 @@
 //! A row that changes something of the whole process (a disposition, a
 //! limit, the directory) runs alone in a child of this binary ([`alone`]).
 
-use crate::os::{__wolf_rt_os_spawn_fds, __wolf_rt_os_spawn_job, proc_code};
+use crate::os::{
+    __wolf_rt_os_spawn_env, __wolf_rt_os_spawn_fds, __wolf_rt_os_spawn_job, proc_code,
+};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Whether this host's mapped spawn of a program named by a path may take
-/// the route that does not fork: linux with glibc.
-const DIRECT: bool = cfg!(all(target_os = "linux", target_env = "gnu"));
+/// The forks a mapped spawn of a program named by a path makes here: none on
+/// linux with a glibc the direct route was measured on (2.39), one elsewhere.
+/// A kernel that refuses the route its calls is not excused: such a host
+/// fails the row and is named by it.
+fn forks_due() -> usize {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        // SAFETY: a static string of the C library's.
+        let v = unsafe { std::ffi::CStr::from_ptr(libc::gnu_get_libc_version()) };
+        let minor = v
+            .to_str()
+            .ok()
+            .and_then(|v| v.strip_prefix("2.")?.split('.').next()?.parse::<u32>().ok());
+        usize::from(minor.is_some_and(|m| m < 39))
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        1
+    }
+}
 
 thread_local! {
     static FORKS: Cell<usize> = const { Cell::new(0) };
@@ -75,6 +94,30 @@ fn spawn_job(exe: &str, map: &[i64], group: i64, defaults: i64) -> i64 {
             group,
             -1,
             defaults,
+        )
+    }
+}
+
+/// `os_spawn_env` with changes to the environment, `how` and a directory.
+fn spawn_env(exe: &str, args: &[&str], env: &[&[u8]], how: i64, dir: i64, map: &[i64]) -> i64 {
+    let (a, m) = lists(args, map);
+    let e = crate::list::new_list(8);
+    for entry in env {
+        crate::list::push_int(e, crate::list::from_bytes(entry) as i64);
+    }
+    // SAFETY: as [`spawn`], and a live list of live byte lists.
+    unsafe {
+        __wolf_rt_os_spawn_env(
+            exe.as_ptr() as i64,
+            exe.len() as i64,
+            a,
+            e as i64,
+            how,
+            dir,
+            m,
+            -1,
+            -1,
+            0,
         )
     }
 }
@@ -168,7 +211,7 @@ fn alone(row: &str, f: impl FnOnce()) {
 /// path makes no copy of this process, whatever its map asks.
 #[test]
 fn a_mapped_spawn_of_a_path_makes_no_fork() {
-    let want = usize::from(!DIRECT);
+    let want = forks_due();
     let (r, w) = pipe();
     let maps: [&[i64]; 6] = [
         &[1, w],
@@ -210,6 +253,107 @@ fn a_spawn_file_actions_cannot_say_still_forks() {
     status(h);
     close(r);
     close(w);
+}
+
+/// A child's own environment is said by the launch, so it costs no fork; a
+/// directory held for it is not, so it keeps the hook.
+#[test]
+fn an_environment_is_direct_and_a_held_directory_forks() {
+    let d = scratch("held");
+    let dir = crate::fs::mint_file(std::fs::File::open(&d).unwrap());
+    let run = |env: &[&[u8]], how, dir, line: &str| {
+        let (r, w) = pipe();
+        let (n, h) = forks(|| spawn_env("/bin/sh", &["-c", line], env, how, dir, &[1, w]));
+        assert!(h >= 0, "{line}: {h}");
+        close(w);
+        let got = String::from_utf8(drain(r)).unwrap();
+        close(r);
+        assert_eq!(status(h), 0, "{line}");
+        (n, got)
+    };
+    let show = "echo \"${WOLF_ROW_A-unset} ${HOME-unset}\"";
+    let home = std::env::var("HOME").unwrap_or("unset".into());
+    let set: [&[u8]; 1] = [b"WOLF_ROW_A=1"];
+    let n = forks_due();
+    assert_eq!(
+        run(&set, 0, -1, show),
+        (n, format!("1 {home}\n")),
+        "a change"
+    );
+    assert_eq!(run(&[b"HOME"], 0, -1, show), (n, "unset unset\n".into()));
+    assert_eq!(run(&set, 1, -1, show), (n, "1 unset\n".into()), "from none");
+    let (r, w) = pipe();
+    let (forked, h) = forks(|| spawn_env("/bin/sh", &["-c", ":"], &set, 0, -1, &[]));
+    assert_eq!((forked, status(h)), (n, 0), "no map");
+    close(r);
+    close(w);
+    let at = std::fs::canonicalize(&d).unwrap();
+    let want = (1, format!("{}\n", at.display()));
+    assert_eq!(run(&[], 0, dir, "/bin/pwd -P"), want, "a held directory");
+    let (n, _) = run(&[], 2, -1, ":");
+    assert_eq!(n, 1, "a session");
+    close(dir);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// Where the kernel refuses `clone3`, glibc's `posix_spawn` starts a child
+/// with 32 and 33 ignored (wolf-lang#849). A mapped spawn never did, so on
+/// such a host it keeps the fork, and its child ignores neither.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_kernel_without_clone3_keeps_the_fork() {
+    alone("a_kernel_without_clone3_keeps_the_fork", || {
+        let step = |code, jt, k| libc::sock_filter { code, jt, jf: 0, k };
+        // The call's number; `clone3` is 435 on every architecture.
+        let rules = [
+            step((libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16, 0, 0),
+            libc::sock_filter {
+                jf: 1,
+                ..step((libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16, 0, 435)
+            },
+            step(
+                (libc::BPF_RET | libc::BPF_K) as u16,
+                0,
+                libc::SECCOMP_RET_ERRNO | libc::ENOSYS as u32,
+            ),
+            step(
+                (libc::BPF_RET | libc::BPF_K) as u16,
+                0,
+                libc::SECCOMP_RET_ALLOW,
+            ),
+        ];
+        let program = libc::sock_fprog {
+            len: rules.len() as u16,
+            filter: rules.as_ptr().cast_mut(),
+        };
+        // SAFETY: a filter for this thread and its children, in a process of
+        // this row's own.
+        unsafe {
+            assert_eq!(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0), 0);
+            assert_eq!(
+                libc::prctl(
+                    libc::PR_SET_SECCOMP,
+                    libc::SECCOMP_MODE_FILTER,
+                    &raw const program,
+                    0,
+                    0
+                ),
+                0,
+                "{}",
+                std::io::Error::last_os_error()
+            );
+            let got = libc::syscall(435, 0, 0);
+            let e = std::io::Error::last_os_error().raw_os_error();
+            assert_eq!((got, e), (-1, Some(libc::ENOSYS)), "clone3 is refused");
+        }
+        let own = set_in(
+            &std::fs::read_to_string("/proc/self/status").unwrap(),
+            "SigIgn",
+        );
+        let (n, ignored) = forks(|| child_set("SigIgn"));
+        assert_eq!(n, 1, "the fork");
+        assert_eq!(ignored, own, "and nothing ignored that was not");
+    });
 }
 
 // ----------------------------------------------- the program it becomes --
@@ -729,6 +873,24 @@ fn a_failed_exec_is_the_calls_answer() {
         close(r);
         std::fs::remove_dir_all(&d).unwrap();
     });
+}
+
+/// A start that fails is told as one whatever numbers the map names, sixty
+/// from 3 up, and nothing is written to any of them (wolf-lang#1566).
+#[test]
+fn a_failed_start_is_told_whatever_the_map_names() {
+    let (r, w) = pipe();
+    let mut map: Vec<i64> = (3..63).flat_map(|t| [t, w]).collect();
+    let (n, h) = forks(|| spawn("/nonexistent/program", &[], &map));
+    assert_eq!((n, h), (forks_due(), -proc_code::NOT_FOUND));
+    for source in map.iter_mut().skip(1).step_by(2) {
+        *source = -1;
+    }
+    let h = spawn("/nonexistent/program", &[], &map);
+    assert_eq!(h, -proc_code::NOT_FOUND, "each closed");
+    close(w);
+    assert_eq!(drain(r), b"", "nothing was written");
+    close(r);
 }
 
 /// The handle is a child's like any other: its id, its exit code, its death
