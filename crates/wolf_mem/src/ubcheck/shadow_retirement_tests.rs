@@ -4,7 +4,7 @@ use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_packag
 
 use super::{Allocation, BudgetKind, DeadReason, DynRegion, Machine, PtrVal, Stop, UbRow, Value};
 
-fn with_machine(src: &str, check: impl FnOnce(&mut Machine<'_>)) {
+pub(super) fn with_machine(src: &str, check: impl FnOnce(&mut Machine<'_>)) {
     let mut loader = MemoryLoader::new("row");
     loader.add_file(&[], "main.lu", src);
     let resolved =

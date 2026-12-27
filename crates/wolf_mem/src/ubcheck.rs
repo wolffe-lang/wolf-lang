@@ -89,6 +89,10 @@ mod copy_within_tests;
 #[path = "ubcheck/shadow_retirement_tests.rs"]
 mod shadow_retirement_tests;
 
+#[cfg(test)]
+#[path = "ubcheck/shadow_ledger_tests.rs"]
+mod shadow_ledger_tests;
+
 // Only language payload vectors use this seam, never frame/AST metadata.
 #[cfg(feature = "payload-observe")]
 macro_rules! clone_payload_vec {
