@@ -25,7 +25,9 @@ fn shadow_region_retirement_releases_payload_and_init_capacity() {
         include_str!("../../../../corpus/memory/region_copyout_raw_ub.lu"),
         |m| {
             let root_span = m.regions[0].span;
-            let root = m.region_backing(0, root_span).expect("live root shadow block");
+            let root = m
+                .region_backing(0, root_span)
+                .expect("live root shadow block");
             let Err(Stop::Ub(finding)) = enter(m) else {
                 panic!("the escaped pointer must still report use after region teardown");
             };
@@ -36,7 +38,8 @@ fn shadow_region_retirement_releases_payload_and_init_capacity() {
                 .enumerate()
                 .find(|(_, a)| {
                     a.dead == Some(DeadReason::RegionFreed)
-                        && a.owner().is_some_and(|rid| m.regions[rid].span == finding.tag_span)
+                        && a.owner()
+                            .is_some_and(|rid| m.regions[rid].span == finding.tag_span)
                 })
                 .expect("the scratch region's shadow record survives");
             let owner = dead.owner().expect("Wolf-owned backing");
@@ -135,7 +138,11 @@ fn main() {
             assert_eq!(stop.allocation_bytes_used, 16);
             assert_eq!(stop.limits.mem_bytes, Some(16));
             assert_eq!(stop.requested_bytes, Some(16));
-            assert_eq!(m.allocs.len(), 1, "the denied allocation never materialized");
+            assert_eq!(
+                m.allocs.len(),
+                1,
+                "the denied allocation never materialized"
+            );
         },
     );
 }
@@ -153,7 +160,9 @@ fn shadow_frozen_region_keeps_its_backing_and_read_permissions() {
             charged: 0,
             cap: None,
         });
-        let ptr = m.region_backing(rid, span).expect("allocate region backing");
+        let ptr = m
+            .region_backing(rid, span)
+            .expect("allocate region backing");
         m.freeze_region(rid);
         m.end_unowned_region(&Value::Region(rid));
         let backing = &m.allocs[ptr.alloc.expect("real allocation")];
