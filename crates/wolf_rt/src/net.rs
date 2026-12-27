@@ -911,6 +911,40 @@ pub struct NetTable {
 #[cfg(unix)]
 const DEFAULT_BACKLOG: i64 = 128;
 
+/// `sa` as the host's own socket address, and that address's length.
+#[cfg(unix)]
+fn sockaddr_of(sa: std::net::SocketAddr) -> (libc::sockaddr_storage, libc::socklen_t) {
+    use std::net::SocketAddr;
+    // SAFETY: a zeroed sockaddr_storage is a valid, oversized buffer
+    // for either family; the length passed is the family's own.
+    let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    let len: libc::socklen_t = match sa {
+        SocketAddr::V4(v4) => {
+            // SAFETY: sockaddr_in fits inside sockaddr_storage.
+            let sin = unsafe { &mut *(&raw mut storage).cast::<libc::sockaddr_in>() };
+            sin.sin_family = libc::AF_INET as libc::sa_family_t;
+            sin.sin_port = v4.port().to_be();
+            sin.sin_addr = libc::in_addr {
+                s_addr: u32::from_ne_bytes(v4.ip().octets()),
+            };
+            std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t
+        }
+        SocketAddr::V6(v6) => {
+            // SAFETY: sockaddr_in6 fits inside sockaddr_storage.
+            let sin6 = unsafe { &mut *(&raw mut storage).cast::<libc::sockaddr_in6>() };
+            sin6.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+            sin6.sin6_port = v6.port().to_be();
+            sin6.sin6_flowinfo = v6.flowinfo();
+            sin6.sin6_addr = libc::in6_addr {
+                s6_addr: v6.ip().octets(),
+            };
+            sin6.sin6_scope_id = v6.scope_id();
+            std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t
+        }
+    };
+    (storage, len)
+}
+
 /// wolf-lang#240 (#234, `[os.net.listen.opts]`): bind + listen a TCP socket by
 /// hand so the options land BEFORE the bind — `SO_REUSEPORT` after
 /// `bind` is too late, which is why `std::net::TcpListener::bind` (which
@@ -980,33 +1014,7 @@ fn bind_with(addr: &str, reuse_port: bool, backlog: i64) -> std::io::Result<TcpL
             return Err(std::io::Error::last_os_error());
         }
     }
-    // SAFETY: a zeroed sockaddr_storage is a valid, oversized buffer
-    // for either family; the length passed is the family's own.
-    let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
-    let len: libc::socklen_t = match sa {
-        SocketAddr::V4(v4) => {
-            // SAFETY: sockaddr_in fits inside sockaddr_storage.
-            let sin = unsafe { &mut *(&raw mut storage).cast::<libc::sockaddr_in>() };
-            sin.sin_family = libc::AF_INET as libc::sa_family_t;
-            sin.sin_port = v4.port().to_be();
-            sin.sin_addr = libc::in_addr {
-                s_addr: u32::from_ne_bytes(v4.ip().octets()),
-            };
-            std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t
-        }
-        SocketAddr::V6(v6) => {
-            // SAFETY: sockaddr_in6 fits inside sockaddr_storage.
-            let sin6 = unsafe { &mut *(&raw mut storage).cast::<libc::sockaddr_in6>() };
-            sin6.sin6_family = libc::AF_INET6 as libc::sa_family_t;
-            sin6.sin6_port = v6.port().to_be();
-            sin6.sin6_flowinfo = v6.flowinfo();
-            sin6.sin6_addr = libc::in6_addr {
-                s6_addr: v6.ip().octets(),
-            };
-            sin6.sin6_scope_id = v6.scope_id();
-            std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t
-        }
-    };
+    let (storage, len) = sockaddr_of(sa);
     // SAFETY: valid fd, a live sockaddr and its length.
     if unsafe { libc::bind(fd, (&raw const storage).cast(), len) } < 0 {
         return Err(std::io::Error::last_os_error());
