@@ -34,6 +34,10 @@
 //!                 carrying `O_NONBLOCK`, with NO path stat before it;
 //!                 the classification is a metadata call on the fd.
 //!
+//! A third traced child starts connects that do not wait: a started dial is
+//! `socket` and `connect` and nothing else, and its finish after a
+//! `net_wait` that answered it makes no call at all.
+//!
 //! A second traced child makes a connected pair and adopts two inherited
 //! connections, one of them from descriptor 0, and every call each makes
 //! is compared with the list its clause's cost stands on.
@@ -76,6 +80,10 @@ pub fn main() {
         child();
         return;
     }
+    if std::env::args().any(|a| a == "--dial-child") {
+        dial_child();
+        return;
+    }
     if std::env::args().any(|a| a == "--handoff-child") {
         handoff_child();
         return;
@@ -114,6 +122,7 @@ pub fn main() {
     // asserts on, and following it is the one way a line of the
     // trace could arrive split across an `<unfinished ...>` pair.
     handoff(&strace, &me, &dir);
+    dial(&strace, &me, &dir);
     let st = Command::new(strace)
         .arg("-e")
         .arg(format!("trace={TRACED}"))
@@ -277,6 +286,107 @@ fn handoff_child() {
     onto_zero();
     mark();
     take(0);
+    mark();
+}
+
+/// What a connect that does not wait costs (`[os.net.connect.start]`,
+/// wolf-lang#835): every call the child makes between two markers.
+fn dial(strace: &std::path::Path, me: &std::path::Path, dir: &std::path::Path) {
+    let log = dir.join("dial.txt");
+    let st = Command::new(strace)
+        .arg("-o")
+        .arg(&log)
+        .arg(me)
+        .arg("--dial-child")
+        .status()
+        .expect("spawn strace");
+    assert!(st.success(), "the traced child failed: {st}");
+    let trace = std::fs::read_to_string(&log).expect("trace");
+    let lines: Vec<&str> = trace.lines().collect();
+    // `getppid` is the marker: nothing under test makes it.
+    let spans: Vec<&[&str]> = lines
+        .split(|l| l.starts_with("getppid("))
+        .skip(1)
+        .step_by(2)
+        .collect();
+    let names: Vec<Vec<&str>> = spans
+        .iter()
+        .map(|s| {
+            s.iter()
+                .map(|l| match l.split('(').next().unwrap_or("") {
+                    // One call under two names, by architecture.
+                    "ppoll" => "poll",
+                    n => n,
+                })
+                .collect()
+        })
+        .collect();
+    let want: Vec<Vec<&str>> = vec![
+        vec!["socket", "connect"],
+        vec!["poll"],
+        vec![],
+        vec!["poll", "getsockopt"],
+    ];
+    assert_eq!(
+        names, want,
+        "a start; a wait; a finish the wait answered; a finish with no wait\n{trace}"
+    );
+    let made = spans[0][0];
+    assert!(
+        made.contains("SOCK_NONBLOCK") && made.contains("SOCK_CLOEXEC"),
+        "the socket call carries both flags: {made}"
+    );
+    eprintln!("syscall_shape: a started dial 2 calls, its finish after a wait 0, without one 2");
+}
+
+/// The traced half of [`dial`], each call once unmarked first.
+fn dial_child() {
+    use wolf_rt::list::{__wolf_rt_list32_new as new_list, __wolf_rt_list32_push as push};
+    use wolf_rt::net::{
+        __wolf_rt_net_connect_finish as finish, __wolf_rt_net_connect_start as start,
+        __wolf_rt_net_wait as wait,
+    };
+    let mark = || {
+        // SAFETY: a call with no argument and no effect.
+        unsafe { libc::getppid() };
+    };
+    let l = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+    let port = i64::from(l.local_addr().expect("addr").port());
+    let addr = "127.0.0.1";
+    // SAFETY: a live str pair.
+    let begin = || {
+        let fd = unsafe { start(addr.as_ptr() as i64, addr.len() as i64, port) };
+        assert!(fd >= 0, "start {fd}");
+        fd
+    };
+    let mut out = 0i64;
+    let mut ready = |fd: i64| {
+        let set = new_list(8);
+        // SAFETY: a live list header, an element of its width, and a slot
+        // of the width the wait contracts.
+        unsafe {
+            push(set, 8, &raw const fd as i64);
+            assert_eq!(wait(set, 5000, &raw mut out as i64), 0);
+        }
+    };
+    let warm = begin();
+    ready(warm);
+    assert_eq!(finish(warm), 0);
+    mark();
+    let a = begin();
+    mark();
+    let settle = std::time::Duration::from_millis(50);
+    std::thread::sleep(settle);
+    mark();
+    ready(a);
+    mark();
+    mark();
+    assert_eq!(finish(a), 0);
+    mark();
+    let b = begin();
+    std::thread::sleep(settle);
+    mark();
+    assert_eq!(finish(b), 0);
     mark();
 }
 
