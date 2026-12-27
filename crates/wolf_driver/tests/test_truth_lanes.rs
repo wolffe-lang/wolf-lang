@@ -269,7 +269,8 @@ fn an_allocation_budget_refusal_does_not_fall_back() {
     std::fs::write(
         dir.join("budget_test.lu"),
         "fn main() {\n    let a = \"abcdefghijklmnop\"\n    let s = a + a\n    print(\"{s.len}\")\n}\n",
-    ).expect("write bounded allocation test");
+    )
+    .expect("write bounded allocation test");
     let (code, out, err) = run_test(&dir, &["--alloc=17", "--json"]);
     assert_eq!(
         code, 1,
