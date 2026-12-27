@@ -72,6 +72,15 @@ const PRE_MIRROR_LUPIN: &[&str] = &["0.1.58", "0.1.59"];
 /// `72eff3c`; and on published 0.1.63 at `2becebc` and 0.1.64 at `2c8aa5e`.
 const DECLINED_LUPIN: &[&str] = &["0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64"];
 
+/// The rows such a release does not decline on windows: every call in them
+/// that could reach a host is `unsupported` there on every machine, and
+/// published 0.1.64 answers what the compiler answers (#1568).
+const ANSWERED_ON_WINDOWS: &[&str] = &[
+    "chroot_rows.lu",
+    "priority_rows.lu",
+    "signal_action_rows.lu",
+];
+
 /// The call a declining release names on a row where it is not the row's
 /// own s272 call: `signal_action_rows.lu` reaches `os_signal_ignored`
 /// (`[os.signal.ignored]`, which lupin admits no `unsafe` to serve) before
@@ -215,7 +224,8 @@ fn judge_lupin(obs: &Obs, name: &str, want: &str, lupin: &Lupin<'_>) {
         obs.version, obs.verdict, obs.reason, obs.stdout
     );
     let pre = PRE_MIRROR_LUPIN.contains(&obs.version.as_str());
-    let declined = DECLINED_LUPIN.contains(&obs.version.as_str());
+    let declined = DECLINED_LUPIN.contains(&obs.version.as_str())
+        && !(cfg!(windows) && ANSWERED_ON_WINDOWS.contains(&name));
     let refuses = |calls: &[&str], unresolved: bool| {
         assert_eq!(
             obs.verdict, "unsupported",
