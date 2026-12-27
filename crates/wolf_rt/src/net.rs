@@ -2378,7 +2378,7 @@ fn start_dial(sa: std::net::SocketAddr) -> Result<Sock, NetErr> {
         libc::AF_INET6
     };
     #[cfg(target_os = "linux")]
-    let ty = libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
+    let ty = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
     #[cfg(not(target_os = "linux"))]
     let ty = libc::SOCK_STREAM;
     // SAFETY: plain socket creation; the result is checked below.
@@ -2395,9 +2395,9 @@ fn start_dial(sa: std::net::SocketAddr) -> Result<Sock, NetErr> {
         if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
             return Err(failed(std::io::Error::last_os_error()));
         }
-        s.set_nonblocking(true).map_err(failed)?;
         quiet(fd).map_err(failed)?;
     }
+    s.set_nonblocking(true).map_err(failed)?;
     let (storage, len) = sockaddr_of(sa);
     // SAFETY: a live socket, a live address and its length.
     if unsafe { libc::connect(fd, (&raw const storage).cast(), len) } < 0 {
