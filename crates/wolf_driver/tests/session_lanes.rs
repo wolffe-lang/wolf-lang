@@ -89,6 +89,27 @@ fn lupin_does_not_resolve_the_session_calls_before_its_mirror() {
             reason.contains("does not resolve"),
             "lupin {version} predates the mirror: {reason}"
         );
+    } else if cfg!(windows) {
+        // windows has no such sessions: past the shape rows every machine
+        // answers `unsupported`, and lupin prints the row's own header.
+        let row = std::fs::read_to_string(&entry).expect("the row reads");
+        let want = row
+            .split_once("stdout=\"")
+            .and_then(|(_, rest)| rest.split_once("\")"))
+            .expect("the row declares its stdout")
+            .0
+            .replace("\\n", "\n");
+        let rec: serde_json::Value = text
+            .lines()
+            .rev()
+            .find_map(|l| serde_json::from_str(l.trim()).ok())
+            .expect("lupin's record parses");
+        assert_eq!(verdict, "exit(0)", "lupin {version}: {text}");
+        assert_eq!(
+            rec["stdout_inline"].as_str().unwrap_or("").trim_end(),
+            want,
+            "lupin {version} on windows"
+        );
     } else {
         // The mirror: the shape rows are its own, and the first call past
         // its shape (the forged source's) is refused by name.
