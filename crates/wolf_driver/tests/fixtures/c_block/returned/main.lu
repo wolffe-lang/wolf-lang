@@ -1,0 +1,17 @@
+//! member: false
+//! `memset` answers its argument, so what it returns here points into the
+//! region's own memory: that is still the region's, and the borrow holds.
+import c "string.h"
+
+fn main() {
+    let r = region()
+    var seen = 0
+    // # Safety: `q` is in `r`'s own memory, live for the whole block.
+    unsafe {
+        let p = r as *u8
+        let q = c.memset(p, 5, 4)
+        let v = borrow r from q
+        seen = v as int + q[1] as int
+    }
+    print("{seen}")
+}

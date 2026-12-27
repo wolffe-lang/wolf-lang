@@ -1,0 +1,25 @@
+//! member: false
+//! C functions the program declares itself: one that allocates, and one
+//! that answers a place inside the memory it was given.
+extern "c" fn realloc(p: *u8, size: u64) -> *u8
+
+extern "c" fn memchr(p: *u8, byte: i32, size: u64) -> *u8
+
+extern "c" fn free(p: *u8)
+
+fn main() {
+    // # Safety: `realloc` of null asks for a block; it is live until `free`.
+    unsafe {
+        var block = 0 as *u8
+        var at = block
+        region turn {
+            block = realloc(block, 16)
+            block[0] = 3
+            block[1] = 4
+            at = memchr(block, 4, 2)
+        }
+        at[0] = 7
+        print("{block[0] as int} {block[1] as int}")
+        free(block)
+    }
+}

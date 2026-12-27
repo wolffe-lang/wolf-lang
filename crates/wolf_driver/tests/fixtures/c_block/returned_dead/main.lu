@@ -1,0 +1,17 @@
+//! member: false
+//! And it ends with the region, though C returned the pointer.
+import c "string.h"
+
+fn main() -> !int {
+    let keep = region()
+    var out = 0
+    // # Safety: none: this program exists to read a freed region.
+    unsafe {
+        var q = keep as *u8
+        region turn {
+            q = c.memset(turn as *u8, 5, 4)
+        }
+        out = q[0] as int
+    }
+    out
+}

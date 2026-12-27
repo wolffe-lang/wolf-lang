@@ -1,5 +1,6 @@
-//! `[abi.c.import.own]`: a block that C's allocator returns is C's until
-//! `c.free`. No region owns it, whichever region is current at the call.
+//! `[abi.c.import.own]`: memory that C allocates is C's. No region owns it,
+//! whichever region is current at the call. A pointer that C returns into
+//! memory a region owns is a pointer into that region's memory.
 //!
 //! The checked machine gave the block to the current region, so a program
 //! that kept one past the region's end was reported as undefined behaviour
@@ -53,7 +54,13 @@ fn run(case: &str, machines: &[&str], want: &Said, lupin_0_1_64: Option<&Said>) 
     let file = program(case);
     let lupin = lane_exit::lupin(lane_exit::Scope::Part);
     let mut wrong = Vec::new();
-    for &machine in machines.iter().chain(&["lupin"]) {
+    // lupin runs beside the checked machine: both read the source.
+    let beside: &[&str] = if machines.contains(&"--checked") {
+        &["lupin"]
+    } else {
+        &[]
+    };
+    for &machine in machines.iter().chain(beside) {
         let mut cmd = if machine == "lupin" {
             let Some(exe) = &lupin else { continue };
             let mut cmd = Command::new(exe);
@@ -102,7 +109,9 @@ fn run(case: &str, machines: &[&str], want: &Said, lupin_0_1_64: Option<&Said>) 
 }
 
 const COMPILED_TOO: &[&str] = &["--checked", "--native", "--release"];
-/// For a program with undefined behaviour: a compiled one may do anything.
+const COMPILED: &[&str] = &["--native", "--release"];
+/// For a program with undefined behaviour, where a compiled one may do
+/// anything, and for one the compiled tiers refuse.
 const CHECKED: &[&str] = &["--checked"];
 
 #[test]
@@ -173,6 +182,39 @@ fn a_block_outlives_the_proc_that_asked_for_it() {
         COMPILED_TOO,
         &said("exit(0)", "", "0 5\n"),
         Some(&p4),
+    );
+}
+
+/// The block is in no region, so the door's claim is false (`[mem.unsafe.door]`).
+/// The compiled programs refuse the borrow by name, whatever it names.
+#[test]
+fn a_borrow_from_the_block_claims_what_is_false() {
+    let accepted = said("exit(0)", "", "5\n");
+    run(
+        "borrow",
+        CHECKED,
+        &said("ub(mem.ub)", "P6", ""),
+        Some(&accepted),
+    );
+}
+
+/// The same for any C function, not `malloc` and `calloc` alone. The checked
+/// machine and lupin refuse one they do not model, by name.
+#[test]
+fn a_declared_functions_block_is_cs_too() {
+    run("declared", COMPILED, &said("exit(0)", "", "3 7\n"), None);
+    run("declared", CHECKED, &said("unsupported", "", ""), None);
+}
+
+/// A returned pointer into a region's memory is into that region's memory.
+#[test]
+fn a_pointer_c_returns_keeps_the_owner_of_what_it_points_into() {
+    run("returned", CHECKED, &said("exit(0)", "", "10\n"), None);
+    run(
+        "returned_dead",
+        CHECKED,
+        &said("ub(mem.ub)", "P4", ""),
+        None,
     );
 }
 
