@@ -423,6 +423,77 @@ impl Nodelay {
     }
 }
 
+/// Where a connect that was started and not waited for stands
+/// (`[os.net.connect.start]`), kept on its [`Entry`]. The host forgets a
+/// connect's error once it has been read, so a failure is stored here and
+/// answered again until the handle closes.
+#[derive(Debug, Default)]
+struct Dial(std::sync::atomic::AtomicU64);
+
+/// What [`Dial::ask`] found.
+enum Asked {
+    /// No connect was started on this socket, or it was finished.
+    None,
+    /// Under way, and this caller is the one to ask the host.
+    Mine,
+    /// Another task is asking the host at this moment.
+    Another,
+    /// It failed: the row's tag and the host's number.
+    Failed(NetErr, i64),
+}
+
+impl Dial {
+    const NONE: u64 = 0;
+    const UNDER_WAY: u64 = 1;
+    const ASKING: u64 = 2;
+    /// A failure: this mark plus a [`net_code`] in the low byte, the host's
+    /// number above it.
+    const FAILED: u64 = 0x80;
+
+    fn under_way() -> Dial {
+        Dial(std::sync::atomic::AtomicU64::new(Dial::UNDER_WAY))
+    }
+
+    /// No started connect stands between this socket and its use as a
+    /// stream. One relaxed load: every call on a stream asks.
+    fn is_none(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed) == Dial::NONE
+    }
+
+    /// Claim the question for this caller. The host tells a failure once,
+    /// so of two tasks asking at the same time the second would read a
+    /// failure as a success; only one asks.
+    fn ask(&self) -> Asked {
+        use std::sync::atomic::Ordering::{Acquire, Relaxed};
+        match self
+            .0
+            .compare_exchange(Dial::UNDER_WAY, Dial::ASKING, Acquire, Relaxed)
+        {
+            Ok(_) => Asked::Mine,
+            Err(Dial::NONE) => Asked::None,
+            Err(Dial::ASKING) => Asked::Another,
+            Err(failed) => {
+                let tag = match (failed & 0x7f) as i64 {
+                    net_code::REFUSED => "refused",
+                    net_code::TIMEOUT => "timeout",
+                    net_code::UNREACHABLE => "unreachable",
+                    _ => "io",
+                };
+                Asked::Failed(tag, (failed >> 8) as i64)
+            }
+        }
+    }
+
+    /// The claimant's answer.
+    fn settle(&self, state: u64) {
+        self.0.store(state, std::sync::atomic::Ordering::Release);
+    }
+
+    fn failed(tag: NetErr, number: i64) -> u64 {
+        Dial::FAILED | code_of_tag(tag) as u64 | ((number as u64) << 8)
+    }
+}
+
 /// One socket of the table: the socket, its armed deadline budget and
 /// where `TCP_NODELAY` stands.
 ///
@@ -459,6 +530,9 @@ struct Entry {
     /// raising `SIGPIPE` ([`quiet`]): every send on it can only fail, so
     /// none is made and its writes are `closed`.
     ended: bool,
+    /// A started connect that has not been finished (`[os.net.connect.start]`):
+    /// until it is, the socket is no stream to any other call.
+    dial: Dial,
     /// The lock rows' witness of this socket's close (test builds only).
     /// The last field, so it drops after the socket.
     #[cfg(test)]
@@ -472,9 +546,24 @@ impl Entry {
             sock: s,
             deadline_ms: std::sync::atomic::AtomicU64::new(0),
             ended: false,
+            dial: Dial::default(),
             #[cfg(test)]
             probe: witness::Probe::new(),
         }
+    }
+
+    /// The entry of a socket whose connect is under way
+    /// (`[os.net.connect.start]`).
+    fn dialling(s: Sock) -> Entry {
+        let mut e = Entry::new(s);
+        e.dial = Dial::under_way();
+        e
+    }
+
+    /// A stream the program may use: a socket with a connect still to be
+    /// finished is not one yet.
+    fn is_stream(&self) -> bool {
+        self.sock.is_stream() && self.dial.is_none()
     }
 
     /// The entry of an adopted stream (`[os.proc.adopt.stream]`). Whoever
@@ -568,6 +657,9 @@ impl Entry {
     /// goes against the budget computed when the call began.
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     fn spec(&self, want_stream: bool) -> Result<ParkSpec, NetErr> {
+        if !self.dial.is_none() {
+            return Err("io");
+        }
         let Some(raw) = self.sock.raw(want_stream) else {
             return Err("io");
         };
@@ -578,7 +670,7 @@ impl Entry {
     /// the bare check that the socket is the right kind.
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     fn spec(&self, want_stream: bool) -> Result<ParkSpec, NetErr> {
-        if self.sock.is_stream() == want_stream {
+        if self.is_stream() == want_stream {
             Ok(())
         } else {
             Err("io")
@@ -591,7 +683,7 @@ impl Entry {
     /// its own). `buf` is non-empty. `Ok(None)` is `WouldBlock`:
     /// nothing there yet, the caller parks.
     fn read_ready(&self, buf: &mut [u8]) -> Result<Option<usize>, NetErr> {
-        if !self.sock.is_stream() {
+        if !self.is_stream() {
             return Err("io");
         }
         #[cfg(test)]
@@ -608,7 +700,7 @@ impl Entry {
     /// progress there. `Ok(false)` is `WouldBlock` with the buffer not
     /// yet drained — the caller parks and calls again from `at`.
     fn write_ready(&self, bytes: &[u8], at: &mut usize) -> Result<bool, NetErr> {
-        if !self.sock.is_stream() {
+        if !self.is_stream() {
             return Err("io");
         }
         while *at < bytes.len() {
@@ -637,7 +729,7 @@ impl Entry {
     /// right byte of the right part. `Ok(false)` is `WouldBlock` with
     /// parts remaining.
     fn writev_ready(&self, bufs: &mut &mut [std::io::IoSlice<'_>]) -> Result<bool, NetErr> {
-        if !self.sock.is_stream() {
+        if !self.is_stream() {
             return Err("io");
         }
         while !bufs.is_empty() {
@@ -687,7 +779,7 @@ impl Entry {
 
     /// [`NetTable::write_some`]'s whole body: one send, never a park.
     fn write_some(&self, bytes: &[u8]) -> Result<usize, NetErr> {
-        if !self.sock.is_stream() {
+        if !self.is_stream() {
             return Err("io");
         }
         if bytes.is_empty() {
@@ -714,6 +806,9 @@ impl Entry {
 
     /// [`NetTable::port`]'s body.
     fn port(&self) -> Result<i64, NetErr> {
+        if !self.dial.is_none() {
+            return Err("io");
+        }
         #[cfg(test)]
         witness::op();
         let addr = match &self.sock {
@@ -729,6 +824,9 @@ impl Entry {
 
     /// [`NetTable::set_nodelay`]'s body.
     fn set_nodelay(&self, on: bool) -> Result<(), NetErr> {
+        if !self.dial.is_none() {
+            return Err("io");
+        }
         let Sock::Stream(s) = &self.sock else {
             return Err("io");
         };
@@ -755,6 +853,80 @@ impl Entry {
         #[cfg(test)]
         witness::op();
         peer_cred_of(s.as_raw_fd()).map_err(|e| host_io(&e))
+    }
+
+    /// `net_connect_finish`'s body (`[os.net.connect.start]`): how the
+    /// started connect ended, asked of the host and never waited for.
+    fn finish_dial(&self) -> Result<(), NetErr> {
+        match self.dial.ask() {
+            Asked::None => return Err("io"),
+            Asked::Another => return Err("busy"),
+            Asked::Failed(tag, number) => {
+                crate::fs::os_error_set(number);
+                return Err(tag);
+            }
+            Asked::Mine => {}
+        }
+        match self.dial_ended() {
+            Ok(false) => {
+                self.dial.settle(Dial::UNDER_WAY);
+                Err("busy")
+            }
+            Ok(true) => {
+                self.dial.settle(Dial::NONE);
+                Ok(())
+            }
+            Err(e) => {
+                let tag = dial_tag(&e);
+                let number = e.raw_os_error().map_or(0, i64::from);
+                self.dial.settle(Dial::failed(tag, number));
+                crate::fs::os_error_set(number);
+                Err(tag)
+            }
+        }
+    }
+
+    /// Whether the host has ended the connect: `Err` is its failure.
+    /// Writability is asked first, because the socket's error is 0 both
+    /// while the connect is under way and once it is made. `getpeername`
+    /// is no test of a connect made: macOS and PAX forget a peer that has
+    /// already closed.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn dial_ended(&self) -> std::io::Result<bool> {
+        let Sock::Stream(s) = &self.sock else {
+            return Err(std::io::Error::from(std::io::ErrorKind::Other));
+        };
+        #[cfg(test)]
+        witness::op();
+        let mut p = libc::pollfd {
+            fd: self.raw_fd(),
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        // SAFETY: one live pollfd; a timeout of 0 never waits.
+        let n = unsafe { libc::poll(&raw mut p, 1, 0) };
+        if n < 0 {
+            let e = std::io::Error::last_os_error();
+            return if e.kind() == std::io::ErrorKind::Interrupted {
+                Ok(false)
+            } else {
+                Err(e)
+            };
+        }
+        if n == 0 {
+            return Ok(false);
+        }
+        match s.take_error()? {
+            Some(e) => Err(e),
+            None if p.revents & libc::POLLOUT != 0 => Ok(true),
+            None => Err(std::io::Error::from(std::io::ErrorKind::Other)),
+        }
+    }
+
+    /// Elsewhere no connect is ever started ([`start_dial`]).
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn dial_ended(&self) -> std::io::Result<bool> {
+        Err(std::io::Error::from(std::io::ErrorKind::Other))
     }
 
     /// The OS descriptor behind this socket.
@@ -1619,7 +1791,7 @@ impl NetTable {
     pub fn set_deadline(&mut self, fd: i64, millis: i64) -> Result<(), NetErr> {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         {
-            let Some(e) = self.entry(fd) else {
+            let Some(e) = self.entry(fd).filter(|e| e.dial.is_none()) else {
                 return Err("io");
             };
             let ms = u64::try_from(millis).ok().filter(|&m| m > 0).unwrap_or(0);
@@ -2138,6 +2310,75 @@ fn dial_unix(path: &str) -> Result<Sock, NetErr> {
     }
 }
 
+/// The row of a failed connect (`[os.net.connect.addrs]`'s classes).
+fn dial_tag(e: &std::io::Error) -> NetErr {
+    use crate::resolve::DialFail;
+    match crate::resolve::dial_fail(e) {
+        DialFail::Timeout => "timeout",
+        DialFail::Refused => "refused",
+        DialFail::Unreachable => "unreachable",
+        DialFail::Unsupported => "unsupported",
+        DialFail::Io => "io",
+    }
+}
+
+/// `net_connect_start`'s body (wolf-lang#835, `[os.net.connect.start]`): a
+/// socket non-blocking from its making and its connect begun, whatever
+/// became of it so far; not yet in any table. Nothing here waits, so
+/// nothing is compensated and no thread is started. On linux it is two
+/// system calls, `socket` carrying both flags and `connect`. A connect that
+/// a signal interrupted goes on, as one that answers `EINPROGRESS` does. An
+/// error the host gives at once is answered and the socket closed.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn start_dial(sa: std::net::SocketAddr) -> Result<Sock, NetErr> {
+    use std::os::fd::FromRawFd as _;
+    let failed = |e: std::io::Error| {
+        crate::fs::os_error_record(&e);
+        dial_tag(&e)
+    };
+    let family = if sa.is_ipv4() {
+        libc::AF_INET
+    } else {
+        libc::AF_INET6
+    };
+    #[cfg(target_os = "linux")]
+    let ty = libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
+    #[cfg(not(target_os = "linux"))]
+    let ty = libc::SOCK_STREAM;
+    // SAFETY: plain socket creation; the result is checked below.
+    let fd = unsafe { libc::socket(family, ty, 0) };
+    if fd < 0 {
+        return Err(failed(std::io::Error::last_os_error()));
+    }
+    // SAFETY: a fresh, open stream socket nothing else owns; owned from
+    // here, so every early return closes it.
+    let s = unsafe { TcpStream::from_raw_fd(fd) };
+    #[cfg(not(target_os = "linux"))]
+    {
+        // SAFETY: a live descriptor.
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(failed(std::io::Error::last_os_error()));
+        }
+        s.set_nonblocking(true).map_err(failed)?;
+        quiet(fd).map_err(failed)?;
+    }
+    let (storage, len) = sockaddr_of(sa);
+    // SAFETY: a live socket, a live address and its length.
+    if unsafe { libc::connect(fd, (&raw const storage).cast(), len) } < 0 {
+        let e = std::io::Error::last_os_error();
+        if !matches!(e.raw_os_error(), Some(libc::EINPROGRESS | libc::EINTR)) {
+            return Err(failed(e));
+        }
+    }
+    Ok(Sock::Stream(s))
+}
+
+/// Every other host refuses by name (`[os.net.connect.start]`).
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn start_dial(_sa: std::net::SocketAddr) -> Result<Sock, NetErr> {
+    Err("unsupported")
+}
+
 /// One send that answers `EPIPE` for a peer that has gone and raises no
 /// `SIGPIPE`, whose default action would end the program.
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
@@ -2362,6 +2603,15 @@ pub(crate) fn dup_of(h: i64) -> Option<std::os::fd::OwnedFd> {
     }
     // SAFETY: a fresh descriptor this call owns.
     Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+}
+
+/// [`dup_of`] for a descriptor map (`[os.proc.fds]`): a socket whose
+/// connect is still to be finished is not handed on
+/// (`[os.net.connect.start]`).
+#[cfg(unix)]
+pub(crate) fn dup_to_hand_on(h: i64) -> Option<std::os::fd::OwnedFd> {
+    held(h).ok().filter(|e| e.dial.is_none())?;
+    dup_of(h)
 }
 
 /// wolf-lang#1102 (`[os.ready.set]`): `f` on the descriptor behind a live net handle,
@@ -2686,7 +2936,13 @@ pub unsafe extern "C" fn __wolf_rt_net_pair(out: i64) -> i64 {
 #[cfg(unix)]
 pub(crate) fn raw_fds_of(handles: &[i64]) -> Option<Vec<std::os::fd::RawFd>> {
     let mut t = tbl();
-    handles.iter().map(|&h| t.raw_fd_of(h)).collect()
+    handles
+        .iter()
+        .map(|&h| {
+            t.entry(h).filter(|e| e.dial.is_none())?;
+            t.raw_fd_of(h)
+        })
+        .collect()
 }
 
 /// `net_wait(fds, deadline_ms)` (wolf-lang#240, #127, `[os.net.wait]`): which
@@ -2931,6 +3187,40 @@ pub unsafe extern "C" fn __wolf_rt_net_connect_within(ap: i64, al: i64, within: 
     // SAFETY: the shim's last step; the body's locals are dropped.
     unsafe { crate::leave_if_killed() };
     r
+}
+
+/// `net_connect_start(addr, port_number) -> int ! {invalid, refused,
+/// unreachable, unsupported, io}` (wolf-lang#835, `[os.net.connect.start]`):
+/// the address and the port checked first
+/// ([`crate::resolve::check_addrs`]'s rules, for one address), then
+/// [`start_dial`]. The handle of a connect under way, or `-code`.
+///
+/// # Safety
+///
+/// A valid str pair.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wolf_rt_net_connect_start(ap: i64, al: i64, port: i64) -> i64 {
+    crate::fs::os_error_clear();
+    let addr = unsafe { view(ap, al) };
+    match crate::resolve::check_addrs(&[addr], port).and_then(|t| start_dial(t[0])) {
+        Ok(s) => {
+            let e = std::sync::Arc::new(Entry::dialling(s));
+            tbl().socks.insert(e)
+        }
+        Err(t) => -code_of_tag(t),
+    }
+}
+
+/// `net_connect_finish(fd) -> () ! {busy, refused, timeout, unreachable,
+/// io}` (`[os.net.connect.start]`): [`Entry::finish_dial`]'s answer; `io`
+/// for a handle no start made, or one already finished.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_net_connect_finish(fd: i64) -> i64 {
+    crate::fs::os_error_clear();
+    match held(fd).and_then(|e| e.finish_dial()) {
+        Ok(()) => net_code::OK,
+        Err(t) => code_of_tag(t),
+    }
 }
 
 /// `[os.net.resolve]`'s shared body: the name checked first, whatever the
@@ -5641,5 +5931,118 @@ mod tests {
         for fd in [cli, l] {
             assert_eq!(__wolf_rt_net_close(fd), net_code::OK);
         }
+    }
+
+    /// `net_connect_start` to `port` on loopback.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn started(port: i64) -> i64 {
+        let (p, l) = pair_of("127.0.0.1");
+        // SAFETY: a live str pair.
+        unsafe { __wolf_rt_net_connect_start(p, l, port) }
+    }
+
+    /// The finish's code once it is no longer `busy`.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn ended(fd: i64) -> i64 {
+        let t0 = std::time::Instant::now();
+        loop {
+            let code = __wolf_rt_net_connect_finish(fd);
+            if code != net_code::BUSY || t0.elapsed() > std::time::Duration::from_secs(10) {
+                return code;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// `[os.net.connect.start]`: the socket is non-blocking and
+    /// close-on-exec from the start, raises no SIGPIPE, and once finished
+    /// is a stream like any other. No system call is made under the table
+    /// lock.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_started_connect_has_a_streams_posture() {
+        let l = TcpListener::bind("127.0.0.1:0").expect("listen");
+        let port = i64::from(l.local_addr().expect("addr").port());
+        let under = witness::ops_under_lock();
+        let fd = started(port);
+        assert!(fd >= 0, "start {fd}");
+        let raw = tbl().raw_fd_of(fd).expect("live");
+        // SAFETY: a live descriptor.
+        let (fl, fdfl) = unsafe {
+            (
+                libc::fcntl(raw, libc::F_GETFL),
+                libc::fcntl(raw, libc::F_GETFD),
+            )
+        };
+        assert_ne!(fl & libc::O_NONBLOCK, 0, "non-blocking");
+        assert_ne!(fdfl & libc::FD_CLOEXEC, 0, "close-on-exec");
+        #[cfg(target_os = "macos")]
+        {
+            let mut on: libc::c_int = 0;
+            let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+            // SAFETY: a live c_int and its length.
+            let rc = unsafe {
+                libc::getsockopt(
+                    raw,
+                    libc::SOL_SOCKET,
+                    libc::SO_NOSIGPIPE,
+                    (&raw mut on).cast(),
+                    &raw mut len,
+                )
+            };
+            assert_eq!((rc, on != 0), (0, true), "a send raises no SIGPIPE");
+        }
+        assert_eq!(__wolf_rt_net_port(fd), -net_code::IO, "no stream yet");
+        assert_eq!(ended(fd), net_code::OK);
+        assert!(__wolf_rt_net_port(fd) > 0, "a stream");
+        assert_eq!(held(fd).expect("live").nodelay(), Nodelay::Fresh);
+        assert_eq!(
+            __wolf_rt_net_connect_finish(fd),
+            net_code::IO,
+            "finished once"
+        );
+        assert_eq!(__wolf_rt_net_close(fd), 0);
+        assert_eq!(witness::ops_under_lock(), under);
+    }
+
+    /// The host tells a connect's failure once; the handle tells it, with
+    /// its number, until it is closed.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_failed_connect_is_kept_with_its_number() {
+        let l = TcpListener::bind("127.0.0.1:0").expect("listen");
+        let port = i64::from(l.local_addr().expect("addr").port());
+        drop(l);
+        let fd = started(port);
+        if fd == -net_code::REFUSED {
+            return; // refused at once: no handle to keep it on
+        }
+        assert!(fd >= 0, "start {fd}");
+        for _ in 0..3 {
+            assert_eq!(ended(fd), net_code::REFUSED);
+            assert_eq!(
+                crate::fs::__wolf_rt_os_error(),
+                i64::from(libc::ECONNREFUSED)
+            );
+        }
+        assert_eq!(__wolf_rt_net_close(fd), 0);
+        assert_eq!(__wolf_rt_net_connect_finish(fd), net_code::IO);
+        assert_eq!(crate::fs::__wolf_rt_os_error(), 0);
+    }
+
+    /// Two tasks cannot both ask the host: the second is told `busy`, and
+    /// the first's answer stands.
+    #[test]
+    fn one_caller_at_a_time_asks_how_a_connect_ended() {
+        let d = Dial::under_way();
+        assert!(matches!(d.ask(), Asked::Mine));
+        assert!(matches!(d.ask(), Asked::Another));
+        d.settle(Dial::failed("unreachable", 65));
+        for _ in 0..2 {
+            assert!(matches!(d.ask(), Asked::Failed("unreachable", 65)));
+        }
+        assert!(!d.is_none());
+        d.settle(Dial::NONE);
+        assert!(matches!(d.ask(), Asked::None));
     }
 }
