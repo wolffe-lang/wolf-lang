@@ -64,6 +64,8 @@ pub mod list;
 // The wolf-lang#324 keyed store (`[type.map]`): the list buffer discipline
 // under a linear-scan key lookup, one entry layout on both tiers.
 pub mod map;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod mapped_spawn_rows;
 pub mod native;
 pub mod net;
 pub mod os;
