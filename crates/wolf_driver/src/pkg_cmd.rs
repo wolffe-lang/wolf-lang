@@ -1637,6 +1637,10 @@ mod builtin_cap_tests {
             "time_sleep_ms",
             // s248 (#798): the clock at nanoseconds, with the ms clock.
             "os_clock_ns",
+            // `[os.clock.cpu]`: processor time, with them.
+            "os_cpu_self",
+            "os_cpu_children",
+            "os_cpu_thread",
             "random_seed",
             "os_random",
             "json_get",

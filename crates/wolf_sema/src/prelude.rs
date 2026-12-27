@@ -583,6 +583,10 @@ pub const PRELUDE: &[Ambient] = &[
     // wolf-lang#804 (wolf-lang#798, `[os.clock.ns]`): the same monotonic clock in
     // nanoseconds; Clock-tagged and comptime-refused with the tier.
     host("os_clock_ns"),
+    // `[os.clock.cpu]` (wolf-std#207): processor time, Clock-tagged with them.
+    host("os_cpu_self"),
+    host("os_cpu_children"),
+    host("os_cpu_thread"),
     // the json builtin tier (`73ea338`, nursery-first: std.x.json
     // wraps these as its query kernels). PURE — no capability tag, no
     // sandbox category; the comptime engine still refuses them (no
