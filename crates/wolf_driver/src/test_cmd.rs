@@ -672,9 +672,8 @@ pub fn test_cmd(args: &[String]) {
             // survives, no ordering coupling. Parallel execution is
             // the s32-task story and lands with the native test
             // harness; v0 is serial and deterministic.
-            // Retain the original checked stop even when legacy main
-            // fallback yields a native verdict. The existing status and
-            // `native` reason stay untouched.
+            // Keep the typed budget stop for the report and the fallback
+            // decision. The refusal's human wording is not a policy key.
             let budget_stop = std::cell::Cell::new(None);
             let run_once = || match ubcheck::run_checked_with_limits(
                 &res.package,
@@ -858,26 +857,17 @@ pub fn test_cmd(args: &[String]) {
                     ),
                 }
             } else {
-                // s73: a main-shaped test the checked machine refuses
-                // (it was concurrency until s226 retired C1; today a
-                // construct outside its surface, or a budget) falls back
-                // to one native black-box run — the conservatism ledger
-                // stays for `test_*` fns, but a runnable program runs.
-                // s250 (wolf-lang#817): and says so. Until s250 the only
-                // trace was `[native]` in `--json`'s detail, and yw02
-                // read `ok` for ten files of twenty the checked machine
-                // never finished; the row now names the refusal, the
-                // summary counts it, and `--no-native-fallback` makes it
-                // the failure it is for a suite that wants the checked
-                // machine or nothing.
+                // Only a refusal outside the two configurable budgets can
+                // fall back. Keep the existing main-only and opt-out rules.
                 let r = run_once();
-                if r.0 == Status::Unsupported && name == "main" && no_native_fallback {
+                let refused_main = r.0 == Status::Unsupported && name == "main";
+                if refused_main && no_native_fallback {
                     (
                         Status::Unsupported,
                         format!("{} — no native fallback (--no-native-fallback)", r.1),
                         None,
                     )
-                } else if r.0 == Status::Unsupported && name == "main" {
+                } else if refused_main && budget_stop.get().is_none() {
                     let reason = r.1;
                     if nocapture {
                         eprintln!(
@@ -925,15 +915,19 @@ pub fn test_cmd(args: &[String]) {
             let assertion = out
                 .as_ref()
                 .and_then(|out| Assertion::from_outcome(out, &sources, &detail));
-            let budget_report = budget_stop
-                .get()
-                .map(|stop| checked_budget::report(stop, &sources));
-            if let Some(report) = &budget_report {
+            let budget_report = budget_stop.get().map(|stop| {
+                let flag = match stop.kind {
+                    ubcheck::BudgetKind::Steps => "--steps",
+                    ubcheck::BudgetKind::Allocation => "--alloc",
+                };
+                let report = checked_budget::report(stop, &sources);
                 eprintln!(
-                    "wolf test: {qualified}: checked run stopped — {}",
+                    "wolf test: {qualified}: checked run stopped — {}; \
+                     raise {flag}=N or use {flag}=none to lift this limit",
                     report.message
                 );
-            }
+                report
+            });
             if json {
                 let mut ev = serde_json::json!({
                     "schema": "wolf-test/0", "event": "test", "file": display,
