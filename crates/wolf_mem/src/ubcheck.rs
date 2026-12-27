@@ -1618,7 +1618,7 @@ fn checked_poll_readable(
         .iter()
         .map(|&(fd, dial)| libc::pollfd {
             fd,
-            events: if dial { libc::POLLOUT } else { libc::POLLIN },
+            events: if dial { libc::POLLIN } else { libc::POLLIN },
             revents: 0,
         })
         .collect();
