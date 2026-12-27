@@ -71,17 +71,17 @@ rejects unknown *events*.
 - `native` (string, optional; wolf-lang#825, wolf-lang#817): present when the
   checked machine refused a `main` test and the verdict is the one
   native run that stood in for it; the value is the checked machine's
-  refusal, verbatim (`"step budget exhausted"`, or the construct it
-  named). A `pass` with this key is green on the native tier, not
-  checked. `--no-native-fallback` turns the refusal into the verdict
+  refusal verbatim (for example, the name of an unsupported construct).
+  A checked step or byte budget refusal is never retried natively.
+  A `pass` with this key is green on the native tier, not
+  checked. `--no-native-fallback` turns other refusals into the verdict
   (`unsupported`) instead, and the key is absent.
 - `x-checked-budget` (object, optional): the checked run stopped at a
   step or byte limit. It records `kind`, `steps_used`, `steps_limit`,
   `allocation_bytes_used`, `allocation_bytes_limit`, `requested_bytes`
   for a refused allocation, and the stopping `file`, `line`, `col`,
-  and `span` where known. Unlimited limits are `null`. The object is
-  also present when a native fallback supplies the verdict; it describes
-  the checked run, not the native one.
+  and `span` where known. Unlimited limits are `null`. The event is
+  `unsupported` and does not have a `native` key.
 - `stdout`, `stderr` (strings): present when `status != "pass"`, and
   under `--nocapture` on every test, a passing one too (wolf-lang#825,
   wolf-lang#810: the record a passing test's `SKIP:` lines are counted
@@ -104,7 +104,8 @@ rejects unknown *events*.
 
 ## Compiled test tiers
 
-The default remains the checked machine with the existing native fallback.
+The default is the checked machine. A `main` test can fall back to
+native for reasons other than exhausting its checked execution budget.
 `--native` and `--release` explicitly compile and run each discovered test
 function in isolation, including a `test_*` function in a file with its
 own `main`. They cannot combine with `--schedules`, `--replay` or
@@ -112,8 +113,9 @@ own `main`. They cannot combine with `--schedules`, `--replay` or
 the host remains an explicit failure or refusal, never a checked pass.
 For checked tests (including `wolf test --doc`), `--steps=N|none` and
 `--alloc=N|none` (bytes) override the respective defaults of 20,000,000
-steps and 256 MiB. The options don't change the native fallback policy
-and cannot be combined with `--native` or `--release`.
+steps and 256 MiB. Use a higher limit, or `none` for just that limit,
+if an otherwise valid test needs more. These options cannot be combined
+with `--native` or `--release`.
 Extra assertion-reporting code is emitted only for test executables;
 ordinary builds and freestanding trap hooks keep their previous ABI.
 
@@ -124,9 +126,9 @@ shown as the test writes them — the checked machine echoes each write,
 a native run's pipes are pumped — instead of only on a failing row. In
 the human output each stream goes to its own (and a failing row does not
 repeat what was shown); under `--json` both go to stderr, since stdout
-is this stream, and every `test` event carries `stdout` and `stderr`. A
-test the checked machine refuses partway runs again natively, so under
-`--nocapture` its output can appear twice; a stderr line says when.
+is this stream, and every `test` event carries `stdout` and `stderr`.
+A `main` test retried natively can print twice under `--nocapture`;
+a stderr line says when the retry starts.
 
 ## Exit codes
 
