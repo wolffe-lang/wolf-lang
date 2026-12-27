@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A program can read processor time** (wolf-std#207, `[os.clock.cpu]`).
+  `os_cpu_self()` answers this process's, `os_cpu_children()` that of the
+  children it has waited for, and `os_cpu_thread()` the calling thread's,
+  each as `(user, system)` in microseconds. Until now a program had
+  elapsed time only, which does not tell slow work from a busy machine.
+  Linux and macOS, on the native and release tiers and the checked machine;
+  windows answers `unsupported`, by name, and no host answers a zero for a
+  figure it does not have. **Three new prelude names**: a module that
+  declares one of them now draws W0304, which `--deny-warnings` makes
+  fatal.
 - **A driver test that was skipped is no longer counted as passed**
   (wolf-lang#1568). Over a hundred test files compare the compiler with the
   reference interpreter and returned early without one. Cargo reported them
