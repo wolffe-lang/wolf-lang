@@ -438,6 +438,8 @@ enum Asked {
     Mine,
     /// Another task is asking the host at this moment.
     Another,
+    /// A wait saw it made; it is finished now.
+    Made,
     /// It failed: the row's tag and the host's number.
     Failed(NetErr, i64),
 }
@@ -446,6 +448,8 @@ impl Dial {
     const NONE: u64 = 0;
     const UNDER_WAY: u64 = 1;
     const ASKING: u64 = 2;
+    /// A `net_wait` saw it made: the finish has nothing left to ask.
+    const MADE: u64 = 3;
     /// A failure: this mark plus a [`net_code`] in the low byte, the host's
     /// number above it.
     const FAILED: u64 = 0x80;
@@ -472,6 +476,15 @@ impl Dial {
             Ok(_) => Asked::Mine,
             Err(Dial::NONE) => Asked::None,
             Err(Dial::ASKING) => Asked::Another,
+            Err(Dial::MADE) => {
+                match self
+                    .0
+                    .compare_exchange(Dial::MADE, Dial::NONE, Acquire, Relaxed)
+                {
+                    Ok(_) => Asked::Made,
+                    Err(_) => Asked::None,
+                }
+            }
             Err(failed) => {
                 let tag = match (failed & 0x7f) as i64 {
                     net_code::REFUSED => "refused",
@@ -482,6 +495,15 @@ impl Dial {
                 Asked::Failed(tag, (failed >> 8) as i64)
             }
         }
+    }
+
+    /// A wait's poll said the connect has been made: kept for the finish,
+    /// unless a finish got there first.
+    fn seen_made(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let _ = self
+            .0
+            .compare_exchange(Dial::UNDER_WAY, Dial::MADE, Relaxed, Relaxed);
     }
 
     /// The claimant's answer.
@@ -861,6 +883,7 @@ impl Entry {
         match self.dial.ask() {
             Asked::None => return Err("io"),
             Asked::Another => return Err("busy"),
+            Asked::Made => return Ok(()),
             Asked::Failed(tag, number) => {
                 crate::fs::os_error_set(number);
                 return Err(tag);
@@ -1940,6 +1963,19 @@ impl NetTable {
         Some(raw)
     }
 
+    /// [`NetTable::raw_io_of`] and what a wait asks of it: how a started
+    /// connect ended (`[os.net.connect.start]`), of anything else whether
+    /// it can be read.
+    #[cfg(any(unix, windows))]
+    fn wait_ask_of(&mut self, fd: i64) -> Option<(crate::poll::RawIo, crate::poll::Ask)> {
+        let ask = if self.entry(fd)?.dial.is_none() {
+            crate::poll::Ask::Read
+        } else {
+            crate::poll::Ask::Dial
+        };
+        Some((self.raw_io_of(fd)?, ask))
+    }
+
     /// `net_listen_unix(path)` (wolf-lang#236, #227): bind + listen an
     /// `AF_UNIX` stream socket at `path`. The path must not exist —
     /// a stale socket file is `exists`, the operator's to remove (a
@@ -2952,6 +2988,9 @@ pub(crate) fn raw_fds_of(handles: &[i64]) -> Option<Vec<std::os::fd::RawFd>> {
 /// An EMPTY answer is the deadline expiring with nothing ready: an
 /// answer, not a failure.
 ///
+/// A connect that was started is ready when its finish would not answer
+/// `busy` (`[os.net.connect.start]`), so it is asked about writing.
+///
 /// `deadline_ms < 0` waits until something is ready; `0` asks and
 /// returns at once. The table lock is taken only to map handles to raw
 /// io handles and is RELEASED across the poll — this call blocks for
@@ -2974,9 +3013,9 @@ pub(crate) fn wait_ready(handles: &[i64], deadline_ms: i64) -> Result<Vec<i64>, 
             Ok(Vec::new())
         };
     }
-    let raws: Vec<crate::poll::RawIo> = {
+    let raws: Vec<(crate::poll::RawIo, crate::poll::Ask)> = {
         let mut t = tbl();
-        match handles.iter().map(|&h| t.raw_io_of(h)).collect() {
+        match handles.iter().map(|&h| t.wait_ask_of(h)).collect() {
             Some(v) => v,
             None => return Err("io"),
         }
@@ -2988,13 +3027,19 @@ pub(crate) fn wait_ready(handles: &[i64], deadline_ms: i64) -> Result<Vec<i64>, 
     };
     // The poll holds the worker for as long as the caller asked, so the
     // pool compensates (wolf-lang#716; until then it did not).
-    let flags =
-        crate::host_wait(|| crate::poll::readable(&raws, timeout)).map_err(|e| host_io(&e))?;
-    Ok(handles
-        .iter()
-        .zip(flags)
-        .filter_map(|(&h, ready)| ready.then_some(h))
-        .collect())
+    let said = crate::host_wait(|| crate::poll::ready(&raws, timeout)).map_err(|e| host_io(&e))?;
+    let mut ready = Vec::new();
+    for (&h, s) in handles.iter().zip(said) {
+        if s == crate::poll::Said::Made
+            && let Ok(e) = held(h)
+        {
+            e.dial.seen_made();
+        }
+        if s != crate::poll::Said::NotYet {
+            ready.push(h);
+        }
+    }
+    Ok(ready)
 }
 
 /// `net_wait(fds: List[int], deadline_ms: int) -> List[int] ! {io}`
@@ -4208,8 +4253,10 @@ mod tests {
         let mut cli = std::net::TcpStream::connect(&addr).expect("dial");
         // A readiness the program already has: the listener, then the
         // stream, each reported by the same `poll(2)` `net_wait` uses.
-        let ready =
-            |raw: crate::poll::RawIo| crate::poll::readable(&[raw], 5_000).expect("poll")[0];
+        let ready = |raw: crate::poll::RawIo| {
+            let asked = [(raw, crate::poll::Ask::Read)];
+            crate::poll::ready(&asked, 5_000).expect("poll")[0] == crate::poll::Said::Ready
+        };
         assert!(ready(t.raw_io_of(l).expect("live")), "the dial is queued");
         let p0 = parks();
         let conn = t.accept(l).expect("accept");
@@ -6042,7 +6089,15 @@ mod tests {
             assert!(matches!(d.ask(), Asked::Failed("unreachable", 65)));
         }
         assert!(!d.is_none());
-        d.settle(Dial::NONE);
+        d.seen_made();
+        assert!(
+            matches!(d.ask(), Asked::Failed("unreachable", 65)),
+            "a wait undoes no answer"
+        );
+        d.settle(Dial::UNDER_WAY);
+        d.seen_made();
+        assert!(!d.is_none(), "made, and still to be finished");
+        assert!(matches!(d.ask(), Asked::Made));
         assert!(matches!(d.ask(), Asked::None));
     }
 }
