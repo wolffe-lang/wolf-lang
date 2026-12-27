@@ -328,3 +328,49 @@ fn cluster_step_bottom_up_order_scales_linearly_across_clusters() {
         "doubling functions and clusters must not quadruple step 5 DFS walks ({s_walk} -> {l_walk})"
     );
 }
+
+/// One large block with `n` stack-slot stores and calls passing those
+/// slots to a module callee: tests `interproc`'s per-block slot lookup.
+fn many_slot_calls(n: usize) -> String {
+    let mut s = "fn @sink(ptr) -> i64 {\n\
+                 b0(%p: ptr):\n  \
+                 %z = iconst.i64 1\n  \
+                 ret %z\n\
+                 }\n\n\
+                 fn @main() -> i64 {\n\
+                 b0:\n  \
+                 %sz = iconst.i64 8\n  \
+                 %p: ptr, %m0: mem.r0 = stack.alloc %sz\n  \
+                 %acc0 = iconst.i64 0\n"
+        .to_string();
+    for k in 0..n {
+        let next = k + 1;
+        s += &format!(
+            "  %v{k} = iconst.i64 {k}\n  \
+             %m{next}: mem.r0 = store.i64 %v{k}, %p, %m{k}\n  \
+             %r{k} = call @sink(%p)\n  \
+             %acc{next} = iadd.chk %acc{k}, %r{k}\n"
+        );
+    }
+    s + &format!("  ret %acc{n}\n}}\n")
+}
+
+/// Stack-slot store attribution in `interproc::scan` must scale linearly
+/// with block length, never scanning the block from its start per call
+/// or load.
+#[test]
+fn interproc_slot_lookups_grow_linearly_not_quadratically() {
+    let small = optimize(&many_slot_calls(64));
+    let large = optimize(&many_slot_calls(128));
+    assert!(
+        large.ipr.slot_scans * 4 <= small.ipr.slot_scans.max(1) * 9,
+        "doubling block length must not quadruple interproc slot scans (64: {}, 128: {})",
+        small.ipr.slot_scans,
+        large.ipr.slot_scans
+    );
+    assert!(
+        large.ipr.slot_scans <= 64 * 128,
+        "interproc slot lookups stay linear in block size ({})",
+        large.ipr.slot_scans
+    );
+}

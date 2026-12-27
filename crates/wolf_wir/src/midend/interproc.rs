@@ -292,6 +292,9 @@ pub struct IprWork {
     /// Call sites the argument meets examine: the self-recursion repair
     /// and the grants, each over the sites into the function it meets.
     pub site_visits: usize,
+    /// Instructions scanned to find a stack slot's prior store within
+    /// its block.
+    pub slot_scans: usize,
 }
 
 /// The runtime entry points the container channel understands. Any
@@ -457,7 +460,7 @@ fn fit_or(tb: Option<Rng>, r: Rng, is_wrap: bool) -> Option<Rng> {
 
 /// Origin propagation to a fixpoint (block params meet their incoming
 /// edge arguments), then one attribution walk.
-fn scan(m: &Module, f: &Function, index: &FuncIndex) -> Local {
+fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Local {
     let mut o: HashMap<Value, Origin> = HashMap::new();
     let set = |o: &mut HashMap<Value, Origin>, v: Value, x: Origin| -> bool {
         let cur = o.get(&v).copied().unwrap_or(Origin::Unset);
@@ -554,7 +557,7 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex) -> Local {
                                 // with no same-block dominating store
                                 // stays Other (conservative).
                                 Origin::Stack(_) if is_ptr => {
-                                    match slot_value(f, b, ii, args[0])
+                                    match slot_value(f, b, ii, args[0], work)
                                         .and_then(|v| o.get(&v).copied())
                                     {
                                         Some(Origin::Hdr(r)) => Origin::Hdr(r),
@@ -714,7 +717,7 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex) -> Local {
                         continue;
                     };
                     let keep = if module_call {
-                        slot_header(f, b, ii, a, &o)
+                        slot_header(f, b, ii, a, &o, work)
                     } else {
                         None
                     };
@@ -790,7 +793,7 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex) -> Local {
                     // `18931bc`: no summary edge — anything container-linked
                     // through an indirect call dies, loudly.
                     for a in args.iter().copied() {
-                        if let Some(r) = reached_root(f, b, ii, a, &o) {
+                        if let Some(r) = reached_root(f, b, ii, a, &o, work) {
                             lf.kill(r);
                         }
                     }
@@ -817,7 +820,7 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex) -> Local {
                                     // into it in this block before the
                                     // call, the callee sees that
                                     // container through a mut param.
-                                    match slot_header(f, b, ii, a, &o) {
+                                    match slot_header(f, b, ii, a, &o, work) {
                                         Some(r) => ArgFlow::Container(r),
                                         None => ArgFlow::Opaque,
                                     }
@@ -852,7 +855,7 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex) -> Local {
                                 lf.dirty = true;
                                 continue;
                             };
-                            match slot_value(f, b, ii, args[2]) {
+                            match slot_value(f, b, ii, args[2], work) {
                                 Some(v) => {
                                     let vr = eval(m, f, &empty_rets, &mut memo, v, 8);
                                     let e = lf.meets.entry(r).or_insert(Meet::Empty);
@@ -875,7 +878,7 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex) -> Local {
                         // Unknown external: any container-linked
                         // argument dies (import c and the whole world).
                         for a in args.iter().copied() {
-                            if let Some(r) = reached_root(f, b, ii, a, &o) {
+                            if let Some(r) = reached_root(f, b, ii, a, &o, work) {
                                 lf.kill(r);
                             }
                         }
@@ -913,9 +916,16 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex) -> Local {
 /// The value stored into stack slot `slot` by a store in `b` BEFORE
 /// instruction `at` (the push-argument pattern: fresh slot, one
 /// store, the call).
-fn slot_value(f: &Function, b: Block, at: crate::ir::Inst, slot: Value) -> Option<Value> {
+fn slot_value(
+    f: &Function,
+    b: Block,
+    at: crate::ir::Inst,
+    slot: Value,
+    work: &mut IprWork,
+) -> Option<Value> {
     let mut found = None;
     for &ii in &f.blocks[b].insts {
+        work.slot_scans += 1;
         if ii == at {
             break;
         }
@@ -938,8 +948,9 @@ fn slot_header(
     at: crate::ir::Inst,
     slot: Value,
     o: &HashMap<Value, Origin>,
+    work: &mut IprWork,
 ) -> Option<Root> {
-    let v = slot_value(f, b, at, slot)?;
+    let v = slot_value(f, b, at, slot, work)?;
     match o.get(&v).copied() {
         Some(Origin::Hdr(r)) => Some(r),
         _ => None,
@@ -957,11 +968,12 @@ fn reached_root(
     at: crate::ir::Inst,
     a: Value,
     o: &HashMap<Value, Origin>,
+    work: &mut IprWork,
 ) -> Option<Root> {
     match o.get(&a).copied() {
         Some(Origin::Hdr(r) | Origin::Data(r) | Origin::Elem(r)) => Some(r),
         Some(Origin::MutSlot(p)) => Some(Root::Param(p)),
-        Some(Origin::Stack(_)) => slot_header(f, b, at, a, o),
+        Some(Origin::Stack(_)) => slot_header(f, b, at, a, o, work),
         _ => None,
     }
 }
@@ -980,7 +992,7 @@ pub(crate) fn analyze_counted(m: &Module, work: &mut IprWork) -> Ipr {
     let mut locals: BTreeMap<String, Local> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     for (_, f) in m.funcs.iter() {
-        locals.insert(f.name.clone(), scan(m, f, &index));
+        locals.insert(f.name.clone(), scan(m, f, &index, work));
         order.push(f.name.clone());
     }
     order.sort();
@@ -1551,7 +1563,7 @@ pub fn mint(m: &mut Module, ipr: &Ipr, digest_prefix: u64) -> (Vec<FuncId>, usiz
             // param roots. Re-scan for load attribution (the Local is
             // not kept between analyze and mint; a fresh scan of an
             // unchanged module derives the same origins — D4).
-            let lf = scan(m, f, &index);
+            let lf = scan(m, f, &index, &mut IprWork::default());
             for (root, loads) in &lf.loads {
                 let range = match root {
                     Root::Local(k) => ipr.local_elems.get(name).and_then(|e| e.get(k)).copied(),
@@ -1633,7 +1645,7 @@ pub fn reverify(m: &Module) -> Result<(), (String, String)> {
                 }
             }
         }
-        let lf = scan(m, f, &index);
+        let lf = scan(m, f, &index, &mut IprWork::default());
         for (root, loads) in &lf.loads {
             let range = match root {
                 Root::Local(k) => ipr.local_elems.get(&f.name).and_then(|e| e.get(k)).copied(),
