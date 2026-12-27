@@ -2398,6 +2398,7 @@ fn start_dial(sa: std::net::SocketAddr) -> Result<Sock, NetErr> {
         s.set_nonblocking(true).map_err(failed)?;
         quiet(fd).map_err(failed)?;
     }
+    let _ = s.set_nonblocking(false);
     let (storage, len) = sockaddr_of(sa);
     // SAFETY: a live socket, a live address and its length.
     if unsafe { libc::connect(fd, (&raw const storage).cast(), len) } < 0 {
