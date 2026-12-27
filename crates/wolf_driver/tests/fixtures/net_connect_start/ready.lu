@@ -1,0 +1,79 @@
+//! member: false
+//! wolf-lang#835 (`[os.net.connect.start]`, `[os.ready.set]`): the readiness
+//! set and the one-shot wait asked about writing answer a dial when it has
+//! ended, made or refused, and not before. The outcome is the finish's:
+//! the facts of a refusal differ by host.
+
+/// Dials started at a listener nobody accepts from until the kernel holds
+/// one: (the held handle or -1, the made ones, the longest start in ms).
+fn hold(port: int) -> (int, List[int], int) ! {invalid, io, refused, unreachable, unsupported, busy, timeout} {
+    var made = List[int]()
+    var longest = 0
+    for _ in 0..16 {
+        let t0 = time_now_ms()
+        let c = net_connect_start("127.0.0.1", port)?
+        let spent = time_now_ms() - t0
+        if spent > longest {
+            longest = spent
+        }
+        let ready = net_wait([c], 300)?
+        if ready.is_empty() {
+            return (c, made, longest)
+        }
+        net_connect_finish(c)?
+        (mut made).push(c)
+    }
+    (-1, made, longest)
+}
+
+fn finish(fd: int) -> str {
+    net_connect_finish(fd) else |e| {
+        return match e {
+            busy => "busy",
+            refused => "refused",
+            timeout => "timeout",
+            unreachable => "unreachable",
+            io => "io",
+        }
+    }
+    "made"
+}
+
+const NET: int = 2305843009213693952
+
+const WRITE: int = 4611686018427387904
+
+/// Whether both waits answer handle `h` with the write fact.
+fn both(r: int, h: int, deadline: int) -> str ! {invalid, io, unsupported} {
+    let set = os_ready_wait(r, 0, deadline)?
+    let once = os_wait_ready([NET + h + WRITE], 0, deadline)?
+    let s = set.0.len == 2 && set.0[0] == 7 && set.0[1] & 2 == 2
+    let o = once.0.len == 2 && once.0[0] == 0 && once.0[1] & 2 == 2
+    if set.0.is_empty() && once.0.is_empty() then "neither" else if s && o then "both" else "{set.0} {once.0}"
+}
+
+fn main() -> !int {
+    let r = os_ready_open()?
+    let l = net_listen_with("127.0.0.1:0", false, 1)?
+    let (up, made, _longest) = hold(net_port(l)?)?
+    os_ready_set(r, NET + up, 2, 7)?
+    print("under way {both(r, up, 50)?} {finish(up)}")
+    for _c in made {
+        net_close(net_accept(l)?)?
+    }
+    print("made {both(r, up, 30000)?} {finish(up)}")
+    net_close(up)?
+    let gone = net_listen("127.0.0.1:0")?
+    let port = net_port(gone)?
+    net_close(gone)?
+    let no = net_connect_start("127.0.0.1", port) else |e| match e {
+        refused => {
+            print("refused both refused")
+            return 0
+        },
+        _ => return 3,
+    }
+    os_ready_set(r, NET + no, 2, 7)?
+    print("refused {both(r, no, 10000)?} {finish(no)}")
+    0
+}

@@ -1,0 +1,77 @@
+//! member: false
+//! wolf-lang#835 (`[os.net.connect.start]`): a loop is not held while it
+//! dials an address that never answers. The listener's backlog is 1 and
+//! nobody accepts, so the kernel soon holds a dial. Every start answered
+//! at once, the held one included; then one loop with no task waits on the
+//! held dial beside a second listener, and accepts, reads and answers a
+//! client there while the dial is still under way. The close gives the
+//! dial up.
+
+/// Dials started at a listener nobody accepts from until the kernel holds
+/// one: (the held handle or -1, the made ones, the longest start in ms).
+fn hold(port: int) -> (int, List[int], int) ! {invalid, io, refused, unreachable, unsupported, busy, timeout} {
+    var made = List[int]()
+    var longest = 0
+    for _ in 0..16 {
+        let t0 = time_now_ms()
+        let c = net_connect_start("127.0.0.1", port)?
+        let spent = time_now_ms() - t0
+        if spent > longest {
+            longest = spent
+        }
+        let ready = net_wait([c], 300)?
+        if ready.is_empty() {
+            return (c, made, longest)
+        }
+        net_connect_finish(c)?
+        (mut made).push(c)
+    }
+    (-1, made, longest)
+}
+
+fn finish(fd: int) -> str {
+    net_connect_finish(fd) else |e| {
+        return match e {
+            busy => "busy",
+            refused => "refused",
+            timeout => "timeout",
+            unreachable => "unreachable",
+            io => "io",
+        }
+    }
+    "made"
+}
+
+fn main() -> !int {
+    let full = net_listen_with("127.0.0.1:0", false, 1)?
+    let (up, _made, longest) = hold(net_port(full)?)?
+    print("held {up >= 0} starts at once {longest < 1000}")
+    let front = net_listen("127.0.0.1:0")?
+    let client = net_connect("127.0.0.1:{net_port(front)?}")?
+    net_write(client, "ping")?
+    var conn = -1
+    var served = false
+    var dial_ready = false
+    let t0 = time_now_ms()
+    while !served && time_now_ms() - t0 < 20000 {
+        let set = if conn < 0 { [up, front] } else { [up, conn] }
+        for h in net_wait(set, 1000)? {
+            if h == up {
+                dial_ready = true
+            } else if h == front {
+                conn = net_accept(front)?
+            } else {
+                let msg = net_read(conn, 16)?
+                net_write(conn, "{msg} pong")?
+                served = true
+            }
+        }
+    }
+    net_deadline(client, 10000)?
+    print("served {net_read(client, 32)?}")
+    print("dial ready {dial_ready} finish {finish(up)}")
+    let t1 = time_now_ms()
+    net_close(up)?
+    print("closed at once {time_now_ms() - t1 < 1000} finish {finish(up)}")
+    0
+}
