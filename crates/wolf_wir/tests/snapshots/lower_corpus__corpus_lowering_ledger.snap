@@ -962,6 +962,9 @@ net/accept_posture.lu: lowers
 net/accept_race.lu: lowers
 net/adopt_stream_rows.lu: lowers
 net/byte_roundtrip.lu: lowers
+net/connect_start_invalid.lu: lowers
+net/connect_start_ok.lu: lowers
+net/connect_start_refused.lu: lowers
 net/connect_within_invalid.lu: lowers
 net/connect_within_ok.lu: lowers
 net/connect_within_refused.lu: lowers

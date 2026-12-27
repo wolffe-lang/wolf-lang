@@ -1,0 +1,7 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 714..1085 name=start body=Block
+FnDecl 1087..1262 name=finish body=Block
+FnDecl 1264..1873 name=main body=Block
