@@ -240,6 +240,38 @@ fn no_native_fallback_makes_the_refusal_a_failure() {
     assert_eq!(summary(&lines)["native"], 0);
 }
 
+/// An explicit limit changes the checked run's budget, not the existing
+/// policy on falling back to native. The checked-only option still wins.
+#[test]
+fn explicit_step_limit_preserves_fallback_and_opt_out() {
+    let dir = fixture(
+        "budget",
+        "explicit_step_limit_preserves_fallback_and_opt_out",
+    );
+    let (code, out, err) = run_test(&dir, &["--steps=1", "--no-native-fallback", "--json"]);
+    assert_eq!(code, 1, "{out}\n{err}");
+    let lines = json_lines(&out);
+    let ev = test_event(&lines, "main");
+    assert_eq!(ev["status"], "unsupported");
+    assert!(ev.get("native").is_none());
+    assert_eq!(ev["x-checked-budget"]["steps_used"], 1);
+    assert_eq!(ev["x-checked-budget"]["steps_limit"], 1);
+    assert_eq!(summary(&lines)["native"], 0);
+
+    if !native_tier(&dir, "budget_test.lu") {
+        return;
+    }
+    let (code, out, err) = run_test(&dir, &["--steps=1", "--json"]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let lines = json_lines(&out);
+    let ev = test_event(&lines, "main");
+    assert_eq!(ev["status"], "pass");
+    assert_eq!(ev["native"], "step budget exhausted");
+    assert_eq!(ev["x-checked-budget"]["steps_used"], 1);
+    assert_eq!(ev["x-checked-budget"]["steps_limit"], 1);
+    assert_eq!(summary(&lines)["native"], 1);
+}
+
 // ------------------------------------------------ #810, the child role --
 
 /// The test re-spawns itself through `os_exe()` and reads the child's 7:
