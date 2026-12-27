@@ -353,9 +353,19 @@ fn judge_lupin(entry: &Path, dir: &Path, want: &str, calls: &[&str]) {
             obs.version, obs.reason
         ));
     } else {
+        // Published 0.1.64 on windows calls a pipe a regular file (kind 0) in
+        // the record of a handle; `[os.fs.fstat.record]` and the compiler
+        // say 2. Every other line is held, and so is the next release.
+        let wrong_there =
+            cfg!(windows) && obs.version == "0.1.64" && name == "fstat_record_rows.lu";
+        let want = if wrong_there {
+            want.replace("pipe_kind=2\n", "pipe_kind=0\n")
+        } else {
+            want.to_string()
+        };
         assert_eq!(
             (obs.verdict.as_str(), obs.stdout.as_str()),
-            ("exit(0)", want),
+            ("exit(0)", want.as_str()),
             "lupin {} on {name}: {obs:?}",
             obs.version
         );
