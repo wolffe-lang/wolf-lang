@@ -210,6 +210,8 @@ enum Lupin<'a> {
     /// meets a call lupin refuses by design (no `sigaction`, no
     /// `SIGRTMIN` in std: ruling #79 R8) before any new name.
     Refuses(&'a [&'a str]),
+    /// lupin answers what the compiler answers.
+    Answers,
 }
 
 fn judge_lupin(obs: &Obs, name: &str, want: &str, lupin: &Lupin<'_>) {
@@ -253,6 +255,12 @@ fn judge_lupin(obs: &Obs, name: &str, want: &str, lupin: &Lupin<'_>) {
             }
         }
         Lupin::Refuses(calls) => refuses(calls, false),
+        Lupin::Answers => assert_eq!(
+            (obs.verdict.as_str(), obs.stdout.as_str()),
+            ("exit(0)", want),
+            "lupin {} on {name}: {obs:?}",
+            obs.version
+        ),
     }
 }
 
@@ -397,7 +405,13 @@ fn the_c_librarys_numbers_on_every_host() {
     let dir = scratch("reserved_rows");
     let entry = corpus("os/signal_reserved_rows.lu");
     let want = declared_stdout(&entry);
-    every_lane_answers_on_the_host(&entry, &dir, &want, Lupin::Refuses(&["os_signal_realtime"]));
+    // windows has no real-time signals, so there is nothing to refuse (#1568).
+    let lupin = if cfg!(windows) {
+        Lupin::Answers
+    } else {
+        Lupin::Refuses(&["os_signal_realtime"])
+    };
+    every_lane_answers_on_the_host(&entry, &dir, &want, lupin);
 }
 
 // ------------------------------------------------------------ unix --
