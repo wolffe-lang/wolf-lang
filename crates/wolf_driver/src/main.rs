@@ -4326,7 +4326,10 @@ fn checked_run(
     match ubcheck::run_checked_with_limits(
         pkg,
         tc,
-        limits,
+        wolf_mem::ubcheck::BudgetLimits {
+            steps: wolf_mem::ubcheck::BudgetLimits::default().steps,
+            ..limits
+        },
         "",
         "main",
         seed.unwrap_or(0),
