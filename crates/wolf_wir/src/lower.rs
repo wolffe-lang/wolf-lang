@@ -11768,6 +11768,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 | "os_signal_ignore_one"
                 | "os_signal_default_one"
                 | "os_exit_signal"
+                // `[os.clock.cpu]` (wolf-std#207): processor time.
+                | "os_cpu_self"
+                | "os_cpu_children"
+                | "os_cpu_thread"
                 // s253 (#811): the core limit, its set and an end with no
                 // core; (#819) the OS and the architecture.
                 | "os_core_limit"
@@ -17368,6 +17372,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             "os_signal_last" | "os_signal_realtime" => 0,
             "os_core_limit" | "os_core_off" | "os_name" | "os_arch" => 0,
             "os_hostname" => 0,
+            "os_cpu_self" | "os_cpu_children" | "os_cpu_thread" => 0,
             "os_set_core_limit" | "os_setpriority_pid" => 2,
             "os_getpriority" => 0,
             "os_wait_poll" | "os_wait_poll_core" | "os_fork" => 0,
@@ -17482,6 +17487,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             "os_signal_default_one" => ("__wolf_rt_os_signal_default_one", PROC),
             "os_exit_signal" => ("__wolf_rt_os_exit_signal", PROC),
             "os_core_limit" => ("__wolf_rt_os_core_limit", PROC),
+            "os_cpu_self" => ("__wolf_rt_os_cpu_self", PROC),
+            "os_cpu_children" => ("__wolf_rt_os_cpu_children", PROC),
+            "os_cpu_thread" => ("__wolf_rt_os_cpu_thread", PROC),
             "os_set_core_limit" => ("__wolf_rt_os_set_core_limit", PROC),
             "os_core_off" => ("__wolf_rt_os_core_off", PROC),
             "os_getpriority" => ("__wolf_rt_os_getpriority", PROC),
@@ -17578,6 +17586,10 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             || name == "os_signal_realtime"
             // s253 (#811, `[os.proc.core]`): the limit's (soft, hard).
             || name == "os_core_limit"
+            // `[os.clock.cpu]`: (user, system).
+            || name == "os_cpu_self"
+            || name == "os_cpu_children"
+            || name == "os_cpu_thread"
             || name == "os_wait_poll"
             || name == "os_wait_poll_core"
             // wolf-lang#1153 (`[os.proc.poll.adopted]`): (pid, status).
