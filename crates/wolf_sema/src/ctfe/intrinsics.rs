@@ -206,6 +206,8 @@ pub fn host_stub(name: &str) -> Option<SandboxCategory> {
         | "net_resolve_until"
         | "net_connect_addrs_within"
         | "net_connect_addrs_until"
+        | "net_connect_start"
+        | "net_connect_finish"
         | "net_read_bytes_until"
         | "net_write_bytes_until"
         | "net_write" | "net_read_bytes" | "net_write_bytes" | "net_close" | "net_deadline"

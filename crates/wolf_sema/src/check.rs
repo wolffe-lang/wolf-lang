@@ -16169,6 +16169,26 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
                 ),
             )
         }
+        // wolf-lang#835 (`[os.net.connect.start]`): one connect to one
+        // numeric address, begun and not waited for: the handle, or what
+        // the host said at once.
+        "net_connect_start" => (
+            vec![str_, int_],
+            rowed(
+                table,
+                int_,
+                &["invalid", "refused", "unreachable", "unsupported", "io"],
+            ),
+        ),
+        // Its end, never waited for either: `busy` while it is under way.
+        "net_connect_finish" => (
+            vec![int_],
+            rowed(
+                table,
+                unit,
+                &["busy", "refused", "timeout", "unreachable", "io"],
+            ),
+        ),
         "net_read" => (
             vec![int_, int_],
             rowed(table, str_, &["closed", "timeout", "utf8", "io"]),
