@@ -20,6 +20,9 @@ comptime/reflect_fields.lu: lowers
 comptime/runtime_arg.lu: not mem-clean (pre-wir rungs own it)
 comptime/sandbox_chdir.lu: not mem-clean (pre-wir rungs own it)
 comptime/sandbox_clock.lu: not mem-clean (pre-wir rungs own it)
+comptime/sandbox_cpu_children.lu: not mem-clean (pre-wir rungs own it)
+comptime/sandbox_cpu_self.lu: not mem-clean (pre-wir rungs own it)
+comptime/sandbox_cpu_thread.lu: not mem-clean (pre-wir rungs own it)
 comptime/sandbox_env.lu: not mem-clean (pre-wir rungs own it)
 comptime/sandbox_env_unset.lu: not mem-clean (pre-wir rungs own it)
 comptime/sandbox_exec.lu: not mem-clean (pre-wir rungs own it)
@@ -982,6 +985,7 @@ os/args_cwd.lu: lowers
 os/chdir_relative.lu: lowers
 os/chroot_rows.lu: lowers
 os/core_limit_rows.lu: lowers
+os/cpu_time_rows.lu: lowers
 os/cpus.lu: lowers
 os/env_roundtrip.lu: lowers
 os/env_unset.lu: lowers
