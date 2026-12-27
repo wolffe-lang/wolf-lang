@@ -6,7 +6,7 @@
 //! graph the passes see is the one written here.
 
 use wolf_wir::midend::summary::Homes;
-use wolf_wir::midend::{OptStats, Options, Thresholds, optimize_whole_program};
+use wolf_wir::midend::{OptStats, Options, Thresholds, optimize_module, optimize_whole_program};
 use wolf_wir::parse_module;
 
 fn no_inlining(verify_each: bool) -> Options {
@@ -251,4 +251,84 @@ fn cached_write_sets_answer_what_the_sweep_answers() {
             "{what}: licm and hdrprom ran: {stats}"
         );
     }
+}
+
+#[test]
+fn inline_order_walks_each_body_once() {
+    let runs = [32, 64, 128].map(|n| {
+        let mut m = parse_module(&flat(n)).unwrap();
+        let stats = optimize_module(&mut m, &no_inlining(false)).unwrap();
+        (stats.insts_before, stats.census[0].order_insts)
+    });
+    for (size, walked) in runs {
+        assert_eq!(walked, size, "one visit per layout instruction");
+    }
+    for pair in runs.windows(2) {
+        assert!(pair[1].1 * 4 <= pair[0].1 * 9, "doubling: {pair:?}");
+    }
+}
+
+#[test]
+fn inline_census_visits_each_name_once_per_step() {
+    let stats = optimize(&flat(64), false);
+    assert_eq!(stats.census.len(), 3);
+    assert_eq!(stats.census[0].names, stats.funcs, "{stats}");
+    for step in &stats.census {
+        assert!(step.names <= stats.funcs, "{stats}");
+    }
+}
+
+#[test]
+fn inline_census_work_is_linear() {
+    let runs = [32, 64, 128].map(|n| optimize(&flat(n), false));
+    for stats in &runs {
+        assert_eq!(stats.census.len(), 3);
+        assert!(stats.census[0].insts >= stats.insts_before, "{stats}");
+        for step in &stats.census {
+            assert!(step.insts <= 13 * stats.insts_before, "{stats}");
+        }
+    }
+    for pair in runs.windows(2) {
+        for (a, b) in pair[0].census.iter().zip(&pair[1].census) {
+            assert!(b.insts * 4 <= a.insts * 9, "doubling: {a:?} -> {b:?}");
+        }
+    }
+}
+
+#[test]
+fn inline_census_grants_single_use_after_simplify_drops_a_call() {
+    let src = leaf()
+        + "fn @choose(i64) -> i64 {\n\
+           b0(%x: i64):\n  \
+           %c = bconst true\n  \
+           br %c, b1, b2\n\
+           b1:\n  \
+           %a = call @leaf(%x)\n  \
+           ret %a\n\
+           b2:\n  \
+           %b = call @leaf(%x)\n  \
+           ret %b\n\
+           }\n";
+    for verify_each in [false, true] {
+        let mut opts = no_inlining(verify_each);
+        opts.thresholds.inline_single_use = 3;
+        let stats = optimize_module(&mut parse_module(&src).unwrap(), &opts).unwrap();
+        assert_eq!(stats.inlined_calls, 1, "{stats}");
+    }
+}
+
+#[test]
+fn inline_census_includes_calls_copied_from_a_callee() {
+    let src = leaf()
+        + "fn @wrap(i64) -> i64 {\n\
+           b0(%x: i64):\n  \
+           %r = call @leaf(%x)\n  \
+           ret %r\n\
+           }\n\n"
+        + &straight("caller", 3, &["wrap"])
+        + &main_calling(&["caller".to_string()]);
+    let mut opts = no_inlining(true);
+    opts.thresholds.inline_always = 2;
+    let stats = optimize_module(&mut parse_module(&src).unwrap(), &opts).unwrap();
+    assert_eq!(stats.inlined_calls, 1, "{stats}");
 }

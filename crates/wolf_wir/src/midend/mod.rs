@@ -234,6 +234,19 @@ impl Default for Options {
     }
 }
 
+/// Work done by the inliner's name index and call-site census in one
+/// pipeline step (wolf-lang#1414). Verification work is not charged.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CensusWork {
+    /// Function names inserted into the index.
+    pub names: usize,
+    /// Instructions visited, including scans of replacement bodies.
+    pub insts: usize,
+    /// Instructions scanned to discover DFS edges across bottom-up
+    /// traversals in this step (wolf-lang#1415).
+    pub order_insts: usize,
+}
+
 /// Per-run counters — the evidence surface (`WOLF_MIDEND_STATS=1`
 /// prints them; tests gate on them; `8e6216b` reads them per commit).
 #[derive(Clone, Debug, Default)]
@@ -339,9 +352,16 @@ pub struct OptStats {
     /// Candidate loops not versioned because their function's round had
     /// more candidates than `Thresholds::version_max_candidates`.
     pub range_cap_hits: usize,
+    /// Per-step inliner census and call-graph walk work, in pipeline order
+    /// (module, interprocedural re-run, cluster). A standalone module or
+    /// named inline pass records one step.
+    pub census: Vec<CensusWork>,
 }
 
 impl OptStats {
+    pub(crate) fn inline_work(&mut self) -> &mut CensusWork {
+        self.census.last_mut().expect("inline step")
+    }
     /// Every counter by its field name: what `--timings=json` reports as
     /// rows of scope `counter`, phase `midend`. A counter added to the
     /// struct is added here.
@@ -429,6 +449,16 @@ impl std::fmt::Display for OptStats {
             "  inline: {} call site(s) ({} cross-module, {} cross-cluster)",
             self.inlined_calls, self.cross_module_inlined, self.cross_cluster_inlined
         )?;
+        for (i, work) in self.census.iter().enumerate() {
+            writeln!(
+                f,
+                "  inline census: step {}: {} name(s) indexed, {} instruction(s) walked; {} for DFS",
+                i + 1,
+                work.names,
+                work.insts,
+                work.order_insts
+            )?;
+        }
         writeln!(
             f,
             "  memopt: {} load(s) eliminated, {} store(s) forwarded, {} dead store(s)",
@@ -625,8 +655,8 @@ pub fn optimize_module(m: &mut Module, opts: &Options) -> Result<OptStats, Verif
     };
     let th = &opts.thresholds;
     let ve = opts.verify_each;
-    let order = inline::bottom_up_order(m);
-    let mut ctx = PhaseCtx::default();
+    let mut ctx = PhaseCtx::start(&mut stats);
+    let order = inline::bottom_up_order_counted(m, &mut stats.inline_work().order_insts);
     for fid in order {
         optimize_one(m, fid, ve, th, &mut stats, inline::Scope::all(), &mut ctx)?;
     }
@@ -656,6 +686,11 @@ pub(crate) struct PhaseCtx {
 }
 
 impl PhaseCtx {
+    pub(crate) fn start(stats: &mut OptStats) -> Self {
+        stats.census.push(CensusWork::default());
+        Self::default()
+    }
+
     /// `fid`'s body may have changed.
     pub(crate) fn changed(&mut self, fid: FuncId) {
         self.ws.changed(fid);
@@ -881,7 +916,10 @@ pub fn run_named_pass(
     let ve = opts.verify_each;
     match name {
         "simplify" => simplify::run(m, func, ve, th, stats),
-        "inline" => inline::run(m, func, ve, th, stats, inline::Scope::all()),
+        "inline" => {
+            stats.census.push(CensusWork::default());
+            inline::run(m, func, ve, th, stats, inline::Scope::all())
+        }
         "memopt" => memopt::run(m, func, ve, stats),
         "rangeopt" => rangeopt::run(m, func, ve, th, stats),
         "sink" => sink::run(m, func, ve, th, stats),
