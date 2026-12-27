@@ -1809,7 +1809,7 @@ pub fn map_of(flat: &[i64]) -> Result<Vec<(i64, Option<i64>)>, ProcErr> {
 pub(crate) fn source_of(h: i64) -> Option<std::fs::File> {
     #[cfg(unix)]
     if h & crate::ready::NET != 0 {
-        return crate::net::dup_of(h & !crate::ready::NET).map(std::fs::File::from);
+        return crate::net::dup_to_hand_on(h & !crate::ready::NET).map(std::fs::File::from);
     }
     crate::fs::dup_of(h)
 }
