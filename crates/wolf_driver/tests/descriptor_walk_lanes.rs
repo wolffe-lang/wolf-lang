@@ -71,6 +71,11 @@ const PRE_MIRROR_LUPIN: &[&str] = &["0.1.58", "0.1.59"];
 /// the 0.1.60 candidate at its release head `17bd522`; r44: and on the 0.1.61
 /// candidate at `a10cbe5`; r45: and on the 0.1.62 candidate at `72eff3c`;
 /// and on published 0.1.63 at `2becebc` and 0.1.64 at `2c8aa5e`.
+///
+/// They decline on unix alone. The rows ask `os_name`, and on windows they
+/// expect the refusal every machine gives there; published 0.1.64 answers
+/// each row's declared stdout, as the compiler does (#1568: the first run of
+/// these rows on windows with an interpreter).
 const DECLINED_LUPIN: &[&str] = &["0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64"];
 
 /// The call a declining release names first on each corpus row it declines.
@@ -257,8 +262,7 @@ fn lupin_leg(entry: &Path, dir: &Path, pre: Pre<'_>, want: Option<&str>) {
         ),
         _ => pre,
     };
-    let declined = DECLINED_LUPIN
-        .contains(&obs.version.as_str())
+    let declined = (cfg!(unix) && DECLINED_LUPIN.contains(&obs.version.as_str()))
         .then(|| declined_call(&name))
         .flatten();
     if let Some(call) = declined {
