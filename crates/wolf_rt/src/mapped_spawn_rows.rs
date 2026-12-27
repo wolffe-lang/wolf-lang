@@ -501,8 +501,9 @@ fn bytes_follow_the_map() {
     assert_eq!(output("/bin/cat", &[], &[]), b"", "0 left out is the end");
 }
 
-/// A target past this process's descriptor limit is `io`, with the host's
-/// number, and no child is left.
+/// A target past this process's descriptor limit is `io`, with `dup2`'s
+/// number for it, and no child is left; the last number under the limit is
+/// served (wolf-lang#1566).
 #[test]
 fn a_target_past_the_limit_is_io() {
     alone("a_target_past_the_limit_is_io", || {
@@ -514,10 +515,13 @@ fn a_target_past_the_limit_is_io() {
             assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &l), 0);
         }
         assert_eq!(spawn("/bin/sh", &["-c", ":"], &[150, 0]), -proc_code::IO);
-        assert_eq!(crate::fs::__wolf_rt_os_error(), i64::from(libc::EINVAL));
+        assert_eq!(crate::fs::__wolf_rt_os_error(), i64::from(libc::EBADF));
         no_child_left();
-        let h = spawn("/bin/sh", &["-c", ":"], &[50, 0]);
-        assert_eq!(status(h), 0, "under it is served");
+        for last in [50, 99] {
+            let h = spawn("/bin/sh", &["-c", ":"], &[last, 0]);
+            assert!(h >= 0, "{last}: {h}");
+            assert_eq!(status(h), 0, "{last}, under the limit");
+        }
     });
 }
 
