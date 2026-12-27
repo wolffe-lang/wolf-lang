@@ -8,6 +8,7 @@
     "abi.c": "04-abi.md",
     "abi.c.export": "04-abi.md",
     "abi.c.import": "04-abi.md",
+    "abi.c.import.own": "04-abi.md",
     "abi.c.panic": "04-abi.md",
     "abi.c.seams": "04-abi.md",
     "abi.c.targets": "04-abi.md",

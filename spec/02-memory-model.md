@@ -524,7 +524,9 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   with a *current region*; heap allocations land there. The default
   current region of a function body is its **caller's** current region
   ("caller decides where memory goes" is the language default).
-  `in r { … }` sets the current region to `r` for the block.
+  `in r { … }` sets the current region to `r` for the block. A block
+  that C's allocator returns is not one of these allocations
+  (`[abi.c.import.own]`).
 - `[mem.region.create.4]` Region identity is a static type fact with
   **zero runtime representation**; the dynamic machine tracks it, compiled
   code need not.
@@ -580,7 +582,8 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
 - `[mem.region.intra.2]` A region dies as a unit: when a region is freed
   (sugar-block exit, or the end of a region value), every allocation in
   it is freed **wholesale**. Per-allocation frees do not exist in safe
-  code. **A region value is freed no earlier than the last use of the
+  code. A block that C's allocator returned is in no region
+  (`[abi.c.import.own]`), so no region's end frees it. **A region value is freed no earlier than the last use of the
   region or of data in it, and no later than the end of the scope of the
   binding that owns it**, on every path of control that leaves that scope,
   after the scope's `defer`s. One binding owns a region value at a time.
@@ -1527,7 +1530,8 @@ Edge legality (source stores a reference to target):
   the ledger is **zero at creation**, **monotone within the region's
   lifetime** (a reallocation's abandoned buffer stays charged; nothing
   is ever subtracted while the region lives), and **stable between
-  allocations** (two reads with no intervening charge agree). The
+  allocations** (two reads with no intervening charge agree). A block
+  that C's allocator returns charges no region (`[abi.c.import.own]`). The
   ledger's *units* — what charges, and by how much — are
   implementation-measured facts per tier, not comparison surface: the
   native arena charges alignment-rounded container and region-alloc
@@ -1926,7 +1930,10 @@ the C-style pointer arithmetic and two-phase patterns SB rejects.
 - `[mem.prov.region]` Region composition: freeing a region **Disables
   every tag tree** of every allocation it owns; `freeze` transitions all
   its tags to Frozen. Region identity partitions provenance: tags rooted
-  in different regions never alias (§7/O3's ground truth).
+  in different regions never alias (§7/O3's ground truth). The tags of a
+  block that C's allocator returned are rooted in no region
+  (`[abi.c.import.own]`): neither step reaches them, and `c.free`
+  Disables them.
 
 ## §7 UB enumeration ⇄ licensed optimizations `[mem.ub]`
 
@@ -1965,7 +1972,7 @@ Detection legend: **S** static checker · **O** reference-interpreter oracle ·
 | OOB index / split-code-point slice | trap `bounds` | range facts elide checks; slices carry `dereferenceable` |
 | Stale handle | trap `stale-handle` | generation checks batch/hoist within provably-unfreed windows |
 | Strong `shared` cycle | compile error E1006 | acyclicity ⇒ RC drops need no cycle detection ever |
-| Memory leak (`shared` kept alive, region never freed) | defined, safe | — (leaks are safe; `wolf dbg` surfaces them) |
+| Memory leak (`shared` kept alive, region never freed, C block never freed) | defined, safe | — (leaks are safe; `wolf dbg` surfaces them) |
 
 - `[mem.ub.closed]` Closing rule as above: **zero rows without a named
   optimization** is an invariant of this table; CI's spec review enforces
@@ -1983,7 +1990,8 @@ Detection legend: **S** static checker · **O** reference-interpreter oracle ·
 - `[mem.boundary.trusted]` `#[trusted]` modules appear in the package
   manifest; a dependency adding one is a `wolf audit` diff event.
 - `[mem.boundary.ffi]` A C call executes against an implicit region
-  borrowed for the call's extent. **C-held pointers**: any pointer a C
+  borrowed for the call's extent. That region does not own a block C's
+  allocator returns (`[abi.c.import.own]`). **C-held pointers**: any pointer a C
   callee may retain past the call must reference a `handle` (revalidated
   on wolf-side reuse) or an allocation in a pinned `#[trusted]` region
   (01 Q7); mechanism in c10. Everything else a C function may do with a

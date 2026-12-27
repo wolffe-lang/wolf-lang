@@ -549,6 +549,22 @@ AAPCS64, win64, Apple arm64 deltas).
   `corpus/memory/extern_c_outside_unsafe.lu`, and `c_membrane_link.rs`,
   where wolf calls 14 C functions and two of them write through wolf
   pointers.
+- `[abi.c.import.own]` **A block that C's allocator returns is C's.** It
+  lives from the call until `c.free`, and no region owns it, whichever
+  region is current at the call. So nothing that happens to a region
+  happens to the block: the region's end does not free it
+  (`[mem.region.intra.2]`), a freeze leaves it writable
+  (`[mem.region.freeze.1]`), no ledger counts it
+  (`[mem.region.account.1]`) and no cap bounds it (`[mem.region.cap.1]`).
+  A cast of its address to an integer and back does not change who owns
+  it (`[mem.prov.expose]`). `c.free` ends the block, inside a region or
+  not, and an access after that is undefined (`[mem.ub]` rows P1 and L2).
+  A block that is never freed is a leak, which is defined
+  (`[mem.ub.defined]`). A library may therefore ask for a block when it
+  first needs one and keep it, whatever region its caller is in.
+  Witnesses: `corpus/memory/c_block_outlives_region.lu`,
+  `corpus/memory/c_block_read_after_free.lu` (`trap(ub)`), and
+  `crates/wolf_driver/tests/c_block_lanes.rs`.
 - `[abi.layout.c]` `#[repr(c)]` on a struct is the target psABI's C
   layout (K4, STATUS #31): fields in declaration order, each scalar at
   its natural alignment (its size), an aggregate field aligned to its
