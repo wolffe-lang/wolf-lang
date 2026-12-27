@@ -65,6 +65,8 @@ fn pre_mirror(lupin: &Obs) -> bool {
 struct Obs {
     verdict: String,
     stdout: String,
+    /// Why it was `unsupported`, in the machine's words.
+    reason: String,
     version: String,
     commit: String,
 }
@@ -75,6 +77,7 @@ fn parse_obs(bytes: &[u8], what: &str) -> Obs {
     Obs {
         verdict: rec["verdict"].as_str().unwrap_or("").to_string(),
         stdout: rec["stdout_inline"].as_str().unwrap_or("").to_string(),
+        reason: rec["x-unsupported"].as_str().unwrap_or("").to_string(),
         version: rec["impl_version"].as_str().unwrap_or("").to_string(),
         commit: rec["commit"].as_str().unwrap_or("").to_string(),
     }
@@ -227,6 +230,20 @@ fn fixture(name: &str) -> PathBuf {
     p
 }
 
+/// Whether lupin declined the program because it asks what a standard
+/// stream is: on windows it does so by name, and `[os.fs.std]` says so
+/// (#1568). A refusal for another reason, or on another host, is held to
+/// the row's answer and fails.
+fn declined_a_standard_stream(lupin: &Obs, what: &str) -> bool {
+    let declined = cfg!(windows)
+        && lupin.verdict == "unsupported"
+        && lupin.reason.contains("is a standard stream");
+    if declined {
+        eprintln!("lupin {} on {what}: {}", lupin.version, lupin.reason);
+    }
+    declined
+}
+
 /// lupin's answer: `want` from a mirrored lupin, `pre` (verdict,
 /// stdout) from a version named in [`PRE_MIRROR_LUPIN`].
 fn lupin_agrees(lupin: &Obs, want: &str, pre: (&str, &str), what: &str) {
@@ -300,7 +317,9 @@ fn every_lane_with_stdin(name: &str, stdin: Stdin, want: &str, pre: (&str, &str)
             "the {tier} lane on {what} (wolf-lang#424)"
         );
     }
-    if let Some(lupin) = lupin_says(&entry, &dir, stdin) {
+    if let Some(lupin) = lupin_says(&entry, &dir, stdin)
+        && !declined_a_standard_stream(&lupin, &what)
+    {
         lupin_agrees(&lupin, want, pre, &what);
     }
 }
