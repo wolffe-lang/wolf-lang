@@ -697,6 +697,28 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_clock_ns`",
             "hosted runtime",
         ),
+        // `[os.clock.cpu]`: processor time.
+        (
+            "os_cpu_self",
+            "",
+            "let t = os_cpu_self() else |e| {\n        return 0\n    }\n    t.0",
+            "`os_cpu_self`",
+            "hosted runtime",
+        ),
+        (
+            "os_cpu_children",
+            "",
+            "let t = os_cpu_children() else |e| {\n        return 0\n    }\n    t.0",
+            "`os_cpu_children`",
+            "hosted runtime",
+        ),
+        (
+            "os_cpu_thread",
+            "",
+            "let t = os_cpu_thread() else |e| {\n        return 0\n    }\n    t.0",
+            "`os_cpu_thread`",
+            "hosted runtime",
+        ),
         // s253 (#819, #811, #815): the host's words, the core limit, its
         // set, the end with no core, the adoption — each a hosted symbol.
         (

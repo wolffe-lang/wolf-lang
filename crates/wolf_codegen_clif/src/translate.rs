@@ -54,7 +54,7 @@ use wolf_wir::types::{TypeData, TypeId};
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
 /// exits 1, the documented D30 process behavior for a `main` that
 /// returns an error value.
-pub const RT_SYMBOLS: [(&str, usize, bool); 318] = [
+pub const RT_SYMBOLS: [(&str, usize, bool); 321] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
@@ -557,6 +557,10 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 318] = [
     // s248 (#798, `[os.clock.ns]`): the monotonic clock in nanoseconds,
     // `time_now_ms`'s shape.
     ("__wolf_rt_os_clock_ns", 0, true),
+    // `[os.clock.cpu]`: (user, system) through a slot, and the code.
+    ("__wolf_rt_os_cpu_self", 1, true),
+    ("__wolf_rt_os_cpu_children", 1, true),
+    ("__wolf_rt_os_cpu_thread", 1, true),
     // s253 (#819, `[os.uname]`): the OS and the architecture, each a str
     // pair through a slot, no row (`os_error_text`'s shape); (#811,
     // `[os.proc.core]`) the core limit's pair through a slot, its set and
