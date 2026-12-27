@@ -515,6 +515,14 @@ fn every_shape_of_map() {
     let (r, w) = pipe();
     let (r2, w2) = pipe();
     let (lr, lw) = (link(r), link(w));
+    // The harness starts this process on the null device, which is also what
+    // a map that leaves 0 out puts there: a pipe on 0 tells the two apart.
+    crate::fs::with_handle(r2, |f| {
+        use std::os::fd::AsRawFd as _;
+        // SAFETY: 0 replaced in a process of this row's own.
+        assert_eq!(unsafe { libc::dup2(f.as_raw_fd(), 0) }, 0);
+    })
+    .expect("live");
     let (l0, l1, l2) = (link(0), link(1), link(2));
     assert!(l0 != l1 && l1 != l2 && l0 != l2, "{l0} {l1} {l2}");
     let null = "/dev/null".to_string();
