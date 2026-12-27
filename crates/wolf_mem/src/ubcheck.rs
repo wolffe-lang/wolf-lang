@@ -13184,6 +13184,22 @@ impl<'t> Machine<'t> {
             // core limit — it is the process the program runs as — read and
             // set as the runtime does (the shape first), and its end made
             // core-free, as the dispositions are set on it.
+            // `[os.clock.cpu]`: the `wolf` process's own figures, and those of
+            // the host thread this task of the program runs on.
+            "os_cpu_self" | "os_cpu_children" | "os_cpu_thread" => {
+                match checked_surface::cpu_time(name) {
+                    Ok((user, system)) => Ok(Flow::Val(Value::Struct {
+                        fields: vec![
+                            ("0".to_string(), Value::Int(user)),
+                            ("1".to_string(), Value::Int(system)),
+                        ],
+                    })),
+                    Err(errno) => {
+                        FS_HOST_ERROR.with(|c| c.set(errno));
+                        Ok(tag("unsupported"))
+                    }
+                }
+            }
             "os_core_limit" => match checked_host::core_limit() {
                 Some((soft, hard)) => Ok(Flow::Val(Value::Struct {
                     fields: vec![
@@ -15137,6 +15153,8 @@ impl<'t> Machine<'t> {
             | "os_signal_wait" | "os_signal_raise" | "os_random" | "time_now_ms" | "time_unix_ms"
             // s248 (#798): the clock at nanoseconds.
             | "os_clock_ns"
+            // `[os.clock.cpu]` (wolf-std#207): processor time.
+            | "os_cpu_self" | "os_cpu_children" | "os_cpu_thread"
             // s253 (#811, #819): the core limit, its set, the end with no
             // core; the OS and the architecture.
             | "os_core_limit" | "os_set_core_limit" | "os_core_off" | "os_name" | "os_arch"
@@ -15188,7 +15206,9 @@ impl<'t> Machine<'t> {
                     // s292: the pty open.
                     | "os_term_open_pty"
                     // wolf-lang#858: the node name's read.
-                    | "os_hostname") => {
+                    | "os_hostname"
+                    // `[os.clock.cpu]`: the readings of processor time.
+                    | "os_cpu_self" | "os_cpu_children" | "os_cpu_thread") => {
                         FS_HOST_ERROR.with(|c| c.set(0));
                         let r = self.os_builtin(n, argv, e.span);
                         self.last_os_error = FS_HOST_ERROR.with(std::cell::Cell::get);
@@ -19279,6 +19299,81 @@ mod checked_surface {
             let _ = (target, cwd);
             Err("unsupported")
         }
+    }
+
+    /// `wolf_rt::cputime`: (user, system) in microseconds for the name, or
+    /// the host's number (0 on windows, which refuses by name).
+    pub(super) fn cpu_time(name: &str) -> Result<(i64, i64), i64> {
+        #[cfg(unix)]
+        {
+            let r = match name {
+                "os_cpu_self" => usage(libc::RUSAGE_SELF),
+                "os_cpu_children" => usage(libc::RUSAGE_CHILDREN),
+                _ => thread_usage(),
+            };
+            r.map_err(|e| i64::from(e.raw_os_error().unwrap_or(0)))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = name;
+            Err(0)
+        }
+    }
+
+    #[cfg(unix)]
+    fn usage(who: libc::c_int) -> std::io::Result<(i64, i64)> {
+        // A field is 32 bits wide on one host and 64 on another.
+        #[allow(clippy::unnecessary_cast)]
+        fn micros(t: libc::timeval) -> i64 {
+            (t.tv_sec as i64) * 1_000_000 + t.tv_usec as i64
+        }
+        let mut r = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+        // SAFETY: a record of the width the call writes; zeroed is a value.
+        let r = unsafe {
+            if libc::getrusage(who, r.as_mut_ptr()) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            r.assume_init()
+        };
+        Ok((micros(r.ru_utime), micros(r.ru_stime)))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn thread_usage() -> std::io::Result<(i64, i64)> {
+        usage(libc::RUSAGE_THREAD)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn thread_usage() -> std::io::Result<(i64, i64)> {
+        fn micros(t: libc::time_value_t) -> i64 {
+            i64::from(t.seconds) * 1_000_000 + i64::from(t.microseconds)
+        }
+        let mut r = std::mem::MaybeUninit::<libc::thread_basic_info>::zeroed();
+        let mut count = libc::THREAD_BASIC_INFO_COUNT;
+        // SAFETY: a record of `count` words; the port is the calling
+        // thread's and no reference to it is taken.
+        let r = unsafe {
+            let port = libc::pthread_mach_thread_np(libc::pthread_self());
+            let rc = libc::thread_info(
+                port,
+                libc::THREAD_BASIC_INFO as libc::thread_flavor_t,
+                r.as_mut_ptr().cast(),
+                &raw mut count,
+            );
+            if rc != libc::KERN_SUCCESS {
+                return Err(std::io::Error::from_raw_os_error(libc::ENOTSUP));
+            }
+            r.assume_init()
+        };
+        Ok((micros(r.user_time), micros(r.system_time)))
+    }
+
+    #[cfg(all(
+        unix,
+        not(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))
+    ))]
+    fn thread_usage() -> std::io::Result<(i64, i64)> {
+        Err(std::io::Error::from_raw_os_error(libc::ENOTSUP))
     }
 
     /// The nice value (`getpriority(PRIO_PROCESS, 0)`, errno read: -1 is a
