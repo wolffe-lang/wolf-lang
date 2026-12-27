@@ -469,6 +469,7 @@
     "mem.unsafe.volatile.1": "02-memory-model.md",
     "mem.unsafe.volatile.2": "02-memory-model.md",
     "mem.unsafe.volatile.3": "02-memory-model.md",
+    "os.clock.cpu": "11-os.md",
     "os.clock.ns": "11-os.md",
     "os.cpus": "11-os.md",
     "os.editor.calls.note": "11-os.md",
