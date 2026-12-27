@@ -1,0 +1,26 @@
+//! member: false
+//! wolf-lang#835 (`[os.net.connect.start]`, `[exec.checked.task]`): beside
+//! other tasks, a wait on a dial lets the task that will accept it run.
+
+fn main() -> !int {
+    let srv = net_listen("127.0.0.1:0")?
+    let port = net_port(srv)?
+    scope s {
+        s.spawn(fn() {
+            let conn = net_accept(srv) else |_| -1
+            let msg = net_read(conn, 16) else |_| "?"
+            net_write(conn, "echo: {msg}") else |_| print("task write failed")
+        })
+        let up = net_connect_start("127.0.0.1", port)?
+        var turns = 0
+        while net_wait([up], 1000)?.is_empty() && turns < 20 {
+            turns += 1
+        }
+        net_connect_finish(up)?
+        net_write(up, "howl")?
+        print("{net_read(up, 32)?}")
+        net_close(up)?
+    }
+    net_close(srv)?
+    0
+}

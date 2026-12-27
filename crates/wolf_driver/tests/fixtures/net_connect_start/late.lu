@@ -1,0 +1,55 @@
+//! member: false
+//! wolf-lang#835 (`[os.net.connect.start]`, `[os.net.wait]`): a dial the
+//! kernel holds is `busy` until the listener accepts; then `net_wait`
+//! answers its handle, the finish says it was made, and it carries bytes.
+
+/// Dials started at a listener nobody accepts from until the kernel holds
+/// one: (the held handle or -1, the made ones, the longest start in ms).
+fn hold(port: int) -> (int, List[int], int) ! {invalid, io, refused, unreachable, unsupported, busy, timeout} {
+    var made = List[int]()
+    var longest = 0
+    for _ in 0..16 {
+        let t0 = time_now_ms()
+        let c = net_connect_start("127.0.0.1", port)?
+        let spent = time_now_ms() - t0
+        if spent > longest {
+            longest = spent
+        }
+        let ready = net_wait([c], 300)?
+        if ready.is_empty() {
+            return (c, made, longest)
+        }
+        net_connect_finish(c)?
+        (mut made).push(c)
+    }
+    (-1, made, longest)
+}
+
+fn finish(fd: int) -> str {
+    net_connect_finish(fd) else |e| {
+        return match e {
+            busy => "busy",
+            refused => "refused",
+            timeout => "timeout",
+            unreachable => "unreachable",
+            io => "io",
+        }
+    }
+    "made"
+}
+
+fn main() -> !int {
+    let l = net_listen_with("127.0.0.1:0", false, 1)?
+    let (up, made, _longest) = hold(net_port(l)?)?
+    print("held {up >= 0} {finish(up)}")
+    for _c in made {
+        net_close(net_accept(l)?)?
+    }
+    let ready = net_wait([up], 30000)?
+    print("ready {ready.len == 1 && ready[0] == up} {finish(up)}")
+    net_deadline(l, 10000)?
+    let conn = net_accept(l)?
+    net_write(up, "howl")?
+    print("read {net_read(conn, 16)?}")
+    0
+}

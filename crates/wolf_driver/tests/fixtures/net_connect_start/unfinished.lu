@@ -1,0 +1,114 @@
+//! member: false
+//! wolf-lang#835 (`[os.net.connect.start]`): a dial under way is no stream
+//! yet. Every call that takes a stream or a listener answers `io` for it,
+//! at once, with no host number; the dial is not disturbed and is still
+//! `busy`. The finish answers `io` for a listener and for a stream, one it
+//! made itself included.
+
+const NET: int = 2305843009213693952
+
+/// Dials started at a listener nobody accepts from until the kernel holds
+/// one: (the held handle or -1, the made ones, the longest start in ms).
+fn hold(port: int) -> (int, List[int], int) ! {invalid, io, refused, unreachable, unsupported, busy, timeout} {
+    var made = List[int]()
+    var longest = 0
+    for _ in 0..16 {
+        let t0 = time_now_ms()
+        let c = net_connect_start("127.0.0.1", port)?
+        let spent = time_now_ms() - t0
+        if spent > longest {
+            longest = spent
+        }
+        let ready = net_wait([c], 300)?
+        if ready.is_empty() {
+            return (c, made, longest)
+        }
+        net_connect_finish(c)?
+        (mut made).push(c)
+    }
+    (-1, made, longest)
+}
+
+fn finish(fd: int) -> str {
+    net_connect_finish(fd) else |e| {
+        return match e {
+            busy => "busy",
+            refused => "refused",
+            timeout => "timeout",
+            unreachable => "unreachable",
+            io => "io",
+        }
+    }
+    "made"
+}
+
+fn main() -> !int {
+    let l = net_listen_with("127.0.0.1:0", false, 1)?
+    let (up, made, _longest) = hold(net_port(l)?)?
+    print("held {up >= 0}")
+    var rows = List[str]()
+    let _a = net_read(up, 8) else |e| {
+        match e {
+            io => (mut rows).push("read"),
+            _ => {},
+        }
+        ""
+    }
+    let _b = net_read_bytes(up, 8) else |e| {
+        match e {
+            io => (mut rows).push("read_bytes"),
+            _ => {},
+        }
+        List[byte]()
+    }
+    let _c = net_read_bytes_until(up, 8, time_now_ms() + 5000) else |e| {
+        match e {
+            io => (mut rows).push("read_bytes_until"),
+            _ => {},
+        }
+        List[byte]()
+    }
+    net_write(up, "x") else |e| match e {
+        io => (mut rows).push("write"),
+        _ => {},
+    }
+    net_write_bytes(up, [120 as byte]) else |e| match e {
+        io => (mut rows).push("write_bytes"),
+        _ => {},
+    }
+    let _d = net_write_some(up, [120 as byte]) else |e| {
+        match e {
+            io => (mut rows).push("write_some"),
+            _ => {},
+        }
+        0
+    }
+    let _e = net_accept(up) else |e| {
+        match e {
+            io => (mut rows).push("accept"),
+            _ => {},
+        }
+        0
+    }
+    let _f = net_port(up) else |_| {
+        (mut rows).push("port")
+        0
+    }
+    net_deadline(up, 50) else |_| (mut rows).push("deadline")
+    net_nodelay(up, true) else |_| (mut rows).push("nodelay")
+    print("number {os_error()}")
+    let _g = os_spawn_fds("wolf-no-such-program", List[str](), [3, NET + up]) else |e| {
+        match e {
+            io => (mut rows).push("spawn_fds"),
+            _ => {},
+        }
+        0
+    }
+    for r in rows {
+        print("io {r}")
+    }
+    print("still {finish(up)}")
+    print("listener {finish(l)}")
+    print("made stream {finish(made[0])}")
+    0
+}
