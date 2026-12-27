@@ -1,0 +1,39 @@
+//! member: false
+//! `[os.clock.cpu]`: one task works while another waits for it. The work
+//! is in the process's figure and in the worker's thread's, and not in
+//! the waiting one's.
+
+fn total(t: (int, int)) -> int {
+    t.0 + t.1
+}
+
+/// Work until this thread has used `us` more, or 20 s have gone.
+fn work(us: int) -> int ! {unsupported} {
+    let start = total(os_cpu_thread()?)
+    let began = os_clock_ns()
+    var used = 0
+    var acc = 0
+    while used < us && os_clock_ns() - began < 20000000000 {
+        for i in 0..20000 {
+            acc = (acc + i) % 1000003
+        }
+        used = total(os_cpu_thread()?) - start
+    }
+    if acc < 0 { 0 } else { used }
+}
+
+fn main() -> !int {
+    let whole = total(os_cpu_self()?)
+    let mine = total(os_cpu_thread()?)
+    let ch = channel[int](1)
+    scope s {
+        s.spawn(fn() { ch.send(work(200000) else 0)? })
+    }
+    let theirs = ch.recv()?
+    let waited = total(os_cpu_thread()?) - mine
+    let all = total(os_cpu_self()?) - whole
+    print("the worker: {theirs >= 200000}")
+    print("the process: {all >= 180000}")
+    print("the one that waited: {waited < 100000}")
+    0
+}

@@ -1,0 +1,36 @@
+//! member: false
+//! `[os.clock.cpu]`: a child's processor time is this process's at the
+//! wait and not before. The child is a shell that counts, so any machine
+//! runs this; its end is seen by the end of the pipe it holds, and it has
+//! not been waited for then.
+
+fn total(t: (int, int)) -> int {
+    t.0 + t.1
+}
+
+fn main() -> !int {
+    let kids = total(os_cpu_children()?)
+    let own = total(os_cpu_self()?)
+    let (r, w) = os_pipe()?
+    let args = List[str]()
+    (mut args).push("-c")
+    (mut args).push("i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done")
+    let ch = os_spawn_fds("sh", args, [1, w])?
+    fs_close(w)?
+    let end = fs_read(r, 8) else |e| match e {
+        eof => "eof",
+        _ => "another row",
+    }
+    fs_close(r)?
+    // Ended, or ending: either way not reaped.
+    time_sleep_ms(50)
+    let unwaited = total(os_cpu_children()?) - kids
+    let code = os_wait(ch)?
+    let waited = total(os_cpu_children()?) - kids
+    let self_used = total(os_cpu_self()?) - own
+    print("its end: {end}, {code}")
+    print("before the wait: {unwaited}")
+    print("after it, at least 10 ms: {waited >= 10000}")
+    print("this process used less: {self_used < waited}")
+    0
+}
