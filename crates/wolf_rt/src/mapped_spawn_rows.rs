@@ -305,32 +305,39 @@ fn a_relative_path_is_read_where_this_process_stands() {
 // ------------------------------------------------------ its descriptors --
 
 /// The descriptors of a child started with `map`, by number, each with what
-/// `/proc` says it is. The shell lists its own, into a file it opens for
-/// that one command, so the list needs no descriptor of the map.
+/// `/proc` says it is. The child is a shell that stops itself and is looked
+/// at from here: one that listed its own would have to redirect the list, and
+/// a shell may move its descriptors about to do that (dash keeps its 1 at 10
+/// meanwhile).
 #[cfg(target_os = "linux")]
 fn table(map: &[i64]) -> std::collections::BTreeMap<i64, String> {
-    let d = scratch("table");
-    let to = d.join("list");
-    let h = spawn(
-        "/bin/sh",
-        &[
-            "-c",
-            "ls -l /proc/$$/fd > \"$1\"; :",
-            "sh",
-            to.to_str().unwrap(),
-        ],
-        map,
-    );
+    let h = spawn("/bin/sh", &["-c", "kill -STOP $$"], map);
     assert!(h >= 0, "{map:?}: {h}");
-    assert_eq!(status(h), 0, "{map:?}");
-    let text = std::fs::read_to_string(&to).unwrap();
-    std::fs::remove_dir_all(&d).unwrap();
-    text.lines()
-        .filter_map(|l| {
-            let (left, link) = l.split_once(" -> ")?;
-            Some((left.rsplit(' ').next()?.parse().ok()?, link.to_string()))
+    let pid = crate::os::__wolf_rt_os_proc_pid(h);
+    // SAFETY: a wait for this one child's stop, or its end, that takes
+    // neither from the table.
+    let code = unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let how = libc::WSTOPPED | libc::WEXITED | libc::WNOWAIT;
+        while libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, how) != 0 {
+            let e = std::io::Error::last_os_error();
+            assert_eq!(e.raw_os_error(), Some(libc::EINTR), "{map:?}: {e}");
+        }
+        info.si_code
+    };
+    assert_eq!(code, libc::CLD_STOPPED, "{map:?}: the shell stopped itself");
+    let held = std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .expect("the child's descriptors")
+        .map(|e| {
+            let e = e.expect("an entry");
+            let n = e.file_name().to_string_lossy().parse().expect("a number");
+            let to = std::fs::read_link(e.path()).expect("a link");
+            (n, to.to_string_lossy().into_owned())
         })
-        .collect()
+        .collect();
+    assert_eq!(crate::os::__wolf_rt_os_kill(h), proc_code::OK);
+    assert_eq!(status(h), -i64::from(libc::SIGKILL), "{map:?}");
+    held
 }
 
 /// What `/proc` calls the file behind a handle of this process.
@@ -348,14 +355,24 @@ fn link(h: i64) -> String {
 
 /// The whole table of the child, for each shape of map: what the map places,
 /// the null device on 0 where the map leaves it out, 1 and 2 passed on, and
-/// nothing else.
+/// nothing else. Alone, where 0, 1 and 2 are three different files, so a
+/// swap of two of them shows.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_child_holds_its_map_and_nothing_else() {
+    alone(
+        "the_child_holds_its_map_and_nothing_else",
+        every_shape_of_map,
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn every_shape_of_map() {
     let (r, w) = pipe();
     let (r2, w2) = pipe();
     let (lr, lw) = (link(r), link(w));
     let (l0, l1, l2) = (link(0), link(1), link(2));
+    assert!(l0 != l1 && l1 != l2 && l0 != l2, "{l0} {l1} {l2}");
     let null = "/dev/null".to_string();
     // What the harness itself hands every child.
     let control = std::process::Command::new("/bin/sh")
@@ -369,7 +386,7 @@ fn the_child_holds_its_map_and_nothing_else() {
         .collect();
     /// What it shows, the map, and the numbers the child holds.
     type Row<'a> = (&'static str, Vec<i64>, Vec<(i64, &'a String)>);
-    let rows: [Row<'_>; 9] = [
+    let rows: [Row<'_>; 10] = [
         ("one", vec![1, w], vec![(0, &null), (1, &lw), (2, &l2)]),
         (
             "three",
@@ -384,7 +401,12 @@ fn the_child_holds_its_map_and_nothing_else() {
         ("0 closed", vec![0, -1], vec![(1, &l1), (2, &l2)]),
         ("all closed", vec![0, -1, 1, -1, 2, -1], vec![]),
         (
-            "swapped",
+            "0 and 1 swapped",
+            vec![0, 1, 1, 0],
+            vec![(0, &l1), (1, &l0), (2, &l2)],
+        ),
+        (
+            "1 and 2 swapped",
             vec![1, 2, 2, 1],
             vec![(0, &null), (1, &l2), (2, &l1)],
         ),
@@ -404,16 +426,22 @@ fn the_child_holds_its_map_and_nothing_else() {
             vec![(0, &null), (1, &l1), (2, &l2), (8, &lr)],
         ),
     ];
+    let mut wrong = Vec::new();
     for (what, map, want) in rows {
         let mut got = table(&map);
         got.retain(|n, _| !given.contains(n));
         let want: std::collections::BTreeMap<i64, String> =
             want.into_iter().map(|(n, l)| (n, l.clone())).collect();
-        assert_eq!(got, want, "{what}: {map:?}");
+        if got != want {
+            wrong.push(format!(
+                "{what} {map:?}\n    holds {got:?}\n    due   {want:?}"
+            ));
+        }
     }
     for h in [r, w, r2, w2] {
         close(h);
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Every source is read before any target is written, also when the number
