@@ -1,0 +1,6 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+ImportCDecl 590..610 header="stdlib.h"
+FnDecl 611..986 name=main body=Block

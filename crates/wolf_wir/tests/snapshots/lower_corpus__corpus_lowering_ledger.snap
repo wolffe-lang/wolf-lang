@@ -413,6 +413,8 @@ memory/byte_list_ledger.lu: lowers
 memory/byte_producers_ledger.lu: lowers
 memory/byte_view_escape.lu: not mem-clean (pre-wir rungs own it)
 memory/bytes_scan.lu: lowers
+memory/c_block_outlives_region.lu: lowers
+memory/c_block_read_after_free.lu: lowers
 memory/carried_quotient_nested.lu: lowers
 memory/carried_quotient_pair.lu: lowers
 memory/checked_unsigned.lu: lowers
