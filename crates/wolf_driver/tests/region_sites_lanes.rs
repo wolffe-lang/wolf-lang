@@ -16,8 +16,9 @@
 //!   `copy region` is the slave's device path on every machine, with none of
 //!   the second region's bytes in it. Windows has no pty: `pty=unsupported`.
 //!
-//! **lupin**: the paired lupin refuses `os_term_open_pty` by name on every
-//! host (it admits no `unsafe`, and its std has no pty call), so its answer
+//! **lupin**: the paired lupin refuses `os_term_open_pty` by name on unix
+//! (it admits no `unsafe`, and its std has no pty call; windows has no pty,
+//! and there the call answers `unsupported`), so its answer
 //! is pinned to that refusal, and an `exit(0)` that prints a name for the
 //! witness fails here whatever the version. Every machine's answer is
 //! printed, so a `--nocapture` log is the table.
@@ -169,8 +170,13 @@ fn lupin(entry: &Path, dir: &Path) -> Option<Obs> {
     Some(obs)
 }
 
-/// lupin refuses the pty pair by name (no `unsafe`, no std call for it).
+/// lupin refuses the pty pair by name (no `unsafe`, no std call for it). On
+/// windows there is no pty: the call answers `unsupported`, as on every
+/// machine, and the witness ends before it has a name to return.
 fn lupin_refuses_the_pty(obs: &Obs) -> bool {
+    if cfg!(windows) {
+        return obs.verdict == "exit(0)" && obs.stdout == "pty=unsupported\n";
+    }
     obs.verdict == "unsupported" && obs.reason.contains("`os_term_open_pty`")
 }
 
