@@ -999,6 +999,13 @@ enum NetSock {
     UnixListener(std::os::unix::net::UnixListener, std::path::PathBuf),
     #[cfg(unix)]
     UnixStream(std::os::unix::net::UnixStream),
+    /// wolf-lang#835 (`[os.net.connect.start]`): a connect started and not
+    /// yet finished — the socket, non-blocking until it is, and once the
+    /// host has told of a failure its row and number, kept because the
+    /// host tells it once. No call but the waits, the finish and the close
+    /// takes one.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    Dialling(std::net::TcpStream, Option<(&'static str, i64)>),
 }
 
 impl NetSock {
@@ -1021,6 +1028,8 @@ impl NetSock {
             NetSock::Stream(s) => s.as_fd(),
             NetSock::UnixListener(l, _) => l.as_fd(),
             NetSock::UnixStream(s) => s.as_fd(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            NetSock::Dialling(s, _) => s.as_fd(),
         };
         fd.try_clone_to_owned().map(std::fs::File::from)
     }
@@ -1129,6 +1138,8 @@ impl NetSock {
                 NetSock::Stream(st) => st.as_raw_fd(),
                 NetSock::UnixListener(l, _) => l.as_raw_fd(),
                 NetSock::UnixStream(st) => st.as_raw_fd(),
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                NetSock::Dialling(st, _) => st.as_raw_fd(),
             }
         };
         #[cfg(windows)]
@@ -1163,6 +1174,8 @@ impl NetSock {
                 NetSock::Stream(st) => st.as_raw_fd(),
                 NetSock::UnixListener(l, _) => l.as_raw_fd(),
                 NetSock::UnixStream(st) => st.as_raw_fd(),
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                NetSock::Dialling(st, _) => st.as_raw_fd(),
             }
         };
         #[cfg(windows)]
@@ -1419,6 +1432,120 @@ fn checked_dial_within(
     }
 }
 
+/// `sa` as the host's own socket address, and that address's length.
+#[cfg(unix)]
+fn checked_sockaddr_of(sa: std::net::SocketAddr) -> (libc::sockaddr_storage, libc::socklen_t) {
+    use std::net::SocketAddr;
+    // SAFETY: a zeroed sockaddr_storage is a valid, oversized buffer
+    // for either family.
+    let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    let len: libc::socklen_t = match sa {
+        SocketAddr::V4(v4) => {
+            // SAFETY: sockaddr_in fits inside sockaddr_storage.
+            let sin = unsafe { &mut *(&raw mut storage).cast::<libc::sockaddr_in>() };
+            sin.sin_family = libc::AF_INET as libc::sa_family_t;
+            sin.sin_port = v4.port().to_be();
+            sin.sin_addr = libc::in_addr {
+                s_addr: u32::from_ne_bytes(v4.ip().octets()),
+            };
+            std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t
+        }
+        SocketAddr::V6(v6) => {
+            // SAFETY: sockaddr_in6 fits inside sockaddr_storage.
+            let sin6 = unsafe { &mut *(&raw mut storage).cast::<libc::sockaddr_in6>() };
+            sin6.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+            sin6.sin6_port = v6.port().to_be();
+            sin6.sin6_flowinfo = v6.flowinfo();
+            sin6.sin6_addr = libc::in6_addr {
+                s6_addr: v6.ip().octets(),
+            };
+            sin6.sin6_scope_id = v6.scope_id();
+            std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t
+        }
+    };
+    (storage, len)
+}
+
+/// wolf-lang#835 (`[os.net.connect.start]`): a connect begun and not waited
+/// for, the HAND MIRROR of `wolf_rt::net::start_dial` (D15).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn checked_start_dial(sa: std::net::SocketAddr) -> std::io::Result<std::net::TcpStream> {
+    use std::os::fd::FromRawFd as _;
+    let family = if sa.is_ipv4() {
+        libc::AF_INET
+    } else {
+        libc::AF_INET6
+    };
+    // SAFETY: plain socket creation; the result is checked below.
+    let fd = unsafe { libc::socket(family, libc::SOCK_STREAM, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: a fresh, open stream socket nothing else owns; owned from
+    // here, so every early return closes it.
+    let s = unsafe { std::net::TcpStream::from_raw_fd(fd) };
+    // SAFETY: a live descriptor.
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    s.set_nonblocking(true)?;
+    let (storage, len) = checked_sockaddr_of(sa);
+    // SAFETY: a live socket, a live address and its length.
+    if unsafe { libc::connect(fd, (&raw const storage).cast(), len) } < 0 {
+        let e = std::io::Error::last_os_error();
+        if !matches!(e.raw_os_error(), Some(libc::EINPROGRESS | libc::EINTR)) {
+            return Err(e);
+        }
+    }
+    Ok(s)
+}
+
+/// Whether the host has ended a started connect, `Err` its failure: the
+/// runtime's `Entry::dial_ended`, mirrored. Writability first, because the
+/// socket's error is 0 both under way and made.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn checked_dial_ended(s: &std::net::TcpStream) -> std::io::Result<bool> {
+    use std::os::fd::AsRawFd as _;
+    let mut p = libc::pollfd {
+        fd: s.as_raw_fd(),
+        events: libc::POLLOUT,
+        revents: 0,
+    };
+    // SAFETY: one live pollfd; a timeout of 0 never waits.
+    let n = unsafe { libc::poll(&raw mut p, 1, 0) };
+    if n < 0 {
+        let e = std::io::Error::last_os_error();
+        return if e.kind() == std::io::ErrorKind::Interrupted {
+            Ok(false)
+        } else {
+            Err(e)
+        };
+    }
+    if n == 0 {
+        return Ok(false);
+    }
+    match s.take_error()? {
+        Some(e) => Err(e),
+        None if p.revents & libc::POLLOUT != 0 => Ok(true),
+        None => Err(std::io::Error::from(std::io::ErrorKind::Other)),
+    }
+}
+
+/// A failed connect's row, `wolf_rt::net::dial_tag`'s; one the call does
+/// not declare is `io`, as lowering makes it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn checked_dial_tag(e: &std::io::Error, declared: &[&str]) -> &'static str {
+    use crate::net_resolve::DialFail;
+    let t = match crate::net_resolve::dial_fail(e) {
+        DialFail::Timeout => "timeout",
+        DialFail::Refused => "refused",
+        DialFail::Unreachable => "unreachable",
+        DialFail::Unsupported => "unsupported",
+        DialFail::Io => "io",
+    };
+    if declared.contains(&t) { t } else { "io" }
+}
+
 /// s137 (#234, `[os.net.listen.opts]`): the checked machine's bind
 /// with listener options — the HAND MIRROR of `wolf_rt::net::bind_with`
 /// (wolf_mem and wolf_rt may not see each other; D15), call for call:
@@ -1475,33 +1602,7 @@ fn checked_bind_with(
             return Err(std::io::Error::last_os_error());
         }
     }
-    // SAFETY: a zeroed sockaddr_storage is a valid, oversized buffer
-    // for either family.
-    let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
-    let len: libc::socklen_t = match sa {
-        SocketAddr::V4(v4) => {
-            // SAFETY: sockaddr_in fits inside sockaddr_storage.
-            let sin = unsafe { &mut *(&raw mut storage).cast::<libc::sockaddr_in>() };
-            sin.sin_family = libc::AF_INET as libc::sa_family_t;
-            sin.sin_port = v4.port().to_be();
-            sin.sin_addr = libc::in_addr {
-                s_addr: u32::from_ne_bytes(v4.ip().octets()),
-            };
-            std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t
-        }
-        SocketAddr::V6(v6) => {
-            // SAFETY: sockaddr_in6 fits inside sockaddr_storage.
-            let sin6 = unsafe { &mut *(&raw mut storage).cast::<libc::sockaddr_in6>() };
-            sin6.sin6_family = libc::AF_INET6 as libc::sa_family_t;
-            sin6.sin6_port = v6.port().to_be();
-            sin6.sin6_flowinfo = v6.flowinfo();
-            sin6.sin6_addr = libc::in6_addr {
-                s6_addr: v6.ip().octets(),
-            };
-            sin6.sin6_scope_id = v6.scope_id();
-            std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t
-        }
-    };
+    let (storage, len) = checked_sockaddr_of(sa);
     // SAFETY: valid fd, a live sockaddr and its length.
     if unsafe { libc::bind(fd, (&raw const storage).cast(), len) } < 0 {
         return Err(std::io::Error::last_os_error());
@@ -9807,6 +9908,11 @@ impl<'t> Machine<'t> {
     fn map_source(&mut self, h: i64) -> Option<std::fs::File> {
         #[cfg(unix)]
         if h & READY_NET != 0 {
+            // A socket whose connect is still to be finished is not
+            // handed on (`[os.net.connect.start]`).
+            if self.is_dialling(h & !READY_NET) {
+                return None;
+            }
             return self.sock(h & !READY_NET)?.duplicate().ok();
         }
         self.fs_handle(h).and_then(|f| f.try_clone().ok())
@@ -9912,6 +10018,17 @@ impl<'t> Machine<'t> {
         // s215: a unix-domain path resolves like an fs path.
         let base = self.cwd.clone();
         let path_arg = |i: usize| -> Option<String> { str_arg(i).map(|p| resolve_in(&base, p)) };
+        // wolf-lang#835 (`[os.net.connect.start]`): a connect still to be
+        // finished is no stream and no listener, so every call that takes
+        // one answers `io` for it before it asks or waits for anything. The
+        // adopts take a number of the host's, not of this table.
+        if !matches!(
+            name,
+            "net_connect_finish" | "net_close" | "net_adopt_listener" | "net_adopt_stream"
+        ) && int_arg(0).is_some_and(|fd| self.is_dialling(fd))
+        {
+            return Ok(tag("io"));
+        }
         match name {
             "net_listen" => {
                 let Some(addr) = str_arg(0) else {
@@ -10353,6 +10470,85 @@ impl<'t> Machine<'t> {
                             Ok(Flow::Val(Value::Int(fd)))
                         }
                     },
+                }
+            }
+            // wolf-lang#835 (`[os.net.connect.start]`): the address and the
+            // port checked first, then the socket made and its connect begun,
+            // not waited for, on the machine's own thread.
+            "net_connect_start" => {
+                let (Some(addr), Some(port)) = (str_arg(0), int_arg(1)) else {
+                    return self.refuse("this net call shape", span);
+                };
+                let target = match crate::net_resolve::check_addrs(&[addr.as_str()], port) {
+                    Ok(t) => t[0],
+                    Err(t) => return Ok(tag(t)),
+                };
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                {
+                    match checked_start_dial(target) {
+                        Err(e) => {
+                            fs_host_error(&e);
+                            let rows = ["refused", "unreachable", "unsupported"];
+                            Ok(tag(checked_dial_tag(&e, &rows)))
+                        }
+                        Ok(s) => {
+                            let fd = self.socks.len() as i64;
+                            self.socks.push(Some(NetSock::Dialling(s, None)));
+                            Ok(Flow::Val(Value::Int(fd)))
+                        }
+                    }
+                }
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+                {
+                    let _ = target;
+                    Ok(tag("unsupported"))
+                }
+            }
+            // Its end, asked and never waited for; `io` for a handle no
+            // start made. A connect made is a stream of the machine's from
+            // here, blocking as they all are.
+            "net_connect_finish" => {
+                let Some(fd) = int_arg(0) else {
+                    return self.refuse("this net call shape", span);
+                };
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                {
+                    let slot = usize::try_from(fd).ok().and_then(|i| self.socks.get_mut(i));
+                    let Some(slot @ Some(NetSock::Dialling(..))) = slot else {
+                        return Ok(tag("io"));
+                    };
+                    let Some(NetSock::Dialling(s, failed)) = slot.as_mut() else {
+                        return Ok(tag("io"));
+                    };
+                    if let Some((t, number)) = *failed {
+                        FS_HOST_ERROR.with(|c| c.set(number));
+                        return Ok(tag(t));
+                    }
+                    match checked_dial_ended(s) {
+                        Ok(false) => Ok(tag("busy")),
+                        Ok(true) => {
+                            if let Some(NetSock::Dialling(s, _)) = slot.take() {
+                                let _ = s.set_nonblocking(false);
+                                // The family's default; a connection already
+                                // over refuses it, and has no write to hold.
+                                let _ = s.set_nodelay(true);
+                                *slot = Some(NetSock::Stream(s));
+                            }
+                            Ok(Flow::Val(Value::Unit))
+                        }
+                        Err(e) => {
+                            let rows = ["refused", "timeout", "unreachable"];
+                            let t = checked_dial_tag(&e, &rows);
+                            fs_host_error(&e);
+                            *failed = Some((t, FS_HOST_ERROR.with(std::cell::Cell::get)));
+                            Ok(tag(t))
+                        }
+                    }
+                }
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+                {
+                    let _ = fd;
+                    Ok(tag("io"))
                 }
             }
             // `[os.net.io.until]`: the handle checked first, then the end;
@@ -11060,6 +11256,8 @@ impl<'t> Machine<'t> {
                     NetSock::Stream(st) => st.as_raw_fd(),
                     NetSock::UnixListener(l, _) => l.as_raw_fd(),
                     NetSock::UnixStream(st) => st.as_raw_fd(),
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
+                    NetSock::Dialling(st, _) => st.as_raw_fd(),
                 })
             })
             .collect()
@@ -11222,6 +11420,23 @@ impl<'t> Machine<'t> {
                 })
             })
             .collect()
+    }
+
+    /// A handle whose connect was started and is still to be finished
+    /// (`[os.net.connect.start]`).
+    fn is_dialling(&self, fd: i64) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            usize::try_from(fd)
+                .ok()
+                .and_then(|i| self.socks.get(i))
+                .is_some_and(|s| matches!(s, Some(NetSock::Dialling(..))))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = fd;
+            false
+        }
     }
 
     fn sock(&mut self, fd: i64) -> Option<&mut NetSock> {
@@ -15216,6 +15431,8 @@ impl<'t> Machine<'t> {
             // `[os.net.io.until]`.
             | "net_resolve" | "net_resolve_until" | "net_connect_addrs_within"
             | "net_connect_addrs_until" | "net_read_bytes_until" | "net_write_bytes_until"
+            // `[os.net.connect.start]`: the connect that does not wait.
+            | "net_connect_start" | "net_connect_finish"
             // s290: the send that counts and the peer's credentials.
             | "net_write_some" | "net_peer_cred"
             // `[os.net.pair]`, `[os.proc.adopt.stream]`: two connected
