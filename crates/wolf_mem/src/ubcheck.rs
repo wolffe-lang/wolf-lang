@@ -1134,7 +1134,7 @@ impl NetSock {
         };
         #[cfg(any(unix, windows))]
         {
-            checked_poll_readable(&[raw], timeout_ms)
+            checked_poll_readable(&[(raw, false)], timeout_ms)
                 .map(|flags| flags.first().copied().unwrap_or(true))
         }
         #[cfg(not(any(unix, windows)))]
@@ -1606,17 +1606,19 @@ fn checked_bind_with(
 /// (wolf_mem and wolf_rt may not see each other; D15). One flag per
 /// input descriptor, in the input's order: true when the next read
 /// will not block (data, a pending connection, an ended peer, an
-/// error). `EINTR` retries.
+/// error). A descriptor marked `true` is a started connect
+/// (`[os.net.connect.start]`), asked whether it has ended: writable, or
+/// failed. `EINTR` retries.
 #[cfg(unix)]
 fn checked_poll_readable(
-    fds: &[std::os::fd::RawFd],
+    fds: &[(std::os::fd::RawFd, bool)],
     timeout_ms: i32,
 ) -> std::io::Result<Vec<bool>> {
     let mut pfds: Vec<libc::pollfd> = fds
         .iter()
-        .map(|&fd| libc::pollfd {
+        .map(|&(fd, dial)| libc::pollfd {
             fd,
-            events: libc::POLLIN,
+            events: if dial { libc::POLLOUT } else { libc::POLLIN },
             revents: 0,
         })
         .collect();
@@ -1633,8 +1635,7 @@ fn checked_poll_readable(
             }
             return Err(e);
         }
-        let ready = libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
-        return Ok(pfds.iter().map(|p| p.revents & ready != 0).collect());
+        return Ok(pfds.iter().map(|p| p.revents != 0).collect());
     }
 }
 
@@ -1647,7 +1648,7 @@ fn checked_poll_readable(
 /// well.
 #[cfg(windows)]
 fn checked_poll_readable(
-    fds: &[std::os::windows::io::RawSocket],
+    fds: &[(std::os::windows::io::RawSocket, bool)],
     timeout_ms: i32,
 ) -> std::io::Result<Vec<bool>> {
     #[repr(C)]
@@ -1667,7 +1668,8 @@ fn checked_poll_readable(
     }
     let mut pfds: Vec<PollFd> = fds
         .iter()
-        .map(|&fd| PollFd {
+        // No connect is started on this host, so every ask is a read.
+        .map(|&(fd, _)| PollFd {
             fd: fd as usize,
             events: POLLRDNORM,
             revents: 0,
@@ -10230,6 +10232,13 @@ impl<'t> Machine<'t> {
                     let Some(raws) = self.wait_raws(&handles) else {
                         return Ok(tag("io"));
                     };
+                    // `[os.net.wait]`: a started connect is ready when its
+                    // finish would not answer `busy`.
+                    let raws: Vec<_> = handles
+                        .iter()
+                        .zip(raws)
+                        .map(|(&h, raw)| (raw, self.is_dialling(h)))
+                        .collect();
                     let left = if deadline < 0 {
                         -1
                     } else {
