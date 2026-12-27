@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A block from C's allocator stays C's until it is freed**
+  (`[abi.c.import.own]`). The checked machine gave what `c.malloc` and
+  `c.calloc` return to the region that was current at the call, so a
+  program that kept a block past the region's end was reported as
+  undefined behaviour, a write to it after a freeze too, and a region's
+  ledger and cap counted it. The native and release programs never did
+  any of that. The specification now says who owns the block, and the
+  checked machine follows. A read after `c.free` is undefined as before.
 - **A driver test that was skipped is no longer counted as passed**
   (wolf-lang#1568). Over a hundred test files compare the compiler with the
   reference interpreter and returned early without one. Cargo reported them
