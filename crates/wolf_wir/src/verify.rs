@@ -140,6 +140,8 @@ struct Verifier<'a> {
     canon: Canon,
     /// inst -> (block, position within block).
     place: HashMap<Inst, (Block, usize)>,
+    dom_steps: std::cell::Cell<usize>,
+    reach_steps: std::cell::Cell<usize>,
 }
 
 impl<'a> Verifier<'a> {
@@ -1387,6 +1389,7 @@ impl<'a> Verifier<'a> {
         let dominates = |a: Block, b: Block| -> bool {
             let mut cur = b;
             loop {
+                self.dom_steps.set(self.dom_steps.get() + 1);
                 if cur == a {
                     return true;
                 }
@@ -1720,6 +1723,7 @@ impl<'a> Verifier<'a> {
             .filter(|&s| s != avoid)
             .collect();
         while let Some(b) = stack.pop() {
+            self.reach_steps.set(self.reach_steps.get() + 1);
             if !seen.insert(b) {
                 continue;
             }
@@ -2419,6 +2423,10 @@ fn intersect(
 
 /// Verify one function against its module's types and signatures.
 pub fn verify_function(m: &Module, f: &Function) -> VResult {
+    verify_function_work(m, f).map(|_| ())
+}
+
+fn verify_function_work(m: &Module, f: &Function) -> Result<(usize, usize), VerifyError> {
     let canon = canonicalize(f);
     let mut place: HashMap<Inst, (Block, usize)> = HashMap::new();
     for b in f.blocks.keys() {
@@ -2426,7 +2434,14 @@ pub fn verify_function(m: &Module, f: &Function) -> VResult {
             place.insert(inst, (b, k));
         }
     }
-    let v = Verifier { m, f, canon, place };
+    let v = Verifier {
+        m,
+        f,
+        canon,
+        place,
+        dom_steps: std::cell::Cell::new(0),
+        reach_steps: std::cell::Cell::new(0),
+    };
     v.check_layout()?;
     v.check_entry_sig()?;
     v.check_terminators()?;
@@ -2441,7 +2456,7 @@ pub fn verify_function(m: &Module, f: &Function) -> VResult {
     v.check_tokens()?;
     v.check_region_roots()?;
     v.check_facts()?;
-    Ok(())
+    Ok((v.dom_steps.get(), v.reach_steps.get()))
 }
 
 /// Verify a whole module: every function, plus cross-function callee
@@ -2589,4 +2604,80 @@ pub fn run_pass(
         }
     }
     verify_function(m, &m.funcs[func])
+}
+
+#[cfg(test)]
+mod work_tests {
+    use super::*;
+
+    /// A chain of `n` blocks where every block uses `%x` defined in `b0`.
+    fn dom_chain(n: usize) -> String {
+        let mut s = "fn @chain(i64) -> i64 {\nb0(%x: i64):\n  jmp b1\n".to_string();
+        for k in 1..n {
+            let next = k + 1;
+            s += &format!("b{k}:\n  %v{k} = iadd.wrap %x, %x\n  jmp b{next}\n");
+        }
+        s + &format!("b{n}:\n  %v{n} = iadd.wrap %x, %x\n  ret %v{n}\n}}\n")
+    }
+
+    /// Entry branches to a left arm of `n` load blocks reading `%m0` and a
+    /// right arm that consumes `%m0` via a store and then runs `n` blocks to
+    /// `ret`. Each left-arm load must verify the right-arm consumer cannot
+    /// reach it.
+    fn split_token_chains(n: usize) -> String {
+        let mut s = "fn @split(bool, i64) -> i64 {\n\
+                     b0(%c: bool, %v: i64):\n  \
+                     %sz = iconst.i64 8\n  \
+                     %p: ptr, %m0: mem.r0 = stack.alloc %sz\n  \
+                     br %c, b1, b2\n"
+            .to_string();
+        // Left arm: b1 -> b3 -> b5 -> ... (n blocks, each loads %m0)
+        // Right arm: b2 (stores %m0) -> b4 -> b6 -> ... (n blocks)
+        s += "b1:\n  %l0 = load.i64 %p, %m0\n  jmp b3\n";
+        s += "b2:\n  %m1: mem.r0 = store.i64 %v, %p, %m0\n  jmp b4\n";
+        for k in 1..n {
+            let lb = 2 * k + 1;
+            let rb = 2 * k + 2;
+            let lnext = 2 * (k + 1) + 1;
+            let rnext = 2 * (k + 1) + 2;
+            if k + 1 < n {
+                s += &format!("b{lb}:\n  %l{k} = load.i64 %p, %m0\n  jmp b{lnext}\n");
+                s += &format!("b{rb}:\n  %r{k} = iadd.wrap %v, %v\n  jmp b{rnext}\n");
+            } else {
+                s += &format!("b{lb}:\n  %l{k} = load.i64 %p, %m0\n  ret %l{k}\n");
+                s += &format!("b{rb}:\n  %r{k} = iadd.wrap %v, %v\n  ret %r{k}\n");
+            }
+        }
+        s + "}\n"
+    }
+
+    #[test]
+    fn dominance_verification_grows_linearly_not_quadratically() {
+        let run = |n: usize| {
+            let m = crate::parse_module(&dom_chain(n)).expect("parses");
+            let f = m.funcs.values().next().expect("one func");
+            verify_function_work(&m, f).expect("verifies").0
+        };
+        let small = run(64);
+        let large = run(128);
+        assert!(
+            large * 4 <= small.max(1) * 9,
+            "doubling chain depth must not quadruple dominance checks (64: {small}, 128: {large})"
+        );
+    }
+
+    #[test]
+    fn token_order_reachability_grows_linearly_not_quadratically() {
+        let run = |n: usize| {
+            let m = crate::parse_module(&split_token_chains(n)).expect("parses");
+            let f = m.funcs.values().next().expect("one func");
+            verify_function_work(&m, f).expect("verifies").1
+        };
+        let small = run(64);
+        let large = run(128);
+        assert!(
+            large * 4 <= small.max(1) * 9,
+            "doubling blocks/loads must not quadruple token reachability walks (64: {small}, 128: {large})"
+        );
+    }
 }
