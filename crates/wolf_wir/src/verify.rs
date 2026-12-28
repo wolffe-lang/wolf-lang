@@ -150,6 +150,8 @@ struct Verifier<'a> {
     reach_cache: RefCell<HashMap<(Block, Block), Vec<u64>>>,
     dom_steps: Cell<usize>,
     reach_steps: Cell<usize>,
+    token_checks: Cell<usize>,
+    reach_cache_words: Cell<usize>,
 }
 
 impl<'a> Verifier<'a> {
@@ -1637,6 +1639,7 @@ impl<'a> Verifier<'a> {
             let def_block = self.def_block_of(tok);
             for (i, &a) in insts.iter().enumerate() {
                 for &b in &insts[i + 1..] {
+                    self.token_checks.set(self.token_checks.get() + 1);
                     let (ab, _) = self.place_of(a).expect("placed");
                     let (bb, _) = self.place_of(b).expect("placed");
                     let ea = self.consuming_edge_targets(a, tok);
@@ -1684,6 +1687,7 @@ impl<'a> Verifier<'a> {
                 };
                 let def_block = self.def_block_of(tok);
                 for &consumer in consumers {
+                    self.token_checks.set(self.token_checks.get() + 1);
                     let (cb, cpos) = self.place_of(consumer).expect("placed");
                     let bad = match self.consuming_edge_targets(consumer, tok) {
                         Some((len, ts)) => ts[..len].iter().any(|&t| {
@@ -1728,6 +1732,8 @@ impl<'a> Verifier<'a> {
         let bits = cache.entry(key).or_insert_with(|| {
             let nb = self.f.blocks.len();
             let mut bits = vec![0u64; (nb + 63) >> 6];
+            self.reach_cache_words
+                .set(self.reach_cache_words.get() + bits.len());
             let mut stack: Vec<Block> = Vec::new();
             for &s in &succs0[..n0] {
                 if s != avoid {
@@ -2394,7 +2400,15 @@ pub fn verify_function(m: &Module, f: &Function) -> VResult {
     verify_function_work(m, f).map(|_| ())
 }
 
-fn verify_function_work(m: &Module, f: &Function) -> Result<(usize, usize), VerifyError> {
+#[derive(Clone, Copy, Debug, Default)]
+struct VerifyWork {
+    dom_steps: usize,
+    reach_steps: usize,
+    token_checks: usize,
+    reach_cache_words: usize,
+}
+
+fn verify_function_work(m: &Module, f: &Function) -> Result<VerifyWork, VerifyError> {
     let rpo = reachable_rpo(f);
     let mut place = vec![(u32::MAX, 0u32); f.insts.len()];
     for b in f.blocks.keys() {
@@ -2414,6 +2428,8 @@ fn verify_function_work(m: &Module, f: &Function) -> Result<(usize, usize), Veri
         reach_cache: RefCell::new(HashMap::new()),
         dom_steps: Cell::new(0),
         reach_steps: Cell::new(0),
+        token_checks: Cell::new(0),
+        reach_cache_words: Cell::new(0),
     };
     v.check_layout()?;
     v.check_entry_sig()?;
@@ -2429,7 +2445,12 @@ fn verify_function_work(m: &Module, f: &Function) -> Result<(usize, usize), Veri
     v.check_tokens()?;
     v.check_region_roots()?;
     v.check_facts()?;
-    Ok((v.dom_steps.get(), v.reach_steps.get()))
+    Ok(VerifyWork {
+        dom_steps: v.dom_steps.get(),
+        reach_steps: v.reach_steps.get(),
+        token_checks: v.token_checks.get(),
+        reach_cache_words: v.reach_cache_words.get(),
+    })
 }
 
 fn check_module_sig<'a>(
@@ -2661,7 +2682,7 @@ mod work_tests {
         let run = |n: usize| {
             let m = crate::parse_module(&dom_chain(n)).expect("parses");
             let f = m.funcs.values().next().expect("one func");
-            verify_function_work(&m, f).expect("verifies").0
+            verify_function_work(&m, f).expect("verifies").dom_steps
         };
         let small = run(64);
         let large = run(128);
@@ -2676,13 +2697,138 @@ mod work_tests {
         let run = |n: usize| {
             let m = crate::parse_module(&split_token_chains(n)).expect("parses");
             let f = m.funcs.values().next().expect("one func");
-            verify_function_work(&m, f).expect("verifies").1
+            verify_function_work(&m, f).expect("verifies").reach_steps
         };
         let small = run(64);
         let large = run(128);
         assert!(
             large * 4 <= small.max(1) * 9,
             "doubling blocks/loads must not quadruple token reachability walks (64: {small}, 128: {large})"
+        );
+    }
+
+    /// One token consumed in `n` mutually exclusive dispatch arms that merge
+    /// into an `n`-block tail. Checking linearity must neither compare every
+    /// pair of arms (`n*(n-1)/2`) nor allocate/walk a bitset per arm through
+    /// the tail.
+    fn exclusive_arms_with_tail(n: usize) -> String {
+        let mut s = "fn @dispatch(i64, i64) -> i64 {\n\
+                     b0(%tag: i64, %v: i64):\n  \
+                     %sz = iconst.i64 8\n  \
+                     %p: ptr, %m0: mem.r0 = stack.alloc %sz\n  \
+                     jmp b1\n"
+            .to_string();
+        let join = 2 * n + 1;
+        for k in 0..n {
+            let disp = 2 * k + 1;
+            let arm = 2 * k + 2;
+            let next = if k + 1 < n { 2 * (k + 1) + 1 } else { join };
+            s += &format!(
+                "b{disp}:\n  \
+                 %k{k} = iconst.i64 {k}\n  \
+                 %eq{k} = icmp.eq %tag, %k{k}\n  \
+                 br %eq{k}, b{arm}, b{next}\n\
+                 b{arm}:\n  \
+                 %c{k}: mem.r0 = store.i64 %v, %p, %m0\n  \
+                 jmp b{join}\n"
+            );
+        }
+        for t in 0..n {
+            let cur = join + t;
+            let nxt = cur + 1;
+            if t + 1 < n {
+                s += &format!("b{cur}:\n  %t{t} = iadd.wrap %v, %v\n  jmp b{nxt}\n");
+            } else {
+                s += &format!("b{cur}:\n  ret %v\n");
+            }
+        }
+        s + "}\n"
+    }
+
+    /// A cyclic chain of `n` sequential tokens where each token `%m{k}` is
+    /// defined in one block, loaded in the next block, and consumed in the
+    /// following block. Checking token order must not walk the whole cycle
+    /// or cache a full bitset per `(consumer, def)` pair.
+    fn cyclic_sequential_tokens(n: usize) -> String {
+        let mut s = "fn @seqtok(bool, i64) -> i64 {\n\
+                     b0(%c: bool, %v: i64):\n  \
+                     jmp b1\n\
+                     b1:\n  \
+                     %sz = iconst.i64 8\n  \
+                     %p: ptr, %m0: mem.r0 = stack.alloc %sz\n  \
+                     jmp b2\n"
+            .to_string();
+        let exit = 2 * n + 2;
+        for k in 0..n {
+            let load_b = 2 * k + 2;
+            let store_b = 2 * k + 3;
+            let next_m = k + 1;
+            s += &format!(
+                "b{load_b}:\n  \
+                 %l{k} = load.i64 %p, %m{k}\n  \
+                 jmp b{store_b}\n\
+                 b{store_b}:\n  \
+                 %m{next_m}: mem.r0 = store.i64 %l{k}, %p, %m{k}\n  "
+            );
+            if k + 1 < n {
+                s += &format!("jmp b{}\n", store_b + 1);
+            } else {
+                s += &format!("br %c, b1, b{exit}\n");
+            }
+        }
+        s += &format!("b{exit}:\n  ret %l{}\n}}\n", n - 1);
+        s
+    }
+
+    #[test]
+    fn mutually_exclusive_token_consumers_grow_linearly() {
+        let run = |n: usize| {
+            let m = crate::parse_module(&exclusive_arms_with_tail(n)).expect("parses");
+            let f = m.funcs.values().next().expect("one func");
+            verify_function_work(&m, f).expect("verifies")
+        };
+        let small = run(64);
+        let large = run(128);
+        assert!(
+            large.token_checks * 4 <= small.token_checks.max(1) * 9,
+            "doubling mutually exclusive consumers must not quadruple token checks (64: {}, 128: {})",
+            small.token_checks,
+            large.token_checks
+        );
+        assert!(
+            large.reach_steps * 4 <= small.reach_steps.max(1) * 9,
+            "doubling mutually exclusive consumers must not quadruple reachability steps (64: {}, 128: {})",
+            small.reach_steps,
+            large.reach_steps
+        );
+        assert!(
+            large.reach_cache_words <= small.reach_cache_words.max(1) * 2,
+            "doubling mutually exclusive consumers must not grow reachability cache superlinearly (64: {}, 128: {})",
+            small.reach_cache_words,
+            large.reach_cache_words
+        );
+    }
+
+    #[test]
+    fn sequential_token_chain_reachability_grows_linearly() {
+        let run = |n: usize| {
+            let m = crate::parse_module(&cyclic_sequential_tokens(n)).expect("parses");
+            let f = m.funcs.values().next().expect("one func");
+            verify_function_work(&m, f).expect("verifies")
+        };
+        let small = run(64);
+        let large = run(128);
+        assert!(
+            large.reach_steps * 4 <= small.reach_steps.max(1) * 9,
+            "doubling sequential tokens must not quadruple reachability steps (64: {}, 128: {})",
+            small.reach_steps,
+            large.reach_steps
+        );
+        assert!(
+            large.reach_cache_words <= small.reach_cache_words.max(1) * 2,
+            "doubling sequential tokens must not grow reachability cache superlinearly (64: {}, 128: {})",
+            small.reach_cache_words,
+            large.reach_cache_words
         );
     }
 }
