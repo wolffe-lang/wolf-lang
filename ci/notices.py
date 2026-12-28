@@ -54,6 +54,7 @@ except ModuleNotFoundError as error:
 ROOT = Path(__file__).resolve().parents[1]
 NOTICES = "crates/wolf_rt/notices"
 RUNTIME_FILE, COMPILER_FILE, START_FILE = "RUNTIME-NOTICES", "THIRD-PARTY-NOTICES", "START-FILE-NOTICES"
+LINK_FILE = "LINK-FILE-NOTICES"  # musl and its unwinder, in the musl archive (xtask dist-rt --link-files)
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 LICENCE_FILE = re.compile(r"(?i)^(licen[cs]e|copying|copyright|notice|unlicense)([-._].*)?$")
 HOSTS = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc")
@@ -305,6 +306,8 @@ def archive(root, path, partial):
             else:
                 bad.append(f"{path.name} holds no {START_FILE}")
         rust_differs = False
+        if read("libc.a") is not None and b"musl" not in (read(LINK_FILE) or b""):
+            bad.append(f"{path.name} holds musl's libc.a and no {LINK_FILE}")
         for name, of in libs:
             data = read(name)
             if data is None and partial and of.endswith("-none"):

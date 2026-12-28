@@ -28,6 +28,38 @@ pub const NOTES_MARKER: &str = "<!-- wolf-rt-musl -->";
 /// asks for one is the GNU archive under another name.
 pub const GLIBC_ONLY_SYMBOLS: [&str; 4] = ["open64", "fstat64", "stat64", "lseek64"];
 
+/// What `wolf build --static` links with beside the runtime
+/// (`[abi.target.static]`), as the link bundle's `sysroot/` holds it.
+pub const LINK_FILES: [&str; 5] = ["crt1.o", "crti.o", "crtn.o", "libc.a", "libunwind.a"];
+
+/// The notices of [`LINK_FILES`], and the bundle's licence files it holds.
+pub const LINK_NOTICES: &str = "LINK-FILE-NOTICES";
+pub const LINK_LICENCES: [(&str, &str); 2] = [
+    (
+        "musl (crt1.o, crti.o, crtn.o, libc.a)",
+        "LICENSES/musl/COPYRIGHT",
+    ),
+    (
+        "LLVM libunwind (libunwind.a)",
+        "LICENSES/llvm/libunwind/LICENSE.TXT",
+    ),
+];
+
+/// The names a published musl archive must hold and its `SHA256SUMS` must
+/// name that are not in `held` or not in `sums`.
+pub fn missing_link_files(held: &[String], sums: &str) -> Vec<String> {
+    let summed = |name: &str| {
+        sums.lines()
+            .any(|l| l.split_whitespace().nth(1) == Some(name))
+    };
+    std::iter::once("libwolf_rt.a")
+        .chain(LINK_FILES)
+        .chain([LINK_NOTICES])
+        .filter(|name| !held.iter().any(|h| h == name) || !summed(name))
+        .map(str::to_string)
+        .collect()
+}
+
 /// The archive's file and directory name, without `.tar.gz`.
 pub fn rt_archive_stem(version: &str) -> String {
     format!("wolf-rt-{version}-{MUSL_TARGET}")
@@ -60,7 +92,9 @@ pub fn rt_notes(
         "{NOTES_MARKER}\n### The musl runtime ({MUSL_TARGET})\n\n\
          `{stem}.tar.gz` carries `libwolf_rt.a` for `{MUSL_TARGET}`, the runtime a \
          static link against musl needs, with `LICENSE`, the runtime's \
-         `LICENSE-EXCEPTION` and `RUNTIME-NOTICES` (wolf-lang#935). It is built as PAX's `tools/mkwolf` builds \
+         `LICENSE-EXCEPTION` and `RUNTIME-NOTICES` (wolf-lang#935). Beside it are musl's \
+         `libc.a` and start files and LLVM's `libunwind.a`, with `LINK-FILE-NOTICES`: unpack \
+         the archive beside `wolf` and `wolf build --static` links with it. The runtime is built as PAX's `tools/mkwolf` builds \
          its dev image's: rust {rust}, `--release --locked`, `+crt-static`, \
          `relocation-model=static`, symbols stripped, the source, target and registry \
          paths remapped. `libwolf_rt_none.a`, the freestanding runtime, is the one every \
@@ -200,6 +234,25 @@ mod tests {
         .collect();
         v.push(rb(&format!("{}.tar.gz", rt_archive_stem(version)), A));
         v
+    }
+
+    #[test]
+    fn an_archive_a_static_build_cannot_link_with_is_told_by_name() {
+        let held: Vec<String> = std::iter::once("libwolf_rt.a")
+            .chain(LINK_FILES)
+            .chain([LINK_NOTICES, "SHA256SUMS"])
+            .map(str::to_string)
+            .collect();
+        let sums: String = held
+            .iter()
+            .map(|n| format!("{}  {n}\n", "a".repeat(64)))
+            .collect();
+        assert!(missing_link_files(&held, &sums).is_empty());
+        let without: Vec<String> = held.iter().filter(|n| *n != "libc.a").cloned().collect();
+        assert_eq!(missing_link_files(&without, &sums), ["libc.a"]);
+        let unsummed = sums.replace("  crti.o\n", "  other.o\n");
+        assert_eq!(missing_link_files(&held, &unsummed), ["crti.o"]);
+        assert_eq!(missing_link_files(&[], "").len(), 7);
     }
 
     #[test]

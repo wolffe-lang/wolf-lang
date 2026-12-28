@@ -6241,7 +6241,8 @@ fn dist() -> ExitCode {
     }
 }
 
-/// `cargo xtask dist-rt [--target x86_64-unknown-linux-musl]` (wolf-lang#949,
+/// `cargo xtask dist-rt [--target x86_64-unknown-linux-musl]
+/// [--link-files BUNDLE]` (wolf-lang#949,
 /// wolf-lang#935): the musl runtime archive the release publishes beside
 /// the host archives — `libwolf_rt.a` for the target, built with PAX's
 /// `tools/mkwolf` recipe ([`rel::musl_rustflags`]; the module doc of
@@ -6252,8 +6253,14 @@ fn dist() -> ExitCode {
 /// The target must be installed (`rustup target add`); a build that
 /// still asks for one of glibc's large-file names is refused, because it
 /// would be the GNU archive under another name.
+///
+/// `--link-files` names an unpacked musl link bundle (`ci/fetch-entry-bundle`
+/// holds each of its members to a digest). Its start files, `libc.a` and
+/// `libunwind.a` join the archive with their notices, and `wolf build
+/// --static` links with the result. A release passes it.
 fn dist_rt(args: &[String]) -> ExitCode {
     let mut target = rel::MUSL_TARGET.to_string();
+    let mut bundle: Option<PathBuf> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -6261,6 +6268,13 @@ fn dist_rt(args: &[String]) -> ExitCode {
                 Some(t) => target = t.clone(),
                 None => {
                     eprintln!("dist-rt: --target needs a triple");
+                    return ExitCode::from(2);
+                }
+            },
+            "--link-files" => match it.next() {
+                Some(dir) => bundle = Some(PathBuf::from(dir)),
+                None => {
+                    eprintln!("dist-rt: --link-files needs the unpacked link bundle");
                     return ExitCode::from(2);
                 }
             },
@@ -6376,11 +6390,17 @@ fn dist_rt(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    std::fs::write(
-        stage.join("SHA256SUMS"),
-        format!("{lib_digest}  libwolf_rt.a\n"),
-    )
-    .expect("write SHA256SUMS");
+    let mut sums = format!("{lib_digest}  libwolf_rt.a\n");
+    if let Some(bundle) = &bundle {
+        match stage_link_files(bundle, &stage) {
+            Ok(more) => sums.push_str(&more),
+            Err(e) => {
+                eprintln!("dist-rt: --link-files: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    std::fs::write(stage.join("SHA256SUMS"), sums).expect("write SHA256SUMS");
     if !run_ok(
         "tar",
         &[
@@ -6416,6 +6436,29 @@ fn dist_rt(args: &[String]) -> ExitCode {
         notes_path.display()
     );
     ExitCode::SUCCESS
+}
+
+/// Copy the link bundle's [`rel::LINK_FILES`] into `stage` with one notices
+/// file for them; answers their `SHA256SUMS` lines.
+fn stage_link_files(bundle: &Path, stage: &Path) -> Result<String, String> {
+    let mut notices = String::from("NOTICES FOR THE STATIC LINK FILES\n");
+    for (what, path) in rel::LINK_LICENCES {
+        let path = bundle.join(path);
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let bar = "=".repeat(100);
+        notices.push_str(&format!("\n{bar}\n{what}\n{bar}\n{}\n", text.trim_end()));
+    }
+    std::fs::write(stage.join(rel::LINK_NOTICES), notices).map_err(|e| e.to_string())?;
+    for name in rel::LINK_FILES {
+        let from = bundle.join("sysroot").join(name);
+        std::fs::copy(&from, stage.join(name)).map_err(|e| format!("{}: {e}", from.display()))?;
+    }
+    let mut sums = String::new();
+    for name in rel::LINK_FILES.into_iter().chain([rel::LINK_NOTICES]) {
+        sums.push_str(&format!("{}  {name}\n", sha256_file(&stage.join(name))?));
+    }
+    Ok(sums)
 }
 
 /// A file's SHA-256, by the host's own tool (`sha256sum`, or macOS's
@@ -6528,6 +6571,21 @@ fn release_readback_cmd(args: &[String]) -> ExitCode {
                             eprintln!(
                                 "release-readback: the archive's SHA256SUMS does not name its                                  libwolf_rt.a ({})",
                                 r.first
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                        let held: Vec<String> = std::fs::read_dir(unpack.join(&stem))
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                            .map(|e| e.file_name().to_string_lossy().into_owned())
+                            .collect();
+                        let missing = rel::missing_link_files(&held, &sums);
+                        if !missing.is_empty() {
+                            eprintln!(
+                                "release-readback: `wolf build --static` cannot link with the \
+                                 musl archive: it holds or sums no {}",
+                                missing.join(", ")
                             );
                             return ExitCode::FAILURE;
                         }

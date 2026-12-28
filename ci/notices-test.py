@@ -365,6 +365,14 @@ class Archives(Case):
             f["RUNTIME-NOTICES"] = f["RUNTIME-NOTICES"][:-100]
         self.refused(tool("archive", self.pack("wolf-9.9.9", UNIX_TARGETS[2], cut)), "RUNTIME-NOTICES")
 
+    def test_musl_in_an_archive_needs_its_notices(self):
+        def musl(files, notices):
+            files["libc.a"] = ar(["malloc.lo"])
+            files.update({"LINK-FILE-NOTICES": notices} if notices else {})
+        for notices, ok in ((b"musl (libc.a)\n", True), (b"something else\n", False), (None, False)):
+            got = tool("archive", self.pack("wolf-rt-9.9.9", UNIX_TARGETS[3], lambda f: musl(f, notices)))
+            self.passed(got) if ok else self.refused(got, "LINK-FILE-NOTICES")
+
     def test_an_archive_without_a_runtime_refuses(self):
         self.refused(tool("archive", self.pack("wolf-9.9.9", UNIX_TARGETS[2], lambda f: f.pop("libwolf_rt.a"))), "libwolf_rt.a")
 
