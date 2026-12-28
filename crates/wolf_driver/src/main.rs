@@ -38,6 +38,7 @@ mod record_files;
 #[cfg(test)]
 mod refusal_tests;
 mod script_cmd;
+mod static_link;
 mod status;
 mod test_cmd;
 
@@ -970,6 +971,9 @@ struct BuildOpts {
     one_unit: bool,
     /// `--strip=debug|all`: what the link leaves out (see [`Strip`]).
     strip: Strip,
+    /// `--static` (`[abi.target.static]`): link against musl, loading no C
+    /// library. Linux x86-64 only, off by default.
+    static_link: bool,
     /// `--profile-gen[=<dir>]` (s45): build an INSTRUMENTED binary that
     /// writes a `.wprof` when it exits. The value is the directory the
     /// profile lands in; `None` means "not instrumented", which is
@@ -1021,6 +1025,7 @@ impl BuildOpts {
             codegen_report: false,
             one_unit: false,
             strip: Strip::Keep,
+            static_link: false,
             profile_gen: None,
             profile_use: None,
             // The differential/conformance rungs compare whole
@@ -1251,9 +1256,16 @@ fn compile_native_inner(
     // kw05 (`[abi.asm.link]`): the root manifest's assembly sources,
     // read once — for the roster now, assembled after codegen.
     let listed_asm = asm::listed(pkg_project).map_err(BuildStop::Environment)?;
-    let _target_scope = target
-        .is_freestanding()
-        .then(|| wolf_sema::attrs::enter_build_target(wolf_backend::target::FREESTANDING));
+    let static_files = opts
+        .static_link
+        .then(|| static_files(opts, target))
+        .transpose()?;
+    let _target_scope = if target.is_freestanding() {
+        Some(wolf_backend::target::FREESTANDING)
+    } else {
+        static_files.is_some().then_some(static_link::TARGET)
+    }
+    .map(wolf_sema::attrs::enter_build_target);
     let res = resolve_from_entry(file, &mut sm, sources, std_root, pkg_project)
         .map_err(BuildStop::Environment)?;
     // The warning system (s67): source `#[allow]` regions + manifest
@@ -1324,6 +1336,17 @@ fn compile_native_inner(
     let mut resolve_diags = res.diagnostics.clone();
     resolve_diags.extend(scan.diagnostics.iter().cloned());
     gate(sources, &mut pending, resolve_diags, false)?;
+    if static_files.is_some()
+        && let Some(span) = static_link::first_c(&res.package)
+    {
+        return Err(BuildStop::Refused {
+            phase: "resolve",
+            reason: "C code in a static build: it is read with this host's C headers, which are \
+                     not musl's"
+                .into(),
+            span: Some(span),
+        });
+    }
     // I13 (s51, s217): a package whose code reaches a capability — a
     // std facade import, a host builtin from the sandbox table, a std
     // module that reaches one — must declare it in its manifest —
@@ -2330,7 +2353,35 @@ fn compile_native_inner(
         &module,
         shim,
         opts.strip,
+        static_files.as_ref(),
     )
+}
+
+/// The files `--static` links with, or why this build cannot be static: said
+/// before the front end runs.
+fn static_files(
+    opts: &BuildOpts,
+    target: wolf_backend::target::Target,
+) -> Result<static_link::Files, BuildStop> {
+    if target.is_freestanding() {
+        return Err(BuildStop::Environment(
+            "--static requires a hosted link; a freestanding build links nothing".into(),
+        ));
+    }
+    if opts.emit != Emit::Bin {
+        return Err(BuildStop::Environment(
+            "--static says how a program is linked; it goes with --emit=bin alone".into(),
+        ));
+    }
+    let exe = std::env::current_exe().ok();
+    static_link::supported(std::env::consts::OS, std::env::consts::ARCH)
+        .and_then(|()| {
+            static_link::Files::find(
+                std::env::var_os(static_link::DIR_VAR),
+                exe.as_deref().and_then(Path::parent),
+            )
+        })
+        .map_err(BuildStop::Environment)
 }
 
 /// `--codegen-report` (s43): the whole-program phase's decisions, in
@@ -2630,17 +2681,23 @@ fn link_objects(
     module: &wolf_wir::Module,
     shim: Option<wolf_wir::FuncId>,
     strip: Strip,
+    static_files: Option<&static_link::Files>,
 ) -> Result<(), BuildStop> {
     let selected = link::effective(linker, std::env::var_os("WOLF_LD"));
     if selected.is_some() {
         link::supported().map_err(BuildStop::Environment)?;
     }
-    let rt = find_rt_lib().ok_or_else(|| {
-        BuildStop::Environment(format!(
-            "{RT_LIB_NAME} not found next to the `wolf` binary (build it with \
-             `cargo build -p wolf_rt`, or point WOLF_RT_LIB at it)"
-        ))
-    })?;
+    // A static link takes the musl runtime from its own files, whatever
+    // `WOLF_RT_LIB` names.
+    let rt = match static_files {
+        Some(_) => PathBuf::new(),
+        None => find_rt_lib().ok_or_else(|| {
+            BuildStop::Environment(format!(
+                "{RT_LIB_NAME} not found next to the `wolf` binary (build it with \
+                 `cargo build -p wolf_rt`, or point WOLF_RT_LIB at it)"
+            ))
+        })?,
+    };
     // The staging dir is UNIQUE per link (pid + nanos): two
     // concurrent links may stage byte-identical objects, and a shared
     // directory hands one link's post-link cleanup the other link's
@@ -2669,7 +2726,21 @@ fn link_objects(
     }
     let layout_args =
         code_layout::link_args(module, shim, &dir, objects).map_err(BuildStop::Environment)?;
-    let result = if let Some(linker) = selected {
+    let result = if let Some(files) = static_files {
+        let mut line = static_link::line(
+            files,
+            &paths,
+            out,
+            &layout_args,
+            strip.elf_link_flag(),
+            trap_hook,
+        );
+        let tool = selected.unwrap_or_else(|| {
+            line.extend(lld_fuse_flag().map(Into::into));
+            PathBuf::from(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
+        });
+        link::run_static(&tool, &line, out, verbose).map_err(BuildStop::Environment)
+    } else if let Some(linker) = selected {
         link::selected(
             &linker,
             &paths,
@@ -3199,6 +3270,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
         codegen_report: false,
         one_unit: false,
         strip: Strip::Keep,
+        static_link: false,
         profile_gen: None,
         profile_use: None,
         error_limit: DEFAULT_ERROR_LIMIT,
@@ -3357,6 +3429,8 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
                 Some("all") => Strip::All,
                 _ => fail("--strip takes a level: --strip=debug or --strip=all"),
             };
+        } else if a == "--static" {
+            opts.static_link = true;
         } else if a == "--profile-gen" {
             // s45: instrument, dumping `default.wprof` in the CWD.
             opts.profile_gen = Some(PathBuf::new());

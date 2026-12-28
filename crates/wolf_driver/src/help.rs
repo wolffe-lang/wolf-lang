@@ -75,7 +75,7 @@ pub const COMMANDS: &[Cmd] = &[
         summary: "compile an entry file to a native executable",
         usage: &[
             "build <file.lu> [-o OUT] [--emit=wir|obj|bin|llvm-ir] [--no-cache]",
-            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--strip=debug|all]",
+            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--strip=debug|all] [--static]",
             "[--codegen-report] [--cold-function <qualified-name>]",
             "[-q|--quiet] [--timings|--timings=json:<file>]",
             "[--profile-gen[=<dir>]] [--profile=<file.wprof>] [--std-root <dir>]",
@@ -129,6 +129,14 @@ table, so profiles, backtraces and `nm` show no function names. A selected
 linker, ligature included, receives `-Wl,--strip-debug` or
 `-Wl,--strip-all`. A freestanding target and the hosted Windows link refuse
 it by name.
+
+`--static`, on Linux x86-64, links the program with musl in place of the
+system's C library, so it is one file that loads nothing at start. Its target
+is `x86_64-unknown-linux-musl`, which `cfg(target)` reads. It takes
+less memory at rest and starts sooner; allocation is slower. The files to
+link with are the release's wolf-rt-<version>-x86_64-unknown-linux-musl
+archive, unpacked beside `wolf` or named in WOLF_STATIC_DIR. `import c` and
+inline C are refused by name. See docs/cli.md.
 
 `--assembler PATH` (or `--assembler=PATH`) overrides `WOLF_AS` for
 root-manifest assembly sources. The selected program receives `--64`
@@ -184,7 +192,7 @@ hosted runtime, allocates, or uses a float is refused by name.",
         summary: "build an entry file and run it, passing on its exit code",
         usage: &[
             "run <file.lu> [-o OUT] [--emit=wir|obj|bin|llvm-ir] [--no-cache]",
-            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--strip=debug|all]",
+            "[--verbose] [--checked] [-g] [--release] [--one-unit] [--strip=debug|all] [--static]",
             "[--codegen-report] [--cold-function <qualified-name>]",
             "[-q|--quiet] [--timings|--timings=json:<file>]",
             "[--profile-gen[=<dir>]] [--profile=<file.wprof>] [--std-root <dir>]",

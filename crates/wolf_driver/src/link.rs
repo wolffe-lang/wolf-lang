@@ -149,24 +149,51 @@ pub fn selected(
             "-Wl,--defsym=wolf_trap=__wolf_rt_trap_at",
         ]);
     }
+    run(linker, command, out, verbose, false)
+}
+
+/// The static link (`--static`): `tool` with [`crate::static_link::line`].
+pub fn run_static(
+    tool: &Path,
+    line: &[std::ffi::OsString],
+    out: &Path,
+    verbose: bool,
+) -> Result<(), String> {
+    let mut command = std::process::Command::new(tool);
+    command.args(line);
+    run(tool, command, out, verbose, true)
+}
+
+/// Run the link once and hold what it wrote to this host's executables.
+fn run(
+    linker: &Path,
+    mut command: std::process::Command,
+    out: &Path,
+    verbose: bool,
+    is_static: bool,
+) -> Result<(), String> {
+    let what = if is_static {
+        "static link"
+    } else {
+        "selected linker"
+    };
     // A no-output success cannot validate a prior executable.
     match std::fs::remove_file(out) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("selected linker: remove {}: {e}", out.display())),
+        Err(e) => return Err(format!("{what}: remove {}: {e}", out.display())),
     }
     let status = crate::status::run_tool(&mut command)
-        .map_err(|e| format!("selected linker: cannot run {command:?}: {e}"))?;
+        .map_err(|e| format!("{what}: cannot run {command:?}: {e}"))?;
     if !status.success() {
         return Err(format!(
-            "selected linker: {command:?} failed linking {} ({status}){}",
+            "{what}: {command:?} failed linking {} ({status}){}",
             out.display(),
             failure_hint(linker)
         ));
     }
     use object::{Object, ObjectSegment};
-    let bytes =
-        std::fs::read(out).map_err(|e| format!("selected linker: read {}: {e}", out.display()))?;
+    let bytes = std::fs::read(out).map_err(|e| format!("{what}: read {}: {e}", out.display()))?;
     let arch = if cfg!(target_arch = "x86_64") {
         object::Architecture::X86_64
     } else {
@@ -194,7 +221,12 @@ pub fn selected(
     });
     if !valid {
         return Err(format!(
-            "selected linker: {command:?} did not produce an ELF64 little-endian {arch:?} executable"
+            "{what}: {command:?} did not produce an ELF64 little-endian {arch:?} executable"
+        ));
+    }
+    if is_static && !crate::static_link::loads_nothing(&bytes) {
+        return Err(format!(
+            "{what}: {command:?} wrote a program that needs an interpreter, so it is not static"
         ));
     }
     if verbose {
