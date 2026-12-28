@@ -84,6 +84,35 @@ rebuilds once.
 wolf build --release --one-unit main.lu
 ```
 
+## A static program
+
+`wolf build --static main.lu`, on Linux x86-64, links with musl in place of the system's C library. The program is one
+file: it loads nothing at start, and runs on a Linux system whatever C library that system has. Without the flag a build
+is what it was. Every other host refuses the flag by name.
+
+The files to link with come from the release's `wolf-rt-<version>-x86_64-unknown-linux-musl.tar.gz`: the runtime built
+for musl, musl itself, its start files and the unwinder. Unpack it beside `wolf`, or name its directory in
+`WOLF_STATIC_DIR`.
+
+What it saves and what it costs, measured once on Linux x86-64 with wolf 0.2.44. Memory is resident memory:
+
+| | default | `--static` |
+| --- | --- | --- |
+| an empty program at its exit | 1,912 KiB | 392 KiB |
+| a shell at its prompt | 5,636 KiB | 3,864 KiB |
+| start to end, an empty program | 263 µs | 85 µs |
+| start to end, a shell with nothing to do | 383 µs | 152 µs |
+| a script that only allocates | 432 ms | 504 ms |
+
+- **Allocation is slower,** about 16 percent on that script.
+- **Copies of one program share the C library's pages.** Ten of those shells took 24,512 KiB together by default and
+  21,308 KiB static, so each copy after the first saves about 160 KiB, not 1,772.
+- `import c` and inline C are refused, because C is read with the system's headers. An `extern "c" fn` that musl defines
+  links.
+- The program's target is `x86_64-unknown-linux-musl`, which `#[cfg(target = "…")]` reads.
+- User and host names are looked up by musl, which reads the files and asks DNS and knows no other source.
+- A fix in the C library reaches the program when it is built again.
+
 ## Stripping
 
 `--strip=debug` and `--strip=all` (on `wolf build` and `wolf run`, either tier) leave debug information out of

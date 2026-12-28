@@ -71,6 +71,18 @@ how to call it. The same applies to other imported functions (#1618).
   Missing numbers read 0 and missing strings were empty. A struct that owns
   a list crashed the program. It has been so in every release since 0.2.15,
   in compiled programs. A cancel now lets the `par` finish.
+- **`wolf build --static` makes a program that loads no C library**
+  (`[abi.target.static]`), on Linux x86-64, against musl. It is off by
+  default. An empty program held 392 KiB at rest where the usual one held
+  1,912, and started and ended in 85 µs where that took 263, both measured
+  with wolf 0.2.44. It has costs: a script that only allocates ran 16
+  percent slower, and `import c` and inline C are refused by name.
+  The link files come from the release's musl runtime archive, which now
+  carries musl, its start files and the unwinder beside the runtime.
+- **Every host knows the target `x86_64-unknown-linux-musl`** in
+  `cfg(target = "…")` (wolf-lang#1412). Only a compiler that ran on musl
+  accepted it. An item gated to it is now dropped elsewhere, where E0817
+  refused the name.
 
 ## 0.2.49 — 2026-12-29
 
