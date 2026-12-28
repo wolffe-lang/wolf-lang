@@ -546,3 +546,128 @@ fn whole_program_skips_redundant_simplify_on_converged_bodies() {
         wp.stats.opt.fact_retire_scans
     );
 }
+
+/// One function containing `n` sequential sibling 2-block loops with distinct
+/// step constants so `loopcse` cannot merge them.
+fn sequential_sibling_loops(n: usize) -> String {
+    let mut s = "fn @siblings(i64) -> i64 {\nb0(%n: i64):\n  %z = iconst.i64 0\n".to_string();
+    s += "  jmp b1\n";
+    let mut acc = "%z".to_string();
+    for k in 0..n {
+        let ph = 3 * k + 1;
+        let hdr = 3 * k + 2;
+        let body = 3 * k + 3;
+        let next = 3 * (k + 1) + 1;
+        s += &format!(
+            "b{ph}:\n  jmp b{hdr}(%z, {acc})\n\
+             b{hdr}(%i{k}: i64, %a{k}: i64):\n  \
+             %c{k} = icmp.slt %i{k}, %n\n  \
+             br %c{k}, b{body}, b{next}\n\
+             b{body}:\n  \
+             %step{k} = iconst.i64 {}\n  \
+             %a2_{k} = iadd.wrap %a{k}, %step{k}\n  \
+             %one{k} = iconst.i64 1\n  \
+             %i2_{k} = iadd.wrap %i{k}, %one{k}\n  \
+             jmp b{hdr}(%i2_{k}, %a2_{k})\n",
+            k + 1
+        );
+        acc = format!("%a{k}");
+    }
+    let exit = 3 * n + 1;
+    s + &format!("b{exit}:\n  ret {acc}\n}}\n")
+}
+
+/// Two sequential identical 2-block loops, each with `n` pure body
+/// instructions using an invariant value defined in `b0`.
+fn two_large_identical_loops(n: usize) -> String {
+    let mut s = "fn @two_loops(i64) -> i64 {\nb0(%n: i64):\n  %z = iconst.i64 0\n  %k = iconst.i64 1\n  jmp b1\n".to_string();
+    for (idx, (ph, hdr, body, next)) in [(1, 2, 3, 4), (4, 5, 6, 7)].iter().enumerate() {
+        s += &format!(
+            "b{ph}:\n  jmp b{hdr}(%z, %z)\n\
+             b{hdr}(%i{idx}: i64, %a{idx}: i64):\n  \
+             %c{idx} = icmp.slt %i{idx}, %n\n  \
+             br %c{idx}, b{body}, b{next}\n\
+             b{body}:\n"
+        );
+        let mut cur = format!("%a{idx}");
+        for j in 0..n {
+            s += &format!("  %t{idx}_{j} = iadd.wrap {cur}, %k\n");
+            cur = format!("%t{idx}_{j}");
+        }
+        s += &format!(
+            "  %i2_{idx} = iadd.wrap %i{idx}, %k\n  \
+             jmp b{hdr}(%i2_{idx}, {cur})\n"
+        );
+    }
+    s + "b7:\n  %res = iadd.wrap %a0, %a1\n  ret %res\n}\n"
+}
+
+#[test]
+fn licm_sibling_loops_block_visits_grow_linearly() {
+    let run = |n: usize| {
+        let mut m = parse_module(&sequential_sibling_loops(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "licm", &no_inlining(false), &mut stats)
+            .expect("licm runs");
+        stats.licm_block_visits
+    };
+    let small = run(32);
+    let large = run(64);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling sibling loops must not quadruple licm block visits (32: {small}, 64: {large})"
+    );
+}
+
+#[test]
+fn hdrprom_sibling_loops_block_visits_grow_linearly() {
+    let run = |n: usize| {
+        let mut m = parse_module(&sequential_sibling_loops(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "hdrprom", &no_inlining(false), &mut stats)
+            .expect("hdrprom runs");
+        stats.hdrprom_block_visits
+    };
+    let small = run(32);
+    let large = run(64);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling sibling loops must not quadruple hdrprom block visits (32: {small}, 64: {large})"
+    );
+}
+
+#[test]
+fn loopcse_sibling_loops_and_body_match_grow_linearly() {
+    let run_sib = |n: usize| {
+        let mut m = parse_module(&sequential_sibling_loops(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "loopcse", &no_inlining(false), &mut stats)
+            .expect("loopcse runs");
+        stats.loopcse_steps
+    };
+    let small_sib = run_sib(32);
+    let large_sib = run_sib(64);
+    assert!(
+        large_sib * 4 <= small_sib.max(1) * 9,
+        "doubling distinct sibling loops must not quadruple loopcse steps (32: {small_sib}, 64: {large_sib})"
+    );
+
+    let run_two = |n: usize| {
+        let mut m = parse_module(&two_large_identical_loops(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "loopcse", &no_inlining(false), &mut stats)
+            .expect("loopcse runs");
+        assert_eq!(stats.loops_cse, 1, "expected identical loops merged");
+        stats.loopcse_steps
+    };
+    let small_two = run_two(64);
+    let large_two = run_two(128);
+    assert!(
+        large_two * 4 <= small_two.max(1) * 9,
+        "doubling body size of two loops must not quadruple loopcse steps (64: {small_two}, 128: {large_two})"
+    );
+}

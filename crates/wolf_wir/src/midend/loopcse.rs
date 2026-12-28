@@ -73,22 +73,28 @@ pub(crate) fn run(
             }
         }
         cands.sort_by_key(|s| {
-            cfg.rpo
+            let pos = cfg
+                .rpo
                 .iter()
-                .position(|&b| b == s.header)
-                .unwrap_or(usize::MAX)
+                .position(|&b| {
+                    stats.loopcse_steps += 1;
+                    b == s.header
+                })
+                .unwrap_or(usize::MAX);
+            pos
         });
         for i in 0..cands.len() {
             for j in 0..cands.len() {
                 if i == j {
                     continue;
                 }
+                stats.loopcse_steps += 1;
                 let (a, b) = (&cands[i], &cands[j]);
                 // Sequential: A finished before B begins.
                 if !doms.dominates(a.exit_target, b.preheader) {
                     continue;
                 }
-                if let Some(map) = loops_match(f, a, b) {
+                if let Some(map) = loops_match(f, a, b, stats) {
                     rewrite(f, b, &map);
                     merged = true;
                     return true; // one merge per run (D4)
@@ -183,7 +189,12 @@ fn shape_of(
 
 /// Lockstep match of B against A; the returned map sends B's values
 /// (params and results) to A's.
-fn loops_match(f: &crate::ir::Function, a: &Shape, b: &Shape) -> Option<HashMap<Value, Value>> {
+fn loops_match(
+    f: &crate::ir::Function,
+    a: &Shape,
+    b: &Shape,
+    stats: &mut OptStats,
+) -> Option<HashMap<Value, Value>> {
     if a.params.len() != b.params.len() || a.entry_args != b.entry_args {
         return None;
     }
@@ -194,12 +205,19 @@ fn loops_match(f: &crate::ir::Function, a: &Shape, b: &Shape) -> Option<HashMap<
         }
         map.insert(pb, pa);
     }
+    let steps = std::cell::Cell::new(0usize);
     let in_loop = |shape: &Shape, v: Value| -> bool {
         match f.values[v].def {
-            ValueDef::Param(blk, _) => blk == shape.header || blk == shape.body,
-            ValueDef::Result(inst, _) => [shape.header, shape.body]
-                .iter()
-                .any(|&blk| f.blocks[blk].insts.contains(&inst)),
+            ValueDef::Param(blk, _) => {
+                steps.set(steps.get() + 1);
+                blk == shape.header || blk == shape.body
+            }
+            ValueDef::Result(inst, _) => [shape.header, shape.body].iter().any(|&blk| {
+                f.blocks[blk].insts.iter().any(|&cur| {
+                    steps.set(steps.get() + 1);
+                    cur == inst
+                })
+            }),
         }
     };
     for (&ba, &bb) in [(&a.header, &b.header), (&a.body, &b.body)]
@@ -208,14 +226,17 @@ fn loops_match(f: &crate::ir::Function, a: &Shape, b: &Shape) -> Option<HashMap<
     {
         let (ia, ib) = (&f.blocks[ba].insts, &f.blocks[bb].insts);
         if ia.len() != ib.len() {
+            stats.loopcse_steps += steps.get();
             return None;
         }
         for (&insta, &instb) in ia.iter().zip(ib) {
             if !match_inst(f, a, b, insta, instb, &in_loop, &mut map) {
+                stats.loopcse_steps += steps.get();
                 return None;
             }
         }
     }
+    stats.loopcse_steps += steps.get();
     Some(map)
 }
 

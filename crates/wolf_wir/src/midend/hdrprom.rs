@@ -177,7 +177,10 @@ fn try_loop(
         .rpo
         .iter()
         .copied()
-        .filter(|b| l.blocks.contains(b))
+        .filter(|b| {
+            stats.hdrprom_block_visits += 1;
+            l.blocks.contains(b)
+        })
         .collect();
 
     // ---- survey: which regions have header-shaped loads here? ----------

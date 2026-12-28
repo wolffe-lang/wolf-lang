@@ -185,6 +185,7 @@ pub(crate) fn run(
             let mut hoist: Vec<(Block, Inst)> = Vec::new();
             let mut hoisted_vals: HashSet<Value> = HashSet::new();
             for &b in &cfg.rpo {
+                stats.licm_block_visits += 1;
                 if !in_loop[b.index()] {
                     continue;
                 }

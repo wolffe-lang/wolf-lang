@@ -362,6 +362,12 @@ pub struct OptStats {
     pub region_escape_insts: usize,
     /// Instruction scans performed by `licm::defined_in_loop`.
     pub licm_def_scans: usize,
+    /// Block visits performed across loops in `licm`.
+    pub licm_block_visits: usize,
+    /// Block visits performed while collecting loop blocks in `hdrprom`.
+    pub hdrprom_block_visits: usize,
+    /// Work steps in `loopcse` (header ordering, pair checks, and body matching).
+    pub loopcse_steps: usize,
     /// Instruction visits performed by `simplify::dce`.
     pub dce_inst_visits: usize,
     /// Fact entries scanned while retiring value facts in `simplify`.
