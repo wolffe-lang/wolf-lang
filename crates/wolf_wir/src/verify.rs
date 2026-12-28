@@ -2695,6 +2695,7 @@ impl<'a> Verifier<'a> {
         a: Value,
         b: Value,
         c: Value,
+        br_by_cond: &mut Option<HashMap<Value, Vec<(Block, Block)>>>,
     ) -> VResult {
         if self.f.value_ty(c) != crate::types::BOOL {
             return Err(self.fact_fail(ErrClass::FactJust, id, "guard must be a bool value"));
@@ -2771,37 +2772,33 @@ impl<'a> Verifier<'a> {
             ));
         }
         // Dominance: the unique br on the guard's taken edge.
-        let mut takens: Vec<(Block, Block)> = Vec::new();
-        for &bb in &self.rpo {
-            self.guard_scans.set(self.guard_scans.get() + 1);
-            let Some(&term) = self.f.blocks[bb].insts.last() else {
-                continue;
-            };
-            if self.f.insts[term].op == Opcode::Br
-                && self.f.vpool.first(self.f.insts[term].args) == Some(c)
-                && let Aux::Br(t, _) = self.f.insts[term].aux
-            {
-                takens.push((bb, t.block));
+        let br_map = br_by_cond.get_or_insert_with(|| {
+            let mut map: HashMap<Value, Vec<(Block, Block)>> = HashMap::new();
+            for &bb in &self.rpo {
+                self.guard_scans.set(self.guard_scans.get() + 1);
+                let Some(&term) = self.f.blocks[bb].insts.last() else {
+                    continue;
+                };
+                if self.f.insts[term].op == Opcode::Br
+                    && let Some(cond) = self.f.vpool.first(self.f.insts[term].args)
+                    && let Aux::Br(t, _) = self.f.insts[term].aux
+                {
+                    map.entry(cond).or_default().push((bb, t.block));
+                }
             }
-        }
-        let [(gb, taken)] = takens[..] else {
+            map
+        });
+        let takens = br_map.get(&c).map_or(&[][..], Vec::as_slice);
+        let &[(gb, taken)] = takens else {
             return Err(self.fact_fail(
                 ErrClass::FactJust,
                 id,
                 "guard must feed exactly one branch",
             ));
         };
-        let mut preds: Vec<Block> = Vec::new();
-        for &bb in &self.rpo {
-            self.guard_scans.set(self.guard_scans.get() + 1);
-            let (n, succs) = block_succs(self.f, bb);
-            for &sc in &succs[..n] {
-                if sc == taken && !preds.contains(&bb) {
-                    preds.push(bb);
-                }
-            }
-        }
-        if preds != [gb] {
+        let preds = self.preds.borrow();
+        let taken_preds = preds.get(taken.index()).map_or(&[][..], Vec::as_slice);
+        if taken_preds.is_empty() || taken_preds.iter().any(|&p| p != gb) {
             return Err(self.fact_fail(
                 ErrClass::FactJust,
                 id,
@@ -2866,6 +2863,7 @@ impl<'a> Verifier<'a> {
     }
 
     fn check_facts(&self) -> VResult {
+        let mut br_by_cond: Option<HashMap<Value, Vec<(Block, Block)>>> = None;
         for (id, fd) in self.f.facts.iter() {
             // Operands must be real values.
             let mut operands = vec![fd.kind.subject()];
@@ -2909,7 +2907,7 @@ impl<'a> Verifier<'a> {
                             Theorem::ExclMut | Theorem::FrozenRead | Theorem::ExclField,
                         ) => {}
                         Just::Guard(c) => {
-                            self.check_guarded_noalias(id, a, b, c)?;
+                            self.check_guarded_noalias(id, a, b, c, &mut br_by_cond)?;
                         }
                         _ => {
                             return Err(self.fact_fail(

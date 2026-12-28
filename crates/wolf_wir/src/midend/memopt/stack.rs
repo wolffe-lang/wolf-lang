@@ -115,16 +115,17 @@ pub(super) fn earlier(
     f: &Function,
     view: &ModView,
     exhaustive: &HashSet<u32>,
+    has_fact: &[bool],
     load: Inst,
 ) -> Option<Value> {
     let result = f.vpool.get(f.insts[load].results)[0];
     if f.value_ty(result) != I64 {
         return None;
     }
-    let token = source_token(f, view, exhaustive, load).ok()?;
-    super::super::facts_on(f, result)
-        .is_empty()
-        .then_some(token)
+    if has_fact.get(result.index()).copied().unwrap_or(false) {
+        return None;
+    }
+    source_token(f, view, exhaustive, load).ok()
 }
 
 /// A sibling branch can be earlier in RPO without reaching this load.

@@ -378,6 +378,32 @@ pub(crate) fn resolve_dense(map: &[u32], mut v: Value) -> Value {
     }
 }
 
+/// Flatten transitive chains in a dense replacement table via path
+/// compression (`u32::MAX` = unmapped) so every lookup is O(1).
+pub(crate) fn flatten_dense(map: &mut [u32]) {
+    let mut trail: Vec<usize> = Vec::new();
+    for i in 0..map.len() {
+        let mut next = map[i];
+        if next == u32::MAX {
+            continue;
+        }
+        let cur = next as usize;
+        if cur >= map.len() || map[cur] == u32::MAX {
+            continue;
+        }
+        trail.clear();
+        trail.push(i);
+        while (next as usize) < map.len() && map[next as usize] != u32::MAX {
+            trail.push(next as usize);
+            next = map[next as usize];
+            debug_assert!(trail.len() < 1_000_000, "replacement cycle");
+        }
+        for &idx in &trail {
+            map[idx] = next;
+        }
+    }
+}
+
 /// Rewrite every use in the (reachable) layout through `map`:
 /// instruction operands and branch-edge arguments. Facts are NOT
 /// rewritten here — fact changes are pass decisions, recorded against
@@ -392,12 +418,14 @@ pub(crate) fn replace_uses(f: &mut Function, map: &HashMap<Value, Value>) {
             dense[k.index()] = v.as_u32();
         }
     }
-    replace_uses_dense(f, &dense);
+    replace_uses_dense(f, &mut dense);
 }
 
 /// Rewrite every use in `f.layout` through a dense replacement table
-/// (`u32::MAX` = unmapped), with zero heap allocations.
-pub(crate) fn replace_uses_dense(f: &mut Function, map: &[u32]) {
+/// (`u32::MAX` = unmapped). Flattens transitive chains once so every use
+/// lookup is O(1).
+pub(crate) fn replace_uses_dense(f: &mut Function, map: &mut [u32]) {
+    flatten_dense(map);
     for bi in 0..f.layout.len() {
         let b = f.layout[bi];
         let n_insts = f.blocks[b].insts.len();
@@ -406,18 +434,18 @@ pub(crate) fn replace_uses_dense(f: &mut Function, map: &[u32]) {
             let args = f.insts[inst].args;
             for i in 0..args.len() {
                 let v = f.vpool.at(args, i);
-                let r = resolve_dense(map, v);
-                if r != v {
-                    f.vpool.set(args, i, r);
+                let n = map.get(v.index()).copied().unwrap_or(u32::MAX);
+                if n != u32::MAX && n != v.as_u32() {
+                    f.vpool.set(args, i, Value::new(n));
                 }
             }
             match f.insts[inst].aux {
                 Aux::Jump(bc) => {
                     for i in 0..bc.args.len() {
                         let v = f.vpool.at(bc.args, i);
-                        let r = resolve_dense(map, v);
-                        if r != v {
-                            f.vpool.set(bc.args, i, r);
+                        let n = map.get(v.index()).copied().unwrap_or(u32::MAX);
+                        if n != u32::MAX && n != v.as_u32() {
+                            f.vpool.set(bc.args, i, Value::new(n));
                         }
                     }
                 }
@@ -425,9 +453,9 @@ pub(crate) fn replace_uses_dense(f: &mut Function, map: &[u32]) {
                     for bc in [t, e] {
                         for i in 0..bc.args.len() {
                             let v = f.vpool.at(bc.args, i);
-                            let r = resolve_dense(map, v);
-                            if r != v {
-                                f.vpool.set(bc.args, i, r);
+                            let n = map.get(v.index()).copied().unwrap_or(u32::MAX);
+                            if n != u32::MAX && n != v.as_u32() {
+                                f.vpool.set(bc.args, i, Value::new(n));
                             }
                         }
                     }

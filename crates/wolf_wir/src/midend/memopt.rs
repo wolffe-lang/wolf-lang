@@ -1028,31 +1028,39 @@ fn rle_and_forward(
         }
         header_kill.retain(|_, (roles, has_call)| !roles.is_empty() || *has_call);
     }
-    let mut avail: HashMap<(Value, Value, TypeId), (Value, Block, Src)> = HashMap::new();
+    type AvailMap = HashMap<(Value, Value, TypeId), (Value, Block, Src)>;
+    // Partition availability by invalidation domain so calls, foreign stores,
+    // and loop headers clear only affected buckets instead of scanning
+    // surviving exhaustive entries:
+    // - `avail_exh`: exhaustive local regions (and non-Mem) — never killed by
+    //   calls, foreign stores, or loop headers;
+    // - `avail_foreign`: foreign regions keyed by `ForeignRole` (never in
+    //   `exhaustive`) — killed per role by foreign stores/headers and cleared
+    //   wholesale by calls;
+    // - `avail_nonexh_local`: non-exhaustive non-foreign regions (escaped local
+    //   regions) — cleared wholesale by calls and call-bearing loop headers.
+    let mut avail_exh: AvailMap = HashMap::new();
+    let mut avail_foreign: HashMap<ForeignRole, AvailMap> = HashMap::new();
+    let mut avail_nonexh_local: AvailMap = HashMap::new();
+    let has_fact = super::fact_mentioned_values(f);
     let mut repl: HashMap<Value, Value> = HashMap::new();
     let mut changed = false;
     for &b in &cfg.rpo {
         if let Some((roles, has_call)) = header_kill.get(&b) {
-            avail.retain(|&(tok, _, _), _| {
-                stats.memopt_avail_scans += 1;
-                if let Some(role) = token_role(f, view, foreign, tok)
-                    && roles.contains(&role)
-                {
-                    return false;
+            if *has_call {
+                stats.memopt_avail_scans += avail_nonexh_local.len();
+                avail_nonexh_local.clear();
+                for bucket in avail_foreign.values() {
+                    stats.memopt_avail_scans += bucket.len();
                 }
-                // The same back-edge argument for the #92 guard: a call
-                // in the body runs before the header's second visit, so
-                // an entry minted in the preheader over a NON-exhaustive
-                // region is stale inside the loop even though the linear
-                // scan never passed the call on the way in.
-                if *has_call
-                    && let TypeData::Mem(r) = view.types.get(f.value_ty(tok))
-                    && !exhaustive.contains(&crate::entity::EntityRef::as_u32(*r))
-                {
-                    return false;
+                avail_foreign.clear();
+            } else {
+                for role in roles {
+                    if let Some(dropped) = avail_foreign.remove(role) {
+                        stats.memopt_avail_scans += dropped.len();
+                    }
                 }
-                true
-            });
+            }
         }
         let insts = std::mem::take(&mut f.blocks[b].insts);
         let mut kept: Vec<Inst> = Vec::with_capacity(insts.len());
@@ -1083,12 +1091,26 @@ fn rle_and_forward(
                     let (p, tok) = (f.vpool.at(args_list, 0), f.vpool.at(args_list, 1));
                     let res = f.vpool.at(f.insts[inst].results, 0);
                     let ty = f.value_ty(res);
-                    let hit = avail.get(&(tok, p, ty)).or_else(|| {
-                        let old = stack::earlier(f, view, exhaustive, inst)?;
-                        avail
-                            .get(&(old, p, ty))
-                            .filter(|v| matches!(v.2, Src::Store))
-                    });
+                    let role = token_role(f, view, foreign, tok);
+                    let is_exh = role.is_none()
+                        && match view.types.get(f.value_ty(tok)) {
+                            TypeData::Mem(r) => {
+                                exhaustive.contains(&crate::entity::EntityRef::as_u32(*r))
+                            }
+                            _ => true,
+                        };
+                    let hit = if let Some(role) = role {
+                        avail_foreign.get(&role).and_then(|m| m.get(&(tok, p, ty)))
+                    } else if is_exh {
+                        avail_exh.get(&(tok, p, ty)).or_else(|| {
+                            let old = stack::earlier(f, view, exhaustive, &has_fact, inst)?;
+                            avail_exh
+                                .get(&(old, p, ty))
+                                .filter(|v| matches!(v.2, Src::Store))
+                        })
+                    } else {
+                        avail_nonexh_local.get(&(tok, p, ty))
+                    };
                     if let Some((val, src)) = stack::reaching(hit, &doms, b) {
                         repl.insert(res, val);
                         match src {
@@ -1098,7 +1120,16 @@ fn rle_and_forward(
                         changed = true;
                         continue; // load dropped
                     }
-                    avail.insert((tok, p, ty), (res, b, Src::Load));
+                    if let Some(role) = role {
+                        avail_foreign
+                            .entry(role)
+                            .or_default()
+                            .insert((tok, p, ty), (res, b, Src::Load));
+                    } else if is_exh {
+                        avail_exh.insert((tok, p, ty), (res, b, Src::Load));
+                    } else {
+                        avail_nonexh_local.insert((tok, p, ty), (res, b, Src::Load));
+                    }
                 }
                 Opcode::Store => {
                     let args_list = f.insts[inst].args;
@@ -1115,16 +1146,29 @@ fn rle_and_forward(
                     // so their entries die here, by hand. For a local
                     // region the version keying below is the whole
                     // story.
-                    if let Some(role) = token_role(f, view, foreign, tok) {
-                        avail.retain(|&(t, _, _), _| {
-                            stats.memopt_avail_scans += 1;
-                            token_role(f, view, foreign, t) != Some(role)
-                        });
+                    if let Some(role) = token_role(f, view, foreign, tok)
+                        && let Some(dropped) = avail_foreign.remove(&role)
+                    {
+                        stats.memopt_avail_scans += dropped.len();
                     }
                     // The stored value is available at the successor
                     // version; the consumed version's entries go stale
                     // by keying (no future op can name it).
-                    avail.insert((m2, p, ty), (v, b, Src::Store));
+                    if let Some(role) = token_role(f, view, foreign, m2) {
+                        avail_foreign
+                            .entry(role)
+                            .or_default()
+                            .insert((m2, p, ty), (v, b, Src::Store));
+                    } else if match view.types.get(f.value_ty(m2)) {
+                        TypeData::Mem(r) => {
+                            exhaustive.contains(&crate::entity::EntityRef::as_u32(*r))
+                        }
+                        _ => true,
+                    } {
+                        avail_exh.insert((m2, p, ty), (v, b, Src::Store));
+                    } else {
+                        avail_nonexh_local.insert((m2, p, ty), (v, b, Src::Store));
+                    }
                 }
                 // A call rides over exactly the regions whose token is
                 // EXHAUSTIVE, and no others (`0b6c37e`, #92 — this used to
@@ -1143,15 +1187,12 @@ fn rle_and_forward(
                 //   token discipline's whole dividend and it survives
                 //   intact.
                 Opcode::Call | Opcode::CallInd | Opcode::VaArg | Opcode::VaEnd => {
-                    avail.retain(|&(tok, _, _), _| {
-                        stats.memopt_avail_scans += 1;
-                        match view.types.get(f.value_ty(tok)) {
-                            TypeData::Mem(r) => {
-                                exhaustive.contains(&crate::entity::EntityRef::as_u32(*r))
-                            }
-                            _ => true,
-                        }
-                    });
+                    stats.memopt_avail_scans += avail_nonexh_local.len();
+                    avail_nonexh_local.clear();
+                    for bucket in avail_foreign.values() {
+                        stats.memopt_avail_scans += bucket.len();
+                    }
+                    avail_foreign.clear();
                 }
                 _ => {}
             }
@@ -1288,6 +1329,7 @@ fn dse_dying_regions(
     if dying.is_empty() {
         return false;
     }
+    let facts_by_val = super::facts_by_value(f);
     let mut is_dead = vec![false; f.insts.len()];
     let mut repl: HashMap<Value, Value> = HashMap::new();
     for r in dying {
@@ -1295,8 +1337,10 @@ fn dse_dying_regions(
             let consumed = f.vpool.at(f.insts[st].args, 2);
             let succ = f.vpool.at(f.insts[st].results, 0);
             repl.insert(succ, consumed);
-            for id in super::facts_on(f, succ) {
-                ctx.invalidate(id, Invalidation::ValueDeleted);
+            if let Some(ids) = facts_by_val.get(&succ) {
+                for &id in ids {
+                    ctx.invalidate(id, Invalidation::ValueDeleted);
+                }
             }
             is_dead[st.index()] = true;
             stats.dead_stores += 1;

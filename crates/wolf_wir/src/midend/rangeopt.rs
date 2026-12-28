@@ -402,6 +402,9 @@ struct RangeCx<'a> {
     st: &'a StaticCx,
     /// Refinements per single-entry branch target: (block, value) → range.
     pi: HashMap<(Block, Value), Range>,
+    /// True iff `pi` holds at least one refinement for `v` (O(1) fast-path
+    /// in `chain_pi` when a value has no π refinements anywhere).
+    has_pi: Vec<bool>,
     /// The RELATION that held on the edge into a single-entry target,
     /// as `(cc, a, b)` already oriented to the taken edge (`c7b7f02`).
     rel: HashMap<Block, Vec<(IntCc, Value, Value)>>,
@@ -409,13 +412,16 @@ struct RangeCx<'a> {
     /// in the order they first got one: what [`Self::decide_rel`] reads
     /// instead of walking the whole chain (wolf-lang#983).
     pair_rel: HashMap<(Value, Value), Vec<Block>>,
+    pair_rel_seen: HashSet<((Value, Value), Block)>,
     /// The blocks holding a relation touching each syntactic affine base:
     /// what [`Self::decide_rel_affine`] reads instead of walking the whole
     /// dominator chain.
     base_rel: HashMap<Value, Vec<Block>>,
+    base_rel_seen: HashSet<(Value, Block)>,
     /// The blocks holding a relation over each unordered pair of syntactic
     /// affine bases, enabling O(min(deg(a), deg(b))) direct + 1-hop lookup.
     base_pair_rel: HashMap<(Value, Value), Vec<Block>>,
+    base_pair_rel_seen: HashSet<((Value, Value), Block)>,
     /// Range per value at its DEF site (memoized; π information from
     /// the def block's dominator chain propagates through arithmetic).
     base: HashMap<Value, Range>,
@@ -507,10 +513,14 @@ impl<'a> RangeCx<'a> {
             doms,
             st,
             pi: HashMap::new(),
+            has_pi: vec![false; f.values.len()],
             rel: HashMap::new(),
             pair_rel: HashMap::new(),
+            pair_rel_seen: HashSet::new(),
             base_rel: HashMap::new(),
+            base_rel_seen: HashSet::new(),
             base_pair_rel: HashMap::new(),
+            base_pair_rel_seen: HashSet::new(),
             base,
             affine: HashMap::new(),
             hypo,
@@ -828,6 +838,9 @@ impl<'a> RangeCx<'a> {
             let e = self.pi.entry((target, v)).or_insert((i128::MIN, i128::MAX));
             e.0 = e.0.max(r.0);
             e.1 = e.1.min(r.1);
+            if let Some(slot) = self.has_pi.get_mut(v.index()) {
+                *slot = true;
+            }
             if self.track_taint && edge_taint {
                 self.pi_tainted.insert((target, v));
             }
@@ -1442,6 +1455,16 @@ impl<'a> RangeCx<'a> {
     /// sits above it, see [`Self::stray`]), or at the root; every
     /// complete block it passes is memoized on the way down.
     fn chain_pi(&mut self, v: Value, block: Block) -> Range {
+        if !self.has_pi.get(v.index()).copied().unwrap_or(false) {
+            if self.oracle {
+                assert_eq!(
+                    (i128::MIN, i128::MAX),
+                    self.chain_pi_walk(v, block),
+                    "rangeopt: has_pi missed a π entry for {v:?} at {block:?}"
+                );
+            }
+            return (i128::MIN, i128::MAX);
+        }
         let stop = if self.stray.contains(&v) {
             None
         } else {
@@ -1622,24 +1645,22 @@ impl<'a> RangeCx<'a> {
     /// Record a relation that holds on the way into `at`.
     fn add_rel(&mut self, at: Block, r: (IntCc, Value, Value)) {
         self.rel.entry(at).or_default().push(r);
-        let blocks = self.pair_rel.entry(pair_key(r.1, r.2)).or_default();
-        if !blocks.contains(&at) {
-            blocks.push(at);
+        let pk = pair_key(r.1, r.2);
+        if self.pair_rel_seen.insert((pk, at)) {
+            self.pair_rel.entry(pk).or_default().push(at);
         }
         let s1 = self.st.syn_base_of(r.1);
         let s2 = self.st.syn_base_of(r.2);
-        let b1 = self.base_rel.entry(s1).or_default();
-        if b1.last() != Some(&at) && !b1.contains(&at) {
-            b1.push(at);
+        if self.base_rel_seen.insert((s1, at)) {
+            self.base_rel.entry(s1).or_default().push(at);
         }
         if s2 != s1 {
-            let b2 = self.base_rel.entry(s2).or_default();
-            if b2.last() != Some(&at) && !b2.contains(&at) {
-                b2.push(at);
+            if self.base_rel_seen.insert((s2, at)) {
+                self.base_rel.entry(s2).or_default().push(at);
             }
-            let bp = self.base_pair_rel.entry(pair_key(s1, s2)).or_default();
-            if bp.last() != Some(&at) && !bp.contains(&at) {
-                bp.push(at);
+            let bpk = pair_key(s1, s2);
+            if self.base_pair_rel_seen.insert((bpk, at)) {
+                self.base_pair_rel.entry(bpk).or_default().push(at);
             }
         }
     }

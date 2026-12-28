@@ -42,6 +42,7 @@
 //! no pass touches beyond GVN dedup. A spawn edge is a call — the
 //! barrier falls out of the token discipline plus the escape checks.
 
+use crate::entity::EntityRef;
 pub(crate) mod analysis;
 pub mod cluster;
 mod coalesce;
@@ -618,11 +619,7 @@ pub(crate) fn run_managed_counted<P>(
 where
     P: FnOnce(&mut Function, &ModView, &mut PassCtx) -> bool,
 {
-    let before: Vec<(crate::facts::FactId, FactData)> = m.funcs[func]
-        .facts
-        .iter()
-        .map(|(id, fd)| (id, *fd))
-        .collect();
+    let before: Vec<FactData> = m.funcs[func].facts.values().copied().collect();
     let mut ctx = PassCtx::default();
     let changed = {
         let Module {
@@ -639,22 +636,23 @@ where
     }
     let f = &m.funcs[func];
     let mut custody_scans = 0usize;
+    let mut inv_seen = vec![false; before.len()];
+    for &(fid, _) in ctx.invalidations() {
+        custody_scans += 1;
+        if let Some(slot) = inv_seen.get_mut(fid.index()) {
+            *slot = true;
+        }
+    }
     // (1) Pre-compact audit: a pre-existing fact changed or removed by
     // the pass itself needs an explicit invalidation (D2).
-    for &(id, ref old) in &before {
+    for (idx, old) in before.iter().enumerate() {
+        let id = crate::facts::FactId::new(idx as u32);
         let intact = f.facts.get(id).is_some_and(|now| now == old);
         if intact {
             continue;
         }
-        let mut found = false;
-        for &(fid, _) in ctx.invalidations() {
-            custody_scans += 1;
-            if fid == id {
-                found = true;
-                break;
-            }
-        }
-        if !found {
+        custody_scans += 1;
+        if !inv_seen[idx] {
             return Err(VerifyError {
                 class: ErrClass::DroppedFact,
                 func: f.name.clone(),
@@ -676,15 +674,8 @@ where
         if why != Invalidation::ValueDeleted {
             continue;
         }
-        let mut old_opt = None;
-        for &(fid, ref old) in &before {
-            custody_scans += 1;
-            if fid == id {
-                old_opt = Some(old);
-                break;
-            }
-        }
-        let Some(old) = old_opt else {
+        custody_scans += 1;
+        let Some(old) = before.get(id.index()) else {
             continue; // invalidating a fact minted by this same pass
         };
         if out.mapped(old.kind.subject()).is_some() {
@@ -1057,6 +1048,7 @@ pub fn live_functions(m: &Module) -> Option<std::collections::HashSet<FuncId>> {
     if work.is_empty() {
         return None;
     }
+    let mut seen_data = vec![false; m.data.len()];
     while let Some(fid) = work.pop() {
         if !live.insert(fid) {
             continue;
@@ -1074,11 +1066,15 @@ pub fn live_functions(m: &Module) -> Option<std::collections::HashSet<FuncId>> {
                 // table a live function loads IS a use of each target
                 // exactly as a `func.addr` would be.
                 if let crate::ir::Aux::Data(di) = f.insts[inst].aux
-                    && let Some(d) = m.data.get(di as usize)
+                    && let Some(seen) = seen_data.get_mut(di as usize)
+                    && !*seen
                 {
-                    for fname in &d.funcs {
-                        if let Some(&cid) = by_name.get(fname.as_str()) {
-                            work.push(cid);
+                    *seen = true;
+                    if let Some(d) = m.data.get(di as usize) {
+                        for fname in &d.funcs {
+                            if let Some(&cid) = by_name.get(fname.as_str()) {
+                                work.push(cid);
+                            }
                         }
                     }
                 }
@@ -1160,25 +1156,64 @@ fn count_insts(m: &Module) -> usize {
 
 /// Facts referencing `v` (subject or operand) — passes deleting a
 /// definition consult this to record honest invalidations.
-pub(crate) fn facts_on(f: &Function, v: crate::ir::Value) -> Vec<crate::facts::FactId> {
+/// Dense table marking every value referenced by any fact in `f`
+/// (subject, noalias peer, scaled-deref count, or `Just::Op` witness).
+pub(crate) fn fact_mentioned_values(f: &Function) -> Vec<bool> {
     use crate::facts::{DerefSize, FactKind, Just};
-    f.facts
-        .iter()
-        .filter(|(_, fd)| {
-            let mut vals = vec![fd.kind.subject()];
-            if let FactKind::Noalias(_, b) = fd.kind {
-                vals.push(b);
+    let mut mentioned = vec![false; f.values.len()];
+    if f.facts.is_empty() {
+        return mentioned;
+    }
+    let mut mark = |v: crate::ir::Value| {
+        if let Some(slot) = mentioned.get_mut(v.index()) {
+            *slot = true;
+        }
+    };
+    for fd in f.facts.values() {
+        mark(fd.kind.subject());
+        if let FactKind::Noalias(_, b) = fd.kind {
+            mark(b);
+        }
+        if let FactKind::Deref(_, DerefSize::Scaled { count, .. }) = fd.kind {
+            mark(count);
+        }
+        if let Just::Op(o) = fd.just {
+            mark(o);
+        }
+    }
+    mentioned
+}
+
+/// Index every fact in `f` by each value it mentions (matching
+/// `fact_mentioned_values`), in a single linear pass over `f.facts`.
+pub(crate) fn facts_by_value(
+    f: &Function,
+) -> std::collections::HashMap<crate::ir::Value, Vec<crate::facts::FactId>> {
+    use crate::facts::{DerefSize, FactKind, Just};
+    let mut map: std::collections::HashMap<crate::ir::Value, Vec<crate::facts::FactId>> =
+        std::collections::HashMap::new();
+    if f.facts.is_empty() {
+        return map;
+    }
+    for (id, fd) in f.facts.iter() {
+        let mut add = |v: crate::ir::Value| {
+            let list = map.entry(v).or_default();
+            if list.last() != Some(&id) {
+                list.push(id);
             }
-            if let FactKind::Deref(_, DerefSize::Scaled { count, .. }) = fd.kind {
-                vals.push(count);
-            }
-            if let Just::Op(o) = fd.just {
-                vals.push(o);
-            }
-            vals.contains(&v)
-        })
-        .map(|(id, _)| id)
-        .collect()
+        };
+        add(fd.kind.subject());
+        if let FactKind::Noalias(_, b) = fd.kind {
+            add(b);
+        }
+        if let FactKind::Deref(_, DerefSize::Scaled { count, .. }) = fd.kind {
+            add(count);
+        }
+        if let Just::Op(o) = fd.just {
+            add(o);
+        }
+    }
+    map
 }
 
 /// The pass manager's audit, tested with passes that lie (wolf-lang#1188):

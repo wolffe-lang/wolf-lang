@@ -383,7 +383,7 @@ fn gvn_fold_round(
         }
     }
     if has_repl {
-        analysis::replace_uses_dense(f, &repl);
+        analysis::replace_uses_dense(f, &mut repl);
     }
     (changed, branch_folded, cfg)
 }
@@ -898,7 +898,7 @@ fn trivial_params(
                 _ => {}
             }
         }
-        analysis::replace_uses_dense(f, &repl);
+        analysis::replace_uses_dense(f, &mut repl);
         for p in repl_keys {
             repl[p.index()] = u32::MAX;
         }
