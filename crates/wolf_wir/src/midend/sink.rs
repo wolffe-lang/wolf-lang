@@ -258,7 +258,7 @@ fn no_ambient_allocation(
             continue;
         }
         for s in crate::print::successors(f, b) {
-            if cfg.reachable.contains(&s) {
+            if cfg.is_reachable(s) {
                 work.push(s);
             }
         }
@@ -270,7 +270,7 @@ fn no_ambient_allocation(
         if !to_free.insert(b) {
             continue;
         }
-        for &p in cfg.preds.get(&b).into_iter().flatten() {
+        for &p in cfg.preds(b) {
             work.push(p);
         }
     }

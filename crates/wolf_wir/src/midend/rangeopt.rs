@@ -424,11 +424,8 @@ impl<'a> RangeCx<'a> {
                 if target == b {
                     continue; // self-loop edge: the param is a NEW instance
                 }
-                let single_entry = cfg
-                    .preds
-                    .get(&target)
-                    .is_some_and(|p| p.len() == 1 && p[0] == b)
-                    && t.block != e.block;
+                let preds = cfg.preds(target);
+                let single_entry = preds.len() == 1 && preds[0] == b && t.block != e.block;
                 if !single_entry {
                     continue;
                 }
@@ -1629,7 +1626,7 @@ fn eliminate_round(
     let mut branch_jmps: Vec<(Inst, bool)> = Vec::new();
     let mut remaining: HashMap<Inst, Option<Inst>> = HashMap::new();
     for &b in &cfg.rpo {
-        let in_loop = loops.depth.get(&b).copied().unwrap_or(0) > 0;
+        let in_loop = loops.depth(b) > 0;
         for &inst in &f.blocks[b].insts {
             let op = f.insts[inst].op;
             if overflow_candidate(op) {
@@ -2213,7 +2210,7 @@ fn len_is_current(
     ph: Block,
 ) -> bool {
     use std::collections::HashSet;
-    if !cur.reachable.contains(&lb) || !cdoms.dominates(lb, ph) {
+    if !cur.is_reachable(lb) || !cdoms.dominates(lb, ph) {
         return false;
     }
     let insts = &f.blocks[lb].insts;
@@ -2243,9 +2240,7 @@ fn len_is_current(
         if b == lb || !back.insert(b) {
             continue;
         }
-        if let Some(ps) = cur.preds.get(&b) {
-            work.extend(ps.iter().copied());
-        }
+        work.extend(cur.preds(b).iter().copied());
     }
     fwd.intersection(&back).all(|&b| {
         !f.blocks[b]
@@ -2304,8 +2299,7 @@ fn version_one(
     // Single entry: one outside predecessor of the header, ending in a
     // plain jmp (the clean guard landing pad).
     let outside: Vec<Block> = cur
-        .preds
-        .get(&l.header)?
+        .preds(l.header)
         .iter()
         .copied()
         .filter(|p| !l.blocks.contains(p))
@@ -2369,9 +2363,9 @@ fn version_one(
     }
     let [exit_bb] = exits[..] else { return None };
     if cur
-        .preds
-        .get(&exit_bb)
-        .is_some_and(|ps| ps.iter().any(|p| !l.blocks.contains(p)))
+        .preds(exit_bb)
+        .iter()
+        .any(|p| !l.blocks.contains(p))
     {
         return None;
     }

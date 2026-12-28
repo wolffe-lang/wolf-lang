@@ -10,32 +10,48 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::entity::EntityRef;
 use crate::ir::{Aux, Block, Function, Inst, Value, ValueDef};
 use crate::ops::Opcode;
-use crate::print::successors;
+use crate::print::block_succs;
 use crate::types::TypeInterner;
 
-/// Reachable control flow: RPO order and predecessor lists.
+/// Reachable control flow: RPO order and dense predecessor lists.
 pub(crate) struct Cfg {
     /// Reachable blocks in reverse postorder; entry first.
     pub rpo: Vec<Block>,
-    pub preds: HashMap<Block, Vec<Block>>,
-    pub reachable: HashSet<Block>,
+    preds_vec: Vec<Vec<Block>>,
+    reachable_vec: Vec<bool>,
+}
+
+impl Cfg {
+    #[inline]
+    pub fn preds(&self, b: Block) -> &[Block] {
+        self.preds_vec.get(b.index()).map_or(&[], Vec::as_slice)
+    }
+
+    #[inline]
+    pub fn is_reachable(&self, b: Block) -> bool {
+        self.reachable_vec.get(b.index()).copied().unwrap_or(false)
+    }
 }
 
 pub(crate) fn cfg(f: &Function) -> Cfg {
-    let mut post: Vec<Block> = Vec::new();
-    let mut seen: HashSet<Block> = HashSet::new();
+    let n_blocks = f.blocks.len();
+    let mut post: Vec<Block> = Vec::with_capacity(f.layout.len());
+    let mut seen = vec![false; n_blocks];
     if let Some(entry) = f.entry() {
         let mut stack: Vec<(Block, usize)> = vec![(entry, 0)];
-        seen.insert(entry);
+        seen[entry.index()] = true;
         while let Some((b, i)) = stack.last().copied() {
-            let mut succs = successors(f, b);
-            succs.reverse();
-            if i < succs.len() {
+            let (ns, succs) = block_succs(f, b);
+            if i < ns {
                 stack.last_mut().expect("nonempty").1 += 1;
-                let s = succs[i];
-                if f.blocks.contains(s) && seen.insert(s) {
+                // Visit successors in reverse order so `post.reverse()` yields
+                // the exact same canonical RPO as `succs.reverse()`.
+                let s = succs[ns - 1 - i];
+                if f.blocks.contains(s) && !seen[s.index()] {
+                    seen[s.index()] = true;
                     stack.push((s, 0));
                 }
             } else {
@@ -45,51 +61,62 @@ pub(crate) fn cfg(f: &Function) -> Cfg {
         }
     }
     post.reverse();
-    let mut preds: HashMap<Block, Vec<Block>> = HashMap::new();
+    let mut preds_vec: Vec<Vec<Block>> = vec![Vec::new(); n_blocks];
     for &b in &post {
-        preds.entry(b).or_default();
-        for s in successors(f, b) {
-            if seen.contains(&s) {
-                preds.entry(s).or_default().push(b);
+        let (ns, succs) = block_succs(f, b);
+        for &s in &succs[..ns] {
+            if s.index() < n_blocks && seen[s.index()] {
+                preds_vec[s.index()].push(b);
             }
         }
     }
     Cfg {
         rpo: post,
-        preds,
-        reachable: seen,
+        preds_vec,
+        reachable_vec: seen,
     }
 }
 
-/// Immediate dominators (Cooper–Harvey–Kennedy over RPO).
+/// Immediate dominators (Cooper–Harvey–Kennedy over RPO), stored densely
+/// by block index.
 pub(crate) struct Doms {
-    idom: HashMap<Block, Block>,
-    /// Each block of the dominator tree's (preorder, postorder) numbers:
-    /// `a` dominates `b` exactly when `b`'s span sits inside `a`'s, so
-    /// a dominance test is two comparisons, not a walk up the tree
-    /// (wolf-lang#983).
-    span: HashMap<Block, (u32, u32)>,
+    /// Immediate dominator per block (`u32::MAX` = absent; entry maps to itself).
+    idom: Vec<u32>,
+    /// Each block of the dominator tree's (preorder, postorder) numbers
+    /// (1-based; `(0, 0)` = absent): `a` dominates `b` exactly when `b`'s
+    /// span sits inside `a`'s, so a dominance test is two comparisons, not
+    /// a walk up the tree (wolf-lang#983).
+    span: Vec<(u32, u32)>,
 }
 
 impl Doms {
+    #[inline]
     pub fn idom(&self, b: Block) -> Option<Block> {
-        let d = *self.idom.get(&b)?;
-        if d == b { None } else { Some(d) }
+        let d = *self.idom.get(b.index())?;
+        if d == u32::MAX || d == b.as_u32() {
+            None
+        } else {
+            Some(Block::new(d))
+        }
     }
 
     /// `b`'s preorder number in the dominator tree, when it is in the
     /// tree: along one dominator chain, deeper blocks number higher.
+    #[inline]
     pub fn preorder(&self, b: Block) -> Option<u32> {
-        self.span.get(&b).map(|s| s.0)
+        let (pre, _) = *self.span.get(b.index())?;
+        (pre != 0).then_some(pre)
     }
 
     /// Does `a` dominate `b`? (Reflexive.)
+    #[inline]
     pub fn dominates(&self, a: Block, b: Block) -> bool {
         if a == b {
             return true;
         }
-        if let (Some(&(apre, apost)), Some(&(bpre, bpost))) = (self.span.get(&a), self.span.get(&b))
-        {
+        let (apre, apost) = self.span.get(a.index()).copied().unwrap_or((0, 0));
+        let (bpre, bpost) = self.span.get(b.index()).copied().unwrap_or((0, 0));
+        if apre != 0 && bpre != 0 {
             return apre < bpre && bpost < apost;
         }
         // A block outside the tree: the walk, which answers false.
@@ -98,34 +125,41 @@ impl Doms {
             if cur == a {
                 return true;
             }
-            match self.idom.get(&cur) {
-                Some(&d) if d != cur => cur = d,
-                _ => return false,
+            match self.idom(cur) {
+                Some(d) => cur = d,
+                None => return false,
             }
         }
     }
 }
 
 pub(crate) fn dominators(cfg: &Cfg) -> Doms {
-    let mut order: HashMap<Block, usize> = HashMap::new();
-    for (i, &b) in cfg.rpo.iter().enumerate() {
-        order.insert(b, i);
-    }
-    let mut idom: HashMap<Block, Block> = HashMap::new();
+    let n = cfg.reachable_vec.len();
     let Some(&entry) = cfg.rpo.first() else {
         return Doms {
-            idom,
-            span: HashMap::new(),
+            idom: Vec::new(),
+            span: Vec::new(),
         };
     };
-    idom.insert(entry, entry);
-    let intersect = |idom: &HashMap<Block, Block>, mut a: Block, mut b: Block| -> Block {
+    let mut idom = vec![u32::MAX; n];
+    if cfg.rpo.len() == 1 {
+        idom[entry.index()] = entry.as_u32();
+        let mut span = vec![(0u32, 0u32); n];
+        span[entry.index()] = (1, 2);
+        return Doms { idom, span };
+    }
+    let mut order = vec![u32::MAX; n];
+    for (i, &b) in cfg.rpo.iter().enumerate() {
+        order[b.index()] = i as u32;
+    }
+    idom[entry.index()] = entry.as_u32();
+    let intersect = |idom: &[u32], mut a: u32, mut b: u32| -> u32 {
         while a != b {
-            while order[&a] > order[&b] {
-                a = idom[&a];
+            while order[a as usize] > order[b as usize] {
+                a = idom[a as usize];
             }
-            while order[&b] > order[&a] {
-                b = idom[&b];
+            while order[b as usize] > order[a as usize] {
+                b = idom[b as usize];
             }
         }
         a
@@ -134,57 +168,61 @@ pub(crate) fn dominators(cfg: &Cfg) -> Doms {
     while changed {
         changed = false;
         for &b in cfg.rpo.iter().skip(1) {
-            let mut new_idom: Option<Block> = None;
-            for &p in &cfg.preds[&b] {
-                if !idom.contains_key(&p) {
+            let mut new_idom = u32::MAX;
+            for &p in cfg.preds(b) {
+                let pu = p.as_u32();
+                if idom[pu as usize] == u32::MAX {
                     continue;
                 }
-                new_idom = Some(match new_idom {
-                    None => p,
-                    Some(cur) => intersect(&idom, cur, p),
-                });
+                new_idom = if new_idom == u32::MAX {
+                    pu
+                } else {
+                    intersect(&idom, new_idom, pu)
+                };
             }
-            if let Some(ni) = new_idom
-                && idom.get(&b) != Some(&ni)
-            {
-                idom.insert(b, ni);
+            if new_idom != u32::MAX && idom[b.index()] != new_idom {
+                idom[b.index()] = new_idom;
                 changed = true;
             }
         }
     }
-    let span = tree_spans(&idom, entry);
+    let span = tree_spans(&cfg.rpo, &idom, entry);
     Doms { idom, span }
 }
 
 /// Preorder and postorder numbers over the dominator tree rooted at
-/// `entry`, by an explicit stack (a deep tree must not recurse).
-fn tree_spans(idom: &HashMap<Block, Block>, entry: Block) -> HashMap<Block, (u32, u32)> {
-    let mut kids: HashMap<Block, Vec<Block>> = HashMap::new();
-    for (&b, &d) in idom {
-        if b != d {
-            kids.entry(d).or_default().push(b);
+/// `entry`, by an explicit stack over flat child-linked lists (no inner
+/// `Vec` allocations, no recursion).
+fn tree_spans(rpo: &[Block], idom: &[u32], entry: Block) -> Vec<(u32, u32)> {
+    let n = idom.len();
+    let mut first_child = vec![u32::MAX; n];
+    let mut next_sibling = vec![u32::MAX; n];
+    for &b in rpo.iter().rev() {
+        let bu = b.as_u32();
+        let d = idom[bu as usize];
+        if d != u32::MAX && d != bu {
+            next_sibling[bu as usize] = first_child[d as usize];
+            first_child[d as usize] = bu;
         }
     }
-    let mut span: HashMap<Block, (u32, u32)> = HashMap::new();
-    let mut clock = 0u32;
-    let mut stack: Vec<(Block, usize)> = vec![(entry, 0)];
-    span.insert(entry, (clock, 0));
+    let mut span = vec![(0u32, 0u32); n];
+    let mut clock = 1u32;
+    let eu = entry.as_u32();
+    span[eu as usize].0 = clock;
+    let mut stack: Vec<(u32, u32)> = Vec::with_capacity(rpo.len().min(64));
+    stack.push((eu, first_child[eu as usize]));
     while let Some(top) = stack.last_mut() {
-        let (b, next) = (top.0, top.1);
-        match kids.get(&b).and_then(|k| k.get(next)) {
-            Some(&c) => {
-                top.1 += 1;
-                clock += 1;
-                span.insert(c, (clock, 0));
-                stack.push((c, 0));
-            }
-            None => {
-                clock += 1;
-                if let Some(s) = span.get_mut(&b) {
-                    s.1 = clock;
-                }
-                stack.pop();
-            }
+        let child = top.1;
+        if child != u32::MAX {
+            top.1 = next_sibling[child as usize];
+            clock += 1;
+            span[child as usize].0 = clock;
+            stack.push((child, first_child[child as usize]));
+        } else {
+            let node = top.0;
+            clock += 1;
+            span[node as usize].1 = clock;
+            stack.pop();
         }
     }
     span
@@ -209,22 +247,36 @@ pub(crate) struct Loops {
     /// Innermost-first (post-order by containment is not guaranteed;
     /// consumers filter by block-set size when nesting matters).
     pub loops: Vec<NaturalLoop>,
-    /// Loop nesting depth per block (0 = not in any loop).
-    pub depth: HashMap<Block, u32>,
+    /// Loop nesting depth per block index (0 = not in any loop).
+    depth_vec: Vec<u32>,
+}
+
+impl Loops {
+    #[inline]
+    pub fn depth(&self, b: Block) -> u32 {
+        self.depth_vec.get(b.index()).copied().unwrap_or(0)
+    }
 }
 
 pub(crate) fn loops(f: &Function, cfg: &Cfg, doms: &Doms) -> Loops {
+    if !has_possible_loop(f) {
+        return Loops {
+            loops: Vec::new(),
+            depth_vec: Vec::new(),
+        };
+    }
     let mut by_header: BTreeMap<Block, BTreeSet<Block>> = BTreeMap::new();
     for &b in &cfg.rpo {
-        for s in successors(f, b) {
-            if cfg.reachable.contains(&s) && doms.dominates(s, b) {
+        let (ns, succs) = block_succs(f, b);
+        for &s in &succs[..ns] {
+            if cfg.is_reachable(s) && doms.dominates(s, b) {
                 // b -> s is a back edge; collect the natural loop.
                 let body = by_header.entry(s).or_default();
                 body.insert(s);
                 let mut stack = vec![b];
                 while let Some(x) = stack.pop() {
                     if body.insert(x) {
-                        for &p in cfg.preds.get(&x).map(|v| v.as_slice()).unwrap_or(&[]) {
+                        for &p in cfg.preds(x) {
                             stack.push(p);
                         }
                     }
@@ -232,19 +284,25 @@ pub(crate) fn loops(f: &Function, cfg: &Cfg, doms: &Doms) -> Loops {
             }
         }
     }
+    if by_header.is_empty() {
+        return Loops {
+            loops: Vec::new(),
+            depth_vec: Vec::new(),
+        };
+    }
     let mut loops: Vec<NaturalLoop> = by_header
         .into_iter()
         .map(|(header, blocks)| NaturalLoop { header, blocks })
         .collect();
     // Deterministic order: by header id; innermost (smallest) first on ties.
     loops.sort_by_key(|l| (l.blocks.len(), l.header));
-    let mut depth: HashMap<Block, u32> = HashMap::new();
+    let mut depth_vec = vec![0u32; f.blocks.len()];
     for l in &loops {
         for &b in &l.blocks {
-            *depth.entry(b).or_insert(0) += 1;
+            depth_vec[b.index()] += 1;
         }
     }
-    Loops { loops, depth }
+    Loops { loops, depth_vec }
 }
 
 // ------------------------------------------------------------ values ----
@@ -286,6 +344,21 @@ pub(crate) fn resolve(map: &HashMap<Value, Value>, mut v: Value) -> Value {
     v
 }
 
+/// Resolve a dense replacement table transitively (`u32::MAX` = unmapped).
+#[inline]
+pub(crate) fn resolve_dense(map: &[u32], mut v: Value) -> Value {
+    let mut hops = 0;
+    loop {
+        let n = map.get(v.index()).copied().unwrap_or(u32::MAX);
+        if n == u32::MAX {
+            return v;
+        }
+        v = Value::new(n);
+        hops += 1;
+        debug_assert!(hops < 1_000_000, "replacement cycle");
+    }
+}
+
 /// Rewrite every use in the (reachable) layout through `map`:
 /// instruction operands and branch-edge arguments. Facts are NOT
 /// rewritten here — fact changes are pass decisions, recorded against
@@ -294,21 +367,36 @@ pub(crate) fn replace_uses(f: &mut Function, map: &HashMap<Value, Value>) {
     if map.is_empty() {
         return;
     }
-    let blocks: Vec<Block> = f.layout.clone();
-    for b in blocks {
-        let insts = f.blocks[b].insts.clone();
-        for inst in insts {
+    let mut dense = vec![u32::MAX; f.values.len()];
+    for (&k, &v) in map {
+        if k.index() < dense.len() {
+            dense[k.index()] = v.as_u32();
+        }
+    }
+    replace_uses_dense(f, &dense);
+}
+
+/// Rewrite every use in `f.layout` through a dense replacement table
+/// (`u32::MAX` = unmapped), with zero heap allocations.
+pub(crate) fn replace_uses_dense(f: &mut Function, map: &[u32]) {
+    for bi in 0..f.layout.len() {
+        let b = f.layout[bi];
+        let n_insts = f.blocks[b].insts.len();
+        for ii in 0..n_insts {
+            let inst = f.blocks[b].insts[ii];
             let args = f.insts[inst].args;
-            for (i, v) in f.vpool.get(args).into_iter().enumerate() {
-                let r = resolve(map, v);
+            for i in 0..args.len() {
+                let v = f.vpool.at(args, i);
+                let r = resolve_dense(map, v);
                 if r != v {
                     f.vpool.set(args, i, r);
                 }
             }
             match f.insts[inst].aux {
                 Aux::Jump(bc) => {
-                    for (i, v) in f.vpool.get(bc.args).into_iter().enumerate() {
-                        let r = resolve(map, v);
+                    for i in 0..bc.args.len() {
+                        let v = f.vpool.at(bc.args, i);
+                        let r = resolve_dense(map, v);
                         if r != v {
                             f.vpool.set(bc.args, i, r);
                         }
@@ -316,8 +404,9 @@ pub(crate) fn replace_uses(f: &mut Function, map: &HashMap<Value, Value>) {
                 }
                 Aux::Br(t, e) => {
                     for bc in [t, e] {
-                        for (i, v) in f.vpool.get(bc.args).into_iter().enumerate() {
-                            let r = resolve(map, v);
+                        for i in 0..bc.args.len() {
+                            let v = f.vpool.at(bc.args, i);
+                            let r = resolve_dense(map, v);
                             if r != v {
                                 f.vpool.set(bc.args, i, r);
                             }

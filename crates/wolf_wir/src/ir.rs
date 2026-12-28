@@ -402,14 +402,25 @@ impl Function {
     /// layout, and mint its parameter values.
     pub fn make_block(&mut self, param_tys: &[TypeId]) -> Block {
         let block = self.blocks.next_key();
-        let mut params = Vec::with_capacity(param_tys.len());
-        for (i, &ty) in param_tys.iter().enumerate() {
-            params.push(self.values.push(ValueData {
-                ty,
-                def: ValueDef::Param(block, i as u16),
-            }));
-        }
-        let params = self.vpool.intern(&params);
+        let params = if param_tys.len() <= 4 {
+            let mut buf = [Value::new(0); 4];
+            for (i, &ty) in param_tys.iter().enumerate() {
+                buf[i] = self.values.push(ValueData {
+                    ty,
+                    def: ValueDef::Param(block, i as u16),
+                });
+            }
+            self.vpool.intern(&buf[..param_tys.len()])
+        } else {
+            let mut params = Vec::with_capacity(param_tys.len());
+            for (i, &ty) in param_tys.iter().enumerate() {
+                params.push(self.values.push(ValueData {
+                    ty,
+                    def: ValueDef::Param(block, i as u16),
+                }));
+            }
+            self.vpool.intern(&params)
+        };
         let b = self.blocks.push(BlockData {
             params,
             insts: Vec::new(),
@@ -433,16 +444,47 @@ impl Function {
         result_tys: &[TypeId],
         aux: Aux,
     ) -> (Inst, Vec<Value>) {
-        let inst = self.insts.next_key();
+        let (inst, first_val) = self.append_inst_noalloc(block, op, args, result_tys, aux);
         let mut results = Vec::with_capacity(result_tys.len());
-        for (i, &ty) in result_tys.iter().enumerate() {
-            results.push(self.values.push(ValueData {
-                ty,
-                def: ValueDef::Result(inst, i as u16),
-            }));
+        for i in 0..result_tys.len() {
+            results.push(Value::new(first_val + i as u32));
         }
+        (inst, results)
+    }
+
+    /// Append an instruction to `block` without heap-allocating a result
+    /// `Vec`. Returns `(inst, first_result_u32)`; the `result_tys.len()`
+    /// minted results are `Value::new(first_result_u32 + k)`.
+    pub(crate) fn append_inst_noalloc(
+        &mut self,
+        block: Block,
+        op: Opcode,
+        args: &[Value],
+        result_tys: &[TypeId],
+        aux: Aux,
+    ) -> (Inst, u32) {
+        let inst = self.insts.next_key();
+        let first_val = self.values.next_key().as_u32();
+        let rlist = if result_tys.len() <= 4 {
+            let mut buf = [Value::new(0); 4];
+            for (i, &ty) in result_tys.iter().enumerate() {
+                buf[i] = self.values.push(ValueData {
+                    ty,
+                    def: ValueDef::Result(inst, i as u16),
+                });
+            }
+            self.vpool.intern(&buf[..result_tys.len()])
+        } else {
+            let mut results = Vec::with_capacity(result_tys.len());
+            for (i, &ty) in result_tys.iter().enumerate() {
+                results.push(self.values.push(ValueData {
+                    ty,
+                    def: ValueDef::Result(inst, i as u16),
+                }));
+            }
+            self.vpool.intern(&results)
+        };
         let args = self.vpool.intern(args);
-        let rlist = self.vpool.intern(&results);
         let i = self.insts.push(InstData {
             op,
             args,
@@ -452,7 +494,7 @@ impl Function {
         debug_assert_eq!(i, inst);
         self.srcspans.push(self.span_cursor);
         self.blocks[block].insts.push(inst);
-        (inst, results)
+        (inst, first_val)
     }
 
     /// Declare a callee for use by `call` instructions in this function.

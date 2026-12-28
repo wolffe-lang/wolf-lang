@@ -17,17 +17,26 @@
 //! D2 contract names. Everything else is copied bit-for-bit modulo
 //! the value renumbering.
 
-use std::collections::HashMap;
-
+use crate::entity::EntityRef;
 use crate::facts::{DerefSize, FactData, FactKind, Just};
-use crate::ir::{Aux, Function, Value};
+use crate::ir::{Aux, Block, Function, Value};
+use crate::types::TypeId;
 
 use super::analysis;
 
 /// The value renumbering and fact disposition of one compaction.
 pub(crate) struct CompactOut {
     pub func: Function,
-    pub vmap: HashMap<Value, Value>,
+    /// Dense old-value-index -> new-value-u32 (`u32::MAX` = dropped).
+    vmap: Vec<u32>,
+}
+
+impl CompactOut {
+    #[inline]
+    pub fn mapped(&self, v: Value) -> Option<Value> {
+        let nv = *self.vmap.get(v.index())?;
+        (nv != u32::MAX).then_some(Value::new(nv))
+    }
 }
 
 /// Rebuild `f` reachable-only, canonical-order, densely numbered.
@@ -48,65 +57,72 @@ pub(crate) fn compact(f: &Function) -> CompactOut {
     for ef in f.ext_funcs.values() {
         nf.ext_funcs.push(ef.clone());
     }
-    let mut vmap: HashMap<Value, Value> = HashMap::new();
+    let mut vmap = vec![u32::MAX; f.values.len()];
     // Blocks first (branches may point forward or backward).
-    let mut bmap = HashMap::new();
+    let mut bmap = vec![u32::MAX; f.blocks.len()];
+    let mut tys_buf: Vec<TypeId> = Vec::new();
     for &b in &cfg.rpo {
-        let params = f.vpool.get(f.blocks[b].params);
-        let tys: Vec<_> = params.iter().map(|&v| f.value_ty(v)).collect();
-        let nb = nf.make_block(&tys);
-        for (&old, &new) in params.iter().zip(&nf.block_params(nb)) {
-            vmap.insert(old, new);
+        let params = f.blocks[b].params;
+        tys_buf.clear();
+        tys_buf.extend(f.vpool.iter(params).map(|v| f.value_ty(v)));
+        let nb = nf.make_block(&tys_buf);
+        let nparams = nf.blocks[nb].params;
+        for (i, old) in f.vpool.iter(params).enumerate() {
+            vmap[old.index()] = nf.vpool.at(nparams, i).as_u32();
         }
-        bmap.insert(b, nb);
+        bmap[b.index()] = nb.as_u32();
     }
-    // Instructions, in order.
+    // Instructions, in order, reusing scratch buffers across the whole body.
+    let mut args_buf: Vec<Value> = Vec::new();
+    let mut eargs_buf: Vec<Value> = Vec::new();
+    let mut eargs_buf2: Vec<Value> = Vec::new();
     for &b in &cfg.rpo {
-        let nb = bmap[&b];
+        let nb = Block::new(bmap[b.index()]);
         for &inst in &f.blocks[b].insts {
             let data = f.insts[inst];
-            let args: Vec<Value> = f
-                .vpool
-                .get(data.args)
-                .into_iter()
-                .map(|v| *vmap.get(&v).expect("operand defined in reachable code"))
-                .collect();
-            let result_tys: Vec<_> = f
-                .vpool
-                .get(data.results)
-                .into_iter()
-                .map(|v| f.value_ty(v))
-                .collect();
+            args_buf.clear();
+            for v in f.vpool.iter(data.args) {
+                let nv = vmap[v.index()];
+                debug_assert_ne!(nv, u32::MAX, "operand defined in reachable code");
+                args_buf.push(Value::new(nv));
+            }
+            tys_buf.clear();
+            for v in f.vpool.iter(data.results) {
+                tys_buf.push(f.value_ty(v));
+            }
             let aux = match data.aux {
                 Aux::Jump(bc) => {
-                    let eargs: Vec<Value> = f
-                        .vpool
-                        .get(bc.args)
-                        .into_iter()
-                        .map(|v| *vmap.get(&v).expect("edge arg defined"))
-                        .collect();
-                    Aux::Jump(nf.block_call(bmap[&bc.block], &eargs))
+                    eargs_buf.clear();
+                    for v in f.vpool.iter(bc.args) {
+                        let nv = vmap[v.index()];
+                        debug_assert_ne!(nv, u32::MAX, "edge arg defined");
+                        eargs_buf.push(Value::new(nv));
+                    }
+                    Aux::Jump(nf.block_call(Block::new(bmap[bc.block.index()]), &eargs_buf))
                 }
                 Aux::Br(t, e) => {
-                    let mut edges = [t, e].into_iter().map(|bc| {
-                        let eargs: Vec<Value> = f
-                            .vpool
-                            .get(bc.args)
-                            .into_iter()
-                            .map(|v| *vmap.get(&v).expect("edge arg defined"))
-                            .collect();
-                        nf.block_call(bmap[&bc.block], &eargs)
-                    });
-                    let nt = edges.next().expect("then edge");
-                    let ne = edges.next().expect("else edge");
+                    eargs_buf.clear();
+                    for v in f.vpool.iter(t.args) {
+                        let nv = vmap[v.index()];
+                        debug_assert_ne!(nv, u32::MAX, "edge arg defined");
+                        eargs_buf.push(Value::new(nv));
+                    }
+                    eargs_buf2.clear();
+                    for v in f.vpool.iter(e.args) {
+                        let nv = vmap[v.index()];
+                        debug_assert_ne!(nv, u32::MAX, "edge arg defined");
+                        eargs_buf2.push(Value::new(nv));
+                    }
+                    let nt = nf.block_call(Block::new(bmap[t.block.index()]), &eargs_buf);
+                    let ne = nf.block_call(Block::new(bmap[e.block.index()]), &eargs_buf2);
                     Aux::Br(nt, ne)
                 }
                 other => other,
             };
             nf.span_cursor = f.srcspan(inst);
-            let (_, results) = nf.append_inst(nb, data.op, &args, &result_tys, aux);
-            for (old, new) in f.vpool.get(data.results).into_iter().zip(results) {
-                vmap.insert(old, new);
+            let (_, first_val) = nf.append_inst_noalloc(nb, data.op, &args_buf, &tys_buf, aux);
+            for (k, old) in f.vpool.iter(data.results).enumerate() {
+                vmap[old.index()] = first_val + k as u32;
             }
         }
     }
@@ -114,21 +130,25 @@ pub(crate) fn compact(f: &Function) -> CompactOut {
     // Facts, remapped in order; a fact any of whose operands died is
     // dropped — the manager audits that as a value-deleted loss.
     for fd in f.facts.values() {
-        if let Some(nfd) = remap_fact(fd, &vmap) {
+        if let Some(nfd) = remap_fact_dense(fd, &vmap) {
             nf.add_fact(nfd);
         }
     }
     // Debug aux: named bindings whose values survived.
     for dv in &f.debug_vars {
-        if let Some(&nv) = vmap.get(&dv.val)
+        let nv = vmap.get(dv.val.index()).copied().unwrap_or(u32::MAX);
+        if nv != u32::MAX
             && let Some(pieces) = dv
                 .pieces
                 .iter()
-                .map(|(value, offset)| vmap.get(value).map(|&v| (v, *offset)))
+                .map(|(value, offset)| {
+                    let pv = vmap.get(value.index()).copied().unwrap_or(u32::MAX);
+                    (pv != u32::MAX).then_some((Value::new(pv), *offset))
+                })
                 .collect::<Option<Vec<_>>>()
         {
             nf.debug_vars.push(crate::ir::DebugVarData {
-                val: nv,
+                val: Value::new(nv),
                 pieces,
                 ..dv.clone()
             });
@@ -137,9 +157,24 @@ pub(crate) fn compact(f: &Function) -> CompactOut {
     CompactOut { func: nf, vmap }
 }
 
-/// Remap one fact through the value map; `None` if any operand died.
-pub(crate) fn remap_fact(fd: &FactData, vmap: &HashMap<Value, Value>) -> Option<FactData> {
-    let mv = |v: Value| vmap.get(&v).copied();
+/// Remap one fact through a dense value map (`u32::MAX` = dropped);
+/// `None` if any operand died.
+fn remap_fact_dense(fd: &FactData, vmap: &[u32]) -> Option<FactData> {
+    remap_fact_with(fd, |v| {
+        let nv = *vmap.get(v.index())?;
+        (nv != u32::MAX).then_some(Value::new(nv))
+    })
+}
+
+/// Remap one fact through a value map; `None` if any operand died.
+pub(crate) fn remap_fact(
+    fd: &FactData,
+    vmap: &std::collections::HashMap<Value, Value>,
+) -> Option<FactData> {
+    remap_fact_with(fd, |v| vmap.get(&v).copied())
+}
+
+fn remap_fact_with(fd: &FactData, mv: impl Fn(Value) -> Option<Value>) -> Option<FactData> {
     let kind = match fd.kind {
         FactKind::Noalias(a, b) => FactKind::Noalias(mv(a)?, mv(b)?),
         FactKind::Deref(v, DerefSize::Const(n)) => FactKind::Deref(mv(v)?, DerefSize::Const(n)),
@@ -189,7 +224,7 @@ mod debug_piece_tests {
         f.add_debug_var("bytes", params[0], true);
         f.debug_vars[0].pieces.push((params[1], 8));
         let result = compact(&f);
-        let mapped = result.vmap[&params[1]];
+        let mapped = result.mapped(params[1]).expect("live param mapped");
         assert_ne!(mapped, params[1], "the test must actually renumber");
         assert_eq!(result.func.debug_vars[0].pieces, [(mapped, 8)]);
         f.debug_vars[0].pieces[0].0 = f.block_params(dead)[1];

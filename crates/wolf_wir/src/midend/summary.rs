@@ -526,15 +526,14 @@ fn one(
         let (n, succs) = crate::print::block_succs(f, entry);
         !(0..n).any(|i| succs[i] == entry)
     };
-    let (rpo, loop_depth): (Vec<crate::ir::Block>, Option<HashMap<crate::ir::Block, u32>>) =
-        if single_no_loop {
-            (vec![f.layout[0]], None)
-        } else {
-            let cfg = analysis::cfg(f);
-            let doms = analysis::dominators(&cfg);
-            let loops = analysis::loops(f, &cfg, &doms);
-            (cfg.rpo, Some(loops.depth))
-        };
+    let (rpo, loops_opt): (Vec<crate::ir::Block>, Option<analysis::Loops>) = if single_no_loop {
+        (vec![f.layout[0]], None)
+    } else {
+        let cfg = analysis::cfg(f);
+        let doms = analysis::dominators(&cfg);
+        let loops = analysis::loops(f, &cfg, &doms);
+        (cfg.rpo, Some(loops))
+    };
     let mut size = 0u32;
     let mut facts = FactDigest::default();
     let mut task_seam = false;
@@ -545,10 +544,7 @@ fn one(
     // by the set itself.
     let mut refs: BTreeSet<String> = BTreeSet::new();
     for &b in &rpo {
-        let depth = loop_depth
-            .as_ref()
-            .and_then(|d| d.get(&b).copied())
-            .unwrap_or(0);
+        let depth = loops_opt.as_ref().map_or(0, |l| l.depth(b));
         for &inst in &f.blocks[b].insts {
             size += 1;
             // `de9b737`: a `data.addr` of a vtable is an edge to every slot

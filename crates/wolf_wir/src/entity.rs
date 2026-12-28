@@ -322,9 +322,26 @@ impl<T: EntityRef> EntityList<T> {
 /// Stack-backed entity slice for lists of up to 4 elements (most WIR
 /// instructions' operand and result lists), spilling to a `Vec` only
 /// for longer lists.
+#[derive(Clone, Debug)]
 pub enum SmallList<T> {
     Inline([T; 4], usize),
     Heap(Vec<T>),
+}
+
+impl<T: PartialEq> PartialEq for SmallList<T> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        &**self == &**other
+    }
+}
+
+impl<T: Eq> Eq for SmallList<T> {}
+
+impl<T: std::hash::Hash> std::hash::Hash for SmallList<T> {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (**self).hash(state);
+    }
 }
 
 impl<T> std::ops::Deref for SmallList<T> {

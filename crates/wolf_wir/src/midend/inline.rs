@@ -601,7 +601,7 @@ fn decide(
     if size <= th.inline_always {
         return true;
     }
-    let depth = loops.depth.get(&site_block).copied().unwrap_or(0);
+    let depth = loops.depth(site_block);
     let const_args = caller
         .vpool
         .get(caller.insts[call].args)
@@ -925,12 +925,11 @@ fn chain_versions(callee: &Function, chains: &[(Value, TypeId)]) -> Versions {
                 Ver::Val(bp)
             } else {
                 let mut seen: Vec<Ver> = cfg
-                    .preds
-                    .get(&b)
-                    .into_iter()
-                    .flatten()
-                    .filter(|pb| cfg.reachable.contains(pb))
-                    .map(|&pb| v.at_end(pb, k, chains))
+                    .preds(b)
+                    .iter()
+                    .copied()
+                    .filter(|&pb| cfg.is_reachable(pb))
+                    .map(|pb| v.at_end(pb, k, chains))
                     .collect();
                 seen.dedup();
                 match seen.as_slice() {
@@ -990,12 +989,11 @@ fn join_args(
 fn acyclic(f: &Function) -> bool {
     let cfg = analysis::cfg(f);
     let index: HashMap<Block, usize> = cfg.rpo.iter().enumerate().map(|(i, &b)| (b, i)).collect();
-    cfg.rpo.iter().all(|b| {
-        cfg.preds
-            .get(b)
-            .into_iter()
-            .flatten()
-            .filter(|pb| cfg.reachable.contains(pb))
-            .all(|pb| index.get(pb).is_some_and(|&i| i < index[b]))
+    cfg.rpo.iter().all(|&b| {
+        cfg.preds(b)
+            .iter()
+            .copied()
+            .filter(|&pb| cfg.is_reachable(pb))
+            .all(|pb| index.get(&pb).is_some_and(|&i| i < index[&b]))
     })
 }

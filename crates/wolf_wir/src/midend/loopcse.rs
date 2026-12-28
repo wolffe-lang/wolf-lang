@@ -129,7 +129,7 @@ fn shape_of(
         return None;
     }
     // Preheader: unique out-of-loop predecessor, jumping straight in.
-    let preds = cfg.preds.get(&header)?;
+    let preds = cfg.preds(header);
     let outside: Vec<Block> = preds
         .iter()
         .copied()

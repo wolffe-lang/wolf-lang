@@ -143,9 +143,7 @@ pub(crate) fn run(
             let l = &loops.loops[li];
             // Preheader: the unique out-of-loop predecessor of the
             // header, jumping straight at it.
-            let Some(preds) = cfg.preds.get(&l.header) else {
-                continue;
-            };
+            let preds = cfg.preds(l.header);
             let outside: Vec<Block> = preds
                 .iter()
                 .copied()

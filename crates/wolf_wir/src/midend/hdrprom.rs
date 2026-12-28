@@ -409,10 +409,7 @@ fn try_loop(
             .any(|k| matches!(k, CallKind::Boundary { .. }));
 
         // ---- structure: preheader, token threading, exits ----
-        let Some(preds) = cfg.preds.get(&l.header) else {
-            stats.header_bail_shape += 1;
-            continue;
-        };
+        let preds = cfg.preds(l.header);
         let outside: Vec<Block> = preds
             .iter()
             .copied()
@@ -484,7 +481,8 @@ fn try_loop(
                     [t] => t,
                     [] => {
                         // Single in-loop predecessor already walked.
-                        let ps: Vec<Block> = cfg.preds[&b]
+                        let ps: Vec<Block> = cfg
+                            .preds(b)
                             .iter()
                             .copied()
                             .filter(|p| l.blocks.contains(p))
@@ -558,7 +556,7 @@ fn try_loop(
             let mut exit_of: HashMap<Block, Block> = HashMap::new(); // target -> from
             let mut ok = true;
             for &(b, s) in &exits {
-                if cfg.preds.get(&s).map(|p| p.len()) != Some(1) || exit_of.insert(s, b).is_some() {
+                if cfg.preds(s).len() != 1 || exit_of.insert(s, b).is_some() {
                     ok = false;
                     break;
                 }
@@ -687,7 +685,7 @@ fn try_loop(
         let mut block_cell_params: HashMap<Block, HashMap<i64, Value>> = HashMap::new();
         if needs_params {
             for &b in &loop_rpo {
-                let multi = cfg.preds[&b].len() >= 2 || b == l.header;
+                let multi = cfg.preds(b).len() >= 2 || b == l.header;
                 if !multi {
                     continue;
                 }
@@ -717,7 +715,8 @@ fn try_loop(
                 Some(mine) => mine.clone(),
                 None if b == l.header => init.clone(), // un-threaded: constant state
                 None => {
-                    let ps: Vec<Block> = cfg.preds[&b]
+                    let ps: Vec<Block> = cfg
+                        .preds(b)
                         .iter()
                         .copied()
                         .filter(|p| l.blocks.contains(p))
@@ -735,7 +734,8 @@ fn try_loop(
                     .copied()
                     .find(|&v| region_of(f, v) == Some(c))
                     .unwrap_or_else(|| {
-                        let ps: Vec<Block> = cfg.preds[&b]
+                        let ps: Vec<Block> = cfg
+                            .preds(b)
                             .iter()
                             .copied()
                             .filter(|p| l.blocks.contains(p))

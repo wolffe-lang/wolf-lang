@@ -18,10 +18,11 @@
 //! excludes the checked family — the range pass must prove a check
 //! away before it can die).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use crate::facts::Just;
-use crate::ir::{Aux, Block, FuncId, Function, Inst, Module, Value};
+use crate::entity::{EntityRef, SmallList};
+use crate::facts::{FactId, Just};
+use crate::ir::{Aux, Block, FuncId, Function, Inst, Module, Value, ValueDef};
 use crate::ops::{IntCc, Opcode, TrapKind};
 use crate::peephole_rules::{self, Rewrite};
 use crate::types::{TypeId, TypeInterner};
@@ -39,12 +40,20 @@ pub(crate) fn run(
 ) -> Result<bool, VerifyError> {
     let iters = th.simplify_iters;
     run_managed(m, fid, "simplify", verify_each, |f, view, ctx| {
+        let mut fact_idx = FactIndex::new(f, stats);
         let mut changed = false;
         for _ in 0..iters {
-            let mut round = false;
-            round |= gvn_fold_round(f, view.types, ctx, stats);
-            round |= trivial_params(f, ctx, stats);
-            round |= dce(f, ctx, stats);
+            let (gvn_changed, branch_folded, cfg) =
+                gvn_fold_round(f, view.types, ctx, &mut fact_idx, stats);
+            let mut round = gvn_changed;
+            round |= trivial_params(
+                f,
+                (!branch_folded).then_some(&cfg),
+                ctx,
+                &mut fact_idx,
+                stats,
+            );
+            round |= dce(f, ctx, &mut fact_idx, stats);
             changed |= round;
             if !round {
                 break;
@@ -54,19 +63,68 @@ pub(crate) fn run(
     })
 }
 
+/// Subject-indexed fact lookup and guard-value membership built once per
+/// `simplify::run` invocation.
+struct FactIndex {
+    by_subject: HashMap<Value, Vec<FactId>>,
+    guards: Vec<bool>,
+}
+
+impl FactIndex {
+    fn new(f: &Function, stats: &mut OptStats) -> Self {
+        if f.facts.is_empty() {
+            return Self {
+                by_subject: HashMap::new(),
+                guards: Vec::new(),
+            };
+        }
+        stats.fact_retire_scans += f.facts.len();
+        let mut by_subject: HashMap<Value, Vec<FactId>> = HashMap::new();
+        let mut guards = vec![false; f.values.len()];
+        for (id, fd) in f.facts.iter() {
+            by_subject.entry(fd.kind.subject()).or_default().push(id);
+            if let Just::Guard(g) = fd.just
+                && g.index() < guards.len()
+            {
+                guards[g.index()] = true;
+            }
+        }
+        Self { by_subject, guards }
+    }
+
+    #[inline]
+    fn is_guard(&self, v: Value) -> bool {
+        !self.guards.is_empty() && self.guards.get(v.index()).copied().unwrap_or(false)
+    }
+
+    /// Retire all facts whose subject is `v` (`ValueDeleted`).
+    #[inline]
+    fn retire(&mut self, v: Value, ctx: &mut PassCtx, stats: &mut OptStats) {
+        if self.by_subject.is_empty() {
+            return;
+        }
+        if let Some(ids) = self.by_subject.remove(&v) {
+            stats.fact_retire_scans += ids.len();
+            for id in ids {
+                ctx.invalidate(id, Invalidation::ValueDeleted);
+            }
+        }
+    }
+}
+
 /// GVN key: opcode + resolved operands + payload + result types (the
 /// types disambiguate `iconst.i32 0` from `iconst.i64 0` and the
-/// conversion family).
+/// conversion family). Stack-backed for up to 4 operands/results.
 #[derive(PartialEq, Eq, Hash)]
 struct Key {
     op: Opcode,
-    args: Vec<Value>,
+    args: SmallList<Value>,
     aux: AuxKey,
-    result_tys: Vec<TypeId>,
+    result_tys: SmallList<TypeId>,
 }
 
 /// `Aux` with edge payloads excluded (terminators are never GVN'd).
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum AuxKey {
     None,
     Int(i64),
@@ -76,10 +134,14 @@ enum AuxKey {
     FloatCc(crate::ops::FloatCc),
     Scale(u64),
     Data(u32),
-    Callee(String),
+    Callee(u32),
 }
 
-fn aux_key(f: &Function, aux: Aux) -> Option<AuxKey> {
+fn aux_key(
+    f: &Function,
+    aux: Aux,
+    callee_ids: &mut HashMap<String, u32>,
+) -> Option<AuxKey> {
     Some(match aux {
         Aux::None => AuxKey::None,
         Aux::Int(n) => AuxKey::Int(n),
@@ -91,7 +153,17 @@ fn aux_key(f: &Function, aux: Aux) -> Option<AuxKey> {
         Aux::Data(d) => AuxKey::Data(d),
         // `func.addr` payload: keyed by callee NAME (ExtFunc ids are
         // function-local but names are the identity).
-        Aux::Callee(ef) => AuxKey::Callee(f.ext_funcs[ef].name.clone()),
+        Aux::Callee(ef) => {
+            let name = f.ext_funcs[ef].name.as_str();
+            let id = if let Some(&id) = callee_ids.get(name) {
+                id
+            } else {
+                let next = callee_ids.len() as u32;
+                callee_ids.insert(name.to_string(), next);
+                next
+            };
+            AuxKey::Callee(id)
+        }
         // A `call.ind` is a call — no value key, never merged.
         Aux::Sig(..) | Aux::Jump(..) | Aux::Br(..) | Aux::Trap(..) => return None,
     })
@@ -109,62 +181,58 @@ enum Fold {
 }
 
 /// One eager rewrite round over the dominator-tree preorder.
+/// Returns `(changed, branch_folded, cfg)`.
 fn gvn_fold_round(
     f: &mut Function,
     types: &TypeInterner,
     ctx: &mut PassCtx,
+    fact_idx: &mut FactIndex,
     stats: &mut OptStats,
-) -> bool {
+) -> (bool, bool, analysis::Cfg) {
     let cfg = analysis::cfg(f);
     let doms = analysis::dominators(&cfg);
-    // Dominator-tree preorder: RPO filtered to a DFS over idom children
-    // (RPO itself is a valid preorder for dominance-scoped tables:
-    // every dominator precedes its dominated blocks in RPO).
-    let order = cfg.rpo.clone();
-    let mut table: HashMap<Key, Vec<Value>> = HashMap::new();
-    let mut owner: HashMap<Value, Block> = HashMap::new(); // first result -> defining block
-    let mut repl: HashMap<Value, Value> = HashMap::new();
+    // Dominator-tree preorder: RPO itself is a valid preorder for
+    // dominance-scoped tables (every dominator precedes its dominated
+    // blocks in RPO).
+    let mut table: HashMap<Key, (Block, SmallList<Value>)> = HashMap::new();
+    let mut callee_ids: HashMap<String, u32> = HashMap::new();
+    let mut repl = vec![u32::MAX; f.values.len()];
+    let mut has_repl = false;
     let mut changed = false;
-    // A guard a fact cites feeds exactly one branch, and the verifier
-    // holds it to that. Two equal guards in one chain would merge into a
-    // value feeding two, so a cited guard is never numbered: neither
-    // replaced nor offered as a replacement (wolf-lang#1188).
-    let guards: HashSet<Value> = f
-        .facts
-        .values()
-        .filter_map(|fd| match fd.just {
-            Just::Guard(g) => Some(g),
-            _ => None,
-        })
-        .collect();
+    let mut branch_folded = false;
 
-    for &b in &order {
-        let insts = f.blocks[b].insts.clone();
+    for bi in 0..cfg.rpo.len() {
+        let b = cfg.rpo[bi];
+        let insts = std::mem::take(&mut f.blocks[b].insts);
         let mut kept: Vec<Inst> = Vec::with_capacity(insts.len());
         let mut trap: Option<TrapKind> = None;
         for inst in insts {
             // Resolve operands through the replacement map, in place.
-            let args_list = f.insts[inst].args;
-            for (i, v) in f.vpool.get(args_list).into_iter().enumerate() {
-                let r = analysis::resolve(&repl, v);
-                if r != v {
-                    f.vpool.set(args_list, i, r);
-                    changed = true;
+            if has_repl {
+                let args_list = f.insts[inst].args;
+                for i in 0..args_list.len() {
+                    let v = f.vpool.at(args_list, i);
+                    let r = analysis::resolve_dense(&repl, v);
+                    if r != v {
+                        f.vpool.set(args_list, i, r);
+                        changed = true;
+                    }
                 }
-            }
-            match f.insts[inst].aux {
-                Aux::Jump(bc) => resolve_edge(f, bc, &repl, &mut changed),
-                Aux::Br(t, e) => {
-                    resolve_edge(f, t, &repl, &mut changed);
-                    resolve_edge(f, e, &repl, &mut changed);
+                match f.insts[inst].aux {
+                    Aux::Jump(bc) => resolve_edge_dense(f, bc, &repl, &mut changed),
+                    Aux::Br(t, e) => {
+                        resolve_edge_dense(f, t, &repl, &mut changed);
+                        resolve_edge_dense(f, e, &repl, &mut changed);
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
             let op = f.insts[inst].op;
             if op.is_terminator() {
                 if fold_branch(f, inst) {
                     stats.branch_folds += 1;
                     changed = true;
+                    branch_folded = true;
                 }
                 kept.push(inst);
                 continue;
@@ -187,9 +255,10 @@ fn gvn_fold_round(
                     continue;
                 }
                 Fold::Value(v) => {
-                    let res = f.vpool.get(f.insts[inst].results);
-                    repl.insert(res[0], v);
-                    retire_value_facts(f, res[0], ctx, stats);
+                    let res0 = f.vpool.at(f.insts[inst].results, 0);
+                    repl[res0.index()] = v.as_u32();
+                    has_repl = true;
+                    fact_idx.retire(res0, ctx, stats);
                     stats.folds += 1;
                     changed = true;
                     continue; // inst dropped
@@ -198,29 +267,34 @@ fn gvn_fold_round(
                     trap = Some(kind);
                     stats.folds += 1;
                     changed = true;
+                    branch_folded = true;
                     break; // the block ends here
                 }
                 Fold::None => {}
             }
             // (2) The declarative identity table (one table, eager).
-            let args = f.vpool.get(f.insts[inst].args);
-            if args.len() == 2 {
-                let same = args[0] == args[1];
-                let lc = analysis::const_int(f, args[0]);
-                let rc = analysis::const_int(f, args[1]);
+            let args_list = f.insts[inst].args;
+            if args_list.len() == 2 {
+                let a0 = f.vpool.at(args_list, 0);
+                let a1 = f.vpool.at(args_list, 1);
+                let same = a0 == a1;
+                let lc = analysis::const_int(f, a0);
+                let rc = analysis::const_int(f, a1);
                 if let Some(rw) = peephole_rules::match_rules(op, same, lc, rc) {
-                    let res = f.vpool.get(f.insts[inst].results);
+                    let res0 = f.vpool.at(f.insts[inst].results, 0);
                     match rw {
                         Rewrite::Lhs => {
-                            repl.insert(res[0], args[0]);
-                            retire_value_facts(f, res[0], ctx, stats);
+                            repl[res0.index()] = a0.as_u32();
+                            has_repl = true;
+                            fact_idx.retire(res0, ctx, stats);
                             stats.rule_hits += 1;
                             changed = true;
                             continue;
                         }
                         Rewrite::Rhs => {
-                            repl.insert(res[0], args[1]);
-                            retire_value_facts(f, res[0], ctx, stats);
+                            repl[res0.index()] = a1.as_u32();
+                            has_repl = true;
+                            fact_idx.retire(res0, ctx, stats);
                             stats.rule_hits += 1;
                             changed = true;
                             continue;
@@ -261,37 +335,46 @@ fn gvn_fold_round(
             // (3) Dominator-scoped value numbering over pure ops.
             let op = f.insts[inst].op; // may have been morphed above
             if analysis::is_gvn_pure(op)
-                && let Some(ak) = aux_key(f, f.insts[inst].aux)
+                && let Some(ak) = aux_key(f, f.insts[inst].aux, &mut callee_ids)
             {
-                let res = f.vpool.get(f.insts[inst].results);
-                if guards.contains(&res[0]) {
+                let res_list = f.insts[inst].results;
+                let res0 = f.vpool.at(res_list, 0);
+                if fact_idx.is_guard(res0) {
                     kept.push(inst);
                     continue;
                 }
+                let result_tys: SmallList<TypeId> = if res_list.len() <= 4 {
+                    let mut buf = [TypeId::new(0); 4];
+                    for (i, v) in f.vpool.iter(res_list).enumerate() {
+                        buf[i] = f.value_ty(v);
+                    }
+                    SmallList::Inline(buf, res_list.len())
+                } else {
+                    SmallList::Heap(f.vpool.iter(res_list).map(|v| f.value_ty(v)).collect())
+                };
                 let key = Key {
                     op,
-                    args: f.vpool.get(f.insts[inst].args),
+                    args: f.vpool.small(f.insts[inst].args),
                     aux: ak,
-                    result_tys: res.iter().map(|&v| f.value_ty(v)).collect(),
+                    result_tys,
                 };
-                if let Some(prev) = table.get(&key) {
+                if let Some(&(pb, ref prev)) = table.get(&key) {
                     // A hit only counts when the previous definition
                     // dominates this use site (RPO order guarantees
                     // dominators come first, not that every earlier
                     // block dominates).
-                    let pb = owner[&prev[0]];
                     if doms.dominates(pb, b) {
-                        for (&old, &new) in res.iter().zip(prev) {
-                            repl.insert(old, new);
-                            retire_value_facts(f, old, ctx, stats);
+                        for (old, &new) in f.vpool.iter(res_list).zip(prev.iter()) {
+                            repl[old.index()] = new.as_u32();
+                            fact_idx.retire(old, ctx, stats);
                         }
+                        has_repl = true;
                         stats.gvn_hits += 1;
                         changed = true;
                         continue;
                     }
                 }
-                table.insert(key, res.clone());
-                owner.insert(res[0], b);
+                table.insert(key, (b, f.vpool.small(res_list)));
             }
             kept.push(inst);
         }
@@ -300,39 +383,24 @@ fn gvn_fold_round(
             f.append_inst(b, Opcode::Trap, &[], &[], Aux::Trap(kind));
         }
     }
-    if !repl.is_empty() {
-        analysis::replace_uses(f, &repl);
+    if has_repl {
+        analysis::replace_uses_dense(f, &repl);
     }
-    changed
+    (changed, branch_folded, cfg)
 }
 
-fn resolve_edge(
+fn resolve_edge_dense(
     f: &mut Function,
     bc: crate::ir::BlockCall,
-    repl: &HashMap<Value, Value>,
+    repl: &[u32],
     changed: &mut bool,
 ) {
-    for (i, v) in f.vpool.get(bc.args).into_iter().enumerate() {
-        let r = analysis::resolve(repl, v);
+    for i in 0..bc.args.len() {
+        let v = f.vpool.at(bc.args, i);
+        let r = analysis::resolve_dense(repl, v);
         if r != v {
             f.vpool.set(bc.args, i, r);
             *changed = true;
-        }
-    }
-}
-
-/// The pass is retiring `v`: its definition goes away, and the facts
-/// about it go too (a replacement value carries its own). `ValueDeleted`
-/// says a fact's SUBJECT is gone, so only facts whose subject is `v` are
-/// claimed. A fact that names `v` in another role (a `noalias`'s second
-/// pointer, a scaled deref's count, a cited op) still has a live subject:
-/// compaction drops it for its dead operand, and claiming it here would
-/// be false (wolf-lang#1188).
-fn retire_value_facts(f: &Function, v: Value, ctx: &mut PassCtx, stats: &mut OptStats) {
-    stats.fact_retire_scans += f.facts.len();
-    for id in super::facts_on(f, v) {
-        if f.facts[id].kind.subject() == v {
-            ctx.invalidate(id, Invalidation::ValueDeleted);
         }
     }
 }
@@ -353,8 +421,8 @@ fn morph_const(f: &mut Function, inst: Inst, aux: Aux, op: Opcode) {
 /// a product arm's folded `!cond` — must not mint an `iconst.bool`,
 /// which the verifier rejects).
 fn morph_int_const(f: &mut Function, inst: Inst, n: i64) {
-    let res = f.vpool.get(f.insts[inst].results);
-    if f.value_ty(res[0]) == crate::types::BOOL {
+    let res0 = f.vpool.at(f.insts[inst].results, 0);
+    if f.value_ty(res0) == crate::types::BOOL {
         morph_const(f, inst, Aux::Bool(n != 0), Opcode::Bconst);
     } else {
         morph_const(f, inst, Aux::Int(n), Opcode::Iconst);
@@ -367,8 +435,8 @@ fn fold_branch(f: &mut Function, inst: Inst) -> bool {
     let Aux::Br(t, e) = f.insts[inst].aux else {
         return false;
     };
-    let args = f.vpool.get(f.insts[inst].args);
-    let taken = match analysis::const_bool(f, args[0]) {
+    let cond = f.vpool.at(f.insts[inst].args, 0);
+    let taken = match analysis::const_bool(f, cond) {
         Some(true) => t,
         Some(false) => e,
         None => {
@@ -404,10 +472,12 @@ fn wrap_to(v: i128, bits: u32) -> i64 {
 /// on provable overflow; float identities are never speculated.
 fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
     let data = &f.insts[inst];
-    let args = f.vpool.get(data.args);
-    let results = f.vpool.get(data.results);
+    let args = data.args;
+    let results = data.results;
+    let arg = |i: usize| f.vpool.at(args, i);
+    let res0 = || f.vpool.at(results, 0);
     let cst = |v: Value| analysis::const_int(f, v);
-    let ints = || -> Option<(i64, i64)> { Some((cst(args[0])?, cst(args[1])?)) };
+    let ints = || -> Option<(i64, i64)> { Some((cst(arg(0))?, cst(arg(1))?)) };
     let bits_of = |v: Value| types.int_bits(f.value_ty(v));
     let bounds_of = |v: Value| types.int_bounds(f.value_ty(v));
     match data.op {
@@ -420,7 +490,7 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
                 Opcode::IsubChk => (a as i128) - (b as i128),
                 _ => (a as i128) * (b as i128),
             };
-            let (lo, hi) = bounds_of(results[0]).expect("int op");
+            let (lo, hi) = bounds_of(res0()).expect("int op");
             if r < lo || r > hi {
                 Fold::Trap(TrapKind::Overflow)
             } else {
@@ -428,13 +498,13 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
             }
         }
         Opcode::IdivChk | Opcode::IremChk => {
-            if cst(args[1]) == Some(0) {
+            if cst(arg(1)) == Some(0) {
                 return Fold::Trap(TrapKind::DivZero);
             }
             let Some((a, b)) = ints() else {
                 return Fold::None;
             };
-            let (lo, _) = bounds_of(results[0]).expect("int op");
+            let (lo, _) = bounds_of(res0()).expect("int op");
             if (a as i128) == lo && b == -1 {
                 return Fold::Trap(TrapKind::Overflow);
             }
@@ -445,13 +515,13 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
             })
         }
         Opcode::UaddChk | Opcode::UsubChk | Opcode::UmulChk | Opcode::UdivChk | Opcode::UremChk => {
-            if matches!(data.op, Opcode::UdivChk | Opcode::UremChk) && cst(args[1]) == Some(0) {
+            if matches!(data.op, Opcode::UdivChk | Opcode::UremChk) && cst(arg(1)) == Some(0) {
                 return Fold::Trap(TrapKind::DivZero);
             }
             let Some((a, b)) = ints() else {
                 return Fold::None;
             };
-            let bits = bits_of(results[0]).expect("int op");
+            let bits = bits_of(res0()).expect("int op");
             let mask: u128 = if bits >= 64 {
                 u64::MAX as u128
             } else {
@@ -488,7 +558,7 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
             let Some((a, b)) = ints() else {
                 return Fold::None;
             };
-            let bits = bits_of(results[0]).expect("int op");
+            let bits = bits_of(res0()).expect("int op");
             let r = match data.op {
                 Opcode::IaddWrap => (a as i128).wrapping_add(b as i128),
                 Opcode::IsubWrap => (a as i128).wrapping_sub(b as i128),
@@ -500,7 +570,7 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
             let Some((a, b)) = ints() else {
                 return Fold::None;
             };
-            let (lo, hi) = bounds_of(results[0]).expect("int op");
+            let (lo, hi) = bounds_of(res0()).expect("int op");
             let r = match data.op {
                 Opcode::IaddSat => (a as i128) + (b as i128),
                 Opcode::IsubSat => (a as i128) - (b as i128),
@@ -522,7 +592,7 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
             let Some((a, b)) = ints() else {
                 return Fold::None;
             };
-            let bits = bits_of(results[0]).expect("int op");
+            let bits = bits_of(res0()).expect("int op");
             let sh = (b as u32) & (bits - 1);
             Fold::Int(match data.op {
                 Opcode::Shl => wrap_to((a as i128) << sh, bits),
@@ -560,15 +630,15 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
         }
         Opcode::Sext => {
             // `iconst` payloads are sign-extended already.
-            match cst(args[0]) {
+            match cst(arg(0)) {
                 Some(n) => Fold::Int(n),
                 None => Fold::None,
             }
         }
         Opcode::Zext => {
-            let n = cst(args[0]);
-            let Some(n) = n else { return Fold::None };
-            let sbits = bits_of(args[0]).expect("int op");
+            let a0 = arg(0);
+            let Some(n) = cst(a0) else { return Fold::None };
+            let sbits = bits_of(a0).expect("int op");
             let mask = if sbits >= 64 {
                 u64::MAX
             } else {
@@ -577,10 +647,10 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
             Fold::Int(((n as u64) & mask) as i64)
         }
         Opcode::Itrunc => {
-            let Some(n) = cst(args[0]) else {
+            let Some(n) = cst(arg(0)) else {
                 return Fold::None;
             };
-            let bits = bits_of(results[0]).expect("int op");
+            let bits = bits_of(res0()).expect("int op");
             Fold::Int(wrap_to(n as i128, bits))
         }
         Opcode::AggGet => {
@@ -588,15 +658,14 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
             let Aux::Int(k) = data.aux else {
                 return Fold::None;
             };
-            let Some(src) = analysis::def_inst(f, args[0]) else {
+            let Some(src) = analysis::def_inst(f, arg(0)) else {
                 return Fold::None;
             };
             if f.insts[src].op != Opcode::AggMake {
                 return Fold::None;
             }
-            let fields = f.vpool.get(f.insts[src].args);
-            match fields.get(k as usize) {
-                Some(&v) => Fold::Value(v),
+            match f.vpool.get_at(f.insts[src].args, k as usize) {
+                Some(v) => Fold::Value(v),
                 None => Fold::None,
             }
         }
@@ -604,19 +673,19 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
             // `union.view` of a visible `union.make` of the SAME member
             // type → the member value (wolf-lang#870). Another member's view
             // reads the bytes as written and never folds.
-            let Some(src) = analysis::def_inst(f, args[0]) else {
+            let Some(src) = analysis::def_inst(f, arg(0)) else {
                 return Fold::None;
             };
             if f.insts[src].op != Opcode::UnionMake {
                 return Fold::None;
             }
-            match f.vpool.get(f.insts[src].args).first() {
-                Some(&v) if f.value_ty(v) == f.value_ty(results[0]) => Fold::Value(v),
+            match f.vpool.first(f.insts[src].args) {
+                Some(v) if f.value_ty(v) == f.value_ty(res0()) => Fold::Value(v),
                 _ => Fold::None,
             }
         }
         Opcode::EuIsErr => {
-            let Some(src) = analysis::def_inst(f, args[0]) else {
+            let Some(src) = analysis::def_inst(f, arg(0)) else {
                 return Fold::None;
             };
             match f.insts[src].op {
@@ -626,29 +695,29 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
             }
         }
         Opcode::EuOk => {
-            let Some(src) = analysis::def_inst(f, args[0]) else {
+            let Some(src) = analysis::def_inst(f, arg(0)) else {
                 return Fold::None;
             };
             if f.insts[src].op != Opcode::EuMakeOk {
                 return Fold::None;
             }
-            match f.vpool.get(f.insts[src].args).first() {
-                Some(&v) => Fold::Value(v),
+            match f.vpool.first(f.insts[src].args) {
+                Some(v) => Fold::Value(v),
                 None => Fold::None,
             }
         }
         Opcode::EuErr => {
-            let Some(src) = analysis::def_inst(f, args[0]) else {
+            let Some(src) = analysis::def_inst(f, arg(0)) else {
                 return Fold::None;
             };
             if f.insts[src].op != Opcode::EuMakeErr {
                 return Fold::None;
             }
-            let mk = f.vpool.get(f.insts[src].args);
+            let mk = f.insts[src].args;
             match data.aux {
-                Aux::None => Fold::Value(mk[0]),
-                Aux::Int(k) => match mk.get(k as usize + 1) {
-                    Some(&v) => Fold::Value(v),
+                Aux::None => Fold::Value(f.vpool.at(mk, 0)),
+                Aux::Int(k) => match f.vpool.get_at(mk, k as usize + 1) {
+                    Some(v) => Fold::Value(v),
                     None => Fold::None,
                 },
                 _ => Fold::None,
@@ -661,142 +730,213 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
 /// Braun-style trivial block-parameter removal: a non-entry parameter
 /// whose incoming arguments are all one value (or the parameter
 /// itself, on self edges) IS that value.
-fn trivial_params(f: &mut Function, ctx: &mut PassCtx, stats: &mut OptStats) -> bool {
-    let cfg = analysis::cfg(f);
+fn trivial_params(
+    f: &mut Function,
+    existing_cfg: Option<&analysis::Cfg>,
+    ctx: &mut PassCtx,
+    fact_idx: &mut FactIndex,
+    stats: &mut OptStats,
+) -> bool {
+    let entry = f.entry();
+    let has_non_entry_params = f
+        .layout
+        .iter()
+        .any(|&b| Some(b) != entry && !f.blocks[b].params.is_empty());
+    if !has_non_entry_params {
+        return false;
+    }
+    let owned_cfg;
+    let cfg = match existing_cfg {
+        Some(c) => c,
+        None => {
+            owned_cfg = analysis::cfg(f);
+            &owned_cfg
+        }
+    };
+    #[derive(Clone, Copy)]
+    enum Incoming {
+        Empty,
+        One(Value),
+        Many,
+    }
     let mut changed = false;
+    let mut param_off = vec![0usize; f.blocks.len()];
+    let mut states: Vec<(bool, Incoming)> = Vec::new();
+    let mut repl = vec![u32::MAX; f.values.len()];
+    let mut drop_by_block: HashMap<Block, Vec<usize>> = HashMap::new();
+    let mut kept_buf: Vec<Value> = Vec::new();
     loop {
-        // (block, param index) -> unique incoming value, if trivial.
-        let mut incoming: HashMap<(Block, usize), HashSet<Value>> = HashMap::new();
+        let mut total_params = 0usize;
+        for &b in &cfg.rpo {
+            if Some(b) == entry {
+                continue;
+            }
+            let n = f.blocks[b].params.len();
+            if n > 0 {
+                param_off[b.index()] = total_params;
+                total_params += n;
+            }
+        }
+        if total_params == 0 {
+            return changed;
+        }
+        states.clear();
+        states.resize(total_params, (false, Incoming::Empty));
         for &b in &cfg.rpo {
             let Some(&term) = f.blocks[b].insts.last() else {
                 continue;
             };
-            let mut edges = Vec::new();
+            let mut observe = |bc: crate::ir::BlockCall| {
+                if !cfg.is_reachable(bc.block) || Some(bc.block) == entry {
+                    return;
+                }
+                let bparams = f.blocks[bc.block].params;
+                if bparams.is_empty() {
+                    return;
+                }
+                let base = param_off[bc.block.index()];
+                for (i, v) in f.vpool.iter(bc.args).enumerate() {
+                    let p = f.vpool.at(bparams, i);
+                    let slot = &mut states[base + i];
+                    slot.0 = true;
+                    if v != p {
+                        slot.1 = match slot.1 {
+                            Incoming::Empty => Incoming::One(v),
+                            Incoming::One(prev) if prev == v => Incoming::One(prev),
+                            _ => Incoming::Many,
+                        };
+                    }
+                }
+            };
             match f.insts[term].aux {
-                Aux::Jump(bc) => edges.push(bc),
+                Aux::Jump(bc) => observe(bc),
                 Aux::Br(t, e) => {
-                    edges.push(t);
-                    edges.push(e);
+                    observe(t);
+                    observe(e);
                 }
                 _ => {}
             }
-            for bc in edges {
-                if !cfg.reachable.contains(&bc.block) {
-                    continue;
-                }
-                for (i, v) in f.vpool.get(bc.args).into_iter().enumerate() {
-                    incoming.entry((bc.block, i)).or_default().insert(v);
-                }
-            }
         }
-        let mut repl: HashMap<Value, Value> = HashMap::new();
-        let mut drop_param: Vec<(Block, usize)> = Vec::new();
+        drop_by_block.clear();
+        let mut any_trivial = false;
+        let mut repl_keys: Vec<Value> = Vec::new();
         for &b in &cfg.rpo {
-            if Some(b) == f.entry() {
+            if Some(b) == entry {
                 continue;
             }
-            let params = f.block_params(b);
-            for (i, &p) in params.iter().enumerate() {
-                let Some(vals) = incoming.get(&(b, i)) else {
-                    continue;
-                };
-                let mut others: Vec<Value> = vals.iter().copied().filter(|&v| v != p).collect();
-                others.sort();
-                others.dedup();
-                if others.len() == 1 && !vals.is_empty() {
-                    repl.insert(p, others[0]);
-                    drop_param.push((b, i));
+            let bparams = f.blocks[b].params;
+            if bparams.is_empty() {
+                continue;
+            }
+            let base = param_off[b.index()];
+            for i in 0..bparams.len() {
+                let (seen_any, st) = states[base + i];
+                if seen_any && let Incoming::One(rep) = st {
+                    let p = f.vpool.at(bparams, i);
+                    repl[p.index()] = rep.as_u32();
+                    repl_keys.push(p);
+                    drop_by_block.entry(b).or_default().push(i);
+                    any_trivial = true;
                 }
             }
         }
-        if repl.is_empty() {
+        if !any_trivial {
             return changed;
         }
         // Remove the parameters and shrink every incoming edge.
-        drop_param.sort();
-        let mut drop_by_block: HashMap<Block, Vec<usize>> = HashMap::new();
-        for (b, i) in drop_param {
-            drop_by_block.entry(b).or_default().push(i);
-        }
         for (&b, idxs) in &drop_by_block {
-            let params = f.block_params(b);
-            let kept: Vec<Value> = params
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| !idxs.contains(i))
-                .map(|(_, &v)| v)
-                .collect();
-            f.blocks[b].params = f.vpool.intern(&kept);
-            for (i, &p) in params.iter().enumerate() {
-                if idxs.contains(&i) {
+            let bparams = f.blocks[b].params;
+            kept_buf.clear();
+            let mut drop_cursor = 0usize;
+            for i in 0..bparams.len() {
+                let p = f.vpool.at(bparams, i);
+                if drop_cursor < idxs.len() && idxs[drop_cursor] == i {
+                    drop_cursor += 1;
                     stats.trivial_params += 1;
-                    retire_value_facts(f, p, ctx, stats);
+                    fact_idx.retire(p, ctx, stats);
+                } else {
+                    kept_buf.push(p);
                 }
-                let _ = p;
             }
+            f.blocks[b].params = f.vpool.intern(&kept_buf);
         }
         // Rebuild every edge into the shrunken blocks.
-        let blocks: Vec<Block> = f.layout.clone();
-        for b in blocks {
+        for bi in 0..f.layout.len() {
+            let b = f.layout[bi];
             let Some(&term) = f.blocks[b].insts.last() else {
                 continue;
             };
-            let rebuild = |f: &mut Function, bc: crate::ir::BlockCall| -> crate::ir::BlockCall {
+            let rebuild = |f: &mut Function,
+                           bc: crate::ir::BlockCall,
+                           buf: &mut Vec<Value>|
+             -> crate::ir::BlockCall {
                 match drop_by_block.get(&bc.block) {
                     None => bc,
                     Some(idxs) => {
-                        let kept: Vec<Value> = f
-                            .vpool
-                            .get(bc.args)
-                            .into_iter()
-                            .enumerate()
-                            .filter(|(i, _)| !idxs.contains(i))
-                            .map(|(_, v)| v)
-                            .collect();
-                        f.block_call(bc.block, &kept)
+                        buf.clear();
+                        let mut drop_cursor = 0usize;
+                        for i in 0..bc.args.len() {
+                            if drop_cursor < idxs.len() && idxs[drop_cursor] == i {
+                                drop_cursor += 1;
+                            } else {
+                                buf.push(f.vpool.at(bc.args, i));
+                            }
+                        }
+                        f.block_call(bc.block, buf)
                     }
                 }
             };
             match f.insts[term].aux {
                 Aux::Jump(bc) => {
-                    let nbc = rebuild(f, bc);
+                    let nbc = rebuild(f, bc, &mut kept_buf);
                     f.insts[term].aux = Aux::Jump(nbc);
                 }
                 Aux::Br(t, e) => {
-                    let nt = rebuild(f, t);
-                    let ne = rebuild(f, e);
+                    let nt = rebuild(f, t, &mut kept_buf);
+                    let ne = rebuild(f, e, &mut kept_buf);
                     f.insts[term].aux = Aux::Br(nt, ne);
                 }
                 _ => {}
             }
         }
-        analysis::replace_uses(f, &repl);
+        analysis::replace_uses_dense(f, &repl);
+        for p in repl_keys {
+            repl[p.index()] = u32::MAX;
+        }
         changed = true;
         // A removed parameter can make another trivial; loop.
     }
 }
 
 /// Trap-free dead-code elimination: remove pure, non-trapping
-/// instructions whose results are all unused. Never touches the
-/// checked family (X3: a dead check still checks).
-fn dce(f: &mut Function, ctx: &mut PassCtx, stats: &mut OptStats) -> bool {
-    let mut uses: HashMap<Value, usize> = HashMap::new();
-    let blocks: Vec<Block> = f.layout.clone();
-    for &b in &blocks {
+/// instructions whose results are all unused, using dense use counts
+/// and an O(N) worklist. Never touches the checked family (X3: a dead
+/// check still checks).
+fn dce(
+    f: &mut Function,
+    ctx: &mut PassCtx,
+    fact_idx: &mut FactIndex,
+    stats: &mut OptStats,
+) -> bool {
+    let mut uses = vec![0u32; f.values.len()];
+    let mut in_layout = vec![false; f.insts.len()];
+    for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
-            for v in f.vpool.get(f.insts[inst].args) {
-                *uses.entry(v).or_insert(0) += 1;
+            in_layout[inst.index()] = true;
+            let data = &f.insts[inst];
+            for v in f.vpool.iter(data.args) {
+                uses[v.index()] += 1;
             }
-            match f.insts[inst].aux {
+            match data.aux {
                 Aux::Jump(bc) => {
-                    for v in f.vpool.get(bc.args) {
-                        *uses.entry(v).or_insert(0) += 1;
+                    for v in f.vpool.iter(bc.args) {
+                        uses[v.index()] += 1;
                     }
                 }
                 Aux::Br(t, e) => {
                     for bc in [t, e] {
-                        for v in f.vpool.get(bc.args) {
-                            *uses.entry(v).or_insert(0) += 1;
+                        for v in f.vpool.iter(bc.args) {
+                            uses[v.index()] += 1;
                         }
                     }
                 }
@@ -804,44 +944,50 @@ fn dce(f: &mut Function, ctx: &mut PassCtx, stats: &mut OptStats) -> bool {
             }
         }
     }
-    let mut changed = false;
-    // Iterate to a local fixpoint: removing an instruction may kill
-    // its operands' last uses.
-    loop {
-        let mut removed_any = false;
-        for &b in blocks.iter().rev() {
-            let insts = f.blocks[b].insts.clone();
-            let mut kept = Vec::with_capacity(insts.len());
-            for inst in insts {
-                stats.dce_inst_visits += 1;
-                let op = f.insts[inst].op;
-                let results = f.vpool.get(f.insts[inst].results);
-                let dead = is_removable(op)
-                    && !results.is_empty()
-                    && results
-                        .iter()
-                        .all(|v| uses.get(v).copied().unwrap_or(0) == 0);
-                if dead {
-                    for v in f.vpool.get(f.insts[inst].args) {
-                        if let Some(c) = uses.get_mut(&v) {
-                            *c = c.saturating_sub(1);
-                        }
-                    }
-                    for &v in &results {
-                        retire_value_facts(f, v, ctx, stats);
-                    }
-                    stats.dce_removed += 1;
-                    removed_any = true;
-                    changed = true;
-                } else {
-                    kept.push(inst);
-                }
+    let can_remove = |f: &Function, inst: Inst, uses: &[u32]| -> bool {
+        let data = &f.insts[inst];
+        is_removable(data.op)
+            && !data.results.is_empty()
+            && f.vpool.iter(data.results).all(|v| uses[v.index()] == 0)
+    };
+    let mut dead_inst = vec![false; f.insts.len()];
+    let mut worklist: Vec<Inst> = Vec::new();
+    for &b in f.layout.iter().rev() {
+        for &inst in f.blocks[b].insts.iter().rev() {
+            stats.dce_inst_visits += 1;
+            if can_remove(f, inst, &uses) {
+                dead_inst[inst.index()] = true;
+                worklist.push(inst);
             }
-            f.blocks[b].insts = kept;
-        }
-        if !removed_any {
-            break;
         }
     }
-    changed
+    if worklist.is_empty() {
+        return false;
+    }
+    while let Some(inst) = worklist.pop() {
+        let data = &f.insts[inst];
+        for v in f.vpool.iter(data.results) {
+            fact_idx.retire(v, ctx, stats);
+        }
+        stats.dce_removed += 1;
+        for a in f.vpool.iter(data.args) {
+            let c = &mut uses[a.index()];
+            *c = c.saturating_sub(1);
+            if *c == 0
+                && let ValueDef::Result(def_i, _) = f.values[a].def
+                && in_layout[def_i.index()]
+                && !dead_inst[def_i.index()]
+                && can_remove(f, def_i, &uses)
+            {
+                stats.dce_inst_visits += 1;
+                dead_inst[def_i.index()] = true;
+                worklist.push(def_i);
+            }
+        }
+    }
+    for bi in 0..f.layout.len() {
+        let b = f.layout[bi];
+        f.blocks[b].insts.retain(|i| !dead_inst[i.index()]);
+    }
+    true
 }
