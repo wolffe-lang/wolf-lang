@@ -368,6 +368,8 @@ pub struct OptStats {
     pub hdrprom_block_visits: usize,
     /// Work steps in `loopcse` (header ordering, pair checks, and body matching).
     pub loopcse_steps: usize,
+    /// Instruction visits performed during region analysis and promotion in `sink`.
+    pub sink_inst_scans: usize,
     /// Instruction visits performed by `simplify::dce`.
     pub dce_inst_visits: usize,
     /// Fact entries scanned while retiring value facts in `simplify`.

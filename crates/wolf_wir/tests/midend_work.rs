@@ -671,3 +671,40 @@ fn loopcse_sibling_loops_and_body_match_grow_linearly() {
         "doubling body size of two loops must not quadruple loopcse steps (64: {small_two}, 128: {large_two})"
     );
 }
+
+/// One function containing `n` sequential small local regions, each with one
+/// 16-byte allocation, a store, a load, and a `region.free`.
+fn sequential_promotable_regions(n: usize) -> String {
+    let mut s = "fn @regions(i64) -> i64 {\nb0(%x: i64):\n  %sz = iconst.i64 16\n".to_string();
+    let mut acc = "%x".to_string();
+    for k in 0..n {
+        s += &format!(
+            "  %h{k}: ptr, %m0_{k}: mem.r{k} = region.new\n  \
+             %p{k}: ptr, %m1_{k}: mem.r{k} = region.alloc %h{k}, %sz, %m0_{k}\n  \
+             %m2_{k}: mem.r{k} = store.i64 {acc}, %p{k}, %m1_{k}\n  \
+             %v{k} = load.i64 %p{k}, %m2_{k}\n  \
+             %m3_{k}: mem.r{k} = region.free %h{k}, %m2_{k}\n"
+        );
+        acc = format!("%v{k}");
+    }
+    s + &format!("  ret {acc}\n}}\n")
+}
+
+#[test]
+fn sink_sequential_regions_grow_linearly() {
+    let run = |n: usize| {
+        let mut m = parse_module(&sequential_promotable_regions(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "sink", &no_inlining(false), &mut stats)
+            .expect("sink runs");
+        assert_eq!(stats.regions_promoted, n, "expected all {n} regions promoted");
+        stats.sink_inst_scans
+    };
+    let small = run(32);
+    let large = run(64);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling sequential regions must not quadruple sink instruction scans (32: {small}, 64: {large})"
+    );
+}

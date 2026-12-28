@@ -144,9 +144,9 @@ pub(crate) fn run(
                     continue;
                 };
                 let region = r.as_u32();
-                if let Some(c) =
-                    analyze_region(f, &view, &cfg, &doms, innermost, inst, b, h, region, th)
-                {
+                if let Some(c) = analyze_region(
+                    f, &view, &cfg, &doms, innermost, inst, b, h, region, th, stats,
+                ) {
                     proto.push(c);
                 }
             }
@@ -175,9 +175,10 @@ pub(crate) fn run(
     }
     let n_regions = cands.len();
     let n_allocs: usize = cands.iter().map(|c| c.allocs.len()).sum();
-    let changed = run_managed(m, fid, "sink", verify_each, move |f, view, ctx| {
-        for c in &cands {
-            promote(f, view, ctx, c);
+    let cands_ref = &cands;
+    let changed = run_managed(m, fid, "sink", verify_each, |f, view, ctx| {
+        for c in cands_ref {
+            promote(f, view, ctx, c, stats);
         }
         true
     })?;
@@ -193,7 +194,12 @@ pub(crate) fn run(
 /// `__wolf_rt_region_ambient_leave(%saved)` that consumes one of their
 /// results. Two passes, so RPO order never decides whether a leave is
 /// recognized.
-fn ambient_bracket(f: &Function, cfg: &analysis::Cfg, handle: Value) -> Vec<Inst> {
+fn ambient_bracket(
+    f: &Function,
+    cfg: &analysis::Cfg,
+    handle: Value,
+    stats: &mut OptStats,
+) -> Vec<Inst> {
     let named = |inst: Inst, want: &str| -> bool {
         matches!(f.insts[inst].aux, Aux::Callee(ef) if f.ext_funcs[ef].name == want)
     };
@@ -201,6 +207,7 @@ fn ambient_bracket(f: &Function, cfg: &analysis::Cfg, handle: Value) -> Vec<Inst
     let mut saved: Vec<Value> = Vec::new();
     for &b in &cfg.rpo {
         for &inst in &f.blocks[b].insts {
+            stats.sink_inst_scans += 1;
             if named(inst, AMBIENT_ENTER) && f.vpool.get(f.insts[inst].args).contains(&handle) {
                 out.push(inst);
                 saved.extend(f.vpool.get(f.insts[inst].results).iter().copied());
@@ -212,6 +219,7 @@ fn ambient_bracket(f: &Function, cfg: &analysis::Cfg, handle: Value) -> Vec<Inst
     }
     for &b in &cfg.rpo {
         for &inst in &f.blocks[b].insts {
+            stats.sink_inst_scans += 1;
             if named(inst, AMBIENT_LEAVE)
                 && f.vpool
                     .get(f.insts[inst].args)
@@ -302,6 +310,7 @@ fn analyze_region(
     handle: Value,
     region: u32,
     th: &Thresholds,
+    stats: &mut OptStats,
 ) -> Option<Proto> {
     // Handle uses: allocs + exactly one free, nothing else. Token
     // consumers on the chain: only those same ops, plus loads/stores.
@@ -314,9 +323,10 @@ fn analyze_region(
     // region may be promoted or elided.
     let mut allocs: Vec<(Inst, Block)> = Vec::new();
     let mut frees: Vec<Inst> = Vec::new();
-    let ambient = ambient_bracket(f, cfg, handle);
+    let ambient = ambient_bracket(f, cfg, handle, stats);
     for &b in &cfg.rpo {
         for &inst in &f.blocks[b].insts {
+            stats.sink_inst_scans += 1;
             if ambient.contains(&inst) {
                 continue;
             }
@@ -434,7 +444,13 @@ fn analyze_region(
 }
 
 /// Apply one promotion.
-fn promote(f: &mut Function, view: &super::ModView, ctx: &mut PassCtx, c: &Candidate) {
+fn promote(
+    f: &mut Function,
+    view: &super::ModView,
+    ctx: &mut PassCtx,
+    c: &Candidate,
+    stats: &mut OptStats,
+) {
     // `fa1ede7`: the ambient bracket retires with the region in BOTH shapes —
     // elision (the region ceases to exist) and promotion (the handle
     // becomes a frame pointer, which `wolf_rt` must never be handed as
@@ -443,6 +459,7 @@ fn promote(f: &mut Function, view: &super::ModView, ctx: &mut PassCtx, c: &Candi
     // nothing.
     if !c.ambient.is_empty() {
         for &b in &f.layout.clone() {
+            stats.sink_inst_scans += f.blocks[b].insts.len();
             f.blocks[b].insts.retain(|i| !c.ambient.contains(i));
         }
     }
@@ -450,6 +467,7 @@ fn promote(f: &mut Function, view: &super::ModView, ctx: &mut PassCtx, c: &Candi
         // Empty-region elision: the region never held anything — the
         // `region.new`/`region.free` pair disappears outright.
         for &b in &f.layout.clone() {
+            stats.sink_inst_scans += f.blocks[b].insts.len();
             f.blocks[b]
                 .insts
                 .retain(|&i| i != c.new_inst && i != c.free_inst);
@@ -538,6 +556,7 @@ fn promote(f: &mut Function, view: &super::ModView, ctx: &mut PassCtx, c: &Candi
     }
     // Delete the free (frame lifetime).
     for &b in &f.layout.clone() {
+        stats.sink_inst_scans += f.blocks[b].insts.len();
         f.blocks[b].insts.retain(|&i| i != c.free_inst);
     }
     analysis::replace_uses(f, &repl);
