@@ -6,6 +6,7 @@
 //! on the calling thread, which its children inherit. Those rows run alone in
 //! a child of this binary, for a filter cannot be taken off.
 
+use crate::borrowed_start::{STACK, steps};
 use crate::mapped_spawn_rows::{
     alone, close, drain, forks, no_child_left, pipe, scratch, spawn, spawn_env, spawn_job, status,
 };
@@ -14,6 +15,7 @@ use crate::os::{
 };
 use std::io::Error;
 use std::os::fd::AsRawFd as _;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 /// What [`refuse`] lets this thread do no more.
 enum Refused {
@@ -592,4 +594,212 @@ fn job_of(words: &[&str], map: &[i64]) -> i64 {
     let (ep, el) = (exe.as_ptr() as i64, exe.len() as i64);
     // SAFETY: as [`job`].
     unsafe { __wolf_rt_os_spawn_job(ep, el, l as i64, ints(map), 0, -1, 0) }
+}
+
+// ---------------------------------------- the child while it borrows --
+
+/// The process that last ran this process's handler.
+static HANDLED: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn note_who(_: libc::c_int) {
+    // SAFETY: a call to the kernel. The C library may keep an id of its own.
+    let me = unsafe { libc::syscall(libc::SYS_getpid) };
+    HANDLED.store(me as i32, Ordering::SeqCst);
+}
+
+fn handle(sig: libc::c_int) {
+    // SAFETY: a handler that makes one call and one store.
+    unsafe {
+        let mut act: libc::sigaction = std::mem::zeroed();
+        act.sa_sigaction = note_who as *const () as libc::sighandler_t;
+        assert_eq!(libc::sigaction(sig, &act, std::ptr::null_mut()), 0);
+    }
+}
+
+/// A signal that reaches the child while it still has this process's handlers
+/// is answered by none of them: it would run in this process's memory. It
+/// does what it does to a program that handles nothing.
+#[test]
+fn no_handler_of_this_process_runs_in_the_child() {
+    alone(
+        module_path!(),
+        "no_handler_of_this_process_runs_in_the_child",
+        || {
+            let (r, w) = pipe();
+            // One whose default ends a process, and one whose default is nothing.
+            for (sig, want) in [
+                (libc::SIGUSR2, 256 + i64::from(libc::SIGUSR2)),
+                (libc::SIGURG, 0),
+            ] {
+                handle(sig);
+                steps::SEND.store(sig, Ordering::SeqCst);
+                let h = job("/bin/true", &[1, w], 0, -1, 0);
+                steps::SEND.store(0, Ordering::SeqCst);
+                let ended = ended(h);
+                assert_eq!(
+                    HANDLED.load(Ordering::SeqCst),
+                    0,
+                    "signal {sig} was handled"
+                );
+                assert_eq!(ended, want, "signal {sig}");
+                // The handler is still this process's own.
+                // SAFETY: a signal to this thread.
+                unsafe { libc::raise(sig) };
+                let me = std::process::id() as i32;
+                assert_eq!(HANDLED.swap(0, Ordering::SeqCst), me, "signal {sig} here");
+            }
+            close(r);
+            close(w);
+        },
+    );
+}
+
+/// How `h` ended: its exit code, or 256 and the signal.
+fn ended(h: i64) -> i64 {
+    let pid = crate::os::__wolf_rt_os_proc_pid(h);
+    assert!(pid > 0, "a live handle: {h}, {pid}");
+    let mut st = 0;
+    // SAFETY: a wait for this process's own child.
+    let got = unsafe { libc::waitpid(pid as libc::pid_t, &mut st, 0) };
+    assert_eq!(i64::from(got), pid);
+    if libc::WIFSIGNALED(st) {
+        256 + i64::from(libc::WTERMSIG(st))
+    } else {
+        i64::from(libc::WEXITSTATUS(st))
+    }
+}
+
+/// The child's stack is large enough by a wide margin, whatever a start asks,
+/// and none is left mapped.
+#[test]
+fn the_childs_stack_is_wide_enough_and_given_back() {
+    alone(
+        module_path!(),
+        "the_childs_stack_is_wide_enough_and_given_back",
+        || {
+            let (r, w) = pipe();
+            // The longest map, every number of which is asked about for each source.
+            let mut map = vec![0, r];
+            for target in 40..40 + crate::os::MAX_FD_PAIRS as i64 - 1 {
+                map.extend([target, w]);
+            }
+            let user = crate::signal::meaning::USER;
+            let long = "x".repeat(100_000);
+            let start = || {
+                for h in [
+                    job("/bin/true", &map, 0, -1, user),
+                    session("/bin/true", &map, user),
+                    spawn("/bin/true", &[&long], &map),
+                    spawn("true", &[], &map),
+                ] {
+                    assert_eq!(status(h), 0);
+                }
+                assert_eq!(
+                    spawn("no-such-program-at-all", &[], &map),
+                    -proc_code::NOT_FOUND
+                );
+            };
+            start();
+            let mappings = || {
+                std::fs::read_to_string("/proc/self/maps")
+                    .unwrap()
+                    .lines()
+                    .count()
+            };
+            let before = mappings();
+            for _ in 0..250 {
+                start();
+            }
+            let after = mappings();
+            let deepest = steps::DEEPEST.load(Ordering::SeqCst);
+            eprintln!("the child's stack: {deepest} of {STACK} bytes at the deepest");
+            assert!(deepest > 0 && deepest <= STACK / 4, "{deepest} of {STACK}");
+            // The C library's own memory may grow by a few. A stack kept by
+            // one start in five would be 250 more.
+            assert!(after < before + 100, "mappings: {before}, then {after}");
+            close(r);
+            close(w);
+        },
+    );
+}
+
+/// A child that runs past its stack is ended by a fault. It writes over
+/// nothing, and this process goes on.
+#[test]
+fn past_its_stack_the_child_meets_a_fault() {
+    alone(
+        module_path!(),
+        "past_its_stack_the_child_meets_a_fault",
+        || {
+            // Mappings all around where the next one may go.
+            let mut around: Vec<Vec<u8>> = (0..64).map(|_| vec![0x5a; 256 * 1024]).collect();
+            steps::OVERRUN.store(true, Ordering::SeqCst);
+            let h = job("/bin/true", &[], 0, -1, 0);
+            steps::OVERRUN.store(false, Ordering::SeqCst);
+            assert_eq!(ended(h), 256 + i64::from(libc::SIGSEGV), "a fault");
+            assert!(
+                around.iter_mut().flatten().all(|b| *b == 0x5a),
+                "written over"
+            );
+            assert_eq!(status(job("/bin/true", &[], 0, -1, 0)), 0, "the next one");
+        },
+    );
+}
+
+/// Ends what this process started, however the row ends. A child left stopped
+/// would hold the row's output open, and whoever reads it would wait for ever.
+struct EndsItsChildren;
+
+impl Drop for EndsItsChildren {
+    fn drop(&mut self) {
+        let me = std::process::id().to_string();
+        for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let Ok(pid) = e.file_name().to_string_lossy().parse::<libc::pid_t>() else {
+                continue;
+            };
+            // The state and the parent follow the name, which is in brackets.
+            let stat = std::fs::read_to_string(e.path().join("stat")).unwrap_or_default();
+            let parent = stat.rsplit(") ").next().and_then(|s| s.split(' ').nth(1));
+            if parent == Some(me.as_str()) {
+                // SAFETY: a signal to this process's own child.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        }
+    }
+}
+
+/// A child stopped before its program loads holds the thread that started it,
+/// and no other; the start completes once the child goes on.
+#[test]
+fn a_child_stopped_early_holds_only_its_starter() {
+    alone(
+        module_path!(),
+        "a_child_stopped_early_holds_only_its_starter",
+        || {
+            use std::time::{Duration, Instant};
+            let _ends = EndsItsChildren;
+            steps::SEND.store(libc::SIGSTOP, Ordering::SeqCst);
+            let starter = std::thread::spawn(|| job("/bin/true", &[], 0, -1, 0));
+            let end = Instant::now() + Duration::from_secs(20);
+            let pid = loop {
+                let pid = steps::SENDER.load(Ordering::SeqCst);
+                let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+                if pid != 0 && stat.rsplit(") ").next().is_some_and(|s| s.starts_with('T')) {
+                    break pid;
+                }
+                assert!(Instant::now() < end, "the child never stopped");
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            steps::SEND.store(0, Ordering::SeqCst);
+            // This thread runs, allocates and takes locks beside the held one.
+            let words: Vec<String> = (0..10_000).map(|n| n.to_string()).collect();
+            assert_eq!(words.len(), 10_000);
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!starter.is_finished(), "the starter is held");
+            // SAFETY: a signal to this process's own child.
+            assert_eq!(unsafe { libc::kill(pid, libc::SIGCONT) }, 0);
+            let h = starter.join().expect("the starter");
+            assert_eq!(status(h), 0, "its program ran");
+        },
+    );
 }
