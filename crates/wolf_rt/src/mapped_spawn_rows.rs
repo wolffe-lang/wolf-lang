@@ -49,7 +49,7 @@ extern "C" fn count_fork() {
 }
 
 /// The forks this thread made while `f` ran, and `f`'s answer.
-fn forks<R>(f: impl FnOnce() -> R) -> (usize, R) {
+pub(crate) fn forks<R>(f: impl FnOnce() -> R) -> (usize, R) {
     static WATCH: Once = Once::new();
     WATCH.call_once(|| {
         // SAFETY: a handler that touches one thread-local cell.
@@ -76,13 +76,13 @@ fn lists(args: &[&str], map: &[i64]) -> (i64, i64) {
 }
 
 /// The call as a program makes it: a handle, or a negated code.
-fn spawn(exe: &str, args: &[&str], map: &[i64]) -> i64 {
+pub(crate) fn spawn(exe: &str, args: &[&str], map: &[i64]) -> i64 {
     let (a, m) = lists(args, map);
     // SAFETY: a live str and two live lists.
     unsafe { __wolf_rt_os_spawn_fds(exe.as_ptr() as i64, exe.len() as i64, a, m) }
 }
 
-fn spawn_job(exe: &str, map: &[i64], group: i64, defaults: i64) -> i64 {
+pub(crate) fn spawn_job(exe: &str, map: &[i64], group: i64, defaults: i64) -> i64 {
     let (a, m) = lists(&[], map);
     // SAFETY: as [`spawn`].
     unsafe {
@@ -99,7 +99,14 @@ fn spawn_job(exe: &str, map: &[i64], group: i64, defaults: i64) -> i64 {
 }
 
 /// `os_spawn_env` with changes to the environment, `how` and a directory.
-fn spawn_env(exe: &str, args: &[&str], env: &[&[u8]], how: i64, dir: i64, map: &[i64]) -> i64 {
+pub(crate) fn spawn_env(
+    exe: &str,
+    args: &[&str],
+    env: &[&[u8]],
+    how: i64,
+    dir: i64,
+    map: &[i64],
+) -> i64 {
     let (a, m) = lists(args, map);
     let e = crate::list::new_list(8);
     for entry in env {
@@ -122,7 +129,7 @@ fn spawn_env(exe: &str, args: &[&str], env: &[&[u8]], how: i64, dir: i64, map: &
     }
 }
 
-fn status(h: i64) -> i64 {
+pub(crate) fn status(h: i64) -> i64 {
     let mut out = [0i64; 1];
     // SAFETY: an 8-byte slot.
     let rc = unsafe { crate::os::__wolf_rt_os_wait_status(h, out.as_mut_ptr() as i64) };
@@ -130,7 +137,7 @@ fn status(h: i64) -> i64 {
     out[0]
 }
 
-fn pipe() -> (i64, i64) {
+pub(crate) fn pipe() -> (i64, i64) {
     let mut out = [0i64; 2];
     // SAFETY: a 16-byte slot.
     assert_eq!(
@@ -140,7 +147,7 @@ fn pipe() -> (i64, i64) {
     (out[0], out[1])
 }
 
-fn close(h: i64) {
+pub(crate) fn close(h: i64) {
     assert_eq!(crate::fs::__wolf_rt_fs_close(h), 0);
 }
 
@@ -149,7 +156,7 @@ fn put(w: i64, bytes: &[u8]) {
     crate::fs::with_handle(w, |f| (&*f).write_all(bytes).expect("a write")).expect("live");
 }
 
-fn drain(r: i64) -> Vec<u8> {
+pub(crate) fn drain(r: i64) -> Vec<u8> {
     use std::io::Read as _;
     let mut f = crate::fs::dup_of(r).expect("live");
     let mut got = Vec::new();
@@ -172,7 +179,7 @@ fn output(exe: &str, args: &[&str], rest: &[i64]) -> Vec<u8> {
     got
 }
 
-fn scratch(row: &str) -> PathBuf {
+pub(crate) fn scratch(row: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let d = std::env::temp_dir().join(format!("wolf-rt-mapped-{}-{row}-{n}", std::process::id()));
@@ -914,7 +921,7 @@ fn an_ignored_fault_signal_is_ignored_in_the_child() {
 // ----------------------------------------------- its errors, its handle --
 
 /// This process has no child, ended or not.
-fn no_child_left() {
+pub(crate) fn no_child_left() {
     // SAFETY: a wait that never parks, in a process of the row's own.
     let r = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) };
     assert_eq!(r, -1, "no child is left");
