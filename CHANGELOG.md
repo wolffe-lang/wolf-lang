@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## 0.2.49 — 2026-12-28
+
+Wolf can start a TCP connect without waiting. The checked machine now
+releases retired shadow storage and tracks live backing separately.
+This release pairs with lupin 0.1.64 and the same bundled standard
+library, wolf-std `20e8daba`.
+
+### Read this before you bump the pin
+
+A module that declares its own `os_setpriority_pid` draws W0304 because
+the name is in the prelude since 0.2.48. The module’s declaration still
+wins, but `--deny-warnings` makes the warning fatal. Rename the local
+function or use the builtin if it meets the same need.
+
+### The changes
+
+- **The checked machine releases retired shadow buffers and tracks live shadow
+  backing privately** (#1592, #1593). Ending a Wolf-owned region or freeing a
+  C-owned block drops its byte and initialization buffers, while retaining
+  provenance for stale-pointer diagnostics. The shadow ledger counts owned
+  buffer and table capacity and retained tags; it does not change the
+  public cumulative allocation budget, regional limits or compiled tiers.
+- **Checked execution budgets can be set on the command line** (#1587).
+  `wolf conform-run --checked`, `wolf test` and `wolf test --doc` accept
+  `--steps=N|none` and `--alloc=N|none`. Defaults are unchanged. A budget
+  stop remains `unsupported` and reports the counters, limits and operation.
+- **Formatting preserves the written region form** (#1554). `wolf fmt`
+  no longer rewrites a region value and an `in` block into a lexical region
+  block, which could end a region too soon and introduce E1010.
+- **Resolver park tests use the deadline, not elapsed wall time** (#1292).
+  The tests still fail a wait that starts after its deadline. Runtime
+  behavior is unchanged.
+- **The reuse-port delivery test waits for the selected listener** (#1247).
+  It retries accepts without weakening its Linux and macOS distribution
+  checks. Runtime behavior is unchanged.
 - **An open of a FIFO no longer hangs on macOS when a signal the program
   listens for arrives with its partner** (`[os.fs.open]`). macOS can fail
   such an open with `EINTR` after the writer has opened the FIFO, written
