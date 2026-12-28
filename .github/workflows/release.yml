@@ -212,8 +212,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: the musl and freestanding targets
         run: rustup target add x86_64-unknown-linux-musl x86_64-unknown-none
+      - name: musl's own link files, by digest
+        run: ci/fetch-entry-bundle
       - name: build the musl runtime archive (PAX's mkwolf recipe)
-        run: cargo xtask dist-rt --target x86_64-unknown-linux-musl
+        run: cargo xtask dist-rt --target x86_64-unknown-linux-musl --link-files target/static-entry-bundle
       - name: the freestanding runtime, against the GNU archive's
         shell: bash
         run: |

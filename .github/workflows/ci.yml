@@ -541,7 +541,7 @@ jobs:
         run: ci/fetch-entry-bundle
       - name: the musl runtime by the bundle's recipe (cargo xtask dist-rt)
         run: |
-          cargo xtask dist-rt --target x86_64-unknown-linux-musl
+          cargo xtask dist-rt --target x86_64-unknown-linux-musl --link-files target/static-entry-bundle
           rt=$PWD/target/dist-rt/x86_64-unknown-linux-musl/release/libwolf_rt.a
           sha256sum "$rt"; sha256sum "$rt"; stat -c '%s bytes' "$rt"
           echo "WOLF_STATIC_ENTRY_MUSL_RT=$rt" >> "$GITHUB_ENV"
@@ -549,6 +549,13 @@ jobs:
         run: |
           cargo build --locked -p wolf_rt
           cargo test --locked -p wolf_driver --test static_entry -- --nocapture --test-threads=1
+      - name: wolf build --static, against the same files and against the archive as it unpacks beside wolf
+        run: |
+          cargo test --locked -p wolf_driver --test static_link -- --nocapture --test-threads=1
+          tar -xzf target/dist/wolf-rt-*-x86_64-unknown-linux-musl.tar.gz -C target/debug
+          printf 'fn main() { print("linked beside wolf") }\n' > target/beside.lu
+          env -u WOLF_STATIC_DIR target/debug/wolf build --static target/beside.lu -o target/beside
+          target/beside | grep -x 'linked beside wolf'
       - uses: actions/upload-artifact@v4
         with:
           name: static-entry-musl-rt
