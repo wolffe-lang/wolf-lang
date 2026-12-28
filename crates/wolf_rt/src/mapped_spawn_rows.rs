@@ -182,14 +182,14 @@ fn scratch(row: &str) -> PathBuf {
 
 /// Run `row` alone in a child of this test binary, where it may change what
 /// belongs to the whole process.
-fn alone(row: &str, f: impl FnOnce()) {
+pub(crate) fn alone(module: &str, row: &str, f: impl FnOnce()) {
     const NAME: &str = "WOLF_MAPPED_SPAWN_ALONE";
     if std::env::var(NAME).as_deref() == Ok(row) {
         return f();
     }
     let out = std::process::Command::new(std::env::current_exe().expect("this binary"))
         .args([
-            &format!("mapped_spawn_rows::{row}"),
+            &format!("{}::{row}", module.split_once("::").expect("a module").1),
             "--exact",
             "--test-threads=1",
         ])
@@ -302,58 +302,62 @@ fn an_environment_is_direct_and_a_held_directory_forks() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_kernel_without_clone3_keeps_the_fork() {
-    alone("a_kernel_without_clone3_keeps_the_fork", || {
-        let step = |code, jt, k| libc::sock_filter { code, jt, jf: 0, k };
-        // The call's number; `clone3` is 435 on every architecture.
-        let rules = [
-            step((libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16, 0, 0),
-            libc::sock_filter {
-                jf: 1,
-                ..step((libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16, 0, 435)
-            },
-            step(
-                (libc::BPF_RET | libc::BPF_K) as u16,
-                0,
-                libc::SECCOMP_RET_ERRNO | libc::ENOSYS as u32,
-            ),
-            step(
-                (libc::BPF_RET | libc::BPF_K) as u16,
-                0,
-                libc::SECCOMP_RET_ALLOW,
-            ),
-        ];
-        let program = libc::sock_fprog {
-            len: rules.len() as u16,
-            filter: rules.as_ptr().cast_mut(),
-        };
-        // SAFETY: a filter for this thread and its children, in a process of
-        // this row's own.
-        unsafe {
-            assert_eq!(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0), 0);
-            assert_eq!(
-                libc::prctl(
-                    libc::PR_SET_SECCOMP,
-                    libc::SECCOMP_MODE_FILTER,
-                    &raw const program,
+    alone(
+        module_path!(),
+        "a_kernel_without_clone3_keeps_the_fork",
+        || {
+            let step = |code, jt, k| libc::sock_filter { code, jt, jf: 0, k };
+            // The call's number; `clone3` is 435 on every architecture.
+            let rules = [
+                step((libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16, 0, 0),
+                libc::sock_filter {
+                    jf: 1,
+                    ..step((libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16, 0, 435)
+                },
+                step(
+                    (libc::BPF_RET | libc::BPF_K) as u16,
                     0,
-                    0
+                    libc::SECCOMP_RET_ERRNO | libc::ENOSYS as u32,
                 ),
-                0,
-                "{}",
-                std::io::Error::last_os_error()
+                step(
+                    (libc::BPF_RET | libc::BPF_K) as u16,
+                    0,
+                    libc::SECCOMP_RET_ALLOW,
+                ),
+            ];
+            let program = libc::sock_fprog {
+                len: rules.len() as u16,
+                filter: rules.as_ptr().cast_mut(),
+            };
+            // SAFETY: a filter for this thread and its children, in a process of
+            // this row's own.
+            unsafe {
+                assert_eq!(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0), 0);
+                assert_eq!(
+                    libc::prctl(
+                        libc::PR_SET_SECCOMP,
+                        libc::SECCOMP_MODE_FILTER,
+                        &raw const program,
+                        0,
+                        0
+                    ),
+                    0,
+                    "{}",
+                    std::io::Error::last_os_error()
+                );
+                let got = libc::syscall(435, 0, 0);
+                let e = std::io::Error::last_os_error().raw_os_error();
+                assert_eq!((got, e), (-1, Some(libc::ENOSYS)), "clone3 is refused");
+            }
+            let own = set_in(
+                &std::fs::read_to_string("/proc/self/status").unwrap(),
+                "SigIgn",
             );
-            let got = libc::syscall(435, 0, 0);
-            let e = std::io::Error::last_os_error().raw_os_error();
-            assert_eq!((got, e), (-1, Some(libc::ENOSYS)), "clone3 is refused");
-        }
-        let own = set_in(
-            &std::fs::read_to_string("/proc/self/status").unwrap(),
-            "SigIgn",
-        );
-        let (n, ignored) = forks(|| child_set("SigIgn"));
-        assert_eq!(n, 1, "the fork");
-        assert_eq!(ignored, own, "and nothing ignored that was not");
-    });
+            let (n, ignored) = forks(|| child_set("SigIgn"));
+            assert_eq!(n, 1, "the fork");
+            assert_eq!(ignored, own, "and nothing ignored that was not");
+        },
+    );
 }
 
 // ----------------------------------------------- the program it becomes --
@@ -386,7 +390,7 @@ fn the_argument_words_are_kept() {
 #[test]
 fn the_environment_is_this_moments() {
     use std::os::unix::ffi::OsStrExt as _;
-    alone("the_environment_is_this_moments", || {
+    alone(module_path!(), "the_environment_is_this_moments", || {
         let raw = std::ffi::OsStr::from_bytes(b"\xff\xfe=\xc3");
         let long = "x".repeat(4096);
         // SAFETY: this process runs this row alone.
@@ -429,21 +433,26 @@ fn the_environment_is_this_moments() {
 /// starts there.
 #[test]
 fn a_relative_path_is_read_where_this_process_stands() {
-    alone("a_relative_path_is_read_where_this_process_stands", || {
-        use std::os::unix::fs::PermissionsExt as _;
-        let d = scratch("cwd");
-        std::fs::write(d.join("here"), "#!/bin/sh\n/bin/pwd -P\n").unwrap();
-        std::fs::set_permissions(d.join("here"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_current_dir(&d).unwrap();
-        let got = output("./here", &[], &[]);
-        let want = std::fs::canonicalize(&d).unwrap();
-        assert_eq!(
-            Path::new(String::from_utf8_lossy(&got).trim_end()),
-            want.as_path()
-        );
-        std::env::set_current_dir("/").unwrap();
-        std::fs::remove_dir_all(&d).unwrap();
-    });
+    alone(
+        module_path!(),
+        "a_relative_path_is_read_where_this_process_stands",
+        || {
+            use std::os::unix::fs::PermissionsExt as _;
+            let d = scratch("cwd");
+            std::fs::write(d.join("here"), "#!/bin/sh\n/bin/pwd -P\n").unwrap();
+            std::fs::set_permissions(d.join("here"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+            std::env::set_current_dir(&d).unwrap();
+            let got = output("./here", &[], &[]);
+            let want = std::fs::canonicalize(&d).unwrap();
+            assert_eq!(
+                Path::new(String::from_utf8_lossy(&got).trim_end()),
+                want.as_path()
+            );
+            std::env::set_current_dir("/").unwrap();
+            std::fs::remove_dir_all(&d).unwrap();
+        },
+    );
 }
 
 // ------------------------------------------------------ its descriptors --
@@ -505,6 +514,7 @@ fn link(h: i64) -> String {
 #[test]
 fn the_child_holds_its_map_and_nothing_else() {
     alone(
+        module_path!(),
         "the_child_holds_its_map_and_nothing_else",
         every_shape_of_map,
     );
@@ -658,7 +668,7 @@ fn bytes_follow_the_map() {
 /// served (wolf-lang#1566).
 #[test]
 fn a_target_past_the_limit_is_io() {
-    alone("a_target_past_the_limit_is_io", || {
+    alone(module_path!(), "a_target_past_the_limit_is_io", || {
         // SAFETY: this process's own limit, in a process of this row's own.
         unsafe {
             let mut l: libc::rlimit = std::mem::zeroed();
@@ -760,23 +770,27 @@ fn the_signal_mask_is_the_spawning_threads() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_child_ignores_what_this_process_ignores() {
-    alone("the_child_ignores_what_this_process_ignores", || {
-        use crate::signal::{Disp, listen, meaning, set_disposition};
-        let own = || {
-            set_in(
-                &std::fs::read_to_string("/proc/self/status").unwrap(),
-                "SigIgn",
-            )
-        };
-        assert_eq!(set_disposition(meaning::BROKEN_PIPE, Disp::Default), 0);
-        assert_eq!(listen(meaning::USER), 0);
-        assert_eq!(child_set("SigIgn"), own(), "SIGPIPE at its default");
-        assert_eq!(own() & bit(libc::SIGPIPE), 0);
-        assert_eq!(set_disposition(meaning::BROKEN_PIPE, Disp::Ignore), 0);
-        assert_eq!(own() & bit(libc::SIGPIPE), bit(libc::SIGPIPE));
-        assert_eq!(child_set("SigIgn"), own(), "SIGPIPE ignored");
-        assert_eq!(child_set("SigCgt"), 0, "nothing is caught after an exec");
-    });
+    alone(
+        module_path!(),
+        "the_child_ignores_what_this_process_ignores",
+        || {
+            use crate::signal::{Disp, listen, meaning, set_disposition};
+            let own = || {
+                set_in(
+                    &std::fs::read_to_string("/proc/self/status").unwrap(),
+                    "SigIgn",
+                )
+            };
+            assert_eq!(set_disposition(meaning::BROKEN_PIPE, Disp::Default), 0);
+            assert_eq!(listen(meaning::USER), 0);
+            assert_eq!(child_set("SigIgn"), own(), "SIGPIPE at its default");
+            assert_eq!(own() & bit(libc::SIGPIPE), 0);
+            assert_eq!(set_disposition(meaning::BROKEN_PIPE, Disp::Ignore), 0);
+            assert_eq!(own() & bit(libc::SIGPIPE), bit(libc::SIGPIPE));
+            assert_eq!(child_set("SigIgn"), own(), "SIGPIPE ignored");
+            assert_eq!(child_set("SigCgt"), 0, "nothing is caught after an exec");
+        },
+    );
 }
 
 /// A fault signal this process ignores is held by the stack guard's
@@ -785,13 +799,17 @@ fn the_child_ignores_what_this_process_ignores() {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_ignored_fault_signal_is_ignored_in_the_child() {
-    alone("an_ignored_fault_signal_is_ignored_in_the_child", || {
-        use crate::signal::{Disp, meaning, set_disposition_one};
-        assert_eq!(set_disposition_one(meaning::SEGMENT_FAULT, Disp::Ignore), 0);
-        let (n, ignored) = forks(|| child_set("SigIgn"));
-        assert_eq!(ignored & bit(libc::SIGSEGV), bit(libc::SIGSEGV));
-        assert_eq!(n, 1, "by the hook");
-    });
+    alone(
+        module_path!(),
+        "an_ignored_fault_signal_is_ignored_in_the_child",
+        || {
+            use crate::signal::{Disp, meaning, set_disposition_one};
+            assert_eq!(set_disposition_one(meaning::SEGMENT_FAULT, Disp::Ignore), 0);
+            let (n, ignored) = forks(|| child_set("SigIgn"));
+            assert_eq!(ignored & bit(libc::SIGSEGV), bit(libc::SIGSEGV));
+            assert_eq!(n, 1, "by the hook");
+        },
+    );
 }
 
 // ----------------------------------------------- its errors, its handle --
@@ -807,7 +825,7 @@ fn no_child_left() {
 /// handle, no child that exits 127, and no shell run in its place.
 #[test]
 fn a_failed_exec_is_the_calls_answer() {
-    alone("a_failed_exec_is_the_calls_answer", || {
+    alone(module_path!(), "a_failed_exec_is_the_calls_answer", || {
         use std::os::unix::fs::PermissionsExt as _;
         let d = scratch("exec");
         let file = |name: &str, text: &str, mode: u32| {
