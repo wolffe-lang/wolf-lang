@@ -72,6 +72,7 @@
     "abi.target.none.ambient.storage": "04-abi.md",
     "abi.target.none.codegen": "04-abi.md",
     "abi.target.none.hooks": "04-abi.md",
+    "abi.target.static": "04-abi.md",
     "conc.cancel": "03-concurrency.md",
     "conc.cancel.c": "03-concurrency.md",
     "conc.cancel.defer": "03-concurrency.md",

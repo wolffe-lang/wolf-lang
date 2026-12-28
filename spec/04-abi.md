@@ -850,7 +850,8 @@ C membranes are extended: `import c` still admits only its modelled set
 
 - `[abi.target]` A build has one target, named by an LLVM-style triple:
   a hosted target (the host the compiler runs on, one of the
-  `[abi.c.targets]` matrix) or the freestanding `x86_64-unknown-none`.
+  `[abi.c.targets]` matrix, or the static one, `[abi.target.static]`) or
+  the freestanding `x86_64-unknown-none`.
   It is a fact about the build, never the source (K1, STATUS #31):
   `wolf build --target x86_64-unknown-none`, or `target:
   "x86_64-unknown-none"` in the root `wolf.pkg` (`[pkg.manifest.schema]`;
@@ -907,6 +908,20 @@ C membranes are extended: `import c` still admits only its modelled set
   linked under a foreign `main` (a C program's) has no such entry and
   reads that capture too. The freestanding target has no entry shim
   (`[abi.target.entry]`).
+- `[abi.target.static]` `wolf build --static` and `wolf run --static`, on
+  a Linux x86-64 host, build for `x86_64-unknown-linux-musl`: the program
+  is linked with musl's start files, musl and the runtime built for it,
+  names no interpreter and loads no library. It is off by default, and
+  what a build without it links does not change. `cfg(target = "…")`
+  reads the musl triple, so an item gated to `x86_64-unknown-linux-gnu`
+  is dropped and one gated to `x86_64` is kept. The entry is
+  `[abi.target.main]`'s, and the language and the runtime's answers are
+  the hosted target's. `import c` and inline C are refused by name at the
+  first one: C is read with the host's headers, which describe the host's
+  C library. An `extern "c" fn` without a body links when musl defines
+  it. Any other host, the freestanding target, and an `--emit` other than
+  `bin` are tool errors, said before the program is read; so is a missing
+  link file, by its name.
 - `[abi.target.none.hooks]` A freestanding object imports at most (a)
   `wolf_trap(kind: i32, file: *u8, file_len: i64, line: i64, col: i64)`,
   the one trap hook (K8(a)): every trap of both tiers calls it with the

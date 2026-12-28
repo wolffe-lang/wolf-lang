@@ -631,8 +631,8 @@ are never defined, its body is never resolved, typed or lowered, on
 any machine, so it may name what exists only on its own target. It
 must still parse. The predicate is exactly one `target = "…"`; `S`
 must name a target wolf knows (the hosted triples `[abi.c.targets]`
-lists, `x86_64-unknown-none`, or the architectures `x86_64` and
-`aarch64`); anything else — another key (`cfg(unix)`), several
+lists, `x86_64-unknown-linux-musl`, `x86_64-unknown-none`, or the
+architectures `x86_64` and `aarch64`); anything else — another key (`cfg(unix)`), several
 predicates, a string that names no target — is E0817 and the node is
 kept, so a typo can never silently drop code and one mistake is one
 diagnostic. The build's target is the host's until a build can select
