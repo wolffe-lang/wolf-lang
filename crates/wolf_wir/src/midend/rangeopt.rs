@@ -2234,7 +2234,11 @@ fn version_loops(
     let mut plans: Vec<(usize, Vec<Inst>)> = Vec::new();
     for (li, l) in loops.loops.iter().enumerate() {
         let innermost = !loops.loops.iter().enumerate().any(|(oj, o)| {
-            oj != li && l.blocks.contains(&o.header) && o.blocks.len() < l.blocks.len()
+            if oj == li {
+                return false;
+            }
+            stats.range_header_checks += 1;
+            l.blocks.contains(&o.header) && o.blocks.len() < l.blocks.len()
         });
         if !innermost {
             continue;

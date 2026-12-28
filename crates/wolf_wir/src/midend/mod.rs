@@ -354,6 +354,9 @@ pub struct OptStats {
     /// Candidate loops not versioned because their function's round had
     /// more candidates than `Thresholds::version_max_candidates`.
     pub range_cap_hits: usize,
+    /// Loop header-membership checks performed while finding innermost
+    /// loops in `rangeopt::version_loops`.
+    pub range_header_checks: usize,
     /// Instructions walked while checking region pointer escape in
     /// `memopt::exhaustive_regions` and `dse_dying_regions`.
     pub region_escape_insts: usize,

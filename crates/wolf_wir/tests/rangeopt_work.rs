@@ -254,3 +254,29 @@ fn what_if_seedings_skip_unreachable_tail_branches() {
         stats.range_seeds
     );
 }
+
+/// Finding innermost loops before the candidate cap must not scan every
+/// other loop header for every loop (`N*(N-1)` checks on sibling loops).
+#[test]
+fn innermost_header_checks_grow_linearly_with_sibling_loops() {
+    const CAP: u32 = 4;
+    let opts = Options {
+        verify_each: false,
+        thresholds: Thresholds {
+            version_max_candidates: CAP,
+            ..Thresholds::default()
+        },
+        ..Options::default()
+    };
+    let sizes = [32, 64, 128];
+    let stats: Vec<OptStats> = sizes.iter().map(|&l| rangeopt_with(l, &opts)).collect();
+    for (i, pair) in stats.windows(2).enumerate() {
+        let (a, b) = (pair[0].range_header_checks, pair[1].range_header_checks);
+        assert!(
+            a > 0 && b * 4 <= a * 9,
+            "innermost header checks: {} -> {} sibling loops must grow linearly ({a} -> {b})",
+            sizes[i],
+            sizes[i + 1]
+        );
+    }
+}
