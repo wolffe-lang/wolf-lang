@@ -449,3 +449,62 @@ fn write_set_short_circuits_locally_unknown_callees() {
         small.ws_bodies, large.ws_bodies
     );
 }
+
+/// A single block with a dead chain of `n` pure instructions whose results
+/// are never returned, plus `n` range facts on live and dead values.
+fn dead_chain_with_facts(n: usize) -> String {
+    let mut s = "fn @deadchain(i64) -> i64 {\n".to_string();
+    for k in 0..n {
+        s += &format!("  fact range %d{k} 0..=100 : op\n");
+    }
+    s += "b0(%x: i64):\n  %one = iconst.i64 1\n";
+    let mut prev = "%x".to_string();
+    for k in 0..n {
+        // Distinct addends prevent GVN merging so every instruction reaches DCE.
+        s += &format!("  %c{k} = iconst.i64 {}\n", k + 2);
+        s += &format!("  %d{k} = iadd.wrap {prev}, %c{k}\n");
+        prev = format!("%d{k}");
+    }
+    s + "  ret %x\n}\n"
+}
+
+/// `simplify::dce` must eliminate dead dependency chains in linear time,
+/// never rescanning the block per link of the chain.
+#[test]
+fn simplify_dce_grows_linearly_on_dead_chains() {
+    let run = |n: usize| {
+        let mut m = parse_module(&dead_chain_with_facts(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "simplify", &no_inlining(false), &mut stats)
+            .expect("simplify runs");
+        assert!(stats.dce_removed >= 2 * n, "expected dead chain removed: {stats}");
+        stats.dce_inst_visits
+    };
+    let small = run(64);
+    let large = run(128);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling dead chain must not quadruple dce instruction visits (64: {small}, 128: {large})"
+    );
+}
+
+/// Retiring value facts during `simplify` must index facts by subject value,
+/// never scanning the whole fact table per retired value.
+#[test]
+fn simplify_fact_retire_grows_linearly_with_facts() {
+    let run = |n: usize| {
+        let mut m = parse_module(&dead_chain_with_facts(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "simplify", &no_inlining(false), &mut stats)
+            .expect("simplify runs");
+        stats.fact_retire_scans
+    };
+    let small = run(64);
+    let large = run(128);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling facts and retired values must not quadruple fact scans (64: {small}, 128: {large})"
+    );
+}

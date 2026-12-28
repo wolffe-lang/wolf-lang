@@ -189,7 +189,7 @@ fn gvn_fold_round(
                 Fold::Value(v) => {
                     let res = f.vpool.get(f.insts[inst].results);
                     repl.insert(res[0], v);
-                    retire_value_facts(f, res[0], ctx);
+                    retire_value_facts(f, res[0], ctx, stats);
                     stats.folds += 1;
                     changed = true;
                     continue; // inst dropped
@@ -213,14 +213,14 @@ fn gvn_fold_round(
                     match rw {
                         Rewrite::Lhs => {
                             repl.insert(res[0], args[0]);
-                            retire_value_facts(f, res[0], ctx);
+                            retire_value_facts(f, res[0], ctx, stats);
                             stats.rule_hits += 1;
                             changed = true;
                             continue;
                         }
                         Rewrite::Rhs => {
                             repl.insert(res[0], args[1]);
-                            retire_value_facts(f, res[0], ctx);
+                            retire_value_facts(f, res[0], ctx, stats);
                             stats.rule_hits += 1;
                             changed = true;
                             continue;
@@ -283,7 +283,7 @@ fn gvn_fold_round(
                     if doms.dominates(pb, b) {
                         for (&old, &new) in res.iter().zip(prev) {
                             repl.insert(old, new);
-                            retire_value_facts(f, old, ctx);
+                            retire_value_facts(f, old, ctx, stats);
                         }
                         stats.gvn_hits += 1;
                         changed = true;
@@ -328,7 +328,8 @@ fn resolve_edge(
 /// pointer, a scaled deref's count, a cited op) still has a live subject:
 /// compaction drops it for its dead operand, and claiming it here would
 /// be false (wolf-lang#1188).
-fn retire_value_facts(f: &Function, v: Value, ctx: &mut PassCtx) {
+fn retire_value_facts(f: &Function, v: Value, ctx: &mut PassCtx, stats: &mut OptStats) {
+    stats.fact_retire_scans += f.facts.len();
     for id in super::facts_on(f, v) {
         if f.facts[id].kind.subject() == v {
             ctx.invalidate(id, Invalidation::ValueDeleted);
@@ -729,7 +730,7 @@ fn trivial_params(f: &mut Function, ctx: &mut PassCtx, stats: &mut OptStats) -> 
             for (i, &p) in params.iter().enumerate() {
                 if idxs.contains(&i) {
                     stats.trivial_params += 1;
-                    retire_value_facts(f, p, ctx);
+                    retire_value_facts(f, p, ctx, stats);
                 }
                 let _ = p;
             }
@@ -812,6 +813,7 @@ fn dce(f: &mut Function, ctx: &mut PassCtx, stats: &mut OptStats) -> bool {
             let insts = f.blocks[b].insts.clone();
             let mut kept = Vec::with_capacity(insts.len());
             for inst in insts {
+                stats.dce_inst_visits += 1;
                 let op = f.insts[inst].op;
                 let results = f.vpool.get(f.insts[inst].results);
                 let dead = is_removable(op)
@@ -826,7 +828,7 @@ fn dce(f: &mut Function, ctx: &mut PassCtx, stats: &mut OptStats) -> bool {
                         }
                     }
                     for &v in &results {
-                        retire_value_facts(f, v, ctx);
+                        retire_value_facts(f, v, ctx, stats);
                     }
                     stats.dce_removed += 1;
                     removed_any = true;

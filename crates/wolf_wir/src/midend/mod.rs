@@ -359,6 +359,10 @@ pub struct OptStats {
     pub region_escape_insts: usize,
     /// Instruction scans performed by `licm::defined_in_loop`.
     pub licm_def_scans: usize,
+    /// Instruction visits performed by `simplify::dce`.
+    pub dce_inst_visits: usize,
+    /// Fact entries scanned while retiring value facts in `simplify`.
+    pub fact_retire_scans: usize,
     /// Per-step inliner census and call-graph walk work, in pipeline order
     /// (module, interprocedural re-run, cluster). A standalone module or
     /// named inline pass records one step.
