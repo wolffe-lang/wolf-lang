@@ -40,8 +40,15 @@ import re
 import subprocess
 import sys
 import tarfile
-import tomllib
 import urllib.request
+
+try:
+    import tomllib
+except ModuleNotFoundError as error:
+    if error.name != "tomllib":
+        raise
+    print("notices: REFUSED Python 3.11 or newer with tomllib is required", file=sys.stderr)
+    raise SystemExit(2) from None
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTICES = "crates/wolf_rt/notices"
