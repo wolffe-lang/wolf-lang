@@ -22,7 +22,7 @@ use crate::print::{
 };
 use crate::types::TypeData;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The rejection classes. One red test per class.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -148,8 +148,6 @@ struct Verifier<'a> {
     dom_span: RefCell<Vec<(u32, u32)>>,
     /// Predecessor lists indexed by Block::index(); populated by check_dominance.
     preds: RefCell<Vec<Vec<Block>>>,
-    /// RPO index per Block::index(); populated by check_dominance.
-    rpo_num: RefCell<Vec<usize>>,
     /// True if any CFG edge goes backward or self-loops in RPO.
     has_back_edge: Cell<bool>,
     dom_steps: Cell<usize>,
@@ -1502,24 +1500,30 @@ impl<'a> Verifier<'a> {
         }
         *self.dom_span.borrow_mut() = span;
         *self.preds.borrow_mut() = pred_blocks;
-        *self.rpo_num.borrow_mut() = rpo_num;
         self.has_back_edge.set(has_back_edge);
         Ok(())
     }
 
     // ---- token linearity ----------------------------------------------
 
-    /// Visit the distinct token operands `inst` CONSUMES without heap
-    /// allocation on non-token-consuming instructions.
-    fn for_each_consumed_token(&self, inst: Inst, mut f: impl FnMut(Value) -> VResult) -> VResult {
+    /// Visit the distinct token operands `inst` CONSUMES along with whether
+    /// consumption happens at the instruction itself (`None`) or on specific
+    /// branch/jump outgoing edge targets (`Some((len, targets))`), avoiding
+    /// quadratic rescanning on wide calls/edges.
+    fn for_each_consumed_token(
+        &self,
+        inst: Inst,
+        mut f: impl FnMut(Value, Option<(u8, [Block; 2])>) -> VResult,
+    ) -> VResult {
         let data = &self.f.insts[inst];
         let is_tok = |v: Value| self.m.types.is_token(self.f.value_ty(v));
+        let dummy = Block::new(0);
         match data.op {
             Opcode::Store | Opcode::RegionAlloc => {
                 if let Some(tok) = self.f.vpool.get_at(data.args, 2)
                     && is_tok(tok)
                 {
-                    f(tok)?;
+                    f(tok, None)?;
                 }
             }
             Opcode::RegionFree
@@ -1531,38 +1535,69 @@ impl<'a> Verifier<'a> {
                 if let Some(tok) = self.f.vpool.get_at(data.args, 1)
                     && is_tok(tok)
                 {
-                    f(tok)?;
+                    f(tok, None)?;
                 }
             }
             Opcode::Call => {
-                let mut seen: Vec<Value> = Vec::new();
-                for a in self.f.vpool.iter(data.args) {
-                    if is_tok(a) && !seen.contains(&a) {
-                        seen.push(a);
-                        f(a)?;
-                    }
+                let mut toks: Vec<Value> = self
+                    .f
+                    .vpool
+                    .iter(data.args)
+                    .filter(|&a| is_tok(a))
+                    .collect();
+                if toks.len() > 1 {
+                    let mut seen: HashSet<Value> = HashSet::with_capacity(toks.len());
+                    toks.retain(|&v| seen.insert(v));
+                }
+                for a in toks {
+                    f(a, None)?;
                 }
             }
             Opcode::Jmp => {
                 if let Aux::Jump(e) = data.aux {
-                    let mut seen: Vec<Value> = Vec::new();
-                    for a in self.f.vpool.iter(e.args) {
-                        if is_tok(a) && !seen.contains(&a) {
-                            seen.push(a);
-                            f(a)?;
-                        }
+                    let mut toks: Vec<Value> =
+                        self.f.vpool.iter(e.args).filter(|&a| is_tok(a)).collect();
+                    if toks.len() > 1 {
+                        let mut seen: HashSet<Value> = HashSet::with_capacity(toks.len());
+                        toks.retain(|&v| seen.insert(v));
+                    }
+                    let edge = Some((1u8, [e.block, dummy]));
+                    for a in toks {
+                        f(a, edge)?;
                     }
                 }
             }
             Opcode::Br => {
                 if let Aux::Br(t, e) = data.aux {
-                    // A `br` may pass one token along BOTH its edges — dedupe within the inst.
-                    let mut seen: Vec<Value> = Vec::new();
-                    for a in self.f.vpool.iter(t.args).chain(self.f.vpool.iter(e.args)) {
-                        if is_tok(a) && !seen.contains(&a) {
-                            seen.push(a);
-                            f(a)?;
+                    // A `br` may pass one token along one or BOTH of its edges;
+                    // preserve encounter order while deduplicating in O(k).
+                    let mut order: Vec<Value> = Vec::new();
+                    let mut mask: HashMap<Value, u8> = HashMap::new();
+                    for a in self.f.vpool.iter(t.args) {
+                        if is_tok(a) {
+                            let entry = mask.entry(a).or_insert_with(|| {
+                                order.push(a);
+                                0
+                            });
+                            *entry |= 1;
                         }
+                    }
+                    for a in self.f.vpool.iter(e.args) {
+                        if is_tok(a) {
+                            let entry = mask.entry(a).or_insert_with(|| {
+                                order.push(a);
+                                0
+                            });
+                            *entry |= 2;
+                        }
+                    }
+                    for a in order {
+                        let edge = match mask[&a] {
+                            1 => Some((1u8, [t.block, dummy])),
+                            2 => Some((1u8, [e.block, dummy])),
+                            _ => Some((2u8, [t.block, e.block])),
+                        };
+                        f(a, edge)?;
                     }
                 }
             }
@@ -1571,53 +1606,33 @@ impl<'a> Verifier<'a> {
         Ok(())
     }
 
-    /// Where `inst`'s consumption of `tok` is LOCATED: `Some((len, targets))`
-    /// when the only consuming positions are branch-edge arguments, or `None`
-    /// for operand consumption.
-    fn consuming_edge_targets(&self, inst: Inst, tok: Value) -> Option<(usize, [Block; 2])> {
-        let carries =
-            |args: crate::entity::EntityList<Value>| self.f.vpool.iter(args).any(|a| a == tok);
-        let dummy = Block::new(0);
-        match self.f.insts[inst].op {
-            Opcode::Store
-            | Opcode::Call
-            | Opcode::RegionAlloc
-            | Opcode::RegionFree
-            | Opcode::RcDup
-            | Opcode::RcDrop
-            | Opcode::SyncFreeze
-            | Opcode::VaArg
-            | Opcode::VaEnd => None,
-            _ => match self.f.insts[inst].aux {
-                Aux::Jump(e) => carries(e.args).then_some((1, [e.block, dummy])),
-                Aux::Br(t, e) => {
-                    let mut len = 0usize;
-                    let mut out = [dummy, dummy];
-                    if carries(t.args) {
-                        out[len] = t.block;
-                        len += 1;
-                    }
-                    if carries(e.args) {
-                        out[len] = e.block;
-                        len += 1;
-                    }
-                    (len > 0).then_some((len, out))
-                }
-                _ => None,
-            },
-        }
-    }
-
     /// Check both token linearity (no token consumed twice on one path) and
-    /// token order (no load reading a token after it is consumed), in linear
-    /// time per token live range using a reusable 2-color backward BFS rather
-    /// than pairwise consumer comparisons or per-`(from, avoid)` bitsets.
+    /// token order (no load reading a token after it is consumed), without
+    /// repeating shared-path walks per token or allocating per-`(from, avoid)`
+    /// bitsets.
+    ///
+    /// For reducible CFGs, every query "does `s` reach `v` in `G \ {d}`" for
+    /// `s, v in D(d) \ {d}` reduces exactly to reachability from
+    /// `s_hat = top_loop_below(s, d).unwrap_or(s)` to `v` in the single
+    /// back-edge-free DAG `G_fwd` (computed once per function alongside
+    /// Tarjan's loop-nesting forest and 4-DFS reachability intervals). Any
+    /// rare false positive surviving the 4-interval / 2D prefix-min filter is
+    /// resolved via grouped pruned BFS on `G_fwd`. Irreducible CFGs fall back
+    /// to an exact SCC-pruned 2-color backward BFS on `G \ {d}`.
     fn check_tokens(&self) -> VResult {
-        let mut consumed: HashMap<Value, Vec<Inst>> = HashMap::new();
+        #[derive(Clone, Copy)]
+        struct ConsumeSite {
+            inst: Inst,
+            blk: Block,
+            pos: usize,
+            edge: Option<(u8, [Block; 2])>,
+        }
+
+        let mut consumed: HashMap<Value, Vec<ConsumeSite>> = HashMap::new();
         let mut consumed_order: Vec<Value> = Vec::new();
         for &b in &self.f.layout {
-            for &inst in &self.f.blocks[b].insts {
-                self.for_each_consumed_token(inst, |tok| {
+            for (pos, &inst) in self.f.blocks[b].insts.iter().enumerate() {
+                self.for_each_consumed_token(inst, |tok, edge| {
                     if let ValueDef::Result(di, _) = self.f.values[tok].def
                         && self.f.insts[di].op == Opcode::SyncFreeze
                     {
@@ -1637,7 +1652,12 @@ impl<'a> Verifier<'a> {
                             consumed_order.push(tok);
                             Vec::new()
                         })
-                        .push(inst);
+                        .push(ConsumeSite {
+                            inst,
+                            blk: b,
+                            pos,
+                            edge,
+                        });
                     Ok(())
                 })?;
             }
@@ -1646,42 +1666,33 @@ impl<'a> Verifier<'a> {
             return Ok(());
         }
 
+        let dom_span = self.dom_span.borrow();
         let preds = self.preds.borrow();
-        let rpo_num = self.rpo_num.borrow();
-        let has_back_edge = self.has_back_edge.get();
         let nb = self.f.blocks.len();
         let dummy_inst = Inst::new(0);
-        let dummy_block = Block::new(0);
-
-        // Reusable stamped scratch (O(V) fixed across all tokens, zero bitset cache).
-        let mut seen_blk_stamp = vec![0u32; nb];
-        let mut seen_blk_inst = vec![dummy_inst; nb];
-        let mut stamp_c = vec![0u32; nb];
-        let mut c1 = vec![dummy_inst; nb];
-        let mut c2: Vec<Option<Inst>> = vec![None; nb];
-        let mut queue_c: Vec<(Block, Inst)> = Vec::new();
-        let mut epoch = 0u32;
+        let dominates = |a: usize, b: usize| -> bool {
+            a == b || (dom_span[a].0 < dom_span[b].0 && dom_span[b].1 < dom_span[a].1)
+        };
 
         // ---- 1. TokenLinearity (checked across all tokens before TokenOrder) ----
+        let mut seen_blk_stamp = vec![0u32; nb];
+        let mut seen_blk_inst = vec![dummy_inst; nb];
+        let mut epoch = 0u32;
+        let mut lin_cands: Vec<Value> = Vec::new();
         for &tok in &consumed_order {
-            let insts = &consumed[&tok];
-            if insts.len() < 2 {
+            let sites = &consumed[&tok];
+            if sites.len() < 2 {
                 continue;
             }
             epoch = epoch.wrapping_add(1);
             if epoch == 0 {
                 seen_blk_stamp.fill(0);
-                stamp_c.fill(0);
                 epoch = 1;
             }
-            let def_block = self.def_block_of(tok);
-
-            // Two distinct consumers of `tok` in the same block is always sequential
-            // (a block has at most one terminator, so at least one is an operand consumer).
-            queue_c.clear();
-            for &inst in insts {
-                let (blk, _) = self.place_of(inst).expect("placed");
-                let bi = blk.index();
+            let def_idx = self.def_block_of(tok).index();
+            let mut any_start = false;
+            for site in sites {
+                let bi = site.blk.index();
                 if seen_blk_stamp[bi] == epoch {
                     let prev = seen_blk_inst[bi];
                     return Err(self.fail(
@@ -1690,84 +1701,362 @@ impl<'a> Verifier<'a> {
                             "effect token {} consumed twice on one path: by {} and by {}",
                             self.canon().value(tok),
                             self.at_inst(prev),
-                            self.at_inst(inst)
+                            self.at_inst(site.inst)
                         ),
                     ));
                 }
                 seen_blk_stamp[bi] = epoch;
-                seen_blk_inst[bi] = inst;
-                if blk != def_block {
-                    stamp_c[bi] = epoch;
-                    c1[bi] = inst;
-                    c2[bi] = None;
-                    queue_c.push((blk, inst));
-                }
-            }
-
-            // 2-color backward BFS from consumer blocks, stopping at `def_block`.
-            // Each block enters the queue at most twice (for up to 2 distinct consumers).
-            let mut head = 0usize;
-            while head < queue_c.len() {
-                let (v, color) = queue_c[head];
-                head += 1;
-                self.reach_steps.set(self.reach_steps.get() + 1);
-                for &p in &preds[v.index()] {
-                    if p == def_block {
-                        continue;
-                    }
-                    let pi = p.index();
-                    if stamp_c[pi] != epoch {
-                        stamp_c[pi] = epoch;
-                        c1[pi] = color;
-                        c2[pi] = None;
-                        queue_c.push((p, color));
-                    } else if c1[pi] != color && c2[pi].is_none() {
-                        c2[pi] = Some(color);
-                        queue_c.push((p, color));
+                seen_blk_inst[bi] = site.inst;
+                if !any_start {
+                    match site.edge {
+                        None => {
+                            let (ns, succs) = block_succs(self.f, site.blk);
+                            any_start = succs[..ns].iter().any(|&s| {
+                                let si = s.index();
+                                si != def_idx && dominates(def_idx, si)
+                            });
+                        }
+                        Some((len, ts)) => {
+                            any_start = ts[..len as usize].iter().any(|&t| {
+                                let ti = t.index();
+                                ti != def_idx && dominates(def_idx, ti)
+                            });
+                        }
                     }
                 }
             }
+            if any_start {
+                lin_cands.push(tok);
+            }
+        }
 
-            let other_consumer_at = |target: Block, self_inst: Inst| -> Option<Inst> {
-                let ti = target.index();
-                if stamp_c[ti] != epoch {
-                    return None;
-                }
-                if c1[ti] != self_inst {
-                    Some(c1[ti])
-                } else {
-                    c2[ti]
-                }
-            };
+        // Lazily construct the shared function-wide reachability oracle only
+        // when at least one token actually has a cross-block query.
+        let mut oracle: Option<TokenReachOracle> = None;
 
-            for &a in insts {
-                self.token_checks.set(self.token_checks.get() + 1);
-                let (ab, _) = self.place_of(a).expect("placed");
-                let conflict = match self.consuming_edge_targets(a, tok) {
-                    None => {
-                        let (ns, succs) = block_succs(self.f, ab);
-                        succs[..ns]
-                            .iter()
-                            .copied()
-                            .filter(|&s| s != def_block)
-                            .find_map(|s| other_consumer_at(s, a))
+        if !lin_cands.is_empty() {
+            let orc = oracle.get_or_insert_with(|| {
+                TokenReachOracle::build(
+                    self.f,
+                    &self.rpo,
+                    &dom_span,
+                    &preds,
+                    self.has_back_edge.get(),
+                    &self.reach_steps,
+                )
+            });
+            match &orc.kind {
+                OracleKind::Reducible(dag) => {
+                    struct MultiLinSurv {
+                        tok: Value,
+                        starts: Vec<(usize, usize, Inst)>,
                     }
-                    Some((len, ts)) => ts[..len]
-                        .iter()
-                        .copied()
-                        .filter(|&t| t != def_block)
-                        .find_map(|t| other_consumer_at(t, a)),
-                };
-                if let Some(b) = conflict {
-                    return Err(self.fail(
-                        ErrClass::TokenLinearity,
-                        format!(
-                            "effect token {} consumed twice on one path: by {} and by {}",
-                            self.canon().value(tok),
-                            self.at_inst(a),
-                            self.at_inst(b)
-                        ),
-                    ));
+                    // Single-start survivors grouped by effective start block `s_hat`.
+                    let mut single_by_start: HashMap<usize, Vec<(Value, usize, Inst)>> =
+                        HashMap::new();
+                    let mut single_start_order: Vec<usize> = Vec::new();
+                    // Multi-start surviving tokens handled via one pruned 2-color BFS each.
+                    let mut multi_surv: Vec<MultiLinSurv> = Vec::new();
+
+                    for &tok in &lin_cands {
+                        let sites = &consumed[&tok];
+                        let def_idx = self.def_block_of(tok).index();
+                        epoch = epoch.wrapping_add(1);
+                        if epoch == 0 {
+                            seen_blk_stamp.fill(0);
+                            epoch = 1;
+                        }
+                        let mut targets: Vec<(usize, Inst)> = Vec::with_capacity(sites.len());
+                        for site in sites {
+                            let bi = site.blk.index();
+                            seen_blk_stamp[bi] = epoch;
+                            seen_blk_inst[bi] = site.inst;
+                            targets.push((bi, site.inst));
+                        }
+                        let filter = TargetFilter::new(dag, &targets);
+                        let mut surv: Vec<(usize, usize, Inst)> = Vec::new();
+                        for site in sites {
+                            self.token_checks.set(self.token_checks.get() + 1);
+                            let cb = site.blk.index();
+                            let (n_raw, raw_starts) = match site.edge {
+                                None => block_succs(self.f, site.blk),
+                                Some((len, ts)) => (len as usize, ts),
+                            };
+                            for &raw in &raw_starts[..n_raw] {
+                                let ri = raw.index();
+                                if ri == def_idx || !dominates(def_idx, ri) {
+                                    continue;
+                                }
+                                let s_hat = dag.effective_start(ri, def_idx, &dom_span);
+                                // Immediate O(1) hit if `s_hat` is another consumer's block.
+                                if seen_blk_stamp[s_hat] == epoch && seen_blk_inst[s_hat] != site.inst
+                                {
+                                    return Err(self.fail(
+                                        ErrClass::TokenLinearity,
+                                        format!(
+                                            "effect token {} consumed twice on one path: by {} and by {}",
+                                            self.canon().value(tok),
+                                            self.at_inst(site.inst),
+                                            self.at_inst(seen_blk_inst[s_hat])
+                                        ),
+                                    ));
+                                }
+                                if filter.may_reach_any(dag, s_hat, Some(cb)) {
+                                    surv.push((s_hat, cb, site.inst));
+                                }
+                            }
+                        }
+                        if surv.len() == 1 {
+                            let (s_hat, cb, cinst) = surv[0];
+                            single_by_start
+                                .entry(s_hat)
+                                .or_insert_with(|| {
+                                    single_start_order.push(s_hat);
+                                    Vec::new()
+                                })
+                                .push((tok, cb, cinst));
+                        } else if surv.len() > 1 {
+                            multi_surv.push(MultiLinSurv { tok, starts: surv });
+                        }
+                    }
+
+                    // Resolve grouped single-start survivors (one pruned forward BFS per unique `s_hat`).
+                    if !single_start_order.is_empty() {
+                        let mut rstamp = vec![0u32; nb];
+                        let mut repoch = 0u32;
+                        let mut q: Vec<usize> = Vec::new();
+                        for s_hat in single_start_order {
+                            let group = &single_by_start[&s_hat];
+                            let mut min_p1 = u32::MAX;
+                            let mut min_p2 = u32::MAX;
+                            let mut max_rp1 = 0u32;
+                            let mut max_rp2 = 0u32;
+                            for &(tok, cb, _) in group {
+                                for site in &consumed[&tok] {
+                                    let bi = site.blk.index();
+                                    if bi == cb {
+                                        continue;
+                                    }
+                                    min_p1 = min_p1.min(dag.post1[bi]);
+                                    min_p2 = min_p2.min(dag.post2[bi]);
+                                    max_rp1 = max_rp1.max(dag.rpost1[bi]);
+                                    max_rp2 = max_rp2.max(dag.rpost2[bi]);
+                                }
+                            }
+                            if min_p1 == u32::MAX {
+                                continue;
+                            }
+                            repoch = repoch.wrapping_add(1);
+                            if repoch == 0 {
+                                rstamp.fill(0);
+                                repoch = 1;
+                            }
+                            dag.pruned_fwd_bfs(
+                                s_hat,
+                                min_p1,
+                                min_p2,
+                                max_rp1,
+                                max_rp2,
+                                &mut rstamp,
+                                repoch,
+                                &mut q,
+                                &self.reach_steps,
+                            );
+                            for &(tok, cb, cinst) in group {
+                                for site in &consumed[&tok] {
+                                    let bi = site.blk.index();
+                                    if bi != cb && rstamp[bi] == repoch {
+                                        return Err(self.fail(
+                                            ErrClass::TokenLinearity,
+                                            format!(
+                                                "effect token {} consumed twice on one path: by {} and by {}",
+                                                self.canon().value(tok),
+                                                self.at_inst(cinst),
+                                                self.at_inst(site.inst)
+                                            ),
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Resolve rare multi-start survivors via one pruned 2-color backward BFS per token.
+                    if !multi_surv.is_empty() {
+                        let mut stamp_c = vec![0u32; nb];
+                        let mut c1 = vec![dummy_inst; nb];
+                        let mut c2: Vec<Option<Inst>> = vec![None; nb];
+                        let mut q: Vec<(usize, Inst)> = Vec::new();
+                        let mut c_epoch = 0u32;
+                        for MultiLinSurv { tok, starts: surv } in multi_surv {
+                            c_epoch = c_epoch.wrapping_add(1);
+                            if c_epoch == 0 {
+                                stamp_c.fill(0);
+                                c_epoch = 1;
+                            }
+                            let mut max_p1 = 0u32;
+                            let mut max_p2 = 0u32;
+                            let mut min_rp1 = u32::MAX;
+                            let mut min_rp2 = u32::MAX;
+                            for &(s_hat, _, _) in &surv {
+                                max_p1 = max_p1.max(dag.post1[s_hat]);
+                                max_p2 = max_p2.max(dag.post2[s_hat]);
+                                min_rp1 = min_rp1.min(dag.rpost1[s_hat]);
+                                min_rp2 = min_rp2.min(dag.rpost2[s_hat]);
+                            }
+                            q.clear();
+                            for site in &consumed[&tok] {
+                                let bi = site.blk.index();
+                                if dag.post1[bi] <= max_p1
+                                    && dag.post2[bi] <= max_p2
+                                    && dag.rpost1[bi] >= min_rp1
+                                    && dag.rpost2[bi] >= min_rp2
+                                {
+                                    stamp_c[bi] = c_epoch;
+                                    c1[bi] = site.inst;
+                                    c2[bi] = None;
+                                    q.push((bi, site.inst));
+                                }
+                            }
+                            let mut head = 0usize;
+                            while head < q.len() {
+                                let (v, color) = q[head];
+                                head += 1;
+                                self.reach_steps.set(self.reach_steps.get() + 1);
+                                for &p in &dag.fwd_preds[v] {
+                                    if dag.post1[p] > max_p1
+                                        || dag.post2[p] > max_p2
+                                        || dag.rpost1[p] < min_rp1
+                                        || dag.rpost2[p] < min_rp2
+                                    {
+                                        continue;
+                                    }
+                                    if stamp_c[p] != c_epoch {
+                                        stamp_c[p] = c_epoch;
+                                        c1[p] = color;
+                                        c2[p] = None;
+                                        q.push((p, color));
+                                    } else if c1[p] != color && c2[p].is_none() {
+                                        c2[p] = Some(color);
+                                        q.push((p, color));
+                                    }
+                                }
+                            }
+                            for (s_hat, _, cinst) in surv {
+                                if stamp_c[s_hat] != c_epoch {
+                                    continue;
+                                }
+                                let other = if c1[s_hat] != cinst {
+                                    Some(c1[s_hat])
+                                } else {
+                                    c2[s_hat]
+                                };
+                                if let Some(b) = other {
+                                    return Err(self.fail(
+                                        ErrClass::TokenLinearity,
+                                        format!(
+                                            "effect token {} consumed twice on one path: by {} and by {}",
+                                            self.canon().value(tok),
+                                            self.at_inst(cinst),
+                                            self.at_inst(b)
+                                        ),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+                OracleKind::Irreducible(scc_dag) => {
+                    let mut stamp_c = vec![0u32; nb];
+                    let mut c1 = vec![dummy_inst; nb];
+                    let mut c2: Vec<Option<Inst>> = vec![None; nb];
+                    let mut q: Vec<(usize, Inst)> = Vec::new();
+                    let mut c_epoch = 0u32;
+                    for &tok in &lin_cands {
+                        let sites = &consumed[&tok];
+                        let def_idx = self.def_block_of(tok).index();
+                        let targets: Vec<(usize, Inst)> =
+                            sites.iter().map(|s| (s.blk.index(), s.inst)).collect();
+                        let scc_filter = SccTargetFilter::new(scc_dag, &targets);
+                        let mut surv: Vec<(usize, Inst)> = Vec::new();
+                        for site in sites {
+                            self.token_checks.set(self.token_checks.get() + 1);
+                            let cb = site.blk.index();
+                            let (n_raw, raw_starts) = match site.edge {
+                                None => block_succs(self.f, site.blk),
+                                Some((len, ts)) => (len as usize, ts),
+                            };
+                            for &raw in &raw_starts[..n_raw] {
+                                let ri = raw.index();
+                                if ri != def_idx
+                                    && dominates(def_idx, ri)
+                                    && scc_filter.may_reach_any(scc_dag, ri, Some(cb))
+                                {
+                                    surv.push((ri, site.inst));
+                                }
+                            }
+                        }
+                        if surv.is_empty() {
+                            continue;
+                        }
+                        c_epoch = c_epoch.wrapping_add(1);
+                        if c_epoch == 0 {
+                            stamp_c.fill(0);
+                            c_epoch = 1;
+                        }
+                        q.clear();
+                        for site in sites {
+                            let bi = site.blk.index();
+                            if bi != def_idx {
+                                stamp_c[bi] = c_epoch;
+                                c1[bi] = site.inst;
+                                c2[bi] = None;
+                                q.push((bi, site.inst));
+                            }
+                        }
+                        let mut head = 0usize;
+                        while head < q.len() {
+                            let (v, color) = q[head];
+                            head += 1;
+                            self.reach_steps.set(self.reach_steps.get() + 1);
+                            for &p in &preds[v] {
+                                let pi = p.index();
+                                if pi == def_idx || !dominates(def_idx, pi) {
+                                    continue;
+                                }
+                                if stamp_c[pi] != c_epoch {
+                                    stamp_c[pi] = c_epoch;
+                                    c1[pi] = color;
+                                    c2[pi] = None;
+                                    q.push((pi, color));
+                                } else if c1[pi] != color && c2[pi].is_none() {
+                                    c2[pi] = Some(color);
+                                    q.push((pi, color));
+                                }
+                            }
+                        }
+                        for (start, cinst) in surv {
+                            if stamp_c[start] != c_epoch {
+                                continue;
+                            }
+                            let other = if c1[start] != cinst {
+                                Some(c1[start])
+                            } else {
+                                c2[start]
+                            };
+                            if let Some(b) = other {
+                                return Err(self.fail(
+                                    ErrClass::TokenLinearity,
+                                    format!(
+                                        "effect token {} consumed twice on one path: by {} and by {}",
+                                        self.canon().value(tok),
+                                        self.at_inst(cinst),
+                                        self.at_inst(b)
+                                    ),
+                                ));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1794,55 +2083,53 @@ impl<'a> Verifier<'a> {
         let mut in_blk_stamp = vec![0u32; nb];
         let mut in_blk_cpos = vec![0usize; nb];
         let mut in_blk_cinst = vec![dummy_inst; nb];
-        let mut stamp_l = vec![0u32; nb];
-        let mut l1 = vec![(dummy_block, dummy_inst); nb];
-        let mut l2: Vec<Option<(Block, Inst)>> = vec![None; nb];
-        let mut queue_l: Vec<(Block, Block, Inst)> = Vec::new();
         let mut l_epoch = 0u32;
+        // Distinct cross-block load blocks (excluding `def_block`) per token
+        // that also has at least one post-consumption start in `D(d) \ {d}`.
+        let mut ord_cands: Vec<(Value, Vec<(usize, Inst)>)> = Vec::new();
+        let mut ld_blk_stamp = vec![0u32; nb];
 
         for &tok in &consumed_order {
             let Some(loads) = loads_by_tok.get(&tok) else {
                 continue;
             };
-            let insts = &consumed[&tok];
+            let sites = &consumed[&tok];
+            let def_idx = self.def_block_of(tok).index();
             l_epoch = l_epoch.wrapping_add(1);
             if l_epoch == 0 {
                 in_blk_stamp.fill(0);
-                stamp_l.fill(0);
+                ld_blk_stamp.fill(0);
                 l_epoch = 1;
             }
-            let def_block = self.def_block_of(tok);
 
-            // Record same-block operand consumers (at most one per block after TokenLinearity).
-            let mut min_dag_rpo = usize::MAX;
-            for &c in insts {
-                let (cb, cpos) = self.place_of(c).expect("placed");
-                match self.consuming_edge_targets(c, tok) {
-                    None => {
-                        let ci = cb.index();
-                        in_blk_stamp[ci] = l_epoch;
-                        in_blk_cpos[ci] = cpos;
-                        in_blk_cinst[ci] = c;
-                        if !has_back_edge {
-                            min_dag_rpo = min_dag_rpo.min(rpo_num[ci].saturating_add(1));
+            let mut any_start = false;
+            for site in sites {
+                if site.edge.is_none() {
+                    let ci = site.blk.index();
+                    in_blk_stamp[ci] = l_epoch;
+                    in_blk_cpos[ci] = site.pos;
+                    in_blk_cinst[ci] = site.inst;
+                }
+                if !any_start {
+                    match site.edge {
+                        None => {
+                            let (ns, succs) = block_succs(self.f, site.blk);
+                            any_start = succs[..ns].iter().any(|&s| {
+                                let si = s.index();
+                                si != def_idx && dominates(def_idx, si)
+                            });
                         }
-                    }
-                    Some((len, ts)) => {
-                        if !has_back_edge {
-                            for &t in &ts[..len] {
-                                if t != def_block {
-                                    min_dag_rpo = min_dag_rpo.min(rpo_num[t.index()]);
-                                }
-                            }
+                        Some((len, ts)) => {
+                            any_start = ts[..len as usize].iter().any(|&t| {
+                                let ti = t.index();
+                                ti != def_idx && dominates(def_idx, ti)
+                            });
                         }
                     }
                 }
             }
 
-            // Same-block load-after-consume checks + seed distinct cross-block load blocks.
-            queue_l.clear();
-            let mut max_load_rpo = 0usize;
-            let mut any_cross_load = false;
+            let mut cross_loads: Vec<(usize, Inst)> = Vec::new();
             for &(lb, lpos, linst) in loads {
                 self.token_checks.set(self.token_checks.get() + 1);
                 let li = lb.index();
@@ -1857,96 +2144,427 @@ impl<'a> Verifier<'a> {
                         ),
                     ));
                 }
-                if lb != def_block {
-                    any_cross_load = true;
-                    if !has_back_edge {
-                        max_load_rpo = max_load_rpo.max(rpo_num[li]);
+                if any_start && li != def_idx && ld_blk_stamp[li] != l_epoch {
+                    ld_blk_stamp[li] = l_epoch;
+                    cross_loads.push((li, linst));
+                }
+            }
+            if any_start && !cross_loads.is_empty() {
+                ord_cands.push((tok, cross_loads));
+            }
+        }
+
+        if ord_cands.is_empty() {
+            return Ok(());
+        }
+
+        let orc = oracle.get_or_insert_with(|| {
+            TokenReachOracle::build(
+                self.f,
+                &self.rpo,
+                &dom_span,
+                &preds,
+                self.has_back_edge.get(),
+                &self.reach_steps,
+            )
+        });
+        match &orc.kind {
+            OracleKind::Reducible(dag) => {
+                struct MultiOrdSurv {
+                    tok: Value,
+                    cross_loads: Vec<(usize, Inst)>,
+                    starts: Vec<(usize, Option<usize>, Inst)>,
+                }
+                // Single-load-block survivors: `(s_hat, lb, tok, cinst, linst)`.
+                let mut pair_surv: Vec<(usize, usize, Value, Inst, Inst)> = Vec::new();
+                // Multi-load-block survivors: handled via one pruned 2-color BFS each.
+                let mut multi_surv: Vec<MultiOrdSurv> = Vec::new();
+
+                for (tok, cross_loads) in ord_cands {
+                    let sites = &consumed[&tok];
+                    let def_idx = self.def_block_of(tok).index();
+                    if cross_loads.len() == 1 {
+                        let (lb, linst) = cross_loads[0];
+                        for site in sites {
+                            self.token_checks.set(self.token_checks.get() + 1);
+                            let exclude = site.edge.is_none().then_some(site.blk.index());
+                            if exclude == Some(lb) {
+                                continue;
+                            }
+                            let (n_raw, raw_starts) = match site.edge {
+                                None => block_succs(self.f, site.blk),
+                                Some((len, ts)) => (len as usize, ts),
+                            };
+                            for &raw in &raw_starts[..n_raw] {
+                                let ri = raw.index();
+                                if ri == def_idx || !dominates(def_idx, ri) {
+                                    continue;
+                                }
+                                let s_hat = dag.effective_start(ri, def_idx, &dom_span);
+                                if s_hat == lb {
+                                    return Err(self.fail(
+                                        ErrClass::TokenOrder,
+                                        format!(
+                                            "token {} is read by {} after being consumed by {} — no live token, no loads",
+                                            self.canon().value(tok),
+                                            self.at_inst(linst),
+                                            self.at_inst(site.inst)
+                                        ),
+                                    ));
+                                }
+                                if dag.maybe_reaches(s_hat, lb) {
+                                    pair_surv.push((s_hat, lb, tok, site.inst, linst));
+                                }
+                            }
+                        }
+                    } else {
+                        l_epoch = l_epoch.wrapping_add(1);
+                        if l_epoch == 0 {
+                            ld_blk_stamp.fill(0);
+                            l_epoch = 1;
+                        }
+                        for &(lb, linst) in &cross_loads {
+                            ld_blk_stamp[lb] = l_epoch;
+                            in_blk_cinst[lb] = linst;
+                        }
+                        let filter = TargetFilter::new(dag, &cross_loads);
+                        let mut surv: Vec<(usize, Option<usize>, Inst)> = Vec::new();
+                        for site in sites {
+                            self.token_checks.set(self.token_checks.get() + 1);
+                            let exclude = site.edge.is_none().then_some(site.blk.index());
+                            let (n_raw, raw_starts) = match site.edge {
+                                None => block_succs(self.f, site.blk),
+                                Some((len, ts)) => (len as usize, ts),
+                            };
+                            for &raw in &raw_starts[..n_raw] {
+                                let ri = raw.index();
+                                if ri == def_idx || !dominates(def_idx, ri) {
+                                    continue;
+                                }
+                                let s_hat = dag.effective_start(ri, def_idx, &dom_span);
+                                if ld_blk_stamp[s_hat] == l_epoch && exclude != Some(s_hat) {
+                                    return Err(self.fail(
+                                        ErrClass::TokenOrder,
+                                        format!(
+                                            "token {} is read by {} after being consumed by {} — no live token, no loads",
+                                            self.canon().value(tok),
+                                            self.at_inst(in_blk_cinst[s_hat]),
+                                            self.at_inst(site.inst)
+                                        ),
+                                    ));
+                                }
+                                if filter.may_reach_any(dag, s_hat, exclude) {
+                                    surv.push((s_hat, exclude, site.inst));
+                                }
+                            }
+                        }
+                        if !surv.is_empty() {
+                            multi_surv.push(MultiOrdSurv {
+                                tok,
+                                cross_loads,
+                                starts: surv,
+                            });
+                        }
                     }
-                    if stamp_l[li] != l_epoch {
-                        stamp_l[li] = l_epoch;
-                        l1[li] = (lb, linst);
-                        l2[li] = None;
-                        queue_l.push((lb, lb, linst));
+                }
+
+                // Resolve grouped single-load-block survivors: choose whichever side
+                // has fewer distinct blocks so shared starts or shared targets walk once.
+                if !pair_surv.is_empty() {
+                    let mut uniq_s: HashSet<usize> = HashSet::new();
+                    let mut uniq_l: HashSet<usize> = HashSet::new();
+                    for &(s_hat, lb, _, _, _) in &pair_surv {
+                        uniq_s.insert(s_hat);
+                        uniq_l.insert(lb);
+                    }
+                    let mut rstamp = vec![0u32; nb];
+                    let mut repoch = 0u32;
+                    let mut q: Vec<usize> = Vec::new();
+                    if uniq_s.len() <= uniq_l.len() {
+                        let mut by_s: HashMap<usize, Vec<(usize, Value, Inst, Inst)>> =
+                            HashMap::new();
+                        let mut order_s: Vec<usize> = Vec::new();
+                        for (s_hat, lb, tok, cinst, linst) in pair_surv {
+                            by_s.entry(s_hat)
+                                .or_insert_with(|| {
+                                    order_s.push(s_hat);
+                                    Vec::new()
+                                })
+                                .push((lb, tok, cinst, linst));
+                        }
+                        for s_hat in order_s {
+                            let group = &by_s[&s_hat];
+                            let mut min_p1 = u32::MAX;
+                            let mut min_p2 = u32::MAX;
+                            let mut max_rp1 = 0u32;
+                            let mut max_rp2 = 0u32;
+                            for &(lb, _, _, _) in group {
+                                min_p1 = min_p1.min(dag.post1[lb]);
+                                min_p2 = min_p2.min(dag.post2[lb]);
+                                max_rp1 = max_rp1.max(dag.rpost1[lb]);
+                                max_rp2 = max_rp2.max(dag.rpost2[lb]);
+                            }
+                            repoch = repoch.wrapping_add(1);
+                            if repoch == 0 {
+                                rstamp.fill(0);
+                                repoch = 1;
+                            }
+                            dag.pruned_fwd_bfs(
+                                s_hat,
+                                min_p1,
+                                min_p2,
+                                max_rp1,
+                                max_rp2,
+                                &mut rstamp,
+                                repoch,
+                                &mut q,
+                                &self.reach_steps,
+                            );
+                            for &(lb, tok, cinst, linst) in group {
+                                if rstamp[lb] == repoch {
+                                    return Err(self.fail(
+                                        ErrClass::TokenOrder,
+                                        format!(
+                                            "token {} is read by {} after being consumed by {} — no live token, no loads",
+                                            self.canon().value(tok),
+                                            self.at_inst(linst),
+                                            self.at_inst(cinst)
+                                        ),
+                                    ));
+                                }
+                            }
+                        }
+                    } else {
+                        let mut by_l: HashMap<usize, Vec<(usize, Value, Inst, Inst)>> =
+                            HashMap::new();
+                        let mut order_l: Vec<usize> = Vec::new();
+                        for (s_hat, lb, tok, cinst, linst) in pair_surv {
+                            by_l.entry(lb)
+                                .or_insert_with(|| {
+                                    order_l.push(lb);
+                                    Vec::new()
+                                })
+                                .push((s_hat, tok, cinst, linst));
+                        }
+                        for lb in order_l {
+                            let group = &by_l[&lb];
+                            let mut max_p1 = 0u32;
+                            let mut max_p2 = 0u32;
+                            let mut min_rp1 = u32::MAX;
+                            let mut min_rp2 = u32::MAX;
+                            for &(s_hat, _, _, _) in group {
+                                max_p1 = max_p1.max(dag.post1[s_hat]);
+                                max_p2 = max_p2.max(dag.post2[s_hat]);
+                                min_rp1 = min_rp1.min(dag.rpost1[s_hat]);
+                                min_rp2 = min_rp2.min(dag.rpost2[s_hat]);
+                            }
+                            repoch = repoch.wrapping_add(1);
+                            if repoch == 0 {
+                                rstamp.fill(0);
+                                repoch = 1;
+                            }
+                            dag.pruned_bwd_bfs(
+                                lb,
+                                max_p1,
+                                max_p2,
+                                min_rp1,
+                                min_rp2,
+                                &mut rstamp,
+                                repoch,
+                                &mut q,
+                                &self.reach_steps,
+                            );
+                            for &(s_hat, tok, cinst, linst) in group {
+                                if rstamp[s_hat] == repoch {
+                                    return Err(self.fail(
+                                        ErrClass::TokenOrder,
+                                        format!(
+                                            "token {} is read by {} after being consumed by {} — no live token, no loads",
+                                            self.canon().value(tok),
+                                            self.at_inst(linst),
+                                            self.at_inst(cinst)
+                                        ),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Resolve rare multi-load-block survivors via one pruned 2-color backward BFS per token.
+                if !multi_surv.is_empty() {
+                    let mut stamp_l = vec![0u32; nb];
+                    let mut l1 = vec![(0usize, dummy_inst); nb];
+                    let mut l2: Vec<Option<(usize, Inst)>> = vec![None; nb];
+                    let mut q: Vec<(usize, usize, Inst)> = Vec::new();
+                    let mut m_epoch = 0u32;
+                    for MultiOrdSurv {
+                        tok,
+                        cross_loads,
+                        starts: surv,
+                    } in multi_surv
+                    {
+                        m_epoch = m_epoch.wrapping_add(1);
+                        if m_epoch == 0 {
+                            stamp_l.fill(0);
+                            m_epoch = 1;
+                        }
+                        let mut max_p1 = 0u32;
+                        let mut max_p2 = 0u32;
+                        let mut min_rp1 = u32::MAX;
+                        let mut min_rp2 = u32::MAX;
+                        for &(s_hat, _, _) in &surv {
+                            max_p1 = max_p1.max(dag.post1[s_hat]);
+                            max_p2 = max_p2.max(dag.post2[s_hat]);
+                            min_rp1 = min_rp1.min(dag.rpost1[s_hat]);
+                            min_rp2 = min_rp2.min(dag.rpost2[s_hat]);
+                        }
+                        q.clear();
+                        for (lb, linst) in cross_loads {
+                            if dag.post1[lb] <= max_p1
+                                && dag.post2[lb] <= max_p2
+                                && dag.rpost1[lb] >= min_rp1
+                                && dag.rpost2[lb] >= min_rp2
+                            {
+                                stamp_l[lb] = m_epoch;
+                                l1[lb] = (lb, linst);
+                                l2[lb] = None;
+                                q.push((lb, lb, linst));
+                            }
+                        }
+                        let mut head = 0usize;
+                        while head < q.len() {
+                            let (v, src_blk, src_inst) = q[head];
+                            head += 1;
+                            self.reach_steps.set(self.reach_steps.get() + 1);
+                            for &p in &dag.fwd_preds[v] {
+                                if dag.post1[p] > max_p1
+                                    || dag.post2[p] > max_p2
+                                    || dag.rpost1[p] < min_rp1
+                                    || dag.rpost2[p] < min_rp2
+                                {
+                                    continue;
+                                }
+                                if stamp_l[p] != m_epoch {
+                                    stamp_l[p] = m_epoch;
+                                    l1[p] = (src_blk, src_inst);
+                                    l2[p] = None;
+                                    q.push((p, src_blk, src_inst));
+                                } else if l1[p].0 != src_blk && l2[p].is_none() {
+                                    l2[p] = Some((src_blk, src_inst));
+                                    q.push((p, src_blk, src_inst));
+                                }
+                            }
+                        }
+                        for (s_hat, exclude, cinst) in surv {
+                            if stamp_l[s_hat] != m_epoch {
+                                continue;
+                            }
+                            let hit = match exclude {
+                                None => Some(l1[s_hat].1),
+                                Some(ex) if l1[s_hat].0 != ex => Some(l1[s_hat].1),
+                                Some(_) => l2[s_hat].map(|(_, inst)| inst),
+                            };
+                            if let Some(linst) = hit {
+                                return Err(self.fail(
+                                    ErrClass::TokenOrder,
+                                    format!(
+                                        "token {} is read by {} after being consumed by {} — no live token, no loads",
+                                        self.canon().value(tok),
+                                        self.at_inst(linst),
+                                        self.at_inst(cinst)
+                                    ),
+                                ));
+                            }
+                        }
                     }
                 }
             }
-            if !any_cross_load {
-                continue;
-            }
-            if !has_back_edge && max_load_rpo < min_dag_rpo {
-                continue;
-            }
-
-            // 2-color backward BFS from load blocks, stopping at `def_block`.
-            // Tracks up to 2 distinct load blocks per CFG block so an operand
-            // consumer in block `cb` can tell in O(1) if any load block != `cb`
-            // is reachable from its successors avoiding `def_block`.
-            let mut head = 0usize;
-            while head < queue_l.len() {
-                let (v, src_blk, src_inst) = queue_l[head];
-                head += 1;
-                self.reach_steps.set(self.reach_steps.get() + 1);
-                for &p in &preds[v.index()] {
-                    if p == def_block {
+            OracleKind::Irreducible(scc_dag) => {
+                let mut stamp_l = vec![0u32; nb];
+                let mut l1 = vec![(0usize, dummy_inst); nb];
+                let mut l2: Vec<Option<(usize, Inst)>> = vec![None; nb];
+                let mut q: Vec<(usize, usize, Inst)> = Vec::new();
+                let mut m_epoch = 0u32;
+                for (tok, cross_loads) in ord_cands {
+                    let sites = &consumed[&tok];
+                    let def_idx = self.def_block_of(tok).index();
+                    let scc_filter = SccTargetFilter::new(scc_dag, &cross_loads);
+                    let mut surv: Vec<(usize, Option<usize>, Inst)> = Vec::new();
+                    for site in sites {
+                        self.token_checks.set(self.token_checks.get() + 1);
+                        let exclude = site.edge.is_none().then_some(site.blk.index());
+                        let (n_raw, raw_starts) = match site.edge {
+                            None => block_succs(self.f, site.blk),
+                            Some((len, ts)) => (len as usize, ts),
+                        };
+                        for &raw in &raw_starts[..n_raw] {
+                            let ri = raw.index();
+                            if ri != def_idx
+                                && dominates(def_idx, ri)
+                                && scc_filter.may_reach_any(scc_dag, ri, exclude)
+                            {
+                                surv.push((ri, exclude, site.inst));
+                            }
+                        }
+                    }
+                    if surv.is_empty() {
                         continue;
                     }
-                    let pi = p.index();
-                    if stamp_l[pi] != l_epoch {
-                        stamp_l[pi] = l_epoch;
-                        l1[pi] = (src_blk, src_inst);
-                        l2[pi] = None;
-                        queue_l.push((p, src_blk, src_inst));
-                    } else if l1[pi].0 != src_blk && l2[pi].is_none() {
-                        l2[pi] = Some((src_blk, src_inst));
-                        queue_l.push((p, src_blk, src_inst));
+                    m_epoch = m_epoch.wrapping_add(1);
+                    if m_epoch == 0 {
+                        stamp_l.fill(0);
+                        m_epoch = 1;
                     }
-                }
-            }
-
-            let load_at_other_block = |target: Block, exclude: Block| -> Option<Inst> {
-                let ti = target.index();
-                if stamp_l[ti] != l_epoch {
-                    return None;
-                }
-                if l1[ti].0 != exclude {
-                    Some(l1[ti].1)
-                } else {
-                    l2[ti].map(|(_, inst)| inst)
-                }
-            };
-            let any_load_at = |target: Block| -> Option<Inst> {
-                let ti = target.index();
-                (stamp_l[ti] == l_epoch).then(|| l1[ti].1)
-            };
-
-            for &c in insts {
-                self.token_checks.set(self.token_checks.get() + 1);
-                let (cb, _) = self.place_of(c).expect("placed");
-                let bad_load = match self.consuming_edge_targets(c, tok) {
-                    None => {
-                        let (ns, succs) = block_succs(self.f, cb);
-                        succs[..ns]
-                            .iter()
-                            .copied()
-                            .filter(|&s| s != def_block)
-                            .find_map(|s| load_at_other_block(s, cb))
+                    q.clear();
+                    for (lb, linst) in cross_loads {
+                        stamp_l[lb] = m_epoch;
+                        l1[lb] = (lb, linst);
+                        l2[lb] = None;
+                        q.push((lb, lb, linst));
                     }
-                    Some((len, ts)) => ts[..len]
-                        .iter()
-                        .copied()
-                        .filter(|&t| t != def_block)
-                        .find_map(any_load_at),
-                };
-                if let Some(linst) = bad_load {
-                    return Err(self.fail(
-                        ErrClass::TokenOrder,
-                        format!(
-                            "token {} is read by {} after being consumed by {} — no live token, no loads",
-                            self.canon().value(tok),
-                            self.at_inst(linst),
-                            self.at_inst(c)
-                        ),
-                    ));
+                    let mut head = 0usize;
+                    while head < q.len() {
+                        let (v, src_blk, src_inst) = q[head];
+                        head += 1;
+                        self.reach_steps.set(self.reach_steps.get() + 1);
+                        for &p in &preds[v] {
+                            let pi = p.index();
+                            if pi == def_idx || !dominates(def_idx, pi) {
+                                continue;
+                            }
+                            if stamp_l[pi] != m_epoch {
+                                stamp_l[pi] = m_epoch;
+                                l1[pi] = (src_blk, src_inst);
+                                l2[pi] = None;
+                                q.push((pi, src_blk, src_inst));
+                            } else if l1[pi].0 != src_blk && l2[pi].is_none() {
+                                l2[pi] = Some((src_blk, src_inst));
+                                q.push((pi, src_blk, src_inst));
+                            }
+                        }
+                    }
+                    for (start, exclude, cinst) in surv {
+                        if stamp_l[start] != m_epoch {
+                            continue;
+                        }
+                        let hit = match exclude {
+                            None => Some(l1[start].1),
+                            Some(ex) if l1[start].0 != ex => Some(l1[start].1),
+                            Some(_) => l2[start].map(|(_, inst)| inst),
+                        };
+                        if let Some(linst) = hit {
+                            return Err(self.fail(
+                                ErrClass::TokenOrder,
+                                format!(
+                                    "token {} is read by {} after being consumed by {} — no live token, no loads",
+                                    self.canon().value(tok),
+                                    self.at_inst(linst),
+                                    self.at_inst(cinst)
+                                ),
+                            ));
+                        }
+                    }
                 }
             }
         }
@@ -2590,6 +3208,714 @@ fn intersect_dense(idom: &[usize], rpo_num: &[usize], mut a: usize, mut b: usize
     a
 }
 
+// ---- shared token reachability oracle ----------------------------------
+
+struct TokenReachOracle {
+    kind: OracleKind,
+}
+
+enum OracleKind {
+    Reducible(Box<ReducibleDag>),
+    Irreducible(SccDag),
+}
+
+struct ReducibleDag {
+    fwd_succs: Vec<([usize; 2], u8)>,
+    fwd_preds: Vec<Vec<usize>>,
+    post1: Vec<u32>,
+    min1: Vec<u32>,
+    post2: Vec<u32>,
+    min2: Vec<u32>,
+    rpost1: Vec<u32>,
+    rmin1: Vec<u32>,
+    rpost2: Vec<u32>,
+    rmin2: Vec<u32>,
+    is_loop_hdr: Vec<bool>,
+    loop_parent: Vec<usize>,
+    /// Binary lifting table over `loop_parent`, built only when loop depth > 8.
+    loop_up: Vec<Vec<usize>>,
+}
+
+struct SccDag {
+    scc_id: Vec<usize>,
+    post1: Vec<u32>,
+    min1: Vec<u32>,
+    post2: Vec<u32>,
+}
+
+struct TargetFilter {
+    xs: Vec<u32>,
+    pref1: Vec<(u32, usize)>,
+    pref2: Vec<(u32, usize)>,
+}
+
+struct SccTargetFilter {
+    xs: Vec<u32>,
+    pref1: Vec<(u32, usize)>,
+    pref2: Vec<(u32, usize)>,
+}
+
+impl TargetFilter {
+    fn new(dag: &ReducibleDag, targets: &[(usize, Inst)]) -> Self {
+        let mut pts: Vec<(u32, u32, usize)> = targets
+            .iter()
+            .map(|&(bi, _)| (dag.post1[bi], dag.post2[bi], bi))
+            .collect();
+        pts.sort_unstable_by_key(|&(x, y, bi)| (x, y, bi));
+        let mut xs = Vec::with_capacity(pts.len());
+        let mut pref1 = Vec::with_capacity(pts.len());
+        let mut pref2 = Vec::with_capacity(pts.len());
+        let mut best1 = (u32::MAX, usize::MAX);
+        let mut best2 = (u32::MAX, usize::MAX);
+        for (x, y, bi) in pts {
+            if y < best1.0 {
+                if best1.1 != bi {
+                    best2 = best1;
+                }
+                best1 = (y, bi);
+            } else if bi != best1.1 && y < best2.0 {
+                best2 = (y, bi);
+            }
+            xs.push(x);
+            pref1.push(best1);
+            pref2.push(best2);
+        }
+        Self { xs, pref1, pref2 }
+    }
+
+    fn may_reach_any(&self, dag: &ReducibleDag, s_hat: usize, exclude: Option<usize>) -> bool {
+        let ux = dag.post1[s_hat];
+        let uy = dag.post2[s_hat];
+        let idx = self.xs.partition_point(|&x| x <= ux);
+        if idx == 0 || self.xs[idx - 1] < dag.min1[s_hat] {
+            return false;
+        }
+        let (y1, b1) = self.pref1[idx - 1];
+        if Some(b1) != exclude {
+            return y1 <= uy;
+        }
+        let (y2, b2) = self.pref2[idx - 1];
+        b2 != usize::MAX && y2 <= uy
+    }
+}
+
+impl SccTargetFilter {
+    fn new(dag: &SccDag, targets: &[(usize, Inst)]) -> Self {
+        let mut pts: Vec<(u32, u32, usize)> = targets
+            .iter()
+            .map(|&(bi, _)| {
+                let sc = dag.scc_id[bi];
+                (dag.post1[sc], dag.post2[sc], bi)
+            })
+            .collect();
+        pts.sort_unstable_by_key(|&(x, y, bi)| (x, y, bi));
+        let mut xs = Vec::with_capacity(pts.len());
+        let mut pref1 = Vec::with_capacity(pts.len());
+        let mut pref2 = Vec::with_capacity(pts.len());
+        let mut best1 = (u32::MAX, usize::MAX);
+        let mut best2 = (u32::MAX, usize::MAX);
+        for (x, y, bi) in pts {
+            if y < best1.0 {
+                if best1.1 != bi {
+                    best2 = best1;
+                }
+                best1 = (y, bi);
+            } else if bi != best1.1 && y < best2.0 {
+                best2 = (y, bi);
+            }
+            xs.push(x);
+            pref1.push(best1);
+            pref2.push(best2);
+        }
+        Self { xs, pref1, pref2 }
+    }
+
+    fn may_reach_any(&self, dag: &SccDag, start: usize, exclude: Option<usize>) -> bool {
+        let sc = dag.scc_id[start];
+        let ux = dag.post1[sc];
+        let uy = dag.post2[sc];
+        let idx = self.xs.partition_point(|&x| x <= ux);
+        if idx == 0 || self.xs[idx - 1] < dag.min1[sc] {
+            return false;
+        }
+        let (y1, b1) = self.pref1[idx - 1];
+        if Some(b1) != exclude {
+            return y1 <= uy;
+        }
+        let (y2, b2) = self.pref2[idx - 1];
+        b2 != usize::MAX && y2 <= uy
+    }
+}
+
+impl ReducibleDag {
+    #[inline]
+    fn maybe_reaches(&self, u: usize, v: usize) -> bool {
+        if u == v {
+            return true;
+        }
+        self.post1[v] < self.post1[u]
+            && self.min1[u] <= self.post1[v]
+            && self.post2[v] < self.post2[u]
+            && self.min2[u] <= self.post2[v]
+            && self.rpost1[u] < self.rpost1[v]
+            && self.rmin1[v] <= self.rpost1[u]
+            && self.rpost2[u] < self.rpost2[v]
+            && self.rmin2[v] <= self.rpost2[u]
+    }
+
+    /// Map a start block `s in D(d) \ {d}` to the shallowest natural-loop
+    /// header `h` containing `s` that is still strictly dominated by `d`, or
+    /// `s` itself when no such loop exists.
+    #[inline]
+    fn effective_start(&self, s: usize, d: usize, dom_span: &[(u32, u32)]) -> usize {
+        let sdom = |a: usize, b: usize| dom_span[a].0 < dom_span[b].0 && dom_span[b].1 < dom_span[a].1;
+        let mut h = if self.is_loop_hdr[s] {
+            s
+        } else {
+            self.loop_parent[s]
+        };
+        if h == usize::MAX || !sdom(d, h) {
+            return s;
+        }
+        if self.loop_up.is_empty() {
+            loop {
+                let p = self.loop_parent[h];
+                if p == usize::MAX || !sdom(d, p) {
+                    return h;
+                }
+                h = p;
+            }
+        }
+        for row in self.loop_up.iter().rev() {
+            let p = row[h];
+            if p != usize::MAX && sdom(d, p) {
+                h = p;
+            }
+        }
+        h
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pruned_fwd_bfs(
+        &self,
+        start: usize,
+        min_p1: u32,
+        min_p2: u32,
+        max_rp1: u32,
+        max_rp2: u32,
+        stamp: &mut [u32],
+        epoch: u32,
+        q: &mut Vec<usize>,
+        reach_steps: &Cell<usize>,
+    ) {
+        q.clear();
+        stamp[start] = epoch;
+        q.push(start);
+        let mut head = 0usize;
+        while head < q.len() {
+            let v = q[head];
+            head += 1;
+            reach_steps.set(reach_steps.get() + 1);
+            let (succs, len) = self.fwd_succs[v];
+            for &s in &succs[..len as usize] {
+                if stamp[s] == epoch {
+                    continue;
+                }
+                if self.post1[s] < min_p1
+                    || self.post2[s] < min_p2
+                    || self.rpost1[s] > max_rp1
+                    || self.rpost2[s] > max_rp2
+                {
+                    continue;
+                }
+                stamp[s] = epoch;
+                q.push(s);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pruned_bwd_bfs(
+        &self,
+        target: usize,
+        max_p1: u32,
+        max_p2: u32,
+        min_rp1: u32,
+        min_rp2: u32,
+        stamp: &mut [u32],
+        epoch: u32,
+        q: &mut Vec<usize>,
+        reach_steps: &Cell<usize>,
+    ) {
+        q.clear();
+        stamp[target] = epoch;
+        q.push(target);
+        let mut head = 0usize;
+        while head < q.len() {
+            let v = q[head];
+            head += 1;
+            reach_steps.set(reach_steps.get() + 1);
+            for &p in &self.fwd_preds[v] {
+                if stamp[p] == epoch {
+                    continue;
+                }
+                if self.post1[p] > max_p1
+                    || self.post2[p] > max_p2
+                    || self.rpost1[p] < min_rp1
+                    || self.rpost2[p] < min_rp2
+                {
+                    continue;
+                }
+                stamp[p] = epoch;
+                q.push(p);
+            }
+        }
+    }
+}
+
+fn uf_find(parent: &mut [usize], mut x: usize) -> usize {
+    let mut root = x;
+    while parent[root] != root {
+        root = parent[root];
+    }
+    while parent[x] != root {
+        let next = parent[x];
+        parent[x] = root;
+        x = next;
+    }
+    root
+}
+
+impl TokenReachOracle {
+    fn build(
+        f: &Function,
+        rpo: &[Block],
+        dom_span: &[(u32, u32)],
+        preds: &[Vec<Block>],
+        has_back_edge: bool,
+        reach_steps: &Cell<usize>,
+    ) -> Self {
+        let nb = f.blocks.len();
+        let dominates = |a: usize, b: usize| -> bool {
+            a == b || (dom_span[a].0 < dom_span[b].0 && dom_span[b].1 < dom_span[a].1)
+        };
+        let mut fwd_succs: Vec<([usize; 2], u8)> = vec![([0, 0], 0); nb];
+        let mut fwd_preds: Vec<Vec<usize>> = vec![Vec::new(); nb];
+        let mut back_latches: Vec<Vec<usize>> = if has_back_edge {
+            vec![Vec::new(); nb]
+        } else {
+            Vec::new()
+        };
+        let mut any_dom_back = false;
+
+        for &b in rpo {
+            let bi = b.index();
+            let (ns, succs) = block_succs(f, b);
+            for &s in &succs[..ns] {
+                let si = s.index();
+                if has_back_edge && dominates(si, bi) {
+                    any_dom_back = true;
+                    back_latches[si].push(bi);
+                } else {
+                    let (arr, len) = &mut fwd_succs[bi];
+                    if (*len == 0) || (*len == 1 && arr[0] != si) {
+                        arr[*len as usize] = si;
+                        *len += 1;
+                        fwd_preds[si].push(bi);
+                    }
+                }
+            }
+        }
+
+        // DFS #1 (left-to-right on G_fwd): also certifies G_fwd is acyclic (reducible).
+        let mut state = vec![0u8; nb];
+        let mut post1 = vec![0u32; nb];
+        let mut min1 = vec![u32::MAX; nb];
+        let mut clock = 0u32;
+        let mut stack: Vec<(usize, u8)> = Vec::new();
+        let mut reducible = true;
+
+        'check_red: for &start_blk in rpo {
+            let start = start_blk.index();
+            if state[start] != 0 {
+                continue;
+            }
+            state[start] = 1;
+            stack.push((start, 0));
+            while let Some((u, next)) = stack.last_mut() {
+                let u = *u;
+                let (succs, len) = fwd_succs[u];
+                if *next < len {
+                    let w = succs[*next as usize];
+                    *next += 1;
+                    match state[w] {
+                        0 => {
+                            state[w] = 1;
+                            stack.push((w, 0));
+                        }
+                        1 => {
+                            reducible = false;
+                            break 'check_red;
+                        }
+                        _ => {}
+                    }
+                } else {
+                    state[u] = 2;
+                    reach_steps.set(reach_steps.get() + 1);
+                    let mut m = clock;
+                    for &w in &succs[..len as usize] {
+                        m = m.min(min1[w]);
+                    }
+                    post1[u] = clock;
+                    min1[u] = m;
+                    clock += 1;
+                    stack.pop();
+                }
+            }
+        }
+
+        if !reducible {
+            return Self {
+                kind: OracleKind::Irreducible(SccDag::build(f, rpo, preds, reach_steps)),
+            };
+        }
+
+        // DFS #2 (right-to-left on G_fwd).
+        state.fill(0);
+        let mut post2 = vec![0u32; nb];
+        let mut min2 = vec![u32::MAX; nb];
+        clock = 0;
+        stack.clear();
+        for &start_blk in rpo {
+            let start = start_blk.index();
+            if state[start] != 0 {
+                continue;
+            }
+            state[start] = 1;
+            stack.push((start, 0));
+            while let Some((u, next)) = stack.last_mut() {
+                let u = *u;
+                let (succs, len) = fwd_succs[u];
+                if *next < len {
+                    let w = succs[(len - 1 - *next) as usize];
+                    *next += 1;
+                    if state[w] == 0 {
+                        state[w] = 1;
+                        stack.push((w, 0));
+                    }
+                } else {
+                    state[u] = 2;
+                    reach_steps.set(reach_steps.get() + 1);
+                    let mut m = clock;
+                    for &w in &succs[..len as usize] {
+                        m = m.min(min2[w]);
+                    }
+                    post2[u] = clock;
+                    min2[u] = m;
+                    clock += 1;
+                    stack.pop();
+                }
+            }
+        }
+
+        // DFS #3 & #4 on transpose DAG G_fwd^T (`fwd_preds`).
+        let mut rpost1 = vec![0u32; nb];
+        let mut rmin1 = vec![u32::MAX; nb];
+        let mut rpost2 = vec![0u32; nb];
+        let mut rmin2 = vec![u32::MAX; nb];
+        let mut rstack: Vec<(usize, usize)> = Vec::new();
+        for (rev, (rpost, rmin)) in [
+            (false, (&mut rpost1, &mut rmin1)),
+            (true, (&mut rpost2, &mut rmin2)),
+        ] {
+            state.fill(0);
+            clock = 0;
+            rstack.clear();
+            for &start_blk in rpo.iter().rev() {
+                let start = start_blk.index();
+                if state[start] != 0 {
+                    continue;
+                }
+                state[start] = 1;
+                rstack.push((start, 0));
+                while let Some((u, next)) = rstack.last_mut() {
+                    let u = *u;
+                    let ps = &fwd_preds[u];
+                    if *next < ps.len() {
+                        let w = if rev { ps[ps.len() - 1 - *next] } else { ps[*next] };
+                        *next += 1;
+                        if state[w] == 0 {
+                            state[w] = 1;
+                            rstack.push((w, 0));
+                        }
+                    } else {
+                        state[u] = 2;
+                        reach_steps.set(reach_steps.get() + 1);
+                        let mut m = clock;
+                        for &w in ps {
+                            m = m.min(rmin[w]);
+                        }
+                        rpost[u] = clock;
+                        rmin[u] = m;
+                        clock += 1;
+                        rstack.pop();
+                    }
+                }
+            }
+        }
+
+        // Tarjan's almost-linear loop-nesting forest (O((V + E) * alpha(V))) when loops exist.
+        let mut is_loop_hdr = vec![false; nb];
+        let mut loop_parent = vec![usize::MAX; nb];
+        let mut loop_up: Vec<Vec<usize>> = Vec::new();
+
+        if any_dom_back {
+            let mut headers: Vec<usize> = Vec::new();
+            for (h, latches) in back_latches.iter().enumerate() {
+                if !latches.is_empty() {
+                    is_loop_hdr[h] = true;
+                    headers.push(h);
+                }
+            }
+            // Process inner headers first (descending dominator-tree preorder).
+            headers.sort_unstable_by(|&a, &b| dom_span[b].0.cmp(&dom_span[a].0));
+
+            let mut uf_parent: Vec<usize> = (0..nb).collect();
+            let mut uf_rank: Vec<u8> = vec![0; nb];
+            let mut uf_rep: Vec<usize> = (0..nb).collect();
+            let mut seen_stamp = vec![0u32; nb];
+            let mut stamp = 0u32;
+            let mut work: Vec<usize> = Vec::new();
+            let mut body: Vec<usize> = Vec::new();
+
+            for &h in &headers {
+                stamp += 1;
+                seen_stamp[h] = stamp;
+                work.clear();
+                body.clear();
+                for &x in &back_latches[h] {
+                    if x == h {
+                        continue;
+                    }
+                    let r = uf_rep[uf_find(&mut uf_parent, x)];
+                    if r != h && seen_stamp[r] != stamp && dominates(h, r) {
+                        seen_stamp[r] = stamp;
+                        work.push(r);
+                    }
+                }
+                while let Some(w) = work.pop() {
+                    reach_steps.set(reach_steps.get() + 1);
+                    body.push(w);
+                    for &p in &fwd_preds[w] {
+                        let r = uf_rep[uf_find(&mut uf_parent, p)];
+                        if r != h && seen_stamp[r] != stamp && dominates(h, r) {
+                            seen_stamp[r] = stamp;
+                            work.push(r);
+                        }
+                    }
+                }
+                for &w in &body {
+                    loop_parent[w] = h;
+                    let rw = uf_find(&mut uf_parent, w);
+                    let rh = uf_find(&mut uf_parent, h);
+                    if rw != rh {
+                        if uf_rank[rw] < uf_rank[rh] {
+                            uf_parent[rw] = rh;
+                            uf_rep[rh] = h;
+                        } else {
+                            uf_parent[rh] = rw;
+                            if uf_rank[rw] == uf_rank[rh] {
+                                uf_rank[rw] += 1;
+                            }
+                            uf_rep[rw] = h;
+                        }
+                    }
+                }
+            }
+
+            // Compute max nesting depth among loop headers; build binary lifting if > 8.
+            let mut hdr_depth = vec![0usize; nb];
+            let mut max_depth = 0usize;
+            for &h in headers.iter().rev() {
+                let p = loop_parent[h];
+                let d = if p == usize::MAX { 1 } else { hdr_depth[p] + 1 };
+                hdr_depth[h] = d;
+                max_depth = max_depth.max(d);
+            }
+            if max_depth > 8 {
+                let levels = (usize::BITS - max_depth.leading_zeros()) as usize;
+                loop_up.reserve(levels);
+                loop_up.push(loop_parent.clone());
+                for k in 1..levels {
+                    let prev = &loop_up[k - 1];
+                    let mut cur = vec![usize::MAX; nb];
+                    for &h in &headers {
+                        let mid = prev[h];
+                        if mid != usize::MAX {
+                            cur[h] = prev[mid];
+                        }
+                    }
+                    loop_up.push(cur);
+                }
+            }
+        }
+
+        Self {
+            kind: OracleKind::Reducible(Box::new(ReducibleDag {
+                fwd_succs,
+                fwd_preds,
+                post1,
+                min1,
+                post2,
+                min2,
+                rpost1,
+                rmin1,
+                rpost2,
+                rmin2,
+                is_loop_hdr,
+                loop_parent,
+                loop_up,
+            })),
+        }
+    }
+}
+
+impl SccDag {
+    fn build(
+        f: &Function,
+        rpo: &[Block],
+        _preds: &[Vec<Block>],
+        reach_steps: &Cell<usize>,
+    ) -> Self {
+        let nb = f.blocks.len();
+        let mut index = vec![u32::MAX; nb];
+        let mut low = vec![0u32; nb];
+        let mut on_stack = vec![false; nb];
+        let mut tarjan_stack: Vec<usize> = Vec::new();
+        let mut call_stack: Vec<(usize, usize)> = Vec::new();
+        let mut scc_id = vec![0usize; nb];
+        let mut num_sccs = 0usize;
+        let mut next_idx = 0u32;
+
+        for &start_blk in rpo {
+            let start = start_blk.index();
+            if index[start] != u32::MAX {
+                continue;
+            }
+            index[start] = next_idx;
+            low[start] = next_idx;
+            next_idx += 1;
+            on_stack[start] = true;
+            tarjan_stack.push(start);
+            call_stack.push((start, 0));
+
+            while let Some((v, si)) = call_stack.last_mut() {
+                let v = *v;
+                let (ns, succs) = block_succs(f, Block::new(v as u32));
+                if *si < ns {
+                    let w = succs[*si].index();
+                    *si += 1;
+                    if index[w] == u32::MAX {
+                        index[w] = next_idx;
+                        low[w] = next_idx;
+                        next_idx += 1;
+                        on_stack[w] = true;
+                        tarjan_stack.push(w);
+                        call_stack.push((w, 0));
+                    } else if on_stack[w] {
+                        low[v] = low[v].min(index[w]);
+                    }
+                } else {
+                    reach_steps.set(reach_steps.get() + 1);
+                    if low[v] == index[v] {
+                        let cid = num_sccs;
+                        num_sccs += 1;
+                        while let Some(w) = tarjan_stack.pop() {
+                            on_stack[w] = false;
+                            scc_id[w] = cid;
+                            if w == v {
+                                break;
+                            }
+                        }
+                    }
+                    call_stack.pop();
+                    if let Some(&(parent, _)) = call_stack.last() {
+                        low[parent] = low[parent].min(low[v]);
+                    }
+                }
+            }
+        }
+
+        let mut scc_succs: Vec<Vec<usize>> = vec![Vec::new(); num_sccs];
+        for &b in rpo {
+            let su = scc_id[b.index()];
+            let (ns, succs) = block_succs(f, b);
+            for &s in &succs[..ns] {
+                let sv = scc_id[s.index()];
+                if su != sv {
+                    scc_succs[su].push(sv);
+                }
+            }
+        }
+        for adj in &mut scc_succs {
+            adj.sort_unstable();
+            adj.dedup();
+        }
+
+        let mut post1 = vec![0u32; num_sccs];
+        let mut min1 = vec![u32::MAX; num_sccs];
+        let mut post2 = vec![0u32; num_sccs];
+        let mut min2 = vec![u32::MAX; num_sccs];
+        let mut state = vec![0u8; num_sccs];
+        let mut dfs_stack: Vec<(usize, usize)> = Vec::new();
+
+        for (rev, (post, min_p)) in [
+            (false, (&mut post1, &mut min1)),
+            (true, (&mut post2, &mut min2)),
+        ] {
+            state.fill(0);
+            let mut clock = 0u32;
+            dfs_stack.clear();
+            for start in (0..num_sccs).rev() {
+                if state[start] != 0 {
+                    continue;
+                }
+                state[start] = 1;
+                dfs_stack.push((start, 0));
+                while let Some((u, next)) = dfs_stack.last_mut() {
+                    let u = *u;
+                    let adj = &scc_succs[u];
+                    if *next < adj.len() {
+                        let w = if rev { adj[adj.len() - 1 - *next] } else { adj[*next] };
+                        *next += 1;
+                        if state[w] == 0 {
+                            state[w] = 1;
+                            dfs_stack.push((w, 0));
+                        }
+                    } else {
+                        state[u] = 2;
+                        let mut m = clock;
+                        for &w in adj {
+                            m = m.min(min_p[w]);
+                        }
+                        post[u] = clock;
+                        min_p[u] = m;
+                        clock += 1;
+                        dfs_stack.pop();
+                    }
+                }
+            }
+        }
+
+        Self {
+            scc_id,
+            post1,
+            min1,
+            post2,
+        }
+    }
+}
+
 /// Verify one function against its module's types and signatures.
 pub fn verify_function(m: &Module, f: &Function) -> VResult {
     verify_function_work(m, f).map(|_| ())
@@ -2622,7 +3948,6 @@ fn verify_function_work(m: &Module, f: &Function) -> Result<VerifyWork, VerifyEr
         place,
         dom_span: RefCell::new(Vec::new()),
         preds: RefCell::new(Vec::new()),
-        rpo_num: RefCell::new(Vec::new()),
         has_back_edge: Cell::new(false),
         dom_steps: Cell::new(0),
         reach_steps: Cell::new(0),
@@ -3157,5 +4482,240 @@ mod work_tests {
             small.token_checks,
             large.token_checks
         );
+    }
+
+    /// `n` loop-carried tokens defined at loop header `b1`, sharing a pre-load
+    /// spine, a mid-spine between loads and stores, and a post-store latch
+    /// spine returning to `b1`.
+    fn loop_carried_shared_live_ranges(n: usize) -> String {
+        use std::fmt::Write;
+        let mut s = String::from(
+            "fn @loop_shared(bool, i64) -> i64 {\nb0(%c: bool, %x: i64):\n  %sz = iconst.i64 8\n",
+        );
+        for k in 0..n {
+            writeln!(s, "  %p{k}: ptr, %m0_{k}: mem.r{k} = stack.alloc %sz").unwrap();
+        }
+        s.push_str("  jmp b1(");
+        for k in 0..n {
+            if k > 0 {
+                s.push_str(", ");
+            }
+            write!(s, "%m0_{k}").unwrap();
+        }
+        s.push_str(")\nb1(");
+        for k in 0..n {
+            if k > 0 {
+                s.push_str(", ");
+            }
+            write!(s, "%mh_{k}: mem.r{k}").unwrap();
+        }
+        s.push_str("):\n  jmp b2\n");
+        let load_b = n + 2;
+        for b in 2..load_b {
+            writeln!(s, "b{b}:\n  jmp b{}", b + 1).unwrap();
+        }
+        writeln!(s, "b{load_b}:").unwrap();
+        for k in 0..n {
+            writeln!(s, "  %l{k} = load.i64 %p{k}, %mh_{k}").unwrap();
+        }
+        writeln!(s, "  jmp b{}", load_b + 1).unwrap();
+        let store_b = 2 * n + 2;
+        for b in (load_b + 1)..store_b {
+            writeln!(s, "b{b}:\n  jmp b{}", b + 1).unwrap();
+        }
+        writeln!(s, "b{store_b}:").unwrap();
+        for k in 0..n {
+            writeln!(s, "  %mn_{k}: mem.r{k} = store.i64 %x, %p{k}, %mh_{k}").unwrap();
+        }
+        writeln!(s, "  jmp b{}", store_b + 1).unwrap();
+        let latch_b = 3 * n + 2;
+        for b in (store_b + 1)..latch_b {
+            writeln!(s, "b{b}:\n  jmp b{}", b + 1).unwrap();
+        }
+        let exit_b = latch_b + 1;
+        write!(s, "b{latch_b}:\n  br %c, b1(").unwrap();
+        for k in 0..n {
+            if k > 0 {
+                s.push_str(", ");
+            }
+            write!(s, "%mn_{k}").unwrap();
+        }
+        writeln!(s, "), b{exit_b}").unwrap();
+        writeln!(s, "b{exit_b}:\n  ret %x\n}}").unwrap();
+        s
+    }
+
+    #[test]
+    fn loop_carried_shared_live_ranges_grow_linearly() {
+        let run = |n: usize| {
+            let m = crate::parse_module(&loop_carried_shared_live_ranges(n)).expect("parses");
+            let f = m.funcs.values().next().expect("one func");
+            verify_function_work(&m, f).expect("verifies")
+        };
+        let small = run(32);
+        let large = run(64);
+        assert!(
+            large.reach_steps * 4 <= small.reach_steps.max(1) * 9,
+            "loop-carried shared live ranges must not quadruple reach steps (32: {}, 64: {})",
+            small.reach_steps,
+            large.reach_steps
+        );
+    }
+
+    #[test]
+    fn rejects_outer_token_load_before_store_across_loop_backedge() {
+        let text = "\
+fn @bad_loop_order(bool, i64) -> i64 {
+b0(%c: bool, %x: i64):
+  %sz = iconst.i64 8
+  %p: ptr, %m0: mem.r0 = stack.alloc %sz
+  jmp b1
+b1:
+  %l = load.i64 %p, %m0
+  jmp b2
+b2:
+  %m1: mem.r0 = store.i64 %x, %p, %m0
+  br %c, b1, b3
+b3:
+  ret %l
+}
+";
+        let m = crate::parse_module(text).expect("parses");
+        let err = verify_module(&m).expect_err("must reject load reachable via loop back-edge");
+        assert_eq!(err.class, ErrClass::TokenOrder);
+    }
+
+    #[test]
+    fn rejects_outer_token_double_consume_across_loop_backedge() {
+        let text = "\
+fn @bad_loop_lin(bool, i64) -> i64 {
+b0(%c: bool, %x: i64):
+  %sz = iconst.i64 8
+  %p: ptr, %m0: mem.r0 = stack.alloc %sz
+  jmp b1
+b1:
+  %m1: mem.r0 = store.i64 %x, %p, %m0
+  br %c, b2, b3
+b2:
+  %m2: mem.r0 = store.i64 %x, %p, %m0
+  jmp b1
+b3:
+  ret %x
+}
+";
+        let m = crate::parse_module(text).expect("parses");
+        let err = verify_module(&m).expect_err("must reject double consume across loop");
+        assert_eq!(err.class, ErrClass::TokenLinearity);
+    }
+
+    #[test]
+    fn rejects_edge_consumer_looping_back_to_branch_block_load() {
+        let text = "\
+fn @bad_edge_loop(bool, i64) -> i64 {
+b0(%c: bool, %x: i64):
+  %sz = iconst.i64 8
+  %p: ptr, %m0: mem.r0 = stack.alloc %sz
+  jmp b1
+b1:
+  %l = load.i64 %p, %m0
+  br %c, b2(%m0), b3
+b2(%m_in: mem.r0):
+  jmp b1
+b3:
+  ret %l
+}
+";
+        let m = crate::parse_module(text).expect("parses");
+        let err =
+            verify_module(&m).expect_err("must reject edge consumer whose target loops back to load");
+        assert_eq!(err.class, ErrClass::TokenOrder);
+    }
+
+    #[test]
+    fn loop_carried_token_accepts_redef_and_rejects_post_store_load() {
+        let valid = "\
+fn @ok_loop_redef(bool, i64) -> i64 {
+b0(%c: bool, %x: i64):
+  %sz = iconst.i64 8
+  %p: ptr, %m0: mem.r0 = stack.alloc %sz
+  jmp b1(%m0)
+b1(%mc: mem.r0):
+  %l = load.i64 %p, %mc
+  jmp b2
+b2:
+  %mn: mem.r0 = store.i64 %x, %p, %mc
+  br %c, b1(%mn), b3
+b3:
+  ret %l
+}
+";
+        let m = crate::parse_module(valid).expect("parses");
+        verify_module(&m).expect("loop-carried redefinition at header is valid");
+
+        let invalid = "\
+fn @bad_loop_post_load(bool, i64) -> i64 {
+b0(%c: bool, %x: i64):
+  %sz = iconst.i64 8
+  %p: ptr, %m0: mem.r0 = stack.alloc %sz
+  jmp b1(%m0)
+b1(%mc: mem.r0):
+  jmp b2
+b2:
+  %mn: mem.r0 = store.i64 %x, %p, %mc
+  jmp b3
+b3:
+  %l = load.i64 %p, %mc
+  br %c, b1(%mn), b4
+b4:
+  ret %l
+}
+";
+        let m = crate::parse_module(invalid).expect("parses");
+        let err = verify_module(&m).expect_err("load after store before header redef is invalid");
+        assert_eq!(err.class, ErrClass::TokenOrder);
+    }
+
+    #[test]
+    fn irreducible_cfg_token_order_accepts_valid_and_rejects_invalid() {
+        // Two-entry irreducible cycle b1 <-> b2 dominated by b0.
+        let valid = "\
+fn @irred_ok(bool, bool, i64) -> i64 {
+b0(%c1: bool, %c2: bool, %x: i64):
+  %sz = iconst.i64 8
+  %p: ptr, %m0: mem.r0 = stack.alloc %sz
+  br %c1, b1, b2
+b1:
+  %l1 = load.i64 %p, %m0
+  br %c2, b2, b3
+b2:
+  %l2 = load.i64 %p, %m0
+  br %c2, b1, b3
+b3:
+  %m1: mem.r0 = store.i64 %x, %p, %m0
+  ret %x
+}
+";
+        let m = crate::parse_module(valid).expect("parses");
+        verify_module(&m).expect("valid irreducible CFG with terminal store must verify");
+
+        let invalid = "\
+fn @irred_bad(bool, bool, i64) -> i64 {
+b0(%c1: bool, %c2: bool, %x: i64):
+  %sz = iconst.i64 8
+  %p: ptr, %m0: mem.r0 = stack.alloc %sz
+  br %c1, b1, b2
+b1:
+  %m1: mem.r0 = store.i64 %x, %p, %m0
+  br %c2, b2, b3
+b2:
+  %l2 = load.i64 %p, %m0
+  br %c2, b1, b3
+b3:
+  ret %x
+}
+";
+        let m = crate::parse_module(invalid).expect("parses");
+        let err = verify_module(&m).expect_err("store in b1 reaches load in b2 across irreducible cycle");
+        assert_eq!(err.class, ErrClass::TokenOrder);
     }
 }
