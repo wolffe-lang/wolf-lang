@@ -199,6 +199,55 @@ class Linked(Case):
         self.assertLess(create.index("ci/notices.py links"), create.index("name: create the draft release"))
 
 
+class ReleasePython(unittest.TestCase):
+    def test_notices_refuse_without_tomllib_before_command_dispatch(self):
+        # Make the missing stdlib module deterministic even on hosts that
+        # already have a supported Python. Run the real CLI, isolated.
+        isolate = """
+import builtins, runpy, sys
+real_import = builtins.__import__
+def without_tomllib(name, *args, **kwargs):
+    if name == 'tomllib':
+        raise ModuleNotFoundError('No module named tomllib', name=name)
+    return real_import(name, *args, **kwargs)
+builtins.__import__ = without_tomllib
+sys.argv = [sys.argv[1], 'check']
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        run = subprocess.run([sys.executable, "-I", "-c", isolate, str(TOOL)], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertEqual(run.stdout, "")
+        self.assertEqual(run.stderr.strip(), "notices: REFUSED Python 3.11 or newer with tomllib is required")
+
+    def test_every_release_notices_job_sets_up_python_before_use(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        jobs = dict(re.findall(r"^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|\Z)",
+                               workflow.split("\njobs:\n", 1)[1], re.M | re.S))
+        setup = "      - uses: ./.github/actions/release-python\n"
+        consumers = {"create": "python3 -I ci/notices.py links",
+                     "dist": "run: cargo xtask dist\n",
+                     "dist-musl": "run: cargo xtask dist-rt --target x86_64-unknown-linux-musl",
+                     "readback": "python3 -I ci/notices.py archive"}
+        for job, command in consumers.items():
+            with self.subTest(job=job):
+                body = jobs[job]
+                self.assertEqual(body.count(setup), 1, f"{job}: release Python setup must occur once")
+                self.assertLess(body.index("uses: actions/checkout@"), body.index(setup))
+                self.assertLess(body.index(setup), body.index(command))
+        self.assertNotIn(setup, jobs["run-gate"])
+
+    def test_release_python_checks_the_configured_executable(self):
+        action = ROOT / ".github/actions/release-python/action.yml"
+        self.assertTrue(action.is_file(), "missing release Python action")
+        spec = action.read_text()
+        self.assertRegex(spec, r"(?m)^    - uses: actions/setup-python@[a-f0-9]{40}(?: +#.*)?$")
+        self.assertRegex(spec, r'(?m)^        python-version: "3\.[0-9]+\.[0-9]+"$')
+        self.assertIn("steps.setup.outputs.python-path", spec)
+        self.assertIn('if [[ "$RUNNER_OS" == Windows ]]; then python=python; else python=python3; fi', spec)
+        self.assertIn("os.path.samefile(sys.executable", spec)
+        self.assertIn('"$python" -I ci/notices.py check', spec)
+
+
 class Contents(Case):
     def named(self, text, part):
         return re.search(r"(?m)^  %s: " % re.escape(part), text)
