@@ -5135,6 +5135,70 @@ mod tests {
         }
     }
 
+    /// Two hands on one port, each accept bounded by 60 ms, and the address
+    /// to dial.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn two_hands(t: &mut NetTable) -> (i64, i64, String) {
+        let a = t.listen_with("127.0.0.1:0", true, 64).expect("bind a");
+        let port = t.port(a).expect("port");
+        let addr = format!("127.0.0.1:{port}");
+        let b = t.listen_with(&addr, true, 64).expect("bind b");
+        t.set_deadline(a, 60).expect("arm a");
+        t.set_deadline(b, 60).expect("arm b");
+        (a, b, addr)
+    }
+
+    /// Which of `hands` took the dial, by its place in the list. Only the
+    /// hand the kernel chose can accept it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn taken_by(t: &mut NetTable, hands: &[i64]) -> usize {
+        for (i, &h) in hands.iter().enumerate() {
+            match t.accept(h) {
+                Ok(c) => {
+                    t.close(c).expect("close");
+                    return i;
+                }
+                Err("timeout") => {}
+                Err(e) => panic!("accept: {e}"),
+            }
+        }
+        panic!("no hand took the dial");
+    }
+
+    /// wolf-lang#1247: a connection is on a listener's queue only when the
+    /// host has got to it, which a busy one does late. A dial that arrives
+    /// after every hand's budget is still taken, by two hands and by the
+    /// one that is left.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_dial_that_arrives_late_is_still_taken_by_two_hands() {
+        let mut t = NetTable::new();
+        let (a, b, addr) = two_hands(&mut t);
+        let late = dial_late(addr);
+        taken_by(&mut t, &[a, b]);
+        late.join().expect("the dialler");
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_dial_that_arrives_late_is_still_taken_by_the_survivor() {
+        let mut t = NetTable::new();
+        let (a, b, addr) = two_hands(&mut t);
+        t.close(b).expect("close b");
+        let late = dial_late(addr);
+        assert_eq!(taken_by(&mut t, &[a]), 0);
+        late.join().expect("the dialler");
+    }
+
+    /// A dial well past the 120 ms two accepts can wait.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn dial_late(addr: String) -> std::thread::JoinHandle<std::net::TcpStream> {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            std::net::TcpStream::connect(&addr).expect("dial")
+        })
+    }
+
     /// wolf-lang#240 (#234): what the kernel DOES with a `SO_REUSEPORT` group,
     /// MEASURED per host and pinned here so `[os.net.listen.opts]` and
     /// docs/platforms.md can never drift from the runner. Two hands on
@@ -5151,27 +5215,14 @@ mod tests {
     #[test]
     fn reuse_port_group_delivery_is_the_hosts_measured_posture() {
         let mut t = NetTable::new();
-        let a = t.listen_with("127.0.0.1:0", true, 64).expect("bind a");
-        let port = t.port(a).expect("port");
-        let addr = format!("127.0.0.1:{port}");
-        let b = t.listen_with(&addr, true, 64).expect("bind b");
-        t.set_deadline(a, 60).expect("arm a");
-        t.set_deadline(b, 60).expect("arm b");
+        let (a, b, addr) = two_hands(&mut t);
         let mut keep = Vec::new();
         let (mut na, mut nb) = (0u32, 0u32);
         for _ in 0..24 {
             keep.push(std::net::TcpStream::connect(&addr).expect("dial"));
-            match t.accept(a) {
-                Ok(c) => {
-                    na += 1;
-                    t.close(c).expect("close");
-                }
-                Err("timeout") => {
-                    let c = t.accept(b).expect("the other hand holds it");
-                    nb += 1;
-                    t.close(c).expect("close");
-                }
-                Err(e) => panic!("accept a: {e}"),
+            match taken_by(&mut t, &[a, b]) {
+                0 => na += 1,
+                _ => nb += 1,
             }
         }
         assert_eq!(na + nb, 24, "every dial is accepted by one hand: {na}/{nb}");
@@ -5191,8 +5242,7 @@ mod tests {
         t.close(b).expect("close b");
         for _ in 0..8 {
             keep.push(std::net::TcpStream::connect(&addr).expect("dial after close"));
-            let c = t.accept(a).expect("the survivor accepts");
-            t.close(c).expect("close");
+            taken_by(&mut t, &[a]);
         }
         t.close(a).expect("close a");
     }
