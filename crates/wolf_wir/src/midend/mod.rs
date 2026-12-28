@@ -818,7 +818,10 @@ fn optimize_one_tracked(
     }
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/inline", &progress_function);
-    let inlined = if scope.allow.is_some_and(std::collections::BTreeSet::is_empty) {
+    let inlined = if scope
+        .allow
+        .is_some_and(std::collections::BTreeSet::is_empty)
+    {
         false
     } else {
         let census = ctx.census(m, stats);
@@ -947,12 +950,8 @@ fn optimize_one_tracked(
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
     if !clean_all_intra {
-        let _progress = wolf_span::progress::span(
-            "pass",
-            &progress_unit,
-            "midend/loopcse",
-            &progress_function,
-        );
+        let _progress =
+            wolf_span::progress::span("pass", &progress_unit, "midend/loopcse", &progress_function);
         let changed = loopcse::run(m, fid, ve, stats)?;
         any_changed |= changed;
         mutated_after_s2 |= changed;

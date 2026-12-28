@@ -192,7 +192,8 @@ pub fn optimize_whole_program(
             homes: Some(homes),
             hot: None, // step 1 runs unprofiled — see the module docs
         };
-        let (_, ends_clean) = optimize_one_tracked(m, fid, ve, th, &mut stats, scope, &mut ctx, false)?;
+        let (_, ends_clean) =
+            optimize_one_tracked(m, fid, ve, th, &mut stats, scope, &mut ctx, false)?;
         if ends_clean {
             intraproc_clean.insert(m.funcs[fid].name.clone());
         }

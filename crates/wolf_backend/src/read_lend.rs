@@ -98,7 +98,14 @@ fn borrowed_aggregates_impl(
             if !has_candidate_arg {
                 continue;
             }
-            if !is_internal_callee(m, ext, &callee.name, internal_funcs, &mut ext_internal, func_scans) {
+            if !is_internal_callee(
+                m,
+                ext,
+                &callee.name,
+                internal_funcs,
+                &mut ext_internal,
+                func_scans,
+            ) {
                 continue;
             }
             candidates.push((block, i, inst));

@@ -137,11 +137,7 @@ enum AuxKey {
     Callee(u32),
 }
 
-fn aux_key(
-    f: &Function,
-    aux: Aux,
-    callee_ids: &mut HashMap<String, u32>,
-) -> Option<AuxKey> {
+fn aux_key(f: &Function, aux: Aux, callee_ids: &mut HashMap<String, u32>) -> Option<AuxKey> {
     Some(match aux {
         Aux::None => AuxKey::None,
         Aux::Int(n) => AuxKey::Int(n),

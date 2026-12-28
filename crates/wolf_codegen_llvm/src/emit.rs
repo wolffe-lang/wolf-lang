@@ -1038,12 +1038,7 @@ impl<'a> Fx<'a> {
                     }
                 }
                 Aux::Br(t, e) => {
-                    for v in self
-                        .f
-                        .vpool
-                        .iter(t.args)
-                        .chain(self.f.vpool.iter(e.args))
-                    {
+                    for v in self.f.vpool.iter(t.args).chain(self.f.vpool.iter(e.args)) {
                         if matches!(self.m.types.get(self.f.value_ty(v)), TypeData::Ptr) {
                             uses[v.index()].push((i, EDGE_USE));
                         }
@@ -1074,12 +1069,14 @@ impl<'a> Fx<'a> {
                 };
                 match data.op {
                     Opcode::Load
-                        if pos == 0 && role(f.vpool.at(data.args, 1)) == Some(ForeignRole::Buffer) =>
+                        if pos == 0
+                            && role(f.vpool.at(data.args, 1)) == Some(ForeignRole::Buffer) =>
                     {
                         hit = true;
                     }
                     Opcode::Store
-                        if pos == 1 && role(f.vpool.at(data.args, 2)) == Some(ForeignRole::Buffer) =>
+                        if pos == 1
+                            && role(f.vpool.at(data.args, 2)) == Some(ForeignRole::Buffer) =>
                     {
                         hit = true;
                     }
@@ -3707,11 +3704,7 @@ impl<'a> Fx<'a> {
             + self
                 .blocks
                 .iter()
-                .map(|b| {
-                    b.label.len()
-                        + 2
-                        + b.lines.iter().map(|l| l.len() + 1).sum::<usize>()
-                })
+                .map(|b| b.label.len() + 2 + b.lines.iter().map(|l| l.len() + 1).sum::<usize>())
                 .sum::<usize>();
         let mut out = String::with_capacity(cap);
         // Def-site parameter list: names + deref facts on ptr params.

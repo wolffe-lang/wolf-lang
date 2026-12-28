@@ -231,7 +231,9 @@ pub(crate) fn run(
                         stats.licm_def_scans += 1;
                         let in_l = match f.values[a].def {
                             ValueDef::Param(def_b, _) => in_loop[def_b.index()],
-                            ValueDef::Result(def_i, _) => in_loop[inst_block[def_i.index()].index()],
+                            ValueDef::Result(def_i, _) => {
+                                in_loop[inst_block[def_i.index()].index()]
+                            }
                         };
                         !in_l || hoisted_vals.contains(&a)
                     });

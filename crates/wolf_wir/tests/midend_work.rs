@@ -478,7 +478,10 @@ fn simplify_dce_grows_linearly_on_dead_chains() {
         let mut stats = OptStats::default();
         wolf_wir::midend::run_named_pass(&mut m, fid, "simplify", &no_inlining(false), &mut stats)
             .expect("simplify runs");
-        assert!(stats.dce_removed >= 2 * n, "expected dead chain removed: {stats}");
+        assert!(
+            stats.dce_removed >= 2 * n,
+            "expected dead chain removed: {stats}"
+        );
         stats.dce_inst_visits
     };
     let small = run(64);

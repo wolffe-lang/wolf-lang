@@ -274,9 +274,18 @@ impl LlvmBackend {
         let cap: usize = 256
             + self.cx.globals.iter().map(|s| s.len() + 1).sum::<usize>()
             + self.data_globals.iter().map(|s| s.len() + 1).sum::<usize>()
-            + self.func_irs.iter().map(|(_, ir)| ir.len() + 1).sum::<usize>()
+            + self
+                .func_irs
+                .iter()
+                .map(|(_, ir)| ir.len() + 1)
+                .sum::<usize>()
             + self.cx.decls.values().map(|s| s.len() + 1).sum::<usize>()
-            + self.cx.intrinsics.iter().map(|s| s.len() + 1).sum::<usize>()
+            + self
+                .cx
+                .intrinsics
+                .iter()
+                .map(|s| s.len() + 1)
+                .sum::<usize>()
             + self.cx.meta.iter().map(|s| s.len() + 12).sum::<usize>();
         let mut out = String::with_capacity(cap);
         out.push_str("; wolf release tier - WIR -> LLVM IR\n");

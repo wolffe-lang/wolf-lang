@@ -537,17 +537,13 @@ impl<'a> RangeCx<'a> {
         }
     }
 
-    fn new(f: &'a Function, view: &'a ModView<'a>, doms: &'a Doms, st: &'a StaticCx) -> RangeCx<'a> {
-        let mut cx = Self::new_unseeded(
-            f,
-            view,
-            doms,
-            st,
-            HashMap::new(),
-            Vec::new(),
-            false,
-            true,
-        );
+    fn new(
+        f: &'a Function,
+        view: &'a ModView<'a>,
+        doms: &'a Doms,
+        st: &'a StaticCx,
+    ) -> RangeCx<'a> {
+        let mut cx = Self::new_unseeded(f, view, doms, st, HashMap::new(), Vec::new(), false, true);
         cx.finish_seed_all();
         cx
     }
@@ -1678,7 +1674,11 @@ impl<'a> RangeCx<'a> {
         // `base_pair_rel[(sm, other_s)]`.
         let deg_a = self.base_rel.get(&sba).map_or(0, Vec::len);
         let deg_b = self.base_rel.get(&sbb).map_or(0, Vec::len);
-        let (first_s, other_s) = if deg_a <= deg_b { (sba, sbb) } else { (sbb, sba) };
+        let (first_s, other_s) = if deg_a <= deg_b {
+            (sba, sbb)
+        } else {
+            (sbb, sba)
+        };
         let mut mids: Vec<Value> = Vec::new();
         for &(_, ax, ay) in &self.axioms {
             let sx = self.st.syn_base_of(ax);
@@ -2693,7 +2693,11 @@ fn layout_block(f: &Function, c: Inst) -> Option<Block> {
 /// `cfg.preds`). Closed under dominance, SSA use-def, incoming edges, and
 /// single-entry branch predecessors, so no branch outside it can affect any
 /// query inside `l`.
-fn blocks_reaching_loop(cfg: &analysis::Cfg, n_blocks: usize, l: &analysis::NaturalLoop) -> Vec<bool> {
+fn blocks_reaching_loop(
+    cfg: &analysis::Cfg,
+    n_blocks: usize,
+    l: &analysis::NaturalLoop,
+) -> Vec<bool> {
     let mut reaches = vec![false; n_blocks];
     let mut stack: Vec<Block> = Vec::with_capacity(l.blocks.len());
     for &b in &l.blocks {
@@ -2794,11 +2798,7 @@ fn version_one(
         }
     }
     let [exit_bb] = exits[..] else { return None };
-    if cur
-        .preds(exit_bb)
-        .iter()
-        .any(|p| !l.blocks.contains(p))
-    {
+    if cur.preds(exit_bb).iter().any(|p| !l.blocks.contains(p)) {
         return None;
     }
     // Live-outs: loop-defined values used anywhere outside the loop.

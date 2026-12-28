@@ -89,10 +89,12 @@ pub(crate) fn run(
 ) -> Result<bool, VerifyError> {
     {
         let f = &m.funcs[fid];
-        let has_region_new = f
-            .layout
-            .iter()
-            .any(|&b| f.blocks[b].insts.iter().any(|&i| f.insts[i].op == Opcode::RegionNew));
+        let has_region_new = f.layout.iter().any(|&b| {
+            f.blocks[b]
+                .insts
+                .iter()
+                .any(|&i| f.insts[i].op == Opcode::RegionNew)
+        });
         if !has_region_new {
             return Ok(false);
         }

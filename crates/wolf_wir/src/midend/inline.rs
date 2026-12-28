@@ -372,9 +372,7 @@ pub(super) fn run_with_census(
                 return false;
             }
             let callee = &m.funcs[cid];
-            m.sigs[callee.sig].variadic.is_none()
-                && callee.consttime.is_none()
-                && !callee.cold
+            m.sigs[callee.sig].variadic.is_none() && callee.consttime.is_none() && !callee.cold
         })
     });
     if !has_candidate {

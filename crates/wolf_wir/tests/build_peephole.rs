@@ -692,11 +692,18 @@ fn builder_trivial_phi_replace_grows_linearly() {
         let mut sum = y;
         for &v in &vars {
             let val = b.use_var(v);
-            sum = b.ins(Opcode::IaddWrap, &[sum, val], &[I64], Aux::None).one();
+            sum = b
+                .ins(Opcode::IaddWrap, &[sum, val], &[I64], Aux::None)
+                .one();
         }
         let exit = b.create_block();
         let cond = b
-            .ins(Opcode::Icmp, &[sum, x], &[BOOL], Aux::IntCc(wolf_wir::IntCc::Slt))
+            .ins(
+                Opcode::Icmp,
+                &[sum, x],
+                &[BOOL],
+                Aux::IntCc(wolf_wir::IntCc::Slt),
+            )
             .one();
         b.ins_br(cond, header, &[], exit, &[]);
         b.seal_block(header);

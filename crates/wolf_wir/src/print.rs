@@ -251,7 +251,13 @@ fn render_decl_sig(m: &Module, sig: SigId) -> String {
     s
 }
 
-fn write_args(canon: &Canon, f: &Function, args: EntityList<Value>, skip: usize, out: &mut impl Write) -> std::fmt::Result {
+fn write_args(
+    canon: &Canon,
+    f: &Function,
+    args: EntityList<Value>,
+    skip: usize,
+    out: &mut impl Write,
+) -> std::fmt::Result {
     for (i, v) in f.vpool.iter(args).skip(skip).enumerate() {
         if i > 0 {
             out.write_str(", ")?;
@@ -261,7 +267,12 @@ fn write_args(canon: &Canon, f: &Function, args: EntityList<Value>, skip: usize,
     Ok(())
 }
 
-fn write_edge(canon: &Canon, f: &Function, bc: crate::ir::BlockCall, out: &mut impl Write) -> std::fmt::Result {
+fn write_edge(
+    canon: &Canon,
+    f: &Function,
+    bc: crate::ir::BlockCall,
+    out: &mut impl Write,
+) -> std::fmt::Result {
     canon.write_block(out, bc.block)?;
     if !bc.args.is_empty() {
         out.write_str("(")?;
@@ -364,9 +375,10 @@ fn write_inst(
             write!(out, " {n}")?;
         }
         Aux::FloatBits(bits) => {
-            let is_f32 = f.vpool.first(results).is_some_and(|r| {
-                matches!(m.types.get(f.value_ty(r)), crate::types::TypeData::F32)
-            });
+            let is_f32 = f
+                .vpool
+                .first(results)
+                .is_some_and(|r| matches!(m.types.get(f.value_ty(r)), crate::types::TypeData::F32));
             if is_f32 {
                 write!(out, " 0x{:08x}", bits as u32)?;
             } else {
@@ -551,11 +563,8 @@ pub(crate) fn write_function(
     out.write_str(" {\n")?;
     // Facts, sorted by rendered line — deterministic and diff-stable.
     if !f.facts.is_empty() {
-        let mut fact_lines: Vec<String> = f
-            .facts
-            .values()
-            .map(|fd| render_fact(&canon, fd))
-            .collect();
+        let mut fact_lines: Vec<String> =
+            f.facts.values().map(|fd| render_fact(&canon, fd)).collect();
         fact_lines.sort();
         for line in fact_lines {
             out.write_str("  ")?;

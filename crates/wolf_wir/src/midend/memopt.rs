@@ -1277,8 +1277,12 @@ fn dse_dying_regions(
     // Tokenless read seams (`__wolf_rt_print_str`-class calls take
     // raw pointers): a region whose pointer ESCAPED is readable
     // without its token — not dying, stores stay.
-    let escaped =
-        analysis::escaped_regions_counted(f, view.types, &candidates, &mut stats.region_escape_insts);
+    let escaped = analysis::escaped_regions_counted(
+        f,
+        view.types,
+        &candidates,
+        &mut stats.region_escape_insts,
+    );
     let mut dying: Vec<u32> = candidates
         .into_iter()
         .filter(|r| !escaped.contains(r))

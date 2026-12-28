@@ -409,7 +409,13 @@ impl<'a> Verifier<'a> {
                 ),
             ));
         }
-        for (i, (p, a)) in self.f.vpool.iter(params).zip(self.f.vpool.iter(args)).enumerate() {
+        for (i, (p, a)) in self
+            .f
+            .vpool
+            .iter(params)
+            .zip(self.f.vpool.iter(args))
+            .enumerate()
+        {
             if self.f.value_ty(p) != self.f.value_ty(a) {
                 return Err(self.fail(
                     ErrClass::BlockArgType,
@@ -1553,9 +1559,8 @@ impl<'a> Verifier<'a> {
     /// when the only consuming positions are branch-edge arguments, or `None`
     /// for operand consumption.
     fn consuming_edge_targets(&self, inst: Inst, tok: Value) -> Option<(usize, [Block; 2])> {
-        let carries = |args: crate::entity::EntityList<Value>| {
-            self.f.vpool.iter(args).any(|a| a == tok)
-        };
+        let carries =
+            |args: crate::entity::EntityList<Value>| self.f.vpool.iter(args).any(|a| a == tok);
         let dummy = Block::new(0);
         match self.f.insts[inst].op {
             Opcode::Store
@@ -2509,7 +2514,13 @@ pub fn verify_module(m: &Module) -> VResult {
     for f in m.funcs.values() {
         check_module_sig(m, &mut seen, &mut checked_variadic, f.name.as_str(), f.sig)?;
         for ef in f.ext_funcs.values() {
-            check_module_sig(m, &mut seen, &mut checked_variadic, ef.name.as_str(), ef.sig)?;
+            check_module_sig(
+                m,
+                &mut seen,
+                &mut checked_variadic,
+                ef.name.as_str(),
+                ef.sig,
+            )?;
         }
     }
     for f in m.funcs.values() {

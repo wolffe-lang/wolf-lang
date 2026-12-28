@@ -2098,7 +2098,12 @@ impl<'m> FuncBuilder<'m> {
             }
             SmallList::Inline(buf, n_args)
         } else {
-            let mut v: Vec<u32> = self.func.vpool.iter(data.args).map(|x| x.as_u32()).collect();
+            let mut v: Vec<u32> = self
+                .func
+                .vpool
+                .iter(data.args)
+                .map(|x| x.as_u32())
+                .collect();
             if commutative {
                 v.sort_unstable();
             }

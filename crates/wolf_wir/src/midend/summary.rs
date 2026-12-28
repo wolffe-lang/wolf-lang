@@ -499,7 +499,17 @@ pub(crate) fn summarize_with_hashes(
                 hashes.insert(f.name.clone(), h.clone());
                 h
             };
-            one(m, id, f, homes, &by_name, &address_taken, &recursive, ipr, hash)
+            one(
+                m,
+                id,
+                f,
+                homes,
+                &by_name,
+                &address_taken,
+                &recursive,
+                ipr,
+                hash,
+            )
         })
         .collect();
     funcs.sort_by(|a, b| a.name.cmp(&b.name));
@@ -693,11 +703,7 @@ pub(crate) fn is_task_seam(name: &str) -> bool {
 /// either).
 ///
 /// Iterative Tarjan's SCC over dense function indices: O(|V| + |E|).
-fn recursive_set(
-    m: &Module,
-    by_name: &HashMap<&str, FuncId>,
-    steps: &mut usize,
-) -> Vec<bool> {
+fn recursive_set(m: &Module, by_name: &HashMap<&str, FuncId>, steps: &mut usize) -> Vec<bool> {
     use crate::entity::EntityRef;
     let n = m.funcs.len();
     let mut succ: Vec<Vec<usize>> = vec![Vec::new(); n];
