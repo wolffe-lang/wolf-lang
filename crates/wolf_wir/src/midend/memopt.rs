@@ -893,7 +893,7 @@ pub(crate) fn exhaustive_regions_counted(
 }
 
 /// Does any pointer-typed ENTRY parameter escape? Same escape rules as
-/// [`analysis::region_pointers`] — a pointer is safe in a load/store
+/// [`analysis::escaped_regions_counted`] — a pointer is safe in a load/store
 /// ADDRESS position, as a `ptr.off` base, and under `icmp`; anywhere
 /// else (a call argument, a stored value, a return, an aggregate, a
 /// block argument) it is published, and a tokenless seam can then write

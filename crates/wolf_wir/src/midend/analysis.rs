@@ -564,20 +564,6 @@ pub(crate) fn is_removable(op: Opcode) -> bool {
     )
 }
 
-/// Pointer provenance + escape for one region: the pointers minted by
-/// its allocations (closed over `ptr.off`), and whether any of them
-/// ESCAPES — is seen anywhere other than a load/store ADDRESS position
-/// or a further `ptr.off` base. Escape is what makes a region
-/// externally observable even without its token: runtime read shims
-/// (`__wolf_rt_print_str`-class calls) take raw pointers with no token
-/// operand, so a region whose pointer reached ANY call, store-value,
-/// return, aggregate, or block argument must be treated as read (and,
-/// for spawn seams, as crossing a schedule point — the conc
-/// conservatism barrier).
-pub(crate) struct RegionPtrs {
-    pub escapes: bool,
-}
-
 /// Fast check: can `f` possibly contain a natural loop?
 /// A single-block function has a natural loop only if its terminator branches
 /// back to that block.
@@ -600,7 +586,10 @@ pub(crate) fn has_possible_loop(f: &Function) -> bool {
 
 /// Find every candidate region whose allocation pointer (closed over
 /// `ptr.off`) escapes, in at most two linear sweeps over `f.layout`.
-/// Matches [`region_pointers`] for every region in `candidates`.
+/// A pointer is safe in a load/store ADDRESS position, as a `ptr.off`
+/// base, and under `icmp`; anywhere else (calls — including spawn
+/// seams — stored values, returns, aggregates, block arguments) it
+/// escapes.
 pub(crate) fn escaped_regions_counted(
     f: &Function,
     types: &TypeInterner,
@@ -622,7 +611,7 @@ pub(crate) fn escaped_regions_counted(
     let mut ptr_slot: Vec<u32> = vec![u32::MAX; f.values.len()];
     let mut any_ptr = false;
     // Sweep 1: seed allocation pointers and close over `ptr.off` in
-    // layout order (matching `region_pointers`).
+    // layout order (defs precede uses per SSA dominance).
     for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
             *insts_walked += 1;
@@ -711,77 +700,4 @@ pub(crate) fn escaped_regions_counted(
         }
     }
     out
-}
-
-pub(crate) fn region_pointers(f: &Function, types: &TypeInterner, region: u32) -> RegionPtrs {
-    use crate::entity::EntityRef;
-    use crate::types::TypeData;
-    let mut ptrs = vec![false; f.values.len()];
-    let mut any_ptr = false;
-    // Seed: allocation pointer results whose token result mints the
-    // region; close over ptr.off in layout order (defs precede uses,
-    // so one forward sweep suffices per SSA dominance).
-    for &b in &f.layout {
-        for &inst in &f.blocks[b].insts {
-            let data = &f.insts[inst];
-            match data.op {
-                Opcode::RegionAlloc | Opcode::StackAlloc => {
-                    if let Some(tok) = f.vpool.get_at(data.results, 1)
-                        && let TypeData::Mem(r) = types.get(f.value_ty(tok))
-                        && r.as_u32() == region
-                    {
-                        ptrs[f.vpool.at(data.results, 0).index()] = true;
-                        any_ptr = true;
-                    }
-                }
-                Opcode::PtrOff if ptrs[f.vpool.at(data.args, 0).index()] => {
-                    ptrs[f.vpool.at(data.results, 0).index()] = true;
-                }
-                _ => {}
-            }
-        }
-    }
-    if !any_ptr {
-        return RegionPtrs { escapes: false };
-    }
-    // Escape scan.
-    let mut escapes = false;
-    'scan: for &b in &f.layout {
-        for &inst in &f.blocks[b].insts {
-            let data = &f.insts[inst];
-            match data.op {
-                Opcode::Load | Opcode::PtrOff | Opcode::Icmp => {}
-                Opcode::Store => {
-                    if ptrs[f.vpool.at(data.args, 0).index()] {
-                        escapes = true;
-                        break 'scan;
-                    }
-                }
-                _ => {
-                    if f.vpool.iter(data.args).any(|v| ptrs[v.index()]) {
-                        escapes = true;
-                        break 'scan;
-                    }
-                }
-            }
-            match data.aux {
-                Aux::Jump(bc) => {
-                    if f.vpool.iter(bc.args).any(|v| ptrs[v.index()]) {
-                        escapes = true;
-                        break 'scan;
-                    }
-                }
-                Aux::Br(t, e) => {
-                    for bc in [t, e] {
-                        if f.vpool.iter(bc.args).any(|v| ptrs[v.index()]) {
-                            escapes = true;
-                            break 'scan;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    RegionPtrs { escapes }
 }
