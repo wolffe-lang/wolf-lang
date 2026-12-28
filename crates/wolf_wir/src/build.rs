@@ -36,7 +36,7 @@
 //! iterated structure is a `Vec`, and two identical builder runs print
 //! byte-identically (tested; the D8 hashing input).
 
-use crate::entity::EntityRef;
+use crate::entity::{EntityRef, SmallList};
 use crate::ir::{Aux, Block, BlockCall, ExtFunc, Function, Inst, Value, ValueDef};
 use crate::ops::{ForeignRole, IntCc, Opcode, TrapKind};
 use crate::peephole_rules::{self, Rewrite};
@@ -145,7 +145,7 @@ impl InsOut {
 struct GvnKey {
     op: u16,
     ty: u32,
-    args: Vec<u32>,
+    args: SmallList<u32>,
     aux: (u8, u64),
     /// The call epoch a load through a FOREIGN token was built in (wolf-lang#607,
     /// wolf-lang#598); 0 for every other op. See [`FuncBuilder::call_epoch`].
@@ -159,10 +159,10 @@ struct BlockInfo {
     filled: bool,
     /// Placeholder params awaiting `seal_block`: (variable, param value).
     incomplete: Vec<(Var, Value)>,
-    /// Terminator instructions that branch here, one entry per
+    /// Predecessor `(block, terminator)` pairs branching here, one entry per
     /// predecessor terminator (a two-armed `br` into the same block
     /// still appears once — its edges are rewritten together).
-    preds: Vec<Inst>,
+    preds: Vec<(Block, Inst)>,
 }
 
 /// The builder. Owns the function under construction and a cursor;
@@ -185,6 +185,19 @@ pub struct FuncBuilder<'m> {
     /// cascade may remove (caller-created merge params keep their
     /// handles valid).
     braun_params: HashSet<Value>,
+    /// Instructions/terminators that reference each active Braun param
+    /// (in args or branch-edge args), enabling O(uses) value replacement.
+    braun_uses: HashMap<Value, Vec<Inst>>,
+    /// `(var, block)` entries in `self.defs` currently holding each Braun param.
+    braun_defs: HashMap<Value, Vec<(u32, u32)>>,
+    /// Unsealed blocks with non-empty `incomplete` placeholder lists.
+    unsealed_incomplete: Vec<Block>,
+    /// Indices into `self.func.debug_vars` holding each Braun param, synced
+    /// lazily up to `debug_vars_indexed`.
+    braun_debug_vars: HashMap<Value, Vec<usize>>,
+    debug_vars_indexed: usize,
+    /// Whether any `Opcode::AggMake` survived into `self.func`.
+    has_agg_make: bool,
     /// Every value the trivial-φ test has replaced, old → new (`810973c`,
     /// #66). `replace_value` rewrites the *stored* uses, but a removal's
     /// cascade can remove the very value an outer removal just chose as
@@ -263,6 +276,12 @@ impl<'m> FuncBuilder<'m> {
             single_block: Vec::new(),
             local_slot: HashMap::new(),
             braun_params: HashSet::new(),
+            braun_uses: HashMap::new(),
+            braun_defs: HashMap::new(),
+            unsealed_incomplete: Vec::new(),
+            braun_debug_vars: HashMap::new(),
+            debug_vars_indexed: 0,
+            has_agg_make: false,
             replaced: HashMap::new(),
             gvn: HashMap::new(),
             gvn_scopes: vec![Vec::new()],
@@ -328,24 +347,26 @@ impl<'m> FuncBuilder<'m> {
         // the identity orphans: `agg.make` is pure, single-result,
         // and has no trap to lose. Fact subjects count as uses.
         // Iterated: a dropped make can orphan the make that fed it.
-        {
-            let mut uses: HashMap<Value, usize> = HashMap::new();
-            let blocks: Vec<Block> = f.blocks.keys().collect();
-            for &b in &blocks {
+        if self.has_agg_make {
+            let mut uses = vec![0u32; f.values.len()];
+            let mut in_layout = vec![false; f.insts.len()];
+            for &b in &f.layout {
                 for &inst in &f.blocks[b].insts {
-                    for v in f.vpool.get(f.insts[inst].args) {
-                        *uses.entry(v).or_insert(0) += 1;
+                    in_layout[inst.index()] = true;
+                    let data = &f.insts[inst];
+                    for v in f.vpool.iter(data.args) {
+                        uses[v.index()] += 1;
                     }
-                    match f.insts[inst].aux {
+                    match data.aux {
                         Aux::Jump(bc) => {
-                            for v in f.vpool.get(bc.args) {
-                                *uses.entry(v).or_insert(0) += 1;
+                            for v in f.vpool.iter(bc.args) {
+                                uses[v.index()] += 1;
                             }
                         }
                         Aux::Br(t, e) => {
                             for bc in [t, e] {
-                                for v in f.vpool.get(bc.args) {
-                                    *uses.entry(v).or_insert(0) += 1;
+                                for v in f.vpool.iter(bc.args) {
+                                    uses[v.index()] += 1;
                                 }
                             }
                         }
@@ -355,43 +376,51 @@ impl<'m> FuncBuilder<'m> {
             }
             for (_, fd) in f.facts.iter() {
                 use crate::facts::FactKind as FK;
-                let mut touch = |v: Value| *uses.entry(v).or_insert(0) += 1;
                 match fd.kind {
                     FK::Noalias(a, b) => {
-                        touch(a);
-                        touch(b);
+                        uses[a.index()] += 1;
+                        uses[b.index()] += 1;
                     }
                     FK::Deref(v, _) | FK::Range(v, _, _) | FK::Region(v, _) | FK::Frozen(v) => {
-                        touch(v)
+                        uses[v.index()] += 1;
                     }
                 }
             }
-            loop {
-                let mut removed_any = false;
-                for &b in &blocks {
-                    let insts = std::mem::take(&mut f.blocks[b].insts);
-                    let mut kept = Vec::with_capacity(insts.len());
-                    for inst in insts {
-                        let results = f.vpool.get(f.insts[inst].results);
-                        let dead = f.insts[inst].op == Opcode::AggMake
-                            && results
-                                .iter()
-                                .all(|v| uses.get(v).copied().unwrap_or(0) == 0);
-                        if dead {
-                            for v in f.vpool.get(f.insts[inst].args) {
-                                if let Some(c) = uses.get_mut(&v) {
-                                    *c = c.saturating_sub(1);
-                                }
-                            }
-                            removed_any = true;
-                        } else {
-                            kept.push(inst);
+            let can_drop = |f: &Function, inst: Inst, uses: &[u32]| -> bool {
+                f.insts[inst].op == Opcode::AggMake
+                    && f.vpool
+                        .iter(f.insts[inst].results)
+                        .all(|v| uses[v.index()] == 0)
+            };
+            let mut dead = vec![false; f.insts.len()];
+            let mut work: Vec<Inst> = Vec::new();
+            for &b in &f.layout {
+                for &inst in &f.blocks[b].insts {
+                    if can_drop(&f, inst, &uses) {
+                        dead[inst.index()] = true;
+                        work.push(inst);
+                    }
+                }
+            }
+            if !work.is_empty() {
+                while let Some(inst) = work.pop() {
+                    for a in f.vpool.iter(f.insts[inst].args) {
+                        let c = &mut uses[a.index()];
+                        *c = c.saturating_sub(1);
+                        if *c == 0
+                            && let ValueDef::Result(def_i, _) = f.values[a].def
+                            && in_layout[def_i.index()]
+                            && !dead[def_i.index()]
+                            && can_drop(&f, def_i, &uses)
+                        {
+                            dead[def_i.index()] = true;
+                            work.push(def_i);
                         }
                     }
-                    f.blocks[b].insts = kept;
                 }
-                if !removed_any {
-                    break;
+                for bi in 0..f.layout.len() {
+                    let b = f.layout[bi];
+                    f.blocks[b].insts.retain(|i| !dead[i.index()]);
                 }
             }
         }
@@ -471,6 +500,9 @@ impl<'m> FuncBuilder<'m> {
         );
         self.blocks[block.index()].sealed = true;
         let pending = std::mem::take(&mut self.blocks[block.index()].incomplete);
+        if !pending.is_empty() {
+            self.unsealed_incomplete.retain(|&b| b != block);
+        }
         for (var, param) in pending {
             self.resolve_param(block, var, param);
         }
@@ -496,13 +528,46 @@ impl<'m> FuncBuilder<'m> {
         self.single_block[var.0 as usize] = true;
     }
 
+    #[inline]
+    fn set_def(&mut self, var: u32, block: u32, val: Value) {
+        self.defs.insert((var, block), val);
+        if !self.braun_params.is_empty() && self.braun_params.contains(&val) {
+            self.braun_defs.entry(val).or_default().push((var, block));
+        }
+    }
+
+    #[inline]
+    fn note_braun_use(&mut self, v: Value, inst: Inst) {
+        if !self.braun_params.is_empty() && self.braun_params.contains(&v) {
+            let list = self.braun_uses.entry(v).or_default();
+            if list.last() != Some(&inst) {
+                list.push(inst);
+            }
+        }
+    }
+
+    #[inline]
+    fn note_braun_uses_slice(&mut self, vals: &[Value], inst: Inst) {
+        if self.braun_params.is_empty() {
+            return;
+        }
+        for &v in vals {
+            if self.braun_params.contains(&v) {
+                let list = self.braun_uses.entry(v).or_default();
+                if list.last() != Some(&inst) {
+                    list.push(inst);
+                }
+            }
+        }
+    }
+
     /// Set `var`'s current definition in the current block.
     pub fn def_var(&mut self, var: Var, val: Value) {
         if self.single_block[var.0 as usize] {
             self.local_slot.insert(var.0, val);
             return;
         }
-        self.defs.insert((var.0, self.cur.as_u32()), val);
+        self.set_def(var.0, self.cur.as_u32(), val);
     }
 
     /// Read `var`'s current definition (Braun: local hit, else recurse
@@ -528,6 +593,9 @@ impl<'m> FuncBuilder<'m> {
             // at seal time.
             let param = self.append_param(block, self.var_ty[var.0 as usize]);
             self.braun_params.insert(param);
+            if self.blocks[block.index()].incomplete.is_empty() {
+                self.unsealed_incomplete.push(block);
+            }
             self.blocks[block.index()].incomplete.push((var, param));
             param
         } else {
@@ -543,12 +611,12 @@ impl<'m> FuncBuilder<'m> {
                     // resolve it against all predecessors.
                     let param = self.append_param(block, self.var_ty[var.0 as usize]);
                     self.braun_params.insert(param);
-                    self.defs.insert((var.0, block.as_u32()), param);
+                    self.set_def(var.0, block.as_u32(), param);
                     self.resolve_param(block, var, param)
                 }
             }
         };
-        self.defs.insert((var.0, block.as_u32()), val);
+        self.set_def(var.0, block.as_u32(), val);
         val
     }
 
@@ -557,8 +625,7 @@ impl<'m> FuncBuilder<'m> {
     /// the trivial-φ test.
     fn resolve_param(&mut self, block: Block, var: Var, param: Value) -> Value {
         let preds = self.blocks[block.index()].preds.clone();
-        for inst in preds {
-            let pb = self.inst_block(inst);
+        for (pb, inst) in preds {
             let arg = self.use_var_in(var, pb);
             self.append_edge_arg(inst, block, arg);
         }
@@ -575,16 +642,15 @@ impl<'m> FuncBuilder<'m> {
             return self.forwarded(param);
         };
         let mut same: Option<Value> = None;
-        for inst in self.blocks[block.index()].preds.clone() {
-            for edge in self.edges_to(inst, block) {
-                let args = self.func.vpool.get(edge.args);
-                if index >= args.len() {
+        for &(_, inst) in &self.blocks[block.index()].preds {
+            for &edge in &self.edges_to(inst, block) {
+                if index >= edge.args.len() {
                     // A sibling placeholder of the block being sealed:
                     // its edge args are not appended yet. Skip — the
                     // seal loop tests it when its own resolution runs.
                     return param;
                 }
-                let arg = args[index];
+                let arg = self.func.vpool.at(edge.args, index);
                 if arg == param || Some(arg) == same {
                     continue;
                 }
@@ -600,30 +666,26 @@ impl<'m> FuncBuilder<'m> {
             return param;
         };
         // Remove the param (and its arg slot on every incoming edge),
-        // rewrite every use, then re-test Braun params that might have
-        // become trivial (the cascade).
+        // rewrite every use, then re-test ONLY sealed blocks whose incoming
+        // edges actually carried `param` (the cascade).
         self.remove_param(block, index);
         self.braun_params.remove(&param);
-        self.replace_value(param, rep);
-        let blocks: Vec<Block> = self.func.layout.clone();
-        for b in blocks {
+        let mut affected_blocks = self.replace_value(param, rep);
+        affected_blocks.sort_unstable();
+        affected_blocks.dedup();
+        for b in affected_blocks {
             self.stats.replace_scans += 1;
             if !self.blocks[b.index()].sealed {
                 continue;
             }
-            for p in self.func.block_params(b) {
+            let params = self.func.block_params(b);
+            for p in params {
                 if self.braun_params.contains(&p) {
                     self.try_remove_trivial(b, p);
                 }
             }
         }
-        // The cascade above can remove `rep` itself — a sibling
-        // parameter that only became trivial because THIS one went away
-        // (`810973c`, #66). Returning the pre-cascade handle hands the caller
-        // a parameter that no longer exists, and `use_var_in` caches it,
-        // so the next instruction built takes a phantom operand: the
-        // shape that reached the printer as a value it could name and
-        // not define. Follow the chain instead.
+        // The cascade above can remove `rep` itself — follow the chain.
         self.forwarded(rep)
     }
 
@@ -665,9 +727,9 @@ impl<'m> FuncBuilder<'m> {
 
     fn param_index(&self, block: Block, param: Value) -> Option<usize> {
         self.func
-            .block_params(block)
-            .iter()
-            .position(|&p| p == param)
+            .vpool
+            .iter(self.func.blocks[block].params)
+            .position(|p| p == param)
     }
 
     /// Drop parameter `index` from `block` and the matching argument
@@ -683,7 +745,8 @@ impl<'m> FuncBuilder<'m> {
             };
         }
         self.func.blocks[block].params = self.func.vpool.intern(&params);
-        for inst in self.blocks[block.index()].preds.clone() {
+        let preds = self.blocks[block.index()].preds.clone();
+        for (_, inst) in preds {
             self.rewrite_edges(inst, |bc, args| {
                 if bc.block == block {
                     let mut args = args;
@@ -696,40 +759,81 @@ impl<'m> FuncBuilder<'m> {
         }
     }
 
-    /// Rewrite every use of `old` to `new`: instruction operands,
-    /// branch-edge args, Braun maps, token slots, and GVN entries.
-    fn replace_value(&mut self, old: Value, new: Value) {
+    /// Rewrite every use of `old` to `new` using tracked use-lists:
+    /// instruction operands, branch-edge args, Braun maps, token slots,
+    /// and debug vars. Returns the target blocks of branch edges whose
+    /// argument lists contained `old` (for the trivial-φ cascade).
+    fn replace_value(&mut self, old: Value, new: Value) -> Vec<Block> {
         // The forwarding chain (`810973c`, #66): rewriting stored uses is not
         // enough, because a handle can be live on the Rust call stack of
         // a nested removal. Record the edge so [`Self::forwarded`] can
         // repair such a handle.
         self.replaced.insert(old, new);
-        let insts: Vec<Inst> = self.func.insts.keys().collect();
-        self.stats.replace_scans += insts.len() as u64;
-        for inst in insts {
-            let args = self.func.vpool.get(self.func.insts[inst].args);
-            if args.contains(&old) {
-                let rewritten: Vec<Value> = args
-                    .iter()
-                    .map(|&a| if a == old { new } else { a })
-                    .collect();
-                self.func.insts[inst].args = self.func.vpool.intern(&rewritten);
-            }
-            self.rewrite_edges(inst, |_, args| {
-                if args.contains(&old) {
-                    Some(
-                        args.into_iter()
-                            .map(|a| if a == old { new } else { a })
-                            .collect(),
-                    )
-                } else {
-                    None
+        let new_is_braun = self.braun_params.contains(&new);
+        let mut affected_blocks: Vec<Block> = Vec::new();
+        if let Some(insts) = self.braun_uses.remove(&old) {
+            self.stats.replace_scans += insts.len() as u64;
+            for inst in insts {
+                if inst.index() >= self.func.insts.len() {
+                    continue;
                 }
-            });
+                let mut touched = false;
+                let args = self.func.insts[inst].args;
+                for i in 0..args.len() {
+                    if self.func.vpool.at(args, i) == old {
+                        self.func.vpool.set(args, i, new);
+                        touched = true;
+                    }
+                }
+                match self.func.insts[inst].aux {
+                    Aux::Jump(bc) => {
+                        let mut edge_hit = false;
+                        for i in 0..bc.args.len() {
+                            if self.func.vpool.at(bc.args, i) == old {
+                                self.func.vpool.set(bc.args, i, new);
+                                edge_hit = true;
+                            }
+                        }
+                        if edge_hit {
+                            affected_blocks.push(bc.block);
+                            touched = true;
+                        }
+                    }
+                    Aux::Br(t, e) => {
+                        for bc in [t, e] {
+                            let mut edge_hit = false;
+                            for i in 0..bc.args.len() {
+                                if self.func.vpool.at(bc.args, i) == old {
+                                    self.func.vpool.set(bc.args, i, new);
+                                    edge_hit = true;
+                                }
+                            }
+                            if edge_hit {
+                                affected_blocks.push(bc.block);
+                                touched = true;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                if touched && new_is_braun {
+                    let list = self.braun_uses.entry(new).or_default();
+                    if list.last() != Some(&inst) {
+                        list.push(inst);
+                    }
+                }
+            }
         }
-        for v in self.defs.values_mut() {
-            if *v == old {
-                *v = new;
+        if let Some(keys) = self.braun_defs.remove(&old) {
+            for key in keys {
+                if let Some(v) = self.defs.get_mut(&key)
+                    && *v == old
+                {
+                    *v = new;
+                    if new_is_braun {
+                        self.braun_defs.entry(new).or_default().push(key);
+                    }
+                }
             }
         }
         for v in self.local_slot.values_mut() {
@@ -737,23 +841,38 @@ impl<'m> FuncBuilder<'m> {
                 *v = new;
             }
         }
-        for info in &mut self.blocks {
-            for (_, p) in &mut info.incomplete {
+        for &b in &self.unsealed_incomplete {
+            for (_, p) in &mut self.blocks[b.index()].incomplete {
                 if *p == old {
                     *p = new;
                 }
             }
         }
-        for v in self.gvn.values_mut() {
-            if *v == old {
-                *v = new;
+        debug_assert!(
+            !self.gvn.values().any(|&v| v == old),
+            "a Braun block param should never be a GVN value"
+        );
+        while self.debug_vars_indexed < self.func.debug_vars.len() {
+            let idx = self.debug_vars_indexed;
+            let v = self.func.debug_vars[idx].val;
+            if self.braun_params.contains(&v) {
+                self.braun_debug_vars.entry(v).or_default().push(idx);
+            }
+            self.debug_vars_indexed += 1;
+        }
+        if let Some(idxs) = self.braun_debug_vars.remove(&old) {
+            for idx in idxs {
+                if let Some(dv) = self.func.debug_vars.get_mut(idx)
+                    && dv.val == old
+                {
+                    dv.val = new;
+                    if new_is_braun {
+                        self.braun_debug_vars.entry(new).or_default().push(idx);
+                    }
+                }
             }
         }
-        for dv in &mut self.func.debug_vars {
-            if dv.val == old {
-                dv.val = new;
-            }
-        }
+        affected_blocks
     }
 
     /// Apply `f` to each branch edge of `inst`, replacing arg lists
@@ -806,23 +925,31 @@ impl<'m> FuncBuilder<'m> {
                 None
             }
         });
+        self.note_braun_use(arg, inst);
     }
 
-    fn edges_to(&self, inst: Inst, target: Block) -> Vec<BlockCall> {
+    fn edges_to(&self, inst: Inst, target: Block) -> SmallList<BlockCall> {
+        let dummy = BlockCall {
+            block: Block::new(0),
+            args: crate::entity::EntityList::default(),
+        };
         match self.func.insts[inst].aux {
-            Aux::Jump(bc) if bc.block == target => vec![bc],
-            Aux::Jump(_) => vec![],
+            Aux::Jump(bc) if bc.block == target => SmallList::Inline([bc, dummy, dummy, dummy], 1),
+            Aux::Jump(_) => SmallList::Inline([dummy; 4], 0),
             Aux::Br(t, e) => {
-                let mut out = Vec::new();
+                let mut buf = [dummy; 4];
+                let mut n = 0usize;
                 if t.block == target {
-                    out.push(t);
+                    buf[n] = t;
+                    n += 1;
                 }
                 if e.block == target {
-                    out.push(e);
+                    buf[n] = e;
+                    n += 1;
                 }
-                out
+                SmallList::Inline(buf, n)
             }
-            _ => vec![],
+            _ => SmallList::Inline([dummy; 4], 0),
         }
     }
 
@@ -830,18 +957,8 @@ impl<'m> FuncBuilder<'m> {
         self.blocks[block.index()]
             .preds
             .iter()
-            .map(|&i| self.inst_block(i))
+            .map(|&(b, _)| b)
             .collect()
-    }
-
-    fn inst_block(&self, inst: Inst) -> Block {
-        // A terminator is the last instruction of exactly one block.
-        for &b in &self.func.layout {
-            if self.func.blocks[b].insts.last() == Some(&inst) {
-                return b;
-            }
-        }
-        panic!("terminator not found in any block");
     }
 
     // ------------------------------------------------- effect tokens ----
@@ -929,12 +1046,14 @@ impl<'m> FuncBuilder<'m> {
         match self.try_fold(inst) {
             Fold::None => {}
             Fold::Const(c) => {
-                self.stats.rollback_scans += self.func.truncate_to_mark_counted(mark);
+                self.func.pop_last_inst(self.cur, mark);
+                self.stats.rollback_scans += 1;
                 self.stats.fold += 1;
                 return InsOut::Vals(vec![self.emit_const(result_tys[0], c)]);
             }
             Fold::Trap(kind) => {
-                self.stats.rollback_scans += self.func.truncate_to_mark_counted(mark);
+                self.func.pop_last_inst(self.cur, mark);
+                self.stats.rollback_scans += 1;
                 self.stats.fold += 1;
                 self.ins_trap(kind);
                 return InsOut::Trapped;
@@ -942,7 +1061,8 @@ impl<'m> FuncBuilder<'m> {
         }
         // 3. Identity rewrites (the data-driven table).
         if let Some(rw) = self.try_identity(inst) {
-            self.stats.rollback_scans += self.func.truncate_to_mark_counted(mark);
+            self.func.pop_last_inst(self.cur, mark);
+            self.stats.rollback_scans += 1;
             self.stats.identity += 1;
             let out = match rw {
                 Rewritten::Value(v) => v,
@@ -959,13 +1079,18 @@ impl<'m> FuncBuilder<'m> {
         // 4. GVN via hash-consing at insert.
         if let Some(key) = self.gvn_key(inst) {
             if let Some(&hit) = self.gvn.get(&key) {
-                self.stats.rollback_scans += self.func.truncate_to_mark_counted(mark);
+                self.func.pop_last_inst(self.cur, mark);
+                self.stats.rollback_scans += 1;
                 self.stats.gvn += 1;
                 return InsOut::Vals(vec![hit]);
             }
             self.gvn.insert(key.clone(), results[0]);
             self.gvn_scopes.last_mut().expect("scope stack").push(key);
         }
+        if op == Opcode::AggMake {
+            self.has_agg_make = true;
+        }
+        self.note_braun_uses_slice(args, inst);
         self.stats.insts += 1;
         InsOut::Vals(results)
     }
@@ -1052,10 +1177,11 @@ impl<'m> FuncBuilder<'m> {
             && (!self.foreign.contains(&region.as_u32())
                 || self.store_epoch.get(&inst) == Some(&self.call_epoch))
         {
-            let sargs = self.func.vpool.get(self.func.insts[inst].args);
-            if sargs[1] == addr && self.func.values[sargs[0]].ty == ty {
+            let sargs = self.func.insts[inst].args;
+            let sval = self.func.vpool.at(sargs, 0);
+            if self.func.vpool.at(sargs, 1) == addr && self.func.values[sval].ty == ty {
                 self.stats.forward += 1;
-                return sargs[0];
+                return sval;
             }
         }
         self.ins(Opcode::Load, &[addr, tok], &[ty], Aux::None).one()
@@ -1278,7 +1404,7 @@ impl<'m> FuncBuilder<'m> {
         let placed = insts.pop().expect("just appended");
         insts.insert(0, placed);
         let var = self.mem_var(r);
-        self.defs.insert((var.0, entry.as_u32()), vals[0]);
+        self.set_def(var.0, entry.as_u32(), vals[0]);
         self.foreign.insert(r.as_u32());
         self.foreign_role.insert(r.as_u32(), role);
         r
@@ -1290,12 +1416,7 @@ impl<'m> FuncBuilder<'m> {
         self.frozen.insert(param);
     }
 
-    /// wolf-lang#607: does `addr` lie inside a frozen container? Its chain is
-    /// memopt's `a3f537f` discipline (`chain_root`): `ptr.off` hops and the
-    /// header→data load (a load through a foreign HEADER token), ending
-    /// at a frozen entry parameter. An element load is never a hop — a
-    /// container of views could launder a pointer to storage outside
-    /// the frozen graph.
+    /// wolf-lang#607: does `addr` lie inside a frozen container?
     fn frozen_addr(&self, mut addr: Value) -> bool {
         if self.frozen.is_empty() {
             return false;
@@ -1307,18 +1428,18 @@ impl<'m> FuncBuilder<'m> {
             let ValueDef::Result(inst, 0) = self.func.values[addr].def else {
                 return false;
             };
-            let args = self.func.vpool.get(self.func.insts[inst].args);
+            let args = self.func.insts[inst].args;
             match self.func.insts[inst].op {
-                Opcode::PtrOff => addr = args[0],
+                Opcode::PtrOff => addr = self.func.vpool.at(args, 0),
                 Opcode::Load => {
-                    let TypeData::Mem(r) = self.module.types.get(self.func.values[args[1]].ty)
-                    else {
+                    let tok = self.func.vpool.at(args, 1);
+                    let TypeData::Mem(r) = self.module.types.get(self.func.values[tok].ty) else {
                         return false;
                     };
                     if self.foreign_role.get(&r.as_u32()) != Some(&ForeignRole::Header) {
                         return false;
                     }
-                    addr = args[0];
+                    addr = self.func.vpool.at(args, 0);
                 }
                 _ => return false,
             }
@@ -1495,6 +1616,7 @@ impl<'m> FuncBuilder<'m> {
         let (inst, _) = self
             .func
             .append_inst(self.cur, Opcode::Jmp, &[], &[], Aux::Jump(edge));
+        self.note_braun_uses_slice(args, inst);
         self.stats.insts += 1;
         self.fill(inst, &[target]);
     }
@@ -1525,6 +1647,9 @@ impl<'m> FuncBuilder<'m> {
         let (inst, _) = self
             .func
             .append_inst(self.cur, Opcode::Br, &[cond], &[], Aux::Br(t, e));
+        self.note_braun_use(cond, inst);
+        self.note_braun_uses_slice(then_args, inst);
+        self.note_braun_uses_slice(else_args, inst);
         self.stats.insts += 1;
         if then_block == else_block {
             self.fill(inst, &[then_block]);
@@ -1538,6 +1663,7 @@ impl<'m> FuncBuilder<'m> {
         let (inst, _) = self
             .func
             .append_inst(self.cur, Opcode::Ret, vals, &[], Aux::None);
+        self.note_braun_uses_slice(vals, inst);
         self.stats.insts += 1;
         self.fill(inst, &[]);
     }
@@ -1554,22 +1680,18 @@ impl<'m> FuncBuilder<'m> {
 
     fn fill(&mut self, terminator: Inst, succs: &[Block]) {
         self.blocks[self.cur.index()].filled = true;
-        // A single-block variable's definition outlives the block when
-        // an operator in a straight-line body lowers through a branch
-        // of its own (a narrowing `as`, a signed wrapping `/`, a plain
-        // shift): the pre-scan reads the syntax and cannot see those.
-        // The definition moves to the global map at the block's end, so
-        // a later use finds it through the predecessors.
-        let cur = self.cur.as_u32();
-        for (var, val) in self.local_slot.drain() {
-            self.defs.insert((var, cur), val);
+        let cur_block = self.cur;
+        let cur = cur_block.as_u32();
+        let drained: Vec<(u32, Value)> = self.local_slot.drain().collect();
+        for (var, val) in drained {
+            self.set_def(var, cur, val);
         }
         for &s in succs {
             debug_assert!(
                 !self.blocks[s.index()].sealed,
                 "new predecessor for an already-sealed block"
             );
-            self.blocks[s.index()].preds.push(terminator);
+            self.blocks[s.index()].preds.push((cur_block, terminator));
         }
     }
 
@@ -1577,11 +1699,13 @@ impl<'m> FuncBuilder<'m> {
 
     fn try_fold(&self, inst: Inst) -> Fold {
         let data = &self.func.insts[inst];
-        let args = self.func.vpool.get(data.args);
-        let results = self.func.vpool.get(data.results);
+        let args = data.args;
+        let results = data.results;
+        let arg = |i: usize| self.func.vpool.at(args, i);
+        let res0 = || self.func.vpool.at(results, 0);
         let cst = |v: Value| self.as_const(v);
         let ints = || -> Option<(i64, i64)> {
-            match (cst(args[0])?, cst(args[1])?) {
+            match (cst(arg(0))?, cst(arg(1))?) {
                 (Const::Int(a), Const::Int(b)) => Some((a, b)),
                 _ => None,
             }
@@ -1598,25 +1722,23 @@ impl<'m> FuncBuilder<'m> {
                     Opcode::IsubChk => (a as i128) - (b as i128),
                     _ => (a as i128) * (b as i128),
                 };
-                let (lo, hi) = bounds_of(results[0]).expect("int op");
+                let (lo, hi) = bounds_of(res0()).expect("int op");
                 if r < lo || r > hi {
-                    // X3: a provable overflow IS the runtime trap.
                     Fold::Trap(TrapKind::Overflow)
                 } else {
                     Fold::Const(Const::Int(r as i64))
                 }
             }
             Opcode::IdivChk | Opcode::IremChk => {
-                // A constant zero divisor traps regardless of the lhs.
-                if let Some(Const::Int(0)) = cst(args[1]) {
+                if let Some(Const::Int(0)) = cst(arg(1)) {
                     return Fold::Trap(TrapKind::DivZero);
                 }
                 let Some((a, b)) = ints() else {
                     return Fold::None;
                 };
-                let (lo, _) = bounds_of(results[0]).expect("int op");
+                let (lo, _) = bounds_of(res0()).expect("int op");
                 if (a as i128) == lo && b == -1 {
-                    return Fold::Trap(TrapKind::Overflow); // MIN / -1 overflows
+                    return Fold::Trap(TrapKind::Overflow);
                 }
                 let r = if data.op == Opcode::IdivChk {
                     a / b
@@ -1630,16 +1752,15 @@ impl<'m> FuncBuilder<'m> {
             | Opcode::UmulChk
             | Opcode::UdivChk
             | Opcode::UremChk => {
-                // A constant zero divisor traps regardless of the lhs.
                 if matches!(data.op, Opcode::UdivChk | Opcode::UremChk)
-                    && matches!(cst(args[1]), Some(Const::Int(0)))
+                    && matches!(cst(arg(1)), Some(Const::Int(0)))
                 {
                     return Fold::Trap(TrapKind::DivZero);
                 }
                 let Some((a, b)) = ints() else {
                     return Fold::None;
                 };
-                let bits = bits_of(results[0]).expect("int op");
+                let bits = bits_of(res0()).expect("int op");
                 let mask: u128 = if bits >= 64 {
                     u64::MAX as u128
                 } else {
@@ -1650,7 +1771,7 @@ impl<'m> FuncBuilder<'m> {
                     Opcode::UaddChk => ua + ub,
                     Opcode::UsubChk => {
                         if ua < ub {
-                            return Fold::Trap(TrapKind::Overflow); // borrow
+                            return Fold::Trap(TrapKind::Overflow);
                         }
                         ua - ub
                     }
@@ -1667,7 +1788,6 @@ impl<'m> FuncBuilder<'m> {
                     }
                 };
                 if r > mask {
-                    // Unsigned overflow IS the runtime trap (X3).
                     Fold::Trap(TrapKind::Overflow)
                 } else {
                     Fold::Const(Const::Int(wrap_to(r as i128, bits)))
@@ -1677,7 +1797,7 @@ impl<'m> FuncBuilder<'m> {
                 let Some((a, b)) = ints() else {
                     return Fold::None;
                 };
-                let bits = bits_of(results[0]).expect("int op");
+                let bits = bits_of(res0()).expect("int op");
                 let r = match data.op {
                     Opcode::IaddWrap => (a as i128).wrapping_add(b as i128),
                     Opcode::IsubWrap => (a as i128).wrapping_sub(b as i128),
@@ -1689,7 +1809,7 @@ impl<'m> FuncBuilder<'m> {
                 let Some((a, b)) = ints() else {
                     return Fold::None;
                 };
-                let (lo, hi) = bounds_of(results[0]).expect("int op");
+                let (lo, hi) = bounds_of(res0()).expect("int op");
                 let r = match data.op {
                     Opcode::IaddSat => (a as i128) + (b as i128),
                     Opcode::IsubSat => (a as i128) - (b as i128),
@@ -1712,7 +1832,7 @@ impl<'m> FuncBuilder<'m> {
                 let Some((a, b)) = ints() else {
                     return Fold::None;
                 };
-                let bits = bits_of(results[0]).expect("int op");
+                let bits = bits_of(res0()).expect("int op");
                 let sh = (b as u32) & (bits - 1);
                 let r = match data.op {
                     Opcode::Shl => wrap_to((a as i128) << sh, bits),
@@ -1723,9 +1843,6 @@ impl<'m> FuncBuilder<'m> {
                         } else {
                             (1u64 << bits) - 1
                         };
-                        // The payload is stored sign-extended at
-                        // the width (a shift by 0 of a value with
-                        // its top bit set leaves it set).
                         wrap_to(i128::from(((a as u64) & mask) >> sh), bits)
                     }
                 };
@@ -1754,13 +1871,13 @@ impl<'m> FuncBuilder<'m> {
                 Fold::Const(Const::Bool(r))
             }
             Opcode::Sext | Opcode::Zext | Opcode::Itrunc => {
-                let Some(Const::Int(a)) = cst(args[0]) else {
+                let a0 = arg(0);
+                let Some(Const::Int(a)) = cst(a0) else {
                     return Fold::None;
                 };
-                let from_bits = bits_of(args[0]).expect("int conv");
-                let to_bits = bits_of(results[0]).expect("int conv");
+                let from_bits = bits_of(a0).expect("int conv");
+                let to_bits = bits_of(res0()).expect("int conv");
                 let r = match data.op {
-                    // iconst payloads are stored sign-extended already.
                     Opcode::Sext => a,
                     Opcode::Zext => {
                         let mask = if from_bits >= 64 {
@@ -1782,13 +1899,11 @@ impl<'m> FuncBuilder<'m> {
 
     fn try_identity(&self, inst: Inst) -> Option<Rewritten> {
         let data = &self.func.insts[inst];
-        let args = self.func.vpool.get(data.args);
-        // eu.* splits over a locally-built union fold to their
-        // ingredients: `?` on an in-function raise costs nothing.
+        let args = data.args;
         if matches!(data.op, Opcode::EuIsErr | Opcode::EuOk | Opcode::EuErr) {
-            if let ValueDef::Result(mi, 0) = self.func.values[args[0]].def {
+            if let ValueDef::Result(mi, 0) = self.func.values[self.func.vpool.at(args, 0)].def {
                 let mop = self.func.insts[mi].op;
-                let margs = self.func.vpool.get(self.func.insts[mi].args);
+                let margs = self.func.insts[mi].args;
                 match (data.op, mop) {
                     (Opcode::EuIsErr, Opcode::EuMakeOk) => {
                         return Some(Rewritten::ConstBool(false));
@@ -1797,7 +1912,7 @@ impl<'m> FuncBuilder<'m> {
                         return Some(Rewritten::ConstBool(true));
                     }
                     (Opcode::EuOk, Opcode::EuMakeOk) if !margs.is_empty() => {
-                        return Some(Rewritten::Value(margs[0]));
+                        return Some(Rewritten::Value(self.func.vpool.at(margs, 0)));
                     }
                     (Opcode::EuErr, Opcode::EuMakeErr) => {
                         let idx = match data.aux {
@@ -1805,7 +1920,7 @@ impl<'m> FuncBuilder<'m> {
                             Aux::Int(k) => k as usize + 1,
                             _ => return None,
                         };
-                        if let Some(&v) = margs.get(idx) {
+                        if let Some(v) = self.func.vpool.get_at(margs, idx) {
                             return Some(Rewritten::Value(v));
                         }
                     }
@@ -1814,65 +1929,52 @@ impl<'m> FuncBuilder<'m> {
             }
             return None;
         }
-        // `agg.get(agg.make(v0, v1, …), k)` IS `vk` — a pure pair
-        // built and immediately projected carries no information the
-        // ingredient did not. The mid-end cleans this shape too, but
-        // the LOWERING needs it: `str_eq_inline` asks `as_int_const`
-        // of a slice's length at build time, and without this arm the
-        // constant hides one projection deep (`agg.make ptr, 5` →
-        // `agg.get _, 1`).
         if data.op == Opcode::AggGet
-            && let ValueDef::Result(mi, 0) = self.func.values[args[0]].def
+            && let ValueDef::Result(mi, 0) = self.func.values[self.func.vpool.at(args, 0)].def
             && self.func.insts[mi].op == Opcode::AggMake
             && let Aux::Int(k) = data.aux
         {
-            let margs = self.func.vpool.get(self.func.insts[mi].args);
-            let out_ty = self.func.values[self.func.vpool.get(data.results)[0]].ty;
-            if let Some(&v) = margs.get(k as usize)
+            let margs = self.func.insts[mi].args;
+            let out_ty = self.func.values[self.func.vpool.at(data.results, 0)].ty;
+            if let Some(v) = self.func.vpool.get_at(margs, k as usize)
                 && self.func.values[v].ty == out_ty
             {
                 return Some(Rewritten::Value(v));
             }
         }
-        // `isub.wrap(iadd.{chk,wrap}(x, y), x)` IS `y` (and with the
-        // operands the other way round, `x`). Exact for `.chk` — the
-        // add's result being live means it did not trap, so it holds
-        // the mathematical sum — and exact mod 2^bits for `.wrap`,
-        // which is all `.wrap` promises. The shape is a slice length:
-        // `s[i..i + K]` lowers `iadd.chk(i, K)` for the end and
-        // `isub.wrap(end, i)` for the width, and folding the width to
-        // `K` is what lets a downstream `==` see a CONSTANT operand
-        // length (d2_substr_search's hot loop, #98's sibling).
+        if args.len() != 2 {
+            return None;
+        }
+        let a0 = self.func.vpool.at(args, 0);
+        let a1 = self.func.vpool.at(args, 1);
         if data.op == Opcode::IsubWrap
-            && args.len() == 2
-            && let ValueDef::Result(ai, 0) = self.func.values[args[0]].def
+            && let ValueDef::Result(ai, 0) = self.func.values[a0].def
             && matches!(self.func.insts[ai].op, Opcode::IaddWrap | Opcode::IaddChk)
         {
-            let aargs = self.func.vpool.get(self.func.insts[ai].args);
-            if aargs.len() == 2 && self.func.values[args[0]].ty == self.func.values[args[1]].ty {
-                if aargs[0] == args[1] {
-                    return Some(Rewritten::Value(aargs[1]));
+            let aargs = self.func.insts[ai].args;
+            if aargs.len() == 2 && self.func.values[a0].ty == self.func.values[a1].ty {
+                let aa0 = self.func.vpool.at(aargs, 0);
+                let aa1 = self.func.vpool.at(aargs, 1);
+                if aa0 == a1 {
+                    return Some(Rewritten::Value(aa1));
                 }
-                if aargs[1] == args[1] {
-                    return Some(Rewritten::Value(aargs[0]));
+                if aa1 == a1 {
+                    return Some(Rewritten::Value(aa0));
                 }
             }
         }
-        if data.op == Opcode::Icmp && args.len() == 2 && args[0] == args[1] {
+        if data.op == Opcode::Icmp && a0 == a1 {
             let Aux::IntCc(cc) = data.aux else {
                 return None;
             };
             return Some(Rewritten::ConstBool(peephole_rules::icmp_same(cc)));
         }
-        if args.len() != 2 {
-            return None;
-        }
-        let lhs_c = self.as_int_const(args[0]);
-        let rhs_c = self.as_int_const(args[1]);
-        let rw = peephole_rules::match_rules(data.op, args[0] == args[1], lhs_c, rhs_c)?;
+        let lhs_c = self.as_int_const(a0);
+        let rhs_c = self.as_int_const(a1);
+        let rw = peephole_rules::match_rules(data.op, a0 == a1, lhs_c, rhs_c)?;
         Some(match rw {
-            Rewrite::Lhs => Rewritten::Value(args[0]),
-            Rewrite::Rhs => Rewritten::Value(args[1]),
+            Rewrite::Lhs => Rewritten::Value(a0),
+            Rewrite::Rhs => Rewritten::Value(a1),
             Rewrite::ConstInt(n) => Rewritten::ConstInt(n),
             Rewrite::ConstBool(b) => Rewritten::ConstBool(b),
         })
@@ -1882,8 +1984,7 @@ impl<'m> FuncBuilder<'m> {
 
     fn gvn_key(&self, inst: Inst) -> Option<GvnKey> {
         let data = &self.func.insts[inst];
-        let results = self.func.vpool.get(data.results);
-        if results.len() != 1 {
+        if data.results.len() != 1 {
             return None;
         }
         // Pure ops only. Loads join: their token operand is in the key,
@@ -1954,13 +2055,19 @@ impl<'m> FuncBuilder<'m> {
         if !pure {
             return None;
         }
-        let mut args: Vec<u32> = self
-            .func
-            .vpool
-            .get(data.args)
-            .iter()
-            .map(|v| v.as_u32())
-            .collect();
+        let aux = match data.aux {
+            Aux::None => (0u8, 0u64),
+            Aux::Int(n) => (1, n as u64),
+            Aux::FloatBits(b) => (2, b),
+            Aux::Bool(b) => (3, b as u64),
+            Aux::IntCc(cc) => (4, cc as u64),
+            Aux::FloatCc(cc) => (5, cc as u64),
+            Aux::Scale(s) => (6, s),
+            Aux::Data(idx) => (7, idx as u64),
+            Aux::Callee(_) | Aux::Sig(_) | Aux::Jump(_) | Aux::Br(..) | Aux::Trap(_) => {
+                return None;
+            }
+        };
         let commutative = matches!(
             data.op,
             Opcode::IaddChk
@@ -1980,32 +2087,32 @@ impl<'m> FuncBuilder<'m> {
             (data.op, data.aux),
             (Opcode::Icmp, Aux::IntCc(IntCc::Eq)) | (Opcode::Icmp, Aux::IntCc(IntCc::Ne))
         );
-        if commutative {
-            args.sort_unstable();
-        }
-        let aux = match data.aux {
-            Aux::None => (0u8, 0u64),
-            Aux::Int(n) => (1, n as u64),
-            Aux::FloatBits(b) => (2, b),
-            Aux::Bool(b) => (3, b as u64),
-            Aux::IntCc(cc) => (4, cc as u64),
-            Aux::FloatCc(cc) => (5, cc as u64),
-            Aux::Scale(s) => (6, s),
-            Aux::Data(idx) => (7, idx as u64),
-            // Edge- or callee-carrying ops (and terminators) never
-            // reach here; a `call.ind` is a call — never GVN'd.
-            Aux::Callee(_) | Aux::Sig(_) | Aux::Jump(_) | Aux::Br(..) | Aux::Trap(_) => {
-                return None;
+        let n_args = data.args.len();
+        let args = if n_args <= 4 {
+            let mut buf = [0u32; 4];
+            for i in 0..n_args {
+                buf[i] = self.func.vpool.at(data.args, i).as_u32();
             }
+            if commutative {
+                buf[..n_args].sort_unstable();
+            }
+            SmallList::Inline(buf, n_args)
+        } else {
+            let mut v: Vec<u32> = self.func.vpool.iter(data.args).map(|x| x.as_u32()).collect();
+            if commutative {
+                v.sort_unstable();
+            }
+            SmallList::Heap(v)
         };
         // wolf-lang#607 (wolf-lang#598): a load through a foreign token is the
         // same load only within one call epoch — see `call_epoch`.
         let epoch = match data.op {
             Opcode::Load => {
-                let a = self.func.vpool.get(data.args);
-                match self.module.types.get(self.func.values[a[1]].ty) {
+                let addr = self.func.vpool.at(data.args, 0);
+                let tok = self.func.vpool.at(data.args, 1);
+                match self.module.types.get(self.func.values[tok].ty) {
                     TypeData::Mem(r)
-                        if self.foreign.contains(&r.as_u32()) && !self.frozen_addr(a[0]) =>
+                        if self.foreign.contains(&r.as_u32()) && !self.frozen_addr(addr) =>
                     {
                         self.call_epoch
                     }
@@ -2014,9 +2121,10 @@ impl<'m> FuncBuilder<'m> {
             }
             _ => 0,
         };
+        let res0 = self.func.vpool.at(data.results, 0);
         Some(GvnKey {
             op: data.op as u16,
-            ty: self.func.values[results[0]].ty.as_u32(),
+            ty: self.func.values[res0].ty.as_u32(),
             args,
             aux,
             epoch,

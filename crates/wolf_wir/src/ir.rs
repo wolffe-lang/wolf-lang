@@ -11,6 +11,8 @@
 //! [`Function::truncate_to_mark`]); the builder (Braun on-the-fly
 //! SSA, peephole-at-construction) wraps it.
 
+use std::collections::HashMap;
+
 use crate::entity::{EntityList, EntityRef, ListPool, Mark, PrimaryMap, entity_id};
 use crate::facts::{FactData, FactId};
 use crate::ops::{FloatCc, IntCc, Opcode, TrapKind};
@@ -539,26 +541,35 @@ impl Function {
         }
     }
 
+    /// O(1) rollback of a single instruction just appended to `block` at
+    /// `mark` (no blocks, facts, ext_funcs, debug_vars, or layout entries
+    /// minted since `mark`).
+    pub(crate) fn pop_last_inst(&mut self, block: Block, mark: FuncMark) {
+        debug_assert_eq!(self.blocks.mark(), mark.blocks);
+        debug_assert_eq!(self.facts.mark(), mark.facts);
+        debug_assert_eq!(self.ext_funcs.mark(), mark.ext_funcs);
+        debug_assert_eq!(self.layout.len(), mark.layout_len as usize);
+        let popped = self.blocks[block].insts.pop();
+        debug_assert_eq!(popped, Some(Inst::new(mark.insts.0)));
+        self.insts.truncate_to(mark.insts);
+        self.srcspans.truncate(mark.insts.0 as usize);
+        self.values.truncate_to(mark.values);
+        self.vpool.truncate_to(mark.vpool);
+    }
+
     /// Roll every arena back to `mark`, restoring table state exactly:
     /// entities minted since the mark vanish, including instructions
     /// appended to blocks that predate it.
     pub fn truncate_to_mark(&mut self, mark: FuncMark) {
-        let _ = self.truncate_to_mark_counted(mark);
-    }
-
-    pub(crate) fn truncate_to_mark_counted(&mut self, mark: FuncMark) -> u64 {
-        let mut scans = 0u64;
         let first_dead_inst = Inst::new(mark.insts.0);
         self.blocks.truncate_to(mark.blocks);
         for block in self.blocks.keys().collect::<Vec<_>>() {
             let insts = &mut self.blocks[block].insts;
-            scans += insts.len() as u64;
             insts.retain(|&i| i < first_dead_inst);
         }
         self.insts.truncate_to(mark.insts);
         self.srcspans.truncate(mark.insts.0 as usize);
         let first_dead_value = Value::new(mark.values.0);
-        scans += self.debug_vars.len() as u64;
         self.debug_vars.retain(|dv| {
             dv.val < first_dead_value
                 && dv.pieces.iter().all(|(value, _)| *value < first_dead_value)
@@ -568,7 +579,6 @@ impl Function {
         self.ext_funcs.truncate_to(mark.ext_funcs);
         self.vpool.truncate_to(mark.vpool);
         self.layout.truncate(mark.layout_len as usize);
-        scans
     }
 }
 
@@ -662,6 +672,12 @@ pub struct Module {
     /// by `data.addr`. Content-interned; printed as `data @name = "…"`
     /// lines and round-tripped, so data participates in the D8 hash.
     pub data: Vec<DataDecl>,
+    data_index: HashMap<Vec<u8>, u32>,
+    static_index: HashMap<String, u32>,
+    fn_table_index: HashMap<Vec<String>, u32>,
+    data_indexed_len: usize,
+    tag_index: HashMap<String, i64>,
+    tags_indexed_len: usize,
     intern_scans: u64,
 }
 
@@ -680,52 +696,100 @@ impl Module {
             funcs: PrimaryMap::new(),
             tags: Vec::new(),
             data: Vec::new(),
+            data_index: HashMap::new(),
+            static_index: HashMap::new(),
+            fn_table_index: HashMap::new(),
+            data_indexed_len: 0,
+            tag_index: HashMap::new(),
+            tags_indexed_len: 0,
             intern_scans: 0,
         }
     }
 
-    /// Comparisons performed by `intern_data` / `intern_static` / `intern_fn_table` / `tag_id`.
+    /// Lookups performed by `intern_data` / `intern_static` / `intern_fn_table` / `tag_id`.
     pub fn intern_scans(&self) -> u64 {
         self.intern_scans
+    }
+
+    /// Sync the hash indices with any entries pushed directly to `self.data`.
+    fn sync_data_index(&mut self) {
+        if self.data.len() < self.data_indexed_len {
+            self.data_index.clear();
+            self.static_index.clear();
+            self.fn_table_index.clear();
+            self.data_indexed_len = 0;
+        }
+        for i in self.data_indexed_len..self.data.len() {
+            let d = &self.data[i];
+            if d.stat.is_some() {
+                self.static_index.entry(d.name.clone()).or_insert(i as u32);
+            } else if !d.funcs.is_empty() {
+                self.fn_table_index
+                    .entry(d.funcs.clone())
+                    .or_insert(i as u32);
+            } else {
+                self.data_index.entry(d.bytes.clone()).or_insert(i as u32);
+            }
+        }
+        self.data_indexed_len = self.data.len();
+    }
+
+    /// Sync the hash index with any entries pushed directly to `self.tags`.
+    fn sync_tag_index(&mut self) {
+        if self.tags.len() < self.tags_indexed_len {
+            self.tag_index.clear();
+            self.tags_indexed_len = 0;
+        }
+        for i in self.tags_indexed_len..self.tags.len() {
+            self.tag_index
+                .entry(self.tags[i].clone())
+                .or_insert((i + 1) as i64);
+        }
+        self.tags_indexed_len = self.tags.len();
     }
 
     /// Content-intern a data blob; returns its index (the `Aux::Data`
     /// payload). Identical byte strings share one declaration.
     pub fn intern_data(&mut self, bytes: &[u8]) -> u32 {
-        for (i, d) in self.data.iter().enumerate() {
-            self.intern_scans += 1;
-            if d.bytes == bytes && d.funcs.is_empty() && d.stat.is_none() {
-                return i as u32;
-            }
+        self.sync_data_index();
+        self.intern_scans += 1;
+        if let Some(&idx) = self.data_index.get(bytes) {
+            return idx;
         }
-        let name = format!("str.{}", self.data.len());
+        let idx = self.data.len() as u32;
+        let name = format!("str.{idx}");
+        let owned = bytes.to_vec();
         self.data.push(DataDecl {
             name,
-            bytes: bytes.to_vec(),
+            bytes: owned.clone(),
             funcs: Vec::new(),
             stat: None,
         });
-        (self.data.len() - 1) as u32
+        self.data_index.insert(owned, idx);
+        self.data_indexed_len = self.data.len();
+        idx
     }
 
     /// wolf-lang#576: declare module state or a link-time symbol under its
     /// linker `symbol`; one declaration per symbol (two `extern "c"
     /// let` of one name share it). Returns its `Aux::Data` index.
     pub fn intern_static(&mut self, symbol: &str, bytes: Vec<u8>, stat: StaticData) -> u32 {
-        if let Some(i) = self
-            .data
-            .iter()
-            .position(|d| d.stat.is_some() && d.name == symbol)
-        {
-            return i as u32;
+        self.sync_data_index();
+        self.intern_scans += 1;
+        if let Some(&idx) = self.static_index.get(symbol) {
+            return idx;
         }
+        let idx = self.data.len() as u32;
+        let sym = symbol.to_string();
         self.data.push(DataDecl {
-            name: symbol.to_string(),
+            name: sym.clone(),
             bytes,
             funcs: Vec::new(),
             stat: Some(stat),
         });
-        (self.data.len() - 1) as u32
+        self.static_index.insert(sym, idx);
+        self.data_indexed_len = self.data.len();
+        idx
     }
 
     /// `de9b737`: content-intern a vtable — a named table of fn-pointer
@@ -733,25 +797,43 @@ impl Module {
     /// (D8's discipline applied to data); the name is the FIRST
     /// demand's, so the dump reads `vt.Type.Trait`.
     pub fn intern_fn_table(&mut self, name_hint: &str, funcs: &[String]) -> (u32, bool) {
-        if let Some(i) = self.data.iter().position(|d| d.funcs == funcs) {
-            return (i as u32, false);
+        self.sync_data_index();
+        self.intern_scans += 1;
+        if funcs.is_empty() {
+            if let Some(i) = self.data.iter().position(|d| d.funcs.is_empty()) {
+                return (i as u32, false);
+            }
+        } else if let Some(&idx) = self.fn_table_index.get(funcs) {
+            return (idx, false);
         }
+        let idx = self.data.len() as u32;
+        let owned = funcs.to_vec();
         self.data.push(DataDecl {
             name: name_hint.to_string(),
             bytes: Vec::new(),
-            funcs: funcs.to_vec(),
+            funcs: owned.clone(),
             stat: None,
         });
-        ((self.data.len() - 1) as u32, true)
+        if !owned.is_empty() {
+            self.fn_table_index.insert(owned, idx);
+        }
+        self.data_indexed_len = self.data.len();
+        (idx, true)
     }
 
     /// Intern an error-tag name; ids start at 1 (0 = ok).
     pub fn tag_id(&mut self, name: &str) -> i64 {
-        if let Some(i) = self.tags.iter().position(|t| t == name) {
-            return (i + 1) as i64;
+        self.sync_tag_index();
+        self.intern_scans += 1;
+        if let Some(&id) = self.tag_index.get(name) {
+            return id;
         }
-        self.tags.push(name.to_string());
-        self.tags.len() as i64
+        let id = (self.tags.len() + 1) as i64;
+        let owned = name.to_string();
+        self.tags.push(owned.clone());
+        self.tag_index.insert(owned, id);
+        self.tags_indexed_len = self.tags.len();
+        id
     }
 
     /// Record an external declaration.
