@@ -6,6 +6,15 @@ After `use std.time.local`, call `local(0)`. If you write `local.local(0)`,
 E0403 now points to the function and the extra method name and shows
 how to call it. The same applies to other imported functions (#1618).
 
+- **On Linux, starting a program no longer copies this process**
+  (`[os.proc.start]`), whichever of the six calls starts it, whatever it
+  asks, and with any C library, in a statically linked program too. The
+  child borrows this process's memory until its program runs. A job start
+  from a large program was refused with `ENOMEM` on a host that counts the
+  copy; it now starts, and its cost no longer grows with the program. When
+  the host refuses the child, the call answers `io` with the host's number
+  and nothing else is tried. The calling thread waits until the program
+  runs, and a signal that stops the child before then holds that thread.
 - **Starting a program with a descriptor map no longer copies this process
   first, on Linux with glibc 2.39 or later** (wolf-lang#1578,
   `[os.proc.fds]`). `os_spawn_fds` with a map, and `os_spawn_env`, forked;
