@@ -207,7 +207,6 @@ jobs:
       WOLF_RT_NONE_REQUIRE: "1"
     steps:
       - uses: actions/checkout@v5
-      - uses: ./.github/actions/release-python
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: the musl and freestanding targets
