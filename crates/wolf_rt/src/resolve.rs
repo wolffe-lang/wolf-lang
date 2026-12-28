@@ -1022,42 +1022,138 @@ mod tests {
         );
     }
 
+    /// What one run of the park loop did: the deadline it was given, its
+    /// answer, and for each wait the deadline passed on and the moment it
+    /// came back.
+    struct Parks {
+        deadline: Instant,
+        got: Result<(), NetErr>,
+        waits: Vec<(Option<Instant>, Instant)>,
+        ended: Instant,
+    }
+
+    /// A loop under test, as [`park_loop`] is called.
+    type ParkLoop = fn(
+        Option<Instant>,
+        &mut dyn FnMut() -> Result<Option<()>, NetErr>,
+        &mut dyn FnMut(Option<Instant>) -> Result<(), NetErr>,
+    ) -> Result<(), NetErr>;
+
+    /// Run `park` with nothing ever ready and waits that come back after
+    /// `early`, or only once the deadline has passed when that is `None`.
+    /// A host can hold the thread until the deadline is gone before the loop
+    /// has waited at all; such a run says nothing, so it is made again with
+    /// twice the time until the loop has waited `least` times.
+    fn park_for_nothing(
+        park: ParkLoop,
+        budget: Duration,
+        early: Option<Duration>,
+        least: usize,
+    ) -> Parks {
+        let mut budget = budget;
+        loop {
+            let deadline = Instant::now() + budget;
+            let mut waits = Vec::new();
+            let got = park(Some(deadline), &mut || Ok(None), &mut |d| {
+                std::thread::sleep(
+                    early.unwrap_or_else(|| deadline.saturating_duration_since(Instant::now())),
+                );
+                waits.push((d, Instant::now()));
+                Ok(())
+            });
+            let ended = Instant::now();
+            if waits.len() >= least {
+                return Parks {
+                    deadline,
+                    got,
+                    waits,
+                    ended,
+                };
+            }
+            budget *= 2;
+        }
+    }
+
+    /// What is wrong with a run, if anything. The time a run took is not
+    /// judged: a host that stops the thread makes it long. What the loop
+    /// did is: once a wait has come back at or after the deadline, the loop
+    /// may not wait again, however long the host took over any step.
+    fn park_fault(run: &Parks) -> Option<&'static str> {
+        let before_last = &run.waits[..run.waits.len() - 1];
+        if run.got != Err("timeout") {
+            Some("the loop did not answer timeout")
+        } else if run.ended < run.deadline {
+            Some("the loop ended before its deadline")
+        } else if run.waits.iter().any(|(d, _)| *d != Some(run.deadline)) {
+            Some("a wait renewed the deadline")
+        } else if before_last.iter().any(|(_, back)| *back >= run.deadline) {
+            Some("the loop waited again after its deadline")
+        } else {
+            None
+        }
+    }
+
     /// deadline-eintr-ready-race: wakes that find nothing, early or
     /// interrupted, re-park against the deadline the call began with; the
-    /// loop ends at that deadline, never later, never renewed.
+    /// loop ends at its first look past that deadline, never renewed.
     #[test]
     fn deadline_eintr_ready_race() {
-        for early in [Duration::ZERO, Duration::from_millis(7)] {
-            let t0 = Instant::now();
-            let deadline = Some(t0 + Duration::from_millis(100));
-            let mut seen = Vec::new();
-            let mut progress = 0usize;
-            let got = park_loop::<()>(
-                deadline,
-                &mut || {
-                    progress += 1;
-                    Ok(None)
-                },
-                &mut |d| {
-                    seen.push(d);
-                    std::thread::sleep(early);
-                    Ok(())
-                },
-            );
-            let spent = t0.elapsed();
-            assert_eq!(got, Err("timeout"));
-            assert!(spent >= Duration::from_millis(100), "{spent:?}");
-            assert!(spent < Duration::from_millis(160), "{spent:?}");
-            assert!(
-                seen.iter().all(|d| *d == deadline),
-                "a park renewed the deadline"
-            );
-            assert!(progress >= 2);
+        let ms = Duration::from_millis;
+        // Waits that come back early, and one that sleeps through the
+        // deadline, as it does on a host that is held up.
+        for (early, least) in [(Some(ms(7)), 2), (Some(ms(30)), 2), (None, 1)] {
+            let run = park_for_nothing(park_loop::<()>, ms(100), early, least);
+            assert_eq!(park_fault(&run), None, "waits of {early:?}");
         }
         assert_eq!(earlier(None, None), None);
         let a = Instant::now();
         let b = a + Duration::from_millis(5);
         assert_eq!(earlier(Some(b), Some(a)), Some(a));
         assert_eq!(earlier(None, Some(b)), Some(b));
+    }
+
+    /// The faults the row above is there for, each made on purpose.
+    #[test]
+    fn a_park_loop_that_outlives_its_deadline_is_caught() {
+        fn waits_once_more(
+            deadline: Option<Instant>,
+            attempt: &mut dyn FnMut() -> Result<Option<()>, NetErr>,
+            wait: &mut dyn FnMut(Option<Instant>) -> Result<(), NetErr>,
+        ) -> Result<(), NetErr> {
+            let got = park_loop(deadline, attempt, wait);
+            wait(deadline)?;
+            got
+        }
+        fn renews(
+            deadline: Option<Instant>,
+            attempt: &mut dyn FnMut() -> Result<Option<()>, NetErr>,
+            wait: &mut dyn FnMut(Option<Instant>) -> Result<(), NetErr>,
+        ) -> Result<(), NetErr> {
+            park_loop(deadline, attempt, &mut |d| {
+                wait(d.map(|d| d + Duration::from_millis(1)))
+            })
+        }
+        fn gives_up_early(
+            deadline: Option<Instant>,
+            attempt: &mut dyn FnMut() -> Result<Option<()>, NetErr>,
+            wait: &mut dyn FnMut(Option<Instant>) -> Result<(), NetErr>,
+        ) -> Result<(), NetErr> {
+            attempt()?;
+            wait(deadline)?;
+            Err("timeout")
+        }
+        let ms = Duration::from_millis;
+        // The first wait comes back past the deadline, so the second is
+        // always one too many.
+        let run = park_for_nothing(waits_once_more, ms(20), None, 2);
+        assert_eq!(
+            park_fault(&run),
+            Some("the loop waited again after its deadline")
+        );
+        let run = park_for_nothing(renews, ms(20), Some(ms(7)), 1);
+        assert_eq!(park_fault(&run), Some("a wait renewed the deadline"));
+        // An hour away: no stall reaches it.
+        let run = park_for_nothing(gives_up_early, ms(3_600_000), Some(ms(1)), 1);
+        assert_eq!(park_fault(&run), Some("the loop ended before its deadline"));
     }
 }
