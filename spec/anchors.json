@@ -588,6 +588,7 @@
     "os.proc.session": "11-os.md",
     "os.proc.session.note": "11-os.md",
     "os.proc.spawn": "11-os.md",
+    "os.proc.start": "11-os.md",
     "os.proc.status": "11-os.md",
     "os.proc.subreaper": "11-os.md",
     "os.proc.wait.note": "11-os.md",
