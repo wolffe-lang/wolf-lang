@@ -96,6 +96,10 @@ mod shadow_backing;
 #[path = "ubcheck/shadow_ledger_tests.rs"]
 mod shadow_ledger_tests;
 
+#[cfg(test)]
+#[path = "ubcheck/owned_value_backing_tests.rs"]
+mod owned_value_backing_tests;
+
 // Only language payload vectors use this seam, never frame/AST metadata.
 #[cfg(feature = "payload-observe")]
 macro_rules! clone_payload_vec {
