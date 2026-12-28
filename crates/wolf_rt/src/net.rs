@@ -5149,17 +5149,23 @@ mod tests {
     }
 
     /// Which of `hands` took the dial, by its place in the list. Only the
-    /// hand the kernel chose can accept it.
+    /// hand the kernel chose can accept it, so an accept that times out says
+    /// "not here, or not yet", and the hands are asked again until one has
+    /// it. The ten seconds tell a lost dial from a slow host; they are no
+    /// measure of either.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn taken_by(t: &mut NetTable, hands: &[i64]) -> usize {
-        for (i, &h) in hands.iter().enumerate() {
-            match t.accept(h) {
-                Ok(c) => {
-                    t.close(c).expect("close");
-                    return i;
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < std::time::Duration::from_secs(10) {
+            for (i, &h) in hands.iter().enumerate() {
+                match t.accept(h) {
+                    Ok(c) => {
+                        t.close(c).expect("close");
+                        return i;
+                    }
+                    Err("timeout") => {}
+                    Err(e) => panic!("accept: {e}"),
                 }
-                Err("timeout") => {}
-                Err(e) => panic!("accept: {e}"),
             }
         }
         panic!("no hand took the dial");
