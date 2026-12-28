@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **An open of a FIFO no longer hangs on macOS when a signal the program
+  listens for arrives with its partner** (`[os.fs.open]`). macOS can fail
+  such an open with `EINTR` after the writer has opened the FIFO, written
+  and gone. The runtime asked again and waited for a writer that had
+  already left, and the bytes were lost; `fs_open_at` answered `io`
+  instead. A shell that reads a FIFO its own child writes met this about
+  once in 570 tries on a busy machine. In a program that listens,
+  macOS now opens a FIFO on a short-lived thread that takes no signal, so
+  signals are still heard while the open is parked. Linux was not
+  affected.
 - **A program can read processor time** (wolf-std#207, `[os.clock.cpu]`).
   `os_cpu_self()` answers this process's, `os_cpu_children()` that of the
   children it has waited for, and `os_cpu_thread()` the calling thread's,

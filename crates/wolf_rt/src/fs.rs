@@ -409,6 +409,40 @@ pub(crate) fn open_options(mode: i64) -> Option<std::fs::OpenOptions> {
     Some(o)
 }
 
+/// Every open that may park goes through this: a listened signal cannot
+/// make it miss its partner (`signal::whole_open`; a host without the
+/// signal surface has no listened signal).
+pub(crate) fn whole_open<R: Send>(
+    is_fifo: impl FnOnce() -> bool,
+    open: impl Fn() -> R + Sync,
+) -> R {
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    {
+        crate::signal::whole_open(is_fifo, open)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        let _ = is_fifo;
+        open()
+    }
+}
+
+/// [`whole_open`] of a path.
+pub(crate) fn open_path(opts: &std::fs::OpenOptions, path: &str) -> std::io::Result<File> {
+    let is_fifo = || {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileTypeExt as _;
+            std::fs::metadata(path).is_ok_and(|m| m.file_type().is_fifo())
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    };
+    whole_open(is_fifo, || opts.open(path))
+}
+
 /// The open family: the fd (>= 0), or `-code` on failure.
 ///
 /// `fs_open(path)` is mode [`fs_mode::READ`], `fs_create(path)` is
@@ -428,7 +462,7 @@ pub unsafe extern "C" fn __wolf_rt_fs_open(pp: i64, pl: i64, mode: i64) -> i64 {
     let Some(opts) = open_options(mode) else {
         return -fs_code::INVALID;
     };
-    match opts.open(path) {
+    match open_path(&opts, path) {
         Err(e) => -open_code(&e, mode),
         Ok(f) => mint_file(f),
     }
