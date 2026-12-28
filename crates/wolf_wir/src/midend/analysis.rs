@@ -734,10 +734,8 @@ pub(crate) fn region_pointers(f: &Function, types: &TypeInterner, region: u32) -
                         any_ptr = true;
                     }
                 }
-                Opcode::PtrOff => {
-                    if ptrs[f.vpool.at(data.args, 0).index()] {
-                        ptrs[f.vpool.at(data.results, 0).index()] = true;
-                    }
+                Opcode::PtrOff if ptrs[f.vpool.at(data.args, 0).index()] => {
+                    ptrs[f.vpool.at(data.results, 0).index()] = true;
                 }
                 _ => {}
             }

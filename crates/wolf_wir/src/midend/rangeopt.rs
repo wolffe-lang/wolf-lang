@@ -486,6 +486,7 @@ fn type_bounds(cx: &RangeCx, v: Value) -> Option<Range> {
 }
 
 impl<'a> RangeCx<'a> {
+    #[allow(clippy::too_many_arguments)]
     fn new_unseeded(
         f: &'a Function,
         view: &'a ModView<'a>,
@@ -551,6 +552,7 @@ impl<'a> RangeCx<'a> {
         cx
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn with_hypo_scoped(
         f: &'a Function,
         view: &'a ModView<'a>,

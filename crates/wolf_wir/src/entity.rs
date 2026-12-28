@@ -342,7 +342,7 @@ pub enum SmallList<T> {
 impl<T: PartialEq> PartialEq for SmallList<T> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        &**self == &**other
+        **self == **other
     }
 }
 

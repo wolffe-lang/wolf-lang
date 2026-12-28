@@ -2090,8 +2090,8 @@ impl<'m> FuncBuilder<'m> {
         let n_args = data.args.len();
         let args = if n_args <= 4 {
             let mut buf = [0u32; 4];
-            for i in 0..n_args {
-                buf[i] = self.func.vpool.at(data.args, i).as_u32();
+            for (slot, v) in buf.iter_mut().zip(self.func.vpool.iter(data.args)) {
+                *slot = v.as_u32();
             }
             if commutative {
                 buf[..n_args].sort_unstable();

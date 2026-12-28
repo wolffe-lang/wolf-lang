@@ -212,9 +212,7 @@ pub(crate) fn chain_root(
                     // chain through one would launder storage the
                     // theorem does not cover.
                     let args = f.insts[inst].args;
-                    let Some(tok) = f.vpool.get_at(args, 1) else {
-                        return None;
-                    };
+                    let tok = f.vpool.get_at(args, 1)?;
                     match token_role(f, view, foreign, tok) {
                         Some(ForeignRole::Header) | None => v = f.vpool.at(args, 0),
                         Some(ForeignRole::Buffer) => return None,
