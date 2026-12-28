@@ -362,7 +362,7 @@ fn eval_inner(
         return tb; // block parameter: type bounds (see the doc)
     };
     let inst = &f.insts[i];
-    let args = f.vpool.get(inst.args);
+    let args = inst.args;
     let mut ev = |x: Value| eval(m, f, rets, memo, x, depth - 1);
     match inst.op {
         Opcode::Iconst => match inst.aux {
@@ -373,20 +373,21 @@ fn eval_inner(
             // A non-negative constant mask bounds the result whatever
             // the other operand is (sound for wrap inputs too — the
             // mask applies to the machine value).
-            let c0 = analysis::const_int(f, args[0]);
-            let c1 = analysis::const_int(f, args[1]);
+            let c0 = analysis::const_int(f, f.vpool.at(args, 0));
+            let c1 = analysis::const_int(f, f.vpool.at(args, 1));
             match (c0, c1) {
                 (_, Some(c)) | (Some(c), _) if c >= 0 => Some((0, c as i128)),
                 _ => tb,
             }
         }
         Opcode::Zext => {
-            let (flo, fhi) = ev(args[0])?;
+            let a0 = f.vpool.at(args, 0);
+            let (flo, fhi) = ev(a0)?;
             let _ = (flo, fhi);
             // The operand's UNSIGNED width bounds the result; its own
             // signed eval may straddle, so take the type width of the
             // source.
-            let src_bits = m.types.int_bounds(f.value_ty(args[0]));
+            let src_bits = m.types.int_bounds(f.value_ty(a0));
             match src_bits {
                 // i8 zext: [0, 255], etc. — the source type's unsigned
                 // ceiling is (hi - lo) when lo < 0 (two's complement
@@ -397,20 +398,20 @@ fn eval_inner(
             }
         }
         Opcode::IaddChk | Opcode::UaddChk | Opcode::IaddWrap => {
-            let (alo, ahi) = ev(args[0])?;
-            let (blo, bhi) = ev(args[1])?;
+            let (alo, ahi) = ev(f.vpool.at(args, 0))?;
+            let (blo, bhi) = ev(f.vpool.at(args, 1))?;
             let r = (sat_add(alo, blo), sat_add(ahi, bhi));
             fit_or(tb, r, inst.op == Opcode::IaddWrap)
         }
         Opcode::IsubChk | Opcode::UsubChk | Opcode::IsubWrap => {
-            let (alo, ahi) = ev(args[0])?;
-            let (blo, bhi) = ev(args[1])?;
+            let (alo, ahi) = ev(f.vpool.at(args, 0))?;
+            let (blo, bhi) = ev(f.vpool.at(args, 1))?;
             let r = (sat_sub(alo, bhi), sat_sub(ahi, blo));
             fit_or(tb, r, inst.op == Opcode::IsubWrap)
         }
         Opcode::ImulChk | Opcode::UmulChk | Opcode::ImulWrap => {
-            let (alo, ahi) = ev(args[0])?;
-            let (blo, bhi) = ev(args[1])?;
+            let (alo, ahi) = ev(f.vpool.at(args, 0))?;
+            let (blo, bhi) = ev(f.vpool.at(args, 1))?;
             let c = [
                 sat_mul(alo, blo),
                 sat_mul(alo, bhi),
@@ -427,8 +428,8 @@ fn eval_inner(
             if pos == 0
                 && let Aux::Callee(ef) = inst.aux
             {
-                let name = f.ext_funcs[ef].name.clone();
-                if let Some(r) = rets.get(&name) {
+                let name = f.ext_funcs[ef].name.as_str();
+                if let Some(r) = rets.get(name) {
                     return match (*r, tb) {
                         (Some((lo, hi)), Some((tlo, thi))) => Some((lo.max(tlo), hi.min(thi))),
                         (r, _) => r,
@@ -461,43 +462,46 @@ fn fit_or(tb: Option<Rng>, r: Rng, is_wrap: bool) -> Option<Rng> {
 /// Origin propagation to a fixpoint (block params meet their incoming
 /// edge arguments), then one attribution walk.
 fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Local {
-    let mut o: HashMap<Value, Origin> = HashMap::new();
-    let set = |o: &mut HashMap<Value, Origin>, v: Value, x: Origin| -> bool {
-        let cur = o.get(&v).copied().unwrap_or(Origin::Unset);
+    let mut o: Vec<Origin> = vec![Origin::Unset; f.values.len()];
+    #[inline]
+    fn set_origin(o: &mut [Origin], v: Value, x: Origin) -> bool {
+        let cur = o[v.index()];
         let nw = meet_origin(cur, x);
         if nw != cur {
-            o.insert(v, nw);
+            o[v.index()] = nw;
             true
         } else {
             false
         }
+    }
+    let single_block = f.layout.len() == 1 && f.blocks.len() == 1;
+    let rpo_owned: Vec<Block>;
+    let rpo: &[Block] = if single_block {
+        &f.layout
+    } else {
+        rpo_owned = crate::print::reachable_rpo(f);
+        &rpo_owned
     };
-    let cfg = analysis::cfg(f);
     let mut local_seq: HashMap<u32, u32> = HashMap::new(); // inst idx → a<k>
     let mut locals = 0u32;
     // Entry params: tentative container roots; demoted to Other the
     // moment a use is not header-shaped (conservatism is a fixpoint
     // property here: demotion re-runs until stable).
-    let entry_params: Vec<Value> = f.entry().map(|e| f.block_params(e)).unwrap_or_default();
-    let param_pos: HashMap<Value, u32> = entry_params
-        .iter()
-        .enumerate()
-        .map(|(i, &v)| (v, i as u32))
-        .collect();
-    let param_modes: Vec<crate::ir::Mode> = m.sigs[f.sig].params.iter().map(|p| p.mode).collect();
-    for (&v, &i) in &param_pos {
+    let entry_params_list = f.entry().map(|e| f.blocks[e].params).unwrap_or_default();
+    let param_modes = &m.sigs[f.sig].params;
+    for (i, v) in f.vpool.iter(entry_params_list).enumerate() {
         if f.value_ty(v) != crate::types::PTR {
             continue;
         }
-        match param_modes.get(i as usize) {
+        match param_modes.get(i).map(|p| p.mode) {
             // `mut` passes a pointer TO a header slot; the header
             // appears through `load.ptr param`.
             Some(crate::ir::Mode::Mut) => {
-                set(&mut o, v, Origin::MutSlot(i));
+                set_origin(&mut o, v, Origin::MutSlot(i as u32));
             }
             // A by-value/read pointer param IS the header.
             _ => {
-                set(&mut o, v, Origin::Hdr(Root::Param(i)));
+                set_origin(&mut o, v, Origin::Hdr(Root::Param(i as u32)));
             }
         }
     }
@@ -507,43 +511,49 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
     // `ptr` param IS the header. Both shapes appear in the corpus;
     // the demotion pass sorts out which one a given param is: a
     // header param used as a slot (or vice versa) demotes to Other.
+    let mut last_store: HashMap<Value, Value> = HashMap::new();
     let mut changed = true;
     let mut rounds = 0;
     while changed && rounds < 32 {
         changed = false;
         rounds += 1;
-        for &b in &cfg.rpo {
+        for &b in rpo {
+            last_store.clear();
             for &ii in &f.blocks[b].insts {
                 let inst = &f.insts[ii];
-                let args = f.vpool.get(inst.args);
-                let results = f.vpool.get(f.insts[ii].results).to_vec();
+                let args = inst.args;
+                let results = inst.results;
                 match inst.op {
                     Opcode::StackAlloc => {
-                        if let Some(&r0) = results.first() {
-                            changed |= set(&mut o, r0, Origin::Stack(ii.as_u32()));
+                        if let Some(r0) = f.vpool.first(results) {
+                            changed |= set_origin(&mut o, r0, Origin::Stack(ii.as_u32()));
                         }
                     }
                     Opcode::DataAddr => {
-                        if let Some(&r0) = results.first() {
-                            changed |= set(&mut o, r0, Origin::Const);
+                        if let Some(r0) = f.vpool.first(results) {
+                            changed |= set_origin(&mut o, r0, Origin::Const);
                         }
                     }
                     Opcode::Call => {
                         if let Aux::Callee(ef) = inst.aux
                             && f.ext_funcs[ef].name == "__wolf_rt_list32_new"
-                            && let Some(&r0) = results.first()
+                            && let Some(r0) = f.vpool.first(results)
                         {
                             let seq = *local_seq.entry(ii.as_u32()).or_insert_with(|| {
                                 let k = locals;
                                 locals += 1;
                                 k
                             });
-                            changed |= set(&mut o, r0, Origin::Hdr(Root::Local(seq)));
+                            changed |= set_origin(&mut o, r0, Origin::Hdr(Root::Local(seq)));
                         }
                     }
+                    Opcode::Store => {
+                        last_store.insert(f.vpool.at(args, 1), f.vpool.at(args, 0));
+                    }
                     Opcode::Load => {
-                        let base = o.get(&args[0]).copied().unwrap_or(Origin::Unset);
-                        if let Some(&r0) = results.first() {
+                        let a0 = f.vpool.at(args, 0);
+                        let base = o[a0.index()];
+                        if let Some(r0) = f.vpool.first(results) {
                             let is_ptr = f.value_ty(r0) == crate::types::PTR;
                             let x = match base {
                                 // data = load.ptr hdr (field 0)
@@ -557,9 +567,8 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                                 // with no same-block dominating store
                                 // stays Other (conservative).
                                 Origin::Stack(_) if is_ptr => {
-                                    match slot_value(f, b, ii, args[0], work)
-                                        .and_then(|v| o.get(&v).copied())
-                                    {
+                                    work.slot_scans += 1;
+                                    match last_store.get(&a0).map(|&v| o[v.index()]) {
                                         Some(Origin::Hdr(r)) => Origin::Hdr(r),
                                         _ => Origin::Other,
                                     }
@@ -568,35 +577,20 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                                 Origin::Unset => Origin::Unset,
                                 _ => Origin::Other,
                             };
-                            changed |= set(&mut o, r0, x);
+                            changed |= set_origin(&mut o, r0, x);
                         }
                     }
                     Opcode::PtrOff => {
-                        let base = o.get(&args[0]).copied().unwrap_or(Origin::Unset);
-                        let k = analysis::const_int(f, args[1]);
-                        if let Some(&r0) = results.first() {
+                        let a0 = f.vpool.at(args, 0);
+                        let a1 = f.vpool.at(args, 1);
+                        let base = o[a0.index()];
+                        let k = analysis::const_int(f, a1);
+                        if let Some(r0) = f.vpool.first(results) {
                             let scale = match inst.aux {
                                 Aux::Scale(s) => s,
                                 _ => 1,
                             };
                             let x = if k == Some(0) && scale == 1 {
-                                // A zero BYTE offset is the identity —
-                                // the `62da7cf` versioner's guarded subject
-                                // copies are exactly ptr.off(base,0,1),
-                                // and an identity hop must not demote a
-                                // data pointer to an element address
-                                // (the store through it would become
-                                // unattributable and poison the whole
-                                // container's channel). The scale is
-                                // the discriminator: a zero-INDEX
-                                // element access (scale > 1) is still
-                                // an element address — keying on the
-                                // offset alone cost a5's `src[0]` its
-                                // `ceca1d1` range fact (the load stopped
-                                // classifying as Elem) and made
-                                // `dst[0] = …` stores unattributable
-                                // (three checked adds back in the hot
-                                // loop; ritual 1.011x → 0.603x).
                                 base
                             } else {
                                 match base {
@@ -613,23 +607,29 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                                     _ => Origin::Other,
                                 }
                             };
-                            changed |= set(&mut o, r0, x);
+                            changed |= set_origin(&mut o, r0, x);
                         }
                     }
-                    Opcode::Jmp | Opcode::Br => {
-                        // Propagate into block parameters via edge args.
-                        let edges: Vec<crate::ir::BlockCall> = match inst.aux {
-                            Aux::Jump(j) => vec![j],
-                            Aux::Br(t, e) => vec![t, e],
-                            _ => vec![],
-                        };
-                        for edge in edges {
-                            let params = f.block_params(edge.block);
-                            let eargs = f.vpool.get(edge.args).to_vec();
-                            for (p, a) in params.iter().zip(eargs.iter()) {
-                                let ao = o.get(a).copied().unwrap_or(Origin::Unset);
+                    Opcode::Jmp => {
+                        if let Aux::Jump(edge) = inst.aux {
+                            let params = f.blocks[edge.block].params;
+                            for (p, a) in f.vpool.iter(params).zip(f.vpool.iter(edge.args)) {
+                                let ao = o[a.index()];
                                 if ao != Origin::Unset {
-                                    changed |= set(&mut o, *p, ao);
+                                    changed |= set_origin(&mut o, p, ao);
+                                }
+                            }
+                        }
+                    }
+                    Opcode::Br => {
+                        if let Aux::Br(t, e) = inst.aux {
+                            for edge in [t, e] {
+                                let params = f.blocks[edge.block].params;
+                                for (p, a) in f.vpool.iter(params).zip(f.vpool.iter(edge.args)) {
+                                    let ao = o[a.index()];
+                                    if ao != Origin::Unset {
+                                        changed |= set_origin(&mut o, p, ao);
+                                    }
                                 }
                             }
                         }
@@ -643,8 +643,8 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                 // fresh header at a join as if its edge were not there, and the
                 // join's loads were proved from the fresh list's stores alone.
                 if !has_provenance_rule(f, inst) {
-                    for &r in &results {
-                        changed |= set(&mut o, r, Origin::Other);
+                    for r in f.vpool.iter(results) {
+                        changed |= set_origin(&mut o, r, Origin::Other);
                     }
                 }
             }
@@ -653,22 +653,22 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
     // Attribution walk.
     let _ = locals;
     let mut lf = Local::default();
-    let origin = |v: Value| o.get(&v).copied().unwrap_or(Origin::Unset);
+    let origin = |v: Value| o[v.index()];
     // wolf-lang#1207 (rule 2): per stack slot, every container header (or
     // interior pointer, or `mut` parameter slot) stored anywhere in it, at any
     // offset and in any block, and every slot whose pointer is stored in it.
     let mut slot_roots: HashMap<u32, BTreeSet<Root>> = HashMap::new();
     let mut slot_links: HashMap<u32, BTreeSet<u32>> = HashMap::new();
-    for &b in &cfg.rpo {
+    for &b in rpo {
         for &ii in &f.blocks[b].insts {
             if f.insts[ii].op != Opcode::Store {
                 continue;
             }
-            let args = f.vpool.get(f.insts[ii].args);
-            let Origin::Stack(s) = origin(args[1]) else {
+            let args = f.insts[ii].args;
+            let Origin::Stack(s) = origin(f.vpool.at(args, 1)) else {
                 continue;
             };
-            match origin(args[0]) {
+            match origin(f.vpool.at(args, 0)) {
                 Origin::Hdr(r) | Origin::Data(r) | Origin::Elem(r) => {
                     slot_roots.entry(s).or_default().insert(r);
                 }
@@ -682,11 +682,8 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
             }
         }
     }
-    // Track param demotion: a param whose value has any non-header use
-    // is not a clean container param.
-    let mut demoted: BTreeSet<u32> = BTreeSet::new();
     // First: integer entry params.
-    for (i, &v) in entry_params.iter().enumerate() {
+    for (i, v) in f.vpool.iter(entry_params_list).enumerate() {
         if int_bounds(m, f, v).is_some() {
             lf.int_params.push((i as u32, v));
         }
@@ -695,10 +692,11 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
     // only note the returned values.
     let mut memo: HashMap<Value, Option<Rng>> = HashMap::new();
     let empty_rets: BTreeMap<String, Option<Rng>> = BTreeMap::new();
-    for &b in &cfg.rpo {
+    for &b in rpo {
+        last_store.clear();
         for &ii in &f.blocks[b].insts {
             let inst = &f.insts[ii];
-            let args = f.vpool.get(inst.args);
+            let args = inst.args;
             // wolf-lang#1207 (rule 2): a stack slot handed to a call exposes
             // every container stored anywhere in it, and in the slots it
             // points to: the callee can write each one, or replace it. Each
@@ -712,12 +710,12 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                 let module_call = inst.op == Opcode::Call
                     && matches!(inst.aux, Aux::Callee(ef)
                         if index.get(&f.ext_funcs[ef].name).is_some());
-                for a in args.iter().copied() {
+                for a in f.vpool.iter(args) {
                     let Origin::Stack(s) = origin(a) else {
                         continue;
                     };
                     let keep = if module_call {
-                        slot_header(f, b, ii, a, &o, work)
+                        slot_header(&last_store, a, &o, work)
                     } else {
                         None
                     };
@@ -727,10 +725,12 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
             match inst.op {
                 Opcode::Store => {
                     // Store [val, addr, tok].
-                    let addr = origin(args[1]);
+                    let a0 = f.vpool.at(args, 0);
+                    let a1 = f.vpool.at(args, 1);
+                    let addr = origin(a1);
                     match addr {
                         Origin::Elem(r) => {
-                            let vr = eval(m, f, &empty_rets, &mut memo, args[0], 8);
+                            let vr = eval(m, f, &empty_rets, &mut memo, a0, 8);
                             let e = lf.meets.entry(r).or_insert(Meet::Empty);
                             *e = e.join(vr);
                             if let Root::Param(p) = r {
@@ -746,9 +746,9 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                         // container reachable from param p is written
                         // with anything — for every caller, and for
                         // this function's own later loads.
-                        Origin::MutSlot(p) if f.value_ty(args[0]) == crate::types::PTR => {
+                        Origin::MutSlot(p) if f.value_ty(a0) == crate::types::PTR => {
                             lf.kill(Root::Param(p));
-                            if let Origin::Hdr(r) = origin(args[0]) {
+                            if let Origin::Hdr(r) = origin(a0) {
                                 // The stored header's identity escapes
                                 // into the caller's slot.
                                 lf.kill(r);
@@ -758,11 +758,11 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                         // A store of a HEADER into a stack slot is the
                         // `mut` argument pattern; benign as a store —
                         // the slot's flow is handled at call sites.
-                        _ if matches!(origin(args[0]), Origin::Hdr(_)) => {
+                        _ if matches!(origin(a0), Origin::Hdr(_)) => {
                             if !matches!(addr, Origin::Stack(_)) {
                                 // A header stored somewhere the walk
                                 // cannot name: identity escapes.
-                                if let Origin::Hdr(r) = origin(args[0]) {
+                                if let Origin::Hdr(r) = origin(a0) {
                                     lf.meets.entry(r).or_insert(Meet::Empty).poison();
                                 } else {
                                     lf.dirty = true;
@@ -776,11 +776,12 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                         }
                         _ => {}
                     }
+                    last_store.insert(a1, a0);
                 }
                 Opcode::Load => {
-                    let addr = origin(args[0]);
+                    let addr = origin(f.vpool.at(args, 0));
                     if let Origin::Elem(r) = addr
-                        && let Some(&r0) = f.vpool.get(f.insts[ii].results).to_vec().first()
+                        && let Some(r0) = f.vpool.first(inst.results)
                         && int_bounds(m, f, r0).is_some()
                     {
                         lf.loads.entry(r).or_default().push(r0);
@@ -792,19 +793,19 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                 Opcode::CallInd => {
                     // `18931bc`: no summary edge — anything container-linked
                     // through an indirect call dies, loudly.
-                    for a in args.iter().copied() {
-                        if let Some(r) = reached_root(f, b, ii, a, &o, work) {
+                    for a in f.vpool.iter(args) {
+                        if let Some(r) = reached_root(&last_store, a, &o, work) {
                             lf.kill(r);
                         }
                     }
                 }
                 Opcode::Call => {
                     let Aux::Callee(ef) = inst.aux else { continue };
-                    let name = f.ext_funcs[ef].name.clone();
-                    let is_module_fn = index.get(&name).is_some();
+                    let name = &f.ext_funcs[ef].name;
+                    let is_module_fn = index.get(name).is_some();
                     if is_module_fn {
-                        let mut flows = Vec::new();
-                        for a in args.iter().copied() {
+                        let mut flows = Vec::with_capacity(args.len());
+                        for a in f.vpool.iter(args) {
                             let flow = match origin(a) {
                                 Origin::Hdr(r) => ArgFlow::Container(r),
                                 // wolf-lang#940: this function's own
@@ -820,7 +821,7 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                                     // into it in this block before the
                                     // call, the callee sees that
                                     // container through a mut param.
-                                    match slot_header(f, b, ii, a, &o, work) {
+                                    match slot_header(&last_store, a, &o, work) {
                                         Some(r) => ArgFlow::Container(r),
                                         None => ArgFlow::Opaque,
                                     }
@@ -842,20 +843,21 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                             flows.push(flow);
                         }
                         lf.calls.push(CallSite {
-                            callee: name,
+                            callee: name.clone(),
                             args: flows,
                         });
-                    } else if whitelisted_rt(&name) {
+                    } else if whitelisted_rt(name) {
                         if name == "__wolf_rt_list32_push" {
                             // push(hdr, esize, slot, …): the pushed value
                             // is the slot's dominating store in this
                             // block.
-                            let hdr = origin(args[0]);
+                            let hdr = origin(f.vpool.at(args, 0));
                             let Origin::Hdr(r) = hdr else {
                                 lf.dirty = true;
                                 continue;
                             };
-                            match slot_value(f, b, ii, args[2], work) {
+                            work.slot_scans += 1;
+                            match last_store.get(&f.vpool.at(args, 2)).copied() {
                                 Some(v) => {
                                     let vr = eval(m, f, &empty_rets, &mut memo, v, 8);
                                     let e = lf.meets.entry(r).or_insert(Meet::Empty);
@@ -877,8 +879,8 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                     } else {
                         // Unknown external: any container-linked
                         // argument dies (import c and the whole world).
-                        for a in args.iter().copied() {
-                            if let Some(r) = reached_root(f, b, ii, a, &o, work) {
+                        for a in f.vpool.iter(args) {
+                            if let Some(r) = reached_root(&last_store, a, &o, work) {
                                 lf.kill(r);
                             }
                         }
@@ -886,7 +888,7 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                 }
                 Opcode::Ret => {
                     // Returned headers escape identity.
-                    for a in args.iter().copied() {
+                    for a in f.vpool.iter(args) {
                         if let Origin::Hdr(r) | Origin::Data(r) | Origin::Elem(r) = origin(a) {
                             lf.meets.entry(r).or_insert(Meet::Empty).poison();
                         }
@@ -896,63 +898,39 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
             }
         }
     }
-    // Param roots that survived with clean usage.
-    for (i, &v) in entry_params.iter().enumerate() {
-        let i = i as u32;
-        if demoted.contains(&i) {
-            continue;
-        }
-        if matches!(origin(v), Origin::Hdr(Root::Param(p)) if p == i)
-            || o.values().any(|&x| x == Origin::Hdr(Root::Param(i)))
+    // Param roots that survived with clean usage: single pass over `o`
+    // collects every parameter root appearing as `Origin::Hdr(Root::Param(i))`.
+    let n_params = entry_params_list.len();
+    let mut param_hdr_seen = vec![false; n_params];
+    for &orig in &o {
+        if let Origin::Hdr(Root::Param(p)) = orig
+            && (p as usize) < n_params
         {
+            param_hdr_seen[p as usize] = true;
+        }
+    }
+    for (i, seen) in param_hdr_seen.into_iter().enumerate() {
+        if seen {
+            let i = i as u32;
             lf.param_roots.insert(i, Root::Param(i));
         }
     }
-    let _ = &mut demoted;
-    let _ = &param_modes;
     lf
 }
 
-/// The value stored into stack slot `slot` by a store in `b` BEFORE
-/// instruction `at` (the push-argument pattern: fresh slot, one
-/// store, the call).
-fn slot_value(
-    f: &Function,
-    b: Block,
-    at: crate::ir::Inst,
-    slot: Value,
-    work: &mut IprWork,
-) -> Option<Value> {
-    let mut found = None;
-    for &ii in &f.blocks[b].insts {
-        work.slot_scans += 1;
-        if ii == at {
-            break;
-        }
-        let inst = &f.insts[ii];
-        if inst.op == Opcode::Store {
-            let args = f.vpool.get(inst.args);
-            if args[1] == slot {
-                found = Some(args[0]);
-            }
-        }
-    }
-    found
-}
-
-/// The container header stored into `slot` before `at` (the `mut`
-/// argument pattern).
+/// The container header stored into `slot` before the current instruction
+/// in the same block (the `mut` argument pattern).
+#[inline]
 fn slot_header(
-    f: &Function,
-    b: Block,
-    at: crate::ir::Inst,
+    last_store: &HashMap<Value, Value>,
     slot: Value,
-    o: &HashMap<Value, Origin>,
+    o: &[Origin],
     work: &mut IprWork,
 ) -> Option<Root> {
-    let v = slot_value(f, b, at, slot, work)?;
-    match o.get(&v).copied() {
-        Some(Origin::Hdr(r)) => Some(r),
+    work.slot_scans += 1;
+    let v = *last_store.get(&slot)?;
+    match o[v.index()] {
+        Origin::Hdr(r) => Some(r),
         _ => None,
     }
 }
@@ -962,18 +940,17 @@ fn slot_header(
 /// function's own `mut` parameter slot (the container rooted at that
 /// parameter, wolf-lang#940), or a stack slot a header was stored
 /// into before the call.
+#[inline]
 fn reached_root(
-    f: &Function,
-    b: Block,
-    at: crate::ir::Inst,
+    last_store: &HashMap<Value, Value>,
     a: Value,
-    o: &HashMap<Value, Origin>,
+    o: &[Origin],
     work: &mut IprWork,
 ) -> Option<Root> {
-    match o.get(&a).copied() {
-        Some(Origin::Hdr(r) | Origin::Data(r) | Origin::Elem(r)) => Some(r),
-        Some(Origin::MutSlot(p)) => Some(Root::Param(p)),
-        Some(Origin::Stack(_)) => slot_header(f, b, at, a, o, work),
+    match o[a.index()] {
+        Origin::Hdr(r) | Origin::Data(r) | Origin::Elem(r) => Some(r),
+        Origin::MutSlot(p) => Some(Root::Param(p)),
+        Origin::Stack(_) => slot_header(last_store, a, o, work),
         _ => None,
     }
 }
@@ -1036,7 +1013,8 @@ pub(crate) fn analyze_counted(m: &Module, work: &mut IprWork) -> Ipr {
 
     // ---- pass 3: return ranges bottom-up (widened) ---------------------
     let mut rets: BTreeMap<String, Option<Rng>> = BTreeMap::new();
-    for _ in 0..WIDEN_PASSES {
+    for pass in 0..WIDEN_PASSES {
+        let mut changed = false;
         for name in &order {
             let Some(fid) = index.get(name) else { continue };
             let f = &m.funcs[fid];
@@ -1047,8 +1025,7 @@ pub(crate) fn analyze_counted(m: &Module, work: &mut IprWork) -> Ipr {
                     if f.insts[ii].op != Opcode::Ret {
                         continue;
                     }
-                    let args = f.vpool.get(f.insts[ii].args);
-                    let Some(&rv) = args.first() else {
+                    let Some(rv) = f.vpool.first(f.insts[ii].args) else {
                         continue;
                     };
                     if int_bounds(m, f, rv).is_none() {
@@ -1066,25 +1043,28 @@ pub(crate) fn analyze_counted(m: &Module, work: &mut IprWork) -> Ipr {
             // no consumer (the summary's `ret=` field above all)
             // mistakes the absence of information for a fact.
             let joined = joined.flatten().filter(|&(lo, hi)| {
-                let Some(fid2) = index.get(name) else {
-                    return false;
-                };
-                let f2 = &m.funcs[fid2];
-                let tb = ret_type_bounds(m, f2);
+                let tb = ret_type_bounds(m, f);
                 tb != Some((lo, hi))
             });
-            rets.insert(name.clone(), joined);
+            let prev = rets.insert(name.clone(), joined);
+            if pass == 0 || prev != Some(joined) {
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
         }
     }
 
-    // ---- pass 4: parameter ranges top-down (widened) -------------------
-    // Entry/exported/address-taken params stay unknown.
+    // ---- pass 4: parameter ranges top-down (param-free, single pass) ---
+    // Entry/exported/address-taken params stay unknown. The evaluator is
+    // param-free, so the incoming call-site meet converges in one pass.
     let mut args: BTreeMap<String, BTreeMap<u32, Rng>> = BTreeMap::new();
-    for _ in 0..WIDEN_PASSES {
-        let mut incoming: BTreeMap<String, BTreeMap<u32, Option<Rng>>> = BTreeMap::new();
+    {
+        let mut incoming: HashMap<&str, BTreeMap<u32, Option<Rng>>> = HashMap::new();
         for name in &order {
             for cs in &locals[name].calls {
-                let entry = incoming.entry(cs.callee.clone()).or_default();
+                let entry = incoming.entry(cs.callee.as_str()).or_default();
                 for (j, af) in cs.args.iter().enumerate() {
                     let j = j as u32;
                     let r = match af {
@@ -1095,8 +1075,6 @@ pub(crate) fn analyze_counted(m: &Module, work: &mut IprWork) -> Ipr {
                     *slot = match (*slot, r) {
                         (None, _) | (_, None) => None,
                         (Some((lo, hi)), Some((l2, h2))) => {
-                            // Sentinel start joins to the first real
-                            // range.
                             if lo > hi {
                                 Some((l2, h2))
                             } else {
@@ -1107,12 +1085,11 @@ pub(crate) fn analyze_counted(m: &Module, work: &mut IprWork) -> Ipr {
                 }
             }
         }
-        args.clear();
         for name in &order {
             if exported.contains(name) || address_taken.contains(name) {
                 continue;
             }
-            let Some(inc) = incoming.get(name) else {
+            let Some(inc) = incoming.get(name.as_str()) else {
                 continue;
             };
             let mut per: BTreeMap<u32, Rng> = BTreeMap::new();
@@ -1125,34 +1102,6 @@ pub(crate) fn analyze_counted(m: &Module, work: &mut IprWork) -> Ipr {
             }
             if !per.is_empty() {
                 args.insert(name.clone(), per);
-            }
-        }
-        // Re-evaluate call-site int args with param knowledge folded
-        // in? Deliberately NOT in v1: the evaluator is param-free, so
-        // the fixpoint here converges in one pass for non-recursive
-        // graphs and stays sound (a recursive site contributes its
-        // param's TYPE bounds, which can only widen). Recursive
-        // precision (e3's `walk`) comes from the constant the entry
-        // site passes meeting the recursive site's pass-through, which
-        // the evaluator cannot see param-free — so a recursive
-        // pass-through arg yields None and the meet widens to None
-        // UNLESS the recursive arg is the parameter itself, handled
-        // below.
-        for name in &order {
-            for cs in &locals[name].calls {
-                if &cs.callee != name {
-                    continue;
-                }
-                // Self-recursive site: an argument that is exactly the
-                // callee's own parameter passes its range through
-                // unchanged — the meet is then the non-recursive
-                // sites' meet (e3: walk(n, depth-1) passes n).
-                let Some(fid) = index.get(name) else { continue };
-                let f = &m.funcs[fid];
-                let entry_params: Vec<Value> =
-                    f.entry().map(|e| f.block_params(e)).unwrap_or_default();
-                let _ = entry_params;
-                let _ = cs;
             }
         }
     }
@@ -1350,28 +1299,41 @@ pub(crate) fn analyze_counted(m: &Module, work: &mut IprWork) -> Ipr {
 /// that follow are bounded by the number of entries (each widens at
 /// most once; D4: a count, never a clock).
 fn close_writes(locals: &mut BTreeMap<String, Local>, order: &[String], widen: bool) -> bool {
-    let snapshot: BTreeMap<String, BTreeMap<u32, Meet>> = locals
+    let snapshot: HashMap<String, BTreeMap<u32, Meet>> = locals
         .iter()
+        .filter(|(_, l)| !l.writes.is_empty())
         .map(|(k, l)| (k.clone(), l.writes.clone()))
         .collect();
-    let dirty_set: BTreeSet<String> = locals
+    let dirty_set: std::collections::HashSet<String> = locals
         .iter()
         .filter(|(_, l)| l.dirty)
         .map(|(k, _)| k.clone())
         .collect();
+    if snapshot.is_empty() && dirty_set.is_empty() {
+        return false;
+    }
     let mut moved = false;
     for name in order {
-        let calls = locals[name].calls.clone();
         let lf = locals.get_mut(name).expect("scanned");
+        if lf.calls.is_empty() {
+            continue;
+        }
+        let calls = std::mem::take(&mut lf.calls);
         for cs in &calls {
             let callee_writes = snapshot.get(&cs.callee);
             let callee_dirty = dirty_set.contains(&cs.callee);
+            if callee_writes.is_none() && !callee_dirty {
+                continue;
+            }
             for (j, af) in cs.args.iter().enumerate() {
                 let ArgFlow::Container(r) = af else { continue };
-                let effect = callee_writes
-                    .and_then(|w| w.get(&(j as u32)).copied())
-                    .unwrap_or(Meet::Empty);
-                let effect = if callee_dirty { Meet::Poison } else { effect };
+                let effect = if callee_dirty {
+                    Meet::Poison
+                } else {
+                    callee_writes
+                        .and_then(|w| w.get(&(j as u32)).copied())
+                        .unwrap_or(Meet::Empty)
+                };
                 let add = match effect {
                     Meet::Empty => continue,
                     Meet::Range(rr) => Some(rr),
@@ -1389,6 +1351,7 @@ fn close_writes(locals: &mut BTreeMap<String, Local>, order: &[String], widen: b
                 }
             }
         }
+        lf.calls = calls;
     }
     moved
 }
@@ -1463,7 +1426,7 @@ fn ret_type_bounds(m: &Module, f: &Function) -> Option<Rng> {
     for &b in &f.layout {
         for &ii in &f.blocks[b].insts {
             if f.insts[ii].op == Opcode::Ret
-                && let Some(&rv) = f.vpool.get(f.insts[ii].args).first()
+                && let Some(rv) = f.vpool.first(f.insts[ii].args)
             {
                 return int_bounds(m, f, rv);
             }
@@ -1538,7 +1501,7 @@ pub fn mint(m: &mut Module, ipr: &Ipr, digest_prefix: u64) -> (Vec<FuncId>, usiz
                     let Some(Some(r)) = ipr.rets.get(callee) else {
                         continue;
                     };
-                    let Some(&r0) = f.vpool.get(f.insts[ii].results).to_vec().first() else {
+                    let Some(r0) = f.vpool.first(f.insts[ii].results) else {
                         continue;
                     };
                     if m.types.int_bounds(f.value_ty(r0)).is_some() {
@@ -1550,33 +1513,44 @@ pub fn mint(m: &mut Module, ipr: &Ipr, digest_prefix: u64) -> (Vec<FuncId>, usiz
             if let Some(per) = ipr.args.get(name)
                 && let Some(e) = f.entry()
             {
-                let params = f.block_params(e);
+                let params = f.blocks[e].params;
                 for (&j, &r) in per {
-                    if let Some(&pv) = params.get(j as usize)
+                    if let Some(pv) = f.vpool.get_at(params, j as usize)
                         && m.types.int_bounds(f.value_ty(pv)).is_some()
                     {
                         plan.push((pv, r));
                     }
                 }
             }
-            // 3. container element loads: local roots and granted
-            // param roots. Re-scan for load attribution (the Local is
-            // not kept between analyze and mint; a fresh scan of an
-            // unchanged module derives the same origins — D4).
-            let lf = scan(m, f, &index, &mut IprWork::default());
-            for (root, loads) in &lf.loads {
-                let range = match root {
-                    Root::Local(k) => ipr.local_elems.get(name).and_then(|e| e.get(k)).copied(),
-                    Root::Param(p) => ipr.grants.get(name).and_then(|g| g.get(p)).copied(),
-                };
-                let Some(r) = range else { continue };
-                for &lv in loads {
-                    plan.push((lv, r));
+            // 3. container element loads: only scan when this function
+            // actually has local-element or granted-param ranges to mint.
+            let local_elems = ipr.local_elems.get(name);
+            let grants = ipr.grants.get(name);
+            if local_elems.is_some() || grants.is_some() {
+                let lf = scan(m, f, &index, &mut IprWork::default());
+                for (root, loads) in &lf.loads {
+                    let range = match root {
+                        Root::Local(k) => local_elems.and_then(|e| e.get(k)).copied(),
+                        Root::Param(p) => grants.and_then(|g| g.get(p)).copied(),
+                    };
+                    let Some(r) = range else { continue };
+                    for &lv in loads {
+                        plan.push((lv, r));
+                    }
                 }
             }
         }
+        if plan.is_empty() {
+            continue;
+        }
         // Apply, filtered.
         let f = &mut m.funcs[fid];
+        let mut existing: HashMap<Value, Vec<Rng>> = HashMap::new();
+        for fd in f.facts.values() {
+            if let FactKind::Range(v2, l2, h2) = fd.kind {
+                existing.entry(v2).or_default().push((l2, h2));
+            }
+        }
         for (v, (lo, hi)) in plan {
             let Some((tlo, thi)) = m.types.int_bounds(f.value_ty(v)) else {
                 continue;
@@ -1585,15 +1559,15 @@ pub fn mint(m: &mut Module, ipr: &Ipr, digest_prefix: u64) -> (Vec<FuncId>, usiz
             if lo <= tlo && hi >= thi {
                 continue; // not narrower than the type
             }
-            let kind = FactKind::Range(v, lo, hi);
-            let implied = f.facts.values().any(|fd| match fd.kind {
-                FactKind::Range(v2, l2, h2) => v2 == v && l2 >= lo && h2 <= hi,
-                _ => false,
-            });
+            let implied = existing
+                .get(&v)
+                .is_some_and(|rs| rs.iter().any(|&(l2, h2)| l2 >= lo && h2 <= hi));
             if implied {
                 continue;
             }
+            let kind = FactKind::Range(v, lo, hi);
             f.add_fact(FactData::new(kind, Just::Summary(digest_prefix)));
+            existing.entry(v).or_default().push((lo, hi));
             total += 1;
             touched.insert(fid);
         }
@@ -1645,15 +1619,19 @@ pub fn reverify(m: &Module) -> Result<(), (String, String)> {
                 }
             }
         }
-        let lf = scan(m, f, &index, &mut IprWork::default());
-        for (root, loads) in &lf.loads {
-            let range = match root {
-                Root::Local(k) => ipr.local_elems.get(&f.name).and_then(|e| e.get(k)).copied(),
-                Root::Param(p) => ipr.grants.get(&f.name).and_then(|g| g.get(p)).copied(),
-            };
-            if let Some(r) = range {
-                for &lv in loads {
-                    proven.insert(lv, r);
+        let local_elems = ipr.local_elems.get(&f.name);
+        let grants = ipr.grants.get(&f.name);
+        if local_elems.is_some() || grants.is_some() {
+            let lf = scan(m, f, &index, &mut IprWork::default());
+            for (root, loads) in &lf.loads {
+                let range = match root {
+                    Root::Local(k) => local_elems.and_then(|e| e.get(k)).copied(),
+                    Root::Param(p) => grants.and_then(|g| g.get(p)).copied(),
+                };
+                if let Some(r) = range {
+                    for &lv in loads {
+                        proven.insert(lv, r);
+                    }
                 }
             }
         }
