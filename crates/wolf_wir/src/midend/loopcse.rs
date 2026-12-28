@@ -44,6 +44,7 @@
 
 use std::collections::HashMap;
 
+use crate::entity::EntityRef;
 use crate::ir::{Aux, Block, BlockCall, FuncId, Inst, Module, Value, ValueDef};
 use crate::ops::Opcode;
 use crate::verify::VerifyError;
@@ -72,34 +73,72 @@ pub(crate) fn run(
                 cands.push(shape);
             }
         }
+        let mut rpo_pos = vec![usize::MAX; f.blocks.len()];
+        for (pos, &b) in cfg.rpo.iter().enumerate() {
+            rpo_pos[b.index()] = pos;
+        }
         cands.sort_by_key(|s| {
-            let pos = cfg
-                .rpo
-                .iter()
-                .position(|&b| {
-                    stats.loopcse_steps += 1;
-                    b == s.header
-                })
-                .unwrap_or(usize::MAX);
-            pos
+            stats.loopcse_steps += 1;
+            rpo_pos[s.header.index()]
         });
-        for i in 0..cands.len() {
-            for j in 0..cands.len() {
-                if i == j {
-                    continue;
+        if cands.len() < 2 {
+            return false;
+        }
+        // Bucket candidates by an exact necessary structural key (param count,
+        // entry args, header/body instruction counts and non-terminator op/aux
+        // fingerprint) so distinct sibling loops never compare pairwise.
+        let mut buckets: HashMap<LoopKey, Vec<usize>> = HashMap::new();
+        for (idx, s) in cands.iter().enumerate() {
+            let key = loop_key(f, s);
+            buckets.entry(key).or_default().push(idx);
+        }
+        let mut inst_block: Option<Vec<Block>> = None;
+        let mut best: Option<(usize, usize, HashMap<Value, Value>)> = None;
+        for group in buckets.values() {
+            if group.len() < 2 {
+                continue;
+            }
+            let ib = inst_block.get_or_insert_with(|| {
+                let mut v = vec![Block::new(0); f.insts.len()];
+                for &b in &f.layout {
+                    for &inst in &f.blocks[b].insts {
+                        v[inst.index()] = b;
+                    }
                 }
-                stats.loopcse_steps += 1;
-                let (a, b) = (&cands[i], &cands[j]);
-                // Sequential: A finished before B begins.
-                if !doms.dominates(a.exit_target, b.preheader) {
-                    continue;
+                v
+            });
+            for &i in group {
+                if let Some((bi, _, _)) = &best
+                    && i > *bi
+                {
+                    break;
                 }
-                if let Some(map) = loops_match(f, a, b, stats) {
-                    rewrite(f, b, &map);
-                    merged = true;
-                    return true; // one merge per run (D4)
+                for &j in group {
+                    if i == j {
+                        continue;
+                    }
+                    if let Some((bi, bj, _)) = &best
+                        && (i, j) >= (*bi, *bj)
+                    {
+                        break;
+                    }
+                    stats.loopcse_steps += 1;
+                    let (a, b) = (&cands[i], &cands[j]);
+                    // Sequential: A finished before B begins.
+                    if !doms.dominates(a.exit_target, b.preheader) {
+                        continue;
+                    }
+                    if let Some(map) = loops_match(f, a, b, ib, stats) {
+                        best = Some((i, j, map));
+                        break;
+                    }
                 }
             }
+        }
+        if let Some((_, j, map)) = best {
+            rewrite(f, &cands[j], &map);
+            merged = true;
+            return true; // one merge per run (D4)
         }
         false
     })?;
@@ -187,12 +226,43 @@ fn shape_of(
     })
 }
 
+#[derive(PartialEq, Eq, Hash)]
+struct LoopKey {
+    params: usize,
+    entry_args: Vec<Value>,
+    header_len: usize,
+    body_len: usize,
+    shape_hash: u64,
+}
+
+fn loop_key(f: &crate::ir::Function, s: &Shape) -> LoopKey {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for &b in &[s.header, s.body] {
+        for &inst in &f.blocks[b].insts {
+            let d = &f.insts[inst];
+            std::mem::discriminant(&d.op).hash(&mut h);
+            if !d.op.is_terminator() {
+                d.aux.hash(&mut h);
+            }
+        }
+    }
+    LoopKey {
+        params: s.params.len(),
+        entry_args: s.entry_args.clone(),
+        header_len: f.blocks[s.header].insts.len(),
+        body_len: f.blocks[s.body].insts.len(),
+        shape_hash: h.finish(),
+    }
+}
+
 /// Lockstep match of B against A; the returned map sends B's values
 /// (params and results) to A's.
 fn loops_match(
     f: &crate::ir::Function,
     a: &Shape,
     b: &Shape,
+    inst_block: &[Block],
     stats: &mut OptStats,
 ) -> Option<HashMap<Value, Value>> {
     if a.params.len() != b.params.len() || a.entry_args != b.entry_args {
@@ -207,18 +277,12 @@ fn loops_match(
     }
     let steps = std::cell::Cell::new(0usize);
     let in_loop = |shape: &Shape, v: Value| -> bool {
-        match f.values[v].def {
-            ValueDef::Param(blk, _) => {
-                steps.set(steps.get() + 1);
-                blk == shape.header || blk == shape.body
-            }
-            ValueDef::Result(inst, _) => [shape.header, shape.body].iter().any(|&blk| {
-                f.blocks[blk].insts.iter().any(|&cur| {
-                    steps.set(steps.get() + 1);
-                    cur == inst
-                })
-            }),
-        }
+        steps.set(steps.get() + 1);
+        let blk = match f.values[v].def {
+            ValueDef::Param(blk, _) => blk,
+            ValueDef::Result(inst, _) => inst_block[inst.index()],
+        };
+        blk == shape.header || blk == shape.body
     };
     for (&ba, &bb) in [(&a.header, &b.header), (&a.body, &b.body)]
         .iter()

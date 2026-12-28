@@ -224,16 +224,6 @@ pub(crate) fn chain_root(
     }
 }
 
-/// Does `param` (an entry-block parameter value) carry the c04
-/// exclusivity theorem (`fact deref %p N : excl.mut`)?
-pub(crate) fn param_excl_mut(f: &Function, param: Value) -> bool {
-    use crate::facts::{FactKind, Just, Theorem};
-    f.facts.values().any(|fd| {
-        matches!(fd.kind, FactKind::Deref(v, _) if v == param)
-            && fd.just == Just::Theorem(Theorem::ExclMut)
-    })
-}
-
 /// Compute every function's [`WriteSet`] by sweeping the whole module
 /// until nothing changes (cycles and external callees are `Unknown`).
 /// The answers [`WriteSetCache`] must give: it is checked against this

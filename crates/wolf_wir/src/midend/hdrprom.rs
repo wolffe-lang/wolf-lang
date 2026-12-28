@@ -66,6 +66,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::entity::EntityRef;
 use crate::ir::{Aux, Block, FuncId, Function, Inst, Module, Value, ValueData, ValueDef};
 use crate::ops::{ForeignRole, Opcode};
 use crate::types::{TypeData, TypeId};
@@ -100,6 +101,10 @@ pub(crate) fn run(
     run_managed(m, fid, "hdrprom", verify_each, |f, view, ctx| {
         let foreign = super::memopt::foreign_roles(f, view);
         let exhaustive = super::memopt::exhaustive_regions(f, view);
+        let mut rpo_pos = vec![usize::MAX; f.blocks.len()];
+        for (pos, &b) in cfg.rpo.iter().enumerate() {
+            rpo_pos[b.index()] = pos;
+        }
         let mut changed = false;
         // Innermost-first (the loops vector is size-sorted): a promoted
         // inner loop's preheader loads land inside the outer loop and
@@ -114,6 +119,7 @@ pub(crate) fn run(
                 &foreign,
                 &exhaustive,
                 &cfg,
+                &rpo_pos,
                 l,
                 stats,
             );
@@ -152,6 +158,7 @@ fn try_loop(
     foreign: &HashMap<u32, ForeignRole>,
     exhaustive: &HashSet<u32>,
     cfg: &analysis::Cfg,
+    rpo_pos: &[usize],
     l: &analysis::NaturalLoop,
     stats: &mut OptStats,
 ) -> bool {
@@ -172,16 +179,10 @@ fn try_loop(
             ValueDef::Result(i, _) => loop_insts.contains(&i),
         }
     };
-    // Deterministic in-loop block order.
-    let loop_rpo: Vec<Block> = cfg
-        .rpo
-        .iter()
-        .copied()
-        .filter(|b| {
-            stats.hdrprom_block_visits += 1;
-            l.blocks.contains(b)
-        })
-        .collect();
+    // Deterministic in-loop RPO block order without scanning out-of-loop blocks.
+    let mut loop_rpo: Vec<Block> = l.blocks.iter().copied().collect();
+    loop_rpo.sort_unstable_by_key(|b| rpo_pos[b.index()]);
+    stats.hdrprom_block_visits += loop_rpo.len();
 
     // ---- survey: which regions have header-shaped loads here? ----------
     #[derive(Default)]
@@ -652,11 +653,20 @@ fn try_loop(
 
         // -------------------------------------------------- apply ----
         let cell_offs: Vec<i64> = cells.keys().copied().collect();
+        let folds_map: HashMap<Inst, i64> = folds.iter().copied().collect();
+        let defers_map: HashMap<Inst, i64> = defers.iter().copied().collect();
+        let mut facts_by_subject: HashMap<Value, Vec<crate::facts::FactId>> = HashMap::new();
+        for (id, fd) in f.facts.iter() {
+            facts_by_subject
+                .entry(fd.kind.subject())
+                .or_default()
+                .push(id);
+        }
         let mut repl: HashMap<Value, Value> = HashMap::new();
-        let mut dead: Vec<Inst> = Vec::new();
-        let invalidate = |f: &Function, ctx: &mut PassCtx, v: Value| {
-            for id in super::facts_on(f, v) {
-                if f.facts[id].kind.subject() == v {
+        let mut dead: HashSet<Inst> = HashSet::new();
+        let invalidate = |ctx: &mut PassCtx, v: Value| {
+            if let Some(ids) = facts_by_subject.get(&v) {
+                for &id in ids {
                     ctx.invalidate(id, Invalidation::ValueDeleted);
                 }
             }
@@ -756,29 +766,21 @@ fn try_loop(
                 let is_c_load = op == Opcode::Load && region_of(f, args[1]) == Some(c);
                 let is_c_store = op == Opcode::Store && region_of(f, args[2]) == Some(c);
                 if is_c_load {
-                    let off = folds
-                        .iter()
-                        .find(|&&(i, _)| i == inst)
-                        .expect("licensed load")
-                        .1;
+                    let off = folds_map[&inst];
                     let res = f.vpool.get(f.insts[inst].results)[0];
                     repl.insert(res, analysis::resolve(&repl, state[&off]));
-                    invalidate(f, ctx, res);
-                    dead.push(inst);
+                    invalidate(ctx, res);
+                    dead.insert(inst);
                     stats.header_loads_promoted += 1;
                     continue;
                 }
                 if is_c_store {
-                    let off = defers
-                        .iter()
-                        .find(|&&(i, _)| i == inst)
-                        .expect("licensed store")
-                        .1;
+                    let off = defers_map[&inst];
                     let tok_res = f.vpool.get(f.insts[inst].results)[0];
                     repl.insert(tok_res, cur_tok);
-                    invalidate(f, ctx, tok_res);
+                    invalidate(ctx, tok_res);
                     state.insert(off, analysis::resolve(&repl, args[0]));
-                    dead.push(inst);
+                    dead.insert(inst);
                     stats.header_stores_deferred += 1;
                     continue;
                 }
@@ -901,15 +903,22 @@ fn try_loop(
             for &(inst, from, off) in &exit_folds {
                 let res = f.vpool.get(f.insts[inst].results)[0];
                 repl.insert(res, analysis::resolve(&repl, out_state[&from][&off]));
-                invalidate(f, ctx, res);
-                dead.push(inst);
+                invalidate(ctx, res);
+                dead.insert(inst);
                 stats.header_loads_promoted += 1;
             }
         }
 
-        // Delete folded loads / deferred stores and rewrite uses.
-        for &b in &f.layout.clone() {
-            f.blocks[b].insts.retain(|i| !dead.contains(i));
+        // Delete folded loads / deferred stores from touched blocks and rewrite uses.
+        if !dead.is_empty() {
+            for &b in &loop_rpo {
+                f.blocks[b].insts.retain(|i| !dead.contains(i));
+            }
+            if !exit_folds.is_empty() {
+                for &(_, target) in &exits {
+                    f.blocks[target].insts.retain(|i| !dead.contains(i));
+                }
+            }
         }
         analysis::replace_uses(f, &repl);
         stats.headers_promoted += 1;

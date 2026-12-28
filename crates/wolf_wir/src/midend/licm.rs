@@ -71,7 +71,7 @@
 use std::collections::HashSet;
 
 use crate::entity::EntityRef;
-use crate::facts::{FactKind, Just};
+use crate::facts::{FactKind, Just, Theorem};
 use crate::ir::{Aux, Block, FuncId, Inst, Module, Value, ValueDef};
 use crate::ops::{ForeignRole, Opcode};
 use crate::verify::VerifyError;
@@ -111,6 +111,20 @@ pub(crate) fn run(
                 inst_block[i.index()] = b;
             }
         }
+        let mut rpo_pos: Vec<usize> = vec![usize::MAX; f.blocks.len()];
+        for (pos, &b) in cfg.rpo.iter().enumerate() {
+            rpo_pos[b.index()] = pos;
+        }
+        let excl_mut_params: HashSet<Value> = f
+            .facts
+            .values()
+            .filter_map(|fd| match (fd.kind, fd.just) {
+                (FactKind::Deref(v, _), Just::Theorem(Theorem::ExclMut)) => Some(v),
+                _ => None,
+            })
+            .collect();
+        let mut root_memo: std::collections::HashMap<Value, Option<Value>> =
+            std::collections::HashMap::new();
         // wolf-lang#388 (#146's second half): the subjects of a guard-justified
         // noalias fact are the versioner's identity `ptr.off` copies,
         // defined in the fast preheader so the claim is confined to
@@ -181,14 +195,14 @@ pub(crate) fn run(
                 .iter()
                 .any(|&b| f.blocks[b].insts.iter().any(|&i| f.insts[i].op.is_call()));
             // One sweep per loop: collect hoistable instructions in
-            // deterministic block order.
+            // deterministic RPO block order without scanning out-of-loop blocks.
+            let mut loop_rpo: Vec<Block> = l.blocks.iter().copied().collect();
+            loop_rpo.sort_unstable_by_key(|b| rpo_pos[b.index()]);
+            let mut write_summary: Option<LoopWriteSummary> = None;
             let mut hoist: Vec<(Block, Inst)> = Vec::new();
             let mut hoisted_vals: HashSet<Value> = HashSet::new();
-            for &b in &cfg.rpo {
+            for &b in &loop_rpo {
                 stats.licm_block_visits += 1;
-                if !in_loop[b.index()] {
-                    continue;
-                }
                 for &inst in &f.blocks[b].insts {
                     let op = f.insts[inst].op;
                     let invariant_ok = match op {
@@ -210,7 +224,17 @@ pub(crate) fn run(
                         && let Some(tok) = f.vpool.get_at(args, 1)
                         && let Some(role) = super::memopt::token_role(f, view, &foreign, tok)
                         && blocked.contains(&role)
-                        && !load_licensed(f, view, &foreign, &l.blocks, inst, &wsets)
+                        && !load_licensed(
+                            f,
+                            view,
+                            &foreign,
+                            &l.blocks,
+                            inst,
+                            &wsets,
+                            &excl_mut_params,
+                            &mut root_memo,
+                            &mut write_summary,
+                        )
                     {
                         continue;
                     }
@@ -223,7 +247,17 @@ pub(crate) fn run(
                             .get_or_insert_with(|| super::memopt::exhaustive_regions(f, view));
                         if !exh.contains(&r.as_u32())
                             && !(super::memopt::token_role(f, view, &foreign, tok).is_some()
-                                && load_licensed(f, view, &foreign, &l.blocks, inst, &wsets))
+                                && load_licensed(
+                                    f,
+                                    view,
+                                    &foreign,
+                                    &l.blocks,
+                                    inst,
+                                    &wsets,
+                                    &excl_mut_params,
+                                    &mut root_memo,
+                                    &mut write_summary,
+                                ))
                         {
                             continue;
                         }
@@ -284,12 +318,132 @@ pub(crate) fn run(
     })
 }
 
+enum LoopWriteSummary {
+    /// At least one foreign write in the loop cannot be tied to an
+    /// `excl.mut` entry parameter (opaque call, rc op, or unproved root).
+    Opaque,
+    /// Every foreign write in the loop lands through one of these
+    /// `excl.mut` entry parameters.
+    ExclMutRoots(HashSet<Value>),
+}
+
+fn memo_chain_root(
+    f: &crate::ir::Function,
+    view: &super::ModView,
+    foreign: &std::collections::HashMap<u32, crate::ops::ForeignRole>,
+    memo: &mut std::collections::HashMap<Value, Option<Value>>,
+    v: Value,
+) -> Option<Value> {
+    if let Some(&cached) = memo.get(&v) {
+        return cached;
+    }
+    let entry = *f.layout.first()?;
+    let mut path: Vec<Value> = Vec::new();
+    let mut cur = v;
+    let res = loop {
+        if let Some(&cached) = memo.get(&cur) {
+            break cached;
+        }
+        path.push(cur);
+        match f.values[cur].def {
+            ValueDef::Param(b, _) => break (b == entry).then_some(cur),
+            ValueDef::Result(inst, _) => match f.insts[inst].op {
+                Opcode::PtrOff => cur = f.vpool.at(f.insts[inst].args, 0),
+                Opcode::Load => {
+                    let args = f.insts[inst].args;
+                    let Some(tok) = f.vpool.get_at(args, 1) else {
+                        break None;
+                    };
+                    match super::memopt::token_role(f, view, foreign, tok) {
+                        Some(crate::ops::ForeignRole::Header) | None => {
+                            cur = f.vpool.at(args, 0);
+                        }
+                        Some(crate::ops::ForeignRole::Buffer) => break None,
+                    }
+                }
+                _ => break None,
+            },
+        }
+    };
+    for node in path {
+        memo.insert(node, res);
+    }
+    res
+}
+
+fn summarize_loop_writes(
+    f: &crate::ir::Function,
+    view: &super::ModView,
+    foreign: &std::collections::HashMap<u32, crate::ops::ForeignRole>,
+    blocks: &std::collections::BTreeSet<Block>,
+    wsets: &std::collections::HashMap<String, super::memopt::WriteSet>,
+    excl_mut_params: &HashSet<Value>,
+    root_memo: &mut std::collections::HashMap<Value, Option<Value>>,
+) -> LoopWriteSummary {
+    let mut roots: HashSet<Value> = HashSet::new();
+    for &b in blocks {
+        for &i in &f.blocks[b].insts {
+            let args = f.insts[i].args;
+            match f.insts[i].op {
+                Opcode::Store => {
+                    let Some(tok) = f.vpool.get_at(args, 2) else {
+                        return LoopWriteSummary::Opaque;
+                    };
+                    if super::memopt::token_role(f, view, foreign, tok).is_none() {
+                        continue; // a local-region store: different memory
+                    }
+                    let Some(wroot) =
+                        memo_chain_root(f, view, foreign, root_memo, f.vpool.at(args, 1))
+                    else {
+                        return LoopWriteSummary::Opaque;
+                    };
+                    if !excl_mut_params.contains(&wroot) {
+                        return LoopWriteSummary::Opaque;
+                    }
+                    roots.insert(wroot);
+                }
+                Opcode::Call => {
+                    let Aux::Callee(ef) = f.insts[i].aux else {
+                        return LoopWriteSummary::Opaque;
+                    };
+                    match wsets.get(f.ext_funcs[ef].name.as_str()) {
+                        Some(super::memopt::WriteSet::Params(ps)) => {
+                            for &pi in ps {
+                                let Some(arg) = f.vpool.get_at(args, pi) else {
+                                    return LoopWriteSummary::Opaque;
+                                };
+                                let Some(wroot) = memo_chain_root(f, view, foreign, root_memo, arg)
+                                else {
+                                    return LoopWriteSummary::Opaque;
+                                };
+                                if !excl_mut_params.contains(&wroot) {
+                                    return LoopWriteSummary::Opaque;
+                                }
+                                roots.insert(wroot);
+                            }
+                        }
+                        _ => return LoopWriteSummary::Opaque,
+                    }
+                }
+                Opcode::CallInd
+                | Opcode::VaArg
+                | Opcode::VaEnd
+                | Opcode::RcDup
+                | Opcode::RcDrop => return LoopWriteSummary::Opaque,
+                _ => {}
+            }
+        }
+    }
+    LoopWriteSummary::ExclMutRoots(roots)
+}
+
 /// Is this foreign-token load licensed to hoist past everything in
 /// `blocks` (`a3f537f`)? True iff the load's address chain roots at an
 /// entry parameter and EVERY foreign write in the blocks — a direct
 /// store or a call with a known write set — lands through a different
 /// entry parameter carrying the `excl.mut` theorem. See the module
 /// doc; the default is No.
+#[allow(clippy::too_many_arguments)]
 fn load_licensed(
     f: &crate::ir::Function,
     view: &super::ModView,
@@ -297,61 +451,19 @@ fn load_licensed(
     blocks: &std::collections::BTreeSet<Block>,
     load: Inst,
     wsets: &std::collections::HashMap<String, super::memopt::WriteSet>,
+    excl_mut_params: &HashSet<Value>,
+    root_memo: &mut std::collections::HashMap<Value, Option<Value>>,
+    summary: &mut Option<LoopWriteSummary>,
 ) -> bool {
-    let addr = f.vpool.get(f.insts[load].args)[0];
-    let Some(root) = super::memopt::chain_root(f, view, foreign, addr) else {
+    let addr = f.vpool.at(f.insts[load].args, 0);
+    let Some(root) = memo_chain_root(f, view, foreign, root_memo, addr) else {
         return false;
     };
-    // One writer check, shared by the store and call arms: the write
-    // chain must root at a DIFFERENT entry param that carries the
-    // exclusivity theorem.
-    let disjoint_writer = |wv: Value| -> bool {
-        match super::memopt::chain_root(f, view, foreign, wv) {
-            Some(wroot) => wroot != root && super::memopt::param_excl_mut(f, wroot),
-            None => false,
-        }
-    };
-    for &b in blocks {
-        for &i in &f.blocks[b].insts {
-            let args = f.vpool.get(f.insts[i].args);
-            match f.insts[i].op {
-                Opcode::Store => {
-                    let Some(&tok) = args.get(2) else {
-                        return false;
-                    };
-                    if super::memopt::token_role(f, view, foreign, tok).is_none() {
-                        continue; // a local-region store: different memory
-                    }
-                    if !disjoint_writer(args[1]) {
-                        return false;
-                    }
-                }
-                Opcode::Call => {
-                    let Aux::Callee(ef) = f.insts[i].aux else {
-                        return false;
-                    };
-                    match wsets.get(f.ext_funcs[ef].name.as_str()) {
-                        Some(super::memopt::WriteSet::Params(ps)) => {
-                            for &pi in ps {
-                                let Some(&arg) = args.get(pi) else {
-                                    return false;
-                                };
-                                if !disjoint_writer(arg) {
-                                    return false;
-                                }
-                            }
-                        }
-                        _ => return false, // external, indirect, unknown
-                    }
-                }
-                Opcode::CallInd
-                | Opcode::VaArg
-                | Opcode::VaEnd
-                | Opcode::RcDup
-                | Opcode::RcDrop => return false,
-                _ => {}
-            }
-        }
+    let sum = summary.get_or_insert_with(|| {
+        summarize_loop_writes(f, view, foreign, blocks, wsets, excl_mut_params, root_memo)
+    });
+    match sum {
+        LoopWriteSummary::Opaque => false,
+        LoopWriteSummary::ExclMutRoots(roots) => !roots.contains(&root),
     }
-    true
 }
