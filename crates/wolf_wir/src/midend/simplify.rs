@@ -41,27 +41,27 @@ pub(crate) fn run(
     let iters = th.simplify_iters;
     let (changed, custody) =
         run_managed_counted(m, fid, "simplify", verify_each, |f, view, ctx| {
-        let mut fact_idx = FactIndex::new(f, stats);
-        let mut changed = false;
-        for _ in 0..iters {
-            let (gvn_changed, branch_folded, cfg) =
-                gvn_fold_round(f, view.types, ctx, &mut fact_idx, stats);
-            let mut round = gvn_changed;
-            round |= trivial_params(
-                f,
-                (!branch_folded).then_some(&cfg),
-                ctx,
-                &mut fact_idx,
-                stats,
-            );
-            round |= dce(f, ctx, &mut fact_idx, stats);
-            changed |= round;
-            if !round {
-                break;
+            let mut fact_idx = FactIndex::new(f, stats);
+            let mut changed = false;
+            for _ in 0..iters {
+                let (gvn_changed, branch_folded, cfg) =
+                    gvn_fold_round(f, view.types, ctx, &mut fact_idx, stats);
+                let mut round = gvn_changed;
+                round |= trivial_params(
+                    f,
+                    (!branch_folded).then_some(&cfg),
+                    ctx,
+                    &mut fact_idx,
+                    stats,
+                );
+                round |= dce(f, ctx, &mut fact_idx, stats);
+                changed |= round;
+                if !round {
+                    break;
+                }
             }
-        }
-        changed
-    })?;
+            changed
+        })?;
     stats.custody_scans += custody;
     Ok(changed)
 }

@@ -1790,7 +1790,8 @@ impl<'a> Verifier<'a> {
                                 }
                                 let s_hat = dag.effective_start(ri, def_idx, &dom_span);
                                 // Immediate O(1) hit if `s_hat` is another consumer's block.
-                                if seen_blk_stamp[s_hat] == epoch && seen_blk_inst[s_hat] != site.inst
+                                if seen_blk_stamp[s_hat] == epoch
+                                    && seen_blk_inst[s_hat] != site.inst
                                 {
                                     return Err(self.fail(
                                         ErrClass::TokenLinearity,
@@ -3369,7 +3370,8 @@ impl ReducibleDag {
     /// `s` itself when no such loop exists.
     #[inline]
     fn effective_start(&self, s: usize, d: usize, dom_span: &[(u32, u32)]) -> usize {
-        let sdom = |a: usize, b: usize| dom_span[a].0 < dom_span[b].0 && dom_span[b].1 < dom_span[a].1;
+        let sdom =
+            |a: usize, b: usize| dom_span[a].0 < dom_span[b].0 && dom_span[b].1 < dom_span[a].1;
         let mut h = if self.is_loop_hdr[s] {
             s
         } else {
@@ -3643,7 +3645,11 @@ impl TokenReachOracle {
                     let u = *u;
                     let ps = &fwd_preds[u];
                     if *next < ps.len() {
-                        let w = if rev { ps[ps.len() - 1 - *next] } else { ps[*next] };
+                        let w = if rev {
+                            ps[ps.len() - 1 - *next]
+                        } else {
+                            ps[*next]
+                        };
                         *next += 1;
                         if state[w] == 0 {
                             state[w] = 1;
@@ -3887,7 +3893,11 @@ impl SccDag {
                     let u = *u;
                     let adj = &scc_succs[u];
                     if *next < adj.len() {
-                        let w = if rev { adj[adj.len() - 1 - *next] } else { adj[*next] };
+                        let w = if rev {
+                            adj[adj.len() - 1 - *next]
+                        } else {
+                            adj[*next]
+                        };
                         *next += 1;
                         if state[w] == 0 {
                             state[w] = 1;
@@ -4467,8 +4477,8 @@ mod work_tests {
     #[test]
     fn shared_live_ranges_token_linearity_grows_linearly() {
         let run = |n: usize| {
-            let m = crate::parse_module(&shared_live_ranges_exclusive_consumers(n))
-                .expect("parses");
+            let m =
+                crate::parse_module(&shared_live_ranges_exclusive_consumers(n)).expect("parses");
             let f = m.funcs.values().next().expect("one func");
             verify_function_work(&m, f).expect("verifies")
         };
@@ -4630,8 +4640,8 @@ b3:
 }
 ";
         let m = crate::parse_module(text).expect("parses");
-        let err =
-            verify_module(&m).expect_err("must reject edge consumer whose target loops back to load");
+        let err = verify_module(&m)
+            .expect_err("must reject edge consumer whose target loops back to load");
         assert_eq!(err.class, ErrClass::TokenOrder);
     }
 
@@ -4719,7 +4729,8 @@ b3:
 }
 ";
         let m = crate::parse_module(invalid).expect("parses");
-        let err = verify_module(&m).expect_err("store in b1 reaches load in b2 across irreducible cycle");
+        let err =
+            verify_module(&m).expect_err("store in b1 reaches load in b2 across irreducible cycle");
         assert_eq!(err.class, ErrClass::TokenOrder);
     }
 

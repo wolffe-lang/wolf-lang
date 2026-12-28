@@ -189,12 +189,7 @@ pub(crate) fn run(
 }
 
 #[inline]
-fn record_owner(
-    slot: &mut u32,
-    key: usize,
-    ci: usize,
-    multi: &mut HashMap<usize, Vec<usize>>,
-) {
+fn record_owner(slot: &mut u32, key: usize, ci: usize, multi: &mut HashMap<usize, Vec<usize>>) {
     let cur = *slot;
     if cur == NONE_U32 {
         *slot = ci as u32;
@@ -210,7 +205,12 @@ fn record_owner(
 }
 
 #[inline]
-fn is_ambient_for(ambient_of: &[u32], cand_ambient: &[(Inst, Block)], inst: Inst, ci: usize) -> bool {
+fn is_ambient_for(
+    ambient_of: &[u32],
+    cand_ambient: &[(Inst, Block)],
+    inst: Inst,
+    ci: usize,
+) -> bool {
     let tag = ambient_of[inst.index()];
     if tag == NONE_U32 {
         false
@@ -353,9 +353,19 @@ fn analyze_all_regions(
             for &ci in &seen_ci {
                 matched_any = true;
                 raw[ci].ambient.push((inst, b));
-                record_owner(&mut ambient_of[inst.index()], inst.index(), ci, &mut ambient_multi);
+                record_owner(
+                    &mut ambient_of[inst.index()],
+                    inst.index(),
+                    ci,
+                    &mut ambient_multi,
+                );
                 for rv in f.vpool.iter(f.insts[inst].results) {
-                    record_owner(&mut saved_owner[rv.index()], rv.index(), ci, &mut saved_multi);
+                    record_owner(
+                        &mut saved_owner[rv.index()],
+                        rv.index(),
+                        ci,
+                        &mut saved_multi,
+                    );
                 }
             }
         }
@@ -422,9 +432,7 @@ fn analyze_all_regions(
                 }
             }
             for &(ci, touches_handle, touches_chain) in &touched {
-                if raw[ci].rejected
-                    || is_ambient_for(&ambient_of, &raw[ci].ambient, inst, ci)
-                {
+                if raw[ci].rejected || is_ambient_for(&ambient_of, &raw[ci].ambient, inst, ci) {
                     continue;
                 }
                 match op {

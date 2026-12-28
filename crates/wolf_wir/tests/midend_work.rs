@@ -698,7 +698,10 @@ fn sink_sequential_regions_grow_linearly() {
         let mut stats = OptStats::default();
         wolf_wir::midend::run_named_pass(&mut m, fid, "sink", &no_inlining(false), &mut stats)
             .expect("sink runs");
-        assert_eq!(stats.regions_promoted, n, "expected all {n} regions promoted");
+        assert_eq!(
+            stats.regions_promoted, n,
+            "expected all {n} regions promoted"
+        );
         stats.sink_inst_scans
     };
     let small = run(32);
@@ -808,7 +811,10 @@ fn coalesce_many_runs_grow_linearly() {
         let mut stats = OptStats::default();
         wolf_wir::midend::run_named_pass(&mut m, fid, "coalesce", &no_inlining(false), &mut stats)
             .expect("coalesce runs");
-        assert_eq!(stats.allocs_coalesced, n, "expected all {n} pairs coalesced");
+        assert_eq!(
+            stats.allocs_coalesced, n,
+            "expected all {n} pairs coalesced"
+        );
         stats.coalesce_inst_scans
     };
     let small = run(32);
