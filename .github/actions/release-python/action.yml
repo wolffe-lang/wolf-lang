@@ -1,0 +1,20 @@
+name: Release Python
+description: Use the same checked notices interpreter on each release host.
+runs:
+  using: composite
+  steps:
+    # Ubuntu 22.04's system Python has no tomllib. Preserve the archive's
+    # Ubuntu 22.04 loader floor while keeping the notices tool independent.
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      id: setup
+      with:
+        python-version: "3.14.11"
+    - name: Verify the release notices interpreter
+      shell: bash
+      env:
+        RELEASE_PYTHON: ${{ steps.setup.outputs.python-path }}
+      run: |
+        # Match the first executable xtask's notices() asks for on each OS.
+        if [[ "$RUNNER_OS" == Windows ]]; then python=python; else python=python3; fi
+        "$python" -I -c 'import os, sys; sys.exit(0 if os.path.samefile(sys.executable, os.environ["RELEASE_PYTHON"]) else "wrong release Python on PATH")'
+        "$python" -I ci/notices.py check

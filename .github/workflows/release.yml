@@ -57,6 +57,7 @@ jobs:
       prerelease: ${{ steps.create.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/release-python
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # The lockfile does not say which crates are for tests alone, so cargo is
@@ -152,6 +153,7 @@ jobs:
       WOLF_NOTICES_REQUIRE: "1"
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/release-python
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: the freestanding runtime's target (wolf-lang#592, libwolf_rt_none.a)
@@ -205,6 +207,7 @@ jobs:
       WOLF_RT_NONE_REQUIRE: "1"
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/release-python
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: the musl and freestanding targets
@@ -270,6 +273,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/release-python
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: the draft's assets and body
