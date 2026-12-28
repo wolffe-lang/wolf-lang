@@ -85,7 +85,7 @@ pub(crate) fn run(
 ) -> Result<bool, VerifyError> {
     run_managed(m, fid, "memopt", verify_each, |f, view, ctx| {
         let foreign = foreign_roles(f, view);
-        let exhaustive = exhaustive_regions(f, view);
+        let exhaustive = exhaustive_regions_counted(f, view, &mut stats.region_escape_insts);
         let mut changed = false;
         changed |= rle_and_forward(f, view, &foreign, &exhaustive, stats);
         changed |= dse_dying_regions(f, view, ctx, stats);
@@ -616,6 +616,14 @@ pub(crate) fn blocked_roles<'a>(
 /// went looking for and could not have for FOREIGN regions; it holds
 /// for these, and only for these.
 pub(crate) fn exhaustive_regions(f: &Function, view: &ModView) -> HashSet<u32> {
+    exhaustive_regions_counted(f, view, &mut 0)
+}
+
+pub(crate) fn exhaustive_regions_counted(
+    f: &Function,
+    view: &ModView,
+    insts_walked: &mut usize,
+) -> HashSet<u32> {
     let region_of = |ty: TypeId| -> Option<u32> {
         match view.types.get(ty) {
             TypeData::Mem(r) => Some(crate::entity::EntityRef::as_u32(*r)),
@@ -682,7 +690,7 @@ pub(crate) fn exhaustive_regions(f: &Function, view: &ModView) -> HashSet<u32> {
     // Rule 2.
     let mut out: HashSet<u32> = rooted
         .into_iter()
-        .filter(|&r| !analysis::region_pointers(f, view.types, r).escapes)
+        .filter(|&r| !analysis::region_pointers_counted(f, view.types, r, insts_walked).escapes)
         .collect();
     // Lent regions: exhaustive together or not at all.
     if let Some(entry) = f.entry()
@@ -1060,7 +1068,15 @@ fn dse_dying_regions(
         // Tokenless read seams (`__wolf_rt_print_str`-class calls take
         // raw pointers): a region whose pointer ESCAPED is readable
         // without its token — not dying, stores stay.
-        .filter(|&r| !analysis::region_pointers(f, view.types, r).escapes)
+        .filter(|&r| {
+            !analysis::region_pointers_counted(
+                f,
+                view.types,
+                r,
+                &mut stats.region_escape_insts,
+            )
+            .escapes
+        })
         .collect();
     dying.sort();
     if dying.is_empty() {

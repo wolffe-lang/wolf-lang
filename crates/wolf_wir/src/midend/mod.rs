@@ -354,6 +354,11 @@ pub struct OptStats {
     /// Candidate loops not versioned because their function's round had
     /// more candidates than `Thresholds::version_max_candidates`.
     pub range_cap_hits: usize,
+    /// Instructions walked while checking region pointer escape in
+    /// `memopt::exhaustive_regions` and `dse_dying_regions`.
+    pub region_escape_insts: usize,
+    /// Instruction scans performed by `licm::defined_in_loop`.
+    pub licm_def_scans: usize,
     /// Per-step inliner census and call-graph walk work, in pipeline order
     /// (module, interprocedural re-run, cluster). A standalone module or
     /// named inline pass records one step.

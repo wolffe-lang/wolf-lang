@@ -471,6 +471,15 @@ pub(crate) struct RegionPtrs {
 }
 
 pub(crate) fn region_pointers(f: &Function, types: &TypeInterner, region: u32) -> RegionPtrs {
+    region_pointers_counted(f, types, region, &mut 0)
+}
+
+pub(crate) fn region_pointers_counted(
+    f: &Function,
+    types: &TypeInterner,
+    region: u32,
+    insts_walked: &mut usize,
+) -> RegionPtrs {
     use crate::entity::EntityRef;
     use crate::types::TypeData;
     let mut ptrs: HashSet<Value> = HashSet::new();
@@ -479,6 +488,7 @@ pub(crate) fn region_pointers(f: &Function, types: &TypeInterner, region: u32) -
     // so one forward sweep suffices per SSA dominance).
     for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
+            *insts_walked += 1;
             let op = f.insts[inst].op;
             let results = f.vpool.get(f.insts[inst].results);
             match op {
@@ -504,6 +514,7 @@ pub(crate) fn region_pointers(f: &Function, types: &TypeInterner, region: u32) -
     let mut escapes = false;
     'scan: for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
+            *insts_walked += 1;
             let op = f.insts[inst].op;
             let args = f.vpool.get(f.insts[inst].args);
             let uses_ptr = |vs: &[Value]| vs.iter().any(|v| ptrs.contains(v));

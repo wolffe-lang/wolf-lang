@@ -137,15 +137,24 @@ pub(crate) fn run(
             if !matches!(f.insts[term].aux, Aux::Jump(_)) {
                 continue; // a br into the header: no clean landing pad
             }
-            let defined_in_loop = |f: &crate::ir::Function, v: Value| -> bool {
-                match f.values[v].def {
-                    ValueDef::Param(b, _) => l.blocks.contains(&b),
-                    ValueDef::Result(i, _) => f
-                        .layout
-                        .iter()
-                        .any(|&b| l.blocks.contains(&b) && f.blocks[b].insts.contains(&i)),
-                }
-            };
+            let defined_in_loop =
+                |f: &crate::ir::Function, v: Value, scans: &mut usize| -> bool {
+                    match f.values[v].def {
+                        ValueDef::Param(b, _) => {
+                            *scans += 1;
+                            l.blocks.contains(&b)
+                        }
+                        ValueDef::Result(i, _) => f.layout.iter().any(|&b| {
+                            if !l.blocks.contains(&b) {
+                                return false;
+                            }
+                            f.blocks[b].insts.iter().any(|&x| {
+                                *scans += 1;
+                                x == i
+                            })
+                        }),
+                    }
+                };
             // What in this loop can write foreign storage WITHOUT
             // versioning a foreign token the loop carries (`430f5a4`):
             // - any call (the callee mints its own root over the same
@@ -210,9 +219,10 @@ pub(crate) fn run(
                     {
                         continue;
                     }
-                    let all_invariant = args
-                        .iter()
-                        .all(|&a| !defined_in_loop(f, a) || hoisted_vals.contains(&a));
+                    let all_invariant = args.iter().all(|&a| {
+                        !defined_in_loop(f, a, &mut stats.licm_def_scans)
+                            || hoisted_vals.contains(&a)
+                    });
                     if !all_invariant {
                         continue;
                     }

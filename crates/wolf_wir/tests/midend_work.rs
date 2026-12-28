@@ -332,3 +332,120 @@ fn inline_census_includes_calls_copied_from_a_callee() {
     let stats = optimize_module(&mut parse_module(&src).unwrap(), &opts).unwrap();
     assert_eq!(stats.inlined_calls, 1, "{stats}");
 }
+
+/// A function with `n` distinct local `stack.alloc` regions, each written
+/// and read once.
+fn many_stack_regions(n: usize) -> String {
+    let mut s = "fn @slots(i64) -> i64 {\nb0(%x: i64):\n  %sz = iconst.i64 8\n".to_string();
+    let mut acc = "%x".to_string();
+    for k in 0..n {
+        s += &format!(
+            "  %p{k}: ptr, %m{k}a: mem.r{k} = stack.alloc %sz\n  \
+             %m{k}b: mem.r{k} = store.i64 %x, %p{k}, %m{k}a\n  \
+             %v{k} = load.i64 %p{k}, %m{k}b\n  \
+             %acc{k} = iadd.wrap {acc}, %v{k}\n"
+        );
+        acc = format!("%acc{k}");
+    }
+    s + &format!("  ret {acc}\n}}\n")
+}
+
+/// `memopt::exhaustive_regions` must analyze all local regions in a linear
+/// pass over the function, never rescanning the whole function per region.
+#[test]
+fn memopt_region_escape_grows_linearly_with_regions() {
+    let run = |n: usize| {
+        let mut m = parse_module(&many_stack_regions(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "memopt", &no_inlining(false), &mut stats)
+            .expect("memopt runs");
+        stats.region_escape_insts
+    };
+    let small = run(64);
+    let large = run(128);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling local regions must not quadruple memopt escape scans (64: {small}, 128: {large})"
+    );
+}
+
+/// A loop whose body has `n` loop-variant instructions.
+fn large_loop_body(n: usize) -> String {
+    let mut s = "fn @bigloop(i64) -> i64 {\n\
+                 b0(%n: i64):\n  \
+                 %z = iconst.i64 0\n  \
+                 %one = iconst.i64 1\n  \
+                 jmp b1(%z, %z)\n\
+                 b1(%i: i64, %acc: i64):\n  \
+                 %c = icmp.slt %i, %n\n  \
+                 br %c, b2, b3\n\
+                 b2:\n"
+        .to_string();
+    let mut cur = "%acc".to_string();
+    for k in 0..n {
+        s += &format!("  %t{k} = iadd.wrap {cur}, %i\n");
+        cur = format!("%t{k}");
+    }
+    s + &format!(
+        "  %ni = iadd.wrap %i, %one\n  \
+         jmp b1(%ni, {cur})\n\
+         b3:\n  \
+         ret %acc\n\
+         }}\n"
+    )
+}
+
+/// `licm`'s `defined_in_loop` checks must be O(1) per operand, never scanning
+/// every instruction in the loop per operand.
+#[test]
+fn licm_defined_in_loop_grows_linearly_with_body_size() {
+    let run = |n: usize| {
+        let mut m = parse_module(&large_loop_body(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "licm", &no_inlining(false), &mut stats)
+            .expect("licm runs");
+        stats.licm_def_scans
+    };
+    let small = run(64);
+    let large = run(128);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling loop body must not quadruple licm defined_in_loop scans (64: {small}, 128: {large})"
+    );
+}
+
+/// A callee that calls an external function is locally `WriteSet::Unknown`
+/// and must not force evaluation of its transitive module call graph.
+#[test]
+fn write_set_short_circuits_locally_unknown_callees() {
+    let chain_src = |n: usize| {
+        let names: Vec<String> = (0..n).map(|k| format!("sub{k:04}")).collect();
+        let mut s = "decl @ext(i64) -> i64\n\n".to_string() + &leaf();
+        for k in 0..n {
+            let mut calls = vec!["leaf"];
+            if k + 1 < n {
+                calls.push(names[k + 1].as_str());
+            }
+            s += &straight(&names[k], k, &calls);
+        }
+        // `@hub` calls `@ext` (locally Unknown) and `@sub0000` (deep chain).
+        s += &straight("hub", 999, &["ext", "sub0000"]);
+        // `@main` calls `@hub` inside a loop.
+        s += &looped("driver", 1, &["hub"], &[]);
+        s + &main_calling(&["driver".to_string()])
+    };
+    let small = optimize(&chain_src(32), false);
+    let large = optimize(&chain_src(64), false);
+    assert!(
+        large.ws_bodies <= 10,
+        "a locally-Unknown callee must not walk its transitive callees ({} bodies for 64-deep chain)",
+        large.ws_bodies
+    );
+    assert_eq!(
+        small.ws_bodies, large.ws_bodies,
+        "locally-Unknown write-set work must be independent of skipped subtree depth ({} vs {})",
+        small.ws_bodies, large.ws_bodies
+    );
+}
