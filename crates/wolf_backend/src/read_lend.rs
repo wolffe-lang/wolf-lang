@@ -34,6 +34,14 @@ use crate::layout::{field_offsets, layout_of};
 
 /// Aggregate SSA values that may use their source address for one read call.
 pub fn borrowed_aggregates(m: &Module, f: &Function) -> HashMap<Value, Value> {
+    borrowed_aggregates_counted(m, f, &mut 0)
+}
+
+fn borrowed_aggregates_counted(
+    m: &Module,
+    f: &Function,
+    func_scans: &mut usize,
+) -> HashMap<Value, Value> {
     let mut uses: HashMap<Value, usize> = HashMap::new();
     let mut positions = HashMap::new();
     for &block in &f.layout {
@@ -81,7 +89,10 @@ pub fn borrowed_aggregates(m: &Module, f: &Function) -> HashMap<Value, Value> {
             let callee = &f.ext_funcs[ext];
             let sig = &m.sigs[callee.sig];
             if sig.params.iter().any(|p| p.mode == Mode::Mut)
-                || !m.funcs.values().any(|g| g.name == callee.name && !g.export)
+                || !m.funcs.values().any(|g| {
+                    *func_scans += 1;
+                    g.name == callee.name && !g.export
+                })
             {
                 continue;
             }
@@ -556,5 +567,36 @@ mod tests {
                 "%10, %end = call @reader(%9, %f, %0, %1)",
             );
         assert_eq!(count(&src), 0);
+    }
+
+    #[test]
+    fn borrowed_aggregates_func_lookups_grow_linearly_across_module() {
+        let run = |n: usize| {
+            let mut src = String::from("decl @__wolf_rt_ext(i64) -> i64\n");
+            for k in 0..n {
+                src += &format!("decl @f{k}(mut ptr, mem.r0, i64) -> i64\n");
+            }
+            for k in 0..n {
+                src += &format!(
+                    "fn @f{k}(mut ptr, mem.r0, i64) -> i64 {{\n\
+                     b0(%p: ptr, %m: mem.r0, %x: i64):\n  \
+                     %r = call @__wolf_rt_ext(%x)\n  \
+                     ret %r\n\
+                     }}\n"
+                );
+            }
+            let m = wolf_wir::parse_module(&src).expect("parses");
+            let mut scans = 0usize;
+            for f in m.funcs.values() {
+                let _ = borrowed_aggregates_counted(&m, f, &mut scans);
+            }
+            scans
+        };
+        let small = run(64);
+        let large = run(128);
+        assert!(
+            large * 4 <= small.max(1) * 9,
+            "doubling module functions must not quadruple read_lend func scans (64: {small}, 128: {large})"
+        );
     }
 }
