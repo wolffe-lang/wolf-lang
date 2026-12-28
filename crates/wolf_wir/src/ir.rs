@@ -543,15 +543,22 @@ impl Function {
     /// entities minted since the mark vanish, including instructions
     /// appended to blocks that predate it.
     pub fn truncate_to_mark(&mut self, mark: FuncMark) {
+        let _ = self.truncate_to_mark_counted(mark);
+    }
+
+    pub(crate) fn truncate_to_mark_counted(&mut self, mark: FuncMark) -> u64 {
+        let mut scans = 0u64;
         let first_dead_inst = Inst::new(mark.insts.0);
         self.blocks.truncate_to(mark.blocks);
         for block in self.blocks.keys().collect::<Vec<_>>() {
             let insts = &mut self.blocks[block].insts;
+            scans += insts.len() as u64;
             insts.retain(|&i| i < first_dead_inst);
         }
         self.insts.truncate_to(mark.insts);
         self.srcspans.truncate(mark.insts.0 as usize);
         let first_dead_value = Value::new(mark.values.0);
+        scans += self.debug_vars.len() as u64;
         self.debug_vars.retain(|dv| {
             dv.val < first_dead_value
                 && dv.pieces.iter().all(|(value, _)| *value < first_dead_value)
@@ -561,6 +568,7 @@ impl Function {
         self.ext_funcs.truncate_to(mark.ext_funcs);
         self.vpool.truncate_to(mark.vpool);
         self.layout.truncate(mark.layout_len as usize);
+        scans
     }
 }
 
@@ -654,6 +662,7 @@ pub struct Module {
     /// by `data.addr`. Content-interned; printed as `data @name = "…"`
     /// lines and round-tripped, so data participates in the D8 hash.
     pub data: Vec<DataDecl>,
+    intern_scans: u64,
 }
 
 impl Default for Module {
@@ -671,18 +680,23 @@ impl Module {
             funcs: PrimaryMap::new(),
             tags: Vec::new(),
             data: Vec::new(),
+            intern_scans: 0,
         }
+    }
+
+    /// Comparisons performed by `intern_data` / `intern_static` / `intern_fn_table` / `tag_id`.
+    pub fn intern_scans(&self) -> u64 {
+        self.intern_scans
     }
 
     /// Content-intern a data blob; returns its index (the `Aux::Data`
     /// payload). Identical byte strings share one declaration.
     pub fn intern_data(&mut self, bytes: &[u8]) -> u32 {
-        if let Some(i) = self
-            .data
-            .iter()
-            .position(|d| d.bytes == bytes && d.funcs.is_empty() && d.stat.is_none())
-        {
-            return i as u32;
+        for (i, d) in self.data.iter().enumerate() {
+            self.intern_scans += 1;
+            if d.bytes == bytes && d.funcs.is_empty() && d.stat.is_none() {
+                return i as u32;
+            }
         }
         let name = format!("str.{}", self.data.len());
         self.data.push(DataDecl {

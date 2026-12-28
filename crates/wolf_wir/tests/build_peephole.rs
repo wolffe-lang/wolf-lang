@@ -636,3 +636,100 @@ fn identical_builder_runs_print_identically() {
     };
     assert_eq!(build(7), build(7));
 }
+
+// --------------------------------------------------- scaling gates ----
+
+#[test]
+fn builder_gvn_rollback_grows_linearly() {
+    let run = |n: usize| {
+        let mut m = Module::new();
+        let mut b = arith_builder(&mut m);
+        let params = b.block_params(b.current_block());
+        let mut acc = params[0];
+        let _seed = b.iconst(I64, 0);
+        for k in 0..n {
+            let ck = b.iconst(I64, (k + 1) as i64);
+            acc = b.ins(Opcode::IaddWrap, &[acc, ck], &[I64], Aux::None).one();
+            // Hits GVN every iteration; rolling back must be O(1).
+            let z = b.iconst(I64, 0);
+            acc = b.ins(Opcode::IaddWrap, &[acc, z], &[I64], Aux::None).one();
+        }
+        b.ins_ret(&[acc]);
+        let scans = b.stats.rollback_scans;
+        let f = b.finish();
+        verify_function(&m, &f).expect("verifies");
+        scans
+    };
+    let small = run(64);
+    let large = run(128);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling builder GVN/identity rollbacks must not quadruple scans (64: {small}, 128: {large})"
+    );
+}
+
+#[test]
+fn builder_trivial_phi_replace_grows_linearly() {
+    let run = |n: usize| {
+        let mut m = Module::new();
+        let mut b = arith_builder(&mut m);
+        let params = b.block_params(b.current_block());
+        let (x, y) = (params[0], params[1]);
+        let mut vars = Vec::with_capacity(n);
+        let mut acc = x;
+        for k in 0..n {
+            let ck = b.iconst(I64, (k + 1) as i64);
+            acc = b.ins(Opcode::IaddWrap, &[acc, ck], &[I64], Aux::None).one();
+            let v = b.declare_var(I64);
+            b.def_var(v, acc);
+            vars.push(v);
+        }
+        let header = b.create_block();
+        b.ins_jmp(header, &[]);
+        b.switch_to_block(header);
+        // Reading every unmodified variable inside an unsealed loop header
+        // creates `n` trivial Braun params removed when `header` seals.
+        let mut sum = y;
+        for &v in &vars {
+            let val = b.use_var(v);
+            sum = b.ins(Opcode::IaddWrap, &[sum, val], &[I64], Aux::None).one();
+        }
+        let exit = b.create_block();
+        let cond = b
+            .ins(Opcode::Icmp, &[sum, x], &[BOOL], Aux::IntCc(wolf_wir::IntCc::Slt))
+            .one();
+        b.ins_br(cond, header, &[], exit, &[]);
+        b.seal_block(header);
+        b.seal_block(exit);
+        b.switch_to_block(exit);
+        b.ins_ret(&[sum]);
+        let scans = b.stats.replace_scans;
+        let f = b.finish();
+        verify_function(&m, &f).expect("verifies");
+        scans
+    };
+    let small = run(32);
+    let large = run(64);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling trivial-phi removals must not quadruple replace_value scans (32: {small}, 64: {large})"
+    );
+}
+
+#[test]
+fn module_intern_data_grows_linearly() {
+    let run = |n: usize| {
+        let mut m = Module::new();
+        for k in 0..n {
+            let s = format!("literal-{k:06}");
+            m.intern_data(s.as_bytes());
+        }
+        m.intern_scans()
+    };
+    let small = run(64);
+    let large = run(128);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling distinct data blobs must not quadruple intern_data scans (64: {small}, 128: {large})"
+    );
+}

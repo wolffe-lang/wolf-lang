@@ -80,6 +80,12 @@ pub struct Stats {
     /// casts of one (trait, impl) pair emit ONE table (D8's discipline
     /// applied to the table the way `unique` applies it to bodies).
     pub vtables_unique: u64,
+    /// Instruction/debug-var entries scanned while rolling back speculative
+    /// instructions on peephole/GVN hits.
+    pub rollback_scans: u64,
+    /// Instruction/block entries scanned during trivial-phi value replacement
+    /// and cascades.
+    pub replace_scans: u64,
 }
 
 impl Stats {
@@ -93,6 +99,8 @@ impl Stats {
         self.instantiations_lowered += other.instantiations_lowered;
         self.vtables_demanded += other.vtables_demanded;
         self.vtables_unique += other.vtables_unique;
+        self.rollback_scans += other.rollback_scans;
+        self.replace_scans += other.replace_scans;
     }
 }
 
@@ -599,6 +607,7 @@ impl<'m> FuncBuilder<'m> {
         self.replace_value(param, rep);
         let blocks: Vec<Block> = self.func.layout.clone();
         for b in blocks {
+            self.stats.replace_scans += 1;
             if !self.blocks[b.index()].sealed {
                 continue;
             }
@@ -696,6 +705,7 @@ impl<'m> FuncBuilder<'m> {
         // repair such a handle.
         self.replaced.insert(old, new);
         let insts: Vec<Inst> = self.func.insts.keys().collect();
+        self.stats.replace_scans += insts.len() as u64;
         for inst in insts {
             let args = self.func.vpool.get(self.func.insts[inst].args);
             if args.contains(&old) {
@@ -919,12 +929,12 @@ impl<'m> FuncBuilder<'m> {
         match self.try_fold(inst) {
             Fold::None => {}
             Fold::Const(c) => {
-                self.func.truncate_to_mark(mark);
+                self.stats.rollback_scans += self.func.truncate_to_mark_counted(mark);
                 self.stats.fold += 1;
                 return InsOut::Vals(vec![self.emit_const(result_tys[0], c)]);
             }
             Fold::Trap(kind) => {
-                self.func.truncate_to_mark(mark);
+                self.stats.rollback_scans += self.func.truncate_to_mark_counted(mark);
                 self.stats.fold += 1;
                 self.ins_trap(kind);
                 return InsOut::Trapped;
@@ -932,7 +942,7 @@ impl<'m> FuncBuilder<'m> {
         }
         // 3. Identity rewrites (the data-driven table).
         if let Some(rw) = self.try_identity(inst) {
-            self.func.truncate_to_mark(mark);
+            self.stats.rollback_scans += self.func.truncate_to_mark_counted(mark);
             self.stats.identity += 1;
             let out = match rw {
                 Rewritten::Value(v) => v,
@@ -949,7 +959,7 @@ impl<'m> FuncBuilder<'m> {
         // 4. GVN via hash-consing at insert.
         if let Some(key) = self.gvn_key(inst) {
             if let Some(&hit) = self.gvn.get(&key) {
-                self.func.truncate_to_mark(mark);
+                self.stats.rollback_scans += self.func.truncate_to_mark_counted(mark);
                 self.stats.gvn += 1;
                 return InsOut::Vals(vec![hit]);
             }
