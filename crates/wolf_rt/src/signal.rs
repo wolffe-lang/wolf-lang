@@ -1465,6 +1465,17 @@ mod sys {
         }
     }
 
+    /// Block every signal on this thread, for the rest of its life.
+    #[cfg(target_os = "macos")]
+    pub fn block_all() {
+        // SAFETY: a zeroed set filled by the host; this thread's own mask.
+        unsafe {
+            let mut all: libc::sigset_t = std::mem::zeroed();
+            libc::sigfillset(&mut all);
+            libc::pthread_sigmask(libc::SIG_SETMASK, &all, std::ptr::null_mut());
+        }
+    }
+
     /// Whether `sig` is blocked on the calling thread.
     fn blocked_here(sig: i32) -> bool {
         // SAFETY: a read of this thread's mask (SIG_BLOCK with an empty
@@ -2558,6 +2569,49 @@ fn take(st: &mut HubState, want: i64) -> Option<i64> {
 /// wolf-lang#715 (#691): the meanings installed now, read under the lock.
 fn installed(h: &Hub) -> i64 {
     h.state.lock().unwrap_or_else(|p| p.into_inner()).installed
+}
+
+/// Run `open`, a host open, so that no listened signal can make it miss
+/// its partner; `is_fifo` says whether it may park for one.
+///
+/// macOS answers `EINTR` to an open its partner has already woken when a
+/// handled signal is pending too, `SA_RESTART` or not, and by then the
+/// partner may have written and gone: an open asked again waits for ever,
+/// and the bytes are lost. So a FIFO is opened on a thread of its own that
+/// takes no signal, while this one waits for it. A signal then goes where
+/// it always went, this thread first, and is heard while the open is
+/// parked. Blocking the signals here instead hands them to the drain
+/// thread, and one sent while the process was stopped was then not heard
+/// for as long as anyone looked (3 s, macOS 26.4) after it went on.
+///
+/// A program that listens for nothing pays one load, one that listens a
+/// `stat` for each open. A host that refuses the thread gets the plain
+/// open. Linux answers such an open with its descriptor, so this is
+/// `open()` there.
+pub(crate) fn whole_open<R: Send>(
+    is_fifo: impl FnOnce() -> bool,
+    open: impl Fn() -> R + Sync,
+) -> R {
+    #[cfg(target_os = "macos")]
+    if HUB.get().is_some_and(|h| installed(h) != 0) && is_fifo() {
+        let there = std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .name("wolf-open".into())
+                .stack_size(128 << 10)
+                .spawn_scoped(s, || {
+                    sys::block_all();
+                    open()
+                })
+                .ok()
+                .and_then(|t| t.join().ok())
+        });
+        if let Some(r) = there {
+            return r;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = is_fifo;
+    open()
 }
 
 /// `os_signal_wait(set)` — park the calling task until a meaning in

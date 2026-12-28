@@ -161,9 +161,21 @@ pub unsafe extern "C" fn __wolf_rt_fs_open_at(
             return -fs_code::IO;
         };
         let flags = open_flags(mode, nofollow, directory);
-        // SAFETY: a live descriptor (the duplicate) and a NUL-terminated name.
-        let raw = unsafe { libc::openat(d.as_raw_fd(), c.as_ptr(), flags, perm as libc::c_uint) };
-        let e = std::io::Error::last_os_error();
+        let is_fifo = || {
+            // SAFETY: a zeroed record the host fills; a live descriptor and a
+            // NUL-terminated name.
+            unsafe {
+                let mut st: libc::stat = std::mem::zeroed();
+                libc::fstatat(d.as_raw_fd(), c.as_ptr(), &mut st, 0) == 0
+                    && st.st_mode & libc::S_IFMT == libc::S_IFIFO
+            }
+        };
+        let (raw, e) = crate::fs::whole_open(is_fifo, || {
+            // SAFETY: a live descriptor (the duplicate) and a NUL-terminated name.
+            let raw =
+                unsafe { libc::openat(d.as_raw_fd(), c.as_ptr(), flags, perm as libc::c_uint) };
+            (raw, std::io::Error::last_os_error())
+        });
         drop(d);
         if raw < 0 {
             if matches!(e.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) {
