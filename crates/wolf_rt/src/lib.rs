@@ -68,6 +68,9 @@ mod borrowed_start_rows;
 pub mod map;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod mapped_spawn_rows;
+// `[os.proc.start]`: a child that borrows this process until it runs its program.
+#[cfg(target_os = "linux")]
+mod borrowed_start;
 // wolf-lang#1578: a mapped spawn without the fork, where the child cannot tell.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod direct_spawn;

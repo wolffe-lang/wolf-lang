@@ -555,7 +555,12 @@ impl ChildTable {
         let hooked = keep_pipe_ignore(&mut cmd);
         // wolf-lang#896 (#682): a hooked spawn execs the program itself, and so
         // does every spawn off glibc ([`EXEC_ALWAYS_OURS`]).
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
+        if hooked || EXEC_ALWAYS_OURS {
+            let env = &ChildEnv::INHERITED;
+            return self.start(prog, rest, &[], &JobOpts::PLAIN, env, libc::O_RDONLY);
+        }
+        #[cfg(all(unix, not(target_os = "linux")))]
         if (hooked || EXEC_ALWAYS_OURS)
             && let Some(plan) = ExecPlan::new(prog, rest, &ChildEnv::INHERITED)
         {
@@ -636,9 +641,15 @@ impl ChildTable {
         }
         #[cfg_attr(not(unix), allow(unused_variables))]
         let hooked = keep_pipe_ignore(&mut cmd) || !inherit.is_empty();
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
+        if hooked || EXEC_ALWAYS_OURS {
+            let map: Vec<_> = (3..).zip(inherit.iter().map(|&fd| Some(fd))).collect();
+            let env = ChildEnv::with(env);
+            return self.start(exe, args, &map, &JobOpts::PLAIN, &env, libc::O_RDONLY);
+        }
+        #[cfg(all(unix, not(target_os = "linux")))]
         let mut status: Option<ExecStatus> = None;
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "linux")))]
         if !inherit.is_empty() {
             use std::os::unix::process::CommandExt as _;
             let n = inherit.len();
@@ -684,15 +695,9 @@ impl ChildTable {
         }
         // wolf-lang#896 (#682): last, the exec itself — never `execvp`'s shell,
         // and off glibc never `posix_spawn`'s ([`EXEC_ALWAYS_OURS`]).
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "linux")))]
         if hooked || EXEC_ALWAYS_OURS {
-            let child = ChildEnv {
-                empty: false,
-                changes: env
-                    .iter()
-                    .map(|(k, v)| (k.as_bytes(), Some(v.as_bytes())))
-                    .collect(),
-            };
+            let child = ChildEnv::with(env);
             if let Some(plan) = ExecPlan::new(exe, args, &child) {
                 match &status {
                     Some(told) => exec_last_telling(&mut cmd, plan, told.write_end()),
@@ -702,7 +707,7 @@ impl ChildTable {
         }
         crate::pidfd_absent::keep();
         let spawned = cmd.spawn();
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "linux")))]
         let spawned = match status {
             Some(told) => spawned.and_then(|child| told.read(child)),
             None => spawned,
@@ -840,7 +845,7 @@ impl ChildTable {
                 }
             }
         }
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             // wolf-lang#1578: without a fork where the child cannot tell.
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -852,6 +857,10 @@ impl ChildTable {
                     Err(e) => Err(spawn_refusal(&e)),
                 };
             }
+            self.start(exe, args, map, opts, env, libc::O_RDWR)
+        }
+        #[cfg(all(unix, not(target_os = "linux")))]
+        {
             use std::os::unix::process::CommandExt as _;
             let dir = opts.dir.unwrap_or(-1);
             let group = opts.group as libc::pid_t;
@@ -969,6 +978,41 @@ impl ChildTable {
                     self.children.push(Some(Kid::Spawned(child)));
                     Ok(h)
                 }
+            }
+        }
+    }
+
+    /// Start a program by [`crate::borrowed_start`] (`[os.proc.start]`).
+    /// `input` is how the null device is opened on 0 when `map` leaves 0 out.
+    /// A child the host will not make is `io`, whatever its number, and is
+    /// not started another way.
+    #[cfg(target_os = "linux")]
+    fn start(
+        &mut self,
+        exe: &str,
+        args: &[&str],
+        map: &[(InheritFd, Option<InheritFd>)],
+        opts: &JobOpts,
+        env: &ChildEnv<'_>,
+        input: libc::c_int,
+    ) -> Result<i64, ProcErr> {
+        use crate::borrowed_start::{Ask, Refusal, start};
+        let Some(plan) = ExecPlan::new(exe, args, env) else {
+            let nul = std::io::Error::from(std::io::ErrorKind::InvalidInput);
+            return Err(spawn_refusal(&nul));
+        };
+        let ask = Ask {
+            plan: &plan,
+            map,
+            opts,
+            input,
+        };
+        match start(&ask) {
+            Ok(pid) => Ok(self.adopt_forked(pid)),
+            Err(Refusal::Program(e)) => Err(spawn_refusal(&e)),
+            Err(Refusal::Child(e)) => {
+                crate::fs::os_error_record(&e);
+                Err("io")
             }
         }
     }
@@ -1327,6 +1371,18 @@ impl ChildEnv<'_> {
         empty: false,
         changes: Vec::new(),
     };
+
+    /// This process's environment with `additions`.
+    #[cfg(unix)]
+    fn with<'a>(additions: &'a [(&'a str, &'a str)]) -> ChildEnv<'a> {
+        ChildEnv {
+            empty: false,
+            changes: additions
+                .iter()
+                .map(|(k, v)| (k.as_bytes(), Some(v.as_bytes())))
+                .collect(),
+        }
+    }
 }
 
 /// One entry of `os_spawn_env`'s list: `NAME=VALUE` sets, `NAME` alone
@@ -1624,24 +1680,42 @@ impl ExecPlan {
     /// Returns only on failure, with the error the spawn answers. Only
     /// async-signal-safe calls (`execve`, the `errno` read) over arrays
     /// built before the fork.
+    #[cfg(not(target_os = "linux"))]
     fn exec(&self) -> std::io::Error {
+        // SAFETY: NUL-terminated strings and NULL-terminated pointer
+        // arrays, all the plan's own and alive.
+        std::io::Error::from_raw_os_error(self.run_with(|path, argv, envp| unsafe {
+            libc::execve(path, argv, envp);
+            *errno_loc()
+        }))
+    }
+
+    /// Hand each candidate, the words and the environment to `exec`, which
+    /// returns only on failure, with the host's number; the number the start
+    /// answers. No allocation and no panic: a child that borrows this memory
+    /// runs it (`crate::borrowed_start`).
+    pub(crate) fn run_with(
+        &self,
+        exec: impl Fn(
+            *const libc::c_char,
+            *const *const libc::c_char,
+            *const *const libc::c_char,
+        ) -> libc::c_int,
+    ) -> libc::c_int {
         let mut denied = false;
         for p in &self.paths {
-            // SAFETY: NUL-terminated strings and NULL-terminated pointer
-            // arrays, all the plan's own and alive.
-            unsafe { libc::execve(p.as_ptr(), self.argp.as_ptr(), self.envp.as_ptr()) };
-            let e = std::io::Error::last_os_error();
+            let e = exec(p.as_ptr(), self.argp.as_ptr(), self.envp.as_ptr());
             // #1283: a literal path's error stands; only a search skips.
             if self.literal {
                 return e;
             }
-            match e.raw_os_error() {
-                Some(libc::ENOENT | libc::ENOTDIR) => {}
-                Some(libc::EACCES) => denied = true,
+            match e {
+                libc::ENOENT | libc::ENOTDIR => {}
+                libc::EACCES => denied = true,
                 _ => return e,
             }
         }
-        std::io::Error::from_raw_os_error(if denied { libc::EACCES } else { libc::ENOENT })
+        if denied { libc::EACCES } else { libc::ENOENT }
     }
 }
 
@@ -1650,7 +1724,7 @@ impl ExecPlan {
 /// and the dispositions are in place when it runs, and the standard
 /// library's own exec is never reached (it runs only when this returns
 /// an error, which it reports instead).
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 pub(crate) fn exec_last(cmd: &mut Command, plan: ExecPlan) {
     use std::os::unix::process::CommandExt as _;
     // SAFETY: the hook calls only `execve` and reads `errno` over the
@@ -1662,7 +1736,7 @@ pub(crate) fn exec_last(cmd: &mut Command, plan: ExecPlan) {
 
 /// `exec_last` for a spawn that has placed descriptors: a failure goes to
 /// `report`, an [`ExecStatus`]'s, and the child ends there.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn exec_last_telling(cmd: &mut Command, plan: ExecPlan, report: InheritFd) {
     use std::os::unix::process::CommandExt as _;
     // SAFETY: as `exec_last`'s, with a `write` and an `_exit`.
@@ -1681,13 +1755,13 @@ fn exec_last_telling(cmd: &mut Command, plan: ExecPlan, report: InheritFd) {
 /// looks like. So such a child never reports through the library: this pipe
 /// is at a number the map does not name, whichever numbers it names, and
 /// closes by itself when the exec succeeds.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 struct ExecStatus {
     from_child: std::io::PipeReader,
     to_parent: std::os::fd::OwnedFd,
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 impl ExecStatus {
     /// A pipe whose writing end is at none of the numbers in `named`.
     fn clear_of(named: &[InheritFd]) -> std::io::Result<ExecStatus> {
