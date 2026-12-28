@@ -3028,4 +3028,134 @@ mod work_tests {
             large.reach_cache_words
         );
     }
+
+    /// `n` independently defined tokens crossing an early self-loop and a
+    /// shared `n`-block spine, with all loads before the stores and all
+    /// consumers in the terminal block (or followed by a shared post-store
+    /// tail when `post_tail` is true).
+    fn shared_live_ranges(n: usize, post_tail: bool) -> String {
+        use std::fmt::Write;
+        let mut text = String::from(
+            "fn @shared(bool, i64) -> i64 {\nb0(%c: bool, %x: i64):\n  %sz = iconst.i64 8\n",
+        );
+        for k in 0..n {
+            writeln!(text, "  %p{k}: ptr, %m{k}: mem.r{k} = stack.alloc %sz").unwrap();
+        }
+        text.push_str("  jmp b1\nb1:\n  br %c, b1, b2\n");
+        for k in 2..=n {
+            writeln!(text, "b{k}:\n  jmp b{}", k + 1).unwrap();
+        }
+        writeln!(text, "b{}:", n + 1).unwrap();
+        for k in 0..n {
+            writeln!(text, "  %l{k} = load.i64 %p{k}, %m{k}").unwrap();
+        }
+        writeln!(text, "  jmp b{}\nb{}:", n + 2, n + 2).unwrap();
+        for k in 0..n {
+            writeln!(text, "  %after{k}: mem.r{k} = store.i64 %x, %p{k}, %m{k}").unwrap();
+        }
+        if post_tail {
+            writeln!(text, "  jmp b{}", n + 3).unwrap();
+            for t in 0..n {
+                let cur = n + 3 + t;
+                if t + 1 < n {
+                    writeln!(text, "b{cur}:\n  jmp b{}", cur + 1).unwrap();
+                } else {
+                    writeln!(text, "b{cur}:\n  ret %x").unwrap();
+                }
+            }
+        } else {
+            text.push_str("  ret %x\n");
+        }
+        text.push_str("}\n");
+        text
+    }
+
+    /// `n` independently defined tokens crossing a shared `n`-block spine
+    /// before branching into two mutually exclusive consumer arms.
+    fn shared_live_ranges_exclusive_consumers(n: usize) -> String {
+        use std::fmt::Write;
+        let mut text = String::from(
+            "fn @shared_excl(bool, i64) -> i64 {\nb0(%c: bool, %x: i64):\n  %sz = iconst.i64 8\n",
+        );
+        for k in 0..n {
+            writeln!(text, "  %p{k}: ptr, %m{k}: mem.r{k} = stack.alloc %sz").unwrap();
+        }
+        text.push_str("  jmp b1\nb1:\n  br %c, b1, b2\n");
+        for k in 2..=n {
+            writeln!(text, "b{k}:\n  jmp b{}", k + 1).unwrap();
+        }
+        let left = n + 2;
+        let right = n + 3;
+        let join = n + 4;
+        writeln!(text, "b{}:\n  br %c, b{left}, b{right}", n + 1).unwrap();
+        writeln!(text, "b{left}:").unwrap();
+        for k in 0..n {
+            writeln!(text, "  %a{k}: mem.r{k} = store.i64 %x, %p{k}, %m{k}").unwrap();
+        }
+        writeln!(text, "  jmp b{join}").unwrap();
+        writeln!(text, "b{right}:").unwrap();
+        for k in 0..n {
+            writeln!(text, "  %b{k}: mem.r{k} = store.i64 %x, %p{k}, %m{k}").unwrap();
+        }
+        writeln!(text, "  jmp b{join}").unwrap();
+        for t in 0..n {
+            let cur = join + t;
+            if t + 1 < n {
+                writeln!(text, "b{cur}:\n  jmp b{}", cur + 1).unwrap();
+            } else {
+                writeln!(text, "b{cur}:\n  ret %x").unwrap();
+            }
+        }
+        text.push_str("}\n");
+        text
+    }
+
+    #[test]
+    fn shared_live_ranges_token_order_grows_linearly() {
+        for post_tail in [false, true] {
+            let run = |n: usize| {
+                let m = crate::parse_module(&shared_live_ranges(n, post_tail)).expect("parses");
+                let f = m.funcs.values().next().expect("one func");
+                verify_function_work(&m, f).expect("verifies")
+            };
+            let small = run(64);
+            let large = run(128);
+            assert!(
+                large.reach_steps * 4 <= small.reach_steps.max(1) * 9,
+                "shared live ranges (post_tail={post_tail}) must not quadruple token reachability steps (64: {}, 128: {})",
+                small.reach_steps,
+                large.reach_steps
+            );
+            assert!(
+                large.token_checks * 4 <= small.token_checks.max(1) * 9,
+                "shared live ranges (post_tail={post_tail}) must not quadruple token checks (64: {}, 128: {})",
+                small.token_checks,
+                large.token_checks
+            );
+        }
+    }
+
+    #[test]
+    fn shared_live_ranges_token_linearity_grows_linearly() {
+        let run = |n: usize| {
+            let m = crate::parse_module(&shared_live_ranges_exclusive_consumers(n))
+                .expect("parses");
+            let f = m.funcs.values().next().expect("one func");
+            verify_function_work(&m, f).expect("verifies")
+        };
+        let small = run(64);
+        let large = run(128);
+        assert!(
+            large.reach_steps * 4 <= small.reach_steps.max(1) * 9,
+            "shared live ranges with mutually exclusive consumers must not quadruple reachability steps (64: {}, 128: {})",
+            small.reach_steps,
+            large.reach_steps
+        );
+        assert!(
+            large.token_checks * 4 <= small.token_checks.max(1) * 9,
+            "shared live ranges with mutually exclusive consumers must not quadruple token checks (64: {}, 128: {})",
+            small.token_checks,
+            large.token_checks
+        );
+    }
 }
