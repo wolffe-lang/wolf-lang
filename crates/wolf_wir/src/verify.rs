@@ -17,8 +17,11 @@ use crate::entity::EntityRef;
 use crate::facts::{DerefSize, FactKind, Just, Theorem};
 use crate::ir::{Aux, Block, BlockCall, FuncId, Function, Inst, Module, Value, ValueDef};
 use crate::ops::{ForeignRole, IntCc, Opcode};
-use crate::print::{Canon, canonicalize, print_function, render_fact, render_inst, successors};
+use crate::print::{
+    Canon, block_succs, canonicalize, print_function, reachable_rpo, render_fact, render_inst,
+};
 use crate::types::TypeData;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 /// The rejection classes. One red test per class.
@@ -137,14 +140,29 @@ type VResult = Result<(), VerifyError>;
 struct Verifier<'a> {
     m: &'a Module,
     f: &'a Function,
-    canon: Canon,
-    /// inst -> (block, position within block).
-    place: HashMap<Inst, (Block, usize)>,
-    dom_steps: std::cell::Cell<usize>,
-    reach_steps: std::cell::Cell<usize>,
+    /// Reachable blocks in reverse postorder.
+    rpo: Vec<Block>,
+    /// inst.index() -> (block.as_u32(), position within block); u32::MAX = unplaced.
+    place: Vec<(u32, u32)>,
+    /// Dominator tree Euler tour (pre, post) indexed by Block::index(); populated by check_dominance.
+    dom_span: RefCell<Vec<(u32, u32)>>,
+    /// Cached reachability bitsets for `(from, avoid)` queries in token checks.
+    reach_cache: RefCell<HashMap<(Block, Block), Vec<u64>>>,
+    dom_steps: Cell<usize>,
+    reach_steps: Cell<usize>,
 }
 
 impl<'a> Verifier<'a> {
+    #[inline]
+    fn place_of(&self, inst: Inst) -> Option<(Block, usize)> {
+        let &(b, pos) = self.place.get(inst.index())?;
+        (b != u32::MAX).then_some((Block::new(b), pos as usize))
+    }
+
+    fn canon(&self) -> Canon {
+        canonicalize(self.f)
+    }
+
     fn fail(&self, class: ErrClass, msg: impl Into<String>) -> VerifyError {
         VerifyError {
             class,
@@ -155,15 +173,12 @@ impl<'a> Verifier<'a> {
     }
 
     fn at_inst(&self, inst: Inst) -> String {
+        let canon = self.canon();
         let block = self
-            .place
-            .get(&inst)
-            .map(|&(b, _)| self.canon.block(b))
+            .place_of(inst)
+            .map(|(b, _)| canon.block(b))
             .unwrap_or_else(|| "b?".into());
-        format!(
-            "{block}: `{}`",
-            render_inst(self.m, self.f, &self.canon, inst)
-        )
+        format!("{block}: `{}`", render_inst(self.m, self.f, &canon, inst))
     }
 
     fn ty(&self, v: Value) -> String {
@@ -176,23 +191,27 @@ impl<'a> Verifier<'a> {
         if self.f.layout.is_empty() {
             return Err(self.fail(ErrClass::Layout, "function has no blocks"));
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = vec![false; self.f.blocks.len()];
         for &b in &self.f.layout {
             if !self.f.blocks.contains(b) {
                 return Err(self.fail(ErrClass::Layout, "layout names a block that does not exist"));
             }
-            if !seen.insert(b) {
+            if seen[b.index()] {
                 return Err(self.fail(
                     ErrClass::Layout,
-                    format!("block {} appears twice in the layout", self.canon.block(b)),
+                    format!(
+                        "block {} appears twice in the layout",
+                        self.canon().block(b)
+                    ),
                 ));
             }
+            seen[b.index()] = true;
         }
         for b in self.f.blocks.keys() {
-            if !seen.contains(&b) {
+            if !seen[b.index()] {
                 return Err(self.fail(
                     ErrClass::Layout,
-                    format!("block {} is not in the layout", self.canon.block(b)),
+                    format!("block {} is not in the layout", self.canon().block(b)),
                 ));
             }
         }
@@ -223,7 +242,7 @@ impl<'a> Verifier<'a> {
             }
         }
         let entry = self.f.entry().expect("layout checked");
-        let params = self.f.vpool.get(self.f.blocks[entry].params);
+        let params = self.f.blocks[entry].params;
         if params.len() != sig.params.len() {
             return Err(self.fail(
                 ErrClass::EntrySig,
@@ -234,7 +253,7 @@ impl<'a> Verifier<'a> {
                 ),
             ));
         }
-        for (i, (&v, p)) in params.iter().zip(&sig.params).enumerate() {
+        for (i, (v, p)) in self.f.vpool.iter(params).zip(&sig.params).enumerate() {
             if self.f.value_ty(v) != p.ty {
                 return Err(self.fail(
                     ErrClass::EntrySig,
@@ -257,7 +276,7 @@ impl<'a> Verifier<'a> {
                     ErrClass::Terminator,
                     format!(
                         "block {} is empty (needs a terminator)",
-                        self.canon.block(b)
+                        self.canon().block(b)
                     ),
                 ));
             };
@@ -266,7 +285,7 @@ impl<'a> Verifier<'a> {
                     ErrClass::Terminator,
                     format!(
                         "block {} does not end with a terminator ({})",
-                        self.canon.block(b),
+                        self.canon().block(b),
                         self.at_inst(last)
                     ),
                 ));
@@ -303,27 +322,20 @@ impl<'a> Verifier<'a> {
     }
 
     fn check_reachability(&self) -> VResult {
-        // canonicalize() puts reachable blocks first, in RPO; anything
-        // it appended past the reachable set is an error.
-        let mut reachable = std::collections::HashSet::new();
-        if let Some(entry) = self.f.entry() {
-            let mut stack = vec![entry];
-            reachable.insert(entry);
-            while let Some(b) = stack.pop() {
-                for s in successors(self.f, b) {
-                    if self.f.blocks.contains(s) && reachable.insert(s) {
-                        stack.push(s);
-                    }
-                }
-            }
+        if self.rpo.len() == self.f.layout.len() {
+            return Ok(());
+        }
+        let mut reachable = vec![false; self.f.blocks.len()];
+        for &b in &self.rpo {
+            reachable[b.index()] = true;
         }
         for &b in &self.f.layout {
-            if !reachable.contains(&b) {
+            if !reachable[b.index()] {
                 return Err(self.fail(
                     ErrClass::Unreachable,
                     format!(
                         "block {} is unreachable from the entry",
-                        self.canon.block(b)
+                        self.canon().block(b)
                     ),
                 ));
             }
@@ -333,12 +345,14 @@ impl<'a> Verifier<'a> {
 
     // ---- types ---------------------------------------------------------
 
-    fn results(&self, inst: Inst) -> Vec<Value> {
-        self.f.vpool.get(self.f.insts[inst].results)
+    #[inline]
+    fn results(&self, inst: Inst) -> crate::entity::SmallList<Value> {
+        self.f.vpool.small(self.f.insts[inst].results)
     }
 
-    fn args(&self, inst: Inst) -> Vec<Value> {
-        self.f.vpool.get(self.f.insts[inst].args)
+    #[inline]
+    fn args(&self, inst: Inst) -> crate::entity::SmallList<Value> {
+        self.f.vpool.small(self.f.insts[inst].args)
     }
 
     fn type_err(&self, inst: Inst, msg: &str) -> VerifyError {
@@ -358,9 +372,10 @@ impl<'a> Verifier<'a> {
         }
     }
 
+    #[inline]
     fn expect_counts(&self, inst: Inst, nargs: usize, nresults: usize) -> VResult {
-        let a = self.args(inst).len();
-        let r = self.results(inst).len();
+        let a = self.f.insts[inst].args.len();
+        let r = self.f.insts[inst].results.len();
         if a != nargs {
             return Err(self.type_err(inst, &format!("expected {nargs} operand(s), found {a}")));
         }
@@ -380,28 +395,28 @@ impl<'a> Verifier<'a> {
                 ),
             ));
         }
-        let params = self.f.vpool.get(self.f.blocks[edge.block].params);
-        let args = self.f.vpool.get(edge.args);
+        let params = self.f.blocks[edge.block].params;
+        let args = edge.args;
         if params.len() != args.len() {
             return Err(self.fail(
                 ErrClass::BlockArgArity,
                 format!(
                     "{}: {} expects {} argument(s), {} passed",
                     self.at_inst(inst),
-                    self.canon.block(edge.block),
+                    self.canon().block(edge.block),
                     params.len(),
                     args.len()
                 ),
             ));
         }
-        for (i, (&p, &a)) in params.iter().zip(&args).enumerate() {
+        for (i, (p, a)) in self.f.vpool.iter(params).zip(self.f.vpool.iter(args)).enumerate() {
             if self.f.value_ty(p) != self.f.value_ty(a) {
                 return Err(self.fail(
                     ErrClass::BlockArgType,
                     format!(
                         "{}: argument {i} to {} has type {}, parameter wants {}",
                         self.at_inst(inst),
-                        self.canon.block(edge.block),
+                        self.canon().block(edge.block),
                         self.ty(a),
                         self.ty(p)
                     ),
@@ -787,7 +802,7 @@ impl<'a> Verifier<'a> {
                 if fields.len() != args.len() {
                     return Err(self.type_err(inst, "agg.make field count mismatch"));
                 }
-                for (&fty, &a) in fields.iter().zip(&args) {
+                for (&fty, &a) in fields.iter().zip(args.iter()) {
                     if fty != self.f.value_ty(a) {
                         return Err(self.type_err(inst, "agg.make field type mismatch"));
                     }
@@ -892,23 +907,29 @@ impl<'a> Verifier<'a> {
                 // each binds to the caller's actual region,
                 // CONSISTENTLY — the substitution is checked, and the
                 // successor results must come back under it.
-                let mut subst: HashMap<u32, crate::types::RegionId> = HashMap::new();
-                for (i, (p, &a)) in sig.params.iter().zip(&args).enumerate() {
+                let mut subst: Vec<(u32, crate::types::RegionId)> = Vec::new();
+                let mut succ_tokens: Vec<crate::types::TypeId> = Vec::new();
+                for (i, (p, &a)) in sig.params.iter().zip(args.iter()).enumerate() {
                     let aty = self.f.value_ty(a);
                     match (self.m.types.get(p.ty), self.m.types.get(aty)) {
                         (TypeData::Mem(f), TypeData::Mem(actual)) => {
                             let f = f.as_u32();
                             let actual = *actual;
-                            if let Some(&prev) = subst.get(&f)
+                            if let Some(&(_, prev)) = subst.iter().find(|&&(rf, _)| rf == f)
                                 && prev != actual
                             {
                                 return Err(call_err(format!(
                                     "token argument {i} binds `@{name}`'s formal region r{f} to {actual}, but it is already bound to {prev}",
                                 )));
                             }
-                            subst.insert(f, actual);
+                            subst.push((f, actual));
+                            succ_tokens.push(aty);
                         }
-                        _ if p.ty == aty => {}
+                        _ if p.ty == aty => {
+                            if matches!(self.m.types.get(p.ty), TypeData::Io) {
+                                succ_tokens.push(p.ty);
+                            }
+                        }
                         _ => {
                             return Err(call_err(format!(
                                 "argument {i} has type {}, `@{name}` wants {}",
@@ -918,37 +939,21 @@ impl<'a> Verifier<'a> {
                         }
                     }
                 }
-                let mut want: Vec<crate::types::TypeId> = sig.results.clone();
-                for p in &sig.params {
-                    match self.m.types.get(p.ty) {
-                        TypeData::Mem(f) => {
-                            let actual = subst
-                                .get(&f.as_u32())
-                                .copied()
-                                .expect("every token param was bound above");
-                            // The actual token type exists — the bound
-                            // argument carried it.
-                            let aty = args
-                                .iter()
-                                .map(|&a| self.f.value_ty(a))
-                                .find(|&t| {
-                                    matches!(self.m.types.get(t), TypeData::Mem(r) if *r == actual)
-                                })
-                                .expect("bound region came from an argument");
-                            want.push(aty);
-                        }
-                        TypeData::Io => want.push(p.ty),
-                        _ => {}
-                    }
-                }
-                if results.len() != want.len() {
+                let want_len = sig.results.len() + succ_tokens.len();
+                if results.len() != want_len {
                     return Err(call_err(format!(
                         "`@{name}` produces {} result(s) (declared results + successor tokens), {} bound",
-                        want.len(),
+                        want_len,
                         results.len()
                     )));
                 }
-                for (i, (&w, &r)) in want.iter().zip(&results).enumerate() {
+                for (i, (&w, &r)) in sig
+                    .results
+                    .iter()
+                    .chain(succ_tokens.iter())
+                    .zip(results.iter())
+                    .enumerate()
+                {
                     if w != self.f.value_ty(r) {
                         return Err(call_err(format!(
                             "result {i} has type {}, `@{name}` produces {}",
@@ -1029,7 +1034,7 @@ impl<'a> Verifier<'a> {
                         results.len()
                     )));
                 }
-                for (i, (&w, &r)) in sig.results.iter().zip(&results).enumerate() {
+                for (i, (&w, &r)) in sig.results.iter().zip(results.iter()).enumerate() {
                     if w != self.f.value_ty(r) {
                         return Err(call_err(format!(
                             "result {i} has type {}, the signature produces {}",
@@ -1069,7 +1074,7 @@ impl<'a> Verifier<'a> {
                         ),
                     ));
                 }
-                for (i, (&want, &a)) in sig.results.iter().zip(&args).enumerate() {
+                for (i, (&want, &a)) in sig.results.iter().zip(args.iter()).enumerate() {
                     if want != self.f.value_ty(a) {
                         return Err(self.type_err(
                             inst,
@@ -1347,133 +1352,152 @@ impl<'a> Verifier<'a> {
 
     fn check_dominance(&self) -> VResult {
         // Reachability already verified: every block is reachable, and
-        // canon.blocks is an RPO.
-        let rpo = &self.canon.blocks;
-        let mut rpo_num: HashMap<Block, usize> = HashMap::new();
+        // `self.rpo` is an RPO.
+        let rpo = &self.rpo;
+        let nb = self.f.blocks.len();
+        let mut rpo_num = vec![usize::MAX; nb];
         for (i, &b) in rpo.iter().enumerate() {
-            rpo_num.insert(b, i);
+            rpo_num[b.index()] = i;
         }
-        let mut preds: HashMap<Block, Vec<Block>> = HashMap::new();
+        let mut preds: Vec<Vec<usize>> = vec![Vec::new(); nb];
         for &b in rpo {
-            for s in successors(self.f, b) {
-                preds.entry(s).or_default().push(b);
+            let bi = b.index();
+            let (n, succs) = block_succs(self.f, b);
+            for &s in &succs[..n] {
+                preds[s.index()].push(bi);
             }
         }
-        let entry = self.f.entry().expect("layout checked");
-        // Cooper–Harvey–Kennedy iterative idoms over RPO numbers.
-        let mut idom: HashMap<Block, Block> = HashMap::new();
-        idom.insert(entry, entry);
+        let entry = self.f.entry().expect("layout checked").index();
+        // Cooper–Harvey–Kennedy iterative idoms over dense block indices.
+        let mut idom = vec![usize::MAX; nb];
+        idom[entry] = entry;
         let mut changed = true;
         while changed {
             changed = false;
             for &b in rpo.iter().skip(1) {
-                let plist = preds.get(&b).cloned().unwrap_or_default();
-                let mut new_idom: Option<Block> = None;
-                for &p in &plist {
-                    if !idom.contains_key(&p) {
+                let bi = b.index();
+                let mut new_idom = usize::MAX;
+                for &p in &preds[bi] {
+                    if idom[p] == usize::MAX {
                         continue;
                     }
-                    new_idom = Some(match new_idom {
-                        None => p,
-                        Some(cur) => intersect(&idom, &rpo_num, cur, p),
-                    });
+                    new_idom = if new_idom == usize::MAX {
+                        p
+                    } else {
+                        intersect_dense(&idom, &rpo_num, new_idom, p)
+                    };
                 }
-                if let Some(ni) = new_idom
-                    && idom.get(&b) != Some(&ni)
-                {
-                    idom.insert(b, ni);
+                if new_idom != usize::MAX && idom[bi] != new_idom {
+                    idom[bi] = new_idom;
                     changed = true;
                 }
             }
         }
-        let dominates = |a: Block, b: Block| -> bool {
-            let mut cur = b;
-            loop {
-                self.dom_steps.set(self.dom_steps.get() + 1);
-                if cur == a {
-                    return true;
-                }
-                let up = *idom.get(&cur).expect("reachable");
-                if up == cur {
-                    return false;
-                }
-                cur = up;
+        // Build Euler tour (pre, post) spans over the dominator tree for O(1) dominance queries.
+        let mut kids: Vec<Vec<usize>> = vec![Vec::new(); nb];
+        for (bi, &d) in idom.iter().enumerate() {
+            if d != usize::MAX && bi != d {
+                kids[d].push(bi);
             }
+        }
+        let mut span = vec![(0u32, 0u32); nb];
+        let mut clock = 0u32;
+        let mut stack: Vec<(usize, usize)> = vec![(entry, 0)];
+        span[entry].0 = clock;
+        while let Some(top) = stack.last_mut() {
+            let (b, next) = (top.0, top.1);
+            if next < kids[b].len() {
+                let c = kids[b][next];
+                top.1 += 1;
+                clock += 1;
+                span[c].0 = clock;
+                stack.push((c, 0));
+            } else {
+                clock += 1;
+                span[b].1 = clock;
+                stack.pop();
+            }
+        }
+        let dominates = |a: Block, b: Block| -> bool {
+            self.dom_steps.set(self.dom_steps.get() + 1);
+            if a == b {
+                return true;
+            }
+            let (apre, apost) = span[a.index()];
+            let (bpre, bpost) = span[b.index()];
+            apre < bpre && bpost < apost
         };
-        // Check every use.
+        let check_use = |b: Block, pos: usize, inst: Inst, v: Value| -> VResult {
+            let ok = match self.f.values[v].def {
+                ValueDef::Param(db, di) => {
+                    self.f.vpool.get_at(self.f.blocks[db].params, di as usize) == Some(v)
+                        && dominates(db, b)
+                }
+                ValueDef::Result(di, _) => match self.place_of(di) {
+                    Some((db, dk)) => {
+                        if db == b {
+                            dk < pos
+                        } else {
+                            dominates(db, b)
+                        }
+                    }
+                    None => false,
+                },
+            };
+            if !ok {
+                return Err(self.fail(
+                    ErrClass::Dominance,
+                    format!(
+                        "{}: {} is not dominated by its definition",
+                        self.at_inst(inst),
+                        self.canon().value(v)
+                    ),
+                ));
+            }
+            Ok(())
+        };
+        // Check every use without allocating a per-instruction Vec.
         for &b in rpo {
             for (pos, &inst) in self.f.blocks[b].insts.iter().enumerate() {
-                let mut uses = self.args(inst);
-                match self.f.insts[inst].aux {
-                    Aux::Jump(e) => uses.extend(self.f.vpool.get(e.args)),
+                let data = &self.f.insts[inst];
+                for v in self.f.vpool.iter(data.args) {
+                    check_use(b, pos, inst, v)?;
+                }
+                match data.aux {
+                    Aux::Jump(e) => {
+                        for v in self.f.vpool.iter(e.args) {
+                            check_use(b, pos, inst, v)?;
+                        }
+                    }
                     Aux::Br(t, e) => {
-                        uses.extend(self.f.vpool.get(t.args));
-                        uses.extend(self.f.vpool.get(e.args));
+                        for v in self.f.vpool.iter(t.args) {
+                            check_use(b, pos, inst, v)?;
+                        }
+                        for v in self.f.vpool.iter(e.args) {
+                            check_use(b, pos, inst, v)?;
+                        }
                     }
                     _ => {}
                 }
-                for v in uses {
-                    let ok = match self.f.values[v].def {
-                        // A value's `def` records where it was BORN, and
-                        // for a block parameter that record survives the
-                        // parameter's removal — the Braun trivial-φ test
-                        // drops params, and a use the rewrite missed
-                        // would otherwise pass a dominance test against
-                        // a slot nothing occupies any more (`810973c`, #66:
-                        // exactly that reached the printer, which named
-                        // the value and could not define it). So require
-                        // the parameter to still BE the block's
-                        // parameter at that index.
-                        ValueDef::Param(db, di) => {
-                            self.f.block_params(db).get(di as usize) == Some(&v) && dominates(db, b)
-                        }
-                        ValueDef::Result(di, _) => match self.place.get(&di) {
-                            Some(&(db, dk)) => {
-                                if db == b {
-                                    dk < pos
-                                } else {
-                                    dominates(db, b)
-                                }
-                            }
-                            None => false,
-                        },
-                    };
-                    if !ok {
-                        return Err(self.fail(
-                            ErrClass::Dominance,
-                            format!(
-                                "{}: {} is not dominated by its definition",
-                                self.at_inst(inst),
-                                self.canon.value(v)
-                            ),
-                        ));
-                    }
-                }
             }
         }
+        *self.dom_span.borrow_mut() = span;
         Ok(())
     }
 
     // ---- token linearity ----------------------------------------------
 
-    /// The token operands `inst` CONSUMES (the chain is a spine):
-    /// store's token, call's token args, the memory family's token, and
-    /// token values passed along branch edges.
-    fn consumed_tokens(&self, inst: Inst) -> Vec<Value> {
+    /// Visit the distinct token operands `inst` CONSUMES without heap
+    /// allocation on non-token-consuming instructions.
+    fn for_each_consumed_token(&self, inst: Inst, mut f: impl FnMut(Value) -> VResult) -> VResult {
         let data = &self.f.insts[inst];
-        let args = self.f.vpool.get(data.args);
         let is_tok = |v: Value| self.m.types.is_token(self.f.value_ty(v));
-        let mut out = Vec::new();
         match data.op {
-            Opcode::Store => {
-                if let Some(&tok) = args.get(2) {
-                    out.push(tok);
-                }
-            }
-            Opcode::Call => out.extend(args.iter().copied().filter(|&a| is_tok(a))),
-            Opcode::RegionAlloc => {
-                if let Some(&tok) = args.get(2) {
-                    out.push(tok);
+            Opcode::Store | Opcode::RegionAlloc => {
+                if let Some(tok) = self.f.vpool.get_at(data.args, 2)
+                    && is_tok(tok)
+                {
+                    f(tok)?;
                 }
             }
             Opcode::RegionFree
@@ -1482,47 +1506,57 @@ impl<'a> Verifier<'a> {
             | Opcode::SyncFreeze
             | Opcode::VaArg
             | Opcode::VaEnd => {
-                if let Some(&tok) = args.get(1) {
-                    out.push(tok);
+                if let Some(tok) = self.f.vpool.get_at(data.args, 1)
+                    && is_tok(tok)
+                {
+                    f(tok)?;
                 }
             }
-            _ => match data.aux {
-                Aux::Jump(e) => {
-                    out.extend(self.f.vpool.get(e.args).into_iter().filter(|&a| is_tok(a)));
+            Opcode::Call => {
+                let mut seen: Vec<Value> = Vec::new();
+                for a in self.f.vpool.iter(data.args) {
+                    if is_tok(a) && !seen.contains(&a) {
+                        seen.push(a);
+                        f(a)?;
+                    }
                 }
-                Aux::Br(t, e) => {
-                    out.extend(
-                        self.f
-                            .vpool
-                            .get(t.args)
-                            .into_iter()
-                            .chain(self.f.vpool.get(e.args))
-                            .filter(|&a| is_tok(a)),
-                    );
+            }
+            Opcode::Jmp => {
+                if let Aux::Jump(e) = data.aux {
+                    let mut seen: Vec<Value> = Vec::new();
+                    for a in self.f.vpool.iter(e.args) {
+                        if is_tok(a) && !seen.contains(&a) {
+                            seen.push(a);
+                            f(a)?;
+                        }
+                    }
                 }
-                _ => {}
-            },
+            }
+            Opcode::Br => {
+                if let Aux::Br(t, e) = data.aux {
+                    // A `br` may pass one token along BOTH its edges — dedupe within the inst.
+                    let mut seen: Vec<Value> = Vec::new();
+                    for a in self.f.vpool.iter(t.args).chain(self.f.vpool.iter(e.args)) {
+                        if is_tok(a) && !seen.contains(&a) {
+                            seen.push(a);
+                            f(a)?;
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
-        out.retain(|&v| is_tok(v));
-        out
+        Ok(())
     }
 
-    /// Where `inst`'s consumption of `tok` is LOCATED: `Some(targets)`
-    /// when the only consuming positions are branch-edge arguments —
-    /// the consumption happens ON those edges, iff one is taken — and
-    /// `None` for operand consumption (store, call, the memory
-    /// family), which happens whenever the instruction executes. The
-    /// c05 closeout states linearity per-path over EDGES (the same
-    /// `region.free` on the normal and the error edge is legal);
-    /// locating a terminator's edge-arg consumption at the branch
-    /// instruction instead put it BEFORE the edge decision and
-    /// rejected valid loop-closed token routing (s119/#142: the
-    /// header `br` passes the current token to the exit target while
-    /// the body arm consumes it — mutually exclusive per activation).
-    fn consuming_edge_targets(&self, inst: Inst, tok: Value) -> Option<Vec<Block>> {
+    /// Where `inst`'s consumption of `tok` is LOCATED: `Some((len, targets))`
+    /// when the only consuming positions are branch-edge arguments, or `None`
+    /// for operand consumption.
+    fn consuming_edge_targets(&self, inst: Inst, tok: Value) -> Option<(usize, [Block; 2])> {
         let carries = |args: crate::entity::EntityList<Value>| {
-            self.f.vpool.get(args).into_iter().any(|a| a == tok)
+            self.f.vpool.iter(args).any(|a| a == tok)
         };
+        let dummy = Block::new(0);
         match self.f.insts[inst].op {
             Opcode::Store
             | Opcode::Call
@@ -1530,71 +1564,49 @@ impl<'a> Verifier<'a> {
             | Opcode::RegionFree
             | Opcode::RcDup
             | Opcode::RcDrop
-            | Opcode::SyncFreeze => None,
+            | Opcode::SyncFreeze
+            | Opcode::VaArg
+            | Opcode::VaEnd => None,
             _ => match self.f.insts[inst].aux {
-                Aux::Jump(e) => carries(e.args).then(|| vec![e.block]),
+                Aux::Jump(e) => carries(e.args).then_some((1, [e.block, dummy])),
                 Aux::Br(t, e) => {
-                    let mut v = Vec::new();
+                    let mut len = 0usize;
+                    let mut out = [dummy, dummy];
                     if carries(t.args) {
-                        v.push(t.block);
+                        out[len] = t.block;
+                        len += 1;
                     }
                     if carries(e.args) {
-                        v.push(e.block);
+                        out[len] = e.block;
+                        len += 1;
                     }
-                    (!v.is_empty()).then_some(v)
+                    (len > 0).then_some((len, out))
                 }
                 _ => None,
             },
         }
     }
 
-    /// Can consumption site A be FOLLOWED by point `b_block` on one
-    /// path that never re-enters `def` (re-entering re-defines the
-    /// value — loop-carried tokens are per-iteration instances)?
-    /// Operand consumption sits at its whole block; edge consumption
-    /// sits at the taken edge's target, so the path starts THERE — an
-    /// edge into `def` itself feeds the redefinition and follows
-    /// nothing.
     fn consumption_then(
         &self,
         a_block: Block,
-        a_edges: &Option<Vec<Block>>,
+        a_edges: Option<(usize, [Block; 2])>,
         b_block: Block,
         def: Block,
     ) -> bool {
         match a_edges {
             None => a_block == b_block || self.reaches_avoiding(a_block, b_block, def),
-            Some(ts) => ts
+            Some((len, ts)) => ts[..len]
                 .iter()
                 .any(|&t| t != def && (t == b_block || self.reaches_avoiding(t, b_block, def))),
         }
     }
 
     fn check_tokens(&self) -> VResult {
-        // Linearity is PER PATH: a token value may have several
-        // consumers when they sit on mutually exclusive CFG paths —
-        // defer/errdefer duplication puts the same `region.free` on
-        // the normal edge AND the error edge. What stays rejected:
-        // two consumers where one can REACH the other (sequential
-        // double-consumption), including two in one block. Reaching
-        // through the value's defining block does not count — re-
-        // entering the def re-defines the value (loop-carried tokens
-        // are per-iteration instances), same rule as `token-order`.
-        // A consumer that consumes via branch-edge arguments sits ON
-        // its edges, not at the branch ([`Self::consuming_edge_targets`]).
         let mut consumed: HashMap<Value, Vec<Inst>> = HashMap::new();
         for &b in &self.f.layout {
             for &inst in &self.f.blocks[b].insts {
-                let mut toks = self.consumed_tokens(inst);
-                // A `br` may pass one token along BOTH its edges (each
-                // arm owns it; only one edge runs) — dedupe within the
-                // instruction.
-                toks.sort_by_key(|v| v.as_u32());
-                toks.dedup();
-                for tok in toks {
-                    // Frozen tokens (sync.freeze results) are read-only
-                    // forever: consuming one is unrepresentable
-                    // mutation/free of frozen data.
+                self.for_each_consumed_token(inst, |tok| {
                     if let ValueDef::Result(di, _) = self.f.values[tok].def
                         && self.f.insts[di].op == Opcode::SyncFreeze
                     {
@@ -1602,14 +1614,15 @@ impl<'a> Verifier<'a> {
                             ErrClass::FrozenToken,
                             format!(
                                 "frozen token {} (from {}) used in a consuming position: {}",
-                                self.canon.value(tok),
+                                self.canon().value(tok),
                                 self.at_inst(di),
                                 self.at_inst(inst)
                             ),
                         ));
                     }
                     consumed.entry(tok).or_default().push(inst);
-                }
+                    Ok(())
+                })?;
             }
         }
         for (&tok, insts) in &consumed {
@@ -1619,22 +1632,18 @@ impl<'a> Verifier<'a> {
             let def_block = self.def_block_of(tok);
             for (i, &a) in insts.iter().enumerate() {
                 for &b in &insts[i + 1..] {
-                    let &(ab, _) = self.place.get(&a).expect("placed");
-                    let &(bb, _) = self.place.get(&b).expect("placed");
+                    let (ab, _) = self.place_of(a).expect("placed");
+                    let (bb, _) = self.place_of(b).expect("placed");
                     let ea = self.consuming_edge_targets(a, tok);
                     let eb = self.consuming_edge_targets(b, tok);
-                    // One block runs top to bottom: two OPERAND
-                    // consumers in it always both execute; an edge
-                    // consumer follows everything in its block, and is
-                    // followed only by its taken edge's target.
-                    let sequential = self.consumption_then(ab, &ea, bb, def_block)
-                        || self.consumption_then(bb, &eb, ab, def_block);
+                    let sequential = self.consumption_then(ab, ea, bb, def_block)
+                        || self.consumption_then(bb, eb, ab, def_block);
                     if sequential {
                         return Err(self.fail(
                             ErrClass::TokenLinearity,
                             format!(
                                 "effect token {} consumed twice on one path: by {} and by {}",
-                                self.canon.value(tok),
+                                self.canon().value(tok),
                                 self.at_inst(a),
                                 self.at_inst(b)
                             ),
@@ -1650,59 +1659,40 @@ impl<'a> Verifier<'a> {
     fn def_block_of(&self, v: Value) -> Block {
         match self.f.values[v].def {
             ValueDef::Param(db, _) => db,
-            ValueDef::Result(di, _) => self.place.get(&di).map(|&(db, _)| db).expect("placed"),
+            ValueDef::Result(di, _) => self.place_of(di).map(|(db, _)| db).expect("placed"),
         }
     }
 
     /// No read of a token value at a point reachable AFTER its
-    /// consumption without passing through the value's (re)definition —
-    /// this is what makes load-after-`region.free` (and any stale-token
-    /// read) a structural rejection, not a runtime hope.
+    /// consumption without passing through the value's (re)definition.
     fn check_token_order(&self, consumed: &HashMap<Value, Vec<Inst>>) -> VResult {
         for &b in &self.f.layout {
             for (pos, &inst) in self.f.blocks[b].insts.iter().enumerate() {
                 if self.f.insts[inst].op != Opcode::Load {
                     continue;
                 }
-                let args = self.args(inst);
-                let Some(&tok) = args.get(1) else { continue };
+                let Some(tok) = self.f.vpool.get_at(self.f.insts[inst].args, 1) else {
+                    continue;
+                };
                 let Some(consumers) = consumed.get(&tok) else {
                     continue;
                 };
                 let def_block = self.def_block_of(tok);
                 for &consumer in consumers {
-                    let &(cb, cpos) = self.place.get(&consumer).expect("placed");
+                    let (cb, cpos) = self.place_of(consumer).expect("placed");
                     let bad = match self.consuming_edge_targets(consumer, tok) {
-                        Some(ts) => {
-                            // Edge consumption: the token dies ON the
-                            // taken edge, so only reads at or past the
-                            // edge's target are stale — reads in the
-                            // branch's own block precede the decision.
-                            // An edge into the defining block feeds the
-                            // redefinition.
-                            ts.iter().any(|&t| {
-                                t != def_block && (t == b || self.reaches_avoiding(t, b, def_block))
-                            })
-                        }
-                        None if cb == b => {
-                            // Same block: a read after the consume is stale
-                            // (within one block the value is never redefined).
-                            cpos < pos
-                        }
-                        None => {
-                            // The consumer's block reaches the reader's block
-                            // without re-entering the token's defining block
-                            // (re-entering redefines the value — loop-carried
-                            // tokens are per-iteration instances).
-                            self.reaches_avoiding(cb, b, def_block)
-                        }
+                        Some((len, ts)) => ts[..len].iter().any(|&t| {
+                            t != def_block && (t == b || self.reaches_avoiding(t, b, def_block))
+                        }),
+                        None if cb == b => cpos < pos,
+                        None => self.reaches_avoiding(cb, b, def_block),
                     };
                     if bad {
                         return Err(self.fail(
                             ErrClass::TokenOrder,
                             format!(
                                 "token {} is read by {} after being consumed by {} — no live token, no loads",
-                                self.canon.value(tok),
+                                self.canon().value(tok),
                                 self.at_inst(inst),
                                 self.at_inst(consumer)
                             ),
@@ -1715,28 +1705,54 @@ impl<'a> Verifier<'a> {
     }
 
     /// Is `to` reachable from `from`'s successors along paths that
-    /// never pass through `avoid`?
+    /// never pass through `avoid`? Cached per `(from, avoid)` as a
+    /// dense block bitset so repeated queries against one consumer cost O(1).
     fn reaches_avoiding(&self, from: Block, to: Block, avoid: Block) -> bool {
-        let mut seen = std::collections::HashSet::new();
-        let mut stack: Vec<Block> = successors(self.f, from)
-            .into_iter()
-            .filter(|&s| s != avoid)
-            .collect();
-        while let Some(b) = stack.pop() {
-            self.reach_steps.set(self.reach_steps.get() + 1);
-            if !seen.insert(b) {
-                continue;
-            }
-            if b == to {
-                return true;
-            }
-            for s in successors(self.f, b) {
-                if s != avoid && !seen.contains(&s) {
-                    stack.push(s);
+        let (n0, succs0) = block_succs(self.f, from);
+        if n0 == 0 {
+            return false;
+        }
+        if n0 == 1 && succs0[0] == avoid {
+            return false;
+        }
+        let key = (from, avoid);
+        let to_idx = to.index();
+        let word = to_idx >> 6;
+        let bit = 1u64 << (to_idx & 63);
+        let mut cache = self.reach_cache.borrow_mut();
+        let bits = cache.entry(key).or_insert_with(|| {
+            let nb = self.f.blocks.len();
+            let mut bits = vec![0u64; (nb + 63) >> 6];
+            let mut stack: Vec<Block> = Vec::new();
+            for &s in &succs0[..n0] {
+                if s != avoid {
+                    let idx = s.index();
+                    let w = idx >> 6;
+                    let m = 1u64 << (idx & 63);
+                    if bits[w] & m == 0 {
+                        bits[w] |= m;
+                        stack.push(s);
+                    }
                 }
             }
-        }
-        false
+            while let Some(b) = stack.pop() {
+                self.reach_steps.set(self.reach_steps.get() + 1);
+                let (n, succs) = block_succs(self.f, b);
+                for &s in &succs[..n] {
+                    if s != avoid {
+                        let idx = s.index();
+                        let w = idx >> 6;
+                        let m = 1u64 << (idx & 63);
+                        if bits[w] & m == 0 {
+                            bits[w] |= m;
+                            stack.push(s);
+                        }
+                    }
+                }
+            }
+            bits
+        });
+        (bits[word] & bit) != 0
     }
 
     /// One token ROOT per region: a region's token chain begins at
@@ -1744,43 +1760,50 @@ impl<'a> Verifier<'a> {
     /// `stack.alloc` — two roots would let unrelated chains forge each
     /// other's provenance.
     fn check_region_roots(&self) -> VResult {
-        let mut roots: HashMap<u32, String> = HashMap::new();
+        #[derive(Clone, Copy)]
+        enum RootLoc {
+            EntryParam(Value),
+            Inst(Inst),
+        }
+        let describe = |loc: RootLoc| match loc {
+            RootLoc::EntryParam(v) => format!("entry parameter {}", self.canon().value(v)),
+            RootLoc::Inst(i) => self.at_inst(i),
+        };
+        let mut roots: HashMap<u32, RootLoc> = HashMap::new();
         let entry = self.f.entry().expect("layout checked");
-        for &v in &self.f.vpool.get(self.f.blocks[entry].params) {
+        for v in self.f.vpool.iter(self.f.blocks[entry].params) {
             if let TypeData::Mem(r) = self.m.types.get(self.f.value_ty(v))
-                && let Some(prev) = roots.insert(
-                    r.as_u32(),
-                    format!("entry parameter {}", self.canon.value(v)),
-                )
+                && let Some(prev) = roots.insert(r.as_u32(), RootLoc::EntryParam(v))
             {
                 return Err(self.fail(
                     ErrClass::RegionRoot,
-                    format!("region {r} has two token roots: {prev} and another entry parameter"),
+                    format!(
+                        "region {r} has two token roots: {} and another entry parameter",
+                        describe(prev)
+                    ),
                 ));
             }
         }
         for &b in &self.f.layout {
             for &inst in &self.f.blocks[b].insts {
                 let op = self.f.insts[inst].op;
-                // `region.foreign` roots with its ONLY result; the
-                // allocating roots root with their second.
                 let tok_ix = match op {
                     Opcode::RegionNew | Opcode::StackAlloc => 1,
                     Opcode::RegionForeign => 0,
                     _ => continue,
                 };
-                let results = self.results(inst);
-                let Some(&tok) = results.get(tok_ix) else {
+                let Some(tok) = self.f.vpool.get_at(self.f.insts[inst].results, tok_ix) else {
                     continue;
                 };
                 let TypeData::Mem(r) = self.m.types.get(self.f.value_ty(tok)) else {
-                    continue; // ill-typed; the type check reports it
+                    continue;
                 };
-                if let Some(prev) = roots.insert(r.as_u32(), self.at_inst(inst)) {
+                if let Some(prev) = roots.insert(r.as_u32(), RootLoc::Inst(inst)) {
                     return Err(self.fail(
                         ErrClass::RegionRoot,
                         format!(
-                            "region {r} has two token roots: {prev} and {}",
+                            "region {r} has two token roots: {} and {}",
+                            describe(prev),
                             self.at_inst(inst)
                         ),
                     ));
@@ -1924,12 +1947,12 @@ impl<'a> Verifier<'a> {
         }
         // Dominance: the unique br on the guard's taken edge.
         let mut takens: Vec<(Block, Block)> = Vec::new();
-        for &bb in &self.canon.blocks {
+        for &bb in &self.rpo {
             let Some(&term) = self.f.blocks[bb].insts.last() else {
                 continue;
             };
             if self.f.insts[term].op == Opcode::Br
-                && self.args(term).first() == Some(&c)
+                && self.f.vpool.first(self.f.insts[term].args) == Some(c)
                 && let Aux::Br(t, _) = self.f.insts[term].aux
             {
                 takens.push((bb, t.block));
@@ -1943,8 +1966,9 @@ impl<'a> Verifier<'a> {
             ));
         };
         let mut preds: Vec<Block> = Vec::new();
-        for &bb in &self.canon.blocks {
-            for sc in successors(self.f, bb) {
+        for &bb in &self.rpo {
+            let (n, succs) = block_succs(self.f, bb);
+            for &sc in &succs[..n] {
                 if sc == taken && !preds.contains(&bb) {
                     preds.push(bb);
                 }
@@ -1960,28 +1984,17 @@ impl<'a> Verifier<'a> {
         let def_block = |v: Value| -> Option<Block> {
             match self.f.values[v].def {
                 ValueDef::Param(bb, _) => Some(bb),
-                ValueDef::Result(ii, _) => self
-                    .canon
-                    .blocks
-                    .iter()
-                    .copied()
-                    .find(|&bb| self.f.blocks[bb].insts.contains(&ii)),
+                ValueDef::Result(ii, _) => self.place_of(ii).map(|(bb, _)| bb),
             }
         };
-        let idom = self.idoms();
-        let dominates = |x: Block, mut y: Block| -> bool {
-            loop {
-                if y == x {
-                    return true;
-                }
-                let Some(&up) = idom.get(&y) else {
-                    return false;
-                };
-                if up == y {
-                    return false;
-                }
-                y = up;
+        let span = self.dom_span.borrow();
+        let dominates = |x: Block, y: Block| -> bool {
+            if x == y {
+                return true;
             }
+            let (xpre, xpost) = span[x.index()];
+            let (ypre, ypost) = span[y.index()];
+            xpre < ypre && ypost < xpost
         };
         for subj in [a, b] {
             let Some(db) = def_block(subj) else {
@@ -2002,52 +2015,6 @@ impl<'a> Verifier<'a> {
         Ok(())
     }
 
-    /// Iterative idoms over the canon RPO (Cooper–Harvey–Kennedy), for
-    /// the fact checks — the dominance walk recomputes them only when
-    /// a guard-justified fact is present.
-    fn idoms(&self) -> HashMap<Block, Block> {
-        let rpo = &self.canon.blocks;
-        let mut rpo_num: HashMap<Block, usize> = HashMap::new();
-        for (i, &bb) in rpo.iter().enumerate() {
-            rpo_num.insert(bb, i);
-        }
-        let mut preds: HashMap<Block, Vec<Block>> = HashMap::new();
-        for &bb in rpo {
-            for sc in successors(self.f, bb) {
-                preds.entry(sc).or_default().push(bb);
-            }
-        }
-        let Some(entry) = self.f.entry() else {
-            return HashMap::new();
-        };
-        let mut idom: HashMap<Block, Block> = HashMap::new();
-        idom.insert(entry, entry);
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for &bb in rpo.iter().skip(1) {
-                let plist = preds.get(&bb).cloned().unwrap_or_default();
-                let mut new_idom: Option<Block> = None;
-                for &pp in &plist {
-                    if !idom.contains_key(&pp) {
-                        continue;
-                    }
-                    new_idom = Some(match new_idom {
-                        None => pp,
-                        Some(cur) => intersect(&idom, &rpo_num, cur, pp),
-                    });
-                }
-                if let Some(ni) = new_idom
-                    && idom.get(&bb) != Some(&ni)
-                {
-                    idom.insert(bb, ni);
-                    changed = true;
-                }
-            }
-        }
-        idom
-    }
-
     /// Is `v` equal to `base`, or derived from it through `ptr.off`
     /// steps (structural provenance inheritance)?
     fn derived_from(&self, mut v: Value, base: Value) -> bool {
@@ -2057,7 +2024,7 @@ impl<'a> Verifier<'a> {
             }
             match self.f.values[v].def {
                 ValueDef::Result(di, 0) if self.f.insts[di].op == Opcode::PtrOff => {
-                    v = self.args(di)[0];
+                    v = self.f.vpool.at(self.f.insts[di].args, 0);
                 }
                 _ => return false,
             }
@@ -2066,7 +2033,8 @@ impl<'a> Verifier<'a> {
     }
 
     fn fact_fail(&self, class: ErrClass, fact: crate::facts::FactId, msg: &str) -> VerifyError {
-        let rendered = render_fact(&self.canon, &self.f.facts[fact]);
+        let canon = self.canon();
+        let rendered = render_fact(&canon, &self.f.facts[fact]);
         self.fail(class, format!("`{rendered}`: {msg}"))
     }
 
@@ -2404,18 +2372,13 @@ impl<'a> Verifier<'a> {
     }
 }
 
-fn intersect(
-    idom: &HashMap<Block, Block>,
-    rpo_num: &HashMap<Block, usize>,
-    mut a: Block,
-    mut b: Block,
-) -> Block {
+fn intersect_dense(idom: &[usize], rpo_num: &[usize], mut a: usize, mut b: usize) -> usize {
     while a != b {
-        while rpo_num[&a] > rpo_num[&b] {
-            a = idom[&a];
+        while rpo_num[a] > rpo_num[b] {
+            a = idom[a];
         }
-        while rpo_num[&b] > rpo_num[&a] {
-            b = idom[&b];
+        while rpo_num[b] > rpo_num[a] {
+            b = idom[b];
         }
     }
     a
@@ -2427,20 +2390,25 @@ pub fn verify_function(m: &Module, f: &Function) -> VResult {
 }
 
 fn verify_function_work(m: &Module, f: &Function) -> Result<(usize, usize), VerifyError> {
-    let canon = canonicalize(f);
-    let mut place: HashMap<Inst, (Block, usize)> = HashMap::new();
+    let rpo = reachable_rpo(f);
+    let mut place = vec![(u32::MAX, 0u32); f.insts.len()];
     for b in f.blocks.keys() {
+        let bid = b.as_u32();
         for (k, &inst) in f.blocks[b].insts.iter().enumerate() {
-            place.insert(inst, (b, k));
+            if let Some(slot) = place.get_mut(inst.index()) {
+                *slot = (bid, k as u32);
+            }
         }
     }
     let v = Verifier {
         m,
         f,
-        canon,
+        rpo,
         place,
-        dom_steps: std::cell::Cell::new(0),
-        reach_steps: std::cell::Cell::new(0),
+        dom_span: RefCell::new(Vec::new()),
+        reach_cache: RefCell::new(HashMap::new()),
+        dom_steps: Cell::new(0),
+        reach_steps: Cell::new(0),
     };
     v.check_layout()?;
     v.check_entry_sig()?;
@@ -2459,63 +2427,89 @@ fn verify_function_work(m: &Module, f: &Function) -> Result<(usize, usize), Veri
     Ok((v.dom_steps.get(), v.reach_steps.get()))
 }
 
-/// Verify a whole module: every function, plus cross-function callee
-/// signature consistency.
-pub fn verify_module(m: &Module) -> VResult {
-    // A callee name must mean one signature everywhere.
-    let mut seen: HashMap<&str, &crate::ir::SigData> = HashMap::new();
-    let mut sigs_by_name: Vec<(String, crate::ir::SigData)> = Vec::new();
-    for (name, sig) in &m.decls {
-        sigs_by_name.push((name.clone(), m.sigs[*sig].clone()));
-    }
-    for f in m.funcs.values() {
-        sigs_by_name.push((f.name.clone(), m.sigs[f.sig].clone()));
-        for ef in f.ext_funcs.values() {
-            sigs_by_name.push((ef.name.clone(), m.sigs[ef.sig].clone()));
-        }
-    }
-    for (name, sig) in &sigs_by_name {
+fn check_module_sig<'a>(
+    m: &'a Module,
+    seen: &mut HashMap<&'a str, &'a crate::ir::SigData>,
+    checked_variadic: &mut [bool],
+    name: &'a str,
+    sig_id: crate::ir::SigId,
+) -> VResult {
+    let sig = &m.sigs[sig_id];
+    if !checked_variadic[sig_id.index()] {
+        checked_variadic[sig_id.index()] = true;
         if let Some(fixed) = sig.variadic {
-            let params: Vec<_> = sig
-                .params
-                .iter()
-                .filter(|p| !m.types.is_token(p.ty))
-                .collect();
-            if fixed as usize > params.len()
-                || params.iter().any(|p| {
-                    !matches!(
-                        p.mode,
-                        crate::ir::Mode::Val | crate::ir::Mode::Sext | crate::ir::Mode::Zext
-                    )
-                })
-                || params.iter().skip(fixed as usize).any(|p| {
-                    matches!(
+            let mut non_token = 0usize;
+            for p in &sig.params {
+                if m.types.is_token(p.ty) {
+                    continue;
+                }
+                if !matches!(
+                    p.mode,
+                    crate::ir::Mode::Val | crate::ir::Mode::Sext | crate::ir::Mode::Zext
+                ) {
+                    return Err(VerifyError {
+                        class: ErrClass::CallSig,
+                        func: name.to_string(),
+                        msg: "invalid fixed prefix or unpromoted C variadic tail".into(),
+                        dump: String::new(),
+                    });
+                }
+                if non_token >= fixed as usize
+                    && matches!(
                         m.types.get(p.ty),
                         TypeData::I8 | TypeData::I16 | TypeData::F32 | TypeData::Bool
                     )
-                })
-            {
+                {
+                    return Err(VerifyError {
+                        class: ErrClass::CallSig,
+                        func: name.to_string(),
+                        msg: "invalid fixed prefix or unpromoted C variadic tail".into(),
+                        dump: String::new(),
+                    });
+                }
+                non_token += 1;
+            }
+            if fixed as usize > non_token {
                 return Err(VerifyError {
                     class: ErrClass::CallSig,
-                    func: name.clone(),
+                    func: name.to_string(),
                     msg: "invalid fixed prefix or unpromoted C variadic tail".into(),
                     dump: String::new(),
                 });
             }
         }
-        match seen.get(name.as_str()) {
-            None => {
-                seen.insert(name.as_str(), sig);
-            }
-            Some(prev) if prev.same_callee_contract(sig, &m.types) => {}
-            Some(_) => {
-                return Err(VerifyError {
-                    class: ErrClass::CallSig,
-                    func: name.clone(),
-                    msg: format!("`@{name}` is used with two different signatures"),
-                    dump: String::new(),
-                });
-            }
+    }
+    match seen.get(name) {
+        None => {
+            seen.insert(name, sig);
+        }
+        Some(prev) if prev.same_callee_contract(sig, &m.types) => {}
+        Some(_) => {
+            return Err(VerifyError {
+                class: ErrClass::CallSig,
+                func: name.to_string(),
+                msg: format!("`@{name}` is used with two different signatures"),
+                dump: String::new(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Verify a whole module: every function, plus cross-function callee
+/// signature consistency.
+pub fn verify_module(m: &Module) -> VResult {
+    // A callee name must mean one signature everywhere.
+    let mut seen: HashMap<&str, &crate::ir::SigData> =
+        HashMap::with_capacity(m.funcs.len() + m.decls.len());
+    let mut checked_variadic = vec![false; m.sigs.len()];
+    for (name, sig) in &m.decls {
+        check_module_sig(m, &mut seen, &mut checked_variadic, name.as_str(), *sig)?;
+    }
+    for f in m.funcs.values() {
+        check_module_sig(m, &mut seen, &mut checked_variadic, f.name.as_str(), f.sig)?;
+        for ef in f.ext_funcs.values() {
+            check_module_sig(m, &mut seen, &mut checked_variadic, ef.name.as_str(), ef.sig)?;
         }
     }
     for f in m.funcs.values() {

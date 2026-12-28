@@ -265,6 +265,22 @@ impl<T: EntityRef> ListPool<T> {
         &self.data[list.off as usize..(list.off + list.len) as usize]
     }
 
+    /// Read a list into an inline stack buffer when `len <= 4`, falling
+    /// back to a `Vec` only for longer lists.
+    #[inline]
+    pub fn small(&self, list: EntityList<T>) -> SmallList<T> {
+        let slice = self.raw(list);
+        if slice.len() <= 4 {
+            let mut buf = [T::new(0); 4];
+            for (dst, &raw) in buf.iter_mut().zip(slice) {
+                *dst = T::new(raw);
+            }
+            SmallList::Inline(buf, slice.len())
+        } else {
+            SmallList::Heap(slice.iter().map(|&raw| T::new(raw)).collect())
+        }
+    }
+
     /// Overwrite element `i` of a list in place (`c055bf8` pass infrastructure:
     /// operand rewriting). Lists are interned per instruction/edge and
     /// never shared (only the empty list aliases, and it has no elements
@@ -300,6 +316,34 @@ impl<T: EntityRef> EntityList<T> {
 
     pub fn is_empty(self) -> bool {
         self.len == 0
+    }
+}
+
+/// Stack-backed entity slice for lists of up to 4 elements (most WIR
+/// instructions' operand and result lists), spilling to a `Vec` only
+/// for longer lists.
+pub enum SmallList<T> {
+    Inline([T; 4], usize),
+    Heap(Vec<T>),
+}
+
+impl<T> std::ops::Deref for SmallList<T> {
+    type Target = [T];
+    #[inline]
+    fn deref(&self) -> &[T] {
+        match self {
+            SmallList::Inline(buf, len) => &buf[..*len],
+            SmallList::Heap(v) => v,
+        }
+    }
+}
+
+impl<'a, T> IntoIterator for &'a SmallList<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
     }
 }
 
