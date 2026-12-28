@@ -203,6 +203,29 @@ fn a_dropped_item_is_never_defined() {
     );
 }
 
+/// wolf-lang#1412: the musl triple is a target every host knows, so an item
+/// gated to it is dropped by a build for another target and kept by its own.
+#[test]
+fn an_item_for_musl_is_dropped_elsewhere() {
+    let src =
+        "#[cfg(target = \"x86_64-unknown-linux-musl\")]\nfn musl_only() {}\n\nfn always() {}\n";
+    for (target, want) in [
+        ("aarch64-apple-darwin", &["always"][..]),
+        ("x86_64-unknown-linux-gnu", &["always"][..]),
+        ("x86_64-unknown-linux-musl", &["musl_only", "always"][..]),
+    ] {
+        let _target = wolf_sema::attrs::enter_build_target(target);
+        let res = resolve(src);
+        assert!(res.package.diagnostics.is_empty(), "{target}");
+        let names: Vec<&str> = res.package.tables[0]
+            .items
+            .iter()
+            .map(|i| i.name.as_str())
+            .collect();
+        assert_eq!(names, want, "{target}");
+    }
+}
+
 #[test]
 fn e0826_variadic_target_refusal() {
     let _target = wolf_sema::attrs::enter_build_target("aarch64-apple-darwin");
