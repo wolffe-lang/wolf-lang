@@ -1034,6 +1034,7 @@ fn rle_and_forward(
     for &b in &cfg.rpo {
         if let Some((roles, has_call)) = header_kill.get(&b) {
             avail.retain(|&(tok, _, _), _| {
+                stats.memopt_avail_scans += 1;
                 if let Some(role) = token_role(f, view, foreign, tok)
                     && roles.contains(&role)
                 {
@@ -1115,7 +1116,10 @@ fn rle_and_forward(
                     // region the version keying below is the whole
                     // story.
                     if let Some(role) = token_role(f, view, foreign, tok) {
-                        avail.retain(|&(t, _, _), _| token_role(f, view, foreign, t) != Some(role));
+                        avail.retain(|&(t, _, _), _| {
+                            stats.memopt_avail_scans += 1;
+                            token_role(f, view, foreign, t) != Some(role)
+                        });
                     }
                     // The stored value is available at the successor
                     // version; the consumed version's entries go stale
@@ -1139,11 +1143,14 @@ fn rle_and_forward(
                 //   token discipline's whole dividend and it survives
                 //   intact.
                 Opcode::Call | Opcode::CallInd | Opcode::VaArg | Opcode::VaEnd => {
-                    avail.retain(|&(tok, _, _), _| match view.types.get(f.value_ty(tok)) {
-                        TypeData::Mem(r) => {
-                            exhaustive.contains(&crate::entity::EntityRef::as_u32(*r))
+                    avail.retain(|&(tok, _, _), _| {
+                        stats.memopt_avail_scans += 1;
+                        match view.types.get(f.value_ty(tok)) {
+                            TypeData::Mem(r) => {
+                                exhaustive.contains(&crate::entity::EntityRef::as_u32(*r))
+                            }
+                            _ => true,
                         }
-                        _ => true,
                     });
                 }
                 _ => {}

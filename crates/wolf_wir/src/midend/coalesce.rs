@@ -147,9 +147,13 @@ pub(crate) fn run(
                     repl.insert(p_old, p_new);
                     repl.insert(m_out, m_in);
                 }
+                for &b_scan in &f.layout {
+                    stats.coalesce_inst_scans += f.blocks[b_scan].insts.len();
+                }
                 analysis::replace_uses(f, &repl);
                 // Fact custody: follower facts re-cite the leader.
                 let ids: Vec<_> = f.facts.keys().collect();
+                stats.coalesce_inst_scans += ids.len();
                 for id in ids {
                     let fd = f.facts[id];
                     match fd.kind {

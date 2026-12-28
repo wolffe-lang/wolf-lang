@@ -280,3 +280,56 @@ fn innermost_header_checks_grow_linearly_with_sibling_loops() {
         );
     }
 }
+
+/// Deep straight-line chain of `n` blocks where block `k` checks an entry
+/// parameter `%v{k}` that has no π refinement anywhere in the function.
+fn unrefined_dominator_chain(n: usize) -> String {
+    let params = vec!["i64"; n].join(", ");
+    let mut s = format!("fn @chain({params}) -> i64 {{\nb0(");
+    for k in 0..n {
+        if k > 0 {
+            s += ", ";
+        }
+        s += &format!("%v{k}: i64");
+    }
+    s += "):\n  %one = iconst.i64 1\n  %r0 = iadd.chk %v0, %one\n";
+    if n == 1 {
+        s += "  ret %r0\n}\n";
+        return s;
+    }
+    s += "  jmp b1\n";
+    for k in 1..n {
+        let prev = k - 1;
+        s += &format!(
+            "b{k}:\n  \
+             %s{k} = iadd.chk %v{k}, %one\n  \
+             %r{k} = iadd.wrap %r{prev}, %s{k}\n"
+        );
+        if k + 1 < n {
+            s += &format!("  jmp b{}\n", k + 1);
+        } else {
+            s += &format!("  ret %r{k}\n}}\n");
+        }
+    }
+    s
+}
+
+/// Querying π refinements for values that never received any π entry must not
+/// walk the dominator chain quadratically across a deep CFG.
+#[test]
+fn chain_pi_without_refinements_grows_linearly() {
+    let run = |n: usize| -> usize {
+        let mut m = parse_module(&unrefined_dominator_chain(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        run_named_pass(&mut m, fid, "rangeopt", &Options::default(), &mut stats)
+            .expect("rangeopt runs");
+        stats.range_chain_steps
+    };
+    let small = run(32);
+    let large = run(64);
+    assert!(
+        large <= small.max(1) * 9 / 4,
+        "doubling unrefined dominator chain must not quadruple chain_pi steps (32: {small}, 64: {large})"
+    );
+}

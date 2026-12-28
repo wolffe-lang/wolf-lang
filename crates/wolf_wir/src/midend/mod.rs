@@ -370,6 +370,12 @@ pub struct OptStats {
     pub loopcse_steps: usize,
     /// Instruction visits performed during region analysis and promotion in `sink`.
     pub sink_inst_scans: usize,
+    /// Available-entry scans performed during `memopt::rle_and_forward` invalidations.
+    pub memopt_avail_scans: usize,
+    /// Fact-custody audit scans performed in `run_managed`.
+    pub custody_scans: usize,
+    /// Instruction and fact scans performed during `coalesce`.
+    pub coalesce_inst_scans: usize,
     /// Instruction visits performed by `simplify::dce`.
     pub dce_inst_visits: usize,
     /// Fact entries scanned while retiring value facts in `simplify`.
@@ -599,6 +605,19 @@ pub(crate) fn run_managed<P>(
 where
     P: FnOnce(&mut Function, &ModView, &mut PassCtx) -> bool,
 {
+    run_managed_counted(m, func, pass_name, verify_each, pass).map(|(changed, _)| changed)
+}
+
+pub(crate) fn run_managed_counted<P>(
+    m: &mut Module,
+    func: FuncId,
+    pass_name: &str,
+    verify_each: bool,
+    pass: P,
+) -> Result<(bool, usize), VerifyError>
+where
+    P: FnOnce(&mut Function, &ModView, &mut PassCtx) -> bool,
+{
     let before: Vec<(crate::facts::FactId, FactData)> = m.funcs[func]
         .facts
         .iter()
@@ -616,9 +635,10 @@ where
         pass(&mut funcs[func], &view, &mut ctx)
     };
     if !changed {
-        return Ok(false);
+        return Ok((false, 0));
     }
     let f = &m.funcs[func];
+    let mut custody_scans = 0usize;
     // (1) Pre-compact audit: a pre-existing fact changed or removed by
     // the pass itself needs an explicit invalidation (D2).
     for &(id, ref old) in &before {
@@ -626,7 +646,15 @@ where
         if intact {
             continue;
         }
-        if !ctx.invalidations().iter().any(|&(fid, _)| fid == id) {
+        let mut found = false;
+        for &(fid, _) in ctx.invalidations() {
+            custody_scans += 1;
+            if fid == id {
+                found = true;
+                break;
+            }
+        }
+        if !found {
             return Err(VerifyError {
                 class: ErrClass::DroppedFact,
                 func: f.name.clone(),
@@ -648,7 +676,15 @@ where
         if why != Invalidation::ValueDeleted {
             continue;
         }
-        let Some((_, old)) = before.iter().find(|&&(fid, _)| fid == id) else {
+        let mut old_opt = None;
+        for &(fid, ref old) in &before {
+            custody_scans += 1;
+            if fid == id {
+                old_opt = Some(old);
+                break;
+            }
+        }
+        let Some(old) = old_opt else {
             continue; // invalidating a fact minted by this same pass
         };
         if out.mapped(old.kind.subject()).is_some() {
@@ -667,7 +703,7 @@ where
         verify_function(m, &out.func)?;
     }
     m.funcs[func] = out.func;
-    Ok(true)
+    Ok((true, custody_scans))
 }
 
 /// The mid-end pipeline: bottom-up over the call graph (CGSCC order),

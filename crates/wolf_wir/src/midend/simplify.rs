@@ -29,7 +29,7 @@ use crate::types::{TypeId, TypeInterner};
 use crate::verify::{Invalidation, PassCtx, VerifyError};
 
 use super::analysis::{self, is_removable};
-use super::{OptStats, Thresholds, run_managed};
+use super::{OptStats, Thresholds, run_managed_counted};
 
 pub(crate) fn run(
     m: &mut Module,
@@ -39,7 +39,8 @@ pub(crate) fn run(
     stats: &mut OptStats,
 ) -> Result<bool, VerifyError> {
     let iters = th.simplify_iters;
-    run_managed(m, fid, "simplify", verify_each, |f, view, ctx| {
+    let (changed, custody) =
+        run_managed_counted(m, fid, "simplify", verify_each, |f, view, ctx| {
         let mut fact_idx = FactIndex::new(f, stats);
         let mut changed = false;
         for _ in 0..iters {
@@ -60,7 +61,9 @@ pub(crate) fn run(
             }
         }
         changed
-    })
+    })?;
+    stats.custody_scans += custody;
+    Ok(changed)
 }
 
 /// Subject-indexed fact lookup and guard-value membership built once per

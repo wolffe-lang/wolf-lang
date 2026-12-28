@@ -153,6 +153,7 @@ struct Verifier<'a> {
     dom_steps: Cell<usize>,
     reach_steps: Cell<usize>,
     token_checks: Cell<usize>,
+    guard_scans: Cell<usize>,
 }
 
 impl<'a> Verifier<'a> {
@@ -2772,6 +2773,7 @@ impl<'a> Verifier<'a> {
         // Dominance: the unique br on the guard's taken edge.
         let mut takens: Vec<(Block, Block)> = Vec::new();
         for &bb in &self.rpo {
+            self.guard_scans.set(self.guard_scans.get() + 1);
             let Some(&term) = self.f.blocks[bb].insts.last() else {
                 continue;
             };
@@ -2791,6 +2793,7 @@ impl<'a> Verifier<'a> {
         };
         let mut preds: Vec<Block> = Vec::new();
         for &bb in &self.rpo {
+            self.guard_scans.set(self.guard_scans.get() + 1);
             let (n, succs) = block_succs(self.f, bb);
             for &sc in &succs[..n] {
                 if sc == taken && !preds.contains(&bb) {
@@ -3928,6 +3931,7 @@ struct VerifyWork {
     reach_steps: usize,
     token_checks: usize,
     reach_cache_words: usize,
+    guard_scans: usize,
 }
 
 fn verify_function_work(m: &Module, f: &Function) -> Result<VerifyWork, VerifyError> {
@@ -3952,6 +3956,7 @@ fn verify_function_work(m: &Module, f: &Function) -> Result<VerifyWork, VerifyEr
         dom_steps: Cell::new(0),
         reach_steps: Cell::new(0),
         token_checks: Cell::new(0),
+        guard_scans: Cell::new(0),
     };
     v.check_layout()?;
     v.check_entry_sig()?;
@@ -3972,6 +3977,7 @@ fn verify_function_work(m: &Module, f: &Function) -> Result<VerifyWork, VerifyEr
         reach_steps: v.reach_steps.get(),
         token_checks: v.token_checks.get(),
         reach_cache_words: 0,
+        guard_scans: v.guard_scans.get(),
     })
 }
 
@@ -4717,5 +4723,48 @@ b3:
         let m = crate::parse_module(invalid).expect("parses");
         let err = verify_module(&m).expect_err("store in b1 reaches load in b2 across irreducible cycle");
         assert_eq!(err.class, ErrClass::TokenOrder);
+    }
+
+    #[test]
+    fn guarded_noalias_facts_grow_linearly() {
+        let make = |n: usize| -> String {
+            let mut s = "fn @guarded_chain(mut ptr, ptr, i64) -> i64 {\n".to_string();
+            for k in 0..n {
+                s += &format!("  fact noalias %fa{k} %fb{k} : guard %g{k}\n");
+            }
+            s += "b0(%a: ptr, %b: ptr, %len: i64):\n  %z = iconst.i64 0\n  jmp b1\n";
+            let exit = 2 * n + 1;
+            for k in 0..n {
+                let guard_blk = 2 * k + 1;
+                let taken_blk = 2 * k + 2;
+                let next_blk = if k + 1 == n { exit } else { 2 * (k + 1) + 1 };
+                s += &format!(
+                    "b{guard_blk}:\n  \
+                     %ea{k} = ptr.off %a, %len, 8\n  \
+                     %eb{k} = ptr.off %b, %len, 8\n  \
+                     %c1_{k} = icmp.ule %ea{k}, %b\n  \
+                     %c2_{k} = icmp.ule %eb{k}, %a\n  \
+                     %g{k} = bor %c1_{k}, %c2_{k}\n  \
+                     br %g{k}, b{taken_blk}, b{exit}\n\
+                     b{taken_blk}:\n  \
+                     %fa{k} = ptr.off %a, %z, 1\n  \
+                     %fb{k} = ptr.off %b, %z, 1\n  \
+                     jmp b{next_blk}\n"
+                );
+            }
+            s += &format!("b{exit}:\n  ret %z\n}}\n");
+            s
+        };
+        let measure = |n: usize| -> usize {
+            let m = crate::parse_module(&make(n)).expect("parses");
+            let f = m.funcs.values().next().expect("one func");
+            verify_function_work(&m, f).expect("verifies").guard_scans
+        };
+        let small = measure(32);
+        let large = measure(64);
+        assert!(
+            large * 4 <= small.max(1) * 9,
+            "doubling guarded noalias facts must not quadruple guard scans (32: {small}, 64: {large})"
+        );
     }
 }

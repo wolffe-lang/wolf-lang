@@ -708,3 +708,113 @@ fn sink_sequential_regions_grow_linearly() {
         "doubling sequential regions must not quadruple sink instruction scans (32: {small}, 64: {large})"
     );
 }
+
+/// One exhaustive stack slot with `n` distinct loads followed by `n` opaque
+/// external calls.
+fn exhaustive_loads_then_calls(n: usize) -> String {
+    let total = (n * 8).max(8);
+    let mut s = format!(
+        "decl @ext()\n\
+         fn @rle_calls() -> i64 {{\n\
+         b0:\n  \
+         %sz = iconst.i64 {total}\n  \
+         %p: ptr, %m0: mem.r0 = stack.alloc %sz\n"
+    );
+    let mut acc = "%sz".to_string();
+    for k in 0..n {
+        s += &format!(
+            "  %off{k} = iconst.i64 {k}\n  \
+             %q{k} = ptr.off %p, %off{k}, 8\n  \
+             %v{k} = load.i64 %q{k}, %m0\n  \
+             %a{k} = iadd.wrap {acc}, %v{k}\n"
+        );
+        acc = format!("%a{k}");
+    }
+    for _ in 0..n {
+        s += "  call @ext()\n";
+    }
+    s + &format!("  ret {acc}\n}}\n")
+}
+
+#[test]
+fn memopt_rle_calls_over_exhaustive_regions_grow_linearly() {
+    let run = |n: usize| -> usize {
+        let mut m = parse_module(&exhaustive_loads_then_calls(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "memopt", &no_inlining(false), &mut stats)
+            .expect("memopt runs");
+        stats.memopt_avail_scans
+    };
+    let small = run(32);
+    let large = run(64);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling exhaustive loads + calls must not quadruple memopt avail scans (32: {small}, 64: {large})"
+    );
+}
+
+#[test]
+fn run_managed_fact_invalidations_grow_linearly() {
+    let run = |n: usize| -> usize {
+        let mut m = parse_module(&dead_chain_with_facts(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "simplify", &no_inlining(false), &mut stats)
+            .expect("simplify runs");
+        stats.custody_scans
+    };
+    let small = run(32);
+    let large = run(64);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling invalidated facts must not quadruple run_managed custody scans (32: {small}, 64: {large})"
+    );
+}
+
+/// One function with `n` separate coalescable pairs of `region.alloc`
+/// separated by opaque calls (schedule barriers).
+fn many_coalescable_runs(n: usize) -> String {
+    let mut s = "decl @ext()\n\
+                 fn @coal(i64) -> i64 {\n\
+                 b0(%x: i64):\n  \
+                 %sz = iconst.i64 8\n  \
+                 %h: ptr, %m0: mem.r0 = region.new\n"
+        .to_string();
+    let mut cur_tok = "%m0".to_string();
+    let mut acc = "%x".to_string();
+    for k in 0..n {
+        s += &format!(
+            "  %pa{k}: ptr, %ma{k}: mem.r0 = region.alloc %h, %sz, {cur_tok}\n  \
+             %pb{k}: ptr, %mb{k}: mem.r0 = region.alloc %h, %sz, %ma{k}\n  \
+             %va{k} = load.i64 %pa{k}, %mb{k}\n  \
+             %vb{k} = load.i64 %pb{k}, %mb{k}\n  \
+             %s1_{k} = iadd.wrap %va{k}, %vb{k}\n  \
+             %s2_{k} = iadd.wrap {acc}, %s1_{k}\n  \
+             call @ext()\n"
+        );
+        cur_tok = format!("%mb{k}");
+        acc = format!("%s2_{k}");
+    }
+    s += &format!("  %mend: mem.r0 = region.free %h, {cur_tok}\n  ret {acc}\n}}\n");
+    s
+}
+
+#[test]
+fn coalesce_many_runs_grow_linearly() {
+    let run = |n: usize| -> usize {
+        let mut m = parse_module(&many_coalescable_runs(n)).expect("parses");
+        let fid = m.funcs.keys().next().expect("one func");
+        let mut stats = OptStats::default();
+        wolf_wir::midend::run_named_pass(&mut m, fid, "coalesce", &no_inlining(false), &mut stats)
+            .expect("coalesce runs");
+        assert_eq!(stats.allocs_coalesced, n, "expected all {n} pairs coalesced");
+        stats.coalesce_inst_scans
+    };
+    let small = run(32);
+    let large = run(64);
+    assert!(
+        large * 4 <= small.max(1) * 9,
+        "doubling coalescable runs must not quadruple coalesce scans (32: {small}, 64: {large})"
+    );
+}
