@@ -110,6 +110,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::entity::EntityRef;
 use crate::facts::{FactData, FactKind, Just};
 use crate::ir::{Aux, Block, BlockCall, FuncId, Function, Inst, Module, Value, ValueDef};
 use crate::ops::{IntCc, Opcode};
@@ -171,21 +172,36 @@ fn run_with_metrics(
     stats: &mut OptStats,
     count_metrics: bool,
 ) -> Result<bool, VerifyError> {
+    // Fast skip: a function with neither overflow candidates nor conditional
+    // branches has nothing for elimination or versioning to touch.
+    {
+        let f = &m.funcs[fid];
+        let has_work = f.layout.iter().any(|&b| {
+            f.blocks[b]
+                .insts
+                .iter()
+                .any(|&i| overflow_candidate(f.insts[i].op) || f.insts[i].op == Opcode::Br)
+        });
+        if !has_work {
+            return Ok(false);
+        }
+    }
     let oracle = ORACLE.replace(verify_each);
     let result = run_managed(m, fid, "rangeopt", verify_each, |f, view, _ctx| {
         let mut changed = false;
         // Round 1: eliminate what the current ranges prove; count the
         // hot-loop candidates while we are at it.
-        let (c, remaining) = eliminate_round(f, view, stats, count_metrics);
+        let (c, remaining, snap) = eliminate_round(f, view, stats, count_metrics);
         changed |= c;
         // Demand-driven versioning: only for candidates the direct
-        // round could not prove.
-        let twins = version_loops(f, view, th, stats, &remaining);
+        // round could not prove. Reuse Round 1's snapshot when Round 1
+        // left `f` untouched.
+        let twins = version_loops(f, view, th, stats, &remaining, (!c).then_some(snap));
         if !twins.is_empty() {
             changed = true;
             // Round 2: the guards are dominating branches now; the
             // same machinery proves the fast copies' checks.
-            let (c, _) = eliminate_round(f, view, stats, false);
+            let (c, _, _) = eliminate_round(f, view, stats, false);
             changed |= c;
             // Metric honesty: an original whose FAST twin lost its
             // check counts as eliminated on the hot path — overflow
@@ -210,22 +226,196 @@ fn run_with_metrics(
 
 // ------------------------------------------------------------ ranges ----
 
+/// Pre-decoded `br (icmp.cc a, b)` site with at least one single-entry target.
+struct BranchSite {
+    pos: usize,
+    block: Block,
+    cc: IntCc,
+    a: Value,
+    b: Value,
+    targets: [(Block, bool); 2],
+    target_count: u8,
+}
+
+/// Immutable per-function tables shared by the baseline `RangeCx` and every
+/// versioning what-if `RangeCx` built against the same snapshot of `f`.
+struct StaticCx {
+    /// Dense instruction -> block (`u32::MAX` = unplaced).
+    place: Vec<u32>,
+    /// Dense block -> incoming `(pred_block, BlockCall)`.
+    edges_into: Vec<Vec<(Block, BlockCall)>>,
+    /// Dense block -> RPO position (`u32::MAX` = unreachable).
+    rpo_pos: Vec<u32>,
+    /// Seeded `range` facts: `(value, intersected_range)`.
+    fact_base: Vec<(Value, Range)>,
+    /// Pre-decoded refinable branch sites in RPO order.
+    branch_sites: Vec<BranchSite>,
+    /// Total `Br` terminators in `cfg.rpo` (for branch work accounting on full seeds).
+    total_branches: usize,
+    /// Transitive syntactic add/sub constant-offset base per value index
+    /// (`syn_base[affine_of(v).0] == syn_base[v]` always).
+    syn_base: Vec<u32>,
+}
+
+impl StaticCx {
+    fn new(f: &Function, view: &ModView, cfg: &analysis::Cfg) -> Self {
+        let mut place = vec![u32::MAX; f.insts.len()];
+        let mut syn_base: Vec<u32> = (0..f.values.len() as u32).collect();
+        let mut rpo_pos = vec![u32::MAX; f.blocks.len()];
+        let mut branch_sites: Vec<BranchSite> = Vec::new();
+        let mut total_branches = 0usize;
+        for (pos, &b) in cfg.rpo.iter().enumerate() {
+            rpo_pos[b.index()] = pos as u32;
+            for &inst in &f.blocks[b].insts {
+                place[inst.index()] = b.as_u32();
+                let data = &f.insts[inst];
+                if matches!(
+                    data.op,
+                    Opcode::IaddChk | Opcode::IaddWrap | Opcode::IsubChk | Opcode::IsubWrap
+                ) && data.args.len() >= 2
+                    && !data.results.is_empty()
+                {
+                    let a0 = f.vpool.at(data.args, 0);
+                    let a1 = f.vpool.at(data.args, 1);
+                    let res = f.vpool.at(data.results, 0);
+                    if analysis::const_int(f, a1).is_some()
+                        && view.types.int_bits(f.value_ty(a0))
+                            == view.types.int_bits(f.value_ty(res))
+                    {
+                        syn_base[res.index()] = syn_base[a0.index()];
+                    }
+                }
+            }
+            let Some(&term) = f.blocks[b].insts.last() else {
+                continue;
+            };
+            let Aux::Br(t, e) = f.insts[term].aux else {
+                continue;
+            };
+            total_branches += 1;
+            let cond = f.vpool.at(f.insts[term].args, 0);
+            let Some(ci) = analysis::def_inst(f, cond) else {
+                continue;
+            };
+            if f.insts[ci].op != Opcode::Icmp {
+                continue;
+            }
+            let Aux::IntCc(cc) = f.insts[ci].aux else {
+                continue;
+            };
+            let a = f.vpool.at(f.insts[ci].args, 0);
+            let bb = f.vpool.at(f.insts[ci].args, 1);
+            let dummy = Block::new(0);
+            let mut targets = [(dummy, false); 2];
+            let mut target_count = 0u8;
+            if t.block != e.block {
+                for (edge, holds) in [(t, true), (e, false)] {
+                    let target = edge.block;
+                    if target == b {
+                        continue;
+                    }
+                    let preds = cfg.preds(target);
+                    if preds.len() == 1 && preds[0] == b {
+                        targets[target_count as usize] = (target, holds);
+                        target_count += 1;
+                    }
+                }
+            }
+            if target_count > 0 {
+                branch_sites.push(BranchSite {
+                    pos,
+                    block: b,
+                    cc,
+                    a,
+                    b: bb,
+                    targets,
+                    target_count,
+                });
+            }
+        }
+        let mut edges_into: Vec<Vec<(Block, BlockCall)>> = vec![Vec::new(); f.blocks.len()];
+        for &pb in &f.layout {
+            let Some(&term) = f.blocks[pb].insts.last() else {
+                continue;
+            };
+            match f.insts[term].aux {
+                Aux::Jump(bc) => edges_into[bc.block.index()].push((pb, bc)),
+                Aux::Br(t, e) => {
+                    edges_into[t.block.index()].push((pb, t));
+                    edges_into[e.block.index()].push((pb, e));
+                }
+                _ => {}
+            }
+        }
+        let mut fact_map: HashMap<Value, Range> = HashMap::new();
+        for fd in f.facts.values() {
+            if let FactKind::Range(v, lo, hi) = fd.kind {
+                let e = fact_map.entry(v).or_insert((i128::MIN, i128::MAX));
+                e.0 = e.0.max(lo);
+                e.1 = e.1.min(hi);
+            }
+        }
+        let fact_base: Vec<(Value, Range)> = fact_map.into_iter().collect();
+        StaticCx {
+            place,
+            edges_into,
+            rpo_pos,
+            fact_base,
+            branch_sites,
+            total_branches,
+            syn_base,
+        }
+    }
+
+    #[inline]
+    fn placed(&self, inst: Inst) -> Option<Block> {
+        let b = *self.place.get(inst.index())?;
+        (b != u32::MAX).then_some(Block::new(b))
+    }
+
+    #[inline]
+    fn rpo_pos_of(&self, b: Block) -> Option<usize> {
+        let p = *self.rpo_pos.get(b.index())?;
+        (p != u32::MAX).then_some(p as usize)
+    }
+
+    #[inline]
+    fn syn_base_of(&self, v: Value) -> Value {
+        Value::new(self.syn_base.get(v.index()).copied().unwrap_or(v.as_u32()))
+    }
+}
+
+/// Snapshot of Round 1's graph & static context so `version_loops` can reuse
+/// it directly when Round 1 made no edits.
+struct RoundSnap {
+    cfg: analysis::Cfg,
+    doms: Doms,
+    loops: analysis::Loops,
+    st: StaticCx,
+}
+
+#[derive(Clone)]
 struct RangeCx<'a> {
     f: &'a Function,
     view: &'a ModView<'a>,
     doms: &'a Doms,
+    st: &'a StaticCx,
     /// Refinements per single-entry branch target: (block, value) → range.
     pi: HashMap<(Block, Value), Range>,
     /// The RELATION that held on the edge into a single-entry target,
-    /// as `(cc, a, b)` already oriented to the taken edge (`c7b7f02`). The
-    /// interval channel above is a projection of this; keeping the
-    /// pair is what lets a later comparison over the same two values
-    /// be decided outright.
+    /// as `(cc, a, b)` already oriented to the taken edge (`c7b7f02`).
     rel: HashMap<Block, Vec<(IntCc, Value, Value)>>,
     /// The blocks holding a relation over each unordered pair of values,
     /// in the order they first got one: what [`Self::decide_rel`] reads
     /// instead of walking the whole chain (wolf-lang#983).
     pair_rel: HashMap<(Value, Value), Vec<Block>>,
+    /// The blocks holding a relation touching each syntactic affine base:
+    /// what [`Self::decide_rel_affine`] reads instead of walking the whole
+    /// dominator chain.
+    base_rel: HashMap<Value, Vec<Block>>,
+    /// The blocks holding a relation over each unordered pair of syntactic
+    /// affine bases, enabling O(min(deg(a), deg(b))) direct + 1-hop lookup.
+    base_pair_rel: HashMap<(Value, Value), Vec<Block>>,
     /// Range per value at its DEF site (memoized; π information from
     /// the def block's dominator chain propagates through arithmetic).
     base: HashMap<Value, Range>,
@@ -237,25 +427,9 @@ struct RangeCx<'a> {
     hypo: HashMap<Value, Range>,
     /// Hypothetical RELATIONS (versioning what-if queries): held as
     /// if a dominating guard edge carried them, at every block.
-    /// Sound only because version_one materializes exactly these
-    /// comparisons as real guards on the fast path; empty outside a
-    /// what-if.
     axioms: Vec<(IntCc, Value, Value)>,
     /// Recursion guard.
     visiting: HashSet<Value>,
-    /// Instruction placement (batch-computed; the egg discipline).
-    place: HashMap<Inst, Block>,
-    /// Every edge into each block, as (source, call), in layout order
-    /// and true-edge first: what [`Self::incoming`] reads instead of
-    /// scanning every terminator per query (wolf-lang#983).
-    edges_into: HashMap<Block, Vec<(Block, BlockCall)>>,
-    /// Each seeded block's position in the reverse postorder π seeding
-    /// walks, and the position seeding has reached (`usize::MAX` once it
-    /// is done). A block at or before the frontier is COMPLETE: every π
-    /// entry on its dominator chain is final, because an entry lands on a
-    /// single-entry target while its only predecessor is seeded, and both
-    /// come before anything the target dominates.
-    rpo_pos: HashMap<Block, usize>,
     frontier: usize,
     /// The π entries for a value on a complete block's dominator chain,
     /// intersected, from the block up to the value's defining block (or
@@ -270,9 +444,17 @@ struct RangeCx<'a> {
     /// Trip-count bounds per loop header (`76820c5`), memoized: how many
     /// times the header's back edges can be traversed.
     trip: HashMap<Block, Option<i128>>,
-    /// Recursion guard for the above (a trip query asks for the
-    /// induction variable's range, which asks for the trip count).
+    /// Recursion guard for the above.
     trip_busy: HashSet<Block>,
+    /// Sound dependency tracking on `self.hypo` (active only when `track_taint`
+    /// is true during iteration 0 of `version_one`'s K-ladder).
+    track_taint: bool,
+    taint: bool,
+    pi_tainted: HashSet<(Block, Value)>,
+    cum_tainted: HashSet<(Block, Value)>,
+    base_tainted: HashSet<Value>,
+    affine_tainted: HashSet<Value>,
+    trip_tainted: HashSet<Block>,
     /// The work this context did (wolf-lang#983), added to the pass's
     /// `OptStats` when the context is done.
     work: RangeWork,
@@ -280,7 +462,7 @@ struct RangeCx<'a> {
 
 /// One range context's counted work; see `OptStats::range_seeds` and its
 /// neighbours.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct RangeWork {
     seeds: usize,
     branches: usize,
@@ -304,135 +486,237 @@ fn type_bounds(cx: &RangeCx, v: Value) -> Option<Range> {
 }
 
 impl<'a> RangeCx<'a> {
-    fn new(f: &'a Function, view: &'a ModView, doms: &'a Doms, cfg: &analysis::Cfg) -> RangeCx<'a> {
-        Self::with_hypo(f, view, doms, cfg, HashMap::new(), Vec::new())
-    }
-
-    /// A context with hypothetical overrides installed BEFORE π
-    /// seeding (refinements are computed from operand ranges, so the
-    /// what-if must be visible to them — versioning's demand check).
-    fn with_hypo(
+    fn new_unseeded(
         f: &'a Function,
-        view: &'a ModView,
+        view: &'a ModView<'a>,
         doms: &'a Doms,
-        cfg: &analysis::Cfg,
+        st: &'a StaticCx,
         hypo: HashMap<Value, Range>,
         axioms: Vec<(IntCc, Value, Value)>,
+        track_taint: bool,
+        count_edges: bool,
     ) -> RangeCx<'a> {
-        let mut place = HashMap::new();
-        for &b in &cfg.rpo {
-            for &i in &f.blocks[b].insts {
-                place.insert(i, b);
-            }
+        let mut base = HashMap::with_capacity(st.fact_base.len());
+        for &(v, r) in &st.fact_base {
+            base.insert(v, r);
         }
-        let mut edges_into: HashMap<Block, Vec<(Block, BlockCall)>> = HashMap::new();
-        for &pb in &f.layout {
-            let Some(&term) = f.blocks[pb].insts.last() else {
-                continue;
-            };
-            match f.insts[term].aux {
-                Aux::Jump(bc) => edges_into.entry(bc.block).or_default().push((pb, bc)),
-                Aux::Br(t, e) => {
-                    edges_into.entry(t.block).or_default().push((pb, t));
-                    edges_into.entry(e.block).or_default().push((pb, e));
-                }
-                _ => {}
-            }
-        }
-        let mut cx = RangeCx {
+        RangeCx {
             f,
             view,
             doms,
+            st,
             pi: HashMap::new(),
             rel: HashMap::new(),
             pair_rel: HashMap::new(),
-            base: HashMap::new(),
+            base_rel: HashMap::new(),
+            base_pair_rel: HashMap::new(),
+            base,
             affine: HashMap::new(),
             hypo,
             axioms,
             visiting: HashSet::new(),
-            place,
-            edges_into,
-            rpo_pos: cfg.rpo.iter().enumerate().map(|(i, &b)| (b, i)).collect(),
             frontier: 0,
             cum: HashMap::new(),
             stray: HashSet::new(),
             oracle: ORACLE.get(),
             trip: HashMap::new(),
             trip_busy: HashSet::new(),
+            track_taint,
+            taint: false,
+            pi_tainted: HashSet::new(),
+            cum_tainted: HashSet::new(),
+            base_tainted: HashSet::new(),
+            affine_tainted: HashSet::new(),
+            trip_tainted: HashSet::new(),
             work: RangeWork {
                 seeds: 1,
-                // The edge index above reads every block once.
-                edge_steps: f.layout.len(),
+                edge_steps: if count_edges { f.layout.len() } else { 0 },
                 ..RangeWork::default()
             },
-        };
-        cx.seed_facts();
-        // The fact seeds are the only memo entries that predate the π
-        // environment legitimately; everything else cached while
-        // BUILDING that environment saw a partial one, because seeding
-        // an edge queries the operand ranges at the branch. Snapshot
-        // the seeds, seed π, then drop the derived memos so every
-        // client query re-derives against the finished environment.
-        // (Without this a trip bound computed mid-seed reads a loop
-        // counter as unbounded and memoizes the answer — `76820c5`.)
-        let seeded = cx.base.clone();
-        cx.seed_pi(cfg);
-        cx.base = seeded;
-        cx.affine.clear();
-        cx.trip.clear();
-        cx
-    }
-
-    /// `range` facts are input (D2: verified semantics, not hints).
-    fn seed_facts(&mut self) {
-        for fd in self.f.facts.values() {
-            if let FactKind::Range(v, lo, hi) = fd.kind {
-                let cur = self.base.get(&v).copied();
-                let (clo, chi) = cur.unwrap_or((i128::MIN, i128::MAX));
-                self.base.insert(v, (clo.max(lo), chi.min(hi)));
-            }
         }
     }
 
-    /// π refinements: for each conditional branch, each edge target
-    /// with that edge as its only entry refines the compared values.
-    fn seed_pi(&mut self, cfg: &analysis::Cfg) {
-        for (pos, &b) in cfg.rpo.iter().enumerate() {
-            self.frontier = pos;
-            let Some(&term) = self.f.blocks[b].insts.last() else {
-                continue;
-            };
-            let Aux::Br(t, e) = self.f.insts[term].aux else {
-                continue;
-            };
-            self.work.branches += 1;
-            let cond = self.f.vpool.get(self.f.insts[term].args)[0];
-            let Some(ci) = analysis::def_inst(self.f, cond) else {
-                continue;
-            };
-            if self.f.insts[ci].op != Opcode::Icmp {
-                continue;
+    fn new(f: &'a Function, view: &'a ModView<'a>, doms: &'a Doms, st: &'a StaticCx) -> RangeCx<'a> {
+        let mut cx = Self::new_unseeded(
+            f,
+            view,
+            doms,
+            st,
+            HashMap::new(),
+            Vec::new(),
+            false,
+            true,
+        );
+        cx.finish_seed_all();
+        cx
+    }
+
+    fn with_hypo_scoped(
+        f: &'a Function,
+        view: &'a ModView<'a>,
+        doms: &'a Doms,
+        st: &'a StaticCx,
+        hypo: HashMap<Value, Range>,
+        axioms: Vec<(IntCc, Value, Value)>,
+        reaches: Option<&[bool]>,
+        scoped_sites: Option<&[usize]>,
+        track_taint: bool,
+    ) -> (RangeCx<'a>, Option<usize>) {
+        let mut cx = Self::new_unseeded(f, view, doms, st, hypo, axioms, track_taint, false);
+        let first_tainted = cx.finish_seed_scoped(reaches, scoped_sites);
+        (cx, first_tainted)
+    }
+
+    fn reset_derived_memos(&mut self) {
+        self.base.clear();
+        for &(v, r) in &self.st.fact_base {
+            self.base.insert(v, r);
+        }
+        self.affine.clear();
+        self.trip.clear();
+        if self.track_taint {
+            self.base_tainted.clear();
+            self.affine_tainted.clear();
+            self.trip_tainted.clear();
+        }
+    }
+
+    fn finish_seed_all(&mut self) {
+        self.work.branches += self.st.total_branches;
+        for si in 0..self.st.branch_sites.len() {
+            let site = &self.st.branch_sites[si];
+            self.frontier = site.pos;
+            let (b, cc, a, bb, tc, targets) = (
+                site.block,
+                site.cc,
+                site.a,
+                site.b,
+                site.target_count as usize,
+                site.targets,
+            );
+            for &(target, holds) in &targets[..tc] {
+                self.refine_edge(b, target, cc, holds, a, bb);
             }
-            let Aux::IntCc(cc) = self.f.insts[ci].aux else {
-                continue;
-            };
-            let cargs = self.f.vpool.get(self.f.insts[ci].args);
-            let (a, bb) = (cargs[0], cargs[1]);
-            for (edge, holds) in [(t, true), (e, false)] {
-                let target = edge.block;
-                if target == b {
-                    continue; // self-loop edge: the param is a NEW instance
+        }
+        self.frontier = usize::MAX;
+        self.reset_derived_memos();
+    }
+
+    fn finish_seed_scoped(
+        &mut self,
+        reaches: Option<&[bool]>,
+        scoped_sites: Option<&[usize]>,
+    ) -> Option<usize> {
+        let mut first_tainted: Option<usize> = None;
+        match scoped_sites {
+            Some(indices) => {
+                for (local_i, &si) in indices.iter().enumerate() {
+                    let site = &self.st.branch_sites[si];
+                    self.frontier = site.pos;
+                    self.work.branches += 1;
+                    let (b, cc, a, bb, tc, targets) = (
+                        site.block,
+                        site.cc,
+                        site.a,
+                        site.b,
+                        site.target_count as usize,
+                        site.targets,
+                    );
+                    let mut site_tainted = false;
+                    for &(target, holds) in &targets[..tc] {
+                        if reaches.is_some_and(|r| !r[target.index()]) {
+                            continue;
+                        }
+                        self.taint = false;
+                        self.refine_edge(b, target, cc, holds, a, bb);
+                        site_tainted |= self.taint;
+                    }
+                    if site_tainted && first_tainted.is_none() {
+                        first_tainted = Some(local_i);
+                    }
                 }
-                let preds = cfg.preds(target);
-                let single_entry = preds.len() == 1 && preds[0] == b && t.block != e.block;
-                if !single_entry {
+            }
+            None => {
+                self.work.branches += self.st.total_branches;
+                for si in 0..self.st.branch_sites.len() {
+                    let site = &self.st.branch_sites[si];
+                    self.frontier = site.pos;
+                    let (b, cc, a, bb, tc, targets) = (
+                        site.block,
+                        site.cc,
+                        site.a,
+                        site.b,
+                        site.target_count as usize,
+                        site.targets,
+                    );
+                    for &(target, holds) in &targets[..tc] {
+                        self.refine_edge(b, target, cc, holds, a, bb);
+                    }
+                }
+            }
+        }
+        self.frontier = usize::MAX;
+        self.reset_derived_memos();
+        first_tainted
+    }
+
+    /// Seed only a prefix `scoped_sites[..limit]` (without `hypo`) so later
+    /// K-ladder iterations can clone this prefix and only seed `[limit..]`.
+    fn seed_prefix(&mut self, reaches: &[bool], scoped_sites: &[usize]) {
+        for &si in scoped_sites {
+            let site = &self.st.branch_sites[si];
+            self.frontier = site.pos;
+            self.work.branches += 1;
+            let (b, cc, a, bb, tc, targets) = (
+                site.block,
+                site.cc,
+                site.a,
+                site.b,
+                site.target_count as usize,
+                site.targets,
+            );
+            for &(target, holds) in &targets[..tc] {
+                if !reaches[target.index()] {
+                    continue;
+                }
+                self.refine_edge(b, target, cc, holds, a, bb);
+            }
+        }
+        // Reset derived memos (keeping `pi`, `rel`, `pair_rel`, `base_rel`,
+        // `stray`, and `cum` for blocks <= frontier).
+        self.reset_derived_memos();
+        self.work = RangeWork::default();
+    }
+
+    fn seed_suffix_from_prefix(
+        &mut self,
+        reaches: &[bool],
+        scoped_sites: &[usize],
+        hypo: HashMap<Value, Range>,
+    ) {
+        self.hypo = hypo;
+        self.work.seeds = 1;
+        for &si in scoped_sites {
+            let site = &self.st.branch_sites[si];
+            self.frontier = site.pos;
+            self.work.branches += 1;
+            let (b, cc, a, bb, tc, targets) = (
+                site.block,
+                site.cc,
+                site.a,
+                site.b,
+                site.target_count as usize,
+                site.targets,
+            );
+            for &(target, holds) in &targets[..tc] {
+                if !reaches[target.index()] {
                     continue;
                 }
                 self.refine_edge(b, target, cc, holds, a, bb);
             }
         }
         self.frontier = usize::MAX;
+        self.reset_derived_memos();
     }
 
     fn refine_edge(
@@ -468,9 +752,12 @@ impl<'a> RangeCx<'a> {
         // Operand ranges AS OBSERVED AT THE BRANCH (dominating π
         // entries are already seeded — RPO order): a guard like
         // `n <= K` upstream tightens what `i < n` proves here.
+        let saved_taint = self.taint;
+        self.taint = false;
         let ra = self.range_at(a, at);
         let rb = self.range_at(b, at);
         let (Some(ra), Some(rb)) = (ra, rb) else {
+            self.taint |= saved_taint;
             return;
         };
         // Unsigned conditions refine in the signed domain only when
@@ -532,6 +819,7 @@ impl<'a> RangeCx<'a> {
                 puts.push((base, (r.0.saturating_sub(off), r.1.saturating_sub(off))));
             }
         }
+        let edge_taint = self.taint;
         for (v, r) in puts {
             if !self
                 .def_block(v)
@@ -542,25 +830,25 @@ impl<'a> RangeCx<'a> {
             let e = self.pi.entry((target, v)).or_insert((i128::MIN, i128::MAX));
             e.0 = e.0.max(r.0);
             e.1 = e.1.min(r.1);
+            if self.track_taint && edge_taint {
+                self.pi_tainted.insert((target, v));
+            }
         }
+        self.taint = saved_taint || edge_taint;
     }
 
     /// Decompose `v` into `base + offset` over constant-offset add/sub
     /// chains, where the equality holds over the MATHEMATICAL integers
     /// on every execution that reaches v's definition.
-    ///
-    /// A `chk` step is free: had the mathematical result not been
-    /// representable the op would have trapped, and a use is dominated
-    /// by its def — so on any execution that observes `v`, no wrap
-    /// happened. A `wrap` step (which this very pass mints, so refusing
-    /// it would make the analysis weaker on its own second round) is
-    /// admitted only when the interval channel proves the mathematical
-    /// result in range at the def site. Everything else stops the walk:
-    /// `(v, 0)` is always a true decomposition.
     fn affine_of(&mut self, v: Value) -> (Value, i128) {
         if let Some(&r) = self.affine.get(&v) {
+            if self.track_taint && self.affine_tainted.contains(&v) {
+                self.taint = true;
+            }
             return r;
         }
+        let saved_taint = self.taint;
+        self.taint = false;
         let bits = self.view.types.int_bits(self.f.value_ty(v));
         let mut base = v;
         let mut off: i128 = 0;
@@ -568,30 +856,38 @@ impl<'a> RangeCx<'a> {
             let Some(inst) = analysis::def_inst(self.f, base) else {
                 break;
             };
-            let sign: i128 = match self.f.insts[inst].op {
+            let op = self.f.insts[inst].op;
+            let sign: i128 = match op {
                 Opcode::IaddChk | Opcode::IaddWrap => 1,
                 Opcode::IsubChk | Opcode::IsubWrap => -1,
                 _ => break,
             };
-            let args = self.f.vpool.get(self.f.insts[inst].args);
-            let Some(c) = analysis::const_int(self.f, args[1]) else {
+            let args = self.f.insts[inst].args;
+            let a0 = self.f.vpool.at(args, 0);
+            let a1 = self.f.vpool.at(args, 1);
+            let Some(c) = analysis::const_int(self.f, a1) else {
                 break;
             };
             // One width throughout: an offset means nothing across a
             // truncation, and the operand type is the result type here.
-            if self.view.types.int_bits(self.f.value_ty(args[0])) != bits {
+            if self.view.types.int_bits(self.f.value_ty(a0)) != bits {
                 break;
             }
-            if matches!(self.f.insts[inst].op, Opcode::IaddWrap | Opcode::IsubWrap)
-                && !self.wrap_is_exact(inst, args[0], sign * c as i128)
+            if matches!(op, Opcode::IaddWrap | Opcode::IsubWrap)
+                && !self.wrap_is_exact(inst, a0, sign * c as i128)
             {
                 break;
             }
-            base = args[0];
+            base = a0;
             off += sign * c as i128;
         }
         let r = (base, off);
         self.affine.insert(v, r);
+        let mine = self.taint;
+        if self.track_taint && mine {
+            self.affine_tainted.insert(v);
+        }
+        self.taint = saved_taint || mine;
         r
     }
 
@@ -601,7 +897,7 @@ impl<'a> RangeCx<'a> {
         let Some((tlo, thi)) = self.view.types.int_bounds(self.f.value_ty(x)) else {
             return false;
         };
-        let r = match self.place.get(&inst).copied() {
+        let r = match self.st.placed(inst) {
             Some(b) => self.range_at(x, b),
             None => self.def_range(x),
         };
@@ -614,19 +910,32 @@ impl<'a> RangeCx<'a> {
     /// information propagates through arithmetic).
     fn def_range(&mut self, v: Value) -> Option<Range> {
         if let Some(&r) = self.hypo.get(&v) {
+            if self.track_taint {
+                self.taint = true;
+            }
             return Some(r);
         }
         if let Some(&r) = self.base.get(&v) {
+            if self.track_taint && self.base_tainted.contains(&v) {
+                self.taint = true;
+            }
             return Some(r);
         }
         let tb = type_bounds(self, v)?;
         if !self.visiting.insert(v) {
             return Some(tb); // cycle (loop-carried): type bounds
         }
+        let saved_taint = self.taint;
+        self.taint = false;
         let r = self.def_range_inner(v, tb);
         self.visiting.remove(&v);
         let r = (r.0.max(tb.0), r.1.min(tb.1));
         self.base.insert(v, r);
+        let mine = self.taint;
+        if self.track_taint && mine {
+            self.base_tainted.insert(v);
+        }
+        self.taint = saved_taint || mine;
         Some(r)
     }
 
@@ -642,10 +951,14 @@ impl<'a> RangeCx<'a> {
     fn incoming(&mut self, b: Block, idx: u16) -> (Vec<Value>, Vec<(Block, Value)>) {
         let mut entry_args: Vec<Value> = Vec::new();
         let mut back_args: Vec<(Block, Value)> = Vec::new();
-        for &(pb, bc) in self.edges_into.get(&b).map_or(&[][..], Vec::as_slice) {
+        let edges = self
+            .st
+            .edges_into
+            .get(b.index())
+            .map_or(&[][..], Vec::as_slice);
+        for &(pb, bc) in edges {
             self.work.edge_steps += 1;
-            let args = self.f.vpool.get(bc.args);
-            let Some(&arg) = args.get(idx as usize) else {
+            let Some(arg) = self.f.vpool.get_at(bc.args, idx as usize) else {
                 continue;
             };
             if self.doms.dominates(b, pb) {
@@ -732,11 +1045,11 @@ impl<'a> RangeCx<'a> {
             if !matches!(op, Opcode::IaddChk | Opcode::IsubChk) {
                 return None;
             }
-            let args = self.f.vpool.get(self.f.insts[ai].args);
-            if args[0] != v {
+            let args = self.f.insts[ai].args;
+            if self.f.vpool.at(args, 0) != v {
                 return None;
             }
-            let step = analysis::const_int(self.f, args[1])?;
+            let step = analysis::const_int(self.f, self.f.vpool.at(args, 1))?;
             let step = if op == Opcode::IsubChk { -step } else { step };
             if step <= 0 {
                 pos = false;
@@ -755,17 +1068,6 @@ impl<'a> RangeCx<'a> {
     }
 
     /// The trip-scaled accumulator bound (`76820c5`, the first mechanism).
-    ///
-    /// Every back edge feeds `v ± d` where `d` is bounded but need not
-    /// be constant, so after `k` iterations `v = entry + Σ d_i` with
-    /// `k ≤ trip`. The bound is `entry + trip · extreme(d)` on each
-    /// side. For CHECKED increments the machine value equals that
-    /// mathematical one on every execution that reaches the use (an
-    /// intermediate that did not fit would have trapped first). For
-    /// WRAP increments there is no such postcondition, so the rule is
-    /// admitted only when the whole computed span fits the type — in
-    /// which case no intermediate could have wrapped, which is the
-    /// same statement read as an induction.
     fn accum_range(
         &mut self,
         v: Value,
@@ -775,39 +1077,37 @@ impl<'a> RangeCx<'a> {
         ehi: i128,
         tb: Range,
     ) -> Option<Range> {
-        let trip = self.trip_bound(header)?;
-        let mut dlo = i128::MAX;
-        let mut dhi = i128::MIN;
+        // Quick shape check before asking for `trip_bound`: avoids
+        // unnecessary trip queries and spurious hypo-taint on non-accumulators.
         let mut wrapping = false;
         for &(_, a) in back {
             let ai = analysis::def_inst(self.f, a)?;
-            // Unsigned checked ops are deliberately absent: their trap
-            // boundary is `u64::MAX`, so their result can be negative
-            // read as a signed interval, and this whole channel is
-            // signed.
-            let sign: i128 = match self.f.insts[ai].op {
-                Opcode::IaddChk => 1,
-                Opcode::IsubChk => -1,
-                Opcode::IaddWrap => {
-                    wrapping = true;
-                    1
-                }
-                Opcode::IsubWrap => {
-                    wrapping = true;
-                    -1
-                }
+            match self.f.insts[ai].op {
+                Opcode::IaddChk | Opcode::IsubChk => {}
+                Opcode::IaddWrap | Opcode::IsubWrap => wrapping = true,
                 _ => return None,
-            };
-            let args = self.f.vpool.get(self.f.insts[ai].args);
-            if args[0] != v {
+            }
+            if self.f.vpool.at(self.f.insts[ai].args, 0) != v {
                 return None;
             }
+        }
+        let trip = self.trip_bound(header)?;
+        let mut dlo = i128::MAX;
+        let mut dhi = i128::MIN;
+        for &(_, a) in back {
+            let ai = analysis::def_inst(self.f, a)?;
+            let sign: i128 = match self.f.insts[ai].op {
+                Opcode::IaddChk | Opcode::IaddWrap => 1,
+                Opcode::IsubChk | Opcode::IsubWrap => -1,
+                _ => return None,
+            };
+            let delta = self.f.vpool.at(self.f.insts[ai].args, 1);
             // The delta AT THE INCREMENT'S OWN BLOCK: the loop guard's
             // π refinement is what bounds a delta that is itself the
             // induction variable (`acc = acc + i`).
-            let d = match self.place.get(&ai).copied() {
-                Some(b) => self.range_at(args[1], b)?,
-                None => self.def_range(args[1])?,
+            let d = match self.st.placed(ai) {
+                Some(b) => self.range_at(delta, b)?,
+                None => self.def_range(delta)?,
             };
             let (clo, chi) = if sign > 0 { (d.0, d.1) } else { (-d.1, -d.0) };
             dlo = dlo.min(clo);
@@ -860,6 +1160,9 @@ impl<'a> RangeCx<'a> {
     /// derivable.
     fn trip_bound(&mut self, h: Block) -> Option<i128> {
         if let Some(&t) = self.trip.get(&h) {
+            if self.track_taint && self.trip_tainted.contains(&h) {
+                self.taint = true;
+            }
             return t;
         }
         // A trip query asks for the induction variable's range, which
@@ -869,14 +1172,23 @@ impl<'a> RangeCx<'a> {
         if !self.trip_busy.insert(h) {
             return None;
         }
+        let saved_taint = self.taint;
+        self.taint = false;
         let mut best: Option<i128> = None;
-        for (i, j) in self.f.block_params(h).into_iter().enumerate() {
+        let params = self.f.blocks[h].params;
+        for i in 0..params.len() {
+            let j = self.f.vpool.at(params, i);
             if let Some(t) = self.trip_from_iv(h, j, i as u16) {
                 best = Some(best.map_or(t, |b: i128| b.min(t)));
             }
         }
         self.trip_busy.remove(&h);
         self.trip.insert(h, best);
+        let mine = self.taint;
+        if self.track_taint && mine {
+            self.trip_tainted.insert(h);
+        }
+        self.taint = saved_taint || mine;
         best
     }
 
@@ -884,9 +1196,6 @@ impl<'a> RangeCx<'a> {
     /// above `elo`, advances by exactly `s > 0` per traversal, and sits
     /// at or below `hi` at the point the advance is computed — so the
     /// traversal count cannot exceed `(hi - elo) / s + 1`.
-    ///
-    /// `hi` comes from the π environment at the back edge's own block,
-    /// which is where a `while j < n` guard has already refined it.
     fn trip_from_iv(&mut self, h: Block, j: Value, idx: u16) -> Option<i128> {
         let (entry, back) = self.incoming(h, idx);
         if entry.is_empty() || back.is_empty() {
@@ -907,11 +1216,11 @@ impl<'a> RangeCx<'a> {
                 Opcode::IsubChk | Opcode::IsubWrap => -1,
                 _ => return None,
             };
-            let args = self.f.vpool.get(self.f.insts[ai].args);
-            if args[0] != j {
+            let args = self.f.insts[ai].args;
+            if self.f.vpool.at(args, 0) != j {
                 return None;
             }
-            let s = sign * analysis::const_int(self.f, args[1])? as i128;
+            let s = sign * analysis::const_int(self.f, self.f.vpool.at(args, 1))? as i128;
             if s <= 0 {
                 return None;
             }
@@ -939,19 +1248,23 @@ impl<'a> RangeCx<'a> {
     }
 
     fn result_range(&mut self, v: Value, inst: Inst, tb: Range) -> Range {
-        let data = &self.f.insts[inst];
-        let args = self.f.vpool.get(data.args);
+        let op = self.f.insts[inst].op;
+        let args = self.f.insts[inst].args;
+        let aux = self.f.insts[inst].aux;
         // Operand ranges as observed AT THE DEF SITE: π refinements on
         // the def block's dominator chain flow through arithmetic
         // (this is what makes the π environment e-SSA-strength without
         // materialized π nodes).
-        let home = self.place.get(&inst).copied();
-        let ar = |cx: &mut Self, i: usize| match home {
-            Some(b) => cx.range_at(args[i], b),
-            None => cx.def_range(args[i]),
+        let home = self.st.placed(inst);
+        let ar = |cx: &mut Self, i: usize| {
+            let arg = cx.f.vpool.at(args, i);
+            match home {
+                Some(b) => cx.range_at(arg, b),
+                None => cx.def_range(arg),
+            }
         };
-        match data.op {
-            Opcode::Iconst => match data.aux {
+        match op {
+            Opcode::Iconst => match aux {
                 Aux::Int(n) => (n as i128, n as i128),
                 _ => tb,
             },
@@ -986,7 +1299,6 @@ impl<'a> RangeCx<'a> {
             // checks it proved, and refusing to read them back would
             // make the analysis weaker on its own second round.
             Opcode::IaddWrap | Opcode::IsubWrap | Opcode::ImulWrap => {
-                let op = self.f.insts[inst].op;
                 let (Some(a), Some(b)) = (ar(self, 0), ar(self, 1)) else {
                     return tb;
                 };
@@ -1007,11 +1319,11 @@ impl<'a> RangeCx<'a> {
                     tb
                 }
             }
-            Opcode::IremChk => match analysis::const_int(self.f, args[1]) {
+            Opcode::IremChk => match analysis::const_int(self.f, self.f.vpool.at(args, 1)) {
                 Some(c) if c > 0 => (-(c as i128 - 1), c as i128 - 1),
                 _ => tb,
             },
-            Opcode::UremChk => match analysis::const_int(self.f, args[1]) {
+            Opcode::UremChk => match analysis::const_int(self.f, self.f.vpool.at(args, 1)) {
                 Some(c) if c > 0 => (0, c as i128 - 1),
                 _ => tb,
             },
@@ -1021,7 +1333,7 @@ impl<'a> RangeCx<'a> {
                 let (Some(a), Some(_)) = (ar(self, 0), ar(self, 1)) else {
                     return tb;
                 };
-                match analysis::const_int(self.f, args[1]) {
+                match analysis::const_int(self.f, self.f.vpool.at(args, 1)) {
                     Some(c) if c > 0 && a.0 >= 0 => (0, a.1 / c as i128),
                     _ => tb,
                 }
@@ -1039,16 +1351,9 @@ impl<'a> RangeCx<'a> {
                 ((a.0 - b.1).clamp(tb.0, tb.1), (a.1 - b.0).clamp(tb.0, tb.1))
             }
             Opcode::Band => {
-                // x & mask with a non-negative constant mask. AND
-                // cannot increase a non-negative operand, so when the
-                // other side's range is known non-negative the result
-                // is bounded by BOTH halves: min(hi(x), mask). This is
-                // what lets a byte proven < 128 decide the UTF-8
-                // continuation probe `(b & 192) != 128` — [0,127]
-                // against 128 is disjoint where [0,192] is not.
                 let (c0, c1) = (
-                    analysis::const_int(self.f, args[0]),
-                    analysis::const_int(self.f, args[1]),
+                    analysis::const_int(self.f, self.f.vpool.at(args, 0)),
+                    analysis::const_int(self.f, self.f.vpool.at(args, 1)),
                 );
                 let (mask, other_ix) = match (c0, c1) {
                     (Some(m), _) => (Some(m), 1),
@@ -1066,14 +1371,7 @@ impl<'a> RangeCx<'a> {
                     _ => tb,
                 }
             }
-            // A logical shift reads its operand as UNSIGNED bits
-            // (wolf-lang#600): `x >> s` lies in [0, (2^bits - 1) >> s],
-            // whatever x's signed range says. `tb` is the SIGNED bound
-            // pair of the width, and `tb.1 >> s` halved the true maximum
-            // — `a >> 63` was [0, 0], so `a >> 63 == 1` was deleted. The
-            // bound reads no operand range, as before: `selfbound` admits
-            // Lshr on exactly that promise.
-            Opcode::Lshr => match analysis::const_int(self.f, args[1]) {
+            Opcode::Lshr => match analysis::const_int(self.f, self.f.vpool.at(args, 1)) {
                 Some(sh) if sh > 0 => {
                     let bits = self.view.types.int_bits(self.f.value_ty(v)).unwrap_or(64);
                     let sh = (sh as u32) & (bits - 1);
@@ -1094,7 +1392,7 @@ impl<'a> RangeCx<'a> {
                     let sbits = self
                         .view
                         .types
-                        .int_bits(self.f.value_ty(args[0]))
+                        .int_bits(self.f.value_ty(self.f.vpool.at(args, 0)))
                         .unwrap_or(64);
                     (0, (1i128 << sbits) - 1)
                 }
@@ -1128,7 +1426,12 @@ impl<'a> RangeCx<'a> {
     /// would decide the precision of every later one.
     fn pi_at(&mut self, v: Value, block: Block) -> Option<Range> {
         let r = match self.hypo.get(&v) {
-            Some(&h) => h,
+            Some(&h) => {
+                if self.track_taint {
+                    self.taint = true;
+                }
+                h
+            }
             None => type_bounds(self, v)?,
         };
         let p = self.chain_pi(v, block);
@@ -1146,11 +1449,16 @@ impl<'a> RangeCx<'a> {
         } else {
             self.def_block(v)
         };
+        let saved_taint = self.taint;
+        let mut chain_taint = false;
         let mut path: Vec<Block> = Vec::new();
         let mut acc: Range = (i128::MIN, i128::MAX);
         let mut cur = Some(block);
         while let Some(b) = cur {
             if let Some(&m) = self.cum.get(&(b, v)) {
+                if self.track_taint && self.cum_tainted.contains(&(b, v)) {
+                    chain_taint = true;
+                }
                 acc = m;
                 break;
             }
@@ -1163,12 +1471,19 @@ impl<'a> RangeCx<'a> {
         }
         for &b in path.iter().rev() {
             if let Some(&(lo, hi)) = self.pi.get(&(b, v)) {
+                if self.track_taint && self.pi_tainted.contains(&(b, v)) {
+                    chain_taint = true;
+                }
                 acc = (acc.0.max(lo), acc.1.min(hi));
             }
-            if self.rpo_pos.get(&b).is_some_and(|&p| p <= self.frontier) {
+            if self.st.rpo_pos_of(b).is_some_and(|p| p <= self.frontier) {
                 self.cum.insert((b, v), acc);
+                if self.track_taint && chain_taint {
+                    self.cum_tainted.insert((b, v));
+                }
             }
         }
+        self.taint = saved_taint || chain_taint;
         if self.oracle {
             assert_eq!(
                 acc,
@@ -1197,7 +1512,7 @@ impl<'a> RangeCx<'a> {
     fn def_block(&self, v: Value) -> Option<Block> {
         match self.f.values[v].def {
             ValueDef::Param(b, _) => Some(b),
-            ValueDef::Result(inst, _) => self.place.get(&inst).copied(),
+            ValueDef::Result(inst, _) => self.st.placed(inst),
         }
     }
 
@@ -1313,20 +1628,29 @@ impl<'a> RangeCx<'a> {
         if !blocks.contains(&at) {
             blocks.push(at);
         }
+        let s1 = self.st.syn_base_of(r.1);
+        let s2 = self.st.syn_base_of(r.2);
+        let b1 = self.base_rel.entry(s1).or_default();
+        if b1.last() != Some(&at) && !b1.contains(&at) {
+            b1.push(at);
+        }
+        if s2 != s1 {
+            let b2 = self.base_rel.entry(s2).or_default();
+            if b2.last() != Some(&at) && !b2.contains(&at) {
+                b2.push(at);
+            }
+            let bp = self.base_pair_rel.entry(pair_key(s1, s2)).or_default();
+            if bp.last() != Some(&at) && !bp.contains(&at) {
+                bp.push(at);
+            }
+        }
     }
 
     /// The affine generalization (`7935cbd`): decide `a cc b` from known
     /// relations over the same pair of affine BASES, by intervals on
-    /// the bases' difference.
-    ///
-    /// `a = ba + ka` and `b = bb + kb` reduce the query to
-    /// `d = ba - bb  cc  kb - ka`; a known relation over the same two
-    /// bases reduces the same way to an interval on `d`. Intervals from
-    /// every dominating relation intersect, and the query is decided
-    /// when the surviving interval sits entirely inside — or entirely
-    /// outside — the query's admitted set. Crossing between the signed
-    /// and unsigned orderings needs both sides of the relation being
-    /// crossed non-negative, exactly as the same-pair rule does.
+    /// the bases' difference. Uses `base_pair_rel` and the lower-degree
+    /// endpoint's `base_rel` so work is O(min(deg(sba), deg(sbb))) instead
+    /// of scanning high-degree shared bases or walking the dominator chain.
     fn decide_rel_affine(&mut self, cc: IntCc, a: Value, b: Value, block: Block) -> Option<bool> {
         let (ba, ka) = self.affine_of(a);
         let (bb, kb) = self.affine_of(b);
@@ -1335,18 +1659,116 @@ impl<'a> RangeCx<'a> {
         }
         let qcc = self.signed_view(cc, a, b, block)?;
         let target = kb.checked_sub(ka)?;
-        // Collect every dominating relation (axioms first — the
-        // what-if guards hold everywhere) as a signed interval on the
-        // DIFFERENCE of its two bases.
-        let mut knowns: Vec<(IntCc, Value, Value)> = self.axioms.clone();
-        let mut cur = Some(block);
-        while let Some(at) = cur {
-            self.work.rel_steps += 1;
-            knowns.extend(self.rel.get(&at).cloned().unwrap_or_default());
-            cur = self.doms.idom(at);
+        let sba = self.st.syn_base_of(ba);
+        let sbb = self.st.syn_base_of(bb);
+        // Step 1: direct syntactic-base pair blocks.
+        let mut cand_blocks: Vec<Block> = Vec::new();
+        if let Some(bs) = self.base_pair_rel.get(&pair_key(sba, sbb)) {
+            for &at in bs {
+                self.work.rel_steps += 1;
+                if self.doms.dominates(at, block) && !cand_blocks.contains(&at) {
+                    cand_blocks.push(at);
+                }
+            }
         }
-        let mut edges: Vec<(Value, Value, Range)> = Vec::new();
-        for (kcc, x, y) in knowns {
+        // Step 2: expand from the lower-degree endpoint `first_s` to find
+        // candidate intermediate syntactic bases `sm`, then look up only
+        // `base_pair_rel[(sm, other_s)]`.
+        let deg_a = self.base_rel.get(&sba).map_or(0, Vec::len);
+        let deg_b = self.base_rel.get(&sbb).map_or(0, Vec::len);
+        let (first_s, other_s) = if deg_a <= deg_b { (sba, sbb) } else { (sbb, sba) };
+        let mut mids: Vec<Value> = Vec::new();
+        for &(_, ax, ay) in &self.axioms {
+            let sx = self.st.syn_base_of(ax);
+            let sy = self.st.syn_base_of(ay);
+            if sx == first_s && sy != first_s && sy != other_s && !mids.contains(&sy) {
+                mids.push(sy);
+            } else if sy == first_s && sx != first_s && sx != other_s && !mids.contains(&sx) {
+                mids.push(sx);
+            }
+        }
+        if let Some(bs) = self.base_rel.get(&first_s) {
+            for &at in bs {
+                self.work.rel_steps += 1;
+                if !self.doms.dominates(at, block) {
+                    continue;
+                }
+                if !cand_blocks.contains(&at) {
+                    cand_blocks.push(at);
+                }
+                if let Some(rs) = self.rel.get(&at) {
+                    for &(_, rx, ry) in rs {
+                        let sx = self.st.syn_base_of(rx);
+                        let sy = self.st.syn_base_of(ry);
+                        if sx == first_s && sy != first_s && sy != other_s && !mids.contains(&sy) {
+                            mids.push(sy);
+                        } else if sy == first_s
+                            && sx != first_s
+                            && sx != other_s
+                            && !mids.contains(&sx)
+                        {
+                            mids.push(sx);
+                        }
+                    }
+                }
+            }
+        }
+        for sm in mids {
+            if let Some(bs) = self.base_pair_rel.get(&pair_key(sm, other_s)) {
+                for &at in bs {
+                    self.work.rel_steps += 1;
+                    if self.doms.dominates(at, block) && !cand_blocks.contains(&at) {
+                        cand_blocks.push(at);
+                    }
+                }
+            }
+        }
+        let mut knowns: Vec<(IntCc, Value, Value)> = self.axioms.clone();
+        for at in cand_blocks {
+            if let Some(rs) = self.rel.get(&at) {
+                knowns.extend_from_slice(rs);
+            }
+        }
+        let ans = self.eval_affine_knowns(qcc, ba, bb, target, block, &knowns);
+        if self.oracle {
+            let mut full_knowns: Vec<(IntCc, Value, Value)> = self.axioms.clone();
+            let mut cur = Some(block);
+            while let Some(at) = cur {
+                if let Some(rs) = self.rel.get(&at) {
+                    full_knowns.extend_from_slice(rs);
+                }
+                cur = self.doms.idom(at);
+            }
+            let expected = self.eval_affine_knowns(qcc, ba, bb, target, block, &full_knowns);
+            assert_eq!(
+                ans, expected,
+                "rangeopt: base-indexed decide_rel_affine differs from full chain walk"
+            );
+        }
+        ans
+    }
+
+    fn eval_affine_knowns(
+        &mut self,
+        qcc: IntCc,
+        ba: Value,
+        bb: Value,
+        target: i128,
+        block: Block,
+        knowns: &[(IntCc, Value, Value)],
+    ) -> Option<bool> {
+        let mut d: Range = (-INF, INF);
+        let mut from_ba: Vec<(Value, Range)> = Vec::new();
+        let mut to_bb: HashMap<Value, Range> = HashMap::new();
+        for &(kcc, x, y) in knowns {
+            // Fast syntactic filter before `signed_view` / `affine_of`:
+            let sx = self.st.syn_base_of(x);
+            let sy = self.st.syn_base_of(y);
+            let sba = self.st.syn_base_of(ba);
+            let sbb = self.st.syn_base_of(bb);
+            if sx != sba && sx != sbb && sy != sba && sy != sbb {
+                continue;
+            }
             let Some(kcc) = self.signed_view(kcc, x, y, block) else {
                 continue;
             };
@@ -1355,56 +1777,49 @@ impl<'a> RangeCx<'a> {
             if bx == by {
                 continue;
             }
+            if bx != ba && bx != bb && by != ba && by != bb {
+                continue;
+            }
             let Some(c) = ky.checked_sub(kx) else {
                 continue;
             };
             let Some(iv) = diff_interval(kcc, c) else {
                 continue;
             };
-            edges.push((bx, by, iv));
-        }
-        // A known over (bx, by) bounds (by - bx) too, negated.
-        let orient = |bx: Value, by: Value, iv: Range, from: Value, to: Value| -> Option<Range> {
-            if (bx, by) == (from, to) {
-                Some(iv)
-            } else if (by, bx) == (from, to) {
-                Some((-iv.1, -iv.0))
-            } else {
-                None
-            }
-        };
-        // Direct edges over the query pair, exactly as before.
-        let mut d: Range = (-INF, INF);
-        for &(bx, by, iv) in &edges {
-            if let Some(iv) = orient(bx, by, iv, ba, bb) {
+            // Direct edge over (ba, bb).
+            if (bx, by) == (ba, bb) {
                 d = (d.0.max(iv.0), d.1.min(iv.1));
                 if d.0 > d.1 {
-                    return None; // contradiction: claim nothing, ever
+                    return None;
                 }
+            } else if (by, bx) == (ba, bb) {
+                d = (d.0.max(-iv.1), d.1.min(-iv.0));
+                if d.0 > d.1 {
+                    return None;
+                }
+            } else if bx == ba {
+                from_ba.push((by, iv));
+            } else if by == ba {
+                from_ba.push((bx, (-iv.1, -iv.0)));
+            } else if by == bb {
+                let e = to_bb.entry(bx).or_insert((-INF, INF));
+                e.0 = e.0.max(iv.0);
+                e.1 = e.1.min(iv.1);
+            } else if bx == bb {
+                let e = to_bb.entry(by).or_insert((-INF, INF));
+                e.0 = e.0.max(-iv.1);
+                e.1 = e.1.min(-iv.0);
             }
         }
-        // The difference-bound step (#98): ONE intermediate base.
-        // d(ba,bb) = d(ba,bm) + d(bm,bb) — interval addition, each
-        // link individually signed-viewed above. Deliberately bounded
-        // at a single hop: the stencil class needs exactly one, and a
-        // closure that grows becomes a solver this pass must not be.
-        for &(bx1, by1, iv1) in &edges {
-            let (bm, first) = if bx1 == ba && by1 != bb {
-                (by1, iv1)
-            } else if by1 == ba && bx1 != bb {
-                (bx1, (-iv1.1, -iv1.0))
-            } else {
+        // Difference-bound 1-hop step (#98): d(ba, bb) = d(ba, bm) + d(bm, bb).
+        for (bm, first) in from_ba {
+            let Some(&second) = to_bb.get(&bm) else {
                 continue;
             };
-            for &(bx2, by2, iv2) in &edges {
-                let Some(second) = orient(bx2, by2, iv2, bm, bb) else {
-                    continue;
-                };
-                let sum = (first.0 + second.0, first.1 + second.1);
-                d = (d.0.max(sum.0), d.1.min(sum.1));
-                if d.0 > d.1 {
-                    return None; // contradiction: claim nothing, ever
-                }
+            let sum = (first.0 + second.0, first.1 + second.1);
+            d = (d.0.max(sum.0), d.1.min(sum.1));
+            if d.0 > d.1 {
+                return None; // contradiction: claim nothing, ever
             }
         }
         decide_cc(qcc, d, (target, target))
@@ -1529,8 +1944,8 @@ fn wrap_form(op: Opcode) -> Opcode {
 /// Is the check provably trap-free given operand ranges at its block?
 fn provable(cx: &mut RangeCx, view: &ModView, f: &Function, inst: Inst, b: Block) -> bool {
     let op = f.insts[inst].op;
-    let args = f.vpool.get(f.insts[inst].args);
-    let res = f.vpool.get(f.insts[inst].results)[0];
+    let args = f.insts[inst].args;
+    let res = f.vpool.at(f.insts[inst].results, 0);
     let Some((tlo, thi)) = view.types.int_bounds(f.value_ty(res)) else {
         return false;
     };
@@ -1540,7 +1955,10 @@ fn provable(cx: &mut RangeCx, view: &ModView, f: &Function, inst: Inst, b: Block
     } else {
         (1i128 << bits) - 1
     };
-    let (Some(a), Some(bb)) = (cx.range_at(args[0], b), cx.range_at(args[1], b)) else {
+    let (Some(a), Some(bb)) = (
+        cx.range_at(f.vpool.at(args, 0), b),
+        cx.range_at(f.vpool.at(args, 1), b),
+    ) else {
         return false;
     };
     match op {
@@ -1562,16 +1980,12 @@ fn provable(cx: &mut RangeCx, view: &ModView, f: &Function, inst: Inst, b: Block
 
 /// The relation a just-proven check rewrite establishes (`a3f537f`): with
 /// no overflow possible, `x + y` is EXACT, so a sign on one operand's
-/// range orders the result against the other operand. Recorded into
-/// the block's relation list — the same store the π machinery feeds —
-/// so `decide_rel` folds later same-block/dominated comparisons like
-/// `i <= i + 5` that intervals alone cannot (the bound may be
-/// unknown; the ORDER is not).
+/// range orders the result against the other operand.
 fn record_rewrite_relation(cx: &mut RangeCx, f: &Function, inst: Inst, b: Block) {
     let op = f.insts[inst].op;
-    let args = f.vpool.get(f.insts[inst].args);
-    let res = f.vpool.get(f.insts[inst].results)[0];
-    let (x, y) = (args[0], args[1]);
+    let args = f.insts[inst].args;
+    let res = f.vpool.at(f.insts[inst].results, 0);
+    let (x, y) = (f.vpool.at(args, 0), f.vpool.at(args, 1));
     let mut out: Vec<(IntCc, Value, Value)> = Vec::new();
     let sign_at = |cx: &mut RangeCx, v: Value| -> Option<std::cmp::Ordering> {
         let r = cx.range_at(v, b)?;
@@ -1611,17 +2025,18 @@ fn record_rewrite_relation(cx: &mut RangeCx, f: &Function, inst: Inst, b: Block)
 }
 
 /// One elimination round. Returns (changed, unproven candidates in
-/// call-free innermost loops → slot for their future clone twin).
+/// call-free innermost loops → slot for their future clone twin, snapshot).
 fn eliminate_round(
     f: &mut Function,
     view: &ModView,
     stats: &mut OptStats,
     count_metrics: bool,
-) -> (bool, HashMap<Inst, Option<Inst>>) {
+) -> (bool, HashMap<Inst, Option<Inst>>, RoundSnap) {
     let cfg = analysis::cfg(f);
     let doms = analysis::dominators(&cfg);
     let loops = analysis::loops(f, &cfg, &doms);
-    let mut cx = RangeCx::new(f, view, &doms, &cfg);
+    let st = StaticCx::new(f, view, &cfg);
+    let mut cx = RangeCx::new(f, view, &doms, &st);
     let mut rewrites: Vec<Inst> = Vec::new();
     let mut branch_jmps: Vec<(Inst, bool)> = Vec::new();
     let mut remaining: HashMap<Inst, Option<Inst>> = HashMap::new();
@@ -1636,15 +2051,6 @@ fn eliminate_round(
                 }
                 if ok {
                     rewrites.push(inst);
-                    // The proof just made is a RELATION the branch
-                    // folder can spend (`a3f537f`, d2's skeleton): a
-                    // no-overflow `x + y` with `y >= 0` is EXACTLY
-                    // `result >= x` — recorded where later
-                    // comparisons in dominated positions will walk.
-                    // Keyed on the proof, never the opcode: a user's
-                    // `wrapping[T]` op minted the same wrap form and
-                    // proves nothing (the wrap-form hole; this
-                    // records only what `provable` established).
                     record_rewrite_relation(&mut cx, f, inst, b);
                     if count_metrics && in_loop {
                         stats.loop_checks_eliminated += 1;
@@ -1659,21 +2065,17 @@ fn eliminate_round(
                 if count_metrics && is_bounds {
                     stats.bounds_checks_seen += 1;
                 }
-                let cond = f.vpool.get(f.insts[inst].args)[0];
+                let cond = f.vpool.at(f.insts[inst].args, 0);
                 if let Some(ci) = analysis::def_inst(f, cond)
                     && f.insts[ci].op == Opcode::Icmp
                     && let Aux::IntCc(cc) = f.insts[ci].aux
                 {
-                    let cargs = f.vpool.get(f.insts[ci].args);
-                    let (x, y) = (cargs[0], cargs[1]);
+                    let cargs = f.insts[ci].args;
+                    let (x, y) = (f.vpool.at(cargs, 0), f.vpool.at(cargs, 1));
                     let by_range = match (cx.range_at(x, b), cx.range_at(y, b)) {
                         (Some(ra), Some(rb)) => decide_cc(cc, ra, rb),
                         _ => None,
                     };
-                    // Intervals first (cheap, and they subsume the
-                    // relational answer when they can give one), then
-                    // the relation over the same pair, then the same
-                    // relation read through affine offsets (`7935cbd`).
                     let decided = by_range
                         .or_else(|| cx.decide_rel(cc, x, y, b))
                         .or_else(|| cx.decide_rel_affine(cc, x, y, b));
@@ -1683,11 +2085,6 @@ fn eliminate_round(
                             stats.bounds_checks_eliminated += 1;
                         }
                     } else if in_loop && is_bounds {
-                        // An undecided bounds guard in a loop is a
-                        // versioning candidate (#98): the guard it
-                        // wants is a relation between two loop-
-                        // invariant values, and version_one can ASK
-                        // for that relation at the loop's door.
                         remaining.insert(inst, None);
                     }
                 }
@@ -1713,7 +2110,16 @@ fn eliminate_round(
         data.aux = Aux::Jump(edge);
         stats.branch_folds += 1;
     }
-    (changed, remaining)
+    (
+        changed,
+        remaining,
+        RoundSnap {
+            cfg,
+            doms,
+            loops,
+            st,
+        },
+    )
 }
 
 /// Ranges decide a comparison when the intervals are disjoint or
@@ -1796,13 +2202,31 @@ fn version_loops(
     th: &Thresholds,
     stats: &mut OptStats,
     remaining: &HashMap<Inst, Option<Inst>>,
+    reuse: Option<RoundSnap>,
 ) -> Vec<(Inst, Inst)> {
     if remaining.is_empty() {
         return Vec::new();
     }
-    let cfg = analysis::cfg(f);
-    let doms = analysis::dominators(&cfg);
-    let loops = analysis::loops(f, &cfg, &doms);
+    let RoundSnap {
+        cfg,
+        doms,
+        loops,
+        st,
+    } = match reuse {
+        Some(snap) => snap,
+        None => {
+            let cfg = analysis::cfg(f);
+            let doms = analysis::dominators(&cfg);
+            let loops = analysis::loops(f, &cfg, &doms);
+            let st = StaticCx::new(f, view, &cfg);
+            RoundSnap {
+                cfg,
+                doms,
+                loops,
+                st,
+            }
+        }
+    };
     let mut twins: Vec<(Inst, Inst)> = Vec::new();
     // Innermost loops: contain no other loop's header besides their own.
     let mut plans: Vec<(usize, Vec<Inst>)> = Vec::new();
@@ -1834,14 +2258,6 @@ fn version_loops(
         if has_call {
             continue;
         }
-        // Root-free (wolf-lang#425). The clone copies every instruction
-        // with its result types, so a token ROOT inside the loop (the
-        // `region.foreign` an inlined callee mints at its call site, a
-        // `region.new`, a `stack.alloc`) would come out twice for one
-        // region, and `[region-root]` rightly refuses two roots. The
-        // twin cannot share the original: the original sits in the slow
-        // copy and dominates nothing in the fast one. Such a loop keeps
-        // its checks; before this it did not compile at all.
         let has_root = l.blocks.iter().any(|&b| {
             f.blocks[b].insts.iter().any(|&i| {
                 matches!(
@@ -1856,11 +2272,6 @@ fn version_loops(
         plans.push((li, cands));
     }
     stats.range_max_candidates = stats.range_max_candidates.max(plans.len());
-    // Spec A.6.1's cap on candidates per function (wolf-lang#983): each
-    // candidate seeds the whole function per what-if, so the round's work
-    // is candidates × function. Past the cap, loops keep their checks:
-    // the earliest candidates, in the loop analysis's order, are the ones
-    // versioned. Every candidate left out is counted.
     let cap = th.version_max_candidates as usize;
     if plans.len() > cap {
         stats.range_cap_hits += plans.len() - cap;
@@ -1868,7 +2279,7 @@ fn version_loops(
     }
     for (li, cands) in plans {
         let l = &loops.loops[li];
-        if let Some((pairs, minted)) = version_one(f, view, &cfg, &doms, l, &cands, stats) {
+        if let Some((pairs, minted)) = version_one(f, view, &cfg, &doms, &st, l, &cands, stats) {
             stats.loops_versioned += 1;
             stats.noalias_guards += minted;
             twins.extend(pairs);
@@ -1939,13 +2350,16 @@ fn overlap_pairs(
     // in this round may have minted blocks the caller's snapshot lacks.
     let cur = analysis::cfg(f);
     let cdoms = analysis::dominators(&cur);
+    let mut in_loop_inst = vec![false; f.insts.len()];
+    for &b in &l.blocks {
+        for &i in &f.blocks[b].insts {
+            in_loop_inst[i.index()] = true;
+        }
+    }
     let defined_in_loop = |v: Value| -> bool {
         match f.values[v].def {
             ValueDef::Param(b, _) => l.blocks.contains(&b),
-            ValueDef::Result(i, _) => f
-                .layout
-                .iter()
-                .any(|&b| l.blocks.contains(&b) && f.blocks[b].insts.contains(&i)),
+            ValueDef::Result(i, _) => in_loop_inst.get(i.index()).copied().unwrap_or(false),
         }
     };
     // Classify every in-loop access; reject the loop on any store the
@@ -2250,12 +2664,12 @@ fn len_is_current(
     })
 }
 
-/// The block holding candidate `c`: the context's placement map, which
+/// The block holding candidate `c`: the context's placement table, which
 /// covers every block of the snapshot the candidates come from, else the
-/// first layout block holding it (wolf-lang#983: a map lookup, not a
+/// first layout block holding it (wolf-lang#983: an O(1) lookup, not a
 /// scan of the function per candidate per what-if).
 fn placed(cx: &RangeCx, f: &Function, c: Inst) -> Block {
-    let found = cx.place.get(&c).copied();
+    let found = cx.st.placed(c);
     debug_assert_eq!(
         found.or_else(|| layout_block(f, c)),
         layout_block(f, c),
@@ -2273,12 +2687,41 @@ fn layout_block(f: &Function, c: Inst) -> Option<Block> {
         .find(|&bb| f.blocks[bb].insts.contains(&c))
 }
 
+/// Every block in `cfg` that can reach any block of `l` (backwards DFS over
+/// `cfg.preds`). Closed under dominance, SSA use-def, incoming edges, and
+/// single-entry branch predecessors, so no branch outside it can affect any
+/// query inside `l`.
+fn blocks_reaching_loop(cfg: &analysis::Cfg, n_blocks: usize, l: &analysis::NaturalLoop) -> Vec<bool> {
+    let mut reaches = vec![false; n_blocks];
+    let mut stack: Vec<Block> = Vec::with_capacity(l.blocks.len());
+    for &b in &l.blocks {
+        if b.index() < n_blocks && !reaches[b.index()] {
+            reaches[b.index()] = true;
+            stack.push(b);
+        }
+    }
+    while let Some(b) = stack.pop() {
+        for &p in cfg.preds(b) {
+            if p.index() < n_blocks && !reaches[p.index()] {
+                reaches[p.index()] = true;
+                stack.push(p);
+            }
+        }
+    }
+    reaches
+}
+
 /// Version one loop; `None` when a structural precondition fails.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "shared immutable snapshot tables across loop versioning candidates"
+)]
 fn version_one(
     f: &mut Function,
     view: &ModView,
     cfg: &analysis::Cfg,
     doms: &Doms,
+    st: &StaticCx,
     l: &analysis::NaturalLoop,
     cands: &[Inst],
     stats: &mut OptStats,
@@ -2286,14 +2729,8 @@ fn version_one(
     // The CFG as it stands NOW — not the snapshot the plans were made
     // against. version_loops versions several loops in one round, and
     // an earlier version_one minted blocks (guard chain, fast/slow
-    // preheaders, the fast clone) the snapshot cannot see. Every
-    // STRUCTURAL question below — the header's outside predecessor,
-    // the exit's predecessors, which outside blocks use this loop's
-    // values — must be asked of the current graph, or a later loop's
-    // live-outs (its memory token among them) miss their loop-closed
-    // routing and the verifier rightly refuses the result (#142: a
-    // dominance break, or the same token consumed twice on one path).
-    // `cfg`/`doms` stay for the RANGE queries only: a matched pair
+    // preheaders, the fast clone) the snapshot cannot see.
+    // `cfg`/`doms`/`st` stay for the RANGE queries only: a matched set
     // over the original blocks, where every candidate lives.
     let cur = analysis::cfg(f);
     // Single entry: one outside predecessor of the header, ending in a
@@ -2313,26 +2750,19 @@ fn version_one(
         return None;
     }
     // Loop-shape discipline: ONE exit target, all of whose
-    // predecessors are loop blocks. Loop-defined values used beyond
-    // the loop are routed through fresh exit-target parameters below
-    // (block-parameter SSA's loop-closed form, materialized on
-    // demand) — the single exit target post-dominates both versions,
-    // so the rewritten uses stay dominated.
+    // predecessors are loop blocks.
+    let mut in_loop_inst = vec![false; f.insts.len()];
+    for &b in &l.blocks {
+        for &i in &f.blocks[b].insts {
+            in_loop_inst[i.index()] = true;
+        }
+    }
     let defined_in_loop = |f: &Function, v: Value| -> bool {
         match f.values[v].def {
             ValueDef::Param(b, _) => l.blocks.contains(&b),
-            ValueDef::Result(i, _) => f
-                .layout
-                .iter()
-                .any(|&b| l.blocks.contains(&b) && f.blocks[b].insts.contains(&i)),
+            ValueDef::Result(i, _) => in_loop_inst.get(i.index()).copied().unwrap_or(false),
         }
     };
-    // A trap target is not an exit: it is a check's own failure arm
-    // (no params, no successors), and both copies keep pointing at
-    // it. Without this a loop containing a bounds GUARD — a br whose
-    // false arm traps — always had two exit targets and never
-    // versioned, which is why the K machinery only ever fired for
-    // chk ops (they trap in the op, no CFG edge). #98's shape.
     let is_trap_target = |f: &Function, b: Block| -> bool {
         f.blocks[b]
             .insts
@@ -2381,18 +2811,18 @@ fn version_one(
                     lo.push(v);
                 }
             };
-            for v in f.vpool.get(f.insts[inst].args) {
+            for v in f.vpool.iter(f.insts[inst].args) {
                 note(v, &mut live_out);
             }
             match f.insts[inst].aux {
                 Aux::Jump(bc) => {
-                    for v in f.vpool.get(bc.args) {
+                    for v in f.vpool.iter(bc.args) {
                         note(v, &mut live_out);
                     }
                 }
                 Aux::Br(t, e) => {
                     for bc in [t, e] {
-                        for v in f.vpool.get(bc.args) {
+                        for v in f.vpool.iter(bc.args) {
                             note(v, &mut live_out);
                         }
                     }
@@ -2408,13 +2838,13 @@ fn version_one(
     let Aux::Br(..) = f.insts[hterm].aux else {
         return None;
     };
-    let cond = f.vpool.get(f.insts[hterm].args)[0];
+    let cond = f.vpool.at(f.insts[hterm].args, 0);
     let ci = analysis::def_inst(f, cond)?;
     if f.insts[ci].op != Opcode::Icmp {
         return None;
     }
-    let cargs = f.vpool.get(f.insts[ci].args);
-    let n = *cargs.iter().find(|&&v| !defined_in_loop(f, v))?;
+    let cargs = f.insts[ci].args;
+    let n = f.vpool.iter(cargs).find(|&v| !defined_in_loop(f, v))?;
     let n_ty = f.value_ty(n);
     let (tlo, thi) = view.types.int_bounds(n_ty)?;
     // Two candidate classes, two guard mechanisms (#98): overflow
@@ -2431,35 +2861,180 @@ fn version_one(
         .copied()
         .filter(|&c| !overflow_candidate(f.insts[c].op))
         .collect();
+    // Restrict what-if π seeding to blocks that can reach `l` (and targets
+    // inside that cone).
+    let reaches = blocks_reaching_loop(cfg, st.rpo_pos.len(), l);
+    let scoped_sites: Vec<usize> = st
+        .branch_sites
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            reaches[s.block.index()]
+                && (0..s.target_count as usize).any(|ti| reaches[s.targets[ti].0.index()])
+        })
+        .map(|(i, _)| i)
+        .collect();
     // K search: a bounded power-of-two ladder of what-if queries
     // (demand-driven, iteration-count bounded — D4). Prefer the
     // LARGEST K proving every candidate; fall back to the largest
-    // proving any. The what-if installs `n ∈ [type_lo, K]` BEFORE π
-    // seeding so refinements see it.
+    // proving any. Iteration 0 tracks whether any candidate query or
+    // branch refinement depended on `hypo[n]`: if no candidate read
+    // `hypo[n]`, all 48 K values yield the exact same result; otherwise
+    // iterations 1..48 reuse the untainted prefix before the first
+    // branch that touched `hypo[n]`.
     let mut best: Option<(i128, usize)> = None;
     let mut k_try = thi / 2;
-    for _ in 0..48 {
-        if k_try <= tlo.max(1) || chk_cands.is_empty() {
-            break;
+    let oracle_mode = ORACLE.get();
+    if !chk_cands.is_empty() && k_try > tlo.max(1) {
+        let hypo0: HashMap<Value, Range> = [(n, (tlo, k_try))].into_iter().collect();
+        let (mut cx0, first_tainted) = RangeCx::with_hypo_scoped(
+            f,
+            view,
+            doms,
+            st,
+            hypo0,
+            Vec::new(),
+            Some(&reaches),
+            Some(&scoped_sites),
+            true,
+        );
+        let mut proven0 = 0usize;
+        let mut any_cand_tainted = false;
+        for &c in &chk_cands {
+            cx0.taint = false;
+            let b = placed(&cx0, f, c);
+            if provable(&mut cx0, view, f, c, b) {
+                proven0 += 1;
+            }
+            any_cand_tainted |= cx0.taint;
         }
-        let hypo: HashMap<Value, Range> = [(n, (tlo, k_try))].into_iter().collect();
-        let mut cx = RangeCx::with_hypo(f, view, doms, cfg, hypo, Vec::new());
-        let proven = chk_cands
-            .iter()
-            .filter(|&&c| {
-                let b = placed(&cx, f, c);
-                provable(&mut cx, view, f, c, b)
-            })
-            .count();
-        cx.work.add_to(stats);
-        if proven == chk_cands.len() {
-            best = Some((k_try, proven));
-            break; // all proven at the largest K so far — take it
+        cx0.work.add_to(stats);
+        if oracle_mode {
+            let (mut full_cx, _) = RangeCx::with_hypo_scoped(
+                f,
+                view,
+                doms,
+                st,
+                [(n, (tlo, k_try))].into_iter().collect(),
+                Vec::new(),
+                None,
+                None,
+                false,
+            );
+            let full_proven = chk_cands
+                .iter()
+                .filter(|&&c| {
+                    let b = placed(&full_cx, f, c);
+                    provable(&mut full_cx, view, f, c, b)
+                })
+                .count();
+            assert_eq!(
+                proven0, full_proven,
+                "rangeopt: loop-scoped what-if differs from full-function what-if"
+            );
         }
-        if proven > 0 && best.is_none_or(|(_, p)| proven > p) {
-            best = Some((k_try, proven));
+        if proven0 == chk_cands.len() {
+            best = Some((k_try, proven0));
+        } else {
+            if proven0 > 0 {
+                best = Some((k_try, proven0));
+            }
+            if any_cand_tainted {
+                let split = first_tainted.unwrap_or(scoped_sites.len());
+                let prefix_cx = if split > 0 {
+                    let mut p = RangeCx::new_unseeded(
+                        f,
+                        view,
+                        doms,
+                        st,
+                        HashMap::new(),
+                        Vec::new(),
+                        false,
+                        false,
+                    );
+                    p.seed_prefix(&reaches, &scoped_sites[..split]);
+                    Some(p)
+                } else {
+                    None
+                };
+                k_try /= 2;
+                for _ in 1..48 {
+                    if k_try <= tlo.max(1) {
+                        break;
+                    }
+                    let hypo: HashMap<Value, Range> = [(n, (tlo, k_try))].into_iter().collect();
+                    let mut cx = match &prefix_cx {
+                        Some(p) => {
+                            let mut c = p.clone();
+                            c.seed_suffix_from_prefix(&reaches, &scoped_sites[split..], hypo);
+                            c
+                        }
+                        None => {
+                            RangeCx::with_hypo_scoped(
+                                f,
+                                view,
+                                doms,
+                                st,
+                                hypo,
+                                Vec::new(),
+                                Some(&reaches),
+                                Some(&scoped_sites),
+                                false,
+                            )
+                            .0
+                        }
+                    };
+                    let proven = chk_cands
+                        .iter()
+                        .filter(|&&c| {
+                            let b = placed(&cx, f, c);
+                            provable(&mut cx, view, f, c, b)
+                        })
+                        .count();
+                    cx.work.add_to(stats);
+                    if proven == chk_cands.len() {
+                        best = Some((k_try, proven));
+                        break; // all proven at the largest K so far — take it
+                    }
+                    if proven > 0 && best.is_none_or(|(_, p)| proven > p) {
+                        best = Some((k_try, proven));
+                    }
+                    k_try /= 2;
+                }
+            } else if oracle_mode {
+                // Oracle check: verify that an untainted candidate set truly
+                // yields the same `proven` even at the tightest K on the ladder.
+                let mut k_min = k_try;
+                for _ in 1..48 {
+                    if k_min / 2 <= tlo.max(1) {
+                        break;
+                    }
+                    k_min /= 2;
+                }
+                let (mut chk_cx, _) = RangeCx::with_hypo_scoped(
+                    f,
+                    view,
+                    doms,
+                    st,
+                    [(n, (tlo, k_min))].into_iter().collect(),
+                    Vec::new(),
+                    Some(&reaches),
+                    Some(&scoped_sites),
+                    false,
+                );
+                let proven_min = chk_cands
+                    .iter()
+                    .filter(|&&c| {
+                        let b = placed(&chk_cx, f, c);
+                        provable(&mut chk_cx, view, f, c, b)
+                    })
+                    .count();
+                assert_eq!(
+                    proven0, proven_min,
+                    "rangeopt: untainted K-ladder early exit changed proven count ({proven0} vs {proven_min})"
+                );
+            }
         }
-        k_try /= 2;
     }
     // Relation plans (#98): a bounds guard comparing a loop-varying
     // index against a loop-invariant limit `m` is provable on a path
@@ -2468,7 +3043,7 @@ fn version_one(
     // guards materialize below exactly as hypothesized.
     let mut rel_plans: Vec<Value> = Vec::new();
     for &bg in &bg_cands {
-        let cond = f.vpool.get(f.insts[bg].args)[0];
+        let cond = f.vpool.at(f.insts[bg].args, 0);
         let Some(ci) = analysis::def_inst(f, cond) else {
             continue;
         };
@@ -2478,8 +3053,8 @@ fn version_one(
         let Aux::IntCc(gcc) = f.insts[ci].aux else {
             continue;
         };
-        let gargs = f.vpool.get(f.insts[ci].args);
-        let (x, y) = (gargs[0], gargs[1]);
+        let gargs = f.insts[ci].args;
+        let (x, y) = (f.vpool.at(gargs, 0), f.vpool.at(gargs, 1));
         let dl = (defined_in_loop(f, x), defined_in_loop(f, y));
         let m = match dl {
             (true, false) => y,
@@ -2494,7 +3069,17 @@ fn version_one(
         }
         let hypo: HashMap<Value, Range> = [(m, (0, INF))].into_iter().collect();
         let axioms = vec![(IntCc::Sle, n, m)];
-        let mut cx = RangeCx::with_hypo(f, view, doms, cfg, hypo, axioms);
+        let (mut cx, _) = RangeCx::with_hypo_scoped(
+            f,
+            view,
+            doms,
+            st,
+            hypo,
+            axioms,
+            Some(&reaches),
+            Some(&scoped_sites),
+            false,
+        );
         let b = placed(&cx, f, bg);
         let decided = match (cx.range_at(x, b), cx.range_at(y, b)) {
             (Some(ra), Some(rb)) => decide_cc(gcc, ra, rb),
