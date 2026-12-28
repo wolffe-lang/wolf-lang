@@ -192,6 +192,8 @@ pub struct LlvmBackend {
     funcs: HashMap<String, emit::FuncEntry>,
     /// Symbols DEFINED in this module (they never get `declare`s).
     defined: HashSet<String>,
+    /// Symbols declared with `Linkage::Local` (O(1) linkage lookup in `define_function`).
+    local_symbols: HashSet<String>,
     /// Finished `define`s, in definition order.
     func_irs: Vec<(String, String)>,
     /// Data globals defined through [`Backend::define_data`].
@@ -255,6 +257,7 @@ impl LlvmBackend {
             cx: emit::ModuleCx::new(opts),
             funcs: HashMap::new(),
             defined: HashSet::new(),
+            local_symbols: HashSet::new(),
             func_irs: Vec::new(),
             data_globals: Vec::new(),
             symbols: Vec::new(),
@@ -268,7 +271,14 @@ impl LlvmBackend {
     /// — the `--emit=llvm-ir` surface and the snapshot/fuzz substrate.
     /// Pure text: byte-identical input yields byte-identical IR.
     pub fn module_ir(&self) -> String {
-        let mut out = String::new();
+        let cap: usize = 256
+            + self.cx.globals.iter().map(|s| s.len() + 1).sum::<usize>()
+            + self.data_globals.iter().map(|s| s.len() + 1).sum::<usize>()
+            + self.func_irs.iter().map(|(_, ir)| ir.len() + 1).sum::<usize>()
+            + self.cx.decls.values().map(|s| s.len() + 1).sum::<usize>()
+            + self.cx.intrinsics.iter().map(|s| s.len() + 1).sum::<usize>()
+            + self.cx.meta.iter().map(|s| s.len() + 12).sum::<usize>();
+        let mut out = String::with_capacity(cap);
         out.push_str("; wolf release tier - WIR -> LLVM IR\n");
         out.push_str("source_filename = \"wolf\"\n");
         out.push_str(&format!(
@@ -379,6 +389,9 @@ impl Backend for LlvmBackend {
         if linkage != Linkage::Import {
             self.defined.insert(symbol.to_string());
         }
+        if linkage == Linkage::Local {
+            self.local_symbols.insert(symbol.to_string());
+        }
         self.symbols.push(SymbolInfo {
             name: symbol.to_string(),
             linkage,
@@ -404,11 +417,7 @@ impl Backend for LlvmBackend {
         if func.section.is_some() && self.target == ReleaseTarget::MacosArm64 {
             return Err(wolf_backend::section_unsupported("Mach-O"));
         }
-        let linkage = if self
-            .symbols
-            .iter()
-            .any(|s| s.name == symbol && s.linkage == Linkage::Local)
-        {
+        let linkage = if self.local_symbols.contains(&symbol) {
             "internal "
         } else {
             ""

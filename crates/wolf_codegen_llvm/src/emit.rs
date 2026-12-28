@@ -237,6 +237,14 @@ pub(crate) struct ModuleCx {
     /// Measured `!prof` nodes, interned by their (then, else) weights
     /// so a module with one hot loop shape carries one node.
     prof_weights: BTreeMap<(u32, u32), usize>,
+    /// Cached index of `WModule::funcs` for O(1) name resolution across
+    /// `read_lend`, `module_func_symbol`, and `lower_call`.
+    mod_funcs_ptr: usize,
+    mod_funcs_len: usize,
+    /// WIR function name -> (first matching function's signature, any matching export).
+    mod_funcs: HashMap<String, (SigId, bool)>,
+    /// Names of non-exported functions in `WModule::funcs`, for `read_lend`.
+    internal_funcs: HashSet<String>,
 }
 
 impl ModuleCx {
@@ -251,7 +259,34 @@ impl ModuleCx {
             site_files: HashMap::new(),
             prof_cold: None,
             prof_weights: BTreeMap::new(),
+            mod_funcs_ptr: 0,
+            mod_funcs_len: 0,
+            mod_funcs: HashMap::new(),
+            internal_funcs: HashSet::new(),
         }
+    }
+
+    fn sync_module_funcs(&mut self, m: &WModule) {
+        let ptr = (m as *const WModule) as usize;
+        let len = m.funcs.len();
+        if self.mod_funcs_ptr == ptr && self.mod_funcs_len == len {
+            return;
+        }
+        self.mod_funcs.clear();
+        self.internal_funcs.clear();
+        self.mod_funcs.reserve(len);
+        self.internal_funcs.reserve(len);
+        for f in m.funcs.values() {
+            self.mod_funcs
+                .entry(f.name.clone())
+                .and_modify(|(_, any_export)| *any_export |= f.export)
+                .or_insert((f.sig, f.export));
+            if !f.export {
+                self.internal_funcs.insert(f.name.clone());
+            }
+        }
+        self.mod_funcs_ptr = ptr;
+        self.mod_funcs_len = len;
     }
 
     fn meta_node(&mut self, body: String) -> usize {
@@ -840,6 +875,9 @@ pub(crate) fn emit_function(
         },
         _ => HashMap::new(),
     };
+    cx.sync_module_funcs(m);
+    let read_lends =
+        wolf_backend::read_lend::borrowed_aggregates_with_internal(m, f, &cx.internal_funcs);
     let mut fx = Fx {
         cx,
         m,
@@ -848,7 +886,7 @@ pub(crate) fn emit_function(
         funcs,
         defined,
         vals: HashMap::new(),
-        read_lends: wolf_backend::read_lend::borrowed_aggregates(m, f),
+        read_lends,
         allocas: Vec::new(),
         blocks: Vec::new(),
         cur: 0,
@@ -941,43 +979,74 @@ impl<'a> Fx<'a> {
         }
         // Region index -> foreign role, from the entry-rooted mints.
         let mut roles: HashMap<u32, ForeignRole> = HashMap::new();
+        let mut has_header = false;
+        let mut has_buffer = false;
         for (_, data) in self.f.insts.iter() {
             if data.op == Opcode::RegionForeign
                 && let Aux::Int(code) = data.aux
                 && let Some(role) = ForeignRole::from_code(code)
-                && let Some(res) = self.f.vpool.get(data.results).first().copied()
+                && let Some(res) = self.f.vpool.first(data.results)
                 && let TypeData::Mem(r) = self.m.types.get(self.f.value_ty(res))
             {
                 roles.insert(r.index() as u32, role);
+                has_header |= role == ForeignRole::Header;
+                has_buffer |= role == ForeignRole::Buffer;
             }
         }
-        if roles.is_empty() {
+        if !has_header || !has_buffer {
             return;
         }
-        // Every place a value can occur: operand lists and branch-edge
+        let mut candidates: Vec<WValue> = Vec::new();
+        for (_, data) in self.f.insts.iter() {
+            if data.op != Opcode::Load {
+                continue;
+            }
+            let Some(tok) = self.f.vpool.get_at(data.args, 1) else {
+                continue;
+            };
+            let Some(res) = self.f.vpool.first(data.results) else {
+                continue;
+            };
+            let is_hdr = match self.m.types.get(self.f.value_ty(tok)) {
+                TypeData::Mem(r) => roles.get(&(r.index() as u32)) == Some(&ForeignRole::Header),
+                _ => false,
+            };
+            if is_hdr && matches!(self.m.types.get(self.f.value_ty(res)), TypeData::Ptr) {
+                candidates.push(res);
+            }
+        }
+        if candidates.is_empty() {
+            return;
+        }
+        // Every place a pointer value can occur: operand lists and branch-edge
         // argument lists. A branch-edge use disqualifies (provenance
         // does not cross a phi), so it must be SEEN, not skipped.
-        let mut uses: HashMap<WValue, Vec<(WInst, usize)>> = HashMap::new();
+        let mut uses: Vec<Vec<(WInst, usize)>> = vec![Vec::new(); self.f.values.len()];
         const EDGE_USE: usize = usize::MAX;
         for (i, data) in self.f.insts.iter() {
-            for (pos, v) in self.f.vpool.get(data.args).into_iter().enumerate() {
-                uses.entry(v).or_default().push((i, pos));
+            for (pos, v) in self.f.vpool.iter(data.args).enumerate() {
+                if matches!(self.m.types.get(self.f.value_ty(v)), TypeData::Ptr) {
+                    uses[v.index()].push((i, pos));
+                }
             }
             match data.aux {
                 Aux::Jump(bc) => {
-                    for v in self.f.vpool.get(bc.args) {
-                        uses.entry(v).or_default().push((i, EDGE_USE));
+                    for v in self.f.vpool.iter(bc.args) {
+                        if matches!(self.m.types.get(self.f.value_ty(v)), TypeData::Ptr) {
+                            uses[v.index()].push((i, EDGE_USE));
+                        }
                     }
                 }
                 Aux::Br(t, e) => {
                     for v in self
                         .f
                         .vpool
-                        .get(t.args)
-                        .into_iter()
-                        .chain(self.f.vpool.get(e.args))
+                        .iter(t.args)
+                        .chain(self.f.vpool.iter(e.args))
                     {
-                        uses.entry(v).or_default().push((i, EDGE_USE));
+                        if matches!(self.m.types.get(self.f.value_ty(v)), TypeData::Ptr) {
+                            uses[v.index()].push((i, EDGE_USE));
+                        }
                     }
                 }
                 _ => {}
@@ -990,29 +1059,32 @@ impl<'a> Fx<'a> {
             f: &WFunction,
             m: &WModule,
             roles: &HashMap<u32, ForeignRole>,
-            uses: &HashMap<WValue, Vec<(WInst, usize)>>,
+            uses: &[Vec<(WInst, usize)>],
             v: WValue,
         ) -> Option<bool> {
             let mut hit = false;
-            for &(u, pos) in uses.get(&v).map(Vec::as_slice).unwrap_or(&[]) {
+            for &(u, pos) in &uses[v.index()] {
                 if pos == usize::MAX {
                     return None; // branch edge: provenance lost
                 }
                 let data = &f.insts[u];
-                let args = f.vpool.get(data.args);
                 let role = |tok: WValue| match m.types.get(f.value_ty(tok)) {
                     TypeData::Mem(r) => roles.get(&(r.index() as u32)).copied(),
                     _ => None,
                 };
                 match data.op {
-                    Opcode::Load if pos == 0 && role(args[1]) == Some(ForeignRole::Buffer) => {
+                    Opcode::Load
+                        if pos == 0 && role(f.vpool.at(data.args, 1)) == Some(ForeignRole::Buffer) =>
+                    {
                         hit = true;
                     }
-                    Opcode::Store if pos == 1 && role(args[2]) == Some(ForeignRole::Buffer) => {
+                    Opcode::Store
+                        if pos == 1 && role(f.vpool.at(data.args, 2)) == Some(ForeignRole::Buffer) =>
+                    {
                         hit = true;
                     }
                     Opcode::PtrOff if pos == 0 => {
-                        let r = f.vpool.get(data.results)[0];
+                        let r = f.vpool.at(data.results, 0);
                         hit |= ok(f, m, roles, uses, r)?;
                     }
                     // s104: a compare READS the pointer value and
@@ -1030,23 +1102,7 @@ impl<'a> Fx<'a> {
             }
             Some(hit)
         }
-        for (_, data) in self.f.insts.iter() {
-            if data.op != Opcode::Load {
-                continue;
-            }
-            let args = self.f.vpool.get(data.args);
-            let results = self.f.vpool.get(data.results);
-            if args.len() < 2 || results.is_empty() {
-                continue;
-            }
-            let res = results[0];
-            let is_hdr = match self.m.types.get(self.f.value_ty(args[1])) {
-                TypeData::Mem(r) => roles.get(&(r.index() as u32)) == Some(&ForeignRole::Header),
-                _ => false,
-            };
-            if !is_hdr || !matches!(self.m.types.get(self.f.value_ty(res)), TypeData::Ptr) {
-                continue;
-            }
+        for res in candidates {
             if ok(self.f, self.m, &roles, &uses, res) == Some(true) {
                 self.aligned_buf.insert(res);
             }
@@ -1118,7 +1174,7 @@ impl<'a> Fx<'a> {
             for &i in &self.f.blocks[b].insts {
                 let data = self.f.insts[i];
                 if data.op == Opcode::RegionForeign
-                    && let Some(&tok) = self.f.vpool.get(data.results).first()
+                    && let Some(tok) = self.f.vpool.first(data.results)
                     && let TypeData::Mem(r) = self.m.types.get(self.f.value_ty(tok))
                     && let Aux::Int(code) = data.aux
                     && let Some(role) = ForeignRole::from_code(code)
@@ -1126,8 +1182,8 @@ impl<'a> Fx<'a> {
                     foreign.insert(r.index() as u32, role);
                 }
                 let tok = match data.op {
-                    Opcode::Load => self.f.vpool.get(data.args).get(1).copied(),
-                    Opcode::Store => self.f.vpool.get(data.args).get(2).copied(),
+                    Opcode::Load => self.f.vpool.get_at(data.args, 1),
+                    Opcode::Store => self.f.vpool.get_at(data.args, 2),
                     _ => None,
                 };
                 if let Some(tok) = tok
@@ -1215,10 +1271,13 @@ impl<'a> Fx<'a> {
                 }
                 for &i in &self.f.blocks[b].insts {
                     let data = self.f.insts[i];
-                    let args = self.f.vpool.get(data.args);
                     let (addr, tok) = match data.op {
-                        Opcode::Load => (args[0], args[1]),
-                        Opcode::Store => (args[1], args[2]),
+                        Opcode::Load => {
+                            (self.f.vpool.at(data.args, 0), self.f.vpool.at(data.args, 1))
+                        }
+                        Opcode::Store => {
+                            (self.f.vpool.at(data.args, 1), self.f.vpool.at(data.args, 2))
+                        }
                         _ => continue,
                     };
                     let Some(subject) = self.pair_subject_of(addr) else {
@@ -1422,13 +1481,16 @@ impl<'a> Fx<'a> {
     /// The guarded-noalias subject an address derives from, if its
     /// whole chain to one is `ptr.off` steps (s104).
     fn pair_subject_of(&self, mut v: WValue) -> Option<WValue> {
+        if self.pair_scope.is_empty() {
+            return None;
+        }
         for _ in 0..64 {
             if self.pair_scope.contains_key(&v) {
                 return Some(v);
             }
             match self.f.values[v].def {
                 ValueDef::Result(i, 0) if self.f.insts[i].op == Opcode::PtrOff => {
-                    v = self.f.vpool.get(self.f.insts[i].args)[0];
+                    v = self.f.vpool.at(self.f.insts[i].args, 0);
                 }
                 _ => return None,
             }
@@ -1467,7 +1529,7 @@ impl<'a> Fx<'a> {
     /// `memopt`/`licm` cannot drift apart — an unenforced asymmetry in
     /// this file is how s80's miscompile happened.
     fn call_noalias_suffix(&mut self, args: &[WValue]) -> String {
-        if self.cx.opts.strip_facts {
+        if self.cx.opts.strip_facts || self.exhaustive.is_empty() || self.region_scope.is_empty() {
             return String::new();
         }
         let taken: HashSet<u32> = args
@@ -1594,10 +1656,9 @@ impl<'a> Fx<'a> {
         if let Some(entry) = self.funcs.get(callee) {
             return Ok(Some(entry.symbol.clone()));
         }
-        let Some(target) = self.m.funcs.values().find(|f| f.name == callee) else {
+        let Some(&(sig, _)) = self.cx.mod_funcs.get(callee) else {
             return Ok(None);
         };
-        let sig = target.sig;
         let symbol = wolf_backend::mangle(self.m, callee, sig);
         let si = sig_info(self.m, sig, Conv::Wolf, &self.cx.opts.clone())?;
         let decl = format!(
@@ -3443,19 +3504,23 @@ impl<'a> Fx<'a> {
         let (symbol, conv) = if let Some(entry) = self.funcs.get(callee) {
             let conv = if entry.export { Conv::C } else { Conv::Wolf };
             (entry.symbol.clone(), conv)
-        } else if let Some(sym) = abi::c_import_symbol_in(self.m, callee) {
+        } else if let Some(sym) =
+            abi::c_import_symbol(callee).filter(|_| !self.cx.mod_funcs.contains_key(callee))
+        {
             // A function this program defines is never a C import
             // (wolf-lang#620: a module named `c` spells `c.go` too).
             (sym.to_string(), Conv::C)
         } else if callee.starts_with("__wolf_rt_") {
             self.refuse_runtime(callee)?;
             (callee.to_string(), Conv::Wolf)
-        } else if self.m.funcs.values().any(|f| f.export && f.name == callee) {
-            // kw02: an `export fn` outside this subset — its plain
-            // symbol, under the C plan it was defined with.
-            (callee.to_string(), Conv::C)
-        } else if self.m.funcs.values().any(|f| f.name == callee) {
-            (wolf_backend::mangle(self.m, callee, sig), Conv::Wolf)
+        } else if let Some(&(_, any_export)) = self.cx.mod_funcs.get(callee) {
+            if any_export {
+                // kw02: an `export fn` outside this subset — its plain
+                // symbol, under the C plan it was defined with.
+                (callee.to_string(), Conv::C)
+            } else {
+                (wolf_backend::mangle(self.m, callee, sig), Conv::Wolf)
+            }
         } else {
             return Err(nyi(format!(
                 "call to external `@{callee}` (hand-declared externs beyond the \
@@ -3637,7 +3702,18 @@ impl<'a> Fx<'a> {
     // ---- rendering ---------------------------------------------------------
 
     fn render(&mut self, symbol: &str, linkage: &str, si: &LSig) -> Result<String, BackendError> {
-        let mut out = String::new();
+        let cap: usize = 256
+            + self.allocas.iter().map(|a| a.len() + 1).sum::<usize>()
+            + self
+                .blocks
+                .iter()
+                .map(|b| {
+                    b.label.len()
+                        + 2
+                        + b.lines.iter().map(|l| l.len() + 1).sum::<usize>()
+                })
+                .sum::<usize>();
+        let mut out = String::with_capacity(cap);
         // Def-site parameter list: names + deref facts on ptr params.
         let entry = self.f.entry().ok_or_else(|| ice("no entry"))?;
         let wparams = self.f.block_params(entry);
@@ -3765,12 +3841,14 @@ impl<'a> Fx<'a> {
                             b.label
                         )));
                     }
-                    let inc: Vec<String> = acc
-                        .incoming
-                        .iter()
-                        .map(|(l, v)| format!("[ {v}, %{l} ]"))
-                        .collect();
-                    let _ = writeln!(out, "  {} = phi {} {}", acc.name, acc.ty, inc.join(", "));
+                    let _ = write!(out, "  {} = phi {} ", acc.name, acc.ty);
+                    for (idx, (l, v)) in acc.incoming.iter().enumerate() {
+                        if idx > 0 {
+                            out.push_str(", ");
+                        }
+                        let _ = write!(out, "[ {v}, %{l} ]");
+                    }
+                    out.push('\n');
                 }
             }
             for l in &b.lines {

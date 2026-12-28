@@ -26,7 +26,8 @@
 //! function. No pointer view escapes into WIR or changes its SSA rules.
 
 use std::collections::{HashMap, HashSet};
-use wolf_wir::ir::{Aux, Block, Function, Inst, Mode, Module, Value, ValueDef};
+use wolf_wir::entity::EntityRef;
+use wolf_wir::ir::{Aux, Block, ExtFunc, Function, Inst, Mode, Module, Value, ValueDef};
 use wolf_wir::ops::Opcode;
 use wolf_wir::types::TypeData;
 
@@ -34,51 +35,49 @@ use crate::layout::{field_offsets, layout_of};
 
 /// Aggregate SSA values that may use their source address for one read call.
 pub fn borrowed_aggregates(m: &Module, f: &Function) -> HashMap<Value, Value> {
-    borrowed_aggregates_counted(m, f, &mut 0)
+    borrowed_aggregates_impl(m, f, None, &mut 0)
 }
 
+/// [`borrowed_aggregates`] using a precomputed set of non-exported module
+/// function names so per-function backend lowering stays linear in module size.
+pub fn borrowed_aggregates_with_internal(
+    m: &Module,
+    f: &Function,
+    internal_funcs: &HashSet<String>,
+) -> HashMap<Value, Value> {
+    borrowed_aggregates_impl(m, f, Some(internal_funcs), &mut 0)
+}
+
+#[cfg(test)]
 fn borrowed_aggregates_counted(
     m: &Module,
     f: &Function,
     func_scans: &mut usize,
 ) -> HashMap<Value, Value> {
-    let mut uses: HashMap<Value, usize> = HashMap::new();
-    let mut positions = HashMap::new();
+    borrowed_aggregates_impl(m, f, None, func_scans)
+}
+
+fn borrowed_aggregates_impl(
+    m: &Module,
+    f: &Function,
+    internal_funcs: Option<&HashSet<String>>,
+    func_scans: &mut usize,
+) -> HashMap<Value, Value> {
+    // Only an exclusive `mut` parameter of `f` can be the root address.
+    let Some(&entry_block) = f.layout.first() else {
+        return HashMap::new();
+    };
+    if !m.sigs[f.sig].params.iter().any(|p| p.mode == Mode::Mut) {
+        return HashMap::new();
+    }
+
+    // Fast prefilter: find calls that could possibly lend a rebuilt >16B
+    // aggregate. This avoids scanning `m.funcs` or building use/barrier/CFG
+    // tables for functions with no candidate calls.
+    let mut ext_internal: Vec<Option<bool>> = Vec::new();
+    let mut candidates: Vec<(Block, usize, Inst)> = Vec::new();
     for &block in &f.layout {
         for (i, &inst) in f.blocks[block].insts.iter().enumerate() {
-            positions.insert(inst, (block, i));
-            let data = f.insts[inst];
-            for v in f.vpool.get(data.args) {
-                *uses.entry(v).or_default() += 1;
-            }
-            let edges = match data.aux {
-                Aux::Jump(a) => vec![a],
-                Aux::Br(a, b) => vec![a, b],
-                _ => vec![],
-            };
-            for edge in edges {
-                for v in f.vpool.get(edge.args) {
-                    *uses.entry(v).or_default() += 1;
-                }
-            }
-        }
-    }
-    // Prefix counts of barriers per block make the no-intervening-effect
-    // check constant time even for the 400-field witness (or several
-    // arguments).
-    let mut barriers: HashMap<Block, Vec<usize>> = HashMap::new();
-    for &block in &f.layout {
-        let mut prefix = vec![0usize];
-        for &inst in &f.blocks[block].insts {
-            prefix.push(prefix.last().unwrap() + usize::from(is_barrier(m, f, inst)));
-        }
-        barriers.insert(block, prefix);
-    }
-    let (succs, preds) = block_edges(f);
-    let mut out = HashMap::new();
-    for &block in &f.layout {
-        let insts = &f.blocks[block].insts;
-        for (i, &inst) in insts.iter().enumerate() {
             let data = f.insts[inst];
             if data.op != Opcode::Call {
                 continue;
@@ -88,51 +87,156 @@ fn borrowed_aggregates_counted(
             };
             let callee = &f.ext_funcs[ext];
             let sig = &m.sigs[callee.sig];
-            if sig.params.iter().any(|p| p.mode == Mode::Mut)
-                || !m.funcs.values().any(|g| {
-                    *func_scans += 1;
-                    g.name == callee.name && !g.export
-                })
-            {
+            if sig.params.iter().any(|p| p.mode == Mode::Mut) {
                 continue;
             }
-            for (v, param) in f.vpool.get(data.args).into_iter().zip(&sig.params) {
-                if param.mode != Mode::Val
-                    || uses.get(&v) != Some(&1)
-                    || !matches!(m.types.get(param.ty), TypeData::Agg(_))
-                    || !layout_of(&m.types, param.ty).is_some_and(|l| l.size > 16)
-                {
-                    continue;
+            let has_candidate_arg = f
+                .vpool
+                .iter(data.args)
+                .zip(&sig.params)
+                .any(|(v, param)| is_candidate_arg(m, f, v, param));
+            if !has_candidate_arg {
+                continue;
+            }
+            if !is_internal_callee(m, ext, &callee.name, internal_funcs, &mut ext_internal, func_scans) {
+                continue;
+            }
+            candidates.push((block, i, inst));
+        }
+    }
+    if candidates.is_empty() {
+        return HashMap::new();
+    }
+
+    let mut uses = vec![0u32; f.values.len()];
+    let mut positions: Vec<Option<(Block, usize)>> = vec![None; f.insts.len()];
+    for &block in &f.layout {
+        for (i, &inst) in f.blocks[block].insts.iter().enumerate() {
+            positions[inst.index()] = Some((block, i));
+            let data = f.insts[inst];
+            for v in f.vpool.iter(data.args) {
+                uses[v.index()] = uses[v.index()].saturating_add(1);
+            }
+            match data.aux {
+                Aux::Jump(a) => {
+                    for v in f.vpool.iter(a.args) {
+                        uses[v.index()] = uses[v.index()].saturating_add(1);
+                    }
                 }
-                let ValueDef::Result(made, 0) = f.values[v].def else {
-                    continue;
-                };
-                let Some(&(home, _)) = positions.get(&made) else {
-                    continue;
-                };
-                let Some(image) = image(m, f, v, home, &positions, &uses) else {
-                    continue;
-                };
-                let ValueDef::Param(entry, idx) = f.values[image.root].def else {
-                    continue;
-                };
-                if Some(&entry) != f.layout.first()
-                    || m.sigs[f.sig].params[idx as usize].mode != Mode::Mut
-                {
-                    continue;
+                Aux::Br(a, b) => {
+                    for v in f.vpool.iter(a.args) {
+                        uses[v.index()] = uses[v.index()].saturating_add(1);
+                    }
+                    for v in f.vpool.iter(b.args) {
+                        uses[v.index()] = uses[v.index()].saturating_add(1);
+                    }
                 }
-                let clear = if home == block {
-                    image.first < i && barriers[&block][image.first] == barriers[&block][i]
-                } else {
-                    clear_between(&succs, &preds, &barriers, (home, image.first), (block, i))
-                };
-                if clear {
-                    out.extend(image.views);
-                }
+                _ => {}
+            }
+        }
+    }
+
+    // Prefix counts of barriers per block (built lazily on first root match)
+    // make the no-intervening-effect check constant time even for the
+    // 400-field witness (or several arguments).
+    let mut barriers: Option<Vec<Vec<u32>>> = None;
+    let mut edges: Option<(Edges, Edges)> = None;
+    let mut out = HashMap::new();
+    for (block, i, inst) in candidates {
+        let data = f.insts[inst];
+        let Aux::Callee(ext) = data.aux else {
+            continue;
+        };
+        let sig = &m.sigs[f.ext_funcs[ext].sig];
+        for (v, param) in f.vpool.iter(data.args).zip(&sig.params) {
+            if uses[v.index()] != 1 || !is_candidate_arg(m, f, v, param) {
+                continue;
+            }
+            let ValueDef::Result(made, 0) = f.values[v].def else {
+                continue;
+            };
+            let Some((home, _)) = positions[made.index()] else {
+                continue;
+            };
+            let Some(image) = image(m, f, v, home, &positions, &uses) else {
+                continue;
+            };
+            let ValueDef::Param(entry, idx) = f.values[image.root].def else {
+                continue;
+            };
+            if entry != entry_block || m.sigs[f.sig].params[idx as usize].mode != Mode::Mut {
+                continue;
+            }
+            let bar = barriers.get_or_insert_with(|| build_barriers(m, f));
+            let clear = if home == block {
+                image.first < i && bar[block.index()][image.first] == bar[block.index()][i]
+            } else {
+                let (succs, preds) = edges.get_or_insert_with(|| block_edges(f));
+                clear_between(succs, preds, bar, (home, image.first), (block, i))
+            };
+            if clear {
+                out.extend(image.views);
             }
         }
     }
     out
+}
+
+fn is_candidate_arg(m: &Module, f: &Function, v: Value, param: &wolf_wir::ir::Param) -> bool {
+    if param.mode != Mode::Val || !matches!(m.types.get(param.ty), TypeData::Agg(_)) {
+        return false;
+    }
+    let ValueDef::Result(made, 0) = f.values[v].def else {
+        return false;
+    };
+    if f.insts[made].op != Opcode::AggMake {
+        return false;
+    }
+    layout_of(&m.types, param.ty).is_some_and(|l| l.size > 16)
+}
+
+fn is_internal_callee(
+    m: &Module,
+    ext: ExtFunc,
+    callee_name: &str,
+    internal_funcs: Option<&HashSet<String>>,
+    ext_internal: &mut Vec<Option<bool>>,
+    func_scans: &mut usize,
+) -> bool {
+    if let Some(set) = internal_funcs {
+        return set.contains(callee_name);
+    }
+    let idx = ext.index();
+    if idx < ext_internal.len()
+        && let Some(known) = ext_internal[idx]
+    {
+        return known;
+    }
+    let is_int = m.funcs.values().any(|g| {
+        *func_scans += 1;
+        g.name == callee_name && !g.export
+    });
+    if idx >= ext_internal.len() {
+        ext_internal.resize(idx + 1, None);
+    }
+    ext_internal[idx] = Some(is_int);
+    is_int
+}
+
+fn build_barriers(m: &Module, f: &Function) -> Vec<Vec<u32>> {
+    let mut barriers = vec![Vec::new(); f.blocks.len()];
+    for &block in &f.layout {
+        let insts = &f.blocks[block].insts;
+        let mut prefix = Vec::with_capacity(insts.len() + 1);
+        prefix.push(0u32);
+        let mut count = 0u32;
+        for &inst in insts {
+            count += u32::from(is_barrier(m, f, inst));
+            prefix.push(count);
+        }
+        barriers[block.index()] = prefix;
+    }
+    barriers
 }
 
 /// A call of any kind, a region's free, or an instruction that makes a
@@ -144,44 +248,50 @@ fn is_barrier(m: &Module, f: &Function, inst: Inst) -> bool {
     data.op.is_call()
         || data.op == Opcode::RegionFree
         || f.vpool
-            .get(data.results)
-            .into_iter()
+            .iter(data.results)
             .any(|r| m.types.is_token(f.value_ty(r)))
 }
 
 /// Successor and predecessor blocks, from each block's terminator.
-type Edges = HashMap<Block, Vec<Block>>;
+type Edges = Vec<Vec<Block>>;
 
 fn block_edges(f: &Function) -> (Edges, Edges) {
-    let mut succs: Edges = HashMap::new();
-    let mut preds: Edges = HashMap::new();
+    let n = f.blocks.len();
+    let mut succs: Edges = vec![Vec::new(); n];
+    let mut preds: Edges = vec![Vec::new(); n];
     for &block in &f.layout {
         let Some(&last) = f.blocks[block].insts.last() else {
             continue;
         };
-        let to = match f.insts[last].aux {
-            Aux::Jump(a) => vec![a.block],
-            Aux::Br(a, b) => vec![a.block, b.block],
-            _ => vec![],
-        };
-        for t in to {
-            succs.entry(block).or_default().push(t);
-            preds.entry(t).or_default().push(block);
+        match f.insts[last].aux {
+            Aux::Jump(a) => {
+                succs[block.index()].push(a.block);
+                preds[a.block.index()].push(block);
+            }
+            Aux::Br(a, b) => {
+                succs[block.index()].push(a.block);
+                succs[block.index()].push(b.block);
+                preds[a.block.index()].push(block);
+                preds[b.block.index()].push(block);
+            }
+            _ => {}
         }
     }
     (succs, preds)
 }
 
 /// The blocks reachable through `map` from `start`, never entering `avoid`.
-fn reach(map: &Edges, start: &[Block], avoid: Block) -> HashSet<Block> {
-    let mut seen = HashSet::new();
+fn reach(map: &Edges, start: &[Block], avoid: Block) -> Vec<bool> {
+    let mut seen = vec![false; map.len()];
     let mut work: Vec<Block> = start.iter().copied().filter(|&b| b != avoid).collect();
     while let Some(b) = work.pop() {
-        if !seen.insert(b) {
+        let bi = b.index();
+        if seen[bi] {
             continue;
         }
-        for &n in map.get(&b).into_iter().flatten() {
-            if n != avoid && !seen.contains(&n) {
+        seen[bi] = true;
+        for &n in &map[bi] {
+            if n != avoid && !seen[n.index()] {
                 work.push(n);
             }
         }
@@ -196,25 +306,27 @@ fn reach(map: &Edges, start: &[Block], avoid: Block) -> HashSet<Block> {
 fn clear_between(
     succs: &Edges,
     preds: &Edges,
-    barriers: &HashMap<Block, Vec<usize>>,
+    barriers: &[Vec<u32>],
     from: (Block, usize),
     to: (Block, usize),
 ) -> bool {
     let (home, first) = from;
     let (call_block, at) = to;
-    let tail = &barriers[&home];
-    if tail[tail.len() - 1] != tail[first] || barriers[&call_block][at] != 0 {
+    let tail = &barriers[home.index()];
+    if tail[tail.len() - 1] != tail[first] || barriers[call_block.index()][at] != 0 {
         return false;
     }
-    let none: Vec<Block> = Vec::new();
-    let forward = reach(succs, succs.get(&home).unwrap_or(&none), home);
-    let back = reach(preds, preds.get(&call_block).unwrap_or(&none), home);
-    if !forward.contains(&call_block) || back.contains(&call_block) {
+    let forward = reach(succs, &succs[home.index()], home);
+    let back = reach(preds, &preds[call_block.index()], home);
+    if !forward[call_block.index()] || back[call_block.index()] {
         return false;
     }
     forward
-        .intersection(&back)
-        .all(|b| barriers[b].last() == Some(&0))
+        .iter()
+        .zip(&back)
+        .enumerate()
+        .filter(|&(_, (&f, &b))| f && b)
+        .all(|(bi, _)| barriers[bi].last() == Some(&0))
 }
 
 struct Image {
@@ -235,25 +347,25 @@ fn image(
     f: &Function,
     v: Value,
     block: Block,
-    positions: &HashMap<Inst, (Block, usize)>,
-    uses: &HashMap<Value, usize>,
+    positions: &[Option<(Block, usize)>],
+    uses: &[u32],
 ) -> Option<Image> {
     let ValueDef::Result(inst, 0) = f.values[v].def else {
         return None;
     };
-    let &(at, pos) = positions.get(&inst)?;
+    let (at, pos) = positions[inst.index()]?;
     if at != block {
         return None;
     }
     let data = f.insts[inst];
-    let args = f.vpool.get(data.args);
     if data.op == Opcode::Load && data.aux == Aux::None {
-        let (root, offset) = address(f, args[0])?;
+        let ptr = f.vpool.at(data.args, 0);
+        let (root, offset) = address(f, ptr)?;
         return Some(Image {
             root,
             offset,
             first: pos,
-            ptr: args[0],
+            ptr,
             views: vec![],
         });
     }
@@ -264,7 +376,7 @@ fn image(
         return None;
     };
     let offsets = field_offsets(&m.types, fields)?;
-    let mut parts = args.into_iter().zip(offsets);
+    let mut parts = f.vpool.iter(data.args).zip(offsets);
     let (first, off) = parts.next()?;
     if off != 0 {
         return None;
@@ -280,7 +392,7 @@ fn image(
     }
     // Multiple uses can need this node's snapshot after the call; its
     // parent can still borrow, but this node must retain its own slot.
-    if uses.get(&v) == Some(&1) {
+    if uses[v.index()] == 1 {
         result.views.push((v, result.ptr));
     }
     Some(result)
@@ -297,8 +409,9 @@ fn address(f: &Function, mut ptr: Value) -> Option<(Value, u64)> {
         let Aux::Scale(scale) = data.aux else {
             return None;
         };
-        let args = f.vpool.get(data.args);
-        let ValueDef::Result(k, 0) = f.values[args[1]].def else {
+        let base = f.vpool.at(data.args, 0);
+        let idx = f.vpool.at(data.args, 1);
+        let ValueDef::Result(k, 0) = f.values[idx].def else {
             return None;
         };
         if f.insts[k].op != Opcode::Iconst {
@@ -308,7 +421,7 @@ fn address(f: &Function, mut ptr: Value) -> Option<(Value, u64)> {
             return None;
         };
         offset = offset.checked_add(u64::try_from(n).ok()?.checked_mul(scale)?)?;
-        ptr = args[0];
+        ptr = base;
     }
     Some((ptr, offset))
 }
@@ -598,5 +711,55 @@ mod tests {
             large * 4 <= small.max(1) * 9,
             "doubling module functions must not quadruple read_lend func scans (64: {small}, 128: {large})"
         );
+    }
+
+    #[test]
+    fn borrowed_aggregates_with_internal_skips_module_scans_for_large_aggs() {
+        let run = |n: usize| {
+            let mut src = String::from(
+                "decl @reader({i64, i64, i64}) -> i64\n\
+                 fn @reader({i64, i64, i64}) -> i64 {\n\
+                 b0(%0: {i64, i64, i64}):\n  \
+                 %1 = agg.get %0, 0\n  \
+                 ret %1\n\
+                 }\n",
+            );
+            for k in 0..n {
+                src += &format!("decl @caller{k}(mut ptr, mem.r0) -> i64\n");
+            }
+            for k in 0..n {
+                src += &format!(
+                    "fn @caller{k}(mut ptr, mem.r0) -> i64 {{\n\
+                     b0(%0: ptr, %1: mem.r0):\n  \
+                     %2 = iconst.i64 8\n  \
+                     %3 = ptr.off %0, %2, 1\n  \
+                     %4 = iconst.i64 16\n  \
+                     %5 = ptr.off %0, %4, 1\n  \
+                     %6 = load.i64 %0, %1\n  \
+                     %7 = load.i64 %3, %1\n  \
+                     %8 = load.i64 %5, %1\n  \
+                     %9 = agg.make %6, %7, %8\n  \
+                     %10 = call @reader(%9)\n  \
+                     ret %10\n\
+                     }}\n"
+                );
+            }
+            let m = wolf_wir::parse_module(&src).expect("parses");
+            let internal: HashSet<String> = m
+                .funcs
+                .values()
+                .filter(|f| !f.export)
+                .map(|f| f.name.clone())
+                .collect();
+            let mut scans = 0usize;
+            let mut borrowed = 0usize;
+            for f in m.funcs.values() {
+                borrowed += borrowed_aggregates_impl(&m, f, Some(&internal), &mut scans).len();
+            }
+            assert_eq!(borrowed, n);
+            scans
+        };
+        assert_eq!(run(64), 0);
+        assert_eq!(run(128), 0);
     }
 }
