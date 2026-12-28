@@ -57,6 +57,9 @@ pub(crate) fn run(
     verify_each: bool,
     stats: &mut OptStats,
 ) -> Result<bool, VerifyError> {
+    if m.funcs[fid].layout.len() < 4 || !analysis::has_possible_loop(&m.funcs[fid]) {
+        return Ok(false);
+    }
     let mut merged = false;
     let changed = run_managed(m, fid, "loopcse", verify_each, |f, _view, _ctx| {
         let cfg = analysis::cfg(f);

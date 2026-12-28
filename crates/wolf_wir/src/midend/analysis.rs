@@ -470,89 +470,204 @@ pub(crate) struct RegionPtrs {
     pub escapes: bool,
 }
 
-pub(crate) fn region_pointers(f: &Function, types: &TypeInterner, region: u32) -> RegionPtrs {
-    region_pointers_counted(f, types, region, &mut 0)
+/// Fast check: can `f` possibly contain a natural loop?
+/// A single-block function has a natural loop only if its terminator branches
+/// back to that block.
+pub(crate) fn has_possible_loop(f: &Function) -> bool {
+    match f.layout.as_slice() {
+        [] => false,
+        &[b] => {
+            let Some(&term) = f.blocks[b].insts.last() else {
+                return false;
+            };
+            match f.insts[term].aux {
+                Aux::Jump(bc) => bc.block == b,
+                Aux::Br(t, e) => t.block == b || e.block == b,
+                _ => false,
+            }
+        }
+        _ => true,
+    }
 }
 
-pub(crate) fn region_pointers_counted(
+/// Find every candidate region whose allocation pointer (closed over
+/// `ptr.off`) escapes, in at most two linear sweeps over `f.layout`.
+/// Matches [`region_pointers`] for every region in `candidates`.
+pub(crate) fn escaped_regions_counted(
     f: &Function,
     types: &TypeInterner,
-    region: u32,
+    candidates: &HashSet<u32>,
     insts_walked: &mut usize,
-) -> RegionPtrs {
+) -> HashSet<u32> {
     use crate::entity::EntityRef;
     use crate::types::TypeData;
-    let mut ptrs: HashSet<Value> = HashSet::new();
-    // Seed: allocation pointer results whose token result mints the
-    // region; close over ptr.off in layout order (defs precede uses,
-    // so one forward sweep suffices per SSA dominance).
+    if candidates.is_empty() {
+        return HashSet::new();
+    }
+    let mut cand_vec: Vec<u32> = Vec::with_capacity(candidates.len());
+    let mut cand_slot: HashMap<u32, u32> = HashMap::with_capacity(candidates.len());
+    for &r in candidates {
+        let slot = cand_vec.len() as u32;
+        cand_vec.push(r);
+        cand_slot.insert(r, slot);
+    }
+    let mut ptr_slot: Vec<u32> = vec![u32::MAX; f.values.len()];
+    let mut any_ptr = false;
+    // Sweep 1: seed allocation pointers and close over `ptr.off` in
+    // layout order (matching `region_pointers`).
     for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
             *insts_walked += 1;
-            let op = f.insts[inst].op;
-            let results = f.vpool.get(f.insts[inst].results);
-            match op {
+            let data = &f.insts[inst];
+            match data.op {
                 Opcode::RegionAlloc | Opcode::StackAlloc => {
-                    if let Some(&tok) = results.get(1)
+                    if let Some(tok) = f.vpool.get_at(data.results, 1)
                         && let TypeData::Mem(r) = types.get(f.value_ty(tok))
-                        && r.as_u32() == region
+                        && let Some(&slot) = cand_slot.get(&r.as_u32())
                     {
-                        ptrs.insert(results[0]);
+                        ptr_slot[f.vpool.at(data.results, 0).index()] = slot;
+                        any_ptr = true;
                     }
                 }
                 Opcode::PtrOff => {
-                    let base = f.vpool.get(f.insts[inst].args)[0];
-                    if ptrs.contains(&base) {
-                        ptrs.insert(results[0]);
+                    let s = ptr_slot[f.vpool.at(data.args, 0).index()];
+                    if s != u32::MAX {
+                        ptr_slot[f.vpool.at(data.results, 0).index()] = s;
                     }
                 }
                 _ => {}
             }
         }
     }
+    if !any_ptr {
+        return HashSet::new();
+    }
+    // Sweep 2: escape scan over all candidate regions simultaneously.
+    let mut escaped = vec![false; cand_vec.len()];
+    let mut remaining = cand_vec.len();
+    'scan: for &b in &f.layout {
+        for &inst in &f.blocks[b].insts {
+            *insts_walked += 1;
+            let data = &f.insts[inst];
+            match data.op {
+                Opcode::Load | Opcode::PtrOff | Opcode::Icmp => {}
+                Opcode::Store => {
+                    let s = ptr_slot[f.vpool.at(data.args, 0).index()];
+                    if s != u32::MAX && !escaped[s as usize] {
+                        escaped[s as usize] = true;
+                        remaining -= 1;
+                    }
+                }
+                _ => {
+                    for v in f.vpool.iter(data.args) {
+                        let s = ptr_slot[v.index()];
+                        if s != u32::MAX && !escaped[s as usize] {
+                            escaped[s as usize] = true;
+                            remaining -= 1;
+                        }
+                    }
+                }
+            }
+            match data.aux {
+                Aux::Jump(bc) => {
+                    for v in f.vpool.iter(bc.args) {
+                        let s = ptr_slot[v.index()];
+                        if s != u32::MAX && !escaped[s as usize] {
+                            escaped[s as usize] = true;
+                            remaining -= 1;
+                        }
+                    }
+                }
+                Aux::Br(t, e) => {
+                    for bc in [t, e] {
+                        for v in f.vpool.iter(bc.args) {
+                            let s = ptr_slot[v.index()];
+                            if s != u32::MAX && !escaped[s as usize] {
+                                escaped[s as usize] = true;
+                                remaining -= 1;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if remaining == 0 {
+                break 'scan;
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    for (slot, is_esc) in escaped.into_iter().enumerate() {
+        if is_esc {
+            out.insert(cand_vec[slot]);
+        }
+    }
+    out
+}
+
+pub(crate) fn region_pointers(f: &Function, types: &TypeInterner, region: u32) -> RegionPtrs {
+    use crate::entity::EntityRef;
+    use crate::types::TypeData;
+    let mut ptrs = vec![false; f.values.len()];
+    let mut any_ptr = false;
+    // Seed: allocation pointer results whose token result mints the
+    // region; close over ptr.off in layout order (defs precede uses,
+    // so one forward sweep suffices per SSA dominance).
+    for &b in &f.layout {
+        for &inst in &f.blocks[b].insts {
+            let data = &f.insts[inst];
+            match data.op {
+                Opcode::RegionAlloc | Opcode::StackAlloc => {
+                    if let Some(tok) = f.vpool.get_at(data.results, 1)
+                        && let TypeData::Mem(r) = types.get(f.value_ty(tok))
+                        && r.as_u32() == region
+                    {
+                        ptrs[f.vpool.at(data.results, 0).index()] = true;
+                        any_ptr = true;
+                    }
+                }
+                Opcode::PtrOff => {
+                    if ptrs[f.vpool.at(data.args, 0).index()] {
+                        ptrs[f.vpool.at(data.results, 0).index()] = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if !any_ptr {
+        return RegionPtrs { escapes: false };
+    }
     // Escape scan.
     let mut escapes = false;
     'scan: for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
-            *insts_walked += 1;
-            let op = f.insts[inst].op;
-            let args = f.vpool.get(f.insts[inst].args);
-            let uses_ptr = |vs: &[Value]| vs.iter().any(|v| ptrs.contains(v));
-            match op {
-                Opcode::Load => {
-                    // args = (addr, token): address position is safe.
-                }
+            let data = &f.insts[inst];
+            match data.op {
+                Opcode::Load | Opcode::PtrOff | Opcode::Icmp => {}
                 Opcode::Store => {
-                    // args = (value, addr, token): storing one of OUR
-                    // pointers as the VALUE publishes the address.
-                    if ptrs.contains(&args[0]) {
+                    if ptrs[f.vpool.at(data.args, 0).index()] {
                         escapes = true;
                         break 'scan;
                     }
                 }
-                Opcode::PtrOff => {
-                    // base propagation, handled in the seed sweep.
-                }
-                Opcode::Icmp => {
-                    // Comparing addresses reveals nothing loadable.
-                }
                 _ => {
-                    if uses_ptr(&args) {
+                    if f.vpool.iter(data.args).any(|v| ptrs[v.index()]) {
                         escapes = true;
                         break 'scan;
                     }
                 }
             }
-            match f.insts[inst].aux {
+            match data.aux {
                 Aux::Jump(bc) => {
-                    if f.vpool.get(bc.args).iter().any(|v| ptrs.contains(v)) {
+                    if f.vpool.iter(bc.args).any(|v| ptrs[v.index()]) {
                         escapes = true;
                         break 'scan;
                     }
                 }
                 Aux::Br(t, e) => {
                     for bc in [t, e] {
-                        if f.vpool.get(bc.args).iter().any(|v| ptrs.contains(v)) {
+                        if f.vpool.iter(bc.args).any(|v| ptrs[v.index()]) {
                             escapes = true;
                             break 'scan;
                         }

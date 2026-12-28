@@ -70,6 +70,7 @@
 
 use std::collections::HashSet;
 
+use crate::entity::EntityRef;
 use crate::facts::{FactKind, Just};
 use crate::ir::{Aux, Block, FuncId, Inst, Module, Value, ValueDef};
 use crate::ops::{ForeignRole, Opcode};
@@ -85,13 +86,31 @@ pub(crate) fn run(
     stats: &mut OptStats,
     ws: &mut super::memopt::WriteSetCache,
 ) -> Result<bool, VerifyError> {
-    let wsets = ws.answers(m, fid, verify_each, stats);
-    run_managed(m, fid, "licm", verify_each, |f, view, _ctx| {
-        let foreign = super::memopt::foreign_roles(f, view);
-        let exhaustive = super::memopt::exhaustive_regions(f, view);
+    if !analysis::has_possible_loop(&m.funcs[fid]) {
+        stats.ws_requests += 1;
+        return Ok(false);
+    }
+    let (cfg, loops) = {
+        let f = &m.funcs[fid];
         let cfg = analysis::cfg(f);
         let doms = analysis::dominators(&cfg);
         let loops = analysis::loops(f, &cfg, &doms);
+        (cfg, loops)
+    };
+    if loops.loops.is_empty() {
+        stats.ws_requests += 1;
+        return Ok(false);
+    }
+    let wsets = ws.answers_for_loops(m, fid, &loops, verify_each, stats);
+    run_managed(m, fid, "licm", verify_each, |f, view, _ctx| {
+        let foreign = super::memopt::foreign_roles(f, view);
+        let mut exhaustive: Option<HashSet<u32>> = None;
+        let mut inst_block: Vec<Block> = vec![Block::new(0); f.insts.len()];
+        for &b in &f.layout {
+            for &i in &f.blocks[b].insts {
+                inst_block[i.index()] = b;
+            }
+        }
         // wolf-lang#388 (#146's second half): the subjects of a guard-justified
         // noalias fact are the versioner's identity `ptr.off` copies,
         // defined in the fast preheader so the claim is confined to
@@ -113,6 +132,8 @@ pub(crate) fn run(
             .flatten()
             .collect();
         let mut changed = false;
+        let mut in_loop = vec![false; f.blocks.len()];
+        let mut is_hoisted = vec![false; f.insts.len()];
         // Outermost-first (larger loops first) so hoisted code can
         // cascade outward across the fixpoint iterations of the
         // pipeline (one round per pass run — D4 budgets).
@@ -137,24 +158,9 @@ pub(crate) fn run(
             if !matches!(f.insts[term].aux, Aux::Jump(_)) {
                 continue; // a br into the header: no clean landing pad
             }
-            let defined_in_loop =
-                |f: &crate::ir::Function, v: Value, scans: &mut usize| -> bool {
-                    match f.values[v].def {
-                        ValueDef::Param(b, _) => {
-                            *scans += 1;
-                            l.blocks.contains(&b)
-                        }
-                        ValueDef::Result(i, _) => f.layout.iter().any(|&b| {
-                            if !l.blocks.contains(&b) {
-                                return false;
-                            }
-                            f.blocks[b].insts.iter().any(|&x| {
-                                *scans += 1;
-                                x == i
-                            })
-                        }),
-                    }
-                };
+            for &b in &l.blocks {
+                in_loop[b.index()] = true;
+            }
             // What in this loop can write foreign storage WITHOUT
             // versioning a foreign token the loop carries (`430f5a4`):
             // - any call (the callee mints its own root over the same
@@ -181,7 +187,7 @@ pub(crate) fn run(
             let mut hoist: Vec<(Block, Inst)> = Vec::new();
             let mut hoisted_vals: HashSet<Value> = HashSet::new();
             for &b in &cfg.rpo {
-                if !l.blocks.contains(&b) {
+                if !in_loop[b.index()] {
                     continue;
                 }
                 for &inst in &f.blocks[b].insts {
@@ -193,16 +199,16 @@ pub(crate) fn run(
                     if !invariant_ok || op.is_terminator() {
                         continue;
                     }
-                    if f.vpool
-                        .get(f.insts[inst].results)
-                        .iter()
-                        .any(|r| guard_subjects.contains(r))
+                    if !guard_subjects.is_empty()
+                        && f.vpool
+                            .iter(f.insts[inst].results)
+                            .any(|r| guard_subjects.contains(&r))
                     {
                         continue;
                     }
-                    let args = f.vpool.get(f.insts[inst].args);
+                    let args = f.insts[inst].args;
                     if op == Opcode::Load
-                        && let Some(&tok) = args.get(1)
+                        && let Some(tok) = f.vpool.get_at(args, 1)
                         && let Some(role) = super::memopt::token_role(f, view, &foreign, tok)
                         && blocked.contains(&role)
                         && !load_licensed(f, view, &foreign, &l.blocks, inst, &wsets)
@@ -211,40 +217,65 @@ pub(crate) fn run(
                     }
                     if op == Opcode::Load
                         && body_has_call
-                        && let Some(&tok) = args.get(1)
+                        && let Some(tok) = f.vpool.get_at(args, 1)
                         && let crate::types::TypeData::Mem(r) = view.types.get(f.value_ty(tok))
-                        && !exhaustive.contains(&crate::entity::EntityRef::as_u32(*r))
-                        && !(super::memopt::token_role(f, view, &foreign, tok).is_some()
-                            && load_licensed(f, view, &foreign, &l.blocks, inst, &wsets))
                     {
-                        continue;
+                        let exh = exhaustive
+                            .get_or_insert_with(|| super::memopt::exhaustive_regions(f, view));
+                        if !exh.contains(&r.as_u32())
+                            && !(super::memopt::token_role(f, view, &foreign, tok).is_some()
+                                && load_licensed(f, view, &foreign, &l.blocks, inst, &wsets))
+                        {
+                            continue;
+                        }
                     }
-                    let all_invariant = args.iter().all(|&a| {
-                        !defined_in_loop(f, a, &mut stats.licm_def_scans)
-                            || hoisted_vals.contains(&a)
+                    let all_invariant = f.vpool.iter(args).all(|a| {
+                        stats.licm_def_scans += 1;
+                        let in_l = match f.values[a].def {
+                            ValueDef::Param(def_b, _) => in_loop[def_b.index()],
+                            ValueDef::Result(def_i, _) => in_loop[inst_block[def_i.index()].index()],
+                        };
+                        !in_l || hoisted_vals.contains(&a)
                     });
                     if !all_invariant {
                         continue;
                     }
                     hoist.push((b, inst));
-                    for r in f.vpool.get(f.insts[inst].results) {
+                    for r in f.vpool.iter(f.insts[inst].results) {
                         hoisted_vals.insert(r);
                     }
                 }
             }
+            for &b in &l.blocks {
+                in_loop[b.index()] = false;
+            }
             if hoist.is_empty() {
                 continue;
             }
-            // Move: insert before the preheader's terminator, in the
-            // order collected (defs before uses by construction).
-            let tpos = f.blocks[ph].insts.len() - 1;
-            for (k, &(b, inst)) in hoist.iter().enumerate() {
-                f.blocks[b].insts.retain(|&i| i != inst);
-                f.blocks[ph].insts.insert(tpos + k, inst);
+            // Move: remove from source blocks in one batch and splice
+            // before the preheader's terminator in collected order
+            // (defs before uses by construction).
+            let mut touched_blocks: Vec<Block> = Vec::new();
+            for &(b, inst) in &hoist {
+                is_hoisted[inst.index()] = true;
+                inst_block[inst.index()] = ph;
+                if touched_blocks.last() != Some(&b) {
+                    touched_blocks.push(b);
+                }
                 match f.insts[inst].op {
                     Opcode::Load => stats.loads_hoisted += 1,
                     _ => stats.invariants_hoisted += 1,
                 }
+            }
+            for b in touched_blocks {
+                f.blocks[b].insts.retain(|i| !is_hoisted[i.index()]);
+            }
+            let tpos = f.blocks[ph].insts.len() - 1;
+            f.blocks[ph]
+                .insts
+                .splice(tpos..tpos, hoist.iter().map(|&(_, inst)| inst));
+            for &(_, inst) in &hoist {
+                is_hoisted[inst.index()] = false;
             }
             changed = true;
         }

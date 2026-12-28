@@ -81,13 +81,25 @@ pub(crate) fn run(
     stats: &mut OptStats,
     ws: &mut super::memopt::WriteSetCache,
 ) -> Result<bool, VerifyError> {
-    let wsets = ws.answers(m, fid, verify_each, stats);
-    run_managed(m, fid, "hdrprom", verify_each, |f, view, ctx| {
-        let foreign = super::memopt::foreign_roles(f, view);
-        let exhaustive = super::memopt::exhaustive_regions(f, view);
+    if !analysis::has_possible_loop(&m.funcs[fid]) {
+        stats.ws_requests += 1;
+        return Ok(false);
+    }
+    let (cfg, loops) = {
+        let f = &m.funcs[fid];
         let cfg = analysis::cfg(f);
         let doms = analysis::dominators(&cfg);
         let loops = analysis::loops(f, &cfg, &doms);
+        (cfg, loops)
+    };
+    if loops.loops.is_empty() {
+        stats.ws_requests += 1;
+        return Ok(false);
+    }
+    let wsets = ws.answers_for_loops(m, fid, &loops, verify_each, stats);
+    run_managed(m, fid, "hdrprom", verify_each, |f, view, ctx| {
+        let foreign = super::memopt::foreign_roles(f, view);
+        let exhaustive = super::memopt::exhaustive_regions(f, view);
         let mut changed = false;
         // Innermost-first (the loops vector is size-sorted): a promoted
         // inner loop's preheader loads land inside the outer loop and

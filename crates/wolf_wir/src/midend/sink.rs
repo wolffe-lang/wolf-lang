@@ -87,6 +87,16 @@ pub(crate) fn run(
     th: &Thresholds,
     stats: &mut OptStats,
 ) -> Result<bool, VerifyError> {
+    {
+        let f = &m.funcs[fid];
+        let has_region_new = f
+            .layout
+            .iter()
+            .any(|&b| f.blocks[b].insts.iter().any(|&i| f.insts[i].op == Opcode::RegionNew));
+        if !has_region_new {
+            return Ok(false);
+        }
+    }
     // ---- analyze (immutable) ---------------------------------------------
     let mut next_region = {
         let f = &m.funcs[fid];

@@ -67,6 +67,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::entity::EntityRef;
 use crate::ir::{Aux, Block, FuncId, Function, Inst, Module, Value};
 use crate::ops::{ForeignRole, Opcode};
 use crate::types::{TypeData, TypeId};
@@ -83,12 +84,40 @@ pub(crate) fn run(
     verify_each: bool,
     stats: &mut OptStats,
 ) -> Result<bool, VerifyError> {
+    let (has_load, has_store) = {
+        let f = &m.funcs[fid];
+        let mut load = false;
+        let mut store = false;
+        for &b in &f.layout {
+            for &i in &f.blocks[b].insts {
+                match f.insts[i].op {
+                    Opcode::Load => load = true,
+                    Opcode::Store => store = true,
+                    _ => {}
+                }
+                if load && store {
+                    break;
+                }
+            }
+            if load && store {
+                break;
+            }
+        }
+        (load, store)
+    };
+    if !has_load && !has_store {
+        return Ok(false);
+    }
     run_managed(m, fid, "memopt", verify_each, |f, view, ctx| {
-        let foreign = foreign_roles(f, view);
-        let exhaustive = exhaustive_regions_counted(f, view, &mut stats.region_escape_insts);
         let mut changed = false;
-        changed |= rle_and_forward(f, view, &foreign, &exhaustive, stats);
-        changed |= dse_dying_regions(f, view, ctx, stats);
+        if has_load {
+            let foreign = foreign_roles(f, view);
+            let exhaustive = exhaustive_regions_counted(f, view, &mut stats.region_escape_insts);
+            changed |= rle_and_forward(f, view, &foreign, &exhaustive, stats);
+        }
+        if has_store {
+            changed |= dse_dying_regions(f, view, ctx, stats);
+        }
         changed
     })
 }
@@ -111,7 +140,7 @@ pub(crate) fn foreign_roles(f: &Function, view: &ModView) -> HashMap<u32, Foreig
             if f.insts[inst].op != Opcode::RegionForeign {
                 continue;
             }
-            if let Some(&tok) = f.vpool.get(f.insts[inst].results).first()
+            if let Some(tok) = f.vpool.first(f.insts[inst].results)
                 && let TypeData::Mem(r) = view.types.get(f.value_ty(tok))
                 && let Aux::Int(code) = f.insts[inst].aux
                 && let Some(role) = ForeignRole::from_code(code)
@@ -170,7 +199,7 @@ pub(crate) fn chain_root(
                 return if b == entry { Some(v) } else { None };
             }
             crate::ir::ValueDef::Result(inst, _) => match f.insts[inst].op {
-                Opcode::PtrOff => v = f.vpool.get(f.insts[inst].args)[0],
+                Opcode::PtrOff => v = f.vpool.at(f.insts[inst].args, 0),
                 Opcode::Load => {
                     // Two hops stay inside the exclusive graph: the
                     // handle-slot deref (a `mut` param arrives as a
@@ -182,10 +211,12 @@ pub(crate) fn chain_root(
                     // borrowed outside pointers today (views), and a
                     // chain through one would launder storage the
                     // theorem does not cover.
-                    let args = f.vpool.get(f.insts[inst].args);
-                    let &tok = args.get(1)?;
+                    let args = f.insts[inst].args;
+                    let Some(tok) = f.vpool.get_at(args, 1) else {
+                        return None;
+                    };
                     match token_role(f, view, foreign, tok) {
-                        Some(ForeignRole::Header) | None => v = args[0],
+                        Some(ForeignRole::Header) | None => v = f.vpool.at(args, 0),
                         Some(ForeignRole::Buffer) => return None,
                     }
                 }
@@ -273,21 +304,23 @@ pub(crate) struct WriteSetCache {
     known: HashMap<FuncId, WriteSet>,
     /// For each function, the functions whose kept answer read its body
     /// or its answer — the ones a change to it invalidates.
-    readers: HashMap<FuncId, Vec<FuncId>>,
+    readers: HashMap<FuncId, HashSet<FuncId>>,
 }
 
 impl WriteSetCache {
-    /// The write sets `fid`'s licm or hdrprom may look up. Under
-    /// `verify_each`, every answer is checked against [`write_sets`].
-    pub(crate) fn answers(
+    /// The write sets `fid`'s licm or hdrprom may look up for an already
+    /// computed loop tree. Under `verify_each`, every answer is checked
+    /// against [`write_sets`].
+    pub(crate) fn answers_for_loops(
         &mut self,
         m: &Module,
         fid: FuncId,
+        loops: &analysis::Loops,
         verify_each: bool,
         stats: &mut OptStats,
     ) -> HashMap<String, WriteSet> {
         stats.ws_requests += 1;
-        let wanted = loop_callees(&m.funcs[fid]);
+        let wanted = loop_callees_from_loops(&m.funcs[fid], loops);
         let mut out = HashMap::new();
         if wanted.is_empty() {
             return out;
@@ -331,13 +364,13 @@ impl WriteSetCache {
     }
 }
 
-/// The callees of every `call` inside a natural loop of `f`: the only
-/// names licm's and hdrprom's licensing look up in a write-set map
-/// (`load_licensed`'s and `try_loop`'s in-loop calls).
-fn loop_callees(f: &Function) -> std::collections::BTreeSet<String> {
-    let cfg = analysis::cfg(f);
-    let doms = analysis::dominators(&cfg);
-    let loops = analysis::loops(f, &cfg, &doms);
+/// The callees of every `call` inside `loops`: the only names licm's and
+/// hdrprom's licensing look up in a write-set map (`load_licensed`'s and
+/// `try_loop`'s in-loop calls).
+fn loop_callees_from_loops(
+    f: &Function,
+    loops: &analysis::Loops,
+) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
     for l in &loops.loops {
         for &b in &l.blocks {
@@ -353,34 +386,129 @@ fn loop_callees(f: &Function) -> std::collections::BTreeSet<String> {
     out
 }
 
-/// The distinct in-module callees of `f`'s direct calls.
-fn module_callees(f: &Function, index: &HashMap<String, FuncId>) -> Vec<FuncId> {
-    let mut out: Vec<FuncId> = Vec::new();
+/// Local write-set pre-check of a single function body without inspecting any
+/// in-module callee bodies.
+enum LocalScan {
+    /// Provably `WriteSet::Unknown` regardless of every in-module callee
+    /// (external call, indirect call, rc op, unrooted foreign store, or
+    /// unclassified op). Needs no `readers` edges.
+    Unknown,
+    /// No locally-blocking ops. If `callees` is empty, `local_params` is
+    /// already the final `WriteSet::Params`.
+    Pending {
+        local_params: Vec<usize>,
+        callees: Vec<FuncId>,
+    },
+}
+
+fn is_harmless_write_set_op(op: Opcode) -> bool {
+    super::analysis::is_removable(op)
+        || matches!(
+            op,
+            Opcode::IaddChk
+                | Opcode::IsubChk
+                | Opcode::ImulChk
+                | Opcode::IdivChk
+                | Opcode::IremChk
+                | Opcode::UaddChk
+                | Opcode::UsubChk
+                | Opcode::UmulChk
+                | Opcode::UdivChk
+                | Opcode::UremChk
+                | Opcode::Jmp
+                | Opcode::Br
+                | Opcode::Ret
+                | Opcode::Trap
+                | Opcode::RegionNew
+                | Opcode::RegionAlloc
+                | Opcode::RegionFree
+                | Opcode::RegionForeign
+                | Opcode::StackAlloc
+        )
+}
+
+fn local_write_set_scan(
+    f: &Function,
+    view: &ModView,
+    index: &HashMap<String, FuncId>,
+) -> LocalScan {
+    let Some(&entry) = f.layout.first() else {
+        return LocalScan::Pending {
+            local_params: Vec::new(),
+            callees: Vec::new(),
+        };
+    };
+    let entry_params = f.blocks[entry].params;
+    let root_index = |root: Value| f.vpool.iter(entry_params).position(|p| p == root);
+    let mut foreign: Option<HashMap<u32, ForeignRole>> = None;
+    let mut local_params: Vec<usize> = Vec::new();
+    let mut callees: Vec<FuncId> = Vec::new();
     for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
-            if f.insts[inst].op == Opcode::Call
-                && let Aux::Callee(ef) = f.insts[inst].aux
-                && let Some(&id) = index.get(&f.ext_funcs[ef].name)
-                && !out.contains(&id)
-            {
-                out.push(id);
+            let op = f.insts[inst].op;
+            match op {
+                Opcode::Store => {
+                    let args = f.insts[inst].args;
+                    let Some(tok) = f.vpool.get_at(args, 2) else {
+                        return LocalScan::Unknown;
+                    };
+                    let froles = foreign.get_or_insert_with(|| foreign_roles(f, view));
+                    if token_role(f, view, froles, tok).is_none() {
+                        continue;
+                    }
+                    let Some(root) = chain_root(f, view, froles, f.vpool.at(args, 1)) else {
+                        return LocalScan::Unknown;
+                    };
+                    let Some(ix) = root_index(root) else {
+                        return LocalScan::Unknown;
+                    };
+                    if !local_params.contains(&ix) {
+                        local_params.push(ix);
+                    }
+                }
+                Opcode::Call => {
+                    let Aux::Callee(ef) = f.insts[inst].aux else {
+                        return LocalScan::Unknown;
+                    };
+                    let Some(&cid) = index.get(f.ext_funcs[ef].name.as_str()) else {
+                        return LocalScan::Unknown;
+                    };
+                    if !callees.contains(&cid) {
+                        callees.push(cid);
+                    }
+                }
+                Opcode::CallInd
+                | Opcode::VaArg
+                | Opcode::VaEnd
+                | Opcode::RcDup
+                | Opcode::RcDrop => {
+                    return LocalScan::Unknown;
+                }
+                _ => {
+                    if !is_harmless_write_set_op(op) {
+                        return LocalScan::Unknown;
+                    }
+                }
             }
         }
     }
-    out
+    local_params.sort_unstable();
+    LocalScan::Pending {
+        local_params,
+        callees,
+    }
 }
 
-/// Make sure `root`'s write set is in `known`: evaluate it and every
-/// function it reaches whose answer is not kept, callees first
-/// (iterative post-order). A callee still open on the walk's stack
-/// closes a call cycle; the sweep never resolves a cycle, nor anything
-/// that calls into one, so such an evaluation answers `Unknown` — the
-/// sweep's answer.
+/// Make sure `root`'s write set is in `known`: check each function locally
+/// before exploring its callees, short-circuit as soon as any callee is
+/// `Unknown` or closes a cycle on `open`, and only visit remaining callees
+/// when needed. Because `WriteSet::Unknown` is absorbing in [`write_sets`],
+/// this gives the exact same answer while avoiding dead transitive walks.
 fn solve(
     m: &Module,
     index: &HashMap<String, FuncId>,
     known: &mut HashMap<FuncId, WriteSet>,
-    readers: &mut HashMap<FuncId, Vec<FuncId>>,
+    readers: &mut HashMap<FuncId, HashSet<FuncId>>,
     root: FuncId,
     stats: &mut OptStats,
 ) {
@@ -391,26 +519,80 @@ fn solve(
         types: &m.types,
         sigs: &m.sigs,
     };
-    let mut open: std::collections::HashSet<FuncId> = std::collections::HashSet::new();
+    stats.ws_bodies += 1;
+    stats.ws_insts += body_len(&m.funcs[root]);
+    let root_callees = match local_write_set_scan(&m.funcs[root], &view, index) {
+        LocalScan::Unknown => {
+            known.insert(root, WriteSet::Unknown);
+            return;
+        }
+        LocalScan::Pending {
+            local_params,
+            callees,
+        } => {
+            if callees.is_empty() {
+                known.insert(root, WriteSet::Params(local_params));
+                return;
+            }
+            callees
+        }
+    };
+    let mut open: HashSet<FuncId> = HashSet::new();
     open.insert(root);
-    let mut stack: Vec<(FuncId, Vec<FuncId>, usize)> =
-        vec![(root, module_callees(&m.funcs[root], index), 0)];
+    let mut stack: Vec<(FuncId, Vec<FuncId>, usize)> = vec![(root, root_callees, 0)];
     while let Some(top) = stack.last_mut() {
         if top.2 < top.1.len() {
+            let g = top.0;
             let c = top.1[top.2];
-            top.2 += 1;
-            if known.contains_key(&c) || open.contains(&c) {
+            if open.contains(&c) {
+                if c != g {
+                    readers.entry(c).or_default().insert(g);
+                }
+                known.insert(g, WriteSet::Unknown);
+                open.remove(&g);
+                stack.pop();
                 continue;
             }
-            open.insert(c);
-            let callees = module_callees(&m.funcs[c], index);
-            stack.push((c, callees, 0));
+            if let Some(ws) = known.get(&c) {
+                if matches!(ws, WriteSet::Unknown) {
+                    readers.entry(c).or_default().insert(g);
+                    known.insert(g, WriteSet::Unknown);
+                    open.remove(&g);
+                    stack.pop();
+                } else {
+                    top.2 += 1;
+                }
+                continue;
+            }
+            stats.ws_bodies += 1;
+            stats.ws_insts += body_len(&m.funcs[c]);
+            match local_write_set_scan(&m.funcs[c], &view, index) {
+                LocalScan::Unknown => {
+                    known.insert(c, WriteSet::Unknown);
+                    readers.entry(c).or_default().insert(g);
+                    known.insert(g, WriteSet::Unknown);
+                    open.remove(&g);
+                    stack.pop();
+                }
+                LocalScan::Pending {
+                    local_params,
+                    callees,
+                } => {
+                    if callees.is_empty() {
+                        known.insert(c, WriteSet::Params(local_params));
+                        top.2 += 1;
+                    } else {
+                        // Leave `top.2` on `c` so `g` inspects `known[&c]`
+                        // as soon as `c` finishes and short-circuits on Unknown.
+                        open.insert(c);
+                        stack.push((c, callees, 0));
+                    }
+                }
+            }
             continue;
         }
         let (g, callees, _) = stack.pop().expect("nonempty");
         let f = &m.funcs[g];
-        stats.ws_bodies += 1;
-        stats.ws_insts += body_len(f);
         let callee_of = |n: &str| match index.get(n) {
             None => Callee::External,
             Some(id) => known.get(id).map_or(Callee::Pending, Callee::Known),
@@ -418,7 +600,7 @@ fn solve(
         let ws = write_set_of(f, &view, callee_of).unwrap_or(WriteSet::Unknown);
         open.remove(&g);
         for c in callees {
-            readers.entry(c).or_default().push(g);
+            readers.entry(c).or_default().insert(g);
         }
         known.insert(g, ws);
     }
@@ -445,25 +627,25 @@ fn write_set_of<'a>(
     let Some(&entry) = f.layout.first() else {
         return Some(WriteSet::Params(Vec::new()));
     };
-    let entry_params: Vec<Value> = f.block_params(entry);
-    let root_index = |root: Value| entry_params.iter().position(|&p| p == root);
+    let entry_params = f.blocks[entry].params;
+    let root_index = |root: Value| f.vpool.iter(entry_params).position(|p| p == root);
     let mut params: Vec<usize> = Vec::new();
     for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
             let op = f.insts[inst].op;
-            let args = f.vpool.get(f.insts[inst].args);
+            let args = f.insts[inst].args;
             match op {
                 Opcode::Store => {
                     // Only stores to FOREIGN storage concern callers;
                     // a store through a local region token stays this
                     // function's private business.
-                    let Some(&tok) = args.get(2) else {
+                    let Some(tok) = f.vpool.get_at(args, 2) else {
                         return Some(WriteSet::Unknown);
                     };
                     if token_role(f, view, &foreign, tok).is_none() {
                         continue;
                     }
-                    let Some(root) = chain_root(f, view, &foreign, args[1]) else {
+                    let Some(root) = chain_root(f, view, &foreign, f.vpool.at(args, 1)) else {
                         return Some(WriteSet::Unknown);
                     };
                     let Some(ix) = root_index(root) else {
@@ -483,7 +665,7 @@ fn write_set_of<'a>(
                         Callee::Known(WriteSet::Unknown) => return Some(WriteSet::Unknown),
                         Callee::Known(WriteSet::Params(cps)) => {
                             for &ci in cps {
-                                let Some(&arg) = args.get(ci) else {
+                                let Some(arg) = f.vpool.get_at(args, ci) else {
                                     return Some(WriteSet::Unknown);
                                 };
                                 let Some(root) = chain_root(f, view, &foreign, arg) else {
@@ -507,34 +689,7 @@ fn write_set_of<'a>(
                     return Some(WriteSet::Unknown);
                 }
                 _ => {
-                    // Pure ops, loads, terminators, traps, and LOCAL
-                    // region management cannot write foreign storage.
-                    // Checked arithmetic TRAPS (diverges) but never
-                    // writes — a trap is a control effect, not a store.
-                    let harmless = super::analysis::is_removable(op)
-                        || matches!(
-                            op,
-                            Opcode::IaddChk
-                                | Opcode::IsubChk
-                                | Opcode::ImulChk
-                                | Opcode::IdivChk
-                                | Opcode::IremChk
-                                | Opcode::UaddChk
-                                | Opcode::UsubChk
-                                | Opcode::UmulChk
-                                | Opcode::UdivChk
-                                | Opcode::UremChk
-                                | Opcode::Jmp
-                                | Opcode::Br
-                                | Opcode::Ret
-                                | Opcode::Trap
-                                | Opcode::RegionNew
-                                | Opcode::RegionAlloc
-                                | Opcode::RegionFree
-                                | Opcode::RegionForeign
-                                | Opcode::StackAlloc
-                        );
-                    if !harmless {
+                    if !is_harmless_write_set_op(op) {
                         return Some(WriteSet::Unknown);
                     }
                 }
@@ -630,23 +785,38 @@ pub(crate) fn exhaustive_regions_counted(
             _ => None,
         }
     };
-    // Rule 1: locally rooted regions, plus the `region.new` handles.
+    // Rule 1 & Rule 4: locally rooted regions, `region.new` handles, and
+    // foreign roots collected in one pass.
     let mut rooted: HashSet<u32> = HashSet::new();
     let mut handles: Vec<(Value, u32)> = Vec::new();
+    let mut foreign: HashSet<u32> = HashSet::new();
     for &b in &f.layout {
         for &i in &f.blocks[b].insts {
-            let results = f.vpool.get(f.insts[i].results);
-            let Some(&tok) = results.get(1) else { continue };
-            let Some(r) = region_of(f.value_ty(tok)) else {
-                continue;
-            };
-            match f.insts[i].op {
+            let data = &f.insts[i];
+            match data.op {
                 Opcode::RegionNew => {
-                    rooted.insert(r);
-                    handles.push((results[0], r));
+                    if let Some(tok) = f.vpool.get_at(data.results, 1)
+                        && let Some(r) = region_of(f.value_ty(tok))
+                    {
+                        rooted.insert(r);
+                        handles.push((f.vpool.at(data.results, 0), r));
+                    }
                 }
                 Opcode::StackAlloc => {
-                    rooted.insert(r);
+                    if let Some(tok) = f.vpool.get_at(data.results, 1)
+                        && let Some(r) = region_of(f.value_ty(tok))
+                    {
+                        rooted.insert(r);
+                    }
+                }
+                Opcode::RegionForeign => {
+                    if let Some(tok) = f.vpool.first(data.results)
+                        && let Some(r) = region_of(f.value_ty(tok))
+                        && let Aux::Int(code) = data.aux
+                        && ForeignRole::from_code(code).is_some()
+                    {
+                        foreign.insert(r);
+                    }
                 }
                 _ => {}
             }
@@ -654,51 +824,71 @@ pub(crate) fn exhaustive_regions_counted(
     }
     // Rule 3: a handle may only reach `region.alloc`/`region.free`, in
     // the handle position (operand 0 of both).
-    for &b in &f.layout {
-        for &i in &f.blocks[b].insts {
-            let op = f.insts[i].op;
-            let args = f.vpool.get(f.insts[i].args);
-            for (pos, &a) in args.iter().enumerate() {
-                for &(h, r) in &handles {
-                    if a != h {
+    if !handles.is_empty() {
+        let mut handle_slot: Vec<u32> = vec![u32::MAX; f.values.len()];
+        for (slot, &(h, _)) in handles.iter().enumerate() {
+            handle_slot[h.index()] = slot as u32;
+        }
+        for &b in &f.layout {
+            for &i in &f.blocks[b].insts {
+                let data = &f.insts[i];
+                let op = data.op;
+                for (pos, a) in f.vpool.iter(data.args).enumerate() {
+                    let s = handle_slot[a.index()];
+                    if s == u32::MAX {
                         continue;
                     }
                     let ok = pos == 0 && matches!(op, Opcode::RegionAlloc | Opcode::RegionFree);
                     if !ok {
-                        rooted.remove(&r);
+                        rooted.remove(&handles[s as usize].1);
                     }
                 }
-            }
-            // A handle riding a branch edge leaves this function's
-            // sight exactly like any other escape.
-            let edges: Vec<crate::ir::BlockCall> = match f.insts[i].aux {
-                Aux::Jump(bc) => vec![bc],
-                Aux::Br(t, e) => vec![t, e],
-                _ => Vec::new(),
-            };
-            for bc in edges {
-                for v in f.vpool.get(bc.args) {
-                    for &(h, r) in &handles {
-                        if v == h {
-                            rooted.remove(&r);
+                // A handle riding a branch edge leaves this function's
+                // sight exactly like any other escape.
+                match data.aux {
+                    Aux::Jump(bc) => {
+                        for v in f.vpool.iter(bc.args) {
+                            let s = handle_slot[v.index()];
+                            if s != u32::MAX {
+                                rooted.remove(&handles[s as usize].1);
+                            }
                         }
                     }
+                    Aux::Br(t, e) => {
+                        for bc in [t, e] {
+                            for v in f.vpool.iter(bc.args) {
+                                let s = handle_slot[v.index()];
+                                if s != u32::MAX {
+                                    rooted.remove(&handles[s as usize].1);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
     }
-    // Rule 2.
-    let mut out: HashSet<u32> = rooted
-        .into_iter()
-        .filter(|&r| !analysis::region_pointers_counted(f, view.types, r, insts_walked).escapes)
-        .collect();
-    // Lent regions: exhaustive together or not at all.
-    if let Some(entry) = f.entry()
-        && !entry_ptrs_escape(f, entry)
-    {
-        for &p in &f.block_params(entry) {
-            if let Some(r) = region_of(f.value_ty(p)) {
-                out.insert(r);
+    // Rule 2: single multi-region escape sweep over all surviving rooted
+    // regions.
+    let escaped = analysis::escaped_regions_counted(f, view.types, &rooted, insts_walked);
+    let mut out = rooted;
+    for r in escaped {
+        out.remove(&r);
+    }
+    // Lent regions: exhaustive together or not at all. Skip the pointer
+    // escape walk when the entry block carries no lent `mem` parameters.
+    if let Some(entry) = f.entry() {
+        let params = f.blocks[entry].params;
+        let has_mem = f
+            .vpool
+            .iter(params)
+            .any(|p| region_of(f.value_ty(p)).is_some());
+        if has_mem && !entry_ptrs_escape(f, entry) {
+            for p in f.vpool.iter(params) {
+                if let Some(r) = region_of(f.value_ty(p)) {
+                    out.insert(r);
+                }
             }
         }
     }
@@ -708,8 +898,9 @@ pub(crate) fn exhaustive_regions_counted(
     // two passes and a backend fact, and the one thing `430f5a4` established
     // is that a foreign root reaching a disjointness claim is how the
     // miscompile happens. Cheap check, no reliance on the argument.
-    let foreign = foreign_roles(f, view);
-    out.retain(|r| !foreign.contains_key(r));
+    if !foreign.is_empty() {
+        out.retain(|r| !foreign.contains(r));
+    }
     out
 }
 
@@ -720,62 +911,72 @@ pub(crate) fn exhaustive_regions_counted(
 /// block argument) it is published, and a tokenless seam can then write
 /// the caller's memory without naming the token that roots it.
 fn entry_ptrs_escape(f: &Function, entry: Block) -> bool {
-    let mut ptrs: HashSet<Value> = f
-        .block_params(entry)
-        .into_iter()
-        .filter(|&p| f.value_ty(p) == crate::types::PTR)
-        .collect();
-    if ptrs.is_empty() {
+    let mut ptrs = vec![false; f.values.len()];
+    let mut count = 0usize;
+    for p in f.vpool.iter(f.blocks[entry].params) {
+        if f.value_ty(p) == crate::types::PTR {
+            ptrs[p.index()] = true;
+            count += 1;
+        }
+    }
+    if count == 0 {
         return false;
     }
     // Close over `ptr.off` first, to a fixpoint: `f.layout` is block
     // order, which is not guaranteed to be a def-before-use order, so
     // a single forward sweep could miss a derived pointer.
     loop {
-        let before = ptrs.len();
+        let before = count;
         for &b in &f.layout {
             for &i in &f.blocks[b].insts {
-                if f.insts[i].op == Opcode::PtrOff
-                    && ptrs.contains(&f.vpool.get(f.insts[i].args)[0])
-                {
-                    ptrs.insert(f.vpool.get(f.insts[i].results)[0]);
+                let data = &f.insts[i];
+                if data.op == Opcode::PtrOff && ptrs[f.vpool.at(data.args, 0).index()] {
+                    let dst = f.vpool.at(data.results, 0).index();
+                    if !ptrs[dst] {
+                        ptrs[dst] = true;
+                        count += 1;
+                    }
                 }
             }
         }
-        if ptrs.len() == before {
+        if count == before {
             break;
         }
     }
     for &b in &f.layout {
         for &i in &f.blocks[b].insts {
-            let args = f.vpool.get(f.insts[i].args);
-            match f.insts[i].op {
+            let data = &f.insts[i];
+            match data.op {
                 // args = (addr, token): the address position is safe.
-                Opcode::Load => {}
+                // Provenance, closed above; comparing addresses reveals
+                // nothing loadable.
+                Opcode::Load | Opcode::PtrOff | Opcode::Icmp => {}
                 // args = (value, addr, token): only the VALUE publishes.
                 Opcode::Store => {
-                    if ptrs.contains(&args[0]) {
+                    if ptrs[f.vpool.at(data.args, 0).index()] {
                         return true;
                     }
                 }
-                // Provenance, closed above; comparing addresses reveals
-                // nothing loadable.
-                Opcode::PtrOff | Opcode::Icmp => {}
                 _ => {
-                    if args.iter().any(|v| ptrs.contains(v)) {
+                    if f.vpool.iter(data.args).any(|v| ptrs[v.index()]) {
                         return true;
                     }
                 }
             }
-            let edges: Vec<crate::ir::BlockCall> = match f.insts[i].aux {
-                Aux::Jump(bc) => vec![bc],
-                Aux::Br(t, e) => vec![t, e],
-                _ => Vec::new(),
-            };
-            for bc in edges {
-                if f.vpool.get(bc.args).iter().any(|v| ptrs.contains(v)) {
-                    return true;
+            match data.aux {
+                Aux::Jump(bc) => {
+                    if f.vpool.iter(bc.args).any(|v| ptrs[v.index()]) {
+                        return true;
+                    }
                 }
+                Aux::Br(t, e) => {
+                    for bc in [t, e] {
+                        if f.vpool.iter(bc.args).any(|v| ptrs[v.index()]) {
+                            return true;
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -823,7 +1024,7 @@ fn rle_and_forward(
     // without versioning a token; entries minted INSIDE the body are
     // re-minted every iteration and handled by the linear scan.
     let mut header_kill: HashMap<Block, (HashSet<ForeignRole>, bool)> = HashMap::new();
-    {
+    if analysis::has_possible_loop(f) {
         let loops = analysis::loops(f, &cfg, &doms);
         for l in &loops.loops {
             let roles = blocked_roles(f, view, foreign, l.blocks.iter());
@@ -864,31 +1065,34 @@ fn rle_and_forward(
                 true
             });
         }
-        let insts = f.blocks[b].insts.clone();
+        let insts = std::mem::take(&mut f.blocks[b].insts);
         let mut kept: Vec<Inst> = Vec::with_capacity(insts.len());
         for inst in insts {
             // Resolve operands eagerly so keys are canonical.
-            let args_list = f.insts[inst].args;
-            for (i, v) in f.vpool.get(args_list).into_iter().enumerate() {
-                let r = analysis::resolve(&repl, v);
-                if r != v {
-                    f.vpool.set(args_list, i, r);
+            if !repl.is_empty() {
+                let args_list = f.insts[inst].args;
+                for i in 0..args_list.len() {
+                    let v = f.vpool.at(args_list, i);
+                    let r = analysis::resolve(&repl, v);
+                    if r != v {
+                        f.vpool.set(args_list, i, r);
+                    }
                 }
-            }
-            match f.insts[inst].aux {
-                Aux::Jump(bc) => resolve_edge(f, bc, &repl),
-                Aux::Br(t, e) => {
-                    resolve_edge(f, t, &repl);
-                    resolve_edge(f, e, &repl);
+                match f.insts[inst].aux {
+                    Aux::Jump(bc) => resolve_edge(f, bc, &repl),
+                    Aux::Br(t, e) => {
+                        resolve_edge(f, t, &repl);
+                        resolve_edge(f, e, &repl);
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
             let op = f.insts[inst].op;
             match op {
                 Opcode::Load => {
-                    let args = f.vpool.get(f.insts[inst].args);
-                    let (p, tok) = (args[0], args[1]);
-                    let res = f.vpool.get(f.insts[inst].results)[0];
+                    let args_list = f.insts[inst].args;
+                    let (p, tok) = (f.vpool.at(args_list, 0), f.vpool.at(args_list, 1));
+                    let res = f.vpool.at(f.insts[inst].results, 0);
                     let ty = f.value_ty(res);
                     let hit = avail.get(&(tok, p, ty)).or_else(|| {
                         let old = stack::earlier(f, view, exhaustive, inst)?;
@@ -908,10 +1112,14 @@ fn rle_and_forward(
                     avail.insert((tok, p, ty), (res, b, Src::Load));
                 }
                 Opcode::Store => {
-                    let args = f.vpool.get(f.insts[inst].args);
-                    let (v, p, tok) = (args[0], args[1], args[2]);
+                    let args_list = f.insts[inst].args;
+                    let (v, p, tok) = (
+                        f.vpool.at(args_list, 0),
+                        f.vpool.at(args_list, 1),
+                        f.vpool.at(args_list, 2),
+                    );
                     let ty = f.value_ty(v);
-                    let m2 = f.vpool.get(f.insts[inst].results)[0];
+                    let m2 = f.vpool.at(f.insts[inst].results, 0);
                     // A store into foreign storage is a write EVERY
                     // same-role foreign root can see (`430f5a4`), and the
                     // other roots' chains do not version against it —
@@ -963,7 +1171,8 @@ fn rle_and_forward(
 }
 
 fn resolve_edge(f: &mut Function, bc: crate::ir::BlockCall, repl: &HashMap<Value, Value>) {
-    for (i, v) in f.vpool.get(bc.args).into_iter().enumerate() {
+    for i in 0..bc.args.len() {
+        let v = f.vpool.at(bc.args, i);
         let r = analysis::resolve(repl, v);
         if r != v {
             f.vpool.set(bc.args, i, r);
@@ -999,21 +1208,19 @@ fn dse_dying_regions(
         }
     };
     if let Some(entry) = f.entry() {
-        for &p in &f.block_params(entry) {
+        for p in f.vpool.iter(f.blocks[entry].params) {
             if let Some(r) = region_of(view, f.value_ty(p)) {
                 regions.entry(r).or_default().entry_root = true;
             }
         }
     }
-    let blocks: Vec<Block> = f.layout.clone();
-    for &b in &blocks {
+    for &b in &f.layout {
         for &inst in &f.blocks[b].insts {
-            let op = f.insts[inst].op;
-            let args = f.vpool.get(f.insts[inst].args);
-            let results = f.vpool.get(f.insts[inst].results);
+            let data = &f.insts[inst];
+            let op = data.op;
             match op {
                 Opcode::RegionNew | Opcode::StackAlloc => {
-                    if let Some(&tok) = results.get(1)
+                    if let Some(tok) = f.vpool.get_at(data.results, 1)
                         && let Some(r) = region_of(view, f.value_ty(tok))
                     {
                         regions.entry(r).or_default().local_root = true;
@@ -1023,19 +1230,19 @@ fn dse_dying_regions(
                 // the runtime owns it), so its stores are observable
                 // exactly like a caller's — an entry root, never dying.
                 Opcode::RegionForeign => {
-                    if let Some(&tok) = results.first()
+                    if let Some(tok) = f.vpool.first(data.results)
                         && let Some(r) = region_of(view, f.value_ty(tok))
                     {
                         regions.entry(r).or_default().entry_root = true;
                     }
                 }
                 Opcode::Load => {
-                    if let Some(r) = region_of(view, f.value_ty(args[1])) {
+                    if let Some(r) = region_of(view, f.value_ty(f.vpool.at(data.args, 1))) {
                         regions.entry(r).or_default().observed = true;
                     }
                 }
                 Opcode::Call | Opcode::CallInd | Opcode::VaArg | Opcode::VaEnd => {
-                    for &a in &args {
+                    for a in f.vpool.iter(data.args) {
                         if let Some(r) = region_of(view, f.value_ty(a)) {
                             regions.entry(r).or_default().observed = true;
                         }
@@ -1044,14 +1251,14 @@ fn dse_dying_regions(
                 Opcode::SyncFreeze | Opcode::RcDup | Opcode::RcDrop => {
                     // Frozen/shared chains: leave untouched (freezing
                     // implies later reads; rc implies shared owners).
-                    for &a in &args {
+                    for a in f.vpool.iter(data.args) {
                         if let Some(r) = region_of(view, f.value_ty(a)) {
                             regions.entry(r).or_default().frozen = true;
                         }
                     }
                 }
                 Opcode::Store => {
-                    if let Some(r) = region_of(view, f.value_ty(args[2])) {
+                    if let Some(r) = region_of(view, f.value_ty(f.vpool.at(data.args, 2))) {
                         regions.entry(r).or_default().stores.push(inst);
                     }
                 }
@@ -1059,46 +1266,46 @@ fn dse_dying_regions(
             }
         }
     }
-    let mut dying: Vec<u32> = regions
+    let candidates: HashSet<u32> = regions
         .iter()
         .filter(|(_, u)| {
             u.local_root && !u.entry_root && !u.observed && !u.frozen && !u.stores.is_empty()
         })
         .map(|(&r, _)| r)
-        // Tokenless read seams (`__wolf_rt_print_str`-class calls take
-        // raw pointers): a region whose pointer ESCAPED is readable
-        // without its token — not dying, stores stay.
-        .filter(|&r| {
-            !analysis::region_pointers_counted(
-                f,
-                view.types,
-                r,
-                &mut stats.region_escape_insts,
-            )
-            .escapes
-        })
         .collect();
-    dying.sort();
+    if candidates.is_empty() {
+        return false;
+    }
+    // Tokenless read seams (`__wolf_rt_print_str`-class calls take
+    // raw pointers): a region whose pointer ESCAPED is readable
+    // without its token — not dying, stores stay.
+    let escaped =
+        analysis::escaped_regions_counted(f, view.types, &candidates, &mut stats.region_escape_insts);
+    let mut dying: Vec<u32> = candidates
+        .into_iter()
+        .filter(|r| !escaped.contains(r))
+        .collect();
+    dying.sort_unstable();
     if dying.is_empty() {
         return false;
     }
-    let mut dead: Vec<Inst> = Vec::new();
+    let mut is_dead = vec![false; f.insts.len()];
     let mut repl: HashMap<Value, Value> = HashMap::new();
     for r in dying {
         for &st in &regions[&r].stores {
-            let args = f.vpool.get(f.insts[st].args);
-            let consumed = args[2];
-            let succ = f.vpool.get(f.insts[st].results)[0];
+            let consumed = f.vpool.at(f.insts[st].args, 2);
+            let succ = f.vpool.at(f.insts[st].results, 0);
             repl.insert(succ, consumed);
             for id in super::facts_on(f, succ) {
                 ctx.invalidate(id, Invalidation::ValueDeleted);
             }
-            dead.push(st);
+            is_dead[st.index()] = true;
             stats.dead_stores += 1;
         }
     }
-    for &b in &blocks {
-        f.blocks[b].insts.retain(|i| !dead.contains(i));
+    for i in 0..f.layout.len() {
+        let b = f.layout[i];
+        f.blocks[b].insts.retain(|inst| !is_dead[inst.index()]);
     }
     analysis::replace_uses(f, &repl);
     true
