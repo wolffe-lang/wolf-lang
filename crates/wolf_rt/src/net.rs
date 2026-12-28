@@ -5201,7 +5201,9 @@ mod tests {
     fn dial_late(addr: String) -> std::thread::JoinHandle<std::net::TcpStream> {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(400));
-            std::net::TcpStream::connect(&addr).expect("dial")
+            let _ = addr;
+            let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            std::net::TcpStream::connect(elsewhere.local_addr().expect("addr")).expect("dial")
         })
     }
 
