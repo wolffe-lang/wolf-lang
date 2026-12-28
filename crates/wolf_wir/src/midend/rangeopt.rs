@@ -2231,15 +2231,28 @@ fn version_loops(
     };
     let mut twins: Vec<(Inst, Inst)> = Vec::new();
     // Innermost loops: contain no other loop's header besides their own.
+    // `analysis::loops` merges back-edges by header, so every loop has a
+    // unique header block; indexing header -> block count checks each
+    // loop in O(|l.blocks|) instead of scanning all N loop headers.
+    let mut header_size = vec![u32::MAX; f.blocks.len()];
+    for l in &loops.loops {
+        let hi = l.header.index();
+        header_size[hi] = header_size[hi].min(l.blocks.len() as u32);
+    }
     let mut plans: Vec<(usize, Vec<Inst>)> = Vec::new();
     for (li, l) in loops.loops.iter().enumerate() {
-        let innermost = !loops.loops.iter().enumerate().any(|(oj, o)| {
-            if oj == li {
-                return false;
+        let l_len = l.blocks.len() as u32;
+        let mut innermost = true;
+        for &b in &l.blocks {
+            if b == l.header {
+                continue;
             }
             stats.range_header_checks += 1;
-            l.blocks.contains(&o.header) && o.blocks.len() < l.blocks.len()
-        });
+            if header_size[b.index()] < l_len {
+                innermost = false;
+                break;
+            }
+        }
         if !innermost {
             continue;
         }
