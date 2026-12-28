@@ -170,3 +170,87 @@ fn versioning_work_is_linear_above_the_candidate_cap() {
         );
     }
 }
+
+/// Above the candidate cap, `decide_rel_affine` must index relations by
+/// affine base rather than walking the whole dominator chain per undecided
+/// branch, keeping `range_rel_steps` linear in the function size.
+#[test]
+fn relation_steps_grow_linearly_above_the_candidate_cap() {
+    const CAP: u32 = 4;
+    let opts = Options {
+        verify_each: false,
+        thresholds: Thresholds {
+            version_max_candidates: CAP,
+            ..Thresholds::default()
+        },
+        ..Options::default()
+    };
+    let sizes = [16, 32, 64];
+    let stats: Vec<OptStats> = sizes.iter().map(|&l| rangeopt_with(l, &opts)).collect();
+    for (i, pair) in stats.windows(2).enumerate() {
+        let (a, b) = (pair[0].range_rel_steps, pair[1].range_rel_steps);
+        assert!(
+            b * 4 <= a.max(1) * 9,
+            "relation steps: {} -> {} loops must grow linearly, not quadratically ({a} -> {b})",
+            sizes[i],
+            sizes[i + 1]
+        );
+    }
+}
+
+/// One unversionable loop (its checked op depends on an unrelated opaque
+/// parameter, not the loop limit) followed by `tail_branches` conditional
+/// branches that cannot reach the loop.
+fn unversionable_loop_with_tail_branches(tail_branches: usize) -> String {
+    let mut s = "fn @tail(i64, i64) -> i64 {\n\
+                 b0(%n: i64, %y: i64):\n  \
+                 %z = iconst.i64 0\n  \
+                 %one = iconst.i64 1\n  \
+                 jmp b1(%z, %y)\n\
+                 b1(%i: i64, %acc: i64):\n  \
+                 %c = icmp.slt %i, %n\n  \
+                 br %c, b2, b3\n\
+                 b2:\n  \
+                 %ni = iadd.chk %i, %one\n  \
+                 %na = iadd.chk %acc, %y\n  \
+                 jmp b1(%ni, %na)\n\
+                 b3:\n"
+        .to_string();
+    let mut cur_val = "%acc".to_string();
+    for k in 0..tail_branches {
+        let tb = 4 + 3 * k;
+        let eb = 5 + 3 * k;
+        let jb = 6 + 3 * k;
+        s += &format!(
+            "  %k{k} = iconst.i64 {k}\n  \
+             %p{k} = icmp.slt {cur_val}, %k{k}\n  \
+             br %p{k}, b{tb}, b{eb}\n\
+             b{tb}:\n  \
+             %t{k} = iadd.wrap {cur_val}, %one\n  \
+             jmp b{jb}(%t{k})\n\
+             b{eb}:\n  \
+             jmp b{jb}({cur_val})\n\
+             b{jb}(%m{k}: i64):\n"
+        );
+        cur_val = format!("%m{k}");
+    }
+    s + &format!("  ret {cur_val}\n}}\n")
+}
+
+/// What-if seedings during loop versioning must not re-seed branches that
+/// cannot reach the candidate loop.
+#[test]
+fn what_if_seedings_skip_unreachable_tail_branches() {
+    let n = 64;
+    let mut m = parse_module(&unversionable_loop_with_tail_branches(n)).expect("parses");
+    let fid = m.funcs.keys().next().expect("one func");
+    let mut stats = OptStats::default();
+    run_named_pass(&mut m, fid, "rangeopt", &Options::default(), &mut stats)
+        .expect("rangeopt runs");
+    assert!(
+        stats.range_branches <= 4 * n,
+        "what-ifs must not re-seed {n} unreachable tail branches ({} branches seeded across {} seedings)",
+        stats.range_branches,
+        stats.range_seeds
+    );
+}
