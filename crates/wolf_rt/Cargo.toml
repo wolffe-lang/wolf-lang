@@ -65,6 +65,12 @@ harness = false
 name = "reactor_limit"
 harness = false
 
+# An open that parks on a FIFO while a listened signal arrives: the reader
+# is this binary run again, so that it can be stopped; no libtest.
+[[test]]
+name = "fifo_open"
+harness = false
+
 [[test]]
 name = "spawn_bench"
 harness = false
