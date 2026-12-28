@@ -508,3 +508,38 @@ fn simplify_fact_retire_grows_linearly_with_facts() {
         "doubling facts and retired values must not quadruple fact scans (64: {small}, 128: {large})"
     );
 }
+
+/// Already-simplified functions that undergo no intervening pass edits
+/// must not be re-simplified redundantly inside `optimize_one` or again
+/// across the whole-program cluster round.
+#[test]
+fn whole_program_skips_redundant_simplify_on_converged_bodies() {
+    let n_funcs = 16usize;
+    let n_facts = 8usize;
+    let mut src = String::new();
+    for k in 0..n_funcs {
+        src += &format!("export fn @f{k}(i64) -> i64 {{\n");
+        for j in 0..n_facts {
+            src += &format!("  fact range %p{j} 0..=100 : excl.mut\n");
+        }
+        src += "b0(%x: i64):\n";
+        let mut prev = "%x".to_string();
+        for j in 0..n_facts {
+            src += &format!("  %c{j} = iconst.i64 {}\n", j + 1);
+            src += &format!("  %p{j} = iadd.wrap {prev}, %c{j}\n");
+            prev = format!("%p{j}");
+        }
+        src += &format!("  ret {prev}\n}}\n");
+    }
+    let mut m = parse_module(&src).expect("parses");
+    let wp = optimize_whole_program(&mut m, &Homes::single(), &no_inlining(false))
+        .expect("whole program succeeds");
+    // Each function is already at simplify fixpoint on its first visit:
+    // simplify should run at most once per function, not 6x (3x step 1 + 3x step 5).
+    let expected_max = n_funcs * n_facts;
+    assert!(
+        wp.stats.opt.fact_retire_scans <= expected_max,
+        "converged functions must not re-run simplify redundantly (scans={}, max={expected_max})",
+        wp.stats.opt.fact_retire_scans
+    );
+}
