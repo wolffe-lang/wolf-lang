@@ -146,12 +146,15 @@ struct Verifier<'a> {
     place: Vec<(u32, u32)>,
     /// Dominator tree Euler tour (pre, post) indexed by Block::index(); populated by check_dominance.
     dom_span: RefCell<Vec<(u32, u32)>>,
-    /// Cached reachability bitsets for `(from, avoid)` queries in token checks.
-    reach_cache: RefCell<HashMap<(Block, Block), Vec<u64>>>,
+    /// Predecessor lists indexed by Block::index(); populated by check_dominance.
+    preds: RefCell<Vec<Vec<Block>>>,
+    /// RPO index per Block::index(); populated by check_dominance.
+    rpo_num: RefCell<Vec<usize>>,
+    /// True if any CFG edge goes backward or self-loops in RPO.
+    has_back_edge: Cell<bool>,
     dom_steps: Cell<usize>,
     reach_steps: Cell<usize>,
     token_checks: Cell<usize>,
-    reach_cache_words: Cell<usize>,
 }
 
 impl<'a> Verifier<'a> {
@@ -1368,11 +1371,19 @@ impl<'a> Verifier<'a> {
             rpo_num[b.index()] = i;
         }
         let mut preds: Vec<Vec<usize>> = vec![Vec::new(); nb];
+        let mut pred_blocks: Vec<Vec<Block>> = vec![Vec::new(); nb];
+        let mut has_back_edge = false;
         for &b in rpo {
             let bi = b.index();
+            let bp = rpo_num[bi];
             let (n, succs) = block_succs(self.f, b);
             for &s in &succs[..n] {
-                preds[s.index()].push(bi);
+                let si = s.index();
+                if rpo_num[si] <= bp {
+                    has_back_edge = true;
+                }
+                preds[si].push(bi);
+                pred_blocks[si].push(b);
             }
         }
         let entry = self.f.entry().expect("layout checked").index();
@@ -1490,6 +1501,9 @@ impl<'a> Verifier<'a> {
             }
         }
         *self.dom_span.borrow_mut() = span;
+        *self.preds.borrow_mut() = pred_blocks;
+        *self.rpo_num.borrow_mut() = rpo_num;
+        self.has_back_edge.set(has_back_edge);
         Ok(())
     }
 
@@ -1594,23 +1608,13 @@ impl<'a> Verifier<'a> {
         }
     }
 
-    fn consumption_then(
-        &self,
-        a_block: Block,
-        a_edges: Option<(usize, [Block; 2])>,
-        b_block: Block,
-        def: Block,
-    ) -> bool {
-        match a_edges {
-            None => a_block == b_block || self.reaches_avoiding(a_block, b_block, def),
-            Some((len, ts)) => ts[..len]
-                .iter()
-                .any(|&t| t != def && (t == b_block || self.reaches_avoiding(t, b_block, def))),
-        }
-    }
-
+    /// Check both token linearity (no token consumed twice on one path) and
+    /// token order (no load reading a token after it is consumed), in linear
+    /// time per token live range using a reusable 2-color backward BFS rather
+    /// than pairwise consumer comparisons or per-`(from, avoid)` bitsets.
     fn check_tokens(&self) -> VResult {
         let mut consumed: HashMap<Value, Vec<Inst>> = HashMap::new();
+        let mut consumed_order: Vec<Value> = Vec::new();
         for &b in &self.f.layout {
             for &inst in &self.f.blocks[b].insts {
                 self.for_each_consumed_token(inst, |tok| {
@@ -1627,53 +1631,149 @@ impl<'a> Verifier<'a> {
                             ),
                         ));
                     }
-                    consumed.entry(tok).or_default().push(inst);
+                    consumed
+                        .entry(tok)
+                        .or_insert_with(|| {
+                            consumed_order.push(tok);
+                            Vec::new()
+                        })
+                        .push(inst);
                     Ok(())
                 })?;
             }
         }
-        for (&tok, insts) in &consumed {
+        if consumed.is_empty() {
+            return Ok(());
+        }
+
+        let preds = self.preds.borrow();
+        let rpo_num = self.rpo_num.borrow();
+        let has_back_edge = self.has_back_edge.get();
+        let nb = self.f.blocks.len();
+        let dummy_inst = Inst::new(0);
+        let dummy_block = Block::new(0);
+
+        // Reusable stamped scratch (O(V) fixed across all tokens, zero bitset cache).
+        let mut seen_blk_stamp = vec![0u32; nb];
+        let mut seen_blk_inst = vec![dummy_inst; nb];
+        let mut stamp_c = vec![0u32; nb];
+        let mut c1 = vec![dummy_inst; nb];
+        let mut c2: Vec<Option<Inst>> = vec![None; nb];
+        let mut queue_c: Vec<(Block, Inst)> = Vec::new();
+        let mut epoch = 0u32;
+
+        // ---- 1. TokenLinearity (checked across all tokens before TokenOrder) ----
+        for &tok in &consumed_order {
+            let insts = &consumed[&tok];
             if insts.len() < 2 {
                 continue;
             }
+            epoch = epoch.wrapping_add(1);
+            if epoch == 0 {
+                seen_blk_stamp.fill(0);
+                stamp_c.fill(0);
+                epoch = 1;
+            }
             let def_block = self.def_block_of(tok);
-            for (i, &a) in insts.iter().enumerate() {
-                for &b in &insts[i + 1..] {
-                    self.token_checks.set(self.token_checks.get() + 1);
-                    let (ab, _) = self.place_of(a).expect("placed");
-                    let (bb, _) = self.place_of(b).expect("placed");
-                    let ea = self.consuming_edge_targets(a, tok);
-                    let eb = self.consuming_edge_targets(b, tok);
-                    let sequential = self.consumption_then(ab, ea, bb, def_block)
-                        || self.consumption_then(bb, eb, ab, def_block);
-                    if sequential {
-                        return Err(self.fail(
-                            ErrClass::TokenLinearity,
-                            format!(
-                                "effect token {} consumed twice on one path: by {} and by {}",
-                                self.canon().value(tok),
-                                self.at_inst(a),
-                                self.at_inst(b)
-                            ),
-                        ));
+
+            // Two distinct consumers of `tok` in the same block is always sequential
+            // (a block has at most one terminator, so at least one is an operand consumer).
+            queue_c.clear();
+            for &inst in insts {
+                let (blk, _) = self.place_of(inst).expect("placed");
+                let bi = blk.index();
+                if seen_blk_stamp[bi] == epoch {
+                    let prev = seen_blk_inst[bi];
+                    return Err(self.fail(
+                        ErrClass::TokenLinearity,
+                        format!(
+                            "effect token {} consumed twice on one path: by {} and by {}",
+                            self.canon().value(tok),
+                            self.at_inst(prev),
+                            self.at_inst(inst)
+                        ),
+                    ));
+                }
+                seen_blk_stamp[bi] = epoch;
+                seen_blk_inst[bi] = inst;
+                if blk != def_block {
+                    stamp_c[bi] = epoch;
+                    c1[bi] = inst;
+                    c2[bi] = None;
+                    queue_c.push((blk, inst));
+                }
+            }
+
+            // 2-color backward BFS from consumer blocks, stopping at `def_block`.
+            // Each block enters the queue at most twice (for up to 2 distinct consumers).
+            let mut head = 0usize;
+            while head < queue_c.len() {
+                let (v, color) = queue_c[head];
+                head += 1;
+                self.reach_steps.set(self.reach_steps.get() + 1);
+                for &p in &preds[v.index()] {
+                    if p == def_block {
+                        continue;
+                    }
+                    let pi = p.index();
+                    if stamp_c[pi] != epoch {
+                        stamp_c[pi] = epoch;
+                        c1[pi] = color;
+                        c2[pi] = None;
+                        queue_c.push((p, color));
+                    } else if c1[pi] != color && c2[pi].is_none() {
+                        c2[pi] = Some(color);
+                        queue_c.push((p, color));
                     }
                 }
             }
-        }
-        self.check_token_order(&consumed)
-    }
 
-    /// The block a value is defined in.
-    fn def_block_of(&self, v: Value) -> Block {
-        match self.f.values[v].def {
-            ValueDef::Param(db, _) => db,
-            ValueDef::Result(di, _) => self.place_of(di).map(|(db, _)| db).expect("placed"),
-        }
-    }
+            let other_consumer_at = |target: Block, self_inst: Inst| -> Option<Inst> {
+                let ti = target.index();
+                if stamp_c[ti] != epoch {
+                    return None;
+                }
+                if c1[ti] != self_inst {
+                    Some(c1[ti])
+                } else {
+                    c2[ti]
+                }
+            };
 
-    /// No read of a token value at a point reachable AFTER its
-    /// consumption without passing through the value's (re)definition.
-    fn check_token_order(&self, consumed: &HashMap<Value, Vec<Inst>>) -> VResult {
+            for &a in insts {
+                self.token_checks.set(self.token_checks.get() + 1);
+                let (ab, _) = self.place_of(a).expect("placed");
+                let conflict = match self.consuming_edge_targets(a, tok) {
+                    None => {
+                        let (ns, succs) = block_succs(self.f, ab);
+                        succs[..ns]
+                            .iter()
+                            .copied()
+                            .filter(|&s| s != def_block)
+                            .find_map(|s| other_consumer_at(s, a))
+                    }
+                    Some((len, ts)) => ts[..len]
+                        .iter()
+                        .copied()
+                        .filter(|&t| t != def_block)
+                        .find_map(|t| other_consumer_at(t, a)),
+                };
+                if let Some(b) = conflict {
+                    return Err(self.fail(
+                        ErrClass::TokenLinearity,
+                        format!(
+                            "effect token {} consumed twice on one path: by {} and by {}",
+                            self.canon().value(tok),
+                            self.at_inst(a),
+                            self.at_inst(b)
+                        ),
+                    ));
+                }
+            }
+        }
+
+        // ---- 2. TokenOrder: no Load reading a token after consumption ----
+        let mut loads_by_tok: HashMap<Value, Vec<(Block, usize, Inst)>> = HashMap::new();
         for &b in &self.f.layout {
             for (pos, &inst) in self.f.blocks[b].insts.iter().enumerate() {
                 if self.f.insts[inst].op != Opcode::Load {
@@ -1682,88 +1782,183 @@ impl<'a> Verifier<'a> {
                 let Some(tok) = self.f.vpool.get_at(self.f.insts[inst].args, 1) else {
                     continue;
                 };
-                let Some(consumers) = consumed.get(&tok) else {
-                    continue;
-                };
-                let def_block = self.def_block_of(tok);
-                for &consumer in consumers {
-                    self.token_checks.set(self.token_checks.get() + 1);
-                    let (cb, cpos) = self.place_of(consumer).expect("placed");
-                    let bad = match self.consuming_edge_targets(consumer, tok) {
-                        Some((len, ts)) => ts[..len].iter().any(|&t| {
-                            t != def_block && (t == b || self.reaches_avoiding(t, b, def_block))
-                        }),
-                        None if cb == b => cpos < pos,
-                        None => self.reaches_avoiding(cb, b, def_block),
-                    };
-                    if bad {
-                        return Err(self.fail(
-                            ErrClass::TokenOrder,
-                            format!(
-                                "token {} is read by {} after being consumed by {} — no live token, no loads",
-                                self.canon().value(tok),
-                                self.at_inst(inst),
-                                self.at_inst(consumer)
-                            ),
-                        ));
+                if consumed.contains_key(&tok) {
+                    loads_by_tok.entry(tok).or_default().push((b, pos, inst));
+                }
+            }
+        }
+        if loads_by_tok.is_empty() {
+            return Ok(());
+        }
+
+        let mut in_blk_stamp = vec![0u32; nb];
+        let mut in_blk_cpos = vec![0usize; nb];
+        let mut in_blk_cinst = vec![dummy_inst; nb];
+        let mut stamp_l = vec![0u32; nb];
+        let mut l1 = vec![(dummy_block, dummy_inst); nb];
+        let mut l2: Vec<Option<(Block, Inst)>> = vec![None; nb];
+        let mut queue_l: Vec<(Block, Block, Inst)> = Vec::new();
+        let mut l_epoch = 0u32;
+
+        for &tok in &consumed_order {
+            let Some(loads) = loads_by_tok.get(&tok) else {
+                continue;
+            };
+            let insts = &consumed[&tok];
+            l_epoch = l_epoch.wrapping_add(1);
+            if l_epoch == 0 {
+                in_blk_stamp.fill(0);
+                stamp_l.fill(0);
+                l_epoch = 1;
+            }
+            let def_block = self.def_block_of(tok);
+
+            // Record same-block operand consumers (at most one per block after TokenLinearity).
+            let mut min_dag_rpo = usize::MAX;
+            for &c in insts {
+                let (cb, cpos) = self.place_of(c).expect("placed");
+                match self.consuming_edge_targets(c, tok) {
+                    None => {
+                        let ci = cb.index();
+                        in_blk_stamp[ci] = l_epoch;
+                        in_blk_cpos[ci] = cpos;
+                        in_blk_cinst[ci] = c;
+                        if !has_back_edge {
+                            min_dag_rpo = min_dag_rpo.min(rpo_num[ci].saturating_add(1));
+                        }
                     }
+                    Some((len, ts)) => {
+                        if !has_back_edge {
+                            for &t in &ts[..len] {
+                                if t != def_block {
+                                    min_dag_rpo = min_dag_rpo.min(rpo_num[t.index()]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Same-block load-after-consume checks + seed distinct cross-block load blocks.
+            queue_l.clear();
+            let mut max_load_rpo = 0usize;
+            let mut any_cross_load = false;
+            for &(lb, lpos, linst) in loads {
+                self.token_checks.set(self.token_checks.get() + 1);
+                let li = lb.index();
+                if in_blk_stamp[li] == l_epoch && in_blk_cpos[li] < lpos {
+                    return Err(self.fail(
+                        ErrClass::TokenOrder,
+                        format!(
+                            "token {} is read by {} after being consumed by {} — no live token, no loads",
+                            self.canon().value(tok),
+                            self.at_inst(linst),
+                            self.at_inst(in_blk_cinst[li])
+                        ),
+                    ));
+                }
+                if lb != def_block {
+                    any_cross_load = true;
+                    if !has_back_edge {
+                        max_load_rpo = max_load_rpo.max(rpo_num[li]);
+                    }
+                    if stamp_l[li] != l_epoch {
+                        stamp_l[li] = l_epoch;
+                        l1[li] = (lb, linst);
+                        l2[li] = None;
+                        queue_l.push((lb, lb, linst));
+                    }
+                }
+            }
+            if !any_cross_load {
+                continue;
+            }
+            if !has_back_edge && max_load_rpo < min_dag_rpo {
+                continue;
+            }
+
+            // 2-color backward BFS from load blocks, stopping at `def_block`.
+            // Tracks up to 2 distinct load blocks per CFG block so an operand
+            // consumer in block `cb` can tell in O(1) if any load block != `cb`
+            // is reachable from its successors avoiding `def_block`.
+            let mut head = 0usize;
+            while head < queue_l.len() {
+                let (v, src_blk, src_inst) = queue_l[head];
+                head += 1;
+                self.reach_steps.set(self.reach_steps.get() + 1);
+                for &p in &preds[v.index()] {
+                    if p == def_block {
+                        continue;
+                    }
+                    let pi = p.index();
+                    if stamp_l[pi] != l_epoch {
+                        stamp_l[pi] = l_epoch;
+                        l1[pi] = (src_blk, src_inst);
+                        l2[pi] = None;
+                        queue_l.push((p, src_blk, src_inst));
+                    } else if l1[pi].0 != src_blk && l2[pi].is_none() {
+                        l2[pi] = Some((src_blk, src_inst));
+                        queue_l.push((p, src_blk, src_inst));
+                    }
+                }
+            }
+
+            let load_at_other_block = |target: Block, exclude: Block| -> Option<Inst> {
+                let ti = target.index();
+                if stamp_l[ti] != l_epoch {
+                    return None;
+                }
+                if l1[ti].0 != exclude {
+                    Some(l1[ti].1)
+                } else {
+                    l2[ti].map(|(_, inst)| inst)
+                }
+            };
+            let any_load_at = |target: Block| -> Option<Inst> {
+                let ti = target.index();
+                (stamp_l[ti] == l_epoch).then(|| l1[ti].1)
+            };
+
+            for &c in insts {
+                self.token_checks.set(self.token_checks.get() + 1);
+                let (cb, _) = self.place_of(c).expect("placed");
+                let bad_load = match self.consuming_edge_targets(c, tok) {
+                    None => {
+                        let (ns, succs) = block_succs(self.f, cb);
+                        succs[..ns]
+                            .iter()
+                            .copied()
+                            .filter(|&s| s != def_block)
+                            .find_map(|s| load_at_other_block(s, cb))
+                    }
+                    Some((len, ts)) => ts[..len]
+                        .iter()
+                        .copied()
+                        .filter(|&t| t != def_block)
+                        .find_map(any_load_at),
+                };
+                if let Some(linst) = bad_load {
+                    return Err(self.fail(
+                        ErrClass::TokenOrder,
+                        format!(
+                            "token {} is read by {} after being consumed by {} — no live token, no loads",
+                            self.canon().value(tok),
+                            self.at_inst(linst),
+                            self.at_inst(c)
+                        ),
+                    ));
                 }
             }
         }
         Ok(())
     }
 
-    /// Is `to` reachable from `from`'s successors along paths that
-    /// never pass through `avoid`? Cached per `(from, avoid)` as a
-    /// dense block bitset so repeated queries against one consumer cost O(1).
-    fn reaches_avoiding(&self, from: Block, to: Block, avoid: Block) -> bool {
-        let (n0, succs0) = block_succs(self.f, from);
-        if n0 == 0 {
-            return false;
+    /// The block a value is defined in.
+    fn def_block_of(&self, v: Value) -> Block {
+        match self.f.values[v].def {
+            ValueDef::Param(db, _) => db,
+            ValueDef::Result(di, _) => self.place_of(di).map(|(db, _)| db).expect("placed"),
         }
-        if n0 == 1 && succs0[0] == avoid {
-            return false;
-        }
-        let key = (from, avoid);
-        let to_idx = to.index();
-        let word = to_idx >> 6;
-        let bit = 1u64 << (to_idx & 63);
-        let mut cache = self.reach_cache.borrow_mut();
-        let bits = cache.entry(key).or_insert_with(|| {
-            let nb = self.f.blocks.len();
-            let mut bits = vec![0u64; (nb + 63) >> 6];
-            self.reach_cache_words
-                .set(self.reach_cache_words.get() + bits.len());
-            let mut stack: Vec<Block> = Vec::new();
-            for &s in &succs0[..n0] {
-                if s != avoid {
-                    let idx = s.index();
-                    let w = idx >> 6;
-                    let m = 1u64 << (idx & 63);
-                    if bits[w] & m == 0 {
-                        bits[w] |= m;
-                        stack.push(s);
-                    }
-                }
-            }
-            while let Some(b) = stack.pop() {
-                self.reach_steps.set(self.reach_steps.get() + 1);
-                let (n, succs) = block_succs(self.f, b);
-                for &s in &succs[..n] {
-                    if s != avoid {
-                        let idx = s.index();
-                        let w = idx >> 6;
-                        let m = 1u64 << (idx & 63);
-                        if bits[w] & m == 0 {
-                            bits[w] |= m;
-                            stack.push(s);
-                        }
-                    }
-                }
-            }
-            bits
-        });
-        (bits[word] & bit) != 0
     }
 
     /// One token ROOT per region: a region's token chain begins at
@@ -2401,6 +2596,7 @@ pub fn verify_function(m: &Module, f: &Function) -> VResult {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(not(test), allow(dead_code))]
 struct VerifyWork {
     dom_steps: usize,
     reach_steps: usize,
@@ -2425,11 +2621,12 @@ fn verify_function_work(m: &Module, f: &Function) -> Result<VerifyWork, VerifyEr
         rpo,
         place,
         dom_span: RefCell::new(Vec::new()),
-        reach_cache: RefCell::new(HashMap::new()),
+        preds: RefCell::new(Vec::new()),
+        rpo_num: RefCell::new(Vec::new()),
+        has_back_edge: Cell::new(false),
         dom_steps: Cell::new(0),
         reach_steps: Cell::new(0),
         token_checks: Cell::new(0),
-        reach_cache_words: Cell::new(0),
     };
     v.check_layout()?;
     v.check_entry_sig()?;
@@ -2449,7 +2646,7 @@ fn verify_function_work(m: &Module, f: &Function) -> Result<VerifyWork, VerifyEr
         dom_steps: v.dom_steps.get(),
         reach_steps: v.reach_steps.get(),
         token_checks: v.token_checks.get(),
-        reach_cache_words: v.reach_cache_words.get(),
+        reach_cache_words: 0,
     })
 }
 
