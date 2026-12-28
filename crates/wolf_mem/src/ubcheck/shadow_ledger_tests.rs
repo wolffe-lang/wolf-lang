@@ -76,7 +76,11 @@ fn shadow_ledger_refunds_only_released_wolf_buffers() {
         assert!(!m.allocs[wolf].tags.is_empty());
         assert_eq!(m.regions[region].charged, 16, "keep the regional ledger");
         assert!(owned(m) < before.1);
-        assert_delta(m, before, "refund the Wolf buffers, not the C or tag backing");
+        assert_delta(
+            m,
+            before,
+            "refund the Wolf buffers, not the C or tag backing",
+        );
     });
 }
 
@@ -125,7 +129,11 @@ fn shadow_ledger_charges_empty_region_metadata() {
             assert_eq!(m.regions.len(), 33);
             assert!(m.allocs.is_empty());
             assert!(owned(m) > before.1);
-            assert_delta(m, before, "zero-payload region records still occupy capacity");
+            assert_delta(
+                m,
+                before,
+                "zero-payload region records still occupy capacity",
+            );
         },
     );
 }
@@ -144,7 +152,11 @@ fn shadow_ledger_charges_exposure_tag_growth() {
         }
         assert_eq!(m.allocs[a].tags.len(), 33);
         assert!(owned(m) > before.1);
-        assert_delta(m, before, "retained exposure tags increase occupied backing");
+        assert_delta(
+            m,
+            before,
+            "retained exposure tags increase occupied backing",
+        );
     });
 }
 

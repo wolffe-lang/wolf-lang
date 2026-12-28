@@ -44,7 +44,9 @@ pub(super) fn sum<const N: usize>(parts: [u64; N]) -> Result<u64> {
 pub(super) fn reserve<T>(capacity: usize) -> Result<Vec<T>> {
     extent::<T>(capacity)?;
     let mut buffer = Vec::new();
-    buffer.try_reserve_exact(capacity).map_err(|_| Error::Host)?;
+    buffer
+        .try_reserve_exact(capacity)
+        .map_err(|_| Error::Host)?;
     Ok(buffer)
 }
 

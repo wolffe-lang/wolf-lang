@@ -522,7 +522,9 @@ impl Allocation {
             .expect("checked shadow bytes capacity");
         let init = shadow_backing::extent::<bool>(self.init.capacity())
             .expect("checked shadow init capacity");
-        let released = bytes.checked_add(init).expect("checked shadow buffer total");
+        let released = bytes
+            .checked_add(init)
+            .expect("checked shadow buffer total");
         self.live = false;
         self.dead = Some(reason);
         for tag in &mut self.tags {
@@ -16959,7 +16961,8 @@ impl<'t> Machine<'t> {
                     );
                 }
                 let aid = p.alloc.expect("checked");
-                self.shadow.release(self.allocs[aid].retire(DeadReason::CFree));
+                self.shadow
+                    .release(self.allocs[aid].retire(DeadReason::CFree));
                 Ok(Flow::Val(Value::Unit))
             }
             "c.memset" => {
