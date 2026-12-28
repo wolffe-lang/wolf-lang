@@ -191,6 +191,7 @@ pub(crate) fn alone(module: &str, row: &str, f: impl FnOnce()) {
         .args([
             &format!("{}::{row}", module.split_once("::").expect("a module").1),
             "--exact",
+            "--include-ignored",
             "--test-threads=1",
         ])
         .env(NAME, row)
@@ -205,10 +206,35 @@ pub(crate) fn alone(module: &str, row: &str, f: impl FnOnce()) {
     );
 }
 
+/// macOS has no call that makes a pipe or a socket already close-on-exec, so
+/// a child started while another test makes one holds it too, and the hundreds
+/// these rows start would keep that test's port open or its pipe unended. So
+/// there the rows run in one child of this binary, among themselves.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_rows_of_a_mapped_spawn() {
+    let out = std::process::Command::new(std::env::current_exe().expect("this binary"))
+        .args(["mapped_spawn_rows::", "--ignored"])
+        .output()
+        .expect("the child runs");
+    let said = String::from_utf8_lossy(&out.stdout);
+    let ran = said.matches(" ... ok\n").count();
+    assert!(
+        out.status.success() && ran == 11,
+        "{ran} passed; {}\n{said}{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 // ------------------------------------------------------------ the route --
 
 /// The point of the direct route: a mapped spawn of a program named by a
 /// path makes no copy of this process, whatever its map asks.
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn a_mapped_spawn_of_a_path_makes_no_fork() {
     let want = forks_due();
@@ -239,6 +265,10 @@ fn a_mapped_spawn_of_a_path_makes_no_fork() {
 
 /// What file actions do not say keeps the hook, and the choice is made
 /// before the launch: one fork each, never two starts.
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn a_spawn_file_actions_cannot_say_still_forks() {
     let (r, w) = pipe();
@@ -257,6 +287,10 @@ fn a_spawn_file_actions_cannot_say_still_forks() {
 
 /// A child's own environment is said by the launch, so it costs no fork; a
 /// directory held for it is not, so it keeps the hook.
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn an_environment_is_direct_and_a_held_directory_forks() {
     let d = scratch("held");
@@ -300,6 +334,10 @@ fn an_environment_is_direct_and_a_held_directory_forks() {
 /// with 32 and 33 ignored (wolf-lang#849). A mapped spawn never did, so on
 /// such a host it keeps the fork, and its child ignores neither.
 #[cfg(target_os = "linux")]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn a_kernel_without_clone3_keeps_the_fork() {
     alone(
@@ -365,6 +403,10 @@ fn a_kernel_without_clone3_keeps_the_fork() {
 /// The words arrive as they were given: `argv[0]` is the name as written,
 /// and an empty word, a space, a newline and a letter past ASCII are kept.
 #[cfg(target_os = "linux")]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn the_argument_words_are_kept() {
     let got = output(
@@ -387,6 +429,10 @@ fn the_argument_words_are_kept() {
 /// The child's environment is this process's at the launch: an empty value
 /// is not an absent one, bytes that are not UTF-8 pass, a removed name is
 /// gone, and a change is seen by the next launch.
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn the_environment_is_this_moments() {
     use std::os::unix::ffi::OsStrExt as _;
@@ -431,6 +477,10 @@ fn the_environment_is_this_moments() {
 
 /// A relative path is read from the directory of this moment, and the child
 /// starts there.
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn a_relative_path_is_read_where_this_process_stands() {
     alone(
@@ -511,6 +561,10 @@ fn link(h: i64) -> String {
 /// nothing else. Alone, where 0, 1 and 2 are three different files, so a
 /// swap of two of them shows.
 #[cfg(target_os = "linux")]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn the_child_holds_its_map_and_nothing_else() {
     alone(
@@ -610,6 +664,10 @@ fn every_shape_of_map() {
 /// the runtime holds a source under is itself a target: sixty targets from
 /// the lowest free number up, so the held copies land among them.
 #[cfg(target_os = "linux")]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn a_source_held_on_a_targets_number_is_not_overwritten() {
     let ends: Vec<(i64, i64)> = (0..4).map(|_| pipe()).collect();
@@ -639,6 +697,10 @@ fn a_source_held_on_a_targets_number_is_not_overwritten() {
 
 /// Bytes go where the map says: 0 is read to its end, 1 and 2 share one
 /// pipe, and an extra descriptor is read by its number.
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn bytes_follow_the_map() {
     let (r0, w0) = pipe();
@@ -666,6 +728,10 @@ fn bytes_follow_the_map() {
 /// A target past this process's descriptor limit is `io`, with `dup2`'s
 /// number for it, and no child is left; the last number under the limit is
 /// served (wolf-lang#1566).
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn a_target_past_the_limit_is_io() {
     alone(module_path!(), "a_target_past_the_limit_is_io", || {
@@ -689,6 +755,10 @@ fn a_target_past_the_limit_is_io() {
 
 /// Many tasks spawn at once while others open and close handles: no child
 /// is given another's pipe.
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn spawns_side_by_side_keep_their_own_descriptors() {
     let stop = std::sync::atomic::AtomicBool::new(false);
@@ -746,6 +816,10 @@ fn bit(sig: libc::c_int) -> u64 {
 
 /// The child starts with the mask of the thread that spawned it.
 #[cfg(target_os = "linux")]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn the_signal_mask_is_the_spawning_threads() {
     // SAFETY: this thread's own mask, changed and put back.
@@ -768,6 +842,10 @@ fn the_signal_mask_is_the_spawning_threads() {
 /// process does not ignore: the C library's own 32 and 33 included
 /// (wolf-lang#849).
 #[cfg(target_os = "linux")]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn the_child_ignores_what_this_process_ignores() {
     alone(
@@ -797,6 +875,10 @@ fn the_child_ignores_what_this_process_ignores() {
 /// handler, which an exec resets, so the child is made to ignore it: a step
 /// between the fork and the exec, and so the hook's route.
 #[cfg(target_os = "linux")]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn an_ignored_fault_signal_is_ignored_in_the_child() {
     alone(
@@ -823,6 +905,10 @@ fn no_child_left() {
 
 /// A failed exec is the call's own answer, with the host's number: no
 /// handle, no child that exits 127, and no shell run in its place.
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn a_failed_exec_is_the_calls_answer() {
     alone(module_path!(), "a_failed_exec_is_the_calls_answer", || {
@@ -903,6 +989,10 @@ fn a_failed_exec_is_the_calls_answer() {
 
 /// A start that fails is told as one whatever numbers the map names, sixty
 /// from 3 up, and nothing is written to any of them (wolf-lang#1566).
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn a_failed_start_is_told_whatever_the_map_names() {
     let (r, w) = pipe();
@@ -922,6 +1012,10 @@ fn a_failed_start_is_told_whatever_the_map_names() {
 /// The handle is a child's like any other: its id, its exit code, its death
 /// by a signal, its end by `os_kill`, one wait and no second, and a stop and
 /// an end told by a poll.
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "run together, in a process of their own"
+)]
 #[test]
 fn the_handle_serves_every_call() {
     use crate::os::{__wolf_rt_os_kill, __wolf_rt_os_proc_pid, __wolf_rt_os_wait_status};
