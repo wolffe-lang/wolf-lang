@@ -13,8 +13,9 @@ how to call it. The same applies to other imported functions (#1618).
   a path that holds a `/` is now started through the C library's
   `posix_spawn`. What the child is given, the errors and the handle are the
   same. A bare name, a job, a session, a held starting directory, a program
-  that ignores a fault signal, an older glibc or Linux, and a container that
-  refuses `clone3` keep the fork, and so do macOS and the checked machine.
+  that ignores a fault signal, an older glibc or Linux, a system that runs
+  Linux programs and is not Linux, and a container that refuses `clone3` keep
+  the fork, and so do macOS and the checked machine.
 
 ## 0.2.49 — 2026-12-29
 
