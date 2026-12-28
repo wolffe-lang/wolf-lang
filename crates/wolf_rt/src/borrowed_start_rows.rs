@@ -616,6 +616,27 @@ fn handle(sig: libc::c_int) {
     }
 }
 
+/// 33, one of the signals the C library keeps for itself and will neither
+/// block nor hand out, on glibc and on musl.
+const ITS_OWN: libc::c_int = 33;
+
+/// The same handler for [`ITS_OWN`], set by the kernel's own call.
+fn handle_its_own() {
+    // The handler, its flags, what returns from it, and its mask.
+    let act = [note_who as *const () as usize, 0, 0, 0];
+    // SAFETY: a record of the kernel's shape; the row sends it to a child only.
+    let rc = unsafe {
+        libc::syscall(
+            libc::SYS_rt_sigaction,
+            ITS_OWN,
+            act.as_ptr(),
+            std::ptr::null::<usize>(),
+            8usize,
+        )
+    };
+    assert_eq!(rc, 0, "{}", Error::last_os_error());
+}
+
 /// A signal that reaches the child while it still has this process's handlers
 /// is answered by none of them: it would run in this process's memory. It
 /// does what it does to a program that handles nothing.
@@ -626,12 +647,15 @@ fn no_handler_of_this_process_runs_in_the_child() {
         "no_handler_of_this_process_runs_in_the_child",
         || {
             let (r, w) = pipe();
-            // One whose default ends a process, and one whose default is nothing.
+            handle(libc::SIGUSR2);
+            handle(libc::SIGURG);
+            handle_its_own();
+            // Two whose default ends a process, and one whose default is nothing.
             for (sig, want) in [
                 (libc::SIGUSR2, 256 + i64::from(libc::SIGUSR2)),
                 (libc::SIGURG, 0),
+                (ITS_OWN, 256 + i64::from(ITS_OWN)),
             ] {
-                handle(sig);
                 steps::SEND.store(sig, Ordering::SeqCst);
                 let h = job("/bin/true", &[1, w], 0, -1, 0);
                 steps::SEND.store(0, Ordering::SeqCst);
@@ -642,6 +666,9 @@ fn no_handler_of_this_process_runs_in_the_child() {
                     "signal {sig} was handled"
                 );
                 assert_eq!(ended, want, "signal {sig}");
+                if sig == ITS_OWN {
+                    continue;
+                }
                 // The handler is still this process's own.
                 // SAFETY: a signal to this thread.
                 unsafe { libc::raise(sig) };
