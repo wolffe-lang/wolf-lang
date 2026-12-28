@@ -139,8 +139,9 @@ impl Drop for Actions {
 /// Where the kernel refuses `clone3`, glibc's starts it with the C library's
 /// own signals, 32 and 33, ignored (wolf-lang#849), which no released call
 /// can undo. It has them right through `CLONE_CLEAR_SIGHAND`, a `clone3` flag
-/// since linux 5.5 (clone(2)), on the glibc it was measured on. So all three
-/// are asked for, and any other host keeps the fork.
+/// since linux 5.5 (clone(2)), on the glibc it was measured on. A `clone3`
+/// that is served does not show that it knows the flag, so the versions are
+/// asked for too, and any other host keeps the fork.
 fn host_serves() -> bool {
     static SERVES: OnceLock<bool> = OnceLock::new();
     *SERVES.get_or_init(|| {
@@ -153,9 +154,10 @@ fn host_serves() -> bool {
             if libc::uname(&mut u) != 0 {
                 return false;
             }
+            let system = std::ffi::CStr::from_ptr(u.sysname.as_ptr());
             let kernel_is = std::ffi::CStr::from_ptr(u.release.as_ptr());
             at_least(libc_is.to_bytes(), GLIBC_MEASURED)
-                && at_least(kernel_is.to_bytes(), CLEAR_SIGHAND)
+                && knows_the_flag(system.to_bytes(), kernel_is.to_bytes())
                 && libc::syscall(libc::SYS_clone3, 0usize, 0usize) == -1
                 && Error::last_os_error().raw_os_error() == Some(libc::EINVAL)
         }
@@ -164,6 +166,13 @@ fn host_serves() -> bool {
 
 const GLIBC_MEASURED: (u32, u32) = (2, 39);
 const CLEAR_SIGHAND: (u32, u32) = (5, 5);
+
+/// Whether the kernel's own words say that it has `CLONE_CLEAR_SIGHAND`. 5.5
+/// is a number of linux's: another system that runs linux programs counts its
+/// releases its own way, so its number says nothing here, however high.
+fn knows_the_flag(system: &[u8], release: &[u8]) -> bool {
+    system == b"Linux" && at_least(release, CLEAR_SIGHAND)
+}
 
 /// Whether a version's text (`2.39`, `6.8.0-155-generic`) is `least` or later;
 /// one that does not read as a version is not.
@@ -203,6 +212,19 @@ mod tests {
             ("7.2.4", true),
         ] {
             assert_eq!(at_least(text.as_bytes(), CLEAR_SIGHAND), due, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_release_number_is_read_of_linux_alone() {
+        for (system, release, due) in [
+            ("Linux", "5.5.0", true),
+            ("Linux", "5.4.0", false),
+            ("PAX", "0.0.1", false),
+            ("PAX", "6.0.0", false),
+        ] {
+            let got = knows_the_flag(system.as_bytes(), release.as_bytes());
+            assert_eq!(got, due, "{system} {release}");
         }
     }
 }
