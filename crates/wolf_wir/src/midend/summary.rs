@@ -530,9 +530,13 @@ fn one(
         (vec![f.layout[0]], None)
     } else {
         let cfg = analysis::cfg(f);
-        let doms = analysis::dominators(&cfg);
-        let loops = analysis::loops(f, &cfg, &doms);
-        (cfg.rpo, Some(loops))
+        if cfg.has_back_edge() {
+            let doms = analysis::dominators(&cfg);
+            let loops = analysis::loops(f, &cfg, &doms);
+            (cfg.rpo, Some(loops))
+        } else {
+            (cfg.rpo, None)
+        }
     };
     let mut size = 0u32;
     let mut facts = FactDigest::default();

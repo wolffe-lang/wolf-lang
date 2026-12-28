@@ -764,80 +764,151 @@ fn optimize_one(
     scope: inline::Scope<'_>,
     ctx: &mut PhaseCtx,
 ) -> Result<bool, VerifyError> {
+    Ok(optimize_one_tracked(m, fid, ve, th, stats, scope, ctx, false)?.0)
+}
+
+/// [`optimize_one`], tracking whether every purely intraprocedural pass
+/// (`simplify`, `memopt`, `rangeopt`, `sink`, `coalesce`, `loopcse`) has
+/// already returned `false` on the exact unmodified body. When
+/// `intraproc_clean` is true on entry, redundant re-runs of those passes
+/// before any mutation are skipped; the returned pair is
+/// `(any_changed, ends_intraproc_clean)`.
+#[allow(clippy::too_many_arguments)]
+fn optimize_one_tracked(
+    m: &mut Module,
+    fid: FuncId,
+    ve: bool,
+    th: &Thresholds,
+    stats: &mut OptStats,
+    scope: inline::Scope<'_>,
+    ctx: &mut PhaseCtx,
+    intraproc_clean: bool,
+) -> Result<(bool, bool), VerifyError> {
     let mut any_changed = false;
+    // True iff `simplify::run` has already returned `false` on the exact
+    // current unmodified `m.funcs[fid]`.
+    let mut simplified_clean = intraproc_clean;
+    // True iff all 6 intraprocedural passes (`simplify`, `memopt`,
+    // `rangeopt`, `sink`, `coalesce`, `loopcse`) have already returned
+    // `false` on the exact current unmodified `m.funcs[fid]`.
+    let mut clean_all_intra = intraproc_clean;
     let progress_function = m.funcs[fid].name.clone();
     let progress_unit = scope
         .homes
         .map(|h| h.home_of(&progress_function))
         .unwrap_or("package")
         .to_string();
-    let _progress = wolf_span::progress::span(
-        "pass",
-        &progress_unit,
-        "midend/simplify",
-        &progress_function,
-    );
-    let changed = simplify::run(m, fid, ve, th, stats)?;
-    any_changed |= changed;
-    ctx.changed(m, fid, changed, stats);
-    drop(_progress);
+    if !simplified_clean {
+        let _progress = wolf_span::progress::span(
+            "pass",
+            &progress_unit,
+            "midend/simplify",
+            &progress_function,
+        );
+        let changed = simplify::run(m, fid, ve, th, stats)?;
+        any_changed |= changed;
+        ctx.changed(m, fid, changed, stats);
+        drop(_progress);
+        if changed {
+            simplified_clean = false;
+            clean_all_intra = false;
+        } else {
+            simplified_clean = true;
+        }
+    }
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/inline", &progress_function);
-    let changed = if scope.allow.is_some_and(std::collections::BTreeSet::is_empty) {
+    let inlined = if scope.allow.is_some_and(std::collections::BTreeSet::is_empty) {
         false
     } else {
         let census = ctx.census(m, stats);
         inline::run_with_census(m, fid, ve, th, stats, scope, census)?
     };
-    any_changed |= changed;
-    ctx.changed(m, fid, changed, stats);
+    any_changed |= inlined;
+    ctx.changed(m, fid, inlined, stats);
     drop(_progress);
-    let _progress = wolf_span::progress::span(
-        "pass",
-        &progress_unit,
-        "midend/simplify",
-        &progress_function,
-    );
-    let changed = simplify::run(m, fid, ve, th, stats)?;
-    any_changed |= changed;
-    ctx.changed(m, fid, changed, stats);
-    drop(_progress);
-    let _progress =
-        wolf_span::progress::span("pass", &progress_unit, "midend/memopt", &progress_function);
-    let changed = memopt::run(m, fid, ve, stats)?;
-    any_changed |= changed;
-    ctx.changed(m, fid, changed, stats);
-    drop(_progress);
-    let _progress = wolf_span::progress::span(
-        "pass",
-        &progress_unit,
-        "midend/rangeopt",
-        &progress_function,
-    );
-    let changed = rangeopt::run(m, fid, ve, th, stats)?;
-    any_changed |= changed;
-    ctx.changed(m, fid, changed, stats);
-    drop(_progress);
-    let _progress =
-        wolf_span::progress::span("pass", &progress_unit, "midend/sink", &progress_function);
-    let changed = sink::run(m, fid, ve, th, stats)?;
-    any_changed |= changed;
-    ctx.changed(m, fid, changed, stats);
-    drop(_progress);
-    let _progress = wolf_span::progress::span(
-        "pass",
-        &progress_unit,
-        "midend/coalesce",
-        &progress_function,
-    );
-    let changed = coalesce::run(m, fid, ve, th, stats)?;
-    any_changed |= changed;
-    ctx.changed(m, fid, changed, stats);
-    drop(_progress);
+    if inlined {
+        simplified_clean = false;
+        clean_all_intra = false;
+    }
+    if !simplified_clean {
+        let _progress = wolf_span::progress::span(
+            "pass",
+            &progress_unit,
+            "midend/simplify",
+            &progress_function,
+        );
+        let changed = simplify::run(m, fid, ve, th, stats)?;
+        any_changed |= changed;
+        ctx.changed(m, fid, changed, stats);
+        drop(_progress);
+        if changed {
+            simplified_clean = false;
+            clean_all_intra = false;
+        } else {
+            simplified_clean = true;
+        }
+    }
+    let mut mutated_after_s2 = false;
+    if !clean_all_intra {
+        let _progress =
+            wolf_span::progress::span("pass", &progress_unit, "midend/memopt", &progress_function);
+        let changed = memopt::run(m, fid, ve, stats)?;
+        any_changed |= changed;
+        mutated_after_s2 |= changed;
+        if changed {
+            simplified_clean = false;
+        }
+        ctx.changed(m, fid, changed, stats);
+        drop(_progress);
+        let _progress = wolf_span::progress::span(
+            "pass",
+            &progress_unit,
+            "midend/rangeopt",
+            &progress_function,
+        );
+        let changed = rangeopt::run(m, fid, ve, th, stats)?;
+        any_changed |= changed;
+        mutated_after_s2 |= changed;
+        if changed {
+            simplified_clean = false;
+        }
+        ctx.changed(m, fid, changed, stats);
+        drop(_progress);
+        let _progress =
+            wolf_span::progress::span("pass", &progress_unit, "midend/sink", &progress_function);
+        let changed = sink::run(m, fid, ve, th, stats)?;
+        any_changed |= changed;
+        mutated_after_s2 |= changed;
+        if changed {
+            simplified_clean = false;
+        }
+        ctx.changed(m, fid, changed, stats);
+        drop(_progress);
+        let _progress = wolf_span::progress::span(
+            "pass",
+            &progress_unit,
+            "midend/coalesce",
+            &progress_function,
+        );
+        let changed = coalesce::run(m, fid, ve, th, stats)?;
+        any_changed |= changed;
+        mutated_after_s2 |= changed;
+        if changed {
+            simplified_clean = false;
+        }
+        ctx.changed(m, fid, changed, stats);
+        drop(_progress);
+    }
     let _progress =
         wolf_span::progress::span("pass", &progress_unit, "midend/licm", &progress_function);
     let hoisted = licm::run(m, fid, ve, stats, &mut ctx.ws)?;
     any_changed |= hoisted;
+    mutated_after_s2 |= hoisted;
+    if hoisted {
+        simplified_clean = false;
+        clean_all_intra = false;
+    }
     ctx.changed(m, fid, hoisted, stats);
     drop(_progress);
     if hoisted {
@@ -856,6 +927,7 @@ fn optimize_one(
         );
         let changed = rangeopt::revisit(m, fid, ve, th, stats)?;
         any_changed |= changed;
+        mutated_after_s2 |= changed;
         ctx.changed(m, fid, changed, stats);
         drop(_progress);
     }
@@ -867,25 +939,47 @@ fn optimize_one(
         wolf_span::progress::span("pass", &progress_unit, "midend/hdrprom", &progress_function);
     let changed = hdrprom::run(m, fid, ve, th, stats, &mut ctx.ws)?;
     any_changed |= changed;
+    mutated_after_s2 |= changed;
+    if changed {
+        simplified_clean = false;
+        clean_all_intra = false;
+    }
     ctx.changed(m, fid, changed, stats);
     drop(_progress);
-    let _progress =
-        wolf_span::progress::span("pass", &progress_unit, "midend/loopcse", &progress_function);
-    let changed = loopcse::run(m, fid, ve, stats)?;
-    any_changed |= changed;
-    ctx.changed(m, fid, changed, stats);
-    drop(_progress);
-    let _progress = wolf_span::progress::span(
-        "pass",
-        &progress_unit,
-        "midend/simplify",
-        &progress_function,
-    );
-    let changed = simplify::run(m, fid, ve, th, stats)?;
-    any_changed |= changed;
-    drop(_progress);
-    ctx.changed(m, fid, changed, stats);
-    Ok(any_changed)
+    if !clean_all_intra {
+        let _progress = wolf_span::progress::span(
+            "pass",
+            &progress_unit,
+            "midend/loopcse",
+            &progress_function,
+        );
+        let changed = loopcse::run(m, fid, ve, stats)?;
+        any_changed |= changed;
+        mutated_after_s2 |= changed;
+        if changed {
+            simplified_clean = false;
+        }
+        ctx.changed(m, fid, changed, stats);
+        drop(_progress);
+    }
+    if !simplified_clean {
+        let _progress = wolf_span::progress::span(
+            "pass",
+            &progress_unit,
+            "midend/simplify",
+            &progress_function,
+        );
+        let changed = simplify::run(m, fid, ve, th, stats)?;
+        any_changed |= changed;
+        mutated_after_s2 |= changed;
+        if !changed {
+            simplified_clean = true;
+        }
+        drop(_progress);
+        ctx.changed(m, fid, changed, stats);
+    }
+    let ends_clean = clean_all_intra || (!mutated_after_s2 && simplified_clean);
+    Ok((any_changed, ends_clean))
 }
 
 /// The functions a module's roots reach — its exports and `@main` (the
@@ -960,9 +1054,9 @@ fn dead_function_elim(m: &mut Module, stats: &mut OptStats) {
     // on FuncId — callees resolve by NAME).
     let mut funcs = crate::entity::PrimaryMap::new();
     let old = std::mem::replace(&mut m.funcs, crate::entity::PrimaryMap::new());
-    for (id, f) in old.iter() {
+    for (id, f) in old.into_entries() {
         if live.contains(&id) {
-            funcs.push(f.clone());
+            funcs.push(f);
         } else {
             stats.funcs_removed += 1;
         }

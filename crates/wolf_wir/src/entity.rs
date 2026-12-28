@@ -114,6 +114,17 @@ impl<K: EntityRef, V> PrimaryMap<K, V> {
         self.elems.iter()
     }
 
+    pub fn into_values(self) -> impl Iterator<Item = V> {
+        self.elems.into_iter()
+    }
+
+    pub fn into_entries(self) -> impl Iterator<Item = (K, V)> {
+        self.elems
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (K::new(i as u32), v))
+    }
+
     /// LIFO delete, half 1: remember the current length.
     pub fn mark(&self) -> Mark {
         Mark(self.elems.len() as u32)

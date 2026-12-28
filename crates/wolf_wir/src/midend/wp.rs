@@ -65,7 +65,7 @@
 //! task-seam carriers outright, so no spawn edge is ever crossed by a
 //! cross-cluster import.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::ir::{FuncId, Module};
 use crate::verify::{VerifyError, verify_module};
@@ -75,7 +75,7 @@ use super::dedup::{self, DedupStats};
 use super::inline::Scope;
 use super::interproc;
 use super::summary::{Homes, ProgramSummary, SUMMARY_FORMAT_VERSION};
-use super::{OptStats, Options, PhaseCtx, count_insts, dead_function_elim, optimize_one};
+use super::{OptStats, Options, PhaseCtx, count_insts, dead_function_elim, optimize_one_tracked};
 
 /// What the whole-program phase produced: the frozen summary index,
 /// the codegen clusters, and the evidence counters.
@@ -182,6 +182,7 @@ pub fn optimize_whole_program(
     // One context per step: the function set is fixed inside a step,
     // and dedup changes it between steps (wolf-lang#1413).
     let mut ctx = PhaseCtx::start(&mut stats);
+    let mut intraproc_clean: HashSet<String> = HashSet::with_capacity(m.funcs.len());
     for fid in ctx.bottom_up_order(m, ve, &mut stats) {
         let home = homes.home_of(&m.funcs[fid].name).to_string();
         let peers = by_home.get(&home).unwrap_or(&no_peers);
@@ -191,7 +192,10 @@ pub fn optimize_whole_program(
             homes: Some(homes),
             hot: None, // step 1 runs unprofiled — see the module docs
         };
-        optimize_one(m, fid, ve, th, &mut stats, scope, &mut ctx)?;
+        let (_, ends_clean) = optimize_one_tracked(m, fid, ve, th, &mut stats, scope, &mut ctx, false)?;
+        if ends_clean {
+            intraproc_clean.insert(m.funcs[fid].name.clone());
+        }
     }
 
     // ---- 2. dedup (D8) -------------------------------------------------
@@ -199,6 +203,10 @@ pub fn optimize_whole_program(
     // point D8 names — post module-phase, pre merge — so it is the
     // count the dedup pass itself is about to fold to.
     let (dstats, instantiations_unique, mut body_hashes) = dedup::dedup_with_hashes(m);
+    // Any surviving function whose hash stayed in `body_hashes` was neither
+    // merged away nor retargeted by dedup, so its intraprocedural fixpoint
+    // state still holds.
+    intraproc_clean.retain(|name| body_hashes.contains_key(name));
 
     // ---- 2.5 `ceca1d1`: interprocedural range facts --------------------------
     // Ranges for values a function did not compute: callee returns,
@@ -252,13 +260,18 @@ pub fn optimize_whole_program(
     let mut ctx = PhaseCtx::start(&mut stats);
     for &fid in &minted {
         body_hashes.remove(&m.funcs[fid].name);
+        intraproc_clean.remove(&m.funcs[fid].name);
         let scope = Scope {
             allow: Some(&none), // facts change ranges, not inlining
             imported: None,
             homes: Some(homes),
             hot: None, // pre-profile, like step 1 (see the module docs)
         };
-        optimize_one(m, fid, ve, th, &mut stats, scope, &mut ctx)?;
+        let (_, ends_clean) =
+            optimize_one_tracked(m, fid, ve, th, &mut stats, scope, &mut ctx, false)?;
+        if ends_clean {
+            intraproc_clean.insert(m.funcs[fid].name.clone());
+        }
     }
 
     // ---- 3./4. summaries, clusters, imports ----------------------------
@@ -301,7 +314,10 @@ pub fn optimize_whole_program(
                 homes: Some(homes),
                 hot: hot.as_ref(),
             };
-            if optimize_one(m, fid, ve, th, &mut stats, scope, &mut ctx)? {
+            let is_clean = intraproc_clean.contains(&m.funcs[fid].name);
+            let (changed, _) =
+                optimize_one_tracked(m, fid, ve, th, &mut stats, scope, &mut ctx, is_clean)?;
+            if changed {
                 body_hashes.remove(&m.funcs[fid].name);
             }
         }

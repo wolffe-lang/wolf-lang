@@ -34,6 +34,25 @@ impl Cfg {
     pub fn is_reachable(&self, b: Block) -> bool {
         self.reachable_vec.get(b.index()).copied().unwrap_or(false)
     }
+
+    /// True if any reachable edge `p -> b` goes backward or self-loops in RPO.
+    /// Every natural-loop back-edge satisfies `rpo_pos[p] >= rpo_pos[b]`, so
+    /// `false` guarantees the CFG has no natural loops.
+    pub fn has_back_edge(&self) -> bool {
+        let mut pos = vec![u32::MAX; self.reachable_vec.len()];
+        for (i, &b) in self.rpo.iter().enumerate() {
+            pos[b.index()] = i as u32;
+        }
+        for (i, &b) in self.rpo.iter().enumerate() {
+            let bi = i as u32;
+            for &p in self.preds(b) {
+                if pos[p.index()] >= bi {
+                    return true;
+                }
+            }
+        }
+        false
+    }
 }
 
 pub(crate) fn cfg(f: &Function) -> Cfg {

@@ -196,9 +196,9 @@ pub(crate) fn dedup_with_hashes(
     // rebuilds in place — the same discipline as dead-function
     // elimination.
     let old = std::mem::replace(&mut m.funcs, PrimaryMap::new());
-    for (_, f) in old.iter() {
+    for f in old.into_values() {
         if !rename.contains_key(&f.name) {
-            m.funcs.push(f.clone());
+            m.funcs.push(f);
         }
     }
     (stats, inst_unique, body_hashes)
