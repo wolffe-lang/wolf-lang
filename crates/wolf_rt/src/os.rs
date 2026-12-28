@@ -3497,10 +3497,19 @@ mod tests {
     /// No descriptor of this process reaches a child it did not map:
     /// the child's `/dev/fd` lists exactly what a child of the test
     /// host itself lists (the control: whatever the harness hands
-    /// down), with a file and a pipe open here.
-    #[cfg(unix)]
+    /// down), with a file and a pipe open here. Alone in a process: macOS
+    /// has no call that makes a pipe already close-on-exec, so a pipe that
+    /// a test beside this one is making can reach either child.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn spawn_fds_leaks_nothing() {
+        crate::mapped_spawn_rows::alone(module_path!(), "spawn_fds_leaks_nothing", || {
+            nothing_unmapped_reaches_a_child();
+        });
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn nothing_unmapped_reaches_a_child() {
         let control = std::process::Command::new("ls")
             .arg("/dev/fd/")
             .output()
