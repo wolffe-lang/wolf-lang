@@ -188,8 +188,8 @@ fn a_std_miss_with_a_root_does_not_name_wolf_std() {
 // `std` path dependency, the default. Each test below reaches one tree
 // by a module only that tree has, so the answer names the root that won.
 
-/// An "installed" wolf: the test binary, hard-linked (copied where a link
-/// is refused) into `<case>/bin/` with a `std/` beside it holding
+/// An "installed" wolf: a private copy of the compiler in `<case>/bin/`
+/// with a `std/` beside it holding
 /// `std.besidemark`. `std` as given: `Some(true)` a directory, `Some(false)`
 /// a plain FILE named `std`, `None` nothing beside. Returns the binary.
 fn installed_wolf(case: &str, std_beside: Option<bool>) -> PathBuf {
@@ -198,10 +198,7 @@ fn installed_wolf(case: &str, std_beside: Option<bool>) -> PathBuf {
         .join("bin");
     let _ = std::fs::remove_dir_all(&bin);
     std::fs::create_dir_all(&bin).unwrap();
-    let exe = bin.join(Path::new(wolf()).file_name().unwrap());
-    if std::fs::hard_link(wolf(), &exe).is_err() {
-        std::fs::copy(wolf(), &exe).unwrap();
-    }
+    let exe = lane_exit::wolf_in(&bin);
     match std_beside {
         Some(true) => {
             std::fs::create_dir_all(bin.join("std/besidemark")).unwrap();
