@@ -431,7 +431,7 @@ pub(crate) fn stat_words(
 #[cfg(all(target_os = "linux", any(test, not(target_env = "gnu"))))]
 pub(crate) fn file_words(f: &std::fs::File) -> std::io::Result<Words> {
     use std::os::fd::AsRawFd as _;
-    statx_words(f.as_raw_fd(), c"", libc::AT_EMPTY_PATH)
+    statx_words(f.as_raw_fd(), c"", 0)
 }
 
 /// The streaming cursor uses precisely the same metadata decoder, but
