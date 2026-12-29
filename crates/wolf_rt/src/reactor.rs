@@ -921,7 +921,7 @@ fn reactor() -> std::io::Result<&'static Reactor> {
     let r = make_set()?;
     if !RUNNING.load(SeqCst) {
         THREAD_STATE.store(THREAD_STARTING, SeqCst);
-        if let Err(e) = crate::helper::spawn("wolf-reactor", move || {
+        if let Err(e) = std::thread::Builder::new().spawn(move || {
             crate::task::enter_runtime_thread();
             #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
             crate::helper_rows::plant("wolf-reactor");
