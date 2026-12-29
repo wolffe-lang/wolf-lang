@@ -437,4 +437,15 @@ mod tests {
         let empty = pool.intern(&[]);
         assert!(empty.is_empty());
     }
+
+    /// `at` must stop at the list's end in every build. The pool is packed,
+    /// so a read past the end finds the next list's element.
+    #[test]
+    #[should_panic(expected = "list element out of range")]
+    fn a_list_is_not_read_past_its_end() {
+        let mut pool: ListPool<T> = ListPool::new();
+        let first = pool.intern(&[T::new(7)]);
+        pool.intern(&[T::new(8)]);
+        pool.at(first, 1);
+    }
 }
