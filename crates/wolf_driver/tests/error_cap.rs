@@ -118,3 +118,114 @@ fn a_bad_error_limit_is_a_usage_error() {
     assert_eq!(code, 2, "a malformed flag is a usage error:\n{err}");
     assert!(err.contains("--error-limit"), "the message names the flag");
 }
+
+/// Build stops before code generation in these rows; run and test stop
+/// before they can execute the rejected file.
+fn reject(dir: &Path, verb: &str, extra: &[&str]) -> String {
+    let out = Command::new(wolf())
+        .arg(verb)
+        .args(extra)
+        .arg(dir.join("main.lu"))
+        .output()
+        .unwrap_or_else(|e| panic!("run wolf {verb}: {e}"));
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(
+        out.status.code(),
+        Some(if verb == "test" { 1 } else { 2 }),
+        "{verb}: {err}"
+    );
+    err
+}
+
+fn above_the_cap(verb: &str) {
+    let mut src = String::new();
+    for i in 0..40 {
+        src.push_str(&format!("pub fn api_{i}() -> int {{ return {i} }}\n"));
+    }
+    src.push_str("fn main() { missing_name() }\n");
+    let dir = fixture(&format!("warnings-above-error-{verb}"), src.as_bytes());
+
+    let all = reject(&dir, verb, &["--error-limit=0"]);
+    assert!(all.starts_with("warning[W0313]"), "{all}");
+    assert_eq!(all.matches("warning[W0313]").count(), 40, "{all}");
+    assert_eq!(all.matches("error[E0301]").count(), 1, "{all}");
+    assert!(!all.contains("not shown"), "{all}");
+
+    let err = reject(&dir, verb, &[]);
+    assert!(
+        err.starts_with("error[E0301]: nothing named `missing_name` is in scope"),
+        "{verb}: the first error must survive the earlier warnings:\n{err}"
+    );
+    assert_eq!(count_reports(&err), 25, "{err}");
+    assert!(
+        err.find("pub fn api_0(").unwrap() < err.find("pub fn api_23(").unwrap(),
+        "{err}"
+    );
+    assert!(!err.contains("pub fn api_24("), "{err}");
+    assert!(
+        err.contains("0 more errors and 16 more warnings are not shown."),
+        "{err}"
+    );
+    if verb != "test" {
+        assert!(err.contains("`wolf --explain E0301`"), "{err}");
+    }
+}
+
+#[test]
+fn build_keeps_an_error_even_when_warnings_fill_the_cap() {
+    above_the_cap("build");
+}
+
+#[test]
+fn run_keeps_an_error_even_when_warnings_fill_the_cap() {
+    above_the_cap("run");
+}
+
+#[test]
+fn test_keeps_an_error_even_when_warnings_fill_the_cap() {
+    above_the_cap("test");
+}
+
+#[test]
+fn errors_take_the_entire_cap_when_more_errors_remain() {
+    let dir = fixture(
+        "interleaved-warning-error-cap",
+        b"pub fn api_a() -> int { return 0 }\n\
+          fn a() { missing_a() }\n\
+          pub fn api_b() -> int { return 0 }\n\
+          fn b() { missing_b() }\n\
+          fn main() { missing_c() }\n",
+    );
+    let err = reject(&dir, "build", &["--error-limit=2"]);
+    let errors: Vec<_> = err
+        .lines()
+        .filter(|line| line.starts_with("error["))
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            "error[E0301]: nothing named `missing_a` is in scope",
+            "error[E0301]: nothing named `missing_b` is in scope",
+        ],
+        "{err}"
+    );
+    assert_eq!(count_reports(&err), 2, "{err}");
+    assert!(
+        err.contains("1 more error and 2 more warnings are not shown."),
+        "{err}"
+    );
+}
+
+#[test]
+fn closing_count_names_omitted_errors_and_warnings_separately() {
+    let dir = fixture(
+        "error-cap-closing-count",
+        b"fn a() { missing_a() }\nfn main() { missing_b() }\n",
+    );
+    let err = reject(&dir, "build", &["--error-limit=1"]);
+    assert_eq!(count_reports(&err), 1, "{err}");
+    assert!(
+        err.contains("1 more error and 0 more warnings are not shown."),
+        "the closing count must name both severities:\n{err}"
+    );
+}
