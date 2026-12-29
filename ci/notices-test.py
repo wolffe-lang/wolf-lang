@@ -399,6 +399,18 @@ class Archives(Case):
     def test_local_archive_with_an_unlisted_object_warns_and_passes(self):
         self.warned_once_for_local_rust(self.local_archive_with(ar(objects(UNIX) + ["floatuntixf.c.o"], body())))
 
+    def test_local_rust_advisory_can_be_deferred_separately_from_pass(self):
+        archive = self.local_archive_with(ar(objects(UNIX), body(rustc="f" * 40)))
+        env = dict(os.environ)
+        env.pop("WOLF_NOTICES_REQUIRE", None)
+        run = subprocess.run([sys.executable, "-I", str(TOOL), "archive", "--partial", str(archive)],
+                             capture_output=True, text=True, env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertTrue(run.stdout.startswith("notices: PASS archive:"), run.stdout)
+        self.assertNotIn("WARN", run.stdout)
+        warning, = run.stderr.splitlines()
+        self.assertTrue(warning.startswith("notices: WARN "), run.stderr)
+
     def test_required_archive_with_another_rustc_refuses(self):
         archive = self.local_archive_with(ar(objects(UNIX), body(rustc="f" * 40)))
         self.refused(tool("archive", "--partial", archive, require="1"), "was built by rustc", "f" * 40)
