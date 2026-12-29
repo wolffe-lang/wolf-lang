@@ -4050,6 +4050,14 @@ mod tests {
     /// dial hangs to its deadline instead of refusing (measured here before
     /// this shape was chosen).
     fn quiet_loopback_port() -> (std::sync::MutexGuard<'static, ()>, u16) {
+        let (turn, port, _held) = held_loopback_port();
+        (turn, port)
+    }
+
+    /// [`quiet_loopback_port`], still held. It is not to be let go and taken
+    /// again: a child another test is starting can have a copy, and the
+    /// port is taken until that child's program runs.
+    fn held_loopback_port() -> (std::sync::MutexGuard<'static, ()>, u16, Held) {
         static QUIET: Mutex<()> = Mutex::new(());
         let turn = QUIET.lock().unwrap_or_else(|p| p.into_inner());
         // Spread concurrent test binaries apart by pid so they rarely
@@ -4058,17 +4066,22 @@ mod tests {
         let start = u16::try_from(std::process::id() % 8_000).unwrap_or(0);
         for i in 0..256u16 {
             let port = 20_000 + (start + i) % 8_000;
-            if hold(port).is_some() {
-                return (turn, port);
+            if let Some(held) = hold(port) {
+                return (turn, port, held);
             }
         }
         panic!("no free loopback port in 20000..28000 for the refusal probe");
     }
 
+    #[cfg(target_os = "linux")]
+    type Held = std::os::fd::OwnedFd;
+    #[cfg(not(target_os = "linux"))]
+    type Held = std::net::TcpListener;
+
     /// `port` of the loopback, held by a socket that does not listen; `None`
     /// when another socket has it.
     #[cfg(target_os = "linux")]
-    fn hold(port: u16) -> Option<std::os::fd::OwnedFd> {
+    fn hold(port: u16) -> Option<Held> {
         use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
         // SAFETY: a new socket, owned here, and an address of its family.
         unsafe {
@@ -4085,7 +4098,7 @@ mod tests {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn hold(port: u16) -> Option<std::net::TcpListener> {
+    fn hold(port: u16) -> Option<Held> {
         std::net::TcpListener::bind(("127.0.0.1", port)).ok()
     }
 
@@ -4094,8 +4107,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_held_port_refuses_a_dial() {
-        let (_turn, port) = quiet_loopback_port();
-        let held = hold(port).expect("a quiet port is free");
+        let (_turn, port, held) = held_loopback_port();
         let mut t = NetTable::new();
         assert_eq!(t.connect(&format!("127.0.0.1:{port}")), Err("refused"));
         drop(held);
