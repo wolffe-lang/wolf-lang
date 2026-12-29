@@ -50,7 +50,7 @@ pub(crate) fn start(ask: &Ask<'_>) -> Result<libc::pid_t, Error> {
         mask: 0,
         error: AtomicI32::new(0),
     };
-    let flags = libc::CLONE_VM | libc::CLONE_VFORK | libc::SIGCHLD;
+    let flags = libc::CLONE_VM | libc::CLONE_VFORK | libc::CLONE_SYSVSEM | libc::SIGCHLD;
     // SAFETY: `errno` is this thread's. The child runs `run` on a stack of its
     // own over `child`, which outlives it: `clone` returns once the child has
     // left this memory. The mask is this thread's, put back before anything
