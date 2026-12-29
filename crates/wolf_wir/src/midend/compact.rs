@@ -234,3 +234,72 @@ mod debug_piece_tests {
         );
     }
 }
+
+/// A pass that leaves a use of a value nothing reachable defines must stop
+/// the build that ships, not only one with debug assertions: a later pass
+/// could drop the use and hide the fault. `cargo test --release` runs these
+/// without debug assertions.
+#[cfg(test)]
+mod undefined_value_tests {
+    use super::*;
+    use crate::{
+        ir::{Module, Param},
+        ops::Opcode,
+        types,
+    };
+
+    /// One reachable block, and a value only an unreachable block defines.
+    fn with_dead_value() -> (Function, Block, Value) {
+        let mut module = Module::new();
+        let sig = module.make_sig(vec![Param::val(types::I64)], vec![types::I64]);
+        let mut f = Function::new("undefined", sig);
+        let live = f.make_block(&[types::I64]);
+        let dead = f.make_block(&[types::I64]);
+        f.layout = vec![live];
+        let v = f.block_params(dead)[0];
+        (f, live, v)
+    }
+
+    #[test]
+    #[should_panic(expected = "operand defined in reachable code")]
+    fn an_undefined_operand_stops_every_build() {
+        let (mut f, live, v) = with_dead_value();
+        f.append_inst(live, Opcode::Ret, &[v], &[], Aux::None);
+        compact(&f);
+    }
+
+    #[test]
+    #[should_panic(expected = "edge arg defined")]
+    fn an_undefined_jump_argument_stops_every_build() {
+        let (mut f, live, v) = with_dead_value();
+        let next = f.make_block(&[types::I64]);
+        f.layout.push(next);
+        let to = f.block_call(next, &[v]);
+        f.append_inst(live, Opcode::Jmp, &[], &[], Aux::Jump(to));
+        compact(&f);
+    }
+
+    #[test]
+    #[should_panic(expected = "edge arg defined")]
+    fn an_undefined_then_argument_stops_every_build() {
+        branch_with(true);
+    }
+
+    #[test]
+    #[should_panic(expected = "edge arg defined")]
+    fn an_undefined_else_argument_stops_every_build() {
+        branch_with(false);
+    }
+
+    fn branch_with(in_then: bool) {
+        let (mut f, live, v) = with_dead_value();
+        let ok = f.block_params(live)[0];
+        let next = f.make_block(&[types::I64]);
+        f.layout.push(next);
+        let (_, cond) = f.append_inst(live, Opcode::Bconst, &[], &[types::BOOL], Aux::Bool(true));
+        let t = f.block_call(next, &[if in_then { v } else { ok }]);
+        let e = f.block_call(next, &[if in_then { ok } else { v }]);
+        f.append_inst(live, Opcode::Br, &[cond[0]], &[], Aux::Br(t, e));
+        compact(&f);
+    }
+}
