@@ -49,7 +49,7 @@ pub(crate) fn launch(
             actions.close(target)?;
             continue;
         };
-        if named.contains(&from) {
+        if named.is_empty() && named.contains(&from) {
             // SAFETY: a copy of a descriptor the caller holds, owned here.
             from = unsafe { dup_clear_of(from, &named) };
             if from < 0 {
