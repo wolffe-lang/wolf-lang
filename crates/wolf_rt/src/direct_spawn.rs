@@ -159,7 +159,6 @@ fn host_serves() -> bool {
             at_least(libc_is.to_bytes(), GLIBC_MEASURED)
                 && knows_the_flag(system.to_bytes(), kernel_is.to_bytes())
                 && libc::syscall(libc::SYS_clone3, 0usize, 0usize) == -1
-                && Error::last_os_error().raw_os_error() == Some(libc::EINVAL)
         }
     })
 }
