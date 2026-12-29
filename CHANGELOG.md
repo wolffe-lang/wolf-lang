@@ -6,6 +6,12 @@ After `use std.time.local`, call `local(0)`. If you write `local.local(0)`,
 E0403 now points to the function and the extra method name and shows
 how to call it. The same applies to other imported functions (#1618).
 
+- **`fs_stat`, `fs_lstat` and `fs_fstat_record` answer a file's creation
+  time on musl too** (#1632, `[os.fs.stat]`), where the file system
+  keeps one. A program linked with the musl runtime got 0 there with the
+  words marked as not answered, while `fs_stat_at` answered it. Nothing
+  changes on glibc, macOS or Windows.
+
 ## 0.2.49 — 2026-12-29
 
 Wolf can start a TCP connect without waiting. The checked machine now

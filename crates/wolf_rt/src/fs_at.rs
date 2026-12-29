@@ -285,17 +285,16 @@ pub(crate) fn record_of(w: &Words) -> Option<[i64; stat_word::WORDS]> {
     Some(r)
 }
 
-/// One `fstatat(2)`'s words (`AT_SYMLINK_NOFOLLOW` unless `follow`); the
+/// One `fstatat(2)`'s words, with its `flags`; the
 /// birth time where the host's `stat` carries one (macOS, freebsd).
 #[cfg(unix)]
 fn fstatat_words(
     dirfd: libc::c_int,
     name: &std::ffi::CStr,
-    follow: bool,
+    flags: libc::c_int,
 ) -> std::io::Result<Words> {
     // SAFETY: `stat` is plain integers; all-zero is a valid value.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    let flags = if follow { 0 } else { libc::AT_SYMLINK_NOFOLLOW };
     // SAFETY: a live descriptor, a NUL-terminated name, a writable stat.
     rc_of(unsafe { libc::fstatat(dirfd, name.as_ptr(), &mut st, flags) })?;
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
@@ -371,16 +370,12 @@ const STATX_BTIME: u32 = 0x800;
 /// keeps one; `fstatat(2)` where the kernel refuses the call (`ENOSYS`, or
 /// `EPERM` from a filter that predates it).
 #[cfg(any(target_os = "linux", target_os = "android"))]
-pub(crate) fn stat_words(
+fn statx_words(
     dirfd: libc::c_int,
     name: &std::ffi::CStr,
-    follow: bool,
+    flags: libc::c_int,
 ) -> std::io::Result<Words> {
     let mut x = Statx::default();
-    let mut flags = libc::AT_NO_AUTOMOUNT;
-    if !follow {
-        flags |= libc::AT_SYMLINK_NOFOLLOW;
-    }
     // SAFETY: a live descriptor, a NUL-terminated name and a 256-byte
     // writable record the kernel fills.
     let rc = unsafe {
@@ -388,7 +383,7 @@ pub(crate) fn stat_words(
             libc::SYS_statx,
             dirfd,
             name.as_ptr(),
-            flags,
+            flags | libc::AT_NO_AUTOMOUNT,
             STATX_BASIC_STATS | STATX_BTIME,
             &raw mut x,
         )
@@ -396,7 +391,7 @@ pub(crate) fn stat_words(
     if rc != 0 {
         let e = std::io::Error::last_os_error();
         if matches!(e.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
-            return fstatat_words(dirfd, name, follow);
+            return fstatat_words(dirfd, name, flags);
         }
         return Err(e);
     }
@@ -418,13 +413,25 @@ pub(crate) fn stat_words(
     })
 }
 
-#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+/// The words of `name` relative to `dirfd`, a final link followed or not.
+#[cfg(unix)]
 pub(crate) fn stat_words(
     dirfd: libc::c_int,
     name: &std::ffi::CStr,
     follow: bool,
 ) -> std::io::Result<Words> {
-    fstatat_words(dirfd, name, follow)
+    let flags = if follow { 0 } else { libc::AT_SYMLINK_NOFOLLOW };
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    return statx_words(dirfd, name, flags);
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    fstatat_words(dirfd, name, flags)
+}
+
+/// The words of an open file: the same call, given no name.
+#[cfg(all(target_os = "linux", any(test, not(target_env = "gnu"))))]
+pub(crate) fn file_words(f: &std::fs::File) -> std::io::Result<Words> {
+    use std::os::fd::AsRawFd as _;
+    statx_words(f.as_raw_fd(), c"", libc::AT_EMPTY_PATH)
 }
 
 /// The streaming cursor uses precisely the same metadata decoder, but
@@ -434,7 +441,7 @@ pub(crate) fn stream_record(
     fd: libc::c_int,
     name: &std::ffi::CStr,
 ) -> std::io::Result<Option<[i64; stat_word::WORDS]>> {
-    fstatat_words(fd, name, false).map(|words| record_of(&words))
+    fstatat_words(fd, name, libc::AT_SYMLINK_NOFOLLOW).map(|words| record_of(&words))
 }
 
 /// `fs_stat_at(dir, name)` (follow = 1) / `fs_lstat_at(dir, name)` (follow
@@ -789,7 +796,8 @@ fn list_held(d: std::fs::File) -> std::io::Result<Vec<Vec<u8>>> {
             };
             // SAFETY: the stream's own descriptor, live.
             let fd = unsafe { libc::dirfd(dp) };
-            fstatat_words(fd, &c, false).map_or(stat_kind::OTHER, |w| kind_of_mode(w.mode))
+            fstatat_words(fd, &c, libc::AT_SYMLINK_NOFOLLOW)
+                .map_or(stat_kind::OTHER, |w| kind_of_mode(w.mode))
         });
         let mut row = Vec::with_capacity(name.len() + 1);
         row.push(kind as u8);
@@ -954,6 +962,25 @@ mod tests {
         assert_eq!(record(h, "/", false), Err(fs_code::INVALID));
         assert_eq!(record(1_000_000, "f", false), Err(fs_code::IO));
         let _ = __wolf_rt_fs_close(h);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Where `statx` is refused the record of an open file comes from
+    /// `fstatat`, given no name too: every word but the birth time.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_open_files_record_without_statx() {
+        use std::os::fd::AsRawFd as _;
+        let d = scratch("no-statx");
+        std::fs::write(d.join("f"), b"twelve bytes").unwrap();
+        let f = std::fs::File::open(d.join("f")).unwrap();
+        let with = record_of(&file_words(&f).unwrap()).unwrap();
+        let without =
+            record_of(&fstatat_words(f.as_raw_fd(), c"", libc::AT_EMPTY_PATH).unwrap()).unwrap();
+        for w in (0..stat_word::BTIME_S).filter(|w| *w != stat_word::HAVE) {
+            assert_eq!(without[w], with[w], "word {w}");
+        }
+        assert_eq!(without[stat_word::HAVE], (1 << stat_word::BTIME_S) - 1);
         let _ = std::fs::remove_dir_all(&d);
     }
 

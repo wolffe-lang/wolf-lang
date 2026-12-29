@@ -514,6 +514,13 @@ mod tests {
         let name = std::ffi::CString::new(path.display().to_string()).unwrap();
         let at = crate::fs_at::stat_words(libc::AT_FDCWD, &name, true).unwrap();
         assert_eq!(words, crate::fs_at::record_of(&at).unwrap().to_vec());
+        // The reading that serves linux without glibc, held on both.
+        #[cfg(target_os = "linux")]
+        {
+            let f = std::fs::File::open(&path).unwrap();
+            let own = crate::fs_at::file_words(&f).unwrap();
+            assert_eq!(words, crate::fs_at::record_of(&own).unwrap().to_vec());
+        }
         let _ = crate::fs::__wolf_rt_fs_close(h);
         // SAFETY: as above.
         assert_eq!(
