@@ -198,7 +198,7 @@ fn test_reports_are_capped_by_error_limit() {
     let (code, _out, capped) = run_test(&dir, &[]);
     assert_eq!(code, 1, "the file does not compile");
     assert!(
-        capped.contains("more diagnostic"),
+        capped.contains("15 more errors and 0 more warnings are not shown."),
         "the default cap holds back the tail and says so:\n{capped}"
     );
     let shown = capped.matches("error[").count();
@@ -207,7 +207,7 @@ fn test_reports_are_capped_by_error_limit() {
     // `--error-limit=0` prints everything, exactly as on `build`.
     let (_, _out, all) = run_test(&dir, &["--error-limit=0"]);
     assert!(
-        !all.contains("more diagnostic"),
+        !all.contains("not shown"),
         "nothing is held back at limit 0:\n{all}"
     );
     assert!(all.matches("error[").count() > shown, "more than the cap");
