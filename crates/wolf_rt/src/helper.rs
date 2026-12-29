@@ -217,10 +217,10 @@ mod host {
             let mut sa: libc::sigaction = std::mem::zeroed();
             sa.sa_sigaction = waited_enough as extern "C" fn(libc::c_int) as usize;
             libc::sigaction(libc::SIGALRM, &sa, std::ptr::null_mut());
-            libc::signal(libc::SIGPIPE, libc::SIG_IGN);
             let mut set: libc::sigset_t = std::mem::zeroed();
             libc::sigfillset(&mut set);
             libc::sigdelset(&mut set, libc::SIGALRM);
+            libc::sigdelset(&mut set, libc::SIGPIPE);
             libc::pthread_sigmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
             libc::alarm(PATIENCE);
             let mut rest = line;
