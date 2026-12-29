@@ -33,7 +33,7 @@ pub(crate) fn launch(
 ) -> Option<Result<libc::pid_t>> {
     // An ignored fault signal is held by the stack guard's handler, which an
     // exec resets: the child must set it ignored itself.
-    if !exe.contains('/') || ignored_faults() != [0, 0] || !host_serves() {
+    if !exe.contains('/') || ignored_faults() == [-1, -1] || !host_serves() {
         return None;
     }
     let plan = ExecPlan::new(exe, args, env)?;
