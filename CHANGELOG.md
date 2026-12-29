@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.2.49 — 2026-12-28
+## 0.2.49 — 2026-12-29
 
 Wolf can start a TCP connect without waiting. The checked machine now
 releases retired shadow storage and tracks live backing separately.
