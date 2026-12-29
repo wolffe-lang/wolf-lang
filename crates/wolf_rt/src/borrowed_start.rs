@@ -219,7 +219,9 @@ unsafe fn steps_to_the_program(child: &Child<'_>) -> c_int {
         }
         #[cfg(test)]
         for_the_rows();
-        forget_handlers();
+        if child.mask == ALL {
+            forget_handlers();
+        }
         set_mask(child.mask);
         ask.plan.run_with(|path, argv, envp| {
             host(
