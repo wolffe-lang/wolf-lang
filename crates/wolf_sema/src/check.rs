@@ -10877,6 +10877,46 @@ impl<'a> Checker<'a> {
             _ => None,
         }
     }
+    // A selected function is a value, not a second module (#1618). Look up
+    // the actual declaration: the spelling may be an alias, or a local may
+    // have hidden the import. Do not intercept successful trait dispatch.
+    fn function_method_error(&self, base: &GreenNode, member: Span) -> Option<Diagnostic> {
+        let bound = self.text(PathExpr::cast(base)?.ident()?.span);
+        if self.lookup_local(&bound).is_some() {
+            return None;
+        }
+        let (module, item) = self.named_fn_target(&bound)?;
+        let ItemSig::Fn(_) = self.sigs.get(module, &item)? else {
+            return None;
+        };
+        let declaration = self.pkg().tables[module].get(&item)?.name_span;
+        let owner = &self.pkg().modules[module];
+        let (what, hint) = if module == self.module {
+            (
+                "a function".to_string(),
+                format!("Call `{bound}(…)` directly."),
+            )
+        } else {
+            let path = owner.dotted();
+            let leaf = owner.path.last()?;
+            (
+                format!("a function of `{path}`"),
+                format!(
+                    "Call `{bound}(…)` directly, or write `use {path}` and call `{leaf}.{item}(…)`."
+                ),
+            )
+        };
+        Some(
+            Diagnostic::error(
+                codes::E0403,
+                member,
+                format!("`{bound}` is {what}, not a module"),
+            )
+            .with_label(format!("no method named `{}`", self.text(member)))
+            .with_secondary(declaration, format!("`{item}` is declared here"))
+            .with_note(hint),
+        )
+    }
 
     /// `recv.method(args)` — the fixed resolution order:
     /// (1) inherent methods of the receiver's type; (2) trait methods
@@ -10903,7 +10943,21 @@ impl<'a> Checker<'a> {
         } else {
             None
         };
-        let recv_ty = self.synth_expr(base)?;
+        let recv_ty = match self.synth_expr(base) {
+            Ok(ty) => ty,
+            // A generic or moded function cannot be used as a value, so
+            // these names never reach the concrete receiver lookup below.
+            Err(stop) => {
+                let Some(diag) = self.function_method_error(base, member.span) else {
+                    return Err(stop);
+                };
+                self.diags.push(diag);
+                if let Some(a) = args {
+                    self.synth_args_loosely(a)?;
+                }
+                return Ok(self.error_ty());
+            }
+        };
         match self.kind_of(recv_ty) {
             TyKind::Error | TyKind::Never => {
                 if let Some(a) = args {
@@ -11373,6 +11427,15 @@ impl<'a> Checker<'a> {
                 }
                 if matches!(self.kind_of(recv_ty), TyKind::Range(_)) {
                     return self.home_miss(recv_ty, member_span, mname, args);
+                }
+                if matches!(self.kind_of(recv_ty), TyKind::Fn(..))
+                    && let Some(diag) = self.function_method_error(base, member_span)
+                {
+                    self.diags.push(diag);
+                    if let Some(a) = args {
+                        self.synth_args_loosely(a)?;
+                    }
+                    return Ok(self.error_ty());
                 }
                 // Builtin receivers (int, …) grow their methods with the
                 // standard library — an honest refusal, not a typo
