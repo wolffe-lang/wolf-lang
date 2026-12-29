@@ -7,8 +7,10 @@
 //! frame table and no handler on the thread's stack: a static program, a
 //! dynamic one and every linker's give the same line and status.
 //!
-//! A panic in the program's own part of a task thread, which [`program`]
-//! marks, keeps its meaning, as does one on any thread not started here.
+//! A panic in a proc's exit sequence ([`exit_sequence`]) ends it the same
+//! way, with a line of its own. One in the program's own part of a task
+//! thread, which [`program`] marks, keeps its meaning, as does one on any
+//! thread not started here.
 //!
 //! The checked machine compiles this file a second time (`wolf_mem`), for
 //! the two threads it starts beside the checked program's own.
@@ -19,17 +21,27 @@ use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::thread::JoinHandle;
 
-thread_local! {
-    /// The helper this thread is, while it runs the runtime's own code.
-    static HELPER: Cell<Option<&'static str>> = const { Cell::new(None) };
+/// Whose code a thread runs, and so what a panic in it means.
+#[derive(Clone, Copy)]
+enum Part {
+    /// The program's, or a thread not started here: the hook that stood.
+    Program,
+    /// The runtime's own, on the thread of this name.
+    Helper(&'static str),
+    /// A proc's exit sequence.
+    ExitSequence,
 }
 
-/// Puts back what [`HELPER`] held, however the call is left.
-struct Was(Option<&'static str>);
+thread_local! {
+    static PART: Cell<Part> = const { Cell::new(Part::Program) };
+}
+
+/// Puts back what [`PART`] held, however the call is left.
+struct Was(Part);
 
 impl Drop for Was {
     fn drop(&mut self) {
-        HELPER.set(self.0);
+        PART.set(self.0);
     }
 }
 
@@ -62,7 +74,7 @@ pub(crate) fn spawn_scoped<'s, R: Send + 's>(
 /// The whole of a helper's thread, for one that is made elsewhere (a task
 /// thread, on a stack of the runtime's); [`ready`] comes before it.
 pub(crate) fn run<R>(thread: &'static str, body: impl FnOnce() -> R) -> R {
-    let _was = Was(HELPER.replace(Some(thread)));
+    let _was = Was(PART.replace(Part::Helper(thread)));
     ready();
     body()
 }
@@ -71,7 +83,15 @@ pub(crate) fn run<R>(thread: &'static str, body: impl FnOnce() -> R) -> R {
 /// has none.
 #[allow(dead_code)]
 pub(crate) fn program<R>(body: impl FnOnce() -> R) -> R {
-    let _was = Was(HELPER.take());
+    let _was = Was(PART.replace(Part::Program));
+    body()
+}
+
+/// A proc's exit sequence, on whatever thread ends the proc.
+#[allow(dead_code)]
+pub(crate) fn exit_sequence<R>(body: impl FnOnce() -> R) -> R {
+    let _was = Was(PART.replace(Part::ExitSequence));
+    ready();
     body()
 }
 
@@ -86,9 +106,9 @@ pub(crate) fn ready() {
     }
     ONCE.call_once(|| {
         let before = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| match HELPER.get() {
-            Some(thread) => end_the_program(thread, info),
-            None => before(info),
+        std::panic::set_hook(Box::new(move |info| match PART.get() {
+            Part::Program => before(info),
+            part => end_the_program(part, info),
         }));
     });
 }
@@ -136,19 +156,23 @@ impl std::fmt::Write for Line {
 }
 
 /// `wolf-rt: the runtime's own thread T panicked, so the program ends: WHY
-/// (FILE:LINE)`, WHY cut so that the rest is always there.
-fn line_of(thread: &str, info: &std::panic::PanicHookInfo<'_>) -> Line {
+/// (FILE:LINE)`, or `wolf-proc: exit sequence panicked: WHY (FILE:LINE)`,
+/// WHY cut so that the rest is always there.
+fn line_of(part: Part, info: &std::panic::PanicHookInfo<'_>) -> Line {
     let mut place = Line::new(120);
     if let Some(at) = info.location() {
         let _ = write!(place, " ({}:{})", at.file(), at.line());
     }
     let place = std::str::from_utf8(place.bytes()).unwrap_or("");
     let mut line = Line::new(LINE - 1 - "...".len() - place.len());
-    let _ = write!(
-        line,
-        "wolf-rt: the runtime's own thread {thread} panicked, so the program ends: {}",
-        info.payload_as_str().unwrap_or("no reason given")
-    );
+    let _ = match part {
+        Part::Helper(thread) => write!(
+            line,
+            "wolf-rt: the runtime's own thread {thread} panicked, so the program ends: "
+        ),
+        _ => write!(line, "wolf-proc: exit sequence panicked: "),
+    };
+    let _ = line.write_str(info.payload_as_str().unwrap_or("no reason given"));
     let cut = line.cut;
     (line.end, line.cut) = (LINE - 1, false);
     let _ = write!(line, "{}{place}", if cut { "..." } else { "" });
@@ -159,14 +183,14 @@ fn line_of(thread: &str, info: &std::panic::PanicHookInfo<'_>) -> Line {
 
 /// Say the line and end. The first thread here does both; any other waits
 /// for the end. No lock is taken, nothing is flushed and nothing unwinds.
-fn end_the_program(thread: &str, info: &std::panic::PanicHookInfo<'_>) -> ! {
+fn end_the_program(part: Part, info: &std::panic::PanicHookInfo<'_>) -> ! {
     static FIRST: AtomicBool = AtomicBool::new(false);
     if FIRST.swap(true, SeqCst) {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
     }
-    let line = line_of(thread, info);
+    let line = line_of(part, info);
     host::say(line.bytes());
     host::end()
 }

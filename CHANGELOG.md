@@ -43,9 +43,11 @@ how to call it. The same applies to other imported functions (#1618).
   socket might never end. Such a program now stops at once. Standard error
   gets one line that names the thread and says why, and the status is that
   of `SIGABRT`, 134 in a shell. What a compiled program printed or wrote
-  stays; text that it still keeps in a buffer of its own is lost. The rule is the same on every
-  tier and with every linker, the checked machine included. A panic in a task or a proc of the program keeps its
-  meaning.
+  stays; text that it still keeps in a buffer of its own is lost. The rule
+  is the same on every tier and with every linker, the checked machine
+  included. A panic in a task or a proc of the program keeps its meaning. A
+  panic in a proc's exit sequence ended the program before too. It now says
+  its own line alone, also where a program is linked without a frame table.
 
 ## 0.2.49 — 2026-12-29
 

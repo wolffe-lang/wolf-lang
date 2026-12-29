@@ -391,8 +391,9 @@ premise by construction.
   for two seconds at most. The rule is the same on every tier, with
   every linker, in a static program and a dynamic one. A panic in a
   task's body is still that task's exit reason, and one in a proc's exit
-  sequence still ends the process with its own line. Before this rule
-  the thread alone ended and the program lived on without it: a lookup
+  sequence ends the process in this same way, with the line `wolf-proc:
+  exit sequence panicked: <why> (<file>:<line>)`. Before this rule the
+  thread alone ended and the program lived on without it: a lookup
   answered `io`, and signals or sockets were waited for in vain.
 - `[conc.task.fail.owner]` `[conc.task.fail]`'s cancellation reaches
   the scope **owner** too: when a child fails, an owner blocked at a

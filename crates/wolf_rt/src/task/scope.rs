@@ -509,23 +509,10 @@ impl ScopeInner {
 /// parks for good. Neither may unwind (a worker into its scheduler loop,
 /// or a trap's thread into compiled frames with no unwind tables), so a
 /// panic in the sequence, which only a runtime bug can raise, ends the
-/// process with one line on standard error.
+/// process with one line on standard error, before anything unwinds
+/// (`[conc.task.helper]`).
 fn run_exit_hook(hook: ExitHook, first_fail: Option<ExitReason>) {
-    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-        crate::helper::program(|| hook(first_fail));
-    }));
-    if let Err(payload) = ran {
-        use std::io::Write as _;
-        let what = payload
-            .downcast_ref::<&str>()
-            .map(|s| (*s).to_string())
-            .or_else(|| payload.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "a payload that is not text".to_string());
-        let mut err = std::io::stderr().lock();
-        let _ = writeln!(err, "wolf-proc: exit sequence panicked: {what}");
-        let _ = err.flush();
-        std::process::abort();
-    }
+    crate::helper::exit_sequence(|| hook(first_fail));
 }
 
 /// Render the structured task dump (Target 8): every live scope with
