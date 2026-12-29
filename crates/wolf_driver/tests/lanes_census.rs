@@ -26,6 +26,10 @@
 //!   counts it. Cargo captures what a passing test prints, so a line the
 //!   test prints itself is seen by nobody. The one place for the word is
 //!   just after `lane_exit::skipped`, which has counted the skip already.
+//! - **C8** copy an executable through `lane_exit::place`, not in the
+//!   test process. Another test thread's fork can keep a writable
+//!   descriptor alive across the copy's return (wolf-lang#928). Known
+//!   raw copies of source and data are reviewed and counted by line.
 //!
 //! Every `*.rs` under `tests/` is read but `fixtures/` (programs and
 //! harnesses the tests compile), `lane_exit/` (the module itself) and this
@@ -88,7 +92,128 @@ const RULES: &[Rule] = &[
         what: "prints a skip nobody counts; use `lane_exit::absent()`",
         needles: &["\"SKIP"],
     },
+    Rule {
+        id: "C8",
+        what: "copies in-process; use `lane_exit::place()` for executables",
+        needles: &[
+            "fs::copy(",
+            "fs::copy;",
+            "fs::copy as ",
+            "copy_exe_in_process(",
+        ],
+    },
 ];
+
+/// Reviewed copies of source and data, matched against the whole call
+/// including its arguments. A match consumes exactly one entry, so a
+/// second copy in the same file is not exempt.
+const DATA_COPIES: &str = r#"
+asm_link.rs	std::fs::copy(fixture(from, name), dir.join(to))
+assembler_select.rs	std::fs::copy(source_path, dir.join(&name))
+atomic_disasm.rs	std::fs::copy(fixture(f), dir.join(f))
+atomic_witness.rs	std::fs::copy(&src, dir.join(row))
+cap_ffi.rs	std::fs::copy(&src, &dst)
+cap_reach.rs	std::fs::copy(&src, &dst)
+checked_net_dials.rs	std::fs::copy(&src, &entry)
+cluster_stability.rs	std::fs::copy(fixture(name), dir.join("p.lu"))
+copy_write_lanes.rs	std::fs::copy( root().join("crates/wolf_driver/tests/fixtures/copy_write/witness.lu"), dir.join("main.lu"), )
+ct_asm_witness.rs	std::fs::copy(corpus_kernel(kernel), &entry)
+diagnostics_sweep_lanes.rs	std::fs::copy(src.join(f), dir.join(f))
+doc_and_scripts.rs	std::fs::copy(&src, &dst)
+enum_value.rs	std::fs::copy(root.join(module), dir.join("m/m.lu"))
+enum_value.rs	std::fs::copy(root.join(format!("{case}.lu")), &entry)
+freestanding_alloc.rs	std::fs::copy(fixture("freestanding_alloc", f), dir.join(f))
+freestanding_alloc.rs	std::fs::copy(fixture("freestanding", "kmain.lu"), plain.join("kmain.lu"))
+freestanding_cpus.rs	std::fs::copy(fixture("freestanding_cpus", name), dir.join(name))
+freestanding_cpus.rs	std::fs::copy(fixture("freestanding_cpus", "slot.S"), dir.join("slot.S"))
+freestanding_cpus.rs	std::fs::copy(fixture("freestanding_cpus", manifest), dir.join("wolf.pkg"))
+freestanding_interrupt.rs	std::fs::copy(fixture(name), dir.join(name))
+freestanding_target.rs	std::fs::copy(fixture(name), &dst)
+freestanding_threads.rs	std::fs::copy(fixture(from, name), dir.join(name))
+freestanding_threads.rs	std::fs::copy( fixture("freestanding_threads", "kmain_pair_only.lu"), dir.join("kmain_pair_only.lu"), )
+fs_gaps_lanes.rs	std::fs::copy(&entry, &local)
+incremental.rs	std::fs::copy(&hello, dir.join("hello.lu"))
+int_ptr_lanes.rs	std::fs::copy(fixture("freestanding_device", "kmain_device.lu"), &src)
+kill_park_lanes.rs	std::fs::copy(fixture(name), d.join("main.lu"))
+mem_lowering_once.rs	std::fs::copy(&src, &entry)
+net_connect_start_lanes.rs	std::fs::copy(&src, &entry)
+one_unit.rs	std::fs::copy(src, dir.join("p.lu"))
+payload_emitted.rs	std::fs::copy(fixture("main.lu"), directory.join("main.lu"))
+pkg.rs	std::fs::copy(&src, &dst)
+pkg.rs	std::fs::copy(logd.join("log"), mock.join("log"))
+pkg.rs	std::fs::copy(logd.join("log.head"), mock.join("log.head"))
+raw_align_ir.rs	std::fs::copy(src, dir.join(name))
+shr_range_lanes.rs	std::fs::copy(fixture(name), dir.join(name))
+spawn_errno_lanes.rs	std::fs::copy( Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spawn_errno/main.lu"), d.join("main.lu"), )
+spawn_noexec_lanes.rs	std::fs::copy( Path::new(env!("CARGO_MANIFEST_DIR")) .join("tests/fixtures/spawn_noexec") .join(format!("{fixture}.lu")), d.join("main.lu"), )
+spawn_path_errno_lanes.rs	std::fs::copy( Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spawn_path_errno/main.lu"), d.join("main.lu"), )
+stale_global_lanes.rs	std::fs::copy(fixture("kernel/kmain_stale.lu"), &src)
+static_lanes.rs	std::fs::copy( Path::new(env!("CARGO_MANIFEST_DIR")) .join("tests/fixtures/freestanding_static/hosted_sections.lu"), &entry, )
+static_sections.rs	std::fs::copy(fixture(name), &dst)
+strip_lanes.rs	std::fs::copy(src, dir.join("p.lu"))
+test_truth_lanes.rs	std::fs::copy(&p, dir.join(p.file_name().expect("a name")))
+token_inline_lanes.rs	std::fs::copy(fixture("early_return.lu"), dir.join("p.lu"))
+token_inline_lanes.rs	std::fs::copy(fixture("holder.lu"), dir.join("p.lu"))
+two_machines.rs	std::fs::copy(source, dir.join("main.lu"))
+volatile_disasm.rs	std::fs::copy(fixture(f), dir.join(f))
+"#;
+
+fn executable_copy_hits(file: &str, text: &str) -> Vec<usize> {
+    let lines: Vec<_> = text.lines().collect();
+    let mut allowance: Vec<_> = DATA_COPIES
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .filter_map(|(f, line)| (f == file).then_some(line))
+        .collect();
+    hits(rule("C8"), text)
+        .into_iter()
+        .filter(|&n| {
+            if let Some(i) = allowance.iter().position(|call| {
+                // Include everything before the closing parenthesis of
+                // an allowed call, not just its first line.
+                let mut code = lines[n..].iter().flat_map(|line| line.split_whitespace());
+                let mut expected = call.split_whitespace().peekable();
+                while let Some(word) = expected.next() {
+                    if expected.peek().is_none() {
+                        return code.next().is_some_and(|actual| actual.starts_with(word));
+                    }
+                    if code.next() != Some(word) {
+                        return false;
+                    }
+                }
+                false
+            }) {
+                allowance.swap_remove(i);
+                false
+            } else {
+                true
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn an_unreviewed_executable_copy_is_seen_even_in_a_file_with_a_data_copy() {
+    let file = "spawn_noexec_lanes.rs";
+    let data = DATA_COPIES
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .find(|(f, _)| *f == file)
+        .unwrap()
+        .1;
+    let source =
+        format!("{data};\nstd::fs::copy(from, program)?;\nCommand::new(program).status()?;");
+    assert_eq!(executable_copy_hits(file, &source), [1]);
+    assert_eq!(
+        executable_copy_hits(file, &format!("{data};\n{data};")),
+        [1]
+    );
+    assert_eq!(
+        executable_copy_hits(file, "std::fs::copy(\n    from, program,\n)?;"),
+        [0]
+    );
+    assert!(executable_copy_hits(file, "lane_exit::place(from, program, &mut || {})?;").is_empty());
+}
 
 /// How far above a `SKIP` text the call that counted it may stand (C7).
 const COUNTED_ABOVE: usize = 8;
@@ -257,7 +382,11 @@ fn every_test_goes_through_lane_exit() {
             let excepted = EXCEPTIONS
                 .iter()
                 .any(|(f, id, _)| *f == rel && *id == rule.id);
-            let found = hits(rule, &text);
+            let found = if rule.id == "C8" {
+                executable_copy_hits(&rel, &text)
+            } else {
+                hits(rule, &text)
+            };
             let lines = found.len();
             if !excepted {
                 for n in found {
@@ -304,7 +433,7 @@ fn every_test_goes_through_lane_exit() {
     );
     assert!(
         findings.is_empty(),
-        "{report}{} line(s) bypass lane_exit (wolf-lang#1366, wolf-lang#1369, wolf-lang#1568):\n{}",
+        "{report}{} line(s) bypass lane_exit (wolf-lang#1366, wolf-lang#1369, wolf-lang#1568, wolf-lang#928):\n{}",
         findings.len(),
         findings.join("\n")
     );
