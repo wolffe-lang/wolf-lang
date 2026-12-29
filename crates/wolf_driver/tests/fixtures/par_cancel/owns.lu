@@ -1,0 +1,49 @@
+//! member: false
+//! wolf-lang#1645 (`[conc.task.par.fail]`) — the same for elements that own memory: each is
+//! a struct with a list of its own. After a cancel every one is whole, and
+//! what they hold is freed with the proc: 60 more rounds hold no more than
+//! 20 did.
+
+struct Owns {
+    id: int,
+    kept: List[int],
+}
+
+fn owns(x: int) -> Owns {
+    var kept = List[int]()
+    for i in 0..8 { (mut kept).push(x + i) }
+    Owns { id: x, kept: kept }
+}
+
+fn polite() -> int {
+    let ch = channel[int](0)
+    let _v = ch.recv() else |_| { 0 }
+    var xs = List[int]()
+    for i in 1..2001 { (mut xs).push(i) }
+    let ys = xs.par(fn(x) { owns(x) })
+    var wrong = 0
+    for i in 0..ys.len {
+        if ys[i].id != i + 1 || ys[i].kept.len != 8 || ys[i].kept[7] != i + 8 { wrong += 1 }
+    }
+    wrong
+}
+
+fn rounds(n: int) -> int {
+    var wrong = 0
+    for i in 0..n {
+        let w = spawn proc polite()
+        time_sleep_ms(3)
+        w.cancel()
+        wrong += w.join() else |_| { 1000000 }
+    }
+    wrong
+}
+
+fn main() -> !int {
+    let first = rounds(20)
+    let held = live_region_bytes()
+    let then = rounds(60)
+    let more = live_region_bytes() - held
+    print("wrong {first + then}; grown by less than 64 kB: {more < 65536}")
+    0
+}

@@ -912,6 +912,25 @@ mod par_tests {
             "siblings were not cancelled: {ran} of {n} elements ran"
         );
     }
+
+    /// wolf-lang#1645: a cancel of an enclosing scope is polite, so a `par`
+    /// under it computes every element. It used to stop at the 64th of each
+    /// part and answer all the same.
+    #[test]
+    fn a_par_under_a_cancelled_scope_is_whole() {
+        let n = 10_000usize;
+        let done = super::scope("cancelled", |s| {
+            s.inner().cancel();
+            let src = list_of(n);
+            let mut out = 0i64;
+            // SAFETY: as in the order test.
+            let tag =
+                unsafe { __wolf_rt_par32_map(src, 8, double, std::ptr::null_mut(), 8, &mut out) };
+            assert_eq!(tag, 0);
+            (0..n).filter(|&i| read(out, i) != 2 * i as i64).count()
+        });
+        assert_eq!(done, Ok(0), "values that nobody computed");
+    }
 }
 
 /// A proc whose exit sequence panics, run to its end (`helper_rows.rs`).

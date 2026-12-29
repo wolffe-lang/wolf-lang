@@ -1,0 +1,27 @@
+//! member: false
+//! wolf-lang#1645 (`[conc.task.par.fail]`) — a proc that has been cancelled
+//! goes on to a `par` that waits for nothing. Cancelling is polite, so every
+//! element is computed. Until this row a part stopped at its 64th element
+//! and the `par` answered as if it had finished, with values nobody had
+//! computed.
+
+fn polite() -> int {
+    let ch = channel[int](0)
+    let _v = ch.recv() else |_| { 0 }
+    var xs = List[int]()
+    for i in 1..50001 { (mut xs).push(i) }
+    let ys = xs.par(fn(x) { "value {x}" })
+    var wrong = 0
+    for i in 0..ys.len { if ys[i] != "value {i + 1}" { wrong += 1 } }
+    print("values {ys.len}; wrong {wrong}")
+    0
+}
+
+fn main() -> !int {
+    let w = spawn proc polite()
+    time_sleep_ms(200)
+    w.cancel()
+    let v = w.join() else |_| { -1 }
+    print("joined {v}")
+    0
+}
