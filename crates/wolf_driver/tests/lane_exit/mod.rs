@@ -545,29 +545,6 @@ pub fn place(src: &Path, dest: &Path, during: &mut dyn FnMut()) -> std::io::Resu
     Ok(())
 }
 
-/// In-process executable placement with a hook while the destination is open.
-/// The Linux regression rows use the hook to fork in the copy window.
-pub fn copy_exe_in_process(
-    src: &Path,
-    dest: &Path,
-    during: &mut dyn FnMut(),
-) -> std::io::Result<()> {
-    #[cfg(target_os = "linux")]
-    {
-        let mut src = File::open(src)?;
-        let mut dest = File::create(dest)?;
-        std::io::copy(&mut src, &mut dest)?;
-        dest.set_permissions(src.metadata()?.permissions())?;
-        during();
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        std::fs::copy(src, dest)?;
-        during();
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // 2. The skip.
 

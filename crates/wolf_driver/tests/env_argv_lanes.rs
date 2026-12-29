@@ -323,7 +323,7 @@ mod unix {
 
     fn invocation_shim(dir: &Path, during: &mut dyn FnMut()) -> PathBuf {
         let shim = dir.join("program");
-        lane_exit::copy_exe_in_process(&std::env::current_exe().unwrap(), &shim, during).unwrap();
+        lane_exit::place(&std::env::current_exe().unwrap(), &shim, during).unwrap();
         shim
     }
 
