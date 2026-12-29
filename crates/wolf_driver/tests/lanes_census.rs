@@ -95,7 +95,7 @@ const RULES: &[Rule] = &[
     Rule {
         id: "C8",
         what: "copies in-process; use `lane_exit::place()` for executables",
-        needles: &["fs::copy(", "fs::copy;", "fs::copy as "],
+        needles: &["fs::copy(", "fs::copy;", "fs::copy as ", "io::copy("],
     },
 ];
 
