@@ -974,6 +974,23 @@ impl<'t> Sched<'t> {
         };
         self.tasks[me].state = TaskState::Done;
         self.tasks[me].ctx = None;
+        // `[conc.proc.exit]`: a trap on any task of a proc is contained at
+        // its boundary and runs the killed-proc sequence, whichever task it
+        // was. So its siblings and owner are killed, not cancelled: they run
+        // no further user code (wolf-lang#1646).
+        let within = self.tasks[me].proc;
+        if within != 0
+            && self.procs[within].dying.is_none()
+            && self.procs[within].exited.is_none()
+            && let TaskEnd::Trapped(trap) = &end
+        {
+            let reason = Value::ErrTag {
+                tag: "fault".to_string(),
+                payload: vec![Value::owned_text(trap.kind)],
+            };
+            self.kill_members(within);
+            return self.begin_dying(within, reason);
+        }
         if let Some(scope) = self.tasks[me].scope {
             if matches!(end, TaskEnd::Error(_) | TaskEnd::Trapped(_)) {
                 self.scopes[scope].failures.push(end.clone());
