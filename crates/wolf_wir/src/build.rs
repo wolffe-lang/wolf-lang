@@ -669,8 +669,8 @@ impl<'m> FuncBuilder<'m> {
         // rewrite every use, then re-test ONLY sealed blocks whose incoming
         // edges actually carried `param` (the cascade).
         self.remove_param(block, index);
-        self.braun_params.remove(&param);
         let mut affected_blocks = self.replace_value(param, rep);
+        self.braun_params.remove(&param);
         affected_blocks.sort_unstable();
         affected_blocks.dedup();
         for b in affected_blocks {
