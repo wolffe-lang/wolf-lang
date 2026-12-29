@@ -740,3 +740,117 @@ fn module_intern_data_grows_linearly() {
         "doubling distinct data blobs must not quadruple intern_data scans (64: {small}, 128: {large})"
     );
 }
+
+#[test]
+fn trivial_phi_removal_updates_debug_vars_recorded_before_seal() {
+    // Models a loop where an unmodified outer variable (`limit`) is read first
+    // in the unsealed header, bound to a debug local (`top`) inside the body,
+    // and its trivial placeholder param is removed when the header seals —
+    // followed by a second loop doing the same for `want` -> `key`.
+    let mut m = Module::new();
+    let mut b = arith_builder(&mut m);
+    let params = b.block_params(b.current_block());
+    let (limit_in, want_in) = (params[0], params[1]);
+
+    let limit_var = b.declare_var(I64);
+    b.def_var(limit_var, limit_in);
+    let want_var = b.declare_var(I64);
+    b.def_var(want_var, want_in);
+    let k_var = b.declare_var(I64);
+    let zero = b.iconst(I64, 0);
+    let one = b.iconst(I64, 1);
+    b.def_var(k_var, zero);
+
+    // Loop 1: `while limit > k { let top = limit; k = k + 1 }`
+    let h1 = b.create_block();
+    let body1 = b.create_block();
+    let after1 = b.create_block();
+    b.ins_jmp(h1, &[]);
+    b.switch_to_block(h1);
+    let p_limit = b.use_var(limit_var);
+    let p_k1 = b.use_var(k_var);
+    let c1 = b
+        .ins(
+            Opcode::Icmp,
+            &[p_limit, p_k1],
+            &[BOOL],
+            Aux::IntCc(wolf_wir::IntCc::Sgt),
+        )
+        .one();
+    b.ins_br(c1, body1, &[], after1, &[]);
+    b.seal_block(body1);
+    b.switch_to_block(body1);
+    let top_val = b.use_var(limit_var);
+    b.func.add_debug_var("top", top_val, false);
+    let cur_k1 = b.use_var(k_var);
+    let next_k1 = b
+        .ins(Opcode::IaddWrap, &[cur_k1, one], &[I64], Aux::None)
+        .one();
+    b.def_var(k_var, next_k1);
+    b.ins_jmp(h1, &[]);
+    b.seal_block(h1);
+    b.seal_block(after1);
+    b.switch_to_block(after1);
+
+    // Loop 2 (after an earlier trivial-phi removal): `while want != k { let key = want; k = k + 1 }`
+    let h2 = b.create_block();
+    let body2 = b.create_block();
+    let exit = b.create_block();
+    b.ins_jmp(h2, &[]);
+    b.switch_to_block(h2);
+    let p_want = b.use_var(want_var);
+    let p_k2 = b.use_var(k_var);
+    let c2 = b
+        .ins(
+            Opcode::Icmp,
+            &[p_want, p_k2],
+            &[BOOL],
+            Aux::IntCc(wolf_wir::IntCc::Ne),
+        )
+        .one();
+    b.ins_br(c2, body2, &[], exit, &[]);
+    b.seal_block(body2);
+    b.switch_to_block(body2);
+    let key_val = b.use_var(want_var);
+    b.func.add_debug_var("key", key_val, false);
+    let cur_k2 = b.use_var(k_var);
+    let next_k2 = b
+        .ins(Opcode::IaddWrap, &[cur_k2, one], &[I64], Aux::None)
+        .one();
+    b.def_var(k_var, next_k2);
+    b.ins_jmp(h2, &[]);
+    b.seal_block(h2);
+    b.seal_block(exit);
+    b.switch_to_block(exit);
+    let res = b.use_var(k_var);
+    b.ins_ret(&[res]);
+
+    let f = b.finish();
+    verify_function(&m, &f).expect("verifies");
+    assert!(
+        !f.block_params(h1).contains(&p_limit),
+        "trivial header param for `limit` should be removed"
+    );
+    assert!(
+        !f.block_params(h2).contains(&p_want),
+        "trivial header param for `want` should be removed"
+    );
+    let top_dv = f
+        .debug_vars
+        .iter()
+        .find(|dv| dv.name == "top")
+        .expect("debug var `top` recorded");
+    assert_eq!(
+        top_dv.val, limit_in,
+        "debug var `top` must forward from removed trivial param {p_limit:?} to live {limit_in:?}"
+    );
+    let key_dv = f
+        .debug_vars
+        .iter()
+        .find(|dv| dv.name == "key")
+        .expect("debug var `key` recorded");
+    assert_eq!(
+        key_dv.val, want_in,
+        "debug var `key` must forward from removed trivial param {p_want:?} to live {want_in:?}"
+    );
+}

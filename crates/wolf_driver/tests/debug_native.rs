@@ -460,3 +460,159 @@ fn lldb_steps_hello_lu() {
         "program did not exit 0 under lldb:\n{text}"
     );
 }
+
+/// Loop-invariant parameters read first in a `while` header and bound to a
+/// local inside the body must keep their true values in the debugger after
+/// trivial-phi removal eliminates the header's placeholder parameter.
+#[test]
+fn loop_invariant_locals_keep_values_in_debugger() {
+    if cfg!(windows) {
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "debugger transcripts on windows are s60's (DWARF-in-COFF + lldb)",
+        );
+        return;
+    }
+    let debugger = if cfg!(target_os = "macos") {
+        "lldb"
+    } else {
+        "gdb"
+    };
+    if Command::new(debugger).arg("--version").output().is_err() {
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            debugger,
+            "debugger not installed on this host",
+        );
+        return;
+    }
+
+    let cases: [(&str, &str, u32, &str, &str); 2] = [
+        (
+            "loop_inv_count",
+            "\
+fn count(limit: int) -> int {
+    var k: int = 0
+    var s: int = 0
+    while limit > k {
+        let top = limit
+        s = s + top
+        k = k + 1
+    }
+    s
+}
+
+fn main() -> int {
+    let r = count(3)
+    print(\"{r}\")
+    0
+}
+",
+            7,
+            "top",
+            "3",
+        ),
+        (
+            "loop_inv_pick",
+            "\
+fn pick(xs: List[int], want: int) -> int {
+    var k: int = 0
+    while want != k {
+        let key = want
+        if xs[k] == key {
+            return k
+        }
+        k = k + 1
+    }
+    k
+}
+
+fn main() -> int {
+    let r = pick([9, 8, 7, 6], 3)
+    print(\"{r}\")
+    0
+}
+",
+            8,
+            "key",
+            "3",
+        ),
+    ];
+
+    for (case, src, line, var, want) in cases {
+        let Some(exe) = build_fixture(case, src) else {
+            return;
+        };
+        let out = if debugger == "gdb" {
+            let script = exe.parent().expect("dir").join("script.gdb");
+            std::fs::write(
+                &script,
+                format!(
+                    "set confirm off\n\
+                     set pagination off\n\
+                     break debuggable.lu:{line}\n\
+                     run\n\
+                     print {var}\n\
+                     continue\n\
+                     print {var}\n\
+                     delete 1\n\
+                     continue\n\
+                     quit\n"
+                ),
+            )
+            .expect("write script");
+            Command::new("gdb")
+                .arg("--batch")
+                .arg("-x")
+                .arg(&script)
+                .arg(&exe)
+                .output()
+                .expect("gdb runs")
+        } else {
+            Command::new("lldb")
+                .arg("-b")
+                .args([
+                    "-o",
+                    &format!("breakpoint set --file debuggable.lu --line {line}"),
+                ])
+                .args(["-o", "run"])
+                .args(["-o", &format!("frame variable {var}")])
+                .args(["-o", "continue"])
+                .args(["-o", &format!("frame variable {var}")])
+                .args(["-o", "breakpoint delete 1"])
+                .args(["-o", "continue"])
+                .arg(&exe)
+                .output()
+                .expect("lldb runs")
+        };
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if debugger == "gdb" {
+            assert!(
+                text.contains(&format!("$1 = {want}")),
+                "{case}: first print {var} != {want}:\n{text}"
+            );
+            assert!(
+                text.contains(&format!("$2 = {want}")),
+                "{case}: second print {var} != {want}:\n{text}"
+            );
+            assert!(
+                text.contains("exited normally"),
+                "{case}: program did not exit 0 under gdb:\n{text}"
+            );
+        } else {
+            assert!(
+                text.contains(&format!("(long) {var} = {want}")),
+                "{case}: frame variable {var} != {want}:\n{text}"
+            );
+            assert!(
+                text.contains("exited with status = 0"),
+                "{case}: program did not exit 0 under lldb:\n{text}"
+            );
+        }
+    }
+}
