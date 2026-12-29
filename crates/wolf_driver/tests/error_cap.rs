@@ -55,11 +55,14 @@ fn build(dir: &Path, extra: &[&str]) -> (i32, String) {
     )
 }
 
-fn count_reports(stderr: &str) -> usize {
+fn report_headers(stderr: &str) -> impl Iterator<Item = &str> {
     stderr
         .lines()
         .filter(|l| l.starts_with("error[") || l.starts_with("warning["))
-        .count()
+}
+
+fn count_reports(stderr: &str) -> usize {
+    report_headers(stderr).count()
 }
 
 #[test]
@@ -146,14 +149,21 @@ fn above_the_cap(verb: &str) {
     let dir = fixture(&format!("warnings-above-error-{verb}"), src.as_bytes());
 
     let all = reject(&dir, verb, &["--error-limit=0"]);
-    assert!(all.starts_with("warning[W0313]"), "{all}");
+    assert!(
+        report_headers(&all)
+            .next()
+            .unwrap_or_default()
+            .starts_with("warning[W0313]"),
+        "{all}"
+    );
     assert_eq!(all.matches("warning[W0313]").count(), 40, "{all}");
     assert_eq!(all.matches("error[E0301]").count(), 1, "{all}");
     assert!(!all.contains("not shown"), "{all}");
 
     let err = reject(&dir, verb, &[]);
     assert!(
-        err.starts_with("error[E0301]: nothing named `missing_name` is in scope"),
+        report_headers(&err).next()
+            == Some("error[E0301]: nothing named `missing_name` is in scope"),
         "{verb}: the first error must survive the earlier warnings:\n{err}"
     );
     assert_eq!(count_reports(&err), 25, "{err}");
@@ -186,16 +196,20 @@ fn test_keeps_an_error_even_when_warnings_fill_the_cap() {
     above_the_cap("test");
 }
 
-#[test]
-fn errors_take_the_entire_cap_when_more_errors_remain() {
-    let dir = fixture(
-        "interleaved-warning-error-cap",
+fn interleaved(case: &str) -> PathBuf {
+    fixture(
+        case,
         b"pub fn api_a() -> int { return 0 }\n\
           fn a() { missing_a() }\n\
           pub fn api_b() -> int { return 0 }\n\
           fn b() { missing_b() }\n\
           fn main() { missing_c() }\n",
-    );
+    )
+}
+
+#[test]
+fn errors_take_the_entire_cap_when_more_errors_remain() {
+    let dir = interleaved("interleaved-warning-error-cap");
     let err = reject(&dir, "build", &["--error-limit=2"]);
     let errors: Vec<_> = err
         .lines()
@@ -218,14 +232,11 @@ fn errors_take_the_entire_cap_when_more_errors_remain() {
 
 #[test]
 fn closing_count_names_omitted_errors_and_warnings_separately() {
-    let dir = fixture(
-        "error-cap-closing-count",
-        b"fn a() { missing_a() }\nfn main() { missing_b() }\n",
-    );
+    let dir = interleaved("error-cap-closing-count");
     let err = reject(&dir, "build", &["--error-limit=1"]);
     assert_eq!(count_reports(&err), 1, "{err}");
     assert!(
-        err.contains("1 more error and 0 more warnings are not shown."),
+        err.contains("2 more errors and 2 more warnings are not shown."),
         "the closing count must name both severities:\n{err}"
     );
 }
