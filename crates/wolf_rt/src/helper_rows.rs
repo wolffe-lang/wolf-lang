@@ -349,8 +349,8 @@ fn a_panic_of_the_programs_own_ends_nothing() {
     assert!(!e.err.contains("wolf-rt:"), "{}", e.err);
 }
 
-/// A panic in a proc's exit sequence, on a task thread: its own line and
-/// status, as before.
+/// A panic in a proc's exit sequence, on a task thread: its own line, that
+/// alone, and the same status.
 #[test]
 fn a_panic_in_an_exit_sequence_says_its_own_line() {
     const ROW_NAME: &str = "a_panic_in_an_exit_sequence_says_its_own_line";
@@ -361,9 +361,9 @@ fn a_panic_in_an_exit_sequence_says_its_own_line() {
     let e = child(ROW_NAME, &[]);
     let signal = e.status.and_then(|s| s.signal());
     assert_eq!(signal, Some(libc::SIGABRT), "{:?}: {}", e.status, e.err);
-    let own = "wolf-proc: exit sequence panicked: in the sequence\n";
-    assert!(e.err.ends_with(own), "{}", e.err);
-    assert!(!e.err.contains("wolf-rt:"), "{}", e.err);
+    let own = "wolf-proc: exit sequence panicked: in the sequence (crates/";
+    let one = e.err.starts_with(own) && e.err.ends_with(")\n");
+    assert!(one && e.err.matches('\n').count() == 1, "{}", e.err);
 }
 
 // ---- the source check -----------------------------------------------------
