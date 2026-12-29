@@ -61,7 +61,7 @@ pub(crate) fn launch(
         }
         actions.dup2(from, target)?;
     }
-    if !map.iter().any(|&(t, _)| t == 0) {
+    if map.is_empty() && !map.iter().any(|&(t, _)| t == 0) {
         actions.null_on_zero()?;
     }
     let mut pid: libc::pid_t = 0;
