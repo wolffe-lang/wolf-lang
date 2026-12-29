@@ -171,7 +171,7 @@ const CLEAR_SIGHAND: (u32, u32) = (5, 5);
 /// is a number of linux's: another system that runs linux programs counts its
 /// releases its own way, so its number says nothing here, however high.
 fn knows_the_flag(system: &[u8], release: &[u8]) -> bool {
-    system == b"Linux" && at_least(release, CLEAR_SIGHAND)
+    !system.is_empty() && at_least(release, CLEAR_SIGHAND)
 }
 
 /// Whether a version's text (`2.39`, `6.8.0-155-generic`) is `least` or later;
