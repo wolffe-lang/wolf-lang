@@ -6156,10 +6156,8 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_failed_connect_is_kept_with_its_number() {
-        let l = TcpListener::bind("127.0.0.1:0").expect("listen");
-        let port = i64::from(l.local_addr().expect("addr").port());
-        drop(l);
-        let fd = started(port);
+        let (_turn, port) = quiet_loopback_port();
+        let fd = started(i64::from(port));
         if fd == -net_code::REFUSED {
             return; // refused at once: no handle to keep it on
         }
