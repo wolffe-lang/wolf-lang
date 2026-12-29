@@ -418,7 +418,11 @@ fn imported_function_calls_and_module_calls_agree() {
         std::fs::write(&entry, format!("{import}\nfn main() -> int {{ {call} }}\n")).unwrap();
         for lane in ["--checked", "--native", "--release"] {
             if let Some(rec) = record(&entry, lane, Some(&root)) {
-                assert_eq!(rec["verdict"], format!("exit({value})"), "{lane} {import}: {rec}");
+                assert_eq!(
+                    rec["verdict"],
+                    format!("exit({value})"),
+                    "{lane} {import}: {rec}"
+                );
             }
         }
     }
@@ -427,11 +431,41 @@ fn imported_function_calls_and_module_calls_agree() {
 #[test]
 fn an_imported_function_is_not_a_module() {
     for (import, call, member, direct, declared) in [
-        ("use std.clock.local", "local.local(7)", "local", "local", "local"),
-        ("use std.clock.{local}", "local.other(7)", "other", "local", "local"),
-        ("use std.clock.local as civil", "civil.read(7)", "read", "civil", "local"),
-        ("use std.clock.identity", "identity.call(7)", "call", "identity", "identity"),
-        ("use std.clock.clear", "clear.bad(7)", "bad", "clear", "clear"),
+        (
+            "use std.clock.local",
+            "local.local(7)",
+            "local",
+            "local",
+            "local",
+        ),
+        (
+            "use std.clock.{local}",
+            "local.other(7)",
+            "other",
+            "local",
+            "local",
+        ),
+        (
+            "use std.clock.local as civil",
+            "civil.read(7)",
+            "read",
+            "civil",
+            "local",
+        ),
+        (
+            "use std.clock.identity",
+            "identity.call(7)",
+            "call",
+            "identity",
+            "identity",
+        ),
+        (
+            "use std.clock.clear",
+            "clear.bad(7)",
+            "bad",
+            "clear",
+            "clear",
+        ),
     ] {
         let dir = Scratch::new("fn-not-module");
         let root = dir.path().join("std");
@@ -451,17 +485,25 @@ fn an_imported_function_is_not_a_module() {
         let stderr = after_notes(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{call}: {stderr}");
         for needle in [
-            "error[E0403]", "main.lu:3:", "local.lu:", "not a module",
-            &format!("`{direct}(…)`"), &format!("`clock.{declared}(…)`"),
+            "error[E0403]",
+            "main.lu:3:",
+            "local.lu:",
+            "not a module",
+            &format!("`{direct}(…)`"),
+            &format!("`clock.{declared}(…)`"),
         ] {
             assert!(stderr.contains(needle), "missing {needle}: {stderr}");
         }
         assert!(!stderr.contains("cannot compile this yet"), "{stderr}");
-        let start = source.rfind(&format!(".{member}(" )).unwrap() + 1;
+        let start = source.rfind(&format!(".{member}(")).unwrap() + 1;
         for lane in ["--checked", "--native", "--release"] {
             if let Some(rec) = record(&entry, lane, Some(&root)) {
                 assert_eq!(rec["verdict"], "fail(E0403)", "{lane} {call}: {rec}");
-                assert_eq!(rec["diagnostics"][0]["span"], serde_json::json!([start, start + member.len()]), "{rec}");
+                assert_eq!(
+                    rec["diagnostics"][0]["span"],
+                    serde_json::json!([start, start + member.len()]),
+                    "{rec}"
+                );
             }
         }
     }
