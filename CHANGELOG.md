@@ -48,6 +48,12 @@ how to call it. The same applies to other imported functions (#1618).
   included. A panic in a task or a proc of the program keeps its meaning. A
   panic in a proc's exit sequence ended the program before too. It now says
   its own line alone, also where a program is linked without a frame table.
+- **After a cancel, `par` no longer answers with values that were never
+  computed** (#1645, `[conc.task.par.fail]`). When a proc was cancelled in a
+  `par` or before one, most of the list could be missing without a word.
+  Missing numbers read 0 and missing strings were empty. A struct that owns
+  a list crashed the program. It has been so in every release since 0.2.15,
+  in compiled programs. A cancel now lets the `par` finish.
 
 ## 0.2.49 — 2026-12-29
 
