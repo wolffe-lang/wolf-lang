@@ -90,7 +90,7 @@ pub(crate) fn program<R>(body: impl FnOnce() -> R) -> R {
 /// A proc's exit sequence, on whatever thread ends the proc.
 #[allow(dead_code)]
 pub(crate) fn exit_sequence<R>(body: impl FnOnce() -> R) -> R {
-    let _was = Was(PART.replace(Part::ExitSequence));
+    let _was = Was(PART.get());
     ready();
     body()
 }
