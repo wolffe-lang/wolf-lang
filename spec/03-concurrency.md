@@ -612,28 +612,33 @@ premise by construction.
   **do not run**; (2) external frames are waited out or fenced (§4),
   **and every proc the dying proc still owes is killed and its own
   killed-proc sequence runs to its end**: a proc it owes is one a task
-  of the dying proc spawned under `[conc.proc.arg]`'s obligation and
-  has not yet met (not joined, its exit not received); (3) the proc's
-  regions bulk-free; (4) exit reasons deliver. So no proc reads a
-  region after the domain that owns the region has died: an owed proc
-  has stopped before step (3) frees the bytes it was handed. An owed
-  proc killed in step (2) exits `killed`, as any killed proc does, and
-  the procs it owes in turn go first. **The cost, stated.** A spawn
-  that raises the obligation records its proc on the spawning proc,
-  and meeting the obligation removes the record: one entry per such
-  spawn and nothing for a spawn that raises none. A kill, or a trap
-  contained at the boundary, waits for its owed procs' teardown before
-  its own regions free and its reason is delivered, bounded as step
-  (2)'s fencing bounds any teardown. Consequence, stated normatively:
+  of the dying proc spawned under `[conc.proc.arg]`'s obligation and has
+  not yet met (not joined, its exit not received); (3) the proc's
+  regions bulk-free; (4) exit reasons deliver. So no proc reads a region
+  after the domain that owns the region has died: an owed proc has
+  stopped before step (3) frees the bytes it was handed. An owed proc
+  killed in step (2) exits `killed`, as any killed proc does, and the
+  procs it owes in turn go first. **The cost, stated.** A spawn that
+  raises the obligation records its proc on the spawning proc, and
+  meeting the obligation removes the record: one entry per such spawn
+  and nothing for a spawn that raises none. A kill, or a trap contained
+  at the boundary, waits for its owed procs' teardown before its own
+  regions free and its reason is delivered, bounded as step (2)'s
+  fencing bounds any teardown. Consequence, stated normatively:
   resources shared *across* proc boundaries must be owned by
   channels/supervisors (release-on-exit messages), never by defers
   inside the proc. Contrast `[conc.cancel.defer]`. (Amended for
-  wolf-lang#730: before step (2) waited out owed procs, a trap
-  contained between a spawn and its join, or a kill of a proc waiting
-  in that join, freed the region whose bytes the spawned proc was
-  still reading, and native and release printed the bytes the next
-  allocation left there. Witnesses: the gate `proc_must_join_lanes`'s
-  trap and kill rows, each run on all four machines.)
+  wolf-lang#730: before step (2) waited out owed procs, a trap contained
+  between a spawn and its join, or a kill of a proc waiting in that
+  join, freed the region whose bytes the spawned proc was still reading,
+  and native and release printed the bytes the next allocation left
+  there. Witnesses: the gate `proc_must_join_lanes`'s trap and kill
+  rows, each run on all four machines.) **Where a task goes no further**
+  in a compiled program (wolf-lang#1641): in a wait that a kill ends;
+  else at the return of its next call that waits, prints, or opens,
+  reads, writes or syncs a file. This holds for a proc's body, for a
+  task and for each part of an `xs.par(f)`, one inside another too. A
+  task that computes and makes no such call runs until it does.
 - `[conc.proc.cancel]` `w.cancel()` delivers **structured
   cancellation** to a proc: its task tree is cancelled cooperatively
   at `[conc.cancel.points]` blocking points, and its defers run

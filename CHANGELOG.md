@@ -48,6 +48,14 @@ how to call it. The same applies to other imported functions (#1618).
   included. A panic in a task or a proc of the program keeps its meaning. A
   panic in a proc's exit sequence ended the program before too. It now says
   its own line alone, also where a program is linked without a frame table.
+- **Killing a proc inside `par` no longer ends the whole program, and
+  nothing of a killed proc runs on** (#1641, `[conc.proc.kill]`). In every
+  release since `par` came with 0.2.15, a kill while an element waited on a
+  channel ended the program with status 134, and an element that slept or
+  read a socket went on after the kill. A part of a `par` now ends where it
+  waits, as a task does. A killed task also stops after its next print and
+  after its next open, read, write or sync of a file. Until now it went on
+  to its next wait.
 - **After a cancel, `par` no longer answers with values that were never
   computed** (#1645, `[conc.task.par.fail]`). When a proc was cancelled in a
   `par` or before one, most of the list could be missing without a word.
