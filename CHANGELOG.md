@@ -12,8 +12,8 @@ how to call it. The same applies to other imported functions (#1618).
   child borrows this process's memory until its program runs. A job start
   from a large program was refused with `ENOMEM` on a host that counts the
   copy; it now starts, and its cost no longer grows with the program. When
-  the host refuses the child, the call answers `io` with the host's number
-  and nothing else is tried. The calling thread waits until the program
+  the host refuses the child, the call fails with the host's number, as
+  before, and nothing else is tried. The calling thread waits until the program
   runs, and a signal that stops the child before then holds that thread.
 - **Starting a program with a descriptor map no longer copies this process
   first, on Linux with glibc 2.39 or later** (wolf-lang#1578,

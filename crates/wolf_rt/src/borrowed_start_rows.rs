@@ -482,7 +482,7 @@ fn a_neighbour_changes_the_memory_while_children_borrow_it() {
 
 /// A child the host refuses is the call's answer, with the host's number. It
 /// is not started another way: a fork is allowed here, and none is made.
-fn a_refused_child(errno: libc::c_int) {
+fn a_refused_child(errno: libc::c_int, code: i64) {
     let (r, w) = pipe();
     let live = spawn("/bin/true", &[], &[1, w]);
     assert_eq!(status(live), 0, "before the filter");
@@ -501,7 +501,7 @@ fn a_refused_child(errno: libc::c_int) {
     for (name, call) in calls {
         let (copies, h) = forks(call);
         let got = (h, copies, crate::fs::__wolf_rt_os_error());
-        if got != (-proc_code::IO, 0, i64::from(errno)) {
+        if got != (-code, 0, i64::from(errno)) {
             red.push(format!("{name}: {got:?}"));
         }
         if h >= 0 {
@@ -522,7 +522,7 @@ fn a_child_refused_for_memory_is_the_answer() {
         module_path!(),
         "a_child_refused_for_memory_is_the_answer",
         || {
-            a_refused_child(libc::ENOMEM);
+            a_refused_child(libc::ENOMEM, proc_code::IO);
         },
     );
 }
@@ -533,7 +533,7 @@ fn a_child_refused_by_a_rule_is_the_answer() {
         module_path!(),
         "a_child_refused_by_a_rule_is_the_answer",
         || {
-            a_refused_child(libc::EPERM);
+            a_refused_child(libc::EPERM, proc_code::DENIED);
         },
     );
 }

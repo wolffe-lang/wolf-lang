@@ -984,8 +984,8 @@ impl ChildTable {
 
     /// Start a program by [`crate::borrowed_start`] (`[os.proc.start]`).
     /// `input` is how the null device is opened on 0 when `map` leaves 0 out.
-    /// A child the host will not make is `io`, whatever its number, and is
-    /// not started another way.
+    /// A child the host will not make is answered as any start that failed
+    /// ([`spawn_refusal`]), and is not started another way.
     #[cfg(target_os = "linux")]
     fn start(
         &mut self,
@@ -996,7 +996,7 @@ impl ChildTable {
         env: &ChildEnv<'_>,
         input: libc::c_int,
     ) -> Result<i64, ProcErr> {
-        use crate::borrowed_start::{Ask, Refusal, start};
+        use crate::borrowed_start::{Ask, start};
         let Some(plan) = ExecPlan::new(exe, args, env) else {
             let nul = std::io::Error::from(std::io::ErrorKind::InvalidInput);
             return Err(spawn_refusal(&nul));
@@ -1009,11 +1009,7 @@ impl ChildTable {
         };
         match start(&ask) {
             Ok(pid) => Ok(self.adopt_forked(pid)),
-            Err(Refusal::Program(e)) => Err(spawn_refusal(&e)),
-            Err(Refusal::Child(e)) => {
-                crate::fs::os_error_record(&e);
-                Err("io")
-            }
+            Err(e) => Err(spawn_refusal(&e)),
         }
     }
 

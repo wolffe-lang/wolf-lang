@@ -39,17 +39,11 @@ pub(crate) struct Ask<'a> {
     pub input: c_int,
 }
 
-/// Why nothing was started.
-pub(crate) enum Refusal {
-    /// The host makes no child, or no stack for one.
-    Child(Error),
-    /// The child could not do a step, or its program could not be run.
-    Program(Error),
-}
-
-/// Start `ask`'s program: the child's id, once it runs its program.
-pub(crate) fn start(ask: &Ask<'_>) -> Result<libc::pid_t, Refusal> {
-    let stack = Stack::new().map_err(Refusal::Child)?;
+/// Start `ask`'s program: the child's id, once it runs its program, or why
+/// nothing was started: the host makes no child, or no stack for one, or the
+/// child could not do a step or run its program.
+pub(crate) fn start(ask: &Ask<'_>) -> Result<libc::pid_t, Error> {
+    let stack = Stack::new()?;
     let mut child = Child {
         ask,
         faults: ignored_faults(),
@@ -73,13 +67,13 @@ pub(crate) fn start(ask: &Ask<'_>) -> Result<libc::pid_t, Refusal> {
     };
     stack.note_depth();
     if pid < 0 {
-        return Err(Refusal::Child(Error::from_raw_os_error(refused)));
+        return Err(Error::from_raw_os_error(refused));
     }
     match child.error.load(Ordering::Acquire) {
         0 => Ok(pid),
         e => {
             reap(pid);
-            Err(Refusal::Program(Error::from_raw_os_error(e)))
+            Err(Error::from_raw_os_error(e))
         }
     }
 }
