@@ -265,14 +265,12 @@ where
             };
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             let owned = name.to_owned();
-            let spawned = std::thread::Builder::new()
-                .name("wolf-checked-resolve".into())
-                .spawn(move || {
-                    let held = slot;
-                    let answer = lookup(&owned);
-                    let _ = tx.send(answer);
-                    drop(held);
-                });
+            let spawned = crate::helper::spawn("wolf-checked-resolve", move || {
+                let held = slot;
+                let answer = lookup(&owned);
+                let _ = tx.send(answer);
+                drop(held);
+            });
             if spawned.is_err() {
                 return Err("io");
             }
@@ -287,11 +285,9 @@ pub(crate) fn dial_thread<S: Send + 'static>(
     dial: impl FnOnce() -> std::io::Result<S> + Send + 'static,
 ) -> std::io::Result<std::sync::mpsc::Receiver<std::io::Result<S>>> {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("wolf-checked-dial".into())
-        .spawn(move || {
-            let _ = tx.send(dial());
-        })?;
+    crate::helper::spawn("wolf-checked-dial", move || {
+        let _ = tx.send(dial());
+    })?;
     Ok(rx)
 }
 

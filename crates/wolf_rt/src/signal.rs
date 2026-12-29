@@ -657,15 +657,12 @@ mod sys {
     pub fn init(h: &'static Hub) -> std::io::Result<()> {
         if !READER_UP.load(Ordering::SeqCst) {
             READER_STATE.store(READER_STARTING, Ordering::SeqCst);
-            if let Err(e) = std::thread::Builder::new()
-                .name("wolf-signal".into())
-                .spawn(move || {
-                    crate::task::enter_runtime_thread();
-                    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-                    crate::helper_rows::plant("wolf-signal");
-                    reader_main(h)
-                })
-            {
+            if let Err(e) = crate::helper::spawn("wolf-signal", move || {
+                crate::task::enter_runtime_thread();
+                #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+                crate::helper_rows::plant("wolf-signal");
+                reader_main(h)
+            }) {
                 READER_STATE.store(READER_NONE, Ordering::SeqCst);
                 return Err(e);
             }
@@ -2595,17 +2592,14 @@ pub(crate) fn whole_open<R: Send>(
     #[cfg(target_os = "macos")]
     if HUB.get().is_some_and(|h| installed(h) != 0) && is_fifo() {
         let there = std::thread::scope(|s| {
-            std::thread::Builder::new()
-                .name("wolf-open".into())
-                .stack_size(128 << 10)
-                .spawn_scoped(s, || {
-                    sys::block_all();
-                    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-                    crate::helper_rows::plant("wolf-open");
-                    open()
-                })
-                .ok()
-                .and_then(|t| t.join().ok())
+            crate::helper::spawn_scoped(s, "wolf-open", 128 << 10, || {
+                sys::block_all();
+                #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+                crate::helper_rows::plant("wolf-open");
+                open()
+            })
+            .ok()
+            .and_then(|t| t.join().ok())
         });
         if let Some(r) = there {
             return r;

@@ -48,6 +48,8 @@ pub mod host;
 // wolf-lang#668 (wolf-lang#661): the table behind `fs_open`'s and the net
 // calls' handles — numbers never reused, storage always.
 pub(crate) mod handles;
+// `[conc.task.helper]`: the one place where the runtime starts its own threads.
+pub(crate) mod helper;
 // wolf-lang#747 (wolf-lang#633, #701, #742): who the process runs as, a file's
 // owner, and the drop — `[os.proc.ids]`, `[os.proc.ids.set]`,
 // `[os.fs.owner]`.

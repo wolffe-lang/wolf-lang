@@ -142,6 +142,12 @@ mod moves;
 // `[os.net.resolve]`, `[os.net.connect.addrs]`: the checked machine's hand
 // mirror of the runtime's bounded resolver and numeric dial.
 pub mod net_resolve;
+// The runtime's own rule and line for a panic in one of its threads
+// (`[conc.task.helper]`), from the one source: the graph keeps `wolf_rt`
+// itself out of the compiler's reach.
+#[allow(dead_code)]
+#[path = "../../wolf_rt/src/helper.rs"]
+mod helper;
 pub mod pairswalk;
 #[cfg(feature = "payload-observe")]
 #[doc(hidden)]

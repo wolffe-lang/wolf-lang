@@ -511,7 +511,9 @@ impl ScopeInner {
 /// panic in the sequence, which only a runtime bug can raise, ends the
 /// process with one line on standard error.
 fn run_exit_hook(hook: ExitHook, first_fail: Option<ExitReason>) {
-    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || hook(first_fail)));
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        crate::helper::program(|| hook(first_fail));
+    }));
     if let Err(payload) = ran {
         use std::io::Write as _;
         let what = payload

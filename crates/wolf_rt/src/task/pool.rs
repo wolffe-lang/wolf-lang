@@ -858,51 +858,54 @@ fn run_task(task: Box<Task>) {
     // through the return path below. Cleared after the body either
     // way — a task that completed normally must not be retirable.
     CURRENT_TASK.with(|c| *c.borrow_mut() = Some((id, scope.clone())));
-    let reason = crate::native::with_root_ambient(|| {
-        with_scope(&scope, || match body {
-            Body::Rust(f) => {
-                let ctx = TaskCtx {
-                    scope: scope.clone(),
-                };
-                // Unwind-safe flag guard: kill teardown may only unwind
-                // Rust task frames, and the flag must reset even when the
-                // body unwinds (workers are pooled — TLS outlives tasks).
-                struct RustTaskFlag;
-                impl Drop for RustTaskFlag {
-                    fn drop(&mut self) {
-                        IN_RUST_TASK.with(|c| c.set(false));
+    // From here to the body's end a panic is the program's own.
+    let reason = crate::helper::program(|| {
+        crate::native::with_root_ambient(|| {
+            with_scope(&scope, || match body {
+                Body::Rust(f) => {
+                    let ctx = TaskCtx {
+                        scope: scope.clone(),
+                    };
+                    // Unwind-safe flag guard: kill teardown may only unwind
+                    // Rust task frames, and the flag must reset even when the
+                    // body unwinds (workers are pooled — TLS outlives tasks).
+                    struct RustTaskFlag;
+                    impl Drop for RustTaskFlag {
+                        fn drop(&mut self) {
+                            IN_RUST_TASK.with(|c| c.set(false));
+                        }
+                    }
+                    // A panic becomes an exit reason, never an unwind
+                    // across the scheduler. The kill-teardown token is the
+                    // one distinguished payload (`[conc.proc.kill]` step 1).
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        IN_RUST_TASK.with(|c| c.set(true));
+                        let _guard = RustTaskFlag;
+                        f(&ctx)
+                    })) {
+                        Ok(reason) => reason,
+                        Err(payload) if payload.is::<KilledToken>() => ExitReason::Killed,
+                        Err(_) => ExitReason::Panicked,
                     }
                 }
-                // A panic becomes an exit reason, never an unwind
-                // across the scheduler. The kill-teardown token is the
-                // one distinguished payload (`[conc.proc.kill]` step 1).
-                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    IN_RUST_TASK.with(|c| c.set(true));
-                    let _guard = RustTaskFlag;
-                    f(&ctx)
-                })) {
-                    Ok(reason) => reason,
-                    Err(payload) if payload.is::<KilledToken>() => ExitReason::Killed,
-                    Err(_) => ExitReason::Panicked,
+                Body::C { entry, env } => {
+                    // SAFETY: codegen's contract — `entry` is the lowered
+                    // task body, `env` its moved environment. Entered so that
+                    // a killed task can leave at its park (wolf-lang#896, #683).
+                    let tag = unsafe { super::leave::run_compiled(entry, env.0) };
+                    if tag == 0 {
+                        ExitReason::Normal
+                    } else if tag == super::conc_abi::CANCEL_TAG {
+                        // The `8f49989` protocol extension (reviewed): the reserved
+                        // cancel sentinel is the compiled body saying
+                        // "structured cancellation stopped me" — a
+                        // consequence, never a scope failure (conc_abi.rs).
+                        ExitReason::Cancelled
+                    } else {
+                        ExitReason::Error { tag }
+                    }
                 }
-            }
-            Body::C { entry, env } => {
-                // SAFETY: codegen's contract — `entry` is the lowered
-                // task body, `env` its moved environment. Entered so that
-                // a killed task can leave at its park (wolf-lang#896, #683).
-                let tag = unsafe { super::leave::run_compiled(entry, env.0) };
-                if tag == 0 {
-                    ExitReason::Normal
-                } else if tag == super::conc_abi::CANCEL_TAG {
-                    // The `8f49989` protocol extension (reviewed): the reserved
-                    // cancel sentinel is the compiled body saying
-                    // "structured cancellation stopped me" — a
-                    // consequence, never a scope failure (conc_abi.rs).
-                    ExitReason::Cancelled
-                } else {
-                    ExitReason::Error { tag }
-                }
-            }
+            })
         })
     });
     super::stack::set_fault_label("");
@@ -1120,14 +1123,13 @@ mod os {
         // says so and the fork joins the thread (`join_retired`).
         let done = std::sync::Arc::new(AtomicBool::new(false));
         let flag = done.clone();
-        let h = std::thread::Builder::new()
-            .spawn(move || {
-                super::super::enter_runtime_thread();
-                run();
-                flag.store(true, SeqCst);
-                super::EXITING.fetch_sub(1, SeqCst);
-            })
-            .map_err(|e| format!("{first}; std::thread: {e}"))?;
+        let h = crate::helper::spawn("wolf-worker", move || {
+            super::super::enter_runtime_thread();
+            run();
+            flag.store(true, SeqCst);
+            super::EXITING.fetch_sub(1, SeqCst);
+        })
+        .map_err(|e| format!("{first}; std::thread: {e}"))?;
         FALLBACK.lock().unwrap().push((done, h));
         Ok(())
     }
@@ -1178,7 +1180,10 @@ mod os {
 }
 
 fn start_worker(p: &'static Pool, slot: usize, extra: bool) -> Result<(), String> {
-    let run: Box<dyn FnOnce() + Send> = Box::new(move || worker_main(p, slot, extra));
+    let run: Box<dyn FnOnce() + Send> = Box::new(move || {
+        crate::helper::run("wolf-worker", || worker_main(p, slot, extra));
+    });
+    crate::helper::ready();
     os::spawn_worker(run)
 }
 
