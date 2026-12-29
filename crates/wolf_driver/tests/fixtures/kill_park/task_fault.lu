@@ -1,0 +1,38 @@
+//! member: false
+//! wolf-lang#1646 (`[conc.proc.exit]`, `[conc.proc.kill]` step 1) — one
+//! task of a proc traps while its sibling waits on a channel and the proc's
+//! body waits for both. A contained trap runs the killed-proc sequence.
+//! Until this row the checked machine cancelled the sibling and ran it on.
+//! The clause: the killed proc runs no further user code, so nothing it
+//! would print after the park appears; the join answers `fault`.
+
+fn parked() -> int {
+    let none = List[int]()
+    scope s {
+        s.spawn(fn() {
+            let ch = channel[int](0)
+            let _v = ch.recv() else |_| { 0 }
+            print("sibling-ran-on")
+        })
+        s.spawn(fn() {
+            time_sleep_ms(100)
+            print("{none[4]}")
+        })
+    }
+    print("after-scope-ran")
+    0
+}
+
+fn main() -> !int {
+    let w = spawn proc parked()
+    var how = "normal"
+    let _v = w.join() else |e| match e {
+        killed => { how = "killed"; 0 },
+        cancelled => { how = "cancelled"; 0 },
+        error => { how = "error"; 0 },
+        fault => { how = "fault"; 0 },
+    }
+    time_sleep_ms(100)
+    print("join: {how}")
+    0
+}

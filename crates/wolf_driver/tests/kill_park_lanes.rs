@@ -81,6 +81,7 @@ const ROWS: &[(&str, &str, &str)] = &[
         "element-ran-on 0\nelement-ran-on 0\njoin: killed; kill prompt\n",
     ),
     ("par_fault", FAULT, FAULT),
+    ("task_fault", "join: fault\n", "join: fault\n"),
     (
         "pipe_read",
         "join: killed; kill slow\n",
@@ -192,6 +193,21 @@ fn every_lane(name: &str, compiled: &str, machine: &str) {
     let mut l = Command::new(lupin);
     l.args(["conform-run", "main.lu", "--json"]);
     let out = run_in(l, &dir);
+    if let Some((_, call)) = NOT_ON_LUPIN.iter().find(|(n, _)| *n == name) {
+        let rec: serde_json::Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("lupin record: {e}: {out:?}"));
+        if rec["verdict"] == "unsupported" {
+            let why = rec["x-unsupported"].as_str().unwrap_or("");
+            assert!(why.contains(call), "{name} on lupin is refused for {why}");
+            return;
+        }
+    }
+    if let Some((_, was)) = FAULTS_ON_LUPIN_0_1_64.iter().find(|(n, _)| *n == name)
+        && serde_json::from_slice(&out.stdout).is_ok_and(|rec| version(&rec) <= vec![0, 1, 64])
+    {
+        assert_eq!(record_stdout(&out, "lupin"), *was, "{name} on lupin");
+        return;
+    }
     if SIGNAL_SITES.contains(&name) {
         let rec: serde_json::Value = serde_json::from_slice(&out.stdout)
             .unwrap_or_else(|e| panic!("lupin record: {e}: {out:?}"));
@@ -224,11 +240,31 @@ const SIGNAL_SITES: &[&str] = &["signal_wait", "signal_wait_fds"];
 /// A lupin of 0.1.63 or later, by the record's `impl_version` (a branch
 /// build's `+dev.<commit>` suffix ignored).
 fn ends_on_a_proc_refusal(rec: &serde_json::Value) -> bool {
+    let n = version(rec);
+    n.len() == 3 && n >= vec![0, 1, 63]
+}
+
+/// The three numbers of a record's `impl_version`; empty when it has none.
+fn version(rec: &serde_json::Value) -> Vec<u64> {
     let v = rec["impl_version"].as_str().unwrap_or("");
     let base = v.split('+').next().unwrap_or(v);
-    let n: Vec<u64> = base.split('.').filter_map(|p| p.parse().ok()).collect();
-    n.len() == 3 && (n[0], n[1], n[2]) >= (0, 1, 63)
+    base.split('.').filter_map(|p| p.parse().ok()).collect()
 }
+
+/// Rows that need a call lupin does not serve (wolf-interp#278): it says so
+/// by name.
+const NOT_ON_LUPIN: &[(&str, &str)] = &[("par_lock", "fs_lock"), ("fifo_open", "fs_mkfifo")];
+
+/// What lupin up to 0.1.64 answers after a fault in one task of a proc: the
+/// others run on, and the join says `killed` (wolf-interp#496). A newer one is held
+/// to the specification's answer.
+const FAULTS_ON_LUPIN_0_1_64: &[(&str, &str)] = &[
+    (
+        "par_fault",
+        "element-ran-on\nelement-ran-on\nelement-ran-on\njoin: killed; kill prompt\n",
+    ),
+    ("task_fault", "sibling-ran-on\njoin: killed\n"),
+];
 
 #[test]
 fn only_lupin_0_1_63_and_later_end_on_the_proc_refusal() {
@@ -276,6 +312,7 @@ site!(a_par_over_sockets, "par_net_read");
 site!(a_par_that_wants_a_file_lock, "par_lock");
 site!(a_par_over_children, "par_os_wait");
 site!(a_par_with_a_fault, "par_fault");
+site!(a_task_with_a_fault, "task_fault");
 site!(what_a_killed_par_held_is_freed, "par_memory");
 site!(a_read_of_a_pipe, "pipe_read");
 site!(a_write_to_a_full_pipe, "pipe_write");
