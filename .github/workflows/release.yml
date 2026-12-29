@@ -49,7 +49,8 @@ jobs:
           curl -fsSL --retry 3 https://github.com/wolffe-lang/wolf-interp/releases/download/v0.1.64/lupin-0.1.64-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/lupin-0249/lupin.tar.gz"
           printf '%s  %s\n' "$LUPIN_SHA" "$RUNNER_TEMP/lupin-0249/lupin.tar.gz" | sha256sum -c --strict -
           tar -xzf "$RUNNER_TEMP/lupin-0249/lupin.tar.gz" -C "$RUNNER_TEMP/lupin-0249"
-          mapfile -t lu < <(find "$RUNNER_TEMP/lupin-0249" -type f -name lupin)
+          lu=()
+          while IFS= read -r -d '' file; do lu+=("$file"); done < <(find "$RUNNER_TEMP/lupin-0249" -type f -name lupin -print0)
           test "${#lu[@]}" = 1
           test "$(cat "$d/$a/std/STD-REV")" = "$STD_PIN"
           "$d/$a/wolf" --version | tee "$RUNNER_TEMP/guide-wolf-version"
@@ -61,6 +62,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 3ef6edd09ecc9867c3df86565f6fb2e0f269da89
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: archive-ubuntu-22.04*
@@ -97,10 +102,13 @@ jobs:
           import tarfile
 
           added = set('''env_vars_bytes net_adopt_stream net_connect_finish net_connect_start net_pair
-                         os_cpu_children os_cpu_self os_cpu_thread os_spawn_env region_drop region_transfer
+                         os_cpu_children os_cpu_self os_cpu_thread os_spawn_env region_drop
                          map1_enter region1_enter region1_free region1_new'''.split())
           prefix = '__wolf_rt_'
           expected = {prefix + name for name in added}
+          existing_transfer = prefix + 'region_transfer'
+          # The 0.2.48 runtime already exports this hook, and r4 lowering now
+          # calls it when a proc receives a region. It belongs in both sets.
 
           def delta(old, new, wanted):
               add = sorted(new.keys() - old.keys())
@@ -116,7 +124,7 @@ jobs:
 
           if sys.argv[1:] == ['--self-test']:
               signature = {('FUNC', 'GLOBAL', 'DEFAULT', None)}
-              old = {prefix + 'existing': signature}
+              old = {prefix + 'existing': signature, existing_transfer: signature}
               new = {**old, **{name: signature for name in expected}}
               assert delta(old, new, expected)
               if not delta(old, new, (expected - {prefix + 'net_connect_start'}) | {prefix + 'net_connect_start_wrong'}):
@@ -168,11 +176,32 @@ jobs:
                   if label == 'new' and key != 'MUSL':
                       for exe in ('wolf', 'wolf-cimport-worker'):
                           loader_floor(archive_member(archive, stem, exe, work/(target+'-'+exe)))
+              assert existing_transfer in data[0] and existing_transfer in data[1], f'{target} lacks existing {existing_transfer}'
+              print(f'PASS existing {existing_transfer} in both archive versions: {target}')
               print(f'ABI x86/Arm ELF symbol contract: {target} {len(data[0])} -> {len(data[1])}')
               ok = delta(*data, expected) and ok
           if not ok:
               raise SystemExit('Unexplained runtime ABI delta; no removed or changed exports are authorized by the release notes')
           PY
+      - name: Link and run a proc region transfer with the verified x86-64 archive
+        run: |
+          d="$RUNNER_TEMP/region-link"
+          mkdir -p "$d/home" "$d/tmp"
+          export HOME="$d/home" TMPDIR="$d/tmp" SHELL=/bin/sh
+          a=wolf-0.2.49-x86_64-unknown-linux-gnu
+          tar -xzf "$RUNNER_TEMP/abi-new/$a.tar.gz" -C "$d"
+          wolf="$d/$a/wolf"
+          test -x "$wolf" && test -s "$d/$a/libwolf_rt.a"
+          cd "$d"
+          printf '%s\n' 'fn child(r: region) -> !int {' '    var n = 0' '    in r {' '        var xs = List[int]()' '        (mut xs).push(7)' '        n = xs[0]' '    }' '    n' '}' '' 'fn main() -> !int {' '    let r = region()' '    let p = spawn proc child(move r)' '    let n = p.join() else |_| 0' '    print("{n}")' '    0' '}' > transfer.lu
+          for tier in native release; do
+            flags=(); if [[ $tier == release ]]; then flags=(--release); fi
+            "$wolf" build "${flags[@]}" --emit=obj transfer.lu -o "$tier.o"
+            nm -u "$tier.o" | grep -E '[[:space:]]U[[:space:]]+__wolf_rt_region_transfer$'
+            "$wolf" build "${flags[@]}" transfer.lu -o "$tier"
+            test "$(./"$tier")" = 7
+            printf 'PASS archived compiler %s links and runs a real proc region transfer\n' "$tier"
+          done
 
   downstream:
     name: downstream (${{ matrix.repo }})
@@ -213,6 +242,18 @@ jobs:
           github-token: ${{ github.token }}
           run-id: '52453245580'
           path: ${{ runner.temp }}/wolf-0249
+      - name: Host utilities for the selected quick gate
+        env:
+          REPO: ${{ matrix.repo }}
+        run: |
+          packages=()
+          # Same local gate helpers installed by lobo's Linux job.
+          if [[ $REPO == lobo ]]; then packages+=(netcat-openbsd apache2-utils python3); fi
+          if ! command -v jq >/dev/null; then packages+=(jq); fi
+          if ((${#packages[@]})); then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq "${packages[@]}"
+          fi
       - name: Build and run the repository quick gate, comparing failures with 0.2.48
         env:
           REPO: ${{ matrix.repo }}
@@ -230,13 +271,17 @@ jobs:
           curl -fsSL --retry 3 https://github.com/wolffe-lang/wolf-interp/releases/download/v0.1.64/lupin-0.1.64-x86_64-unknown-linux-gnu.tar.gz -o "$root/lupin.tar.gz"
           printf '%s  %s\n' "$LUPIN_SHA" "$root/lupin.tar.gz" | sha256sum -c --strict -
           tar -xzf "$root/lupin.tar.gz" -C "$root/lupin"
-          mapfile -t lu < <(find "$root/lupin" -type f -name lupin)
+          lu=()
+          while IFS= read -r -d '' file; do lu+=("$file"); done < <(find "$root/lupin" -type f -name lupin -print0)
           test "${#lu[@]}" = 1
           LUPIN_BIN=${lu[0]}
           home="$RUNNER_TEMP/downstream-home"
           mkdir "$home"
           export HOME="$home"
-          for t in clang cc ld.lld python3 jq git; do command -v "$t"; done
+          for t in clang cc ld python3 jq git curl sha256sum tar find timeout; do
+            command -v "$t" || { printf 'REFUSED missing quick-gate host tool: %s\n' "$t" >&2; exit 75; }
+          done
+          if [[ $REPO == lobo ]]; then command -v nc && command -v ab; fi
           results="$GITHUB_WORKSPACE/results"
           # Reuse original recipes rather than changing product source. Repoint
           # the temporary checkout's pin declarations to verified archive inputs.
