@@ -4035,27 +4035,70 @@ mod tests {
     /// range (49152.. on macOS and windows, 32768.. on linux) — so
     /// binding one to prove it is free and closing it leaves a port
     /// that STAYS quiet, and the dial after it is a refusal rather
-    /// than a coin flip. A clean listener close leaves no TIME_WAIT
-    /// (nothing was ever accepted), so the port is immediately dead.
+    /// than a coin flip.
     ///
-    /// Holding a socket bound-but-never-listening was the other
-    /// candidate and is not portable: macOS drops the SYN on such a
-    /// socket instead of answering RST, so the dial hangs to its
-    /// deadline instead of refusing (measured here before this shape
-    /// was chosen).
-    fn quiet_loopback_port() -> u16 {
+    /// Unless the proof itself answers the dial. It was a listener, and
+    /// both probes of one test binary begin at the same port: one could
+    /// dial while the other's was open. A child that another test was just
+    /// starting could hold a copy of it too, until its program ran. Two red
+    /// in ten whole runs on linux. So one probe goes at a time, to the end of
+    /// its dial (`QUIET`), and on linux the proof does not listen
+    /// (`hold`), so that no copy of it can answer.
+    ///
+    /// Holding a socket bound-but-never-listening is not portable: macOS
+    /// drops the SYN on such a socket instead of answering RST, so the
+    /// dial hangs to its deadline instead of refusing (measured here before
+    /// this shape was chosen).
+    fn quiet_loopback_port() -> (std::sync::MutexGuard<'static, ()>, u16) {
+        static QUIET: Mutex<()> = Mutex::new(());
+        let turn = QUIET.lock().unwrap_or_else(|p| p.into_inner());
         // Spread concurrent test binaries apart by pid so they rarely
         // probe the same port; correctness does not depend on it,
         // since a port nobody listens on refuses every dialer.
         let start = u16::try_from(std::process::id() % 8_000).unwrap_or(0);
         for i in 0..256u16 {
             let port = 20_000 + (start + i) % 8_000;
-            if let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", port)) {
-                drop(l);
-                return port;
+            if hold(port).is_some() {
+                return (turn, port);
             }
         }
         panic!("no free loopback port in 20000..28000 for the refusal probe");
+    }
+
+    /// `port` of the loopback, held by a socket that does not listen; `None`
+    /// when another socket has it.
+    #[cfg(target_os = "linux")]
+    fn hold(port: u16) -> Option<std::os::fd::OwnedFd> {
+        use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+        // SAFETY: a new socket, owned here, and an address of its family.
+        unsafe {
+            let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+            assert!(fd >= 0, "a socket: {}", std::io::Error::last_os_error());
+            let held = OwnedFd::from_raw_fd(fd);
+            let mut at: libc::sockaddr_in = std::mem::zeroed();
+            at.sin_family = libc::AF_INET as libc::sa_family_t;
+            at.sin_port = port.to_be();
+            at.sin_addr.s_addr = u32::from(std::net::Ipv4Addr::LOCALHOST).to_be();
+            let size = size_of::<libc::sockaddr_in>() as libc::socklen_t;
+            (libc::bind(held.as_raw_fd(), (&raw const at).cast(), size) == 0).then_some(held)
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn hold(port: u16) -> Option<std::net::TcpListener> {
+        std::net::TcpListener::bind(("127.0.0.1", port)).ok()
+    }
+
+    /// The proof that a port is free does not answer a dial while it is held,
+    /// here or by a child that has a copy of it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_held_port_refuses_a_dial() {
+        let (_turn, port) = quiet_loopback_port();
+        let held = hold(port).expect("a quiet port is free");
+        let mut t = NetTable::new();
+        assert_eq!(t.connect(&format!("127.0.0.1:{port}")), Err("refused"));
+        drop(held);
     }
 
     /// Dialing a port nothing answers on is the `refused` row — a
@@ -4063,7 +4106,7 @@ mod tests {
     #[test]
     fn refused_is_a_row() {
         let mut t = NetTable::new();
-        let port = quiet_loopback_port();
+        let (_turn, port) = quiet_loopback_port();
         assert_eq!(t.connect(&format!("127.0.0.1:{port}")), Err("refused"));
     }
 
@@ -4836,7 +4879,7 @@ mod tests {
     /// witness is unaffected.
     #[test]
     fn shim_refused_code() {
-        let port = quiet_loopback_port();
+        let (_turn, port) = quiet_loopback_port();
         let addr = format!("127.0.0.1:{port}");
         let (cp, cl) = pair_of(&addr);
         let rc = unsafe { __wolf_rt_net_connect(cp, cl) };
