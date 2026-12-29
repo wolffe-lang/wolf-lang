@@ -154,13 +154,19 @@ volatile_disasm.rs	std::fs::copy(fixture(f), dir.join(f))
 "#;
 
 fn executable_copy_hits(file: &str, text: &str) -> Vec<usize> {
+    copies(file, text).0
+}
+
+/// The unreviewed copies in `text` (lines from 0), and the reviewed calls
+/// of `file` that `text` no longer holds.
+fn copies(file: &str, text: &str) -> (Vec<usize>, Vec<&'static str>) {
     let lines: Vec<_> = text.lines().collect();
     let mut allowance: Vec<_> = DATA_COPIES
         .lines()
         .filter_map(|l| l.split_once('\t'))
         .filter_map(|(f, line)| (f == file).then_some(line))
         .collect();
-    hits(rule("C8"), text)
+    let found = hits(rule("C8"), text)
         .into_iter()
         .filter(|&n| {
             if let Some(i) = allowance.iter().position(|call| {
@@ -184,7 +190,37 @@ fn executable_copy_hits(file: &str, text: &str) -> Vec<usize> {
                 true
             }
         })
-        .collect()
+        .collect();
+    (found, allowance)
+}
+
+/// A reviewed call that has left its file would let an executable copy
+/// spelled the same way in unread.
+#[test]
+fn every_reviewed_copy_is_still_in_its_file() {
+    let mut files: Vec<_> = DATA_COPIES
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(f, _)| f)
+        .collect();
+    files.dedup();
+    assert_eq!(copies(files[0], "").1.len(), 1, "a missing call is seen");
+    let stale: Vec<String> = files
+        .into_iter()
+        .flat_map(|f| {
+            let text = std::fs::read_to_string(tests_dir().join(f))
+                .unwrap_or_else(|e| panic!("read {f}: {e}"));
+            copies(f, &text)
+                .1
+                .into_iter()
+                .map(move |c| format!("{f}: {c}"))
+        })
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "reviewed copies no longer in their file (remove them):\n{}",
+        stale.join("\n")
+    );
 }
 
 #[test]
@@ -205,6 +241,10 @@ fn an_unreviewed_executable_copy_is_seen_even_in_a_file_with_a_data_copy() {
     );
     assert_eq!(
         executable_copy_hits(file, "std::fs::copy(\n    from, program,\n)?;"),
+        [0]
+    );
+    assert_eq!(
+        executable_copy_hits(file, "std::io::copy(&mut from, &mut program)?;"),
         [0]
     );
     assert!(executable_copy_hits(file, "lane_exit::place(from, program, &mut || {})?;").is_empty());
