@@ -61,6 +61,11 @@ pub(crate) fn start(ask: &Ask<'_>) -> Result<libc::pid_t, Error> {
         child.mask = set_mask(ALL);
         let pid = libc::clone(run, stack.top(), flags, (&raw mut child).cast());
         let refused = *errno;
+        let pid = if pid < 0 {
+            libc::clone(run, stack.top(), libc::SIGCHLD, (&raw mut child).cast())
+        } else {
+            pid
+        };
         set_mask(child.mask);
         *errno = was;
         (pid, refused)
