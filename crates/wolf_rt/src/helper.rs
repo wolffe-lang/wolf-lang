@@ -222,7 +222,7 @@ mod host {
             libc::sigfillset(&mut set);
             libc::sigdelset(&mut set, libc::SIGALRM);
             libc::pthread_sigmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
-            libc::alarm(PATIENCE);
+            let _ = PATIENCE;
             let mut rest = line;
             while !rest.is_empty() {
                 let n = libc::write(2, rest.as_ptr().cast(), rest.len());
