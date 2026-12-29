@@ -28,6 +28,13 @@ how to call it. The same applies to other imported functions (#1618).
   keeps one. A program linked with the musl runtime got 0 there with the
   words marked as not answered, while `fs_stat_at` answered it. Nothing
   changes on glibc, macOS or Windows.
+- **`os_signal_raise` acts before it returns, always** (#1536,
+  `[os.signal.raise]`). A program can be started with a signal blocked. Its
+  raise of that signal then went another way: a poll right after could
+  answer 0 though the program listens, and a signal it does not listen for
+  waited for ever. Now the raise unblocks that one signal on the calling
+  thread while it sends it. A stop signal that nobody listens for therefore
+  stops the program inside the call, blocked or not.
 
 ## 0.2.49 — 2026-12-29
 
