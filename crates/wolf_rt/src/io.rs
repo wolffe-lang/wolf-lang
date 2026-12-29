@@ -385,11 +385,18 @@ pub extern "C" fn __wolf_rt_print_end(stream: i64) {
         }
         Some(core::mem::take(&mut l.buf))
     });
-    if let Ok(Some(bytes)) = done
-        && !bytes.is_empty()
-    {
-        write_locked(stream, &bytes);
+    if let Ok(done) = done {
+        let Some(bytes) = done else {
+            return;
+        };
+        if !bytes.is_empty() {
+            write_locked(stream, &bytes);
+        }
     }
+    // wolf-lang#1641: the write may have waited for a reader. The line is
+    // whole and out, so a killed task leaves here.
+    // SAFETY: the shim's last step; the line's buffer is dropped above.
+    unsafe { crate::leave_if_killed() };
 }
 
 /// Every byte compiled wolf code prints goes through here: appended to

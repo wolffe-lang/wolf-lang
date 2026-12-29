@@ -186,6 +186,17 @@ pub(crate) fn release_live() {
 /// (a binary that never opens a scope never touches it).
 static REGISTRY: OnceLock<Mutex<Vec<Weak<ScopeInner>>>> = OnceLock::new();
 
+/// Whether this process has ever killed a scope: what every call that lets
+/// a killed task leave asks first, so a program that kills nothing pays one
+/// load and a branch there and never walks a scope chain (wolf-lang#1641).
+/// It is set before the scope's own flag, so whoever sees that sees this.
+static ANY_KILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[inline]
+pub(crate) fn any_kill() -> bool {
+    ANY_KILL.load(SeqCst)
+}
+
 impl ScopeInner {
     /// Open a scope. `parent` is the creating task's scope, if any.
     pub fn new(name: &str, parent: Option<&Arc<ScopeInner>>) -> Arc<ScopeInner> {
@@ -293,6 +304,7 @@ impl ScopeInner {
     /// the proc layer calls this — there is no task-level kill in the
     /// language.
     pub fn kill(&self) {
+        ANY_KILL.store(true, SeqCst);
         self.killed.store(true, SeqCst);
         self.cancel();
     }

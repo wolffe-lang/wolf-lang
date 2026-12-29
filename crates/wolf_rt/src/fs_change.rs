@@ -120,6 +120,15 @@ pub unsafe extern "C" fn __wolf_rt_fs_set_mode(pp: i64, pl: i64, mode: i64) -> i
 /// A valid str pair.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_open_perm(pp: i64, pl: i64, open: i64, mode: i64) -> i64 {
+    let r = unsafe { fs_open_perm_waits(pp, pl, open, mode) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_open_perm`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_open_perm_waits(pp: i64, pl: i64, open: i64, mode: i64) -> i64 {
     os_error_clear();
     let Some(mut opts) = open_options(open) else {
         return -fs_code::INVALID;

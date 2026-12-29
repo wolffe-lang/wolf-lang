@@ -180,7 +180,18 @@ unsafe fn tidy(f: &mut Frame) {
 /// Called only from a runtime call compiled code made directly (an
 /// `extern "C"` shim), as its last step: nothing in the calling frame
 /// may still need dropping, because the frame is discarded.
+#[inline]
 pub(crate) unsafe fn leave_if_killed() {
+    if super::scope::any_kill() {
+        // SAFETY: the caller's contract, passed on; this frame holds
+        // nothing that is to be dropped.
+        unsafe { leave_here_if_killed() }
+    }
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn leave_here_if_killed() {
     let fp = CURRENT.with(Cell::get);
     if fp.is_null() {
         return;

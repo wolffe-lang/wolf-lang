@@ -34,6 +34,15 @@ use crate::str::{ambient_copy, view, write_pair};
 /// `os_error()`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_fs_sync(fd: i64) -> i64 {
+    let r = fs_sync_waits(fd);
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_sync`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+fn fs_sync_waits(fd: i64) -> i64 {
     os_error_clear();
     let Some(f) = dup_of(fd) else {
         return fs_code::IO;
@@ -62,6 +71,15 @@ pub extern "C" fn __wolf_rt_fs_sync(fd: i64) -> i64 {
 /// A valid str pair.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_sync_dir(pp: i64, pl: i64) -> i64 {
+    let r = unsafe { fs_sync_dir_waits(pp, pl) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_sync_dir`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_sync_dir_waits(pp: i64, pl: i64) -> i64 {
     os_error_clear();
     let path = unsafe { view(pp, pl) };
     sync_dir(path)

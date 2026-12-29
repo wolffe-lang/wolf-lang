@@ -141,6 +141,15 @@ pub unsafe extern "C" fn __wolf_rt_fs_open_at(
     open: i64,
     perm: i64,
 ) -> i64 {
+    let r = unsafe { fs_open_at_waits(dir, np, nl, open, perm) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_open_at`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_open_at_waits(dir: i64, np: i64, nl: i64, open: i64, perm: i64) -> i64 {
     os_error_clear();
     let Some((mode, nofollow, directory)) = open_word(open) else {
         return -fs_code::INVALID;

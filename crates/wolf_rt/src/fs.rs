@@ -324,6 +324,15 @@ unsafe fn write_text_from(out: i64, bytes: &[u8]) -> i64 {
 /// A valid str pair; `out` must address 16 writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_read_text(pp: i64, pl: i64, out: i64) -> i64 {
+    let r = unsafe { fs_read_text_waits(pp, pl, out) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_read_text`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_read_text_waits(pp: i64, pl: i64, out: i64) -> i64 {
     os_error_clear();
     let path = unsafe { view(pp, pl) };
     match std::fs::read(path) {
@@ -339,6 +348,15 @@ pub unsafe extern "C" fn __wolf_rt_fs_read_text(pp: i64, pl: i64, out: i64) -> i
 /// Both pairs must be valid str pairs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_write_text(pp: i64, pl: i64, cp: i64, cl: i64) -> i64 {
+    let r = unsafe { fs_write_text_waits(pp, pl, cp, cl) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_write_text`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_write_text_waits(pp: i64, pl: i64, cp: i64, cl: i64) -> i64 {
     os_error_clear();
     let (path, contents) = unsafe { (view(pp, pl), view(cp, cl)) };
     match std::fs::write(path, contents.as_bytes()) {
@@ -457,6 +475,15 @@ pub(crate) fn open_path(opts: &std::fs::OpenOptions, path: &str) -> std::io::Res
 /// A valid str pair.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_open(pp: i64, pl: i64, mode: i64) -> i64 {
+    let r = unsafe { fs_open_waits(pp, pl, mode) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_open`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_open_waits(pp: i64, pl: i64, mode: i64) -> i64 {
     os_error_clear();
     let path = unsafe { view(pp, pl) };
     let Some(opts) = open_options(mode) else {
@@ -506,6 +533,15 @@ pub(crate) fn open_code(e: &std::io::Error, mode: i64) -> i64 {
 /// `out` must address 16 writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_read(fd: i64, max: i64, out: i64) -> i64 {
+    let r = unsafe { fs_read_waits(fd, max, out) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_read`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_read_waits(fd: i64, max: i64, out: i64) -> i64 {
     os_error_clear();
     // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 read the descriptor itself.
     if is_std(fd) {
@@ -559,6 +595,15 @@ pub unsafe extern "C" fn __wolf_rt_fs_read(fd: i64, max: i64, out: i64) -> i64 {
 /// A valid str pair.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_write(fd: i64, sp: i64, sl: i64) -> i64 {
+    let r = unsafe { fs_write_waits(fd, sp, sl) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_write`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_write_waits(fd: i64, sp: i64, sl: i64) -> i64 {
     os_error_clear();
     let s = unsafe { view(sp, sl) };
     // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 write the descriptor itself.
@@ -696,6 +741,15 @@ pub unsafe extern "C" fn __wolf_rt_fs_exists(pp: i64, pl: i64) -> i64 {
 /// A valid str pair; `out` must address 8 writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_read_bytes(pp: i64, pl: i64, out: i64) -> i64 {
+    let r = unsafe { fs_read_bytes_waits(pp, pl, out) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_read_bytes`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_read_bytes_waits(pp: i64, pl: i64, out: i64) -> i64 {
     os_error_clear();
     let path = unsafe { view(pp, pl) };
     match std::fs::read(path) {
@@ -717,6 +771,15 @@ pub unsafe extern "C" fn __wolf_rt_fs_read_bytes(pp: i64, pl: i64, out: i64) -> 
 /// A valid str pair; `hdr` a live `List[byte]` header.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_write_bytes(pp: i64, pl: i64, hdr: i64) -> i64 {
+    let r = unsafe { fs_write_bytes_waits(pp, pl, hdr) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_write_bytes`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_write_bytes_waits(pp: i64, pl: i64, hdr: i64) -> i64 {
     os_error_clear();
     let path = unsafe { view(pp, pl) };
     let Some(bytes) = (unsafe { byte_elems(hdr) }) else {
@@ -739,6 +802,15 @@ pub unsafe extern "C" fn __wolf_rt_fs_write_bytes(pp: i64, pl: i64, hdr: i64) ->
 /// `out` must address 8 writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_read_chunk(fd: i64, max: i64, out: i64) -> i64 {
+    let r = unsafe { fs_read_chunk_waits(fd, max, out) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_read_chunk`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_read_chunk_waits(fd: i64, max: i64, out: i64) -> i64 {
     os_error_clear();
     // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 read the descriptor itself,
     // outside the table lock (a pipe parks the read).
@@ -795,6 +867,15 @@ pub unsafe extern "C" fn __wolf_rt_fs_read_chunk(fd: i64, max: i64, out: i64) ->
 /// `hdr` must be a live `List[byte]` header.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_write_chunk(fd: i64, hdr: i64) -> i64 {
+    let r = unsafe { fs_write_chunk_waits(fd, hdr) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_write_chunk`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_write_chunk_waits(fd: i64, hdr: i64) -> i64 {
     os_error_clear();
     let Some(bytes) = (unsafe { byte_elems(hdr) }) else {
         return fs_code::INVALID;
@@ -1987,6 +2068,15 @@ fn copy_once(src_fd: i64, dst_fd: i64, s: &File, d: &File, n: usize) -> Result<u
 /// `out` must address 8 writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_copy_chunk(src: i64, dst: i64, max: i64, out: i64) -> i64 {
+    let r = unsafe { fs_copy_chunk_waits(src, dst, max, out) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_fs_copy_chunk`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn fs_copy_chunk_waits(src: i64, dst: i64, max: i64, out: i64) -> i64 {
     os_error_clear();
     let s = match copy_side(src) {
         Err(e) => return code_of(&e),
@@ -2080,6 +2170,15 @@ pub unsafe extern "C" fn __wolf_rt_fs_rename(fp: i64, fl: i64, tp: i64, tl: i64)
 /// `out` must address 16 writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_read_line(out: i64) -> i64 {
+    let r = unsafe { read_line_waits(out) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// [`__wolf_rt_read_line`]'s body. It may wait for the host, so a killed task
+/// leaves in the shim, not here (wolf-lang#1641).
+unsafe fn read_line_waits(out: i64) -> i64 {
     os_error_clear();
     let mut line = Vec::new();
     let stdin = std::io::stdin();
