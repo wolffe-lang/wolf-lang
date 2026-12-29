@@ -2533,7 +2533,9 @@ impl<'t> Machine<'t> {
                 let mut fields = payload_capacity!(2);
                 fields.push(("0".to_string(), key.value()));
                 fields.push(("1".to_string(), value.clone()));
-                items.push(Value::Struct { fields: fields.into() });
+                items.push(Value::Struct {
+                    fields: fields.into(),
+                });
             }
             items
         }
@@ -2564,18 +2566,15 @@ impl<'t> Machine<'t> {
 
     /// Reserve a known-size result before writing into it. The existing
     /// cumulative/region charge is still explicit at the operation site.
-    fn build_text(
-        &self,
-        len: usize,
-        span: Span,
-        write: impl FnOnce(&mut String),
-    ) -> E<Value> {
+    fn build_text(&self, len: usize, span: Span, write: impl FnOnce(&mut String)) -> E<Value> {
         let stop = |err| Self::shadow_stop(err, span);
         self.owned_backing.check_text(len).map_err(stop)?;
         let mut out = String::new();
         out.try_reserve_exact(len)
             .map_err(|_| stop(shadow_backing::Error::Host))?;
-        self.owned_backing.check_text(out.capacity()).map_err(stop)?;
+        self.owned_backing
+            .check_text(out.capacity())
+            .map_err(stop)?;
         write(&mut out);
         debug_assert_eq!(out.len(), len);
         let text = Text::from(out);
@@ -3030,7 +3029,8 @@ impl<'t> Machine<'t> {
                     fields: vec![
                         ("0".to_string(), Value::Int(old)),
                         ("1".to_string(), Value::Bool(matched)),
-                    ].into(),
+                    ]
+                    .into(),
                 }));
             }
             _ => {
@@ -5286,7 +5286,9 @@ impl<'t> Machine<'t> {
 
     fn eval_expr(&mut self, e: &'t GreenNode) -> E<Flow> {
         self.tick(e.span)?;
-        let mut flow = self.eval_expr_after_tick(e).map_err(|stop| stop.at(e.span))?;
+        let mut flow = self
+            .eval_expr_after_tick(e)
+            .map_err(|stop| stop.at(e.span))?;
         if let Flow::Val(v) | Flow::Return(v) | Flow::Err(v, _) = &mut flow {
             self.account_owned_value(v, e.span)?;
         }
@@ -5447,7 +5449,10 @@ impl<'t> Machine<'t> {
                         i
                     };
                     if let Some(octets) = view {
-                        let Some(b) = usize::try_from(i).ok().and_then(|i| octets.as_bytes().get(i)) else {
+                        let Some(b) = usize::try_from(i)
+                            .ok()
+                            .and_then(|i| octets.as_bytes().get(i))
+                        else {
                             return self.trap("bounds", "mem.ub.defined", isp);
                         };
                         return Ok(Flow::Val(Value::Byte(*b)));
@@ -5472,7 +5477,9 @@ impl<'t> Machine<'t> {
                     let v = val!(self.eval_bound_value(elem));
                     push_payload!(fields, (format!("{i}"), v));
                 }
-                Ok(Flow::Val(Value::Struct { fields: fields.into() }))
+                Ok(Flow::Val(Value::Struct {
+                    fields: fields.into(),
+                }))
             }
             // `[a, b, c]` (s158, `[type.list.lit.value]`): elements
             // left to right, once each, then a fresh list minted into
@@ -5521,7 +5528,9 @@ impl<'t> Machine<'t> {
                         push_payload!(fields, (name, fv));
                     }
                 }
-                Ok(Flow::Val(Value::Struct { fields: fields.into() }))
+                Ok(Flow::Val(Value::Struct {
+                    fields: fields.into(),
+                }))
             }
             SyntaxKind::IfExpr => self.eval_if(e),
             SyntaxKind::MatchExpr => self.eval_match(e),
@@ -10315,7 +10324,8 @@ impl<'t> Machine<'t> {
                                 fields: vec![
                                     ("0".to_string(), Value::Int(h)),
                                     ("1".to_string(), Value::Int(h + 1)),
-                                ].into(),
+                                ]
+                                .into(),
                             }))
                         }
                     }
@@ -11055,7 +11065,8 @@ impl<'t> Machine<'t> {
                                 ("0".to_string(), Value::Int(pid)),
                                 ("1".to_string(), Value::Int(uid)),
                                 ("2".to_string(), Value::Int(gid)),
-                            ].into(),
+                            ]
+                            .into(),
                         })),
                         Err(e) => {
                             fs_host_error(&e);
@@ -11535,7 +11546,8 @@ impl<'t> Machine<'t> {
             fields: vec![
                 ("0".to_string(), Value::List(id)),
                 ("1".to_string(), Value::Int(meaning)),
-            ].into(),
+            ]
+            .into(),
         }))
     }
 
@@ -12112,7 +12124,8 @@ impl<'t> Machine<'t> {
                         fields: vec![
                             ("0".to_string(), Value::Int(rh)),
                             ("1".to_string(), Value::Int(rh + 1)),
-                        ].into(),
+                        ]
+                        .into(),
                     }))
                 }
             },
@@ -12585,7 +12598,8 @@ impl<'t> Machine<'t> {
                     fields: vec![
                         ("0".to_string(), Value::Int(pid)),
                         ("1".to_string(), Value::Int(st)),
-                    ].into(),
+                    ]
+                    .into(),
                 })),
                 Err(t) => Ok(tag(t)),
             },
@@ -12595,7 +12609,8 @@ impl<'t> Machine<'t> {
                         fields: vec![
                             ("0".to_string(), Value::Int(h)),
                             ("1".to_string(), Value::Int(st)),
-                        ].into(),
+                        ]
+                        .into(),
                     })),
                     Err(t) => Ok(tag(t)),
                 }
@@ -12683,7 +12698,8 @@ impl<'t> Machine<'t> {
                             fields: vec![
                                 ("0".to_string(), Value::Int(rows)),
                                 ("1".to_string(), Value::Int(cols)),
-                            ].into(),
+                            ]
+                            .into(),
                         })),
                         Err(t) => Ok(tag(t)),
                     };
@@ -12766,7 +12782,8 @@ impl<'t> Machine<'t> {
                                 fields: vec![
                                     ("0".to_string(), Value::Int(mh)),
                                     ("1".to_string(), Value::Int(mh + 1)),
-                                ].into(),
+                                ]
+                                .into(),
                             }))
                         }
                         Err((t, n)) => {
@@ -13432,7 +13449,8 @@ impl<'t> Machine<'t> {
                         fields: vec![
                             ("0".to_string(), Value::Int(i)),
                             ("1".to_string(), Value::Int(m)),
-                        ].into(),
+                        ]
+                        .into(),
                     })
                 };
                 let end = u64::try_from(deadline)
@@ -13658,7 +13676,8 @@ impl<'t> Machine<'t> {
                     fields: vec![
                         ("0".to_string(), Value::Int(lo)),
                         ("1".to_string(), Value::Int(hi)),
-                    ].into(),
+                    ]
+                    .into(),
                 })),
                 None => Ok(tag("unsupported")),
             },
@@ -13692,7 +13711,8 @@ impl<'t> Machine<'t> {
                         fields: vec![
                             ("0".to_string(), Value::Int(user)),
                             ("1".to_string(), Value::Int(system)),
-                        ].into(),
+                        ]
+                        .into(),
                     })),
                     Err(errno) => {
                         FS_HOST_ERROR.with(|c| c.set(errno));
@@ -13705,7 +13725,8 @@ impl<'t> Machine<'t> {
                     fields: vec![
                         ("0".to_string(), Value::Int(soft)),
                         ("1".to_string(), Value::Int(hard)),
-                    ].into(),
+                    ]
+                    .into(),
                 })),
                 None => Ok(tag("unsupported")),
             },
@@ -16344,7 +16365,10 @@ impl<'t> Machine<'t> {
                                         return self
                                             .refuse("List.get with a non-int index", e.span);
                                     };
-                                    match usize::try_from(i).ok().and_then(|i| octets.as_bytes().get(i)) {
+                                    match usize::try_from(i)
+                                        .ok()
+                                        .and_then(|i| octets.as_bytes().get(i))
+                                    {
                                         Some(b) => Ok(Flow::Val(Value::Byte(*b))),
                                         None => none(),
                                     }
@@ -17087,7 +17111,8 @@ impl<'t> Machine<'t> {
                         // bytes exist, as `+` does, so a build the cap
                         // will not admit is refused before the host
                         // allocates it.
-                        let overflow = || Self::shadow_stop(shadow_backing::Error::Overflow, e.span);
+                        let overflow =
+                            || Self::shadow_stop(shadow_backing::Error::Overflow, e.span);
                         let n = usize::try_from(*n).map_err(|_| overflow())?;
                         let len = s.len().checked_mul(n).ok_or_else(overflow)?;
                         let modeled = Self::text_len_add(len, 16, e.span)?;

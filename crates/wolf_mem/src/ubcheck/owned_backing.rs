@@ -174,7 +174,10 @@ pub(super) struct Slots<T> {
 
 impl<T> From<Vec<T>> for Slots<T> {
     fn from(items: Vec<T>) -> Self {
-        Self { items, charge: None }
+        Self {
+            items,
+            charge: None,
+        }
     }
 }
 
@@ -197,7 +200,8 @@ impl<T> Slots<T> {
 
     pub(super) fn account(&mut self, meter: &Meter, extra: u64) -> Result<(), Error> {
         if self.charge.is_none() {
-            let bytes = shadow_backing::sum([shadow_backing::extent::<T>(self.capacity())?, extra])?;
+            let bytes =
+                shadow_backing::sum([shadow_backing::extent::<T>(self.capacity())?, extra])?;
             self.charge = Some(meter.acquire(bytes)?);
         }
         Ok(())
@@ -236,7 +240,10 @@ impl<T> IntoIterator for Slots<T> {
     type Item = T;
     type IntoIter = IntoSlots<T>;
     fn into_iter(self) -> Self::IntoIter {
-        IntoSlots { values: self.items.into_iter(), _charge: self.charge }
+        IntoSlots {
+            values: self.items.into_iter(),
+            _charge: self.charge,
+        }
     }
 }
 
