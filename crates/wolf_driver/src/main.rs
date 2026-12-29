@@ -1040,46 +1040,49 @@ impl BuildOpts {
 /// first diagnostic away.
 const DEFAULT_ERROR_LIMIT: usize = 25;
 
-/// Render at most `limit` diagnostics, then say how many were held
-/// back and how to see them. `limit == 0` means no cap.
+/// Render at most `limit` diagnostics, with errors taking the available
+/// slots before warnings and the order within each severity preserved.
+/// `limit == 0` renders everything in the original order.
 fn report_capped(
     sources: &Sources,
     diags: &[Diagnostic],
     limit: usize,
     opts: RenderOptions,
 ) -> String {
+    use wolf_diag::Severity;
+
     let mut reporter = HumanReporter::new(sources, opts);
-    let shown = if limit == 0 {
-        diags.len()
-    } else {
-        limit.min(diags.len())
-    };
-    for d in &diags[..shown] {
+    if limit == 0 {
+        for d in diags {
+            reporter.report(d);
+        }
+        return reporter.take_output();
+    }
+
+    let errors = diags.iter().filter(|d| d.severity == Severity::Error);
+    let warnings = diags.iter().filter(|d| d.severity == Severity::Warning);
+    let mut ordered = errors.chain(warnings);
+    let shown = limit.min(diags.len());
+    for d in ordered.by_ref().take(shown) {
         reporter.report(d);
     }
     let mut out = reporter.take_output();
     if shown < diags.len() {
-        let held = diags.len() - shown;
-        let errors = diags[shown..]
-            .iter()
-            .filter(|d| d.severity == wolf_diag::Severity::Error)
-            .count();
+        let errors = ordered.filter(|d| d.severity == Severity::Error).count();
+        let warnings = diags.len() - shown - errors;
         out.push_str(&format!(
-            "... and {held} more diagnostic{} ({errors} error{}) not shown. \
-             Fix the first one — later reports are often echoes of it; \
-             `--error-limit=0` prints them all.\n",
-            if held == 1 { "" } else { "s" },
+            "{errors} more error{} and {warnings} more warning{} are not shown. \
+             Run with `--error-limit=0` to see them all.\n",
             if errors == 1 { "" } else { "s" },
+            if warnings == 1 { "" } else { "s" },
         ));
     }
     out
 }
 
-/// The code the compile-failure footer names (#249): the first
-/// ERROR-severity diagnostic in the report the reader just saw, falling
-/// back to the first diagnostic of any severity. Report order is the
-/// slice order [`report_capped`] renders, so this is literally the code
-/// at the top of the reader's screen.
+/// The code the compile-failure footer names (#249): the first error
+/// in the report's source order, falling back to the first diagnostic
+/// of any severity. A capped report puts that error first.
 fn first_reported_code(diags: &[Diagnostic]) -> Option<wolf_diag::Code> {
     diags
         .iter()
