@@ -293,7 +293,7 @@ fn e0403_selected_function_points_to_the_declaration() {
         (
             &["clock"],
             "local.lu",
-            "pub fn local(n: int) -> int { n }\n",
+            "/// Return the local reading.\npub fn local(n: int) -> int { adjust(n) }\nfn adjust(n: int) -> int { n + 1 }\n",
         ),
         (
             &[],
