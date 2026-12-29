@@ -1907,7 +1907,9 @@ mod sys {
             let mut was: libc::sigset_t = std::mem::zeroed();
             libc::sigemptyset(&mut one);
             libc::sigaddset(&mut one, sig);
-            if libc::pthread_sigmask(libc::SIG_UNBLOCK, &one, &mut was) != 0 {
+            let mut all: libc::sigset_t = std::mem::zeroed();
+            libc::sigfillset(&mut all);
+            if libc::pthread_sigmask(libc::SIG_UNBLOCK, &all, &mut was) != 0 {
                 return sig_code::IO;
             }
             let rc = libc::raise(sig);
