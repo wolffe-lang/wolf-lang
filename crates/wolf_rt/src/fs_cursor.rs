@@ -642,7 +642,9 @@ mod tests {
             let rec = crate::list::i64_elems(out[0]).unwrap().to_vec();
             assert_eq!(
                 rec,
-                crate::fs::stat_record(&fm).unwrap().to_vec(),
+                crate::fs::path_record(&d.join("moved/f").display().to_string(), false)
+                    .unwrap()
+                    .unwrap(),
                 "the path's record"
             );
             assert_eq!(
