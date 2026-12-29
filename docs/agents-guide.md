@@ -1,8 +1,8 @@
 # An agent's guide to writing good wolf
 
 This guide is for a model (or a person) about to write wolf. Read it before
-the first line. It is current at **wolf 0.2.48**, **lupin 0.1.64** and the
-standard library bundled in the 0.2.48 archive (wolf-std `20e8daba`). No
+the first line. It is current at **wolf 0.2.49**, **lupin 0.1.64** and the
+standard library bundled in the 0.2.49 archive (wolf-std `20e8daba`). No
 model has seen much wolf in training, so what you think you remember about
 it is probably a guess; this file is what the released toolchain actually
 does.
@@ -18,7 +18,7 @@ does.
 - The check is [`agents-guide-check.sh`](agents-guide-check.sh) beside this
   file. Each release runs it with that release's archives before the tag,
   and moves the version line above. At 0.2.47 it ran on macOS arm64.
-  The 0.2.48 archive check is required before its tag; the version line
+  The archive check is required before each tag; the version line
   alone is not evidence that the new archive passed.
 
 ```sh
@@ -1348,6 +1348,40 @@ refused
 
 lupin declines every wait that would reach the host, and says so. `os_fork`
 answers `busy` while any task is live.
+
+Use `net_connect_start(addr, port_number)` to start a TCP connect without
+waiting. Pass one numeric address, not a name or an address with the port
+attached. Wait for the started handle with `net_wait`, then call
+`net_connect_finish(fd)`: `busy` means it is still in flight. After success
+use the same handle as a stream. Close it after use or failure. Linux and
+macOS serve these calls; Windows reports `unsupported` for a start.
+The paired lupin does not have the two builtins. A hostname is `invalid`,
+and finishing a number no start returned gives `io`:
+
+```wolf lupin=unsupported
+fn main() {
+    let fd = net_connect_start("localhost", 80) else |e| {
+        print("{e}")
+        net_connect_finish(1000000) else |e| {
+            print("{e}")
+        }
+        return
+    }
+    net_close(fd) else |_| {}
+}
+```
+
+```output
+invalid
+io
+```
+
+Use `env_vars_bytes()` when ordering or non-UTF-8 entries matter, and
+`os_spawn_env` to give only one child an environment and starting directory.
+On Linux and macOS, `os_cpu_self`, `os_cpu_children` and `os_cpu_thread`
+report user and system processor time in microseconds. Use `f64_bits` and
+`f64_from_bits` directly to retain a NaN's sign and payload: the bundled
+`std.math.float` helpers predate them.
 
 ## Writing a command-line program
 
