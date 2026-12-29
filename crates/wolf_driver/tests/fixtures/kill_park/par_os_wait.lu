@@ -1,0 +1,40 @@
+//! member: false
+//! wolf-lang#1641 (`[conc.proc.kill]` step 1, `[conc.task.par]`) —
+//! the elements of a `par` wait for children that sleep 2 s. No kill can
+//! end that wait (wolf-lang#901), so the kill is `slow`; nothing runs on
+//! once the children have ended.
+//! The clause: the killed proc runs no further user code, so nothing it
+//! would print after the park appears; the join answers `killed`.
+
+fn parked() -> int {
+    let ys = [1, 2].par(fn(x) {
+        let h = os_spawn(["sleep", "2"]) else |_| { return 0 }
+        let s = os_wait_status(h) else |_| {
+            print("else-arm-ran")
+            0
+        }
+        print("element-ran-on {s}")
+        x
+    })
+    print("after-par-ran {ys.len}")
+    0
+}
+
+fn main() -> !int {
+    let w = spawn proc parked()
+    time_sleep_ms(300)
+    let t0 = time_now_ms()
+    w.kill()
+    let dt = time_now_ms() - t0
+    var how = "normal"
+    let _v = w.join() else |e| match e {
+        killed => { how = "killed"; 0 },
+        cancelled => { how = "cancelled"; 0 },
+        error => { how = "error"; 0 },
+        fault => { how = "fault"; 0 },
+    }
+    time_sleep_ms(100)
+    let slow = if dt >= 1000 then "slow" else "prompt"
+    print("join: {how}; kill {slow}")
+    0
+}

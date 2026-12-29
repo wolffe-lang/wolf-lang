@@ -590,4 +590,33 @@ mod tests {
             2
         );
     }
+
+    /// wolf-lang#1641: compiled code entered from a Rust task's body is never
+    /// unwound: a kill leaves it as it leaves any compiled task.
+    #[test]
+    fn a_compiled_entry_below_a_rust_body_leaves() {
+        use super::super as task;
+        if !arch::LEAVES {
+            return;
+        }
+        unsafe extern "C" fn waits(_: *mut c_void) -> i64 {
+            let ch = task::chan::__wolf_rt_chan_new(0);
+            let mut v = 0u64;
+            // SAFETY: a live channel and a writable word.
+            unsafe { task::chan::__wolf_rt_chan_recv(ch, &raw mut v) };
+            1
+        }
+        static CAME_BACK: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+        let p = task::spawn_proc("rust body", |_| {
+            // SAFETY: an entry that takes no environment.
+            let t = unsafe { run_compiled(waits, std::ptr::null_mut()) };
+            CAME_BACK.store(t, std::sync::atomic::Ordering::SeqCst);
+            task::ProcOutcome::Value(0)
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(task::kill(p).is_ok());
+        assert_eq!(task::join(p), Ok(task::ProcExit::Killed));
+        let t = CAME_BACK.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(t, task::conc_abi::CANCEL_TAG);
+    }
 }

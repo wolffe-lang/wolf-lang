@@ -1,0 +1,40 @@
+//! member: false
+//! wolf-lang#1641 (`[conc.proc.kill]` step 3, `[conc.task.par]`) —
+//! what the elements of a killed `par` had allocated goes with the proc's
+//! regions: after 200 kills the program holds what it held after 20.
+
+fn parked() -> int {
+    let ch = channel[int](0)
+    let ys = [1, 2, 3, 4].par(fn(x) {
+        var mine = List[int]()
+        for i in 0..2000 { (mut mine).push(i * x) }
+        let v = ch.recv() else |_| { 0 }
+        v + mine.len
+    })
+    ys.len
+}
+
+fn rounds(n: int) -> int {
+    var killed_ones = 0
+    for i in 0..n {
+        let w = spawn proc parked()
+        time_sleep_ms(3)
+        w.kill()
+        let _v = w.join() else |e| match e {
+            killed => { killed_ones += 1; 0 },
+            cancelled => 0,
+            error => 0,
+            fault => 0,
+        }
+    }
+    killed_ones
+}
+
+fn main() -> !int {
+    let first = rounds(20)
+    let held = live_region_bytes()
+    let then = rounds(180)
+    let more = live_region_bytes() - held
+    print("killed {first + then}; grown by less than 64 kB: {more < 65536}")
+    0
+}

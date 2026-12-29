@@ -1,0 +1,42 @@
+//! member: false
+//! wolf-lang#1641 (`[conc.proc.kill]` step 1, `[conc.task.par]`) —
+//! one element traps while the others wait on a channel. The fault ends
+//! the proc as a kill does, and no other element runs on; the join answers
+//! `fault`, and the program lives.
+//! The clause: the killed proc runs no further user code, so nothing it
+//! would print after the park appears; the join answers `killed`.
+
+fn parked() -> int {
+    let ch = channel[int](0)
+    let none = List[int]()
+    let ys = [1, 2, 3, 4].par(fn(x) {
+        if x == 4 {
+            time_sleep_ms(100)
+            return none[x]
+        }
+        let v = ch.recv() else |_| { x }
+        print("element-ran-on")
+        v
+    })
+    print("after-par-ran {ys.len}")
+    0
+}
+
+fn main() -> !int {
+    let w = spawn proc parked()
+    time_sleep_ms(300)
+    let t0 = time_now_ms()
+    w.kill()
+    let dt = time_now_ms() - t0
+    var how = "normal"
+    let _v = w.join() else |e| match e {
+        killed => { how = "killed"; 0 },
+        cancelled => { how = "cancelled"; 0 },
+        error => { how = "error"; 0 },
+        fault => { how = "fault"; 0 },
+    }
+    time_sleep_ms(100)
+    let slow = if dt >= 1000 then "slow" else "prompt"
+    print("join: {how}; kill {slow}")
+    0
+}

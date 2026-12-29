@@ -40,7 +40,7 @@ fn wolf() -> &'static str {
     lane_exit::wolf()
 }
 
-const ISSUE: &str = "wolf-lang#683";
+const ISSUE: &str = "wolf-lang#683, wolf-lang#1641";
 
 const PROMPT: &str = "join: killed; kill prompt\n";
 
@@ -69,7 +69,23 @@ const ROWS: &[(&str, &str, &str)] = &[
         "join: killed; kill slow\n",
         "after-park-ran 0\njoin: normal; kill prompt\n",
     ),
+    ("par_recv", PROMPT, PROMPT),
+    ("par_sleep", PROMPT, PROMPT),
+    ("par_nested", PROMPT, PROMPT),
+    ("par_in_task", PROMPT, PROMPT),
+    ("par_net_read", PROMPT, PROMPT),
+    ("par_lock", PROMPT, PROMPT),
+    (
+        "par_os_wait",
+        "join: killed; kill slow\n",
+        "element-ran-on 0\nelement-ran-on 0\njoin: killed; kill prompt\n",
+    ),
+    ("par_fault", FAULT, FAULT),
+    ("par_memory", MEMORY, MEMORY),
 ];
+
+const FAULT: &str = "join: fault; kill prompt\n";
+const MEMORY: &str = "killed 200; grown by less than 64 kB: true\n";
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -237,6 +253,15 @@ site!(a_procs_join, "proc_join");
 site!(a_scope_join, "scope_join");
 site!(a_when_acquisition, "when_acquire");
 site!(os_wait_leaves_when_the_child_ends, "os_wait");
+site!(a_par_over_a_receive, "par_recv");
+site!(a_par_over_a_sleep, "par_sleep");
+site!(a_par_in_a_par, "par_nested");
+site!(a_par_in_a_task, "par_in_task");
+site!(a_par_over_sockets, "par_net_read");
+site!(a_par_that_wants_a_file_lock, "par_lock");
+site!(a_par_over_children, "par_os_wait");
+site!(a_par_with_a_fault, "par_fault");
+site!(what_a_killed_par_held_is_freed, "par_memory");
 
 /// Every fixture has a row and every row a fixture.
 #[test]

@@ -1,0 +1,45 @@
+//! member: false
+//! wolf-lang#1641 (`[conc.proc.kill]` step 1, `[conc.task.par]`) —
+//! the elements of a `par` want a file lock that `main` holds. `fs_lock`
+//! never waits, it answers `busy`, so each asks again after a sleep.
+//! The clause: the killed proc runs no further user code, so nothing it
+//! would print after the park appears; the join answers `killed`.
+
+fn wants(x: int) -> int {
+    let fd = fs_open("held") else |_| { return 0 }
+    for i in 0..30 {
+        var got = true
+        fs_lock(fd, 2) else |_| { got = false }
+        if got { break }
+        time_sleep_ms(100)
+    }
+    print("element-ran-on")
+    x
+}
+
+fn parked() -> int {
+    let ys = [1, 2].par(fn(x) { wants(x) })
+    print("after-par-ran {ys.len}")
+    0
+}
+
+fn main() -> !int {
+    let held = fs_create("held")?
+    fs_lock(held, 2)?
+    let w = spawn proc parked()
+    time_sleep_ms(300)
+    let t0 = time_now_ms()
+    w.kill()
+    let dt = time_now_ms() - t0
+    var how = "normal"
+    let _v = w.join() else |e| match e {
+        killed => { how = "killed"; 0 },
+        cancelled => { how = "cancelled"; 0 },
+        error => { how = "error"; 0 },
+        fault => { how = "fault"; 0 },
+    }
+    time_sleep_ms(100)
+    let slow = if dt >= 1000 then "slow" else "prompt"
+    print("join: {how}; kill {slow}")
+    0
+}

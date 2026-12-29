@@ -917,6 +917,34 @@ mod par_tests {
         );
     }
 
+    /// wolf-lang#1641: a killed proc's `par` ends where its elements wait.
+    /// None goes on after its wait, and nothing follows the `par`.
+    #[test]
+    fn a_killed_par_runs_nothing_on() {
+        static RAN_ON: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn waits(_: *mut c_void, _: *const u8, _: *mut u8) -> i64 {
+            crate::time::__wolf_rt_time_sleep_ms(400);
+            RAN_ON.fetch_add(1, SeqCst);
+            0
+        }
+        unsafe extern "C" fn body(_: *mut c_void) -> i64 {
+            let src = list_of(8);
+            let mut out = 0i64;
+            // SAFETY: as in the order test.
+            unsafe { __wolf_rt_par32_map(src, 8, waits, std::ptr::null_mut(), 8, &mut out) };
+            RAN_ON.fetch_add(100, SeqCst);
+            0
+        }
+        // SAFETY: an entry that takes no environment.
+        let p =
+            unsafe { super::__wolf_rt_proc_spawn(body, std::ptr::null_mut(), std::ptr::null(), 0) };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(super::kill(p).is_ok());
+        assert_eq!(super::join(p), Ok(super::ProcExit::Killed));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert_eq!(RAN_ON.load(SeqCst), 0, "code of a killed proc ran on");
+    }
+
     /// wolf-lang#1645: a cancel of an enclosing scope is polite, so a `par`
     /// under it computes every element. It used to stop at the 64th of each
     /// part and answer all the same.

@@ -1,0 +1,40 @@
+//! member: false
+//! wolf-lang#1641 (`[conc.proc.kill]` step 1, `[conc.task.par]`) —
+//! the elements of a `par` wait on sockets.
+//! The clause: the killed proc runs no further user code, so nothing it
+//! would print after the park appears; the join answers `killed`.
+
+fn parked(a: int, b: int) -> int {
+    let ys = [a, b].par(fn(s) {
+        let got = net_read(s, 64) else |_| { "the-else-arm-ran" }
+        print("element-ran-on {got}")
+        got.len
+    })
+    print("after-par-ran {ys.len}")
+    0
+}
+
+fn main() -> !int {
+    let l = net_listen("127.0.0.1:0")?
+    let p = net_port(l)?
+    let c1 = net_connect("127.0.0.1:{p}")?
+    let s1 = net_accept(l)?
+    let c2 = net_connect("127.0.0.1:{p}")?
+    let s2 = net_accept(l)?
+    let w = spawn proc parked(s1, s2)
+    time_sleep_ms(300)
+    let t0 = time_now_ms()
+    w.kill()
+    let dt = time_now_ms() - t0
+    var how = "normal"
+    let _v = w.join() else |e| match e {
+        killed => { how = "killed"; 0 },
+        cancelled => { how = "cancelled"; 0 },
+        error => { how = "error"; 0 },
+        fault => { how = "fault"; 0 },
+    }
+    time_sleep_ms(100)
+    let slow = if dt >= 1000 then "slow" else "prompt"
+    print("join: {how}; kill {slow}")
+    0
+}
