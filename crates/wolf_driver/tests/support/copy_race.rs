@@ -19,6 +19,12 @@ pub struct ForkHold {
 
 impl ForkHold {
     pub fn new() -> Self {
+        // The child keeps every descriptor of this process, the runtime's
+        // lock file too when another test thread is building the runtime.
+        // That lock would outlive its owner, and a held program that asks
+        // for it would wait for a release that comes only after it ends.
+        // Once the runtime is ready no thread here takes the lock again.
+        super::lane_exit::runtime();
         let (mut release, child) = UnixStream::pair().unwrap();
         let parent_fd = release.as_raw_fd();
         let task = thread::spawn(move || {
