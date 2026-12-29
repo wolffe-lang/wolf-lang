@@ -4,6 +4,11 @@
 //! thing under test *is* the process boundary: the compiler locates an
 //! importer, talks to it over stdio, and never links a C frontend.
 
+#[cfg(target_os = "linux")]
+#[path = "support/copy_race.rs"]
+mod copy_race;
+mod lane_exit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -84,9 +89,13 @@ fn run_from(exe: PathBuf, args: &[&str], cache: &Path, with_worker: bool) -> Out
 /// toolchain ships a worker), so "no worker anywhere" means moving the
 /// compiler, not just clearing `PATH`.
 fn lonely_wolf(name: &str) -> (PathBuf, PathBuf) {
+    lonely_wolf_during(name, &mut || {})
+}
+
+fn lonely_wolf_during(name: &str, during: &mut dyn FnMut()) -> (PathBuf, PathBuf) {
     let bin = scratch(name);
     let exe = bin.join(if cfg!(windows) { "wolf.exe" } else { "wolf" });
-    std::fs::copy(wolf(), &exe).expect("copies the wolf binary");
+    lane_exit::copy_exe_in_process(&wolf(), &exe, during).expect("copies the wolf binary");
     (bin, exe)
 }
 
@@ -247,6 +256,25 @@ fn a_missing_worker_refuses_by_name() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&cache);
     let _ = std::fs::remove_dir_all(&bin);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_isolated_compiler_starts_while_a_fork_during_placement_waits() {
+    let work = scratch("copy-race");
+    copy_race::held_writer_control(&work);
+    write_header(&work, "h.h", "int f(int x);\n");
+    let mut held = None;
+    let (bin, exe) = lonely_wolf_during("copy-race-bin", &mut || {
+        held = Some(copy_race::ForkHold::new());
+    });
+    let held = held.expect("placement invoked the fork hook");
+    let out = run_from(exe, &["-I", work.to_str().unwrap(), "h.h"], &work, false);
+    drop(held);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(out.stderr.contains("WOLF_CIMPORT_WORKER"), "{}", out.stderr);
+    let _ = std::fs::remove_dir_all(work);
+    let _ = std::fs::remove_dir_all(bin);
 }
 
 /// The demotion ladder, seen from the command line: one cursed
