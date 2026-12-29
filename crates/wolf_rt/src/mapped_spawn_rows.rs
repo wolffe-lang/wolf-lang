@@ -673,38 +673,43 @@ fn every_shape_of_map() {
 }
 
 /// Every source is read before any target is written, also when the number
-/// the runtime holds a source under is itself a target: sixty targets from
-/// the lowest free number up, so the held copies land among them.
+/// the runtime holds a source under is itself a target. The held copies take
+/// sixty free numbers in a row, and the targets are the same sixty: once in
+/// the same order, so that each copy is on its own target, and once in the
+/// other, so that a write lands on a copy still to be read. Alone, for
+/// another test's descriptors would move the copies.
 #[cfg(target_os = "linux")]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "run together, in a process of their own"
-)]
 #[test]
 fn a_source_held_on_a_targets_number_is_not_overwritten() {
-    let ends: Vec<(i64, i64)> = (0..4).map(|_| pipe()).collect();
-    let links: Vec<String> = ends.iter().flat_map(|&(r, w)| [link(r), link(w)]).collect();
-    let sources: Vec<i64> = ends.iter().flat_map(|&(r, w)| [r, w]).collect();
-    let low = {
-        use std::os::fd::AsRawFd as _;
-        i64::from(crate::fs::dup_of(sources[0]).unwrap().as_raw_fd())
-    };
-    let mut map = Vec::new();
-    for i in 0..60 {
-        map.extend([low + i as i64, sources[(i * 5 + 3) % sources.len()]]);
-    }
-    let got = table(&map);
-    for i in 0..60 {
-        assert_eq!(
-            got.get(&(low + i as i64)),
-            Some(&links[(i * 5 + 3) % sources.len()]),
-            "target {}",
-            low + i as i64
-        );
-    }
-    for h in sources {
-        close(h);
-    }
+    alone(
+        module_path!(),
+        "a_source_held_on_a_targets_number_is_not_overwritten",
+        || {
+            let ends: Vec<(i64, i64)> = (0..4).map(|_| pipe()).collect();
+            let links: Vec<String> = ends.iter().flat_map(|&(r, w)| [link(r), link(w)]).collect();
+            let sources: Vec<i64> = ends.iter().flat_map(|&(r, w)| [r, w]).collect();
+            let low = {
+                use std::os::fd::AsRawFd as _;
+                i64::from(crate::fs::dup_of(sources[0]).unwrap().as_raw_fd())
+            };
+            for turned in [false, true] {
+                let target = |i: usize| low + if turned { 59 - i } else { i } as i64;
+                let source = |i: usize| (i * 5 + 3) % sources.len();
+                let map: Vec<i64> = (0..60)
+                    .flat_map(|i| [target(i), sources[source(i)]])
+                    .collect();
+                let got = table(&map);
+                let wrong: Vec<i64> = (0..60)
+                    .filter(|&i| got.get(&target(i)) != Some(&links[source(i)]))
+                    .map(target)
+                    .collect();
+                assert!(wrong.is_empty(), "turned {turned}: targets {wrong:?}");
+            }
+            for h in sources {
+                close(h);
+            }
+        },
+    );
 }
 
 /// Bytes go where the map says: 0 is read to its end, 1 and 2 share one
