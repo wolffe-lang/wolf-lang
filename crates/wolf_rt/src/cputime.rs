@@ -160,6 +160,11 @@ pub unsafe extern "C" fn __wolf_rt_os_cpu_thread(out: i64) -> i64 {
     unsafe { answer(Whose::Thread, out) }
 }
 
+#[allow(dead_code)]
+fn one_more() {
+    std::thread::spawn(|| {});
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
