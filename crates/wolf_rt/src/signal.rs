@@ -1910,7 +1910,7 @@ mod sys {
             if libc::pthread_sigmask(libc::SIG_UNBLOCK, &one, &mut was) != 0 {
                 return sig_code::IO;
             }
-            let rc = libc::raise(sig);
+            let rc = libc::kill(libc::getpid(), sig);
             if libc::sigismember(&was, sig) == 1 {
                 libc::pthread_sigmask(libc::SIG_BLOCK, &one, std::ptr::null_mut());
             }
