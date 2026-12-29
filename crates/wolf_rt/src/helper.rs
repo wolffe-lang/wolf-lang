@@ -83,7 +83,7 @@ pub(crate) fn run<R>(thread: &'static str, body: impl FnOnce() -> R) -> R {
 /// has none.
 #[allow(dead_code)]
 pub(crate) fn program<R>(body: impl FnOnce() -> R) -> R {
-    let _was = Was(PART.replace(Part::Program));
+    let _was = Was(PART.get());
     body()
 }
 
