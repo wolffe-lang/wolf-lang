@@ -386,3 +386,95 @@ fn lupin_agrees_on_the_missing_and_qualified_arguments() {
         assert_eq!(rec["verdict"], verdict, "{rec}");
     }
 }
+
+// A directory is a module. The file named local.lu below contributes a
+// function, not another module. No time, environment or filesystem builtin
+// is needed to reproduce the mistake in #1618.
+#[test]
+fn imported_function_calls_and_module_calls_agree() {
+    for (import, call, value) in [
+        ("use std.clock", "clock.local(7)", 8),
+        ("use std.clock.local", "local(7)", 8),
+        ("use std.clock.local as civil", "civil(7)", 8),
+        ("use std.clock.{local}", "local(7)", 8),
+        ("use std.clock.child", "child.answer()", 42),
+    ] {
+        let dir = Scratch::new("fn-import");
+        let root = dir.path().join("std");
+        let clock = root.join("clock");
+        std::fs::create_dir_all(clock.join("child")).unwrap();
+        std::fs::write(
+            clock.join("local.lu"),
+            "pub fn local(n: int) -> int { next(n) }\npub fn child() -> int { 0 }\n",
+        )
+        .unwrap();
+        std::fs::write(clock.join("clock.lu"), "fn next(n: int) -> int { n + 1 }\n").unwrap();
+        std::fs::write(
+            clock.join("child/another.lu"),
+            "pub fn answer() -> int { 42 }\n",
+        )
+        .unwrap();
+        let entry = dir.path().join("main.lu");
+        std::fs::write(&entry, format!("{import}\nfn main() -> int {{ {call} }}\n")).unwrap();
+        for lane in ["--checked", "--native", "--release"] {
+            if let Some(rec) = record(&entry, lane, Some(&root)) {
+                assert_eq!(rec["verdict"], format!("exit({value})"), "{lane} {import}: {rec}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_imported_function_is_not_a_module() {
+    for (import, call, member, direct, declared) in [
+        ("use std.clock.local", "local.local(7)", "local", "local", "local"),
+        ("use std.clock.{local}", "local.other(7)", "other", "local", "local"),
+        ("use std.clock.local as civil", "civil.read(7)", "read", "civil", "local"),
+        ("use std.clock.identity", "identity.call(7)", "call", "identity", "identity"),
+        ("use std.clock.clear", "clear.bad(7)", "bad", "clear", "clear"),
+    ] {
+        let dir = Scratch::new("fn-not-module");
+        let root = dir.path().join("std");
+        let clock = root.join("clock");
+        std::fs::create_dir_all(&clock).unwrap();
+        std::fs::write(
+            clock.join("local.lu"),
+            "pub fn local(n: int) -> int ! {zone} { n }\n\
+             pub fn identity[T](n: T) -> T { n }\n\
+             pub fn clear(mut n: int) { n = 0 }\n",
+        )
+        .unwrap();
+        let entry = dir.path().join("main.lu");
+        let source = format!("{import}\nfn main() {{\n    {call}\n}}\n");
+        std::fs::write(&entry, &source).unwrap();
+        let out = build(&entry, &dir.path().join("out"), Some(&root));
+        let stderr = after_notes(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{call}: {stderr}");
+        for needle in [
+            "error[E0403]", "main.lu:3:", "local.lu:", "not a module",
+            &format!("`{direct}(…)`"), &format!("`clock.{declared}(…)`"),
+        ] {
+            assert!(stderr.contains(needle), "missing {needle}: {stderr}");
+        }
+        assert!(!stderr.contains("cannot compile this yet"), "{stderr}");
+        let start = source.rfind(&format!(".{member}(" )).unwrap() + 1;
+        for lane in ["--checked", "--native", "--release"] {
+            if let Some(rec) = record(&entry, lane, Some(&root)) {
+                assert_eq!(rec["verdict"], "fail(E0403)", "{lane} {call}: {rec}");
+                assert_eq!(rec["diagnostics"][0]["span"], serde_json::json!([start, start + member.len()]), "{rec}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bare_function_is_not_a_module_either() {
+    let dir = Scratch::new("bare-function");
+    let entry = dir.path().join("main.lu");
+    std::fs::write(&entry, "fn f() {}\nfn main() { f.f() }\n").unwrap();
+    for lane in ["--checked", "--native", "--release"] {
+        if let Some(rec) = record(&entry, lane, None) {
+            assert_eq!(rec["verdict"], "fail(E0403)", "{rec}");
+        }
+    }
+}
