@@ -254,7 +254,7 @@ impl<T: EntityRef> ListPool<T> {
     /// Element `i` of `list`, without allocating.
     #[inline]
     pub fn at(&self, list: EntityList<T>, i: usize) -> T {
-        debug_assert!(i < list.len as usize, "list element out of range");
+        assert!(i < list.len as usize, "list element out of range");
         T::new(self.data[list.off as usize + i])
     }
 
