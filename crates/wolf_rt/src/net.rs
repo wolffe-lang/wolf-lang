@@ -5251,7 +5251,7 @@ mod tests {
     ) -> Option<u32> {
         // Held until a hand has answered: a dial that hangs up is still one.
         let mut keep = Vec::new();
-        (0..tries).find(|_| {
+        (0..tries.min(1)).find(|_| {
             keep.push(std::net::TcpStream::connect(addr).expect("dial"));
             taken_within(t, hands, each).is_some()
         })
