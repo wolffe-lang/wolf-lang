@@ -5210,20 +5210,94 @@ mod tests {
     /// measure of either.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn taken_by(t: &mut NetTable, hands: &[i64]) -> usize {
+        taken_within(t, hands, std::time::Duration::from_secs(10)).expect("no hand took the dial")
+    }
+
+    /// [`taken_by`], or `None` when no hand has taken a dial in `limit`.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn taken_within(t: &mut NetTable, hands: &[i64], limit: std::time::Duration) -> Option<usize> {
         let t0 = std::time::Instant::now();
-        while t0.elapsed() < std::time::Duration::from_secs(10) {
+        while t0.elapsed() < limit {
             for (i, &h) in hands.iter().enumerate() {
                 match t.accept(h) {
                     Ok(c) => {
                         t.close(c).expect("close");
-                        return i;
+                        return Some(i);
                     }
                     Err("timeout") => {}
                     Err(e) => panic!("accept: {e}"),
                 }
             }
         }
-        panic!("no hand took the dial");
+        None
+    }
+
+    /// Dial `addr` until one of `hands` takes a dial, at most `tries` times,
+    /// each given `each`: how many dials were lost before it, or `None` when
+    /// no hand ever took one.
+    ///
+    /// A dial can be lost after a hand of the group has closed
+    /// (wolf-lang#1636). A child that another test is starting has a copy of
+    /// that hand until its own program runs, so the group still counts it
+    /// and the host can give it the dial. Nobody accepts it there, and it is
+    /// gone with the copy. The dial after it is the survivor's.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn dialled_until_taken(
+        t: &mut NetTable,
+        hands: &[i64],
+        addr: &str,
+        tries: u32,
+        each: std::time::Duration,
+    ) -> Option<u32> {
+        // Held until a hand has answered: a dial that hangs up is still one.
+        let mut keep = Vec::new();
+        (0..tries).find(|_| {
+            keep.push(std::net::TcpStream::connect(addr).expect("dial"));
+            taken_within(t, hands, each).is_some()
+        })
+    }
+
+    /// The moment [`dialled_until_taken`] is for, held still: a copy of the
+    /// closed hand, as a starting child has it, is given dials that the
+    /// survivor never sees. With the copy gone the survivor takes them, and a
+    /// hand that nobody dials is not said to have taken one.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_copy_of_a_closed_hand_loses_dials_until_it_is_gone() {
+        use std::os::fd::FromRawFd as _;
+        use std::time::Duration;
+        let mut t = NetTable::new();
+        let (a, b, addr) = two_hands(&mut t);
+        let raw = t.raw_fd_of(b).expect("live");
+        // SAFETY: a copy of a live listener, owned here.
+        let copy = unsafe {
+            std::os::fd::OwnedFd::from_raw_fd(libc::fcntl(raw, libc::F_DUPFD_CLOEXEC, 3))
+        };
+        t.close(b).expect("close b");
+        // linux gives the copy about half of the dials, macOS all of them.
+        let once = Duration::from_millis(200);
+        assert!(
+            (0..64).any(|_| dialled_until_taken(&mut t, &[a], &addr, 1, once).is_none()),
+            "the copy was given no dial of 64"
+        );
+        let gone = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(copy);
+        });
+        assert!(
+            dialled_until_taken(&mut t, &[a], &addr, 50, once).is_some(),
+            "the survivor takes a dial once the copy is gone"
+        );
+        gone.join().expect("the copy's holder");
+        let (c, d, _) = two_hands(&mut t);
+        assert_eq!(
+            dialled_until_taken(&mut t, &[c], &addr, 3, once),
+            None,
+            "a hand that nobody dials takes nothing"
+        );
+        for h in [a, c, d] {
+            t.close(h).expect("close");
+        }
     }
 
     /// wolf-lang#1247: a connection is on a listener's queue only when the
@@ -5270,8 +5344,8 @@ mod tests {
     /// wolf-lang#240 probe, in one process and across two) and, once that
     /// socket closes, to the survivor: the port is shared, accepts are
     /// not distributed, and failover is gap-free. Both hosts: every
-    /// dial is accepted by SOME hand, and the survivor takes every
-    /// dial after the newest closes.
+    /// dial is accepted by SOME hand, and the survivor serves the port
+    /// after the newest closes.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn reuse_port_group_delivery_is_the_hosts_measured_posture() {
@@ -5299,11 +5373,19 @@ mod tests {
             "macOS hands every SYN to the newest bound socket — measured older/newest {na}/{nb}; \
              if this moved, [os.net.listen.opts] and docs/platforms.md move with it"
         );
-        // Failover: the newest closes, the survivor takes every dial.
+        // Failover: the newest closes, and the survivor serves the port. A
+        // dial that a starting child's copy of the closed hand was given is
+        // lost, and dialled again.
         t.close(b).expect("close b");
-        for _ in 0..8 {
-            keep.push(std::net::TcpStream::connect(&addr).expect("dial after close"));
-            taken_by(&mut t, &[a]);
+        for i in 0..8 {
+            let lost = dialled_until_taken(
+                &mut t,
+                &[a],
+                &addr,
+                20,
+                std::time::Duration::from_millis(500),
+            );
+            assert!(lost.is_some(), "no hand took dial {i} after the close");
         }
         t.close(a).expect("close a");
     }
