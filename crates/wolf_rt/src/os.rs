@@ -745,8 +745,9 @@ impl ChildTable {
     /// hook runs after `fork` in a multithreaded process, so it calls
     /// only async-signal-safe functions on fixed arrays: the map is
     /// bounded at [`MAX_FD_PAIRS`]. On linux with glibc a program named by
-    /// a path is started without the fork, the map as `posix_spawn`'s file
-    /// actions (wolf-lang#1578, `crate::direct_spawn`). windows: a non-empty map is
+    /// a path is started by the C library, the map as `posix_spawn`'s file
+    /// actions (wolf-lang#1578, `crate::direct_spawn`), and every other start
+    /// on linux borrows this process (`crate::borrowed_start`). windows: a non-empty map is
     /// `unsupported`, by name, with no child (a HANDLE is not a small
     /// number a child can be handed at a position).
     #[cfg_attr(not(unix), allow(unused_variables))]
@@ -847,7 +848,7 @@ impl ChildTable {
         }
         #[cfg(target_os = "linux")]
         {
-            // wolf-lang#1578: without a fork where the child cannot tell.
+            // wolf-lang#1578: the C library's way where the child cannot tell.
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             if opts.is_plain()
                 && let Some(started) = crate::direct_spawn::launch(exe, args, map, env)

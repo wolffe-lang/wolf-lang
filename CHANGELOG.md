@@ -21,10 +21,8 @@ how to call it. The same applies to other imported functions (#1618).
   the fork's price grows with the program that makes it. A program named by
   a path that holds a `/` is now started through the C library's
   `posix_spawn`. What the child is given, the errors and the handle are the
-  same. A bare name, a job, a session, a held starting directory, a program
-  that ignores a fault signal, an older glibc or Linux, a system that runs
-  Linux programs and is not Linux, and a container that refuses `clone3` keep
-  the fork, and so do macOS and the checked machine.
+  same. The starts on Linux that this left with the fork lose it by the
+  change above. macOS and the checked machine keep it.
 
 ## 0.2.49 — 2026-12-29
 

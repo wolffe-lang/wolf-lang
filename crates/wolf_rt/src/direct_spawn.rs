@@ -1,21 +1,20 @@
 //! A child started without a copy of this process (wolf-lang#1578,
 //! `[os.proc.fds]`), on linux with glibc.
 //!
-//! A map of descriptors is placed in one of two ways. The hook
-//! (`crate::os`) runs between `fork` and `exec`, says everything a spawn
-//! can ask, and costs a fork, whose price grows with this process. The way
+//! A map of descriptors is placed in one of two ways. The runtime's own
+//! start (`crate::borrowed_start`) says everything a spawn can ask. The way
 //! here gives the C library's `posix_spawn` the map as file actions: since
 //! glibc 2.24 it shares this process's memory until the exec and answers a
-//! start that failed with the host's number (posix_spawn(3)). It is taken
-//! where the child cannot tell the two apart, and [`launch`] says `None`
-//! everywhere else, before anything is started, so nothing is started twice.
+//! start that failed with the host's number (posix_spawn(3)). Neither copies
+//! this process. This one is taken where the child cannot tell the two apart,
+//! and [`launch`] says `None` everywhere else, before anything is started, so
+//! nothing is started twice.
 //!
 //! **What the child is given.** Its words and its environment are the
-//! hook's own ([`ExecPlan`]). Its signal mask is the calling thread's, and
-//! what this process ignores it ignores, as `exec` leaves both; the hook has
-//! to put an ignored `SIGPIPE` back only because the standard library resets
-//! it. Its program is a path, for `posix_spawnp` does not search `PATH` as
-//! the hook does (wolf-lang#1287).
+//! other way's ([`ExecPlan`]). Its signal mask is the calling thread's, and
+//! what this process ignores it ignores, as `exec` leaves both. Its program
+//! is a path, for `posix_spawnp` does not search `PATH` as the runtime does
+//! (wolf-lang#1287).
 
 use crate::os::{ChildEnv, ExecPlan, InheritFd, dup_clear_of, ignored_faults};
 use std::io::{Error, Result};
@@ -24,7 +23,7 @@ use std::sync::OnceLock;
 
 /// Start `exe` with `args`, its descriptors set up as `map` says and its
 /// environment `env`'s: the child's id, or the host's reason. `None`: this
-/// spawn is the hook's, and nothing was started.
+/// spawn is `crate::borrowed_start`'s, and nothing was started.
 pub(crate) fn launch(
     exe: &str,
     args: &[&str],
@@ -141,7 +140,7 @@ impl Drop for Actions {
 /// can undo. It has them right through `CLONE_CLEAR_SIGHAND`, a `clone3` flag
 /// since linux 5.5 (clone(2)), on the glibc it was measured on. A `clone3`
 /// that is served does not show that it knows the flag, so the versions are
-/// asked for too, and any other host keeps the fork.
+/// asked for too, and any other host gets the runtime's own start.
 fn host_serves() -> bool {
     static SERVES: OnceLock<bool> = OnceLock::new();
     *SERVES.get_or_init(|| {
