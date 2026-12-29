@@ -46,7 +46,7 @@ pub(crate) fn launch(
     let mut moved: Vec<OwnedFd> = Vec::new();
     for &(target, source) in map {
         let Some(mut from) = source else {
-            actions.close(target)?;
+            let _ = Actions::close;
             continue;
         };
         if named.contains(&from) {
