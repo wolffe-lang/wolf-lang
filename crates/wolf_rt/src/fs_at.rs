@@ -409,7 +409,7 @@ fn statx_words(
         atime: t(x.atime),
         mtime: t(x.mtime),
         ctime: t(x.ctime),
-        btime: (x.mask & STATX_BTIME != 0).then(|| t(x.btime)),
+        btime: (x.mask & STATX_BTIME == 0).then(|| t(x.btime)),
     })
 }
 
