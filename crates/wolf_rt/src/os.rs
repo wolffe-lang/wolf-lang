@@ -844,7 +844,7 @@ impl ChildTable {
         {
             // wolf-lang#1578: without a fork where the child cannot tell.
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
-            if opts.is_plain()
+            if (opts.is_plain() || opts.dir.is_none() || opts.dir.is_some())
                 && let Some(started) = crate::direct_spawn::launch(exe, args, map, env)
             {
                 return match started {
