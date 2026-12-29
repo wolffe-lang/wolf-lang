@@ -330,6 +330,9 @@ mod unix {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_checked_shim_starts_while_a_fork_during_placement_waits() {
+        if isolated("unix::a_checked_shim_starts_while_a_fork_during_placement_waits") {
+            return;
+        }
         let dir = root("checked-copy-race");
         copy_race::held_writer_control(&dir);
         let file = source(&dir, "fn main() { print(env_arg0()) }\n");
