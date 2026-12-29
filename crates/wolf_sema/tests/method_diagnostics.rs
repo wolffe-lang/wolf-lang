@@ -290,8 +290,16 @@ fn e1309_order_not_admitted() {
 #[test]
 fn e0403_selected_function_points_to_the_declaration() {
     let diagnostic = render_types(&[
-        (&["clock"], "local.lu", "pub fn local(n: int) -> int { n }\n"),
-        (&[], "main.lu", "use clock.local as civil\nfn main() { civil.read(7) }\n"),
+        (
+            &["clock"],
+            "local.lu",
+            "pub fn local(n: int) -> int { n }\n",
+        ),
+        (
+            &[],
+            "main.lu",
+            "use clock.local as civil\nfn main() { civil.read(7) }\n",
+        ),
     ]);
     insta::assert_snapshot!("e0403_selected_function", diagnostic);
 }
