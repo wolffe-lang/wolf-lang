@@ -481,6 +481,46 @@ mod tests {
         IpAddr::V4(Ipv4Addr::new(a, b, c, d))
     }
 
+    /// `[conc.task.helper]` on the checked machine: a panic in the thread of
+    /// a lookup or of a dial, in a child that is this test binary again, ends
+    /// it with the runtime's one line and the runtime's status.
+    #[cfg(unix)]
+    #[test]
+    fn a_panic_in_a_helper_thread_ends_the_program() {
+        use std::os::unix::process::ExitStatusExt as _;
+        const ROW: &str = "WOLF_CHECKED_HELPER";
+        let threads = ["wolf-checked-resolve", "wolf-checked-dial"];
+        if let Ok(thread) = std::env::var(ROW) {
+            if thread == threads[0] {
+                let _ = begin(leak(1), |_| panic!("planted"), "planted.test");
+            } else {
+                let _ = dial_thread(|| -> std::io::Result<()> { panic!("planted") });
+            }
+            std::thread::sleep(Duration::from_secs(3));
+            std::process::exit(0);
+        }
+        for thread in threads {
+            let o = std::process::Command::new(std::env::current_exe().expect("exe"))
+                .args([
+                    "--exact",
+                    "net_resolve::tests::a_panic_in_a_helper_thread_ends_the_program",
+                    "--nocapture",
+                ])
+                .env(ROW, thread)
+                .output()
+                .expect("the child");
+            let err = String::from_utf8_lossy(&o.stderr).into_owned();
+            assert_eq!(o.status.signal(), Some(libc::SIGABRT), "{thread}: {err}");
+            let line = format!(
+                "wolf-rt: the runtime's own thread {thread} panicked, so the program ends: planted ("
+            );
+            assert!(
+                err.starts_with(&line) && err.matches('\n').count() == 1,
+                "{err}"
+            );
+        }
+    }
+
     /// resolve-worker-cap (the checked machine's leg): four stalled
     /// lookups hold the slots, a fifth is `io` and starts nothing, and the
     /// slots come back.

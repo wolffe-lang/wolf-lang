@@ -661,6 +661,8 @@ mod sys {
                 .name("wolf-signal".into())
                 .spawn(move || {
                     crate::task::enter_runtime_thread();
+                    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+                    crate::helper_rows::plant("wolf-signal");
                     reader_main(h)
                 })
             {
@@ -2598,6 +2600,8 @@ pub(crate) fn whole_open<R: Send>(
                 .stack_size(128 << 10)
                 .spawn_scoped(s, || {
                     sys::block_all();
+                    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+                    crate::helper_rows::plant("wolf-open");
                     open()
                 })
                 .ok()

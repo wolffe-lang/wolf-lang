@@ -65,6 +65,8 @@ pub mod list;
 // under a linear-scan key lookup, one entry layout on both tiers.
 #[cfg(all(test, target_os = "linux"))]
 mod borrowed_start_rows;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod helper_rows;
 pub mod map;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod mapped_spawn_rows;

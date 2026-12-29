@@ -914,6 +914,14 @@ mod par_tests {
     }
 }
 
+/// A proc whose exit sequence panics, run to its end (`helper_rows.rs`).
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) fn an_exit_sequence_that_panics() {
+    let s = ScopeInner::new_proc("planted");
+    s.on_quiescent(Box::new(|_| panic!("in the sequence")));
+    pool::spawn_task(&s, "main", Body::Rust(Box::new(|_| ExitReason::Normal)));
+}
+
 /// Register the calling thread for guard-fault reporting without starting a pool.
 pub(crate) fn enter_runtime_thread() {
     #[cfg(any(target_os = "linux", target_os = "macos"))]

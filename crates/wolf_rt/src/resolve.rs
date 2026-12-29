@@ -340,6 +340,8 @@ where
                 .name("wolf-resolve".into())
                 .spawn(move || {
                     let held = slot;
+                    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+                    crate::helper_rows::plant("wolf-resolve");
                     let answer = lookup(&owned);
                     // A caller that gave up dropped its receiver: the
                     // answer is freed here and reaches nobody.

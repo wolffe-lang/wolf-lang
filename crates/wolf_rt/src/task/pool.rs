@@ -665,6 +665,8 @@ fn report_refusal(p: &Pool, why: &str) {
 
 fn worker_main(p: &'static Pool, slot: usize, extra: bool) {
     WORKER_ID.with(|c| c.set(Some(slot)));
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    crate::helper_rows::plant("wolf-worker");
     *p.slot(slot).thread.lock().unwrap() = Some(std::thread::current());
     let mut rng = SchedRng::for_worker(slot);
     loop {

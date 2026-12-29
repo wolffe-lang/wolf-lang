@@ -925,6 +925,8 @@ fn reactor() -> std::io::Result<&'static Reactor> {
             .name("wolf-reactor".into())
             .spawn(move || {
                 crate::task::enter_runtime_thread();
+                #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+                crate::helper_rows::plant("wolf-reactor");
                 reactor_main(r)
             })
         {
