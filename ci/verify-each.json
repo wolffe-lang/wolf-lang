@@ -1,0 +1,81 @@
+{
+ "std": {
+  "repository": "https://github.com/wolffe-lang/wolf-std",
+  "rev": "20e8daba49745fa56d92bfd3d6a3c76de0457f4d"
+ },
+ "programs": [
+  {
+   "name": "cal",
+   "repository": "https://github.com/wolffe-lang/cal",
+   "rev": "bf2232aa33024082c8ac137d4f697c36a5d2857a",
+   "entries": [
+    "cal.lu"
+   ]
+  },
+  {
+   "name": "molt",
+   "repository": "https://github.com/wolffe-lang/molt",
+   "rev": "5289f4678b76a9301925eebb4d68b208bed3f1ce",
+   "entries": [
+    "src/molt.lu"
+   ]
+  },
+  {
+   "name": "horizon",
+   "repository": "https://github.com/wolffe-lang/horizon",
+   "rev": "4b61a674d6d80a58b1c71dcfa29458fc224c7519",
+   "entries": [
+    "server/horizon.lu",
+    "server/headless.lu"
+   ],
+   "beside": {
+    ".wolf-bin/pigment": {
+     "repository": "https://github.com/wolffe-lang/pigment",
+     "rev": "1089f02ca67d9d0a5aeed98c748d799b48293ce1"
+    }
+   }
+  },
+  {
+   "name": "pelt",
+   "repository": "https://github.com/wolffe-lang/pelt",
+   "rev": "d5cf5f651947da8a9d7ce70b11e31bafaf9ea843",
+   "entries": [
+    "src/pelt.lu"
+   ]
+  },
+  {
+   "name": "paxage",
+   "repository": "https://github.com/wolffe-lang/paxage",
+   "rev": "e6101ba4a974f756b929de0b0ed853240902b4b7",
+   "entries": [
+    "src/paxage.lu"
+   ]
+  },
+  {
+   "name": "lobo",
+   "repository": "https://github.com/wolffe-lang/lobo",
+   "rev": "985479b88b47b7a7bfd117abdc8f9a0410a3d824",
+   "entries": [
+    "src/main.lu"
+   ]
+  },
+  {
+   "name": "den",
+   "repository": "https://github.com/wolffe-lang/den",
+   "rev": "1d52c9b2e844c81d7e1ed808266eed1e7e7437ae",
+   "entries": [
+    "src/den.lu"
+   ]
+  },
+  {
+   "name": "boreutils",
+   "repository": "https://github.com/wolffe-lang/boreutils",
+   "rev": "5d49bfa6f3d7353d3bb7ec53b85b7781ce78c7b4",
+   "entries": [
+    "src/cp.lu",
+    "src/ls.lu",
+    "src/sort.lu"
+   ]
+  }
+ ]
+}
