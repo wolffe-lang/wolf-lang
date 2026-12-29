@@ -1047,6 +1047,11 @@ fn rle_and_forward(
     let mut changed = false;
     for &b in &cfg.rpo {
         if let Some((roles, has_call)) = header_kill.get(&b) {
+            // The back-edge argument for the #92 guard: a call in the body
+            // runs before the header's second visit, so an entry minted in
+            // the preheader over a NON-exhaustive region (every foreign one
+            // among them) is stale inside the loop even though the linear
+            // scan never passed the call on the way in.
             if *has_call {
                 stats.memopt_avail_scans += avail_nonexh_local.len();
                 avail_nonexh_local.clear();

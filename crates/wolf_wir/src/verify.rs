@@ -1447,6 +1447,16 @@ impl<'a> Verifier<'a> {
         };
         let check_use = |b: Block, pos: usize, inst: Inst, v: Value| -> VResult {
             let ok = match self.f.values[v].def {
+                // A value's `def` records where it was BORN, and
+                // for a block parameter that record survives the
+                // parameter's removal — the Braun trivial-φ test
+                // drops params, and a use the rewrite missed
+                // would otherwise pass a dominance test against
+                // a slot nothing occupies any more (`810973c`, #66:
+                // exactly that reached the printer, which named
+                // the value and could not define it). So require
+                // the parameter to still BE the block's
+                // parameter at that index.
                 ValueDef::Param(db, di) => {
                     self.f.vpool.get_at(self.f.blocks[db].params, di as usize) == Some(v)
                         && dominates(db, b)
@@ -1611,6 +1621,15 @@ impl<'a> Verifier<'a> {
     /// token order (no load reading a token after it is consumed), without
     /// repeating shared-path walks per token or allocating per-`(from, avoid)`
     /// bitsets.
+    ///
+    /// Linearity is PER PATH: a token may have several consumers when they
+    /// sit on mutually exclusive paths, and reaching one again through the
+    /// token's defining block does not count, because re-entering it
+    /// redefines the value. A token passed as a branch-edge argument is
+    /// consumed ON that edge, iff it is taken. Locating it at the branch
+    /// instead put it BEFORE the edge decision and rejected valid
+    /// loop-closed token routing (#142: the header `br` passes the current
+    /// token to the exit target while the body arm consumes it).
     ///
     /// For reducible CFGs, every query "does `s` reach `v` in `G \ {d}`" for
     /// `s, v in D(d) \ {d}` reduces exactly to reachability from

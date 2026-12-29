@@ -685,7 +685,13 @@ impl<'m> FuncBuilder<'m> {
                 }
             }
         }
-        // The cascade above can remove `rep` itself — follow the chain.
+        // The cascade above can remove `rep` itself — a sibling
+        // parameter that only became trivial because THIS one went away
+        // (`810973c`, #66). Returning the pre-cascade handle hands the caller
+        // a parameter that no longer exists, and `use_var_in` caches it,
+        // so the next instruction built takes a phantom operand: the
+        // shape that reached the printer as a value it could name and
+        // not define. Follow the chain instead.
         self.forwarded(rep)
     }
 
@@ -1416,7 +1422,12 @@ impl<'m> FuncBuilder<'m> {
         self.frozen.insert(param);
     }
 
-    /// wolf-lang#607: does `addr` lie inside a frozen container?
+    /// wolf-lang#607: does `addr` lie inside a frozen container? Its chain is
+    /// memopt's `a3f537f` discipline (`chain_root`): `ptr.off` hops and the
+    /// header→data load (a load through a foreign HEADER token), ending
+    /// at a frozen entry parameter. An element load is never a hop — a
+    /// container of views could launder a pointer to storage outside
+    /// the frozen graph.
     fn frozen_addr(&self, mut addr: Value) -> bool {
         if self.frozen.is_empty() {
             return false;
@@ -1843,6 +1854,9 @@ impl<'m> FuncBuilder<'m> {
                         } else {
                             (1u64 << bits) - 1
                         };
+                        // The payload is stored sign-extended at
+                        // the width (a shift by 0 of a value with
+                        // its top bit set leaves it set).
                         wrap_to(i128::from(((a as u64) & mask) >> sh), bits)
                     }
                 };
@@ -1929,6 +1943,13 @@ impl<'m> FuncBuilder<'m> {
             }
             return None;
         }
+        // `agg.get(agg.make(v0, v1, …), k)` IS `vk` — a pure pair
+        // built and immediately projected carries no information the
+        // ingredient did not. The mid-end cleans this shape too, but
+        // the LOWERING needs it: `str_eq_inline` asks `as_int_const`
+        // of a slice's length at build time, and without this arm the
+        // constant hides one projection deep (`agg.make ptr, 5` →
+        // `agg.get _, 1`).
         if data.op == Opcode::AggGet
             && let ValueDef::Result(mi, 0) = self.func.values[self.func.vpool.at(args, 0)].def
             && self.func.insts[mi].op == Opcode::AggMake
@@ -1947,6 +1968,15 @@ impl<'m> FuncBuilder<'m> {
         }
         let a0 = self.func.vpool.at(args, 0);
         let a1 = self.func.vpool.at(args, 1);
+        // `isub.wrap(iadd.{chk,wrap}(x, y), x)` IS `y` (and with the
+        // operands the other way round, `x`). Exact for `.chk` — the
+        // add's result being live means it did not trap, so it holds
+        // the mathematical sum — and exact mod 2^bits for `.wrap`,
+        // which is all `.wrap` promises. The shape is a slice length:
+        // `s[i..i + K]` lowers `iadd.chk(i, K)` for the end and
+        // `isub.wrap(end, i)` for the width, and folding the width to
+        // `K` is what lets a downstream `==` see a CONSTANT operand
+        // length (d2_substr_search's hot loop, #98's sibling).
         if data.op == Opcode::IsubWrap
             && let ValueDef::Result(ai, 0) = self.func.values[a0].def
             && matches!(self.func.insts[ai].op, Opcode::IaddWrap | Opcode::IaddChk)

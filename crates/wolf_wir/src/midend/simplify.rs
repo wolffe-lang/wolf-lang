@@ -101,6 +101,12 @@ impl FactIndex {
     }
 
     /// Retire all facts whose subject is `v` (`ValueDeleted`).
+    /// The definition of `v` goes away, and a replacement value carries its
+    /// own facts. Only facts whose SUBJECT is `v` are claimed. A fact that
+    /// names `v` in another role (a `noalias`'s second pointer, a scaled
+    /// deref's count, a cited op) still has a live subject: compaction
+    /// drops it for its dead operand, and claiming it here would be false
+    /// (wolf-lang#1188).
     #[inline]
     fn retire(&mut self, v: Value, ctx: &mut PassCtx, stats: &mut OptStats) {
         if self.by_subject.is_empty() {
@@ -338,6 +344,10 @@ fn gvn_fold_round(
             {
                 let res_list = f.insts[inst].results;
                 let res0 = f.vpool.at(res_list, 0);
+                // A guard a fact cites feeds exactly one branch, and the verifier
+                // holds it to that. Two equal guards in one chain would merge into
+                // a value feeding two, so a cited guard is never numbered: neither
+                // replaced nor offered as a replacement (wolf-lang#1188).
                 if fact_idx.is_guard(res0) {
                     kept.push(inst);
                     continue;

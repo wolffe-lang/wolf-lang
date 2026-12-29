@@ -851,6 +851,15 @@ impl<'a> RangeCx<'a> {
     /// Decompose `v` into `base + offset` over constant-offset add/sub
     /// chains, where the equality holds over the MATHEMATICAL integers
     /// on every execution that reaches v's definition.
+    ///
+    /// A `chk` step is free: had the mathematical result not been
+    /// representable the op would have trapped, and a use is dominated
+    /// by its def — so on any execution that observes `v`, no wrap
+    /// happened. A `wrap` step (which this very pass mints, so refusing
+    /// it would make the analysis weaker on its own second round) is
+    /// admitted only when the interval channel proves the mathematical
+    /// result in range at the def site. Everything else stops the walk:
+    /// `(v, 0)` is always a true decomposition.
     fn affine_of(&mut self, v: Value) -> (Value, i128) {
         if let Some(&r) = self.affine.get(&v) {
             if self.track_taint && self.affine_tainted.contains(&v) {
@@ -1079,6 +1088,17 @@ impl<'a> RangeCx<'a> {
     }
 
     /// The trip-scaled accumulator bound (`76820c5`, the first mechanism).
+    ///
+    /// Every back edge feeds `v ± d` where `d` is bounded but need not
+    /// be constant, so after `k` iterations `v = entry + Σ d_i` with
+    /// `k ≤ trip`. The bound is `entry + trip · extreme(d)` on each
+    /// side. For CHECKED increments the machine value equals that
+    /// mathematical one on every execution that reaches the use (an
+    /// intermediate that did not fit would have trapped first). For
+    /// WRAP increments there is no such postcondition, so the rule is
+    /// admitted only when the whole computed span fits the type — in
+    /// which case no intermediate could have wrapped, which is the
+    /// same statement read as an induction.
     fn accum_range(
         &mut self,
         v: Value,
@@ -1093,6 +1113,10 @@ impl<'a> RangeCx<'a> {
         let mut wrapping = false;
         for &(_, a) in back {
             let ai = analysis::def_inst(self.f, a)?;
+            // Unsigned checked ops are deliberately absent: their trap
+            // boundary is `u64::MAX`, so their result can be negative
+            // read as a signed interval, and this whole channel is
+            // signed.
             match self.f.insts[ai].op {
                 Opcode::IaddChk | Opcode::IsubChk => {}
                 Opcode::IaddWrap | Opcode::IsubWrap => wrapping = true,
@@ -1362,6 +1386,13 @@ impl<'a> RangeCx<'a> {
                 ((a.0 - b.1).clamp(tb.0, tb.1), (a.1 - b.0).clamp(tb.0, tb.1))
             }
             Opcode::Band => {
+                // x & mask with a non-negative constant mask. AND
+                // cannot increase a non-negative operand, so when the
+                // other side's range is known non-negative the result
+                // is bounded by BOTH halves: min(hi(x), mask). This is
+                // what lets a byte proven < 128 decide the UTF-8
+                // continuation probe `(b & 192) != 128` — [0,127]
+                // against 128 is disjoint where [0,192] is not.
                 let (c0, c1) = (
                     analysis::const_int(self.f, self.f.vpool.at(args, 0)),
                     analysis::const_int(self.f, self.f.vpool.at(args, 1)),
@@ -1382,6 +1413,13 @@ impl<'a> RangeCx<'a> {
                     _ => tb,
                 }
             }
+            // A logical shift reads its operand as UNSIGNED bits
+            // (wolf-lang#600): `x >> s` lies in [0, (2^bits - 1) >> s],
+            // whatever x's signed range says. `tb` is the SIGNED bound
+            // pair of the width, and `tb.1 >> s` halved the true maximum
+            // — `a >> 63` was [0, 0], so `a >> 63 == 1` was deleted. The
+            // bound reads no operand range, as before: `selfbound` admits
+            // Lshr on exactly that promise.
             Opcode::Lshr => match analysis::const_int(self.f, self.f.vpool.at(args, 1)) {
                 Some(sh) if sh > 0 => {
                     let bits = self.view.types.int_bits(self.f.value_ty(v)).unwrap_or(64);
@@ -1835,6 +1873,10 @@ impl<'a> RangeCx<'a> {
             }
         }
         // Difference-bound 1-hop step (#98): d(ba, bb) = d(ba, bm) + d(bm, bb).
+        // Interval addition, each link individually signed-viewed above.
+        // Deliberately bounded at a single hop: the stencil class needs
+        // exactly one, and a closure that grows becomes a solver this pass
+        // must not be.
         for (bm, first) in from_ba {
             let Some(&second) = to_bb.get(&bm) else {
                 continue;
@@ -2074,6 +2116,15 @@ fn eliminate_round(
                 }
                 if ok {
                     rewrites.push(inst);
+                    // The proof just made is a RELATION the branch
+                    // folder can spend (`a3f537f`, d2's skeleton): a
+                    // no-overflow `x + y` with `y >= 0` is EXACTLY
+                    // `result >= x` — recorded where later
+                    // comparisons in dominated positions will walk.
+                    // Keyed on the proof, never the opcode: a user's
+                    // `wrapping[T]` op minted the same wrap form and
+                    // proves nothing (the wrap-form hole; this
+                    // records only what `provable` established).
                     record_rewrite_relation(&mut cx, f, inst, b);
                     if count_metrics && in_loop {
                         stats.loop_checks_eliminated += 1;
@@ -2099,6 +2150,10 @@ fn eliminate_round(
                         (Some(ra), Some(rb)) => decide_cc(cc, ra, rb),
                         _ => None,
                     };
+                    // Intervals first (cheap, and they subsume the
+                    // relational answer when they can give one), then
+                    // the relation over the same pair, then the same
+                    // relation read through affine offsets (`7935cbd`).
                     let decided = by_range
                         .or_else(|| cx.decide_rel(cc, x, y, b))
                         .or_else(|| cx.decide_rel_affine(cc, x, y, b));
@@ -2108,6 +2163,11 @@ fn eliminate_round(
                             stats.bounds_checks_eliminated += 1;
                         }
                     } else if in_loop && is_bounds {
+                        // An undecided bounds guard in a loop is a
+                        // versioning candidate (#98): the guard it
+                        // wants is a relation between two loop-
+                        // invariant values, and version_one can ASK
+                        // for that relation at the loop's door.
                         remaining.insert(inst, None);
                     }
                 }
@@ -2298,6 +2358,14 @@ fn version_loops(
         if has_call {
             continue;
         }
+        // Root-free (wolf-lang#425). The clone copies every instruction
+        // with its result types, so a token ROOT inside the loop (the
+        // `region.foreign` an inlined callee mints at its call site, a
+        // `region.new`, a `stack.alloc`) would come out twice for one
+        // region, and `[region-root]` rightly refuses two roots. The
+        // twin cannot share the original: the original sits in the slow
+        // copy and dominates nothing in the fast one. Such a loop keeps
+        // its checks; before this it did not compile at all.
         let has_root = l.blocks.iter().any(|&b| {
             f.blocks[b].insts.iter().any(|&i| {
                 matches!(
@@ -2312,6 +2380,12 @@ fn version_loops(
         plans.push((li, cands));
     }
     stats.range_max_candidates = stats.range_max_candidates.max(plans.len());
+    // Spec A.6.1's cap on candidates per function (wolf-lang#983): each
+    // candidate runs what-ifs of its own over the branches that can reach
+    // its loop, so the round's work still grows with candidates times that
+    // region. Past the cap, loops keep their checks: the earliest
+    // candidates, in the loop analysis's order, are the ones versioned.
+    // Every candidate left out is counted.
     let cap = th.version_max_candidates as usize;
     if plans.len() > cap {
         stats.range_cap_hits += plans.len() - cap;
@@ -2773,7 +2847,13 @@ fn version_one(
     // The CFG as it stands NOW — not the snapshot the plans were made
     // against. version_loops versions several loops in one round, and
     // an earlier version_one minted blocks (guard chain, fast/slow
-    // preheaders, the fast clone) the snapshot cannot see.
+    // preheaders, the fast clone) the snapshot cannot see. Every
+    // STRUCTURAL question below — the header's outside predecessor,
+    // the exit's predecessors, which outside blocks use this loop's
+    // values — must be asked of the current graph, or a later loop's
+    // live-outs (its memory token among them) miss their loop-closed
+    // routing and the verifier rightly refuses the result (#142: a
+    // dominance break, or the same token consumed twice on one path).
     // `cfg`/`doms`/`st` stay for the RANGE queries only: a matched set
     // over the original blocks, where every candidate lives.
     let cur = analysis::cfg(f);
@@ -2807,6 +2887,12 @@ fn version_one(
             ValueDef::Result(i, _) => in_loop_inst.get(i.index()).copied().unwrap_or(false),
         }
     };
+    // A trap target is not an exit: it is a check's own failure arm
+    // (no params, no successors), and both copies keep pointing at
+    // it. Without this a loop containing a bounds GUARD — a br whose
+    // false arm traps — always had two exit targets and never
+    // versioned, which is why the K machinery only ever fired for
+    // chk ops (they trap in the op, no CFG edge). #98's shape.
     let is_trap_target = |f: &Function, b: Block| -> bool {
         f.blocks[b]
             .insts

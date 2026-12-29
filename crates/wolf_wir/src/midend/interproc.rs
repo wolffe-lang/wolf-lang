@@ -591,6 +591,23 @@ fn scan(m: &Module, f: &Function, index: &FuncIndex, work: &mut IprWork) -> Loca
                                 _ => 1,
                             };
                             let x = if k == Some(0) && scale == 1 {
+                                // A zero BYTE offset is the identity —
+                                // the `62da7cf` versioner's guarded subject
+                                // copies are exactly ptr.off(base,0,1),
+                                // and an identity hop must not demote a
+                                // data pointer to an element address
+                                // (the store through it would become
+                                // unattributable and poison the whole
+                                // container's channel). The scale is
+                                // the discriminator: a zero-INDEX
+                                // element access (scale > 1) is still
+                                // an element address — keying on the
+                                // offset alone cost a5's `src[0]` its
+                                // `ceca1d1` range fact (the load stopped
+                                // classifying as Elem) and made
+                                // `dst[0] = …` stores unattributable
+                                // (three checked adds back in the hot
+                                // loop; ritual 1.011x → 0.603x).
                                 base
                             } else {
                                 match base {
