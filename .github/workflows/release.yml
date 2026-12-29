@@ -1,5 +1,5 @@
-# Temporary, dispatch-only evidence. No release or repository writes.
-name: wolf 0.2.49 downstream evidence
+# Dispatch-only Burrow comparison. Never merge this workflow-only branch.
+name: wolf 0.2.49 Burrow retry
 on:
   workflow_dispatch:
 permissions:
@@ -7,236 +7,24 @@ permissions:
   actions: read
 
 env:
-  ARCHIVE_RUN: '52453245580'
-  WOLF_TREE: '3ef6edd09ecc9867c3df86565f6fb2e0f269da89'
-  ARCHIVE_PIN: '163f6ba'
-  STD_PIN: '20e8daba49745fa56d92bfd3d6a3c76de0457f4d'
-  X86_SHA: '58e88b73fcba7accd11ca32931cfb3cb97e519c2b81c95e851abd9939d40199d'
-  ARM_SHA: '1e23774d3273815ec1060d047a3beb0a53510497fe3a80477cef9769cd1251bb'
-  MUSL_SHA: '44ab9d0eb35e565d88b0043dba4150e581bc05469af518bcb3420b0d00820073'
-  OLD_X86_SHA: '1014260c459db67110a3f6973a50772313cb972e0bb02b2c4c764ca676fd89bf'
-  OLD_ARM_SHA: 'cdcaa5a45bf2bf209f43648cf961d9ed7df2a3438e5c7368b31fa69494d04da8'
-  OLD_MUSL_SHA: '1e2fc07ddfa37291bcda1fefdf2fcb7125ffda7f8016169a98057f365a200c1e'
-  LUPIN_SHA: '4a88f2af64298e8972f65052ddf438ac4e9a5dbd52cd0423b32de88267aea882'
+  CONSUMER: 42f01fe63f7181bbc2a68306287632745e6efb7e
+  ARCHIVE_PIN: 163f6bafa593bfaaf9347dea94e373b3379161f9
+  BASELINE_PIN: 0962f61a369908a77fffa76163e9b9538c5e3355
+  STD_PIN: 20e8daba49745fa56d92bfd3d6a3c76de0457f4d
+  NEW_SHA: 58e88b73fcba7accd11ca32931cfb3cb97e519c2b81c95e851abd9939d40199d
+  OLD_SHA: 1014260c459db67110a3f6973a50772313cb972e0bb02b2c4c764ca676fd89bf
+  LUPIN_SHA: 45e71c6f8f577f045312d58be28e70abd5f94f2160740043976da041501df554
 
-defaults:
-  run:
-    shell: bash
 jobs:
-  guide:
-    if: ${{ false }} # Carry the exact green job from run 52463800391.
-    name: agents guide (verified release archive)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: 3ef6edd09ecc9867c3df86565f6fb2e0f269da89
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: archive-ubuntu-22.04
-          github-token: ${{ github.token }}
-          run-id: '52453245580'
-          path: ${{ runner.temp }}/wolf-0249
-      - name: Check the actual compiler and paired interpreter against every fence
-        run: |
-          export HOME="$RUNNER_TEMP/guide-home" SHELL=/bin/sh
-          mkdir -p "$HOME" "$RUNNER_TEMP/lupin-0249"
-          d="$RUNNER_TEMP/wolf-0249"
-          a=wolf-0.2.49-x86_64-unknown-linux-gnu
-          printf '%s  %s\n' "$X86_SHA" "$d/$a.tar.gz" | sha256sum -c --strict -
-          tar -xzf "$d/$a.tar.gz" -C "$d"
-          curl -fsSL --retry 3 https://github.com/wolffe-lang/wolf-interp/releases/download/v0.1.64/lupin-0.1.64-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/lupin-0249/lupin.tar.gz"
-          printf '%s  %s\n' "$LUPIN_SHA" "$RUNNER_TEMP/lupin-0249/lupin.tar.gz" | sha256sum -c --strict -
-          tar -xzf "$RUNNER_TEMP/lupin-0249/lupin.tar.gz" -C "$RUNNER_TEMP/lupin-0249"
-          lu=()
-          while IFS= read -r -d '' file; do lu+=("$file"); done < <(find "$RUNNER_TEMP/lupin-0249" -type f -name lupin -print0)
-          test "${#lu[@]}" = 1
-          test "$(cat "$d/$a/std/STD-REV")" = "$STD_PIN"
-          "$d/$a/wolf" --version | tee "$RUNNER_TEMP/guide-wolf-version"
-          grep -Fx "wolf 0.2.49+dev.$ARCHIVE_PIN (wolfgang, pin $ARCHIVE_PIN)" "$RUNNER_TEMP/guide-wolf-version"
-          WOLF="$d/$a/wolf" LUPIN="${lu[0]}" LUPIN_STD="$d/$a/std" sh docs/agents-guide-check.sh docs/agents-guide.md
-
-  abi:
-    name: hosted runtime ABI (GNU x86-64, GNU Arm64, musl)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: 3ef6edd09ecc9867c3df86565f6fb2e0f269da89
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: archive-ubuntu-22.04*
-          github-token: ${{ github.token }}
-          run-id: '52453245580'
-          merge-multiple: true
-          path: ${{ runner.temp }}/abi-new
-      - uses: actions/download-artifact@v4
-        with:
-          name: musl-rt
-          github-token: ${{ github.token }}
-          run-id: '52453245580'
-          path: ${{ runner.temp }}/abi-new
-      - name: Compare pinned archive symbols and reject unexpected deltas
-        run: |
-          mkdir -p "$RUNNER_TEMP/abi-old"
-          for t in x86 arm musl; do
-            case $t in
-              x86) stem=wolf-0.2.48-x86_64-unknown-linux-gnu; hash=$OLD_X86_SHA ;;
-              arm) stem=wolf-0.2.48-aarch64-unknown-linux-gnu; hash=$OLD_ARM_SHA ;;
-              musl) stem=wolf-rt-0.2.48-x86_64-unknown-linux-musl; hash=$OLD_MUSL_SHA ;;
-            esac
-            f="$RUNNER_TEMP/abi-old/$stem.tar.gz"
-            curl -fsSL --retry 3 "https://github.com/wolffe-lang/wolf-lang/releases/download/v0.2.48/$stem.tar.gz" -o "$f"
-            printf '%s  %s\n' "$hash" "$f" | sha256sum -c --strict -
-          done
-          python3 -I - <<'PY'
-          import hashlib
-          import os
-          from pathlib import Path
-          import re
-          import subprocess
-          import sys
-          import tarfile
-
-          added = set('''env_vars_bytes net_adopt_stream net_connect_finish net_connect_start net_pair
-                         os_cpu_children os_cpu_self os_cpu_thread os_spawn_env region_drop
-                         map1_enter region1_enter region1_free region1_new'''.split())
-          prefix = '__wolf_rt_'
-          expected = {prefix + name for name in added}
-          existing_transfer = prefix + 'region_transfer'
-          # The 0.2.48 runtime already exports this hook, and r4 lowering now
-          # calls it when a proc receives a region. It belongs in both sets.
-
-          def delta(old, new, wanted):
-              add = sorted(new.keys() - old.keys())
-              rem = sorted(old.keys() - new.keys())
-              changed = [(name, sorted(old[name]), sorted(new[name])) for name in sorted(old.keys() & new.keys())
-                         if old[name] != new[name]]
-              if rem or changed or set(add) != wanted:
-                  print(f'RED ABI added={add} removed={rem} changed={changed} '
-                        f'missing_expected={sorted(wanted-set(add))} unexpected_added={sorted(set(add)-wanted)}')
-                  return False
-              print(f'PASS ABI added={add} removed={rem} changed={changed}')
-              return True
-
-          if sys.argv[1:] == ['--self-test']:
-              signature = {('FUNC', 'GLOBAL', 'DEFAULT', None)}
-              old = {prefix + 'existing': signature, existing_transfer: signature}
-              new = {**old, **{name: signature for name in expected}}
-              assert delta(old, new, expected)
-              if not delta(old, new, (expected - {prefix + 'net_connect_start'}) | {prefix + 'net_connect_start_wrong'}):
-                  print('PASS ABI expected-symbol rename plant refused by name')
-                  sys.exit(0)
-              raise SystemExit('ABI plant incorrectly passed')
-
-          def archive_member(archive, stem, name, out):
-              with tarfile.open(archive, 'r:gz') as tar:
-                  hit = [m for m in tar if m.name.removeprefix('./') == stem + '/' + name]
-                  assert len(hit) == 1 and hit[0].isfile(), (archive, name)
-                  with tar.extractfile(hit[0]) as src:
-                      out.write_bytes(src.read())
-              return out
-
-          def loader_floor(binary):
-              text = subprocess.check_output(['readelf', '--wide', '--version-info', str(binary)], text=True)
-              _, section, needs = text.partition('Version needs section')
-              versions = {tuple(map(int, m.groups(default='0'))) for m in
-                          re.finditer(r'\bGLIBC_(\d+)\.(\d+)(?:\.(\d+))?\b', needs)}
-              assert section and versions and 'GLIBC_PRIVATE' not in needs and max(versions) <= (2, 35, 0), binary.name
-              print(f'PASS loader floor {binary.name}: GLIBC_' + '.'.join(map(str,max(versions))))
-
-          def members(archive, stem, out):
-              archive_member(archive, stem, 'libwolf_rt.a', out)
-              text = subprocess.check_output(['readelf', '--wide', '--symbols', str(out)], text=True)
-              symbols = {}
-              for line in text.splitlines():
-                  m = re.fullmatch(r'\s*\d+:\s+[0-9a-fA-F]+\s+(\d+)\s+(\S+)\s+(GLOBAL|WEAK|UNIQUE)\s+(\S+)\s+(\S+)\s+(__wolf_rt_\w+)\s*', line)
-                  if m and m[5] != 'UND':
-                      size = int(m[1]) if m[2] in {'OBJECT', 'TLS'} else None
-                      symbols.setdefault(m[6], set()).add((m[2], m[3], m[4], size))
-              assert symbols, out
-              return symbols
-
-          work = Path(os.environ['RUNNER_TEMP'])
-          ok = True
-          for target, suffix, key in [('x86_64-unknown-linux-gnu', 'wolf', 'X86'),
-                                      ('aarch64-unknown-linux-gnu', 'wolf', 'ARM'),
-                                      ('x86_64-unknown-linux-musl', 'wolf-rt', 'MUSL')]:
-              data = []
-              for v, label, env in [('0.2.48', 'old', 'OLD_'+key+'_SHA'), ('0.2.49', 'new', key+'_SHA')]:
-                  stem = f'{suffix}-{v}-{target}'
-                  archive = work/f'abi-{label}'/(stem+'.tar.gz')
-                  with archive.open('rb') as f:
-                      got = hashlib.file_digest(f, 'sha256').hexdigest()
-                  assert got == os.environ[env], archive
-                  data.append(members(archive, stem, work/(stem+'.a')))
-                  if label == 'new' and key != 'MUSL':
-                      for exe in ('wolf', 'wolf-cimport-worker'):
-                          loader_floor(archive_member(archive, stem, exe, work/(target+'-'+exe)))
-              assert existing_transfer in data[0] and existing_transfer in data[1], f'{target} lacks existing {existing_transfer}'
-              print(f'PASS existing {existing_transfer} in both archive versions: {target}')
-              print(f'ABI x86/Arm ELF symbol contract: {target} {len(data[0])} -> {len(data[1])}')
-              ok = delta(*data, expected) and ok
-          if not ok:
-              raise SystemExit('Unexplained runtime ABI delta; no removed or changed exports are authorized by the release notes')
-          PY
-      - name: Link and run a proc region transfer with the verified x86-64 archive
-        run: |
-          d="$RUNNER_TEMP/region-link"
-          mkdir -p "$d/home" "$d/tmp"
-          export HOME="$d/home" TMPDIR="$d/tmp" SHELL=/bin/sh
-          a=wolf-0.2.49-x86_64-unknown-linux-gnu
-          tar -xzf "$RUNNER_TEMP/abi-new/$a.tar.gz" -C "$d"
-          wolf="$d/$a/wolf"
-          test -x "$wolf" && test -s "$d/$a/libwolf_rt.a"
-          cd "$d"
-          printf '%s\n' 'fn child(r: region) -> !int {' '    var n = 0' '    in r {' '        var xs = List[int]()' '        (mut xs).push(7)' '        n = xs[0]' '    }' '    n' '}' '' 'fn main() -> !int {' '    let r = region()' '    let p = spawn proc child(move r)' '    let n = p.join() else |_| 0' '    print("{n}")' '    0' '}' > transfer.lu
-          for tier in native release; do
-            set --; if [[ $tier == release ]]; then set -- --release; fi
-            mkdir "$tier"
-            (
-              cd "$tier"
-              cp ../transfer.lu .
-              "$wolf" build "$@" --emit=obj transfer.lu -o probe.o
-              shopt -s nullglob
-              objects=(probe.o probe.*.o)
-              if [[ ! -f probe.o ]]; then objects=(probe.*.o); fi
-              ((${#objects[@]} > 0))
-              printf 'OBJECTS %s:' "$tier"; printf ' %s' "${objects[@]}"; printf '\n'
-              nm -u "${objects[@]}" > undefined.txt
-              grep -E '[[:space:]]U[[:space:]]+__wolf_rt_region_transfer$' undefined.txt
-              "$wolf" build "$@" transfer.lu -o probe-exe
-              test "$(./probe-exe)" = 7
-              printf 'PASS archived compiler %s links and runs a real proc region transfer\n' "$tier"
-            )
-          done
-
-  downstream:
-    name: downstream (${{ matrix.repo }} ${{ matrix.side }})
+  burrow:
+    name: downstream (burrow stock fixtures and two archive gates)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - repo: burrow
-            head: 42f01fe63f7181bbc2a68306287632745e6efb7e
-            side: comparison
-          - repo: lobo
-            head: 985479b88b47b7a7bfd117abdc8f9a0410a3d824
-            side: new
-          - repo: lobo
-            head: 985479b88b47b7a7bfd117abdc8f9a0410a3d824
-            side: old
     steps:
       - uses: actions/checkout@v5
         with:
-          repository: wolffe-lang/${{ matrix.repo }}
-          ref: ${{ matrix.head }}
+          repository: wolffe-lang/burrow
+          ref: 42f01fe63f7181bbc2a68306287632745e6efb7e
           persist-credentials: false
           path: consumer
       - uses: actions/download-artifact@v4
@@ -245,262 +33,89 @@ jobs:
           github-token: ${{ github.token }}
           run-id: '52453245580'
           path: ${{ runner.temp }}/wolf-0249
-      - name: Host utilities for the selected quick gate
-        env:
-          REPO: ${{ matrix.repo }}
+      - name: Run the stock fixture, then build and run the full quick gate on both archives
+        shell: bash
         run: |
-          packages=()
-          # Same local gate helpers installed by lobo's Linux job.
-          if [[ $REPO == lobo ]]; then packages+=(netcat-openbsd apache2-utils python3); fi
-          if ! command -v jq >/dev/null; then packages+=(jq); fi
-          if ((${#packages[@]})); then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq "${packages[@]}"
-          fi
-      - name: Build and run the repository quick gate, comparing failures with 0.2.48
-        env:
-          REPO: ${{ matrix.repo }}
-          CONSUMER_HEAD: ${{ matrix.head }}
-          SIDE: ${{ matrix.side }}
-        run: |
-          test "$(git -C consumer rev-parse HEAD)" = "$CONSUMER_HEAD"
-          printf 'DOWNSTREAM %s %s using candidate %s (rehearsal %s)\n' "$REPO" "$CONSUMER_HEAD" "$WOLF_TREE" "$ARCHIVE_RUN"
+          set -euo pipefail
+          test "$(git -C consumer rev-parse HEAD)" = "$CONSUMER"
+          for t in clang cc ld python3 git curl sha256sum tar find timeout; do command -v "$t"; done
           export SHELL=/bin/sh WOLF_JOBS=2 LC_ALL=C NO_COLOR=1
           root="$RUNNER_TEMP/wolf-0249"
+          mkdir "$root/lupin" "$root/stock-home" "$root/stock-tmp"
+          (cd consumer && HOME="$root/stock-home" TMPDIR="$root/stock-tmp" timeout 4m python3 -I tools/check-test-test.py)
+          printf 'PASS original Burrow stub suite on its stock pin before any substitution\n'
           new=wolf-0.2.49-x86_64-unknown-linux-gnu
           old=wolf-0.2.48-x86_64-unknown-linux-gnu
-          printf '%s  %s\n' "$X86_SHA" "$root/$new.tar.gz" | sha256sum -c --strict -
-          tar -xzf "$root/$new.tar.gz" -C "$root"
-          mkdir -p "$root/lupin" results
-          curl -fsSL --retry 3 https://github.com/wolffe-lang/wolf-interp/releases/download/v0.1.64/lupin-0.1.64-x86_64-unknown-linux-gnu.tar.gz -o "$root/lupin.tar.gz"
-          printf '%s  %s\n' "$LUPIN_SHA" "$root/lupin.tar.gz" | sha256sum -c --strict -
-          tar -xzf "$root/lupin.tar.gz" -C "$root/lupin"
-          lu=()
-          while IFS= read -r -d '' file; do lu+=("$file"); done < <(find "$root/lupin" -type f -name lupin -print0)
-          test "${#lu[@]}" = 1
-          LUPIN_BIN=${lu[0]}
-          home="$RUNNER_TEMP/downstream-home"
-          mkdir "$home"
-          export HOME="$home"
-          results="$GITHUB_WORKSPACE/results"
-          if [[ $REPO == lobo ]]; then
-            # Lobo CI's exact recipe and pin, from a cold verified download in
-            # each comparison job. It prepares the same relative oracle path.
-            pinfile="$GITHUB_WORKSPACE/consumer/tests/differential/NGINX-PIN"
-            pin() { sed -n "s/^$1 = //p" "$pinfile"; }
-            test "$(pin version)" = 1.30.4
-            test "$(pin sha256)" = 4261dc90e9e47c1c4041276e9aaa3d48ebe2e664f728e14fa95ae6c67d57a08b
-            test "$(pin source)" = https://nginx.org/download/nginx-1.30.4.tar.gz
-            test "$(pin tarball)" = nginx-1.30.4.tar.gz
-            test "$(pin configure)" = './configure --without-http_rewrite_module --without-http_gzip_module --with-http_ssl_module'
-            (
-              mkdir "$RUNNER_TEMP/nginx-build"
-              cd "$RUNNER_TEMP/nginx-build"
-              "$GITHUB_WORKSPACE/consumer/tools/lobo-fetch" "$(pin source)" "$(pin tarball)"
-              printf '%s  %s\n' "$(pin sha256)" "$(pin tarball)" | sha256sum -c --strict -
-              tar xzf "$(pin tarball)"
-              cd "nginx-$(pin version)"
-              $(pin configure)
-              make -j"$(nproc)"
-              cp objs/nginx "$RUNNER_TEMP/rehearsal-nginx"
-            )
-            "$RUNNER_TEMP/rehearsal-nginx" -v
-            printf '%s\n' "$(pin sha256)" > "$results/oracle.sha256"
-          fi
-          for t in clang cc ld python3 jq git curl sha256sum tar find timeout; do
-            command -v "$t" || { printf 'REFUSED missing quick-gate host tool: %s\n' "$t" >&2; exit 75; }
-          done
-          if [[ $REPO == lobo ]]; then command -v nc && command -v ab; fi
-          results="$GITHUB_WORKSPACE/results"
-          # Reuse original recipes rather than changing product source. Repoint
-          # the temporary checkout's pin declarations to verified archive inputs.
-          stage() {
-            local label=$1 compiler=$2 dest="$RUNNER_TEMP/project-$1"
-            git -C "$GITHUB_WORKSPACE/consumer" worktree add -q --detach "$dest" "$CONSUMER_HEAD"
-            cd "$dest"
-            if [[ $REPO == horizon ]]; then tools/fetch-toolchain; fi
-            if [[ $REPO == timber ]]; then python3 -I tools/fetch-pigment; fi
-            export WOLF_BIN="$compiler/wolf" LUPIN_BIN WOLF_STD="$compiler/std" LUPIN_STD="$compiler/std"
-            test "$(< "$WOLF_STD/STD-REV")" = "$STD_PIN"
-            local version
-            version=$($WOLF_BIN --version | head -1)
-            if [[ $label == new ]]; then
-              test "$version" = "wolf 0.2.49+dev.$ARCHIVE_PIN (wolfgang, pin $ARCHIVE_PIN)"
-            else
-              test "$version" = 'wolf 0.2.48 (wolfgang, pin 0962f61)'
-            fi
-            printf 'ARCHIVE VERSION %s\n' "$version"
-            if [[ $REPO == timber ]]; then
-              mkdir -p .wolf-bin/bin
-              for f in wolf wolf-cimport-worker libwolf_rt.a libwolf_rt_none.a std; do
-                ln -s "$compiler/$f" ".wolf-bin/bin/$f"
-              done
-              ln -s "$LUPIN_BIN" .wolf-bin/bin/lupin
-            else
-              local impl rev
-              if [[ $label == new ]]; then impl=0.2.49+dev.163f6ba; rev=163f6bafa593bfaaf9347dea94e373b3379161f9; else impl=0.2.48; rev=0962f61a369908a77fffa76163e9b9538c5e3355; fi
-              python3 -I - "$version" "$($LUPIN_BIN --version | head -1)" "$STD_PIN" "$REPO" "$impl" "$rev" <<'PY'
-          from pathlib import Path
-          import re,sys
-          path=Path('wolf-toolchain.toml')
-          txt=path.read_text()
-          pins=[('wolf','version_line',sys.argv[1]),('lupin','version_line',sys.argv[2]),('std','rev',sys.argv[3])]
-          if sys.argv[4]=='burrow':
-              # The checked JSON validator reads these two fields separately.
-              pins += [('wolf','version',sys.argv[5]),('wolf','rev',sys.argv[6])]
-          for section,key,value in pins:
-              pat=rf'(?ms)(^\[{section}\][^\n]*\n)(.*?)(?=^\[|\Z)'
-              def edit(m):
-                  text,n=re.subn(rf'(?m)^(\s*{key}\s*=\s*)"[^"\n]+"',lambda q:q[1]+'"'+value+'"',m[2]); assert n==1,(section,key)
-                  return m[1]+text
-              txt,n=re.subn(pat,edit,txt); assert n==1,section
-          path.write_text(txt)
-          PY
-            fi
-          }
-          quick() {
-            case $REPO in
-              boreutils) echo 'GATE build'; timeout 18m tools/build --dev || return "$?"; echo 'GATE tests'; timeout 10m tools/check-test ;;
-              paxage) echo 'GATE build'; timeout 18m tools/build || return "$?"; echo 'GATE tests'; timeout 10m tools/check-test ;;
-              pelt|den|scent|burrow) echo 'GATE build'; timeout 18m tools/build --native || return "$?"; echo 'GATE tests'; timeout 10m tools/check-test ;;
-              lobo)
-                mkdir -p tests/differential/bin target
-                cp "$RUNNER_TEMP/rehearsal-nginx" tests/differential/bin/nginx || return "$?"
-                echo 'GATE build'; timeout 12m "$WOLF_BIN" build src/main.lu -o target/lobo-debug || return "$?"
-                echo 'GATE tests'; timeout 40m env LOBO_CORPUS_OUTPUT=tests/shell/control_flood_e2e.lu tools/lobo-corpus ;;
-              timber) echo 'GATE build'; timeout 18m python3 -I tools/build-server || return "$?"; echo 'GATE tests'; timeout 10m python3 -I tools/check-rows ;;
-              horizon) echo 'GATE build'; timeout 8m tools/build && timeout 10m tools/server-build || return "$?"; echo 'GATE tests'; timeout 10m tools/test ;;
-            esac
-          }
-          if [[ $REPO == lobo ]]; then
-            case $SIDE in
-              new) label=$new; digest=$X86_SHA ;;
-              old)
-                label=$old; digest=$OLD_X86_SHA
-                curl -fsSL --retry 3 "https://github.com/wolffe-lang/wolf-lang/releases/download/v0.2.48/$old.tar.gz" -o "$root/$old.tar.gz"
-                printf '%s  %s\n' "$digest" "$root/$old.tar.gz" | sha256sum -c --strict -
-                tar -xzf "$root/$old.tar.gz" -C "$root" ;;
-              *) exit 2 ;;
-            esac
-            stage "$SIDE" "$root/$label"
-            rc=0
-            (set -o pipefail; mkdir -p target; quick) 2>&1 | tee "$results/corpus.log" || rc=$?
-            printf '%s\n' "$rc" > "$results/corpus.exit"
-            printf '%s\n' "$CONSUMER_HEAD" > "$results/source.ref"
-            printf '%s\n' "$digest" > "$results/compiler.sha256"
-            printf 'LOBO side=%s status=%s\n' "$SIDE" "$rc"
-            (( rc < 124 )) || exit "$rc"
-            test "$(grep -c '^GATE tests$' "$results/corpus.log")" = 1
-            exit 0 # The dedicated comparison decides whether a completed red can be accepted.
-          fi
-          stage new "$root/$new"
-          newrc=0
-          (set -o pipefail; mkdir -p target; quick) 2>&1 | tee "$results/new.log" || newrc=$?
-          if [[ $newrc == 0 ]]; then printf 'PASS downstream %s at %s with 0.2.49\n' "$REPO" "$CONSUMER_HEAD"; exit 0; fi
-          printf 'Candidate failed exit=%s; repeat same gates on the same tree with 0.2.48\n' "$newrc"
-          cd "$GITHUB_WORKSPACE"
+          printf '%s  %s\n' "$NEW_SHA" "$root/$new.tar.gz" | sha256sum -c --strict -
           curl -fsSL --retry 3 "https://github.com/wolffe-lang/wolf-lang/releases/download/v0.2.48/$old.tar.gz" -o "$root/$old.tar.gz"
-          printf '%s  %s\n' "$OLD_X86_SHA" "$root/$old.tar.gz" | sha256sum -c --strict -
+          printf '%s  %s\n' "$OLD_SHA" "$root/$old.tar.gz" | sha256sum -c --strict -
+          curl -fsSL --retry 3 https://github.com/wolffe-lang/wolf-interp/releases/download/v0.1.63/lupin-0.1.63-x86_64-unknown-linux-gnu.tar.gz -o "$root/lupin.tar.gz"
+          printf '%s  %s\n' "$LUPIN_SHA" "$root/lupin.tar.gz" | sha256sum -c --strict -
+          tar -xzf "$root/$new.tar.gz" -C "$root"
           tar -xzf "$root/$old.tar.gz" -C "$root"
-          stage old "$root/$old"
-          oldrc=0
-          (set -o pipefail; mkdir -p target; quick) 2>&1 | tee "$results/old.log" || oldrc=$?
-          python3 -I - "$results" "$newrc" "$oldrc" "$REPO" <<'PY'
+          tar -xzf "$root/lupin.tar.gz" -C "$root/lupin"
+          mapfile -d '' -t lupin < <(find "$root/lupin" -type f -name lupin -print0)
+          test "${#lupin[@]}" = 1
+          export LUPIN_BIN=${lupin[0]}
+          final=0
+          for label in baseline candidate; do
+            if [[ $label == baseline ]]; then
+              compiler="$root/$old"; version=0.2.48; rev=$BASELINE_PIN
+            else
+              compiler="$root/$new"; version=0.2.49+dev.163f6ba; rev=$ARCHIVE_PIN
+            fi
+            work="$RUNNER_TEMP/burrow-$label"
+            git -C "$GITHUB_WORKSPACE/consumer" worktree add -q --detach "$work" "$CONSUMER"
+            set +e
+            (
+              set -euo pipefail
+              cd "$work"
+              mkdir "$root/home-$label" "$root/tmp-$label"
+              export HOME="$root/home-$label" TMPDIR="$root/tmp-$label"
+              export WOLF_BIN="$compiler/wolf" WOLF_STD="$compiler/std" LUPIN_STD="$compiler/std"
+              test "$(cat "$WOLF_STD/STD-REV")" = "$STD_PIN"
+              version_line=$($WOLF_BIN --version | head -1)
+              test "$version_line" = "wolf $version (wolfgang, pin ${rev:0:7})"
+              python3 -I - "$version" "$rev" "$version_line" "$STD_PIN" <<'PY'
           from pathlib import Path
-          import json,re,sys
-          root=Path(sys.argv[1]); new_rc,old_rc=map(int,sys.argv[2:4]); repo=sys.argv[4]
-          def result(label):
-              lines=(root/(label+'.log')).read_text(errors='strict').splitlines()
-              phases=[l for l in lines if l in ('GATE build','GATE tests')]
-              errors=set(); output=[]; transfer=0
-              for l in lines:
-                  l=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',l.rstrip())
-                  l=re.sub(r'[^ \t:]*project-(?:old|new)/','',l)
-                  if l.startswith('{') and 'src/recvappendprobe.lu' in l:
-                      row=json.loads(l)
-                      expected={'new':('0.2.49+dev.163f6ba','163f6ba'),'old':('0.2.48','0962f61')}[label]
-                      if row.get('file') == 'src/recvappendprobe.lu' and (row.get('impl_version'),row.get('commit'))==expected:
-                          del row['impl_version'],row['commit']
-                          l=json.dumps(row,sort_keys=True,separators=(',',':'))
-                          transfer+=1
-                  output.append(l)
-                  if re.search(r'(?i)(\berror\[[EW]\d+\]|^error:|^wolf (?:build|test):|\bFAIL(?:ED)?\b|^-->\s+\S+:[0-9]+)',l): errors.add(l.strip())
-                  if re.search(r'\b(?:SKIP|unsupported)\b',l): errors.add(l.strip())
-              return phases,errors,output,transfer
-          new,old=result('new'),result('old')
-          print('BASELINE exit=',old_rc,'candidate exit=',new_rc,'phases=',old[0],new[0])
-          print('Only 0.2.48:',*sorted(old[1]-new[1]),sep='\n')
-          print('Only 0.2.49:',*sorted(new[1]-old[1]),sep='\n')
-          print('Shared:',*sorted(new[1]&old[1]),sep='\n')
-          same_phase=0 < old_rc < 124 and new_rc==old_rc and new[0]==old[0]
-          failed_rows=[l for l in new[2] if l.startswith('FAIL ')]
-          shared_recvappend=(repo=='burrow' and new_rc==old_rc==1 and same_phase and
-                             new[3]==old[3]==1 and failed_rows==['FAIL recvappend [checked]'] and new[2]==old[2])
-          if shared_recvappend:
-              print('PASS downstream burrow: no worse than 0.2.48; the sole checked recvappend failure and entire normalised transcript match (not a green Burrow gate)')
-              sys.exit(0)
-          if not (same_phase and new[1] and new[1]<=old[1]
-                  and any(re.search(r'(?i)error\[[EW]\d+\]',line) for line in new[1])):
-              raise SystemExit(f'RED {repo}: new or unmatched failure, timeout, or no comparable Wolf diagnostic')
-          print(f'PASS downstream {repo}: no worse than 0.2.48 for this named compiler refusal; not a successful build')
-          PY
-      - name: Return the completed Lobo comparison side
-        if: ${{ !cancelled() && matrix.repo == 'lobo' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: lobo-${{ matrix.side }}
-          path: results/
-          if-no-files-found: error
+          import sys
 
-  lobo-compare:
-    name: downstream (lobo comparison)
-    needs: downstream
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: lobo-*
-          path: lobo-results
-      - name: Require two completed, oracle-pinned Lobo transcripts
-        run: |
-          python3 -I - <<'PY'
-          import os,re
-          from pathlib import Path
-          expected_head='985479b88b47b7a7bfd117abdc8f9a0410a3d824'
-          oracle='4261dc90e9e47c1c4041276e9aaa3d48ebe2e664f728e14fa95ae6c67d57a08b'
-          root=Path('lobo-results')
-          def side(name, compiler_sha):
-              d=root/('lobo-'+name)
-              assert (d/'source.ref').read_text().strip()==expected_head, name
-              assert (d/'oracle.sha256').read_text().strip()==oracle, name
-              assert (d/'compiler.sha256').read_text().strip()==compiler_sha, name
-              status=int((d/'corpus.exit').read_text())
-              assert status in (0,1), f'{name}: timeout, cancellation or setup failure is not compared ({status})'
-              lines=(d/'corpus.log').read_text().splitlines()
-              assert lines.count('GATE build')==lines.count('GATE tests')==1, f'{name} never reached tests'
-              assert not any(('FAILED' in l or 'fail' in l.lower()) and
-                         ("the pinned oracle is at" in l or 'nginx: os_spawn failed' in l) for l in lines), f'{name}: oracle setup failure'
-              out=[]
-              for l in lines:
-                  l=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '',l.rstrip())
-                  l=re.sub(r'[^ \t:]*project-(?:old|new)/','',l)
-                  l=re.sub(r'(\bfinished native in )\d+(?:\.\d+)?s\b',r'\g<1><seconds>',l)
-                  l=re.sub(r'((?:\b(?:127\.0\.0\.1|0\.0\.0\.0|localhost)|\[::1\]):)\d{2,5}\b',r'\g<1><port>',l)
-                  l=re.sub(r'(\bport[ :=]+|\b(?:served|listening) on )\d{2,5}\b',r'\g<1><port>',l,flags=re.I)
-                  out.append(l)
-              return status,out
-          old, new = side('old',os.environ['OLD_X86_SHA']), side('new',os.environ['X86_SHA'])
-          if old[0] == new[0] == 0:
-              print('PASS lobo: both builds and complete corpus gates passed with the pinned nginx oracle')
-          elif old[0] == new[0] == 1 and old[1] == new[1] and any('FAILED' in l or l.startswith('corpus: FAIL') for l in new[1]):
-              print('PASS lobo: no worse than 0.2.48, identical completed non-green corpus output after normalization; not a green upstream gate')
-              for l in new[1]:
-                  if 'FAILED' in l or l.startswith('corpus: FAIL'):
-                      print('Shared named failure:',l)
-          else:
-              import difflib
-              print('\n'.join(difflib.unified_diff(old[1], new[1], fromfile='0.2.48', tofile='0.2.49', lineterm='')))
-              raise SystemExit('RED lobo: different gates or differing non-green transcript')
+          version, rev, line, std = sys.argv[1:]
+          pin = Path('wolf-toolchain.toml')
+          self_test = Path('tools/check-test-test.py')
+
+          def once(text, old, new):
+              if text.count(old) != 1:
+                  raise SystemExit(f'expected one stock identity field: {old}')
+              return text.replace(old, new, 1)
+
+          pins = pin.read_text()
+          pins = once(pins, 'version = "0.2.44"\n', f'version = "{version}"\n')
+          pins = once(pins, 'rev = "ee205c208a6d39c0b2a247a15fc117e36e67611e"\n', f'rev = "{rev}"\n')
+          pins = once(pins, 'version_line = "wolf 0.2.44 (wolfgang, pin ee205c2)"\n', f'version_line = "{line}"\n')
+          pins = once(pins, 'rev = "dc43e7c69a4f6812f36b430fcb760503b3eabb06"\n', f'rev = "{std}"\n')
+          fixture = self_test.read_text()
+          fixture = once(fixture, '"commit": "ee205c2"', f'"commit": "{rev[:7]}"')
+          fixture = once(fixture, '"impl_version": "0.2.44"', f'"impl_version": "{version}"')
+          pin.write_text(pins)
+          self_test.write_text(fixture)
           PY
+              git diff --check
+              test "$(git diff --name-only)" = "$(printf '%s\n' tools/check-test-test.py wolf-toolchain.toml)"
+              printf 'GATE build %s %s\n' "$label" "$version_line"
+              timeout 10m tools/build --native || exit "$?"
+              printf 'GATE tests %s\n' "$label"
+              timeout 12m tools/check-test || exit "$?"
+              printf 'PASS Burrow build, stub controls and real quick gate %s\n' "$label"
+            ) > "$root/$label.log" 2>&1
+            rc=$?
+            set -e
+            cat "$root/$label.log"
+            printf 'GATE exit %s %s\n' "$label" "$rc"
+            if [[ $rc != 0 ]]; then final=1; fi
+            for row in checked-positive-controls recvappend-backends-independent 'recvappend [checked]' 'recvappend [native]' 'recvappend [lupin]'; do
+              grep -Fx "PASS $row" "$root/$label.log" >/dev/null || final=1
+            done
+          done
+          test "$final" = 0
+          printf 'PASS Burrow both archive versions completed the real build and gate without a parity exception\n'
