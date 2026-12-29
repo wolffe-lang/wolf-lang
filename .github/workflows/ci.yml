@@ -356,6 +356,8 @@ jobs:
         run: rustup target add x86_64-unknown-linux-musl
       - name: check the musl build (#886)
         run: cargo check --workspace --locked --target x86_64-unknown-linux-musl
+      - name: the runtime's file tests on musl, where the Rust library answers less
+        run: cargo test --locked -p wolf_rt --lib --target x86_64-unknown-linux-musl -- fs
       - name: the image wolf-lang#747's id and owner witnesses run inside (it
           supplies a C library, sh, id and taskset; the containers
           themselves get no network)
