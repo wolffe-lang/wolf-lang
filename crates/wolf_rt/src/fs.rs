@@ -1218,6 +1218,24 @@ pub(crate) fn stat_record(md: &std::fs::Metadata) -> Option<[i64; stat_word::WOR
     Some(r)
 }
 
+/// [`stat_record`] of a path, a final link followed or not: one host call.
+pub(crate) fn path_record(
+    path: &str,
+    follow: bool,
+) -> std::io::Result<Option<[i64; stat_word::WORDS]>> {
+    let md = if follow {
+        std::fs::metadata(path)
+    } else {
+        std::fs::symlink_metadata(path)
+    };
+    md.map(|md| stat_record(&md))
+}
+
+/// [`stat_record`] of an open file: one host call.
+pub(crate) fn file_record(f: &std::fs::File) -> std::io::Result<Option<[i64; stat_word::WORDS]>> {
+    f.metadata().map(|md| stat_record(&md))
+}
+
 /// `fs_stat(path)` (follow = 1) / `fs_lstat(path)` (follow = 0)
 /// `-> List[int] ! {not_found, denied, io}` — the 20-word record
 /// ([`stat_record`]) from ONE host call: `stat` follows a final symbolic
@@ -1232,17 +1250,10 @@ pub(crate) fn stat_record(md: &std::fs::Metadata) -> Option<[i64; stat_word::WOR
 pub unsafe extern "C" fn __wolf_rt_fs_stat_record(pp: i64, pl: i64, follow: i64, out: i64) -> i64 {
     os_error_clear();
     let path = unsafe { view(pp, pl) };
-    let md = if follow == 0 {
-        std::fs::symlink_metadata(path)
-    } else {
-        std::fs::metadata(path)
-    };
-    let md = match md {
+    let rec = match path_record(path, follow != 0) {
         Err(e) => return code_of(&e),
-        Ok(m) => m,
-    };
-    let Some(rec) = stat_record(&md) else {
-        return fs_code::IO;
+        Ok(Some(rec)) => rec,
+        Ok(None) => return fs_code::IO,
     };
     let hdr = new_list(8);
     for w in rec {

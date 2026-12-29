@@ -937,9 +937,15 @@ mod tests {
                 std::fs::symlink_metadata(d.join(name))
             }
             .unwrap();
-            let want = crate::fs::stat_record(&md).unwrap().to_vec();
+            let path = d.join(name).display().to_string();
+            let want = crate::fs::path_record(&path, follow).unwrap().unwrap();
             let got = record(h, name, follow).unwrap();
             assert_eq!(got, want, "{name} follow={follow}");
+            // The words before the birth time, against the Rust library's.
+            let std = crate::fs::stat_record(&md).unwrap();
+            for w in (0..stat_word::BTIME_S).filter(|w| *w != stat_word::HAVE) {
+                assert_eq!(got[w], std[w], "{name} follow={follow} word {w}");
+            }
         }
         assert_eq!(record(h, "missing", false), Err(fs_code::NOT_FOUND));
         assert_eq!(record(h, "f/x", true), Err(fs_code::INVALID));

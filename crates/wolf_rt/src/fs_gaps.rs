@@ -191,18 +191,17 @@ pub unsafe extern "C" fn __wolf_rt_fs_fstat_record(fd: i64, out: i64) -> i64 {
     use crate::fs::{stat_kind, stat_word};
     os_error_clear();
     // The table is released before the list is minted (`fs_fstat`'s order).
-    let Some((md, disk)) = with_handle(fd, |f| (f.metadata(), crate::fs::is_disk(f))) else {
+    let Some((rec, disk)) = with_handle(fd, |f| (crate::fs::file_record(f), crate::fs::is_disk(f)))
+    else {
         return fs_code::IO;
     };
-    let md = match md {
+    let mut rec = match rec {
         Err(e) => {
             let _ = code_of(&e);
             return fs_code::IO;
         }
-        Ok(m) => m,
-    };
-    let Some(mut rec) = crate::fs::stat_record(&md) else {
-        return fs_code::IO;
+        Ok(Some(rec)) => rec,
+        Ok(None) => return fs_code::IO,
     };
     if !disk && rec[stat_word::KIND] == stat_kind::FILE {
         rec[stat_word::KIND] = stat_kind::OTHER;
@@ -489,7 +488,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// The handle's record is the path's: same identity, same length.
+    /// The handle's record is the path's: same identity, same length, and
+    /// every word the host answers in a held directory, the birth time
+    /// included.
     #[test]
     fn the_handle_record_is_the_paths() {
         let d = scratch("record");
@@ -510,6 +511,9 @@ mod tests {
         assert_eq!(words[1], 12);
         assert_eq!(words[9], md.dev() as i64);
         assert_eq!(words[10], md.ino() as i64);
+        let name = std::ffi::CString::new(path.display().to_string()).unwrap();
+        let at = crate::fs_at::stat_words(libc::AT_FDCWD, &name, true).unwrap();
+        assert_eq!(words, crate::fs_at::record_of(&at).unwrap().to_vec());
         let _ = crate::fs::__wolf_rt_fs_close(h);
         // SAFETY: as above.
         assert_eq!(
