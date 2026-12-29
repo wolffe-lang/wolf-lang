@@ -1788,8 +1788,13 @@ reaches them. wolf-lang#154 is the book's filing of the same gap.)
   the std function answers the qualified one, and the two agree —
   std's obligation, not the resolver's. Wrong arity at step (2) is
   E0402 counted against the written arguments, the receiver excluded.
-  A method on a receiver with no home module that no step finds is the
-  refusal it was.
+  If the receiver names a function and ordinary method lookup finds no
+  method, the call is **E0403** at the method name. An imported function
+  is not a module: after `use std.time.local`, `local.local(0)` attempts
+  to call a method on the function. Point to the declaration as well as
+  the call, and show how to call the function directly or through its
+  module (`[gram.item.use]`). This does not change the refusal for other
+  receivers with no home module and no matching method.
 
   Why receiver-typed resolution and not an inherent-method table. (a)
   **One body.** A table in the compiler and another in the interpreter

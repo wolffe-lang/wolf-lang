@@ -335,6 +335,22 @@ path ::= IDENT ('.' IDENT)*
 string is a header name, not wolf syntax. A prelude (spec 02-…) makes
 `print`, `Map`, `List`, `channel`, `Mutex`, region/pool APIs ambient.
 
+An import binds names in the file that contains it. Resolve the longest
+module prefix of the path first. If the whole path names a module,
+`use m.f` binds that module, even if `m` also declares a function `f`.
+Otherwise, when the last segment names a public function of the module,
+`use m.f` binds that function as `f`, and `use m.f as a` binds it as
+`a`. In `use m.{f, g}`, resolve each name as in the corresponding
+individual import. A file name never adds a module segment
+(`[gram.item.module]`, `[conf.directive.standalone]`).
+
+Call the selected function by the bound name, in the usual lookup order
+(`[conf.resolve.ambient]`). Its body still runs in its declaring module.
+For example, `use std.time` permits `time.local(0)`; `use std.time.local`
+or `use std.time.{local}` permits `local(0)`. The latter two do not
+bind a module called `local`. See `[type.method.resolve]` for a method
+call on a function.
+
 ### 2.3 Functions `[gram.item.fn]`
 
 ```ebnf
