@@ -5839,6 +5839,10 @@ fn rt_none() -> Result<Option<PathBuf>, ()> {
 /// `ci/notices.py ARGS`: the third-party notices' own tool. Its answer is
 /// its exit code; a host without Python cannot make a release archive.
 fn notices(args: &[&str]) -> bool {
+    run_notices(args, |cmd| cmd.status()).is_some_and(|s| s.success())
+}
+
+fn run_notices<T>(args: &[&str], run: impl Fn(&mut Command) -> std::io::Result<T>) -> Option<T> {
     // On Windows `python3` may be the store's shortcut, which runs nothing.
     let names = if cfg!(windows) {
         ["python", "python3"]
@@ -5846,21 +5850,34 @@ fn notices(args: &[&str]) -> bool {
         ["python3", "python"]
     };
     for python in names {
-        match Command::new(python)
-            .args(["-I", "ci/notices.py"])
-            .args(args)
-            .status()
-        {
-            Ok(s) => return s.success(),
+        let mut cmd = Command::new(python);
+        cmd.args(["-I", "ci/notices.py"]).args(args);
+        match run(&mut cmd) {
+            Ok(result) => return Some(result),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
                 eprintln!("notices: cannot run {python}: {e}");
-                return false;
+                return None;
             }
         }
     }
     eprintln!("notices: no python3 to run ci/notices.py with");
-    false
+    None
+}
+
+/// Keep ordinary diagnostics at the check; defer only the local Rust
+/// advisory until the archive has passed its final smoke.
+fn notice_streams(stderr: &str, success: bool) -> (String, String) {
+    stderr
+        .split_inclusive('\n')
+        .partition(|line| !success || !line.starts_with("notices: WARN "))
+}
+
+fn dist_success(advisory: &str) -> ExitCode {
+    if !advisory.is_empty() {
+        eprintln!("{}", advisory.trim_end());
+    }
+    ExitCode::SUCCESS
 }
 
 /// Copies the committed notices NAMES into STAGE under their own names.
@@ -6061,7 +6078,17 @@ fn dist() -> ExitCode {
         // checker still requires the notice files and a wolf runtime.
         check.push("--partial");
     }
-    if !notices(&check) {
+    let Some(notices) = run_notices(&check, |cmd| {
+        cmd.stdout(std::process::Stdio::inherit()).output()
+    }) else {
+        return ExitCode::FAILURE;
+    };
+    let (diagnostics, advisory) = notice_streams(
+        &String::from_utf8_lossy(&notices.stderr),
+        notices.status.success(),
+    );
+    eprint!("{diagnostics}");
+    if !notices.status.success() {
         eprintln!("dist: {archive} does not carry its third-party notices");
         return ExitCode::FAILURE;
     }
@@ -6185,7 +6212,7 @@ fn dist() -> ExitCode {
              archive (native is not served here; the archive still serves a learner)",
             unpacked_wolf.display()
         );
-        return ExitCode::SUCCESS;
+        return dist_success(&advisory);
     }
     let ran = Command::new(&hello).output();
     match ran {
@@ -6196,7 +6223,7 @@ fn dist() -> ExitCode {
                 "dist: smoke — {} built and ran corpus/hello.lu from the unpacked archive",
                 unpacked_wolf.display()
             );
-            ExitCode::SUCCESS
+            dist_success(&advisory)
         }
         Ok(o) => {
             eprintln!(
@@ -7174,8 +7201,21 @@ mod std_pin_tests {
 
 #[cfg(test)]
 mod notices_tests {
-    use super::stage_notices;
+    use super::{notice_streams, stage_notices};
     use std::path::Path;
+
+    #[test]
+    fn only_successful_rust_advisories_are_deferred() {
+        let warning = "notices: WARN a local build uses its own Rust libraries.\n";
+        let diagnostic = "python: other diagnostic\n";
+        let stderr = format!("{warning}{diagnostic}");
+        assert_eq!(
+            notice_streams(&stderr, true),
+            (diagnostic.into(), warning.into())
+        );
+        assert_eq!(notice_streams(&stderr, false), (stderr, String::new()));
+        assert_eq!(notice_streams("", true), (String::new(), String::new()));
+    }
 
     #[test]
     fn the_notices_are_staged_whole_under_their_own_names() {
