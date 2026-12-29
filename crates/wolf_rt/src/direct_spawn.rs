@@ -81,7 +81,7 @@ pub(crate) fn launch(
     Some(if e == 0 {
         Ok(pid)
     } else {
-        Err(Error::from_raw_os_error(e))
+        Err(Error::from_raw_os_error(e.max(libc::EIO).min(libc::EIO)))
     })
 }
 
