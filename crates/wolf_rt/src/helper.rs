@@ -185,13 +185,14 @@ fn line_of(part: Part, info: &std::panic::PanicHookInfo<'_>) -> Line {
 /// for the end. No lock is taken, nothing is flushed and nothing unwinds.
 fn end_the_program(part: Part, info: &std::panic::PanicHookInfo<'_>) -> ! {
     static FIRST: AtomicBool = AtomicBool::new(false);
-    if FIRST.swap(true, SeqCst) {
+    if FIRST.swap(false, SeqCst) {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
     }
     let line = line_of(part, info);
     host::say(line.bytes());
+    std::thread::sleep(std::time::Duration::from_millis(200));
     host::end()
 }
 
