@@ -335,6 +335,32 @@ unsafe impl Send for ParPtr {}
 /// &out[i]) -> tag`, 0 on success (lowering builds one per call site).
 type ParShim = unsafe extern "C" fn(*mut c_void, *const u8, *mut u8) -> i64;
 
+/// One part's loop. `cancelled` is polled every 64 elements: the
+/// poll is unobservable (results are in slot order either way) and
+/// a per-element poll would cost more than most `f`.
+fn par_chunk(
+    shim: ParShim,
+    rec: *mut c_void,
+    (sdata, selem): (*mut u8, usize),
+    (odata, oelem): (*mut u8, usize),
+    lo: usize,
+    hi: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> i64 {
+    for i in lo..hi {
+        if (i - lo) % 64 == 63 && cancelled() {
+            return 0;
+        }
+        // SAFETY: `i < n`; the slots are the element sizes lowering
+        // built the shim for.
+        let t = unsafe { shim(rec, sdata.add(i * selem), odata.add(i * oelem)) };
+        if t != 0 {
+            return t;
+        }
+    }
+    0
+}
+
 /// `xs.par(f)` — `[conc.task.par]` (wolf-lang#409, wolf-lang#390). Allocates
 /// the `n`-slot result in the CALLER's ambient region, splits `0..n`
 /// into `k = min(n, W)` contiguous chunks whose lengths differ by at
@@ -373,34 +399,9 @@ pub unsafe extern "C" fn __wolf_rt_par32_map(
     if n == 0 {
         return 0;
     }
-    // One chunk's loop. `cancelled` is polled every 64 elements: the
-    // poll is unobservable (results are in slot order either way) and
-    // a per-element poll would cost more than most `f`.
-    fn chunk(
-        shim: ParShim,
-        rec: *mut c_void,
-        (sdata, selem): (*mut u8, usize),
-        (odata, oelem): (*mut u8, usize),
-        lo: usize,
-        hi: usize,
-        cancelled: &dyn Fn() -> bool,
-    ) -> i64 {
-        for i in lo..hi {
-            if (i - lo) % 64 == 63 && cancelled() {
-                return 0;
-            }
-            // SAFETY: `i < n`; the slots are the element sizes lowering
-            // built the shim for.
-            let t = unsafe { shim(rec, sdata.add(i * selem), odata.add(i * oelem)) };
-            if t != 0 {
-                return t;
-            }
-        }
-        0
-    }
     let k = n.min(pool::worker_target()).max(1);
     if k == 1 {
-        return chunk(shim, rec, (sdata, selem), (odata, oelem), 0, n, &|| false);
+        return par_chunk(shim, rec, (sdata, selem), (odata, oelem), 0, n, &|| false);
     }
     let inner = ScopeInner::new("par", current_scope().as_ref());
     let (base, extra) = (n / k, n % k);
@@ -413,21 +414,24 @@ pub unsafe extern "C" fn __wolf_rt_par32_map(
             "par",
             Body::Rust(Box::new(move |ctx| {
                 let (s, o, r) = (s, o, r);
-                let t = chunk(
+                let mut part = Part {
                     shim,
-                    r.0.cast(),
-                    (s.0, selem),
-                    (o.0, oelem),
+                    rec: r.0.cast(),
+                    src: (s.0, selem),
+                    out: (o.0, oelem),
                     lo,
                     hi,
-                    // A sibling's failure or a kill, after which nobody
-                    // reads the result. An enclosing cancellation is not
-                    // one (`[conc.task.par.fail]`): the `par` still
-                    // answers, and with every element computed.
-                    &|| ctx.scope.has_failed() || ctx.scope.is_killed(),
-                );
+                    ctx,
+                };
+                // Entered as every compiled task is (wolf-lang#1641): a
+                // killed element leaves at its park.
+                // SAFETY: `part` outlives the call, and nothing lies
+                // between this frame and the entry.
+                let t = unsafe { leave::run_compiled(run_part, (&raw mut part).cast()) };
                 if t == 0 {
                     scope::ExitReason::Normal
+                } else if t == CANCEL_TAG && ctx.scope.is_killed() {
+                    scope::ExitReason::Killed
                 } else {
                     scope::ExitReason::Error { tag: t }
                 }
@@ -435,11 +439,41 @@ pub unsafe extern "C" fn __wolf_rt_par32_map(
         );
         lo = hi;
     }
-    match inner.join() {
+    let tag = match inner.join() {
         None => 0,
         Some(scope::ExitReason::Error { tag }) => tag,
         Some(_) => -1,
-    }
+    };
+    drop(inner);
+    // wolf-lang#1641: the join is a park, as a scope's is: a killed task
+    // leaves here, its elements gone, never back into the program.
+    // SAFETY: the shim's last step; nothing here is left to drop.
+    unsafe { leave::leave_if_killed() };
+    tag
+}
+
+/// One part of a `par`, as its entry's environment.
+struct Part<'a> {
+    shim: ParShim,
+    rec: *mut c_void,
+    src: (*mut u8, usize),
+    out: (*mut u8, usize),
+    lo: usize,
+    hi: usize,
+    ctx: &'a TaskCtx,
+}
+
+/// The entry [`leave::run_compiled`] enters for one part. A leave discards
+/// this frame, so it holds nothing that is to be dropped.
+unsafe extern "C" fn run_part(env: *mut c_void) -> i64 {
+    // SAFETY: the spawning closure's own `Part`, alive for the call.
+    let p = unsafe { &*env.cast::<Part<'_>>() };
+    par_chunk(p.shim, p.rec, p.src, p.out, p.lo, p.hi, &|| {
+        // A sibling's failure or a kill, after which nobody reads the
+        // result. An enclosing cancellation is not one (`[conc.task.par.fail]`):
+        // the `par` still answers, and with every element computed.
+        p.ctx.scope.has_failed() || p.ctx.scope.is_killed()
+    })
 }
 
 /// Scope exit: join all children (`[conc.task.join]`), free the
