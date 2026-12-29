@@ -83,7 +83,7 @@ pub(crate) fn compact(f: &Function) -> CompactOut {
             args_buf.clear();
             for v in f.vpool.iter(data.args) {
                 let nv = vmap[v.index()];
-                debug_assert_ne!(nv, u32::MAX, "operand defined in reachable code");
+                assert_ne!(nv, u32::MAX, "operand defined in reachable code");
                 args_buf.push(Value::new(nv));
             }
             tys_buf.clear();
@@ -95,7 +95,7 @@ pub(crate) fn compact(f: &Function) -> CompactOut {
                     eargs_buf.clear();
                     for v in f.vpool.iter(bc.args) {
                         let nv = vmap[v.index()];
-                        debug_assert_ne!(nv, u32::MAX, "edge arg defined");
+                        assert_ne!(nv, u32::MAX, "edge arg defined");
                         eargs_buf.push(Value::new(nv));
                     }
                     Aux::Jump(nf.block_call(Block::new(bmap[bc.block.index()]), &eargs_buf))
@@ -104,13 +104,13 @@ pub(crate) fn compact(f: &Function) -> CompactOut {
                     eargs_buf.clear();
                     for v in f.vpool.iter(t.args) {
                         let nv = vmap[v.index()];
-                        debug_assert_ne!(nv, u32::MAX, "edge arg defined");
+                        assert_ne!(nv, u32::MAX, "edge arg defined");
                         eargs_buf.push(Value::new(nv));
                     }
                     eargs_buf2.clear();
                     for v in f.vpool.iter(e.args) {
                         let nv = vmap[v.index()];
-                        debug_assert_ne!(nv, u32::MAX, "edge arg defined");
+                        assert_ne!(nv, u32::MAX, "edge arg defined");
                         eargs_buf2.push(Value::new(nv));
                     }
                     let nt = nf.block_call(Block::new(bmap[t.block.index()]), &eargs_buf);
