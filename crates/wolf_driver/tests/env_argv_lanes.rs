@@ -3,6 +3,9 @@
 //! Local runs belong inside the lane's own container; CI's runner is
 //! disposable. No signals, process groups or host process table probes.
 
+#[cfg(target_os = "linux")]
+#[path = "support/copy_race.rs"]
+mod copy_race;
 mod lane_exit;
 
 use std::path::{Path, PathBuf};
@@ -318,6 +321,25 @@ mod unix {
         }
     }
 
+    fn invocation_shim(dir: &Path, during: &mut dyn FnMut()) -> PathBuf {
+        let shim = dir.join("program");
+        lane_exit::copy_exe_in_process(&std::env::current_exe().unwrap(), &shim, during).unwrap();
+        shim
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_checked_shim_starts_while_a_fork_during_placement_waits() {
+        let dir = root("checked-copy-race");
+        copy_race::held_writer_control(&dir);
+        let file = source(&dir, "fn main() { print(env_arg0()) }\n");
+        let mut held = None;
+        let shim = invocation_shim(&dir, &mut || held = Some(copy_race::ForkHold::new()));
+        let held = held.expect("placement invoked the fork hook");
+        invocations(&dir, &shim, true, &file);
+        drop(held);
+    }
+
     #[test]
     fn invocation_name_is_not_the_resolved_executable_on_all_tiers() {
         if isolated("unix::invocation_name_is_not_the_resolved_executable_on_all_tiers") {
@@ -331,8 +353,7 @@ mod unix {
         }
         let dir = root("checked-name");
         let file = source(&dir, "fn main() { print(env_arg0()) }\n");
-        let shim = dir.join("program");
-        std::fs::copy(std::env::current_exe().unwrap(), &shim).unwrap();
+        let shim = invocation_shim(&dir, &mut || {});
         invocations(&dir, &shim, true, &file);
     }
 
