@@ -95,12 +95,7 @@ const RULES: &[Rule] = &[
     Rule {
         id: "C8",
         what: "copies in-process; use `lane_exit::place()` for executables",
-        needles: &[
-            "fs::copy(",
-            "fs::copy;",
-            "fs::copy as ",
-            "copy_exe_in_process(",
-        ],
+        needles: &["fs::copy(", "fs::copy;", "fs::copy as "],
     },
 ];
 
@@ -269,6 +264,28 @@ fn a_skip_of_a_tests_own_is_seen_and_a_counted_one_is_not() {
         "\n".repeat(COUNTED_ABOVE)
     );
     assert_eq!(hits(rule("C7"), &far).len(), 1, "the call is too far above");
+}
+
+#[test]
+fn the_historical_compiler_and_shim_copies_are_seen() {
+    for file in [
+        "cimport.rs",
+        "std_root.rs",
+        "linker_default.rs",
+        "linker_note.rs",
+    ] {
+        assert_eq!(
+            executable_copy_hits(file, "std::fs::copy(wolf(), &exe).unwrap();"),
+            [0]
+        );
+    }
+    assert_eq!(
+        executable_copy_hits(
+            "env_argv_lanes.rs",
+            "std::fs::copy(std::env::current_exe().unwrap(), &shim).unwrap();"
+        ),
+        [0]
+    );
 }
 
 /// (file under `tests/`, rule, why the file may match it).
