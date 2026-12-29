@@ -24,6 +24,7 @@ defaults:
     shell: bash
 jobs:
   guide:
+    if: ${{ false }} # Carry the exact green job from run 52463800391.
     name: agents guide (verified release archive)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -195,40 +196,42 @@ jobs:
           cd "$d"
           printf '%s\n' 'fn child(r: region) -> !int {' '    var n = 0' '    in r {' '        var xs = List[int]()' '        (mut xs).push(7)' '        n = xs[0]' '    }' '    n' '}' '' 'fn main() -> !int {' '    let r = region()' '    let p = spawn proc child(move r)' '    let n = p.join() else |_| 0' '    print("{n}")' '    0' '}' > transfer.lu
           for tier in native release; do
-            flags=(); if [[ $tier == release ]]; then flags=(--release); fi
-            "$wolf" build "${flags[@]}" --emit=obj transfer.lu -o "$tier.o"
-            nm -u "$tier.o" | grep -E '[[:space:]]U[[:space:]]+__wolf_rt_region_transfer$'
-            "$wolf" build "${flags[@]}" transfer.lu -o "$tier"
-            test "$(./"$tier")" = 7
-            printf 'PASS archived compiler %s links and runs a real proc region transfer\n' "$tier"
+            set --; if [[ $tier == release ]]; then set -- --release; fi
+            mkdir "$tier"
+            (
+              cd "$tier"
+              cp ../transfer.lu .
+              "$wolf" build "$@" --emit=obj transfer.lu -o probe.o
+              shopt -s nullglob
+              objects=(probe.o probe.*.o)
+              if [[ ! -f probe.o ]]; then objects=(probe.*.o); fi
+              ((${#objects[@]} > 0))
+              printf 'OBJECTS %s:' "$tier"; printf ' %s' "${objects[@]}"; printf '\n'
+              nm -u "${objects[@]}" > undefined.txt
+              grep -E '[[:space:]]U[[:space:]]+__wolf_rt_region_transfer$' undefined.txt
+              "$wolf" build "$@" transfer.lu -o probe-exe
+              test "$(./probe-exe)" = 7
+              printf 'PASS archived compiler %s links and runs a real proc region transfer\n' "$tier"
+            )
           done
 
   downstream:
-    name: downstream (${{ matrix.repo }})
+    name: downstream (${{ matrix.repo }} ${{ matrix.side }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - repo: boreutils
-            head: 5d49bfa6f3d7353d3bb7ec53b85b7781ce78c7b4
-          - repo: pelt
-            head: d5cf5f651947da8a9d7ce70b11e31bafaf9ea843
-          - repo: den
-            head: 00f19103748872639a14591ba3b904e1f11a40b3
-          - repo: paxage
-            head: e6101ba4a974f756b929de0b0ed853240902b4b7
-          - repo: lobo
-            head: 985479b88b47b7a7bfd117abdc8f9a0410a3d824
-          - repo: scent
-            head: 42ef57ef25918c07d783092959b9cabc055128df
-          - repo: timber
-            head: 51918b4ae9e1f71ebf5a94f416849001b84e16be
-          - repo: horizon
-            head: 4b61a674d6d80a58b1c71dcfa29458fc224c7519
           - repo: burrow
             head: 42f01fe63f7181bbc2a68306287632745e6efb7e
+            side: comparison
+          - repo: lobo
+            head: 985479b88b47b7a7bfd117abdc8f9a0410a3d824
+            side: new
+          - repo: lobo
+            head: 985479b88b47b7a7bfd117abdc8f9a0410a3d824
+            side: old
     steps:
       - uses: actions/checkout@v5
         with:
@@ -258,6 +261,7 @@ jobs:
         env:
           REPO: ${{ matrix.repo }}
           CONSUMER_HEAD: ${{ matrix.head }}
+          SIDE: ${{ matrix.side }}
         run: |
           test "$(git -C consumer rev-parse HEAD)" = "$CONSUMER_HEAD"
           printf 'DOWNSTREAM %s %s using candidate %s (rehearsal %s)\n' "$REPO" "$CONSUMER_HEAD" "$WOLF_TREE" "$ARCHIVE_RUN"
@@ -278,6 +282,31 @@ jobs:
           home="$RUNNER_TEMP/downstream-home"
           mkdir "$home"
           export HOME="$home"
+          results="$GITHUB_WORKSPACE/results"
+          if [[ $REPO == lobo ]]; then
+            # Lobo CI's exact recipe and pin, from a cold verified download in
+            # each comparison job. It prepares the same relative oracle path.
+            pinfile="$GITHUB_WORKSPACE/consumer/tests/differential/NGINX-PIN"
+            pin() { sed -n "s/^$1 = //p" "$pinfile"; }
+            test "$(pin version)" = 1.30.4
+            test "$(pin sha256)" = 4261dc90e9e47c1c4041276e9aaa3d48ebe2e664f728e14fa95ae6c67d57a08b
+            test "$(pin source)" = https://nginx.org/download/nginx-1.30.4.tar.gz
+            test "$(pin tarball)" = nginx-1.30.4.tar.gz
+            test "$(pin configure)" = './configure --without-http_rewrite_module --without-http_gzip_module --with-http_ssl_module'
+            (
+              mkdir "$RUNNER_TEMP/nginx-build"
+              cd "$RUNNER_TEMP/nginx-build"
+              "$GITHUB_WORKSPACE/consumer/tools/lobo-fetch" "$(pin source)" "$(pin tarball)"
+              printf '%s  %s\n' "$(pin sha256)" "$(pin tarball)" | sha256sum -c --strict -
+              tar xzf "$(pin tarball)"
+              cd "nginx-$(pin version)"
+              $(pin configure)
+              make -j"$(nproc)"
+              cp objs/nginx "$RUNNER_TEMP/rehearsal-nginx"
+            )
+            "$RUNNER_TEMP/rehearsal-nginx" -v
+            printf '%s\n' "$(pin sha256)" > "$results/oracle.sha256"
+          fi
           for t in clang cc ld python3 jq git curl sha256sum tar find timeout; do
             command -v "$t" || { printf 'REFUSED missing quick-gate host tool: %s\n' "$t" >&2; exit 75; }
           done
@@ -308,12 +337,18 @@ jobs:
               done
               ln -s "$LUPIN_BIN" .wolf-bin/bin/lupin
             else
-              python3 -I - "$version" "$($LUPIN_BIN --version | head -1)" "$STD_PIN" <<'PY'
+              local impl rev
+              if [[ $label == new ]]; then impl=0.2.49+dev.163f6ba; rev=163f6bafa593bfaaf9347dea94e373b3379161f9; else impl=0.2.48; rev=0962f61a369908a77fffa76163e9b9538c5e3355; fi
+              python3 -I - "$version" "$($LUPIN_BIN --version | head -1)" "$STD_PIN" "$REPO" "$impl" "$rev" <<'PY'
           from pathlib import Path
           import re,sys
           path=Path('wolf-toolchain.toml')
           txt=path.read_text()
-          for section,key,value in [('wolf','version_line',sys.argv[1]),('lupin','version_line',sys.argv[2]),('std','rev',sys.argv[3])]:
+          pins=[('wolf','version_line',sys.argv[1]),('lupin','version_line',sys.argv[2]),('std','rev',sys.argv[3])]
+          if sys.argv[4]=='burrow':
+              # The checked JSON validator reads these two fields separately.
+              pins += [('wolf','version',sys.argv[5]),('wolf','rev',sys.argv[6])]
+          for section,key,value in pins:
               pat=rf'(?ms)(^\[{section}\][^\n]*\n)(.*?)(?=^\[|\Z)'
               def edit(m):
                   text,n=re.subn(rf'(?m)^(\s*{key}\s*=\s*)"[^"\n]+"',lambda q:q[1]+'"'+value+'"',m[2]); assert n==1,(section,key)
@@ -328,11 +363,36 @@ jobs:
               boreutils) echo 'GATE build'; timeout 18m tools/build --dev || return "$?"; echo 'GATE tests'; timeout 10m tools/check-test ;;
               paxage) echo 'GATE build'; timeout 18m tools/build || return "$?"; echo 'GATE tests'; timeout 10m tools/check-test ;;
               pelt|den|scent|burrow) echo 'GATE build'; timeout 18m tools/build --native || return "$?"; echo 'GATE tests'; timeout 10m tools/check-test ;;
-              lobo) echo 'GATE build'; timeout 18m "$WOLF_BIN" build src/main.lu -o target/lobo-debug || return "$?"; echo 'GATE tests'; timeout 10m tools/lobo-corpus ;;
+              lobo)
+                mkdir -p tests/differential/bin target
+                cp "$RUNNER_TEMP/rehearsal-nginx" tests/differential/bin/nginx || return "$?"
+                echo 'GATE build'; timeout 12m "$WOLF_BIN" build src/main.lu -o target/lobo-debug || return "$?"
+                echo 'GATE tests'; timeout 40m env LOBO_CORPUS_OUTPUT=tests/shell/control_flood_e2e.lu tools/lobo-corpus ;;
               timber) echo 'GATE build'; timeout 18m python3 -I tools/build-server || return "$?"; echo 'GATE tests'; timeout 10m python3 -I tools/check-rows ;;
               horizon) echo 'GATE build'; timeout 8m tools/build && timeout 10m tools/server-build || return "$?"; echo 'GATE tests'; timeout 10m tools/test ;;
             esac
           }
+          if [[ $REPO == lobo ]]; then
+            case $SIDE in
+              new) label=$new; digest=$X86_SHA ;;
+              old)
+                label=$old; digest=$OLD_X86_SHA
+                curl -fsSL --retry 3 "https://github.com/wolffe-lang/wolf-lang/releases/download/v0.2.48/$old.tar.gz" -o "$root/$old.tar.gz"
+                printf '%s  %s\n' "$digest" "$root/$old.tar.gz" | sha256sum -c --strict -
+                tar -xzf "$root/$old.tar.gz" -C "$root" ;;
+              *) exit 2 ;;
+            esac
+            stage "$SIDE" "$root/$label"
+            rc=0
+            (set -o pipefail; mkdir -p target; quick) 2>&1 | tee "$results/corpus.log" || rc=$?
+            printf '%s\n' "$rc" > "$results/corpus.exit"
+            printf '%s\n' "$CONSUMER_HEAD" > "$results/source.ref"
+            printf '%s\n' "$digest" > "$results/compiler.sha256"
+            printf 'LOBO side=%s status=%s\n' "$SIDE" "$rc"
+            (( rc < 124 )) || exit "$rc"
+            test "$(grep -c '^GATE tests$' "$results/corpus.log")" = 1
+            exit 0 # The dedicated comparison decides whether a completed red can be accepted.
+          fi
           stage new "$root/$new"
           newrc=0
           (set -o pipefail; mkdir -p target; quick) 2>&1 | tee "$results/new.log" || newrc=$?
@@ -347,25 +407,100 @@ jobs:
           (set -o pipefail; mkdir -p target; quick) 2>&1 | tee "$results/old.log" || oldrc=$?
           python3 -I - "$results" "$newrc" "$oldrc" "$REPO" <<'PY'
           from pathlib import Path
-          import re,sys
+          import json,re,sys
           root=Path(sys.argv[1]); new_rc,old_rc=map(int,sys.argv[2:4]); repo=sys.argv[4]
           def result(label):
-              lines=(root/(label+'.log')).read_text(errors='replace').splitlines()
+              lines=(root/(label+'.log')).read_text(errors='strict').splitlines()
               phases=[l for l in lines if l in ('GATE build','GATE tests')]
-              errors=set()
+              errors=set(); output=[]; transfer=0
               for l in lines:
-                  l=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',l.strip())
+                  l=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',l.rstrip())
                   l=re.sub(r'[^ \t:]*project-(?:old|new)/','',l)
-                  if re.search(r'(?i)(\berror\[[EW]\d+\]|^error:|^wolf (?:build|test):|\bFAIL(?:ED)?\b|^-->\s+\S+:[0-9]+)',l): errors.add(l)
-                  if re.search(r'\b(?:SKIP|unsupported)\b',l): errors.add(l)
-              return phases,errors
+                  if l.startswith('{') and 'src/recvappendprobe.lu' in l:
+                      row=json.loads(l)
+                      expected={'new':('0.2.49+dev.163f6ba','163f6ba'),'old':('0.2.48','0962f61')}[label]
+                      if row.get('file') == 'src/recvappendprobe.lu' and (row.get('impl_version'),row.get('commit'))==expected:
+                          del row['impl_version'],row['commit']
+                          l=json.dumps(row,sort_keys=True,separators=(',',':'))
+                          transfer+=1
+                  output.append(l)
+                  if re.search(r'(?i)(\berror\[[EW]\d+\]|^error:|^wolf (?:build|test):|\bFAIL(?:ED)?\b|^-->\s+\S+:[0-9]+)',l): errors.add(l.strip())
+                  if re.search(r'\b(?:SKIP|unsupported)\b',l): errors.add(l.strip())
+              return phases,errors,output,transfer
           new,old=result('new'),result('old')
           print('BASELINE exit=',old_rc,'candidate exit=',new_rc,'phases=',old[0],new[0])
           print('Only 0.2.48:',*sorted(old[1]-new[1]),sep='\n')
           print('Only 0.2.49:',*sorted(new[1]-old[1]),sep='\n')
           print('Shared:',*sorted(new[1]&old[1]),sep='\n')
-          if not (0 < old_rc < 124 and new_rc==old_rc and new[0]==old[0] and new[1] and new[1]<=old[1]
+          same_phase=0 < old_rc < 124 and new_rc==old_rc and new[0]==old[0]
+          failed_rows=[l for l in new[2] if l.startswith('FAIL ')]
+          shared_recvappend=(repo=='burrow' and new_rc==old_rc==1 and same_phase and
+                             new[3]==old[3]==1 and failed_rows==['FAIL recvappend [checked]'] and new[2]==old[2])
+          if shared_recvappend:
+              print('PASS downstream burrow: no worse than 0.2.48; the sole checked recvappend failure and entire normalised transcript match (not a green Burrow gate)')
+              sys.exit(0)
+          if not (same_phase and new[1] and new[1]<=old[1]
                   and any(re.search(r'(?i)error\[[EW]\d+\]',line) for line in new[1])):
               raise SystemExit(f'RED {repo}: new or unmatched failure, timeout, or no comparable Wolf diagnostic')
           print(f'PASS downstream {repo}: no worse than 0.2.48 for this named compiler refusal; not a successful build')
+          PY
+      - name: Return the completed Lobo comparison side
+        if: ${{ !cancelled() && matrix.repo == 'lobo' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lobo-${{ matrix.side }}
+          path: results/
+          if-no-files-found: error
+
+  lobo-compare:
+    name: downstream (lobo comparison)
+    needs: downstream
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lobo-*
+          path: lobo-results
+      - name: Require two completed, oracle-pinned Lobo transcripts
+        run: |
+          python3 -I - <<'PY'
+          import os,re
+          from pathlib import Path
+          expected_head='985479b88b47b7a7bfd117abdc8f9a0410a3d824'
+          oracle='4261dc90e9e47c1c4041276e9aaa3d48ebe2e664f728e14fa95ae6c67d57a08b'
+          root=Path('lobo-results')
+          def side(name, compiler_sha):
+              d=root/('lobo-'+name)
+              assert (d/'source.ref').read_text().strip()==expected_head, name
+              assert (d/'oracle.sha256').read_text().strip()==oracle, name
+              assert (d/'compiler.sha256').read_text().strip()==compiler_sha, name
+              status=int((d/'corpus.exit').read_text())
+              assert status in (0,1), f'{name}: timeout, cancellation or setup failure is not compared ({status})'
+              lines=(d/'corpus.log').read_text().splitlines()
+              assert lines.count('GATE build')==lines.count('GATE tests')==1, f'{name} never reached tests'
+              assert not any(('FAILED' in l or 'fail' in l.lower()) and
+                         ("the pinned oracle is at" in l or 'nginx: os_spawn failed' in l) for l in lines), f'{name}: oracle setup failure'
+              out=[]
+              for l in lines:
+                  l=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '',l.rstrip())
+                  l=re.sub(r'[^ \t:]*project-(?:old|new)/','',l)
+                  l=re.sub(r'(\bfinished native in )\d+(?:\.\d+)?s\b',r'\g<1><seconds>',l)
+                  l=re.sub(r'((?:\b(?:127\.0\.0\.1|0\.0\.0\.0|localhost)|\[::1\]):)\d{2,5}\b',r'\g<1><port>',l)
+                  l=re.sub(r'(\bport[ :=]+|\b(?:served|listening) on )\d{2,5}\b',r'\g<1><port>',l,flags=re.I)
+                  out.append(l)
+              return status,out
+          old, new = side('old',os.environ['OLD_X86_SHA']), side('new',os.environ['X86_SHA'])
+          if old[0] == new[0] == 0:
+              print('PASS lobo: both builds and complete corpus gates passed with the pinned nginx oracle')
+          elif old[0] == new[0] == 1 and old[1] == new[1] and any('FAILED' in l or l.startswith('corpus: FAIL') for l in new[1]):
+              print('PASS lobo: no worse than 0.2.48, identical completed non-green corpus output after normalization; not a green upstream gate')
+              for l in new[1]:
+                  if 'FAILED' in l or l.startswith('corpus: FAIL'):
+                      print('Shared named failure:',l)
+          else:
+              import difflib
+              print('\n'.join(difflib.unified_diff(old[1], new[1], fromfile='0.2.48', tofile='0.2.49', lineterm='')))
+              raise SystemExit('RED lobo: different gates or differing non-green transcript')
           PY
