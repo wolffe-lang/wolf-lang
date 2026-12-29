@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+After `use std.time.local`, call `local(0)`. If you write `local.local(0)`,
+E0403 now points to the function and the extra method name and shows
+how to call it. The same applies to other imported functions (#1618).
+
 ## 0.2.49 — 2026-12-29
 
 Wolf can start a TCP connect without waiting. The checked machine now
