@@ -6057,6 +6057,8 @@ fn dist() -> ExitCode {
     eprintln!("dist: {archive}");
     let mut check = vec!["archive", archive.as_str()];
     if !notices_required() {
+        // A local build may use a newer Rust than the release. The
+        // checker still requires the notice files and a wolf runtime.
         check.push("--partial");
     }
     if !notices(&check) {

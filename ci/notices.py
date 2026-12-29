@@ -8,8 +8,9 @@
                                                   the crates inside a built runtime archive against the listed ones; offline
     ci/notices.py [--root DIR] archive FILE... [--partial]
                                                   release archives carry the notices, and a runtime they describe; offline.
-                                                  --partial: a development archive, which may lack the start files'
-                                                  notices and the freestanding runtime
+                                                  --partial: a local archive may lack start-file notices or the
+                                                  freestanding runtime, and warns if built with different Rust libraries.
+                                                  WOLF_NOTICES_REQUIRE=1 always checks strictly.
     ci/notices.py start-files --out FILE          the notices of the C start files this Linux machine's `cc` links in
     ci/notices.py [--root DIR] write              regenerate (needs the network, cargo and the pinned Rust toolchain)
 
@@ -264,11 +265,12 @@ def members(parts, data, target):
     for c in sorted(set(re.findall(rb"/rustc/([0-9a-f]{40})/", data))):
         if c.decode() != parts["rust"]["commit"]:
             bad.append(f'was built by rustc {c.decode()}, the notices are of {parts["rust"]["commit"]}')
-    return bad, len(have)
+    own = "wolf_rt_none" if family(target) == "none" else "wolf_rt"
+    return bad, len(have), own in have
 
 
 def members_command(root, lib, target):
-    bad, n = members(load(root), Path(lib).read_bytes(), target)
+    bad, n, _ = members(load(root), Path(lib).read_bytes(), target)
     if bad:
         raise Refused(*(f"{Path(lib).name} for {target} {b}" for b in bad))
     return f"{Path(lib).name} for {target}: {n} crates, all listed"
@@ -302,6 +304,7 @@ def archive(root, path, partial):
                 print(f"notices: SKIP {path.name} holds no {START_FILE} (allowed here, never in a release)")
             else:
                 bad.append(f"{path.name} holds no {START_FILE}")
+        rust_differs = False
         for name, of in libs:
             data = read(name)
             if data is None and partial and of.endswith("-none"):
@@ -309,7 +312,14 @@ def archive(root, path, partial):
             elif data is None:
                 bad.append(f"{path.name} holds no {name}")
             else:
-                bad += [f"{path.name}: {name} {b}" for b in members(parts, data, of)[0]]
+                differences, _, has_wolf = members(parts, data, of)
+                if partial and has_wolf:
+                    rust_differs |= bool(differences)
+                else:
+                    bad += [f"{path.name}: {name} {b}" for b in differences]
+        if rust_differs and not bad:
+            print(f"notices: WARN {path.name}: the bundled notices describe the official release's rustc "
+                  f"{parts['rust']['commit']} and its runtime; this local build uses its own Rust libraries.", file=sys.stderr)
     return bad
 
 
@@ -529,7 +539,8 @@ def main():
     try:
         done = (check(a.root) if a.action == "check" else links(a.root) if a.action == "links" else write(a.root) if a.action == "write" else
                 members_command(a.root, a.lib, a.target) if a.action == "members" else
-                start_files(a.out) if a.action == "start-files" else archive_command(a.root, a.files, a.partial))
+                start_files(a.out) if a.action == "start-files" else
+                archive_command(a.root, a.files, a.partial and os.environ.get("WOLF_NOTICES_REQUIRE") != "1"))
     except Refused as e:
         for line in e.args:
             print(f"notices: REFUSED {line}")
