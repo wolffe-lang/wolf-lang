@@ -368,6 +368,32 @@ premise by construction.
   process lifetime; `spawn proc` targets it (or a nested supervisor).
   Daemon-shaped work is therefore named, supervised, and enumerable —
   never detached.
+- `[conc.task.helper]` **A panic in one of the runtime's own threads
+  ends the program.** The runtime starts threads for itself: one that
+  receives signals (`wolf-signal`), one that waits for sockets
+  (`wolf-reactor`), one for each name lookup (`wolf-resolve`), on macOS
+  one for an open that may wait for a FIFO's other end (`wolf-open`),
+  and those that tasks run on (`wolf-worker`), while they do the
+  runtime's work and not a task's. The checked machine starts one for
+  each name lookup and one for each dial (`wolf-checked-resolve`,
+  `wolf-checked-dial`). Only a fault of the runtime itself can panic
+  there. When one does, standard error gets one line, `wolf-rt: the
+  runtime's own thread <name> panicked, so the program ends: <why>
+  (<file>:<line>)`, and the process ends by `SIGABRT` (134 to a shell),
+  whatever the program made of that signal. On windows it ends as abort
+  does there. The line is at most 512 bytes and is written whole and
+  once, also when several threads panic together. What the program has
+  handed to the host stays done; a compiled program's `print` is.
+  Nothing is flushed: text that the program, or a C library it links,
+  keeps in a buffer of its own is lost, and on the checked machine what
+  the program printed, which that machine keeps until the end. No
+  `defer` runs, and a standard error that takes nothing holds the end up
+  for two seconds at most. The rule is the same on every tier, with
+  every linker, in a static program and a dynamic one. A panic in a
+  task's body is still that task's exit reason, and one in a proc's exit
+  sequence still ends the process with its own line. Before this rule
+  the thread alone ended and the program lived on without it: a lookup
+  answered `io`, and signals or sockets were waited for in vain.
 - `[conc.task.fail.owner]` `[conc.task.fail]`'s cancellation reaches
   the scope **owner** too: when a child fails, an owner blocked at a
   `[conc.cancel.points]` blocking point it entered inside the scope's

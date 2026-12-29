@@ -148,6 +148,7 @@
     "conc.task": "03-concurrency.md",
     "conc.task.fail": "03-concurrency.md",
     "conc.task.fail.owner": "03-concurrency.md",
+    "conc.task.helper": "03-concurrency.md",
     "conc.task.join": "03-concurrency.md",
     "conc.task.name": "03-concurrency.md",
     "conc.task.order": "03-concurrency.md",
