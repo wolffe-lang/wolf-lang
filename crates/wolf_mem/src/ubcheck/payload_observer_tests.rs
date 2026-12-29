@@ -5,41 +5,21 @@ use crate::payload_observer::{Counts, observe};
 #[test]
 fn checked_string_clone_count() {
     for n in [4, 64, 4096] {
-        let source = Value::Str("x".repeat(n));
-        let (copied, counts) = observe(|| {
-            let mut copied = source.clone();
-            let Value::Str(copy) = &mut copied else {
-                panic!("string clone")
-            };
-            copy.replace_range(0..1, "y");
-            std::hint::black_box(&mut copied);
-            copied
-        });
-        let Value::Str(original) = &source else {
-            panic!("string source")
-        };
-        let Value::Str(copy) = &copied else {
-            panic!("string clone")
+        let source = Value::owned_text("x".repeat(n));
+        let (copied, counts) = observe(|| source.clone());
+        let (Value::Str(original), Value::Str(copy)) = (&source, &copied) else {
+            panic!("text alias")
         };
         assert_eq!(original.len(), n);
-        assert!(original.bytes().all(|byte| byte == b'x'));
-        assert_eq!(copy.len(), n);
-        assert!(copy.starts_with('y') && copy.as_bytes()[1..].iter().all(|byte| *byte == b'x'));
-        assert_eq!(
-            counts,
-            Counts {
-                allocations: 1,
-                copy_calls: 1,
-                copied_elements: n as u64
-            }
-        );
+        assert_eq!(original.as_ptr(), copy.as_ptr());
+        assert_eq!(counts, Counts::default());
     }
 }
 
 #[test]
 fn checked_struct_clone_count() {
     let source = Value::Struct {
-        fields: vec![("metadata field name".into(), Value::Int(7))],
+        fields: vec![("metadata field name".into(), Value::Int(7))].into(),
     };
     let (mut copied, counts) = observe(|| source.clone());
     assert_eq!(format!("{source:?}"), format!("{copied:?}"));
@@ -90,9 +70,9 @@ fn checked_error_clone_count() {
     assert_eq!(
         counts,
         Counts {
-            allocations: 2,
-            copy_calls: 2,
-            copied_elements: 5
+            allocations: 1,
+            copy_calls: 1,
+            copied_elements: 1
         }
     );
 }

@@ -10,14 +10,14 @@ fn make(n: int) -> str { "wolf-{n}" }
 fn main() {}
 "#;
 
-// Slice 2 has a private shadow-only counter. When owned text and value
-// slots are wired, route this seam to the same run's extended ledger.
+// These witnesses do not grow the shadow tables. The test-only ceiling
+// reserves its remaining headroom for the value backing being exercised.
 fn occupied(m: &Machine<'_>) -> u64 {
-    m.shadow.occupied()
+    m.shadow.occupied() + m.owned_backing.occupied()
 }
 
 fn set_ceiling(m: &mut Machine<'_>, bytes: u64) {
-    m.shadow.set_ceiling(bytes);
+    m.owned_backing.set_ceiling(bytes - m.shadow.occupied());
 }
 
 fn run(m: &mut Machine<'_>, name: &str, args: Vec<Value>) -> Result<Value, Stop> {
@@ -159,7 +159,7 @@ fn main() {}
 fn expanding_text_is_refused_when_the_backing_does_not_fit() {
     with_machine(EXPANSION, |m| {
         let before = occupied(m);
-        set_ceiling(m, before + 256);
+        set_ceiling(m, before + 384);
         let answer = run(m, "make", Vec::new());
         let Err(Stop::Refuse(why)) = answer else {
             panic!("replace must refuse a result that cannot fit the private backing ceiling");

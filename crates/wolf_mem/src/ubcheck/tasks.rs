@@ -1019,7 +1019,7 @@ impl<'t> Sched<'t> {
                 // `[conc.proc.exit]`: a contained trap is `fault(kind)`.
                 TaskEnd::Trapped(trap) => Value::ErrTag {
                     tag: "fault".to_string(),
-                    payload: vec![Value::Str(trap.kind.to_string())],
+                    payload: vec![Value::owned_text(trap.kind)],
                 },
                 TaskEnd::Cancelled => tag("cancelled"),
                 TaskEnd::Killed => tag("killed"),

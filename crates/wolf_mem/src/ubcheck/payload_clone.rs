@@ -13,7 +13,7 @@ impl Clone for Value {
             Self::Char(v) => Self::Char(*v),
             Self::Byte(v) => Self::Byte(*v),
             Self::F64(v) => Self::F64(*v),
-            Self::Str(v) => Self::Str(clone_string(v)),
+            Self::Str(v) => Self::Str(v.clone()),
             Self::Range { start, end, chars } => Self::Range {
                 start: *start,
                 end: *end,
@@ -27,7 +27,9 @@ impl Clone for Value {
                 for (name, value) in fields {
                     copied.push((name.clone(), value.clone()));
                 }
-                Self::Struct { fields: copied }
+                Self::Struct {
+                    fields: copied.into(),
+                }
             }
             Self::Fn(v) => Self::Fn(*v),
             Self::Dyn { concrete, inner } => {

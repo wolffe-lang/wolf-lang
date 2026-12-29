@@ -92,6 +92,10 @@ mod shadow_retirement_tests;
 #[path = "ubcheck/shadow_backing.rs"]
 mod shadow_backing;
 
+#[path = "ubcheck/owned_backing.rs"]
+mod owned_backing;
+use owned_backing::{Meter, Slots, Text};
+
 #[cfg(test)]
 #[path = "ubcheck/shadow_ledger_tests.rs"]
 mod shadow_ledger_tests;
@@ -621,7 +625,7 @@ enum Value {
     /// `f32` stays an honest refusal until a use case rules its
     /// rounding story.
     F64(f64),
-    Str(String),
+    Str(Text),
     Range {
         start: i64,
         end: i64,
@@ -632,7 +636,7 @@ enum Value {
         chars: bool,
     },
     Struct {
-        fields: Vec<(String, Value)>,
+        fields: Slots<(String, Value)>,
     },
     /// A top-level fn as a VALUE (s95/s97's fn values, the checked
     /// twin): the body index. Copies — a fn value is a pointer.
@@ -693,6 +697,10 @@ enum Value {
 }
 
 impl Value {
+    fn owned_text(value: impl Into<Text>) -> Self {
+        Self::Str(value.into())
+    }
+
     fn is_copy(&self) -> bool {
         matches!(
             self,
@@ -736,7 +744,7 @@ impl MapKey {
                 #[cfg(feature = "payload-observe")]
                 let copied = crate::payload_observer::clone_string(s);
                 #[cfg(not(feature = "payload-observe"))]
-                let copied = s.clone();
+                let copied = s.to_string();
                 Some(MapKey::Str(copied))
             }
             Value::Char(c) => Some(MapKey::Char(*c)),
@@ -753,7 +761,7 @@ impl MapKey {
                 let copied = crate::payload_observer::clone_string(s);
                 #[cfg(not(feature = "payload-observe"))]
                 let copied = s.clone();
-                Value::Str(copied)
+                Value::owned_text(copied)
             }
             MapKey::Char(c) => Value::Char(*c),
             MapKey::Bool(b) => Value::Bool(*b),
@@ -1875,6 +1883,7 @@ struct Machine<'t> {
     allocs: Vec<Allocation>,
     regions: Vec<DynRegion>,
     shadow: shadow_backing::Ledger,
+    owned_backing: Meter,
     lists: Vec<Vec<Value>>,
     /// Each list's BIRTH region (s131, #187): the ambient region at
     /// the site that minted it — the native rule ("growth stays in
@@ -2362,10 +2371,13 @@ impl<'t> Machine<'t> {
     /// `charge_mem` unit this machine already uses — so the pinned
     /// relations (`[mem.region.account.1]`) hold without pretending
     /// the two tiers share a layout.
-    fn mint_list(&mut self, items: Vec<Value>, span: Span) -> E<usize> {
+    fn mint_list(&mut self, mut items: Vec<Value>, span: Span) -> E<usize> {
         let rid = self.ambient.last().copied().unwrap_or(0);
         let bytes: u64 = items.iter().map(slot_bytes).sum();
         self.charge_region_bytes(rid, bytes, span)?;
+        for value in &mut items {
+            self.account_owned_value(value, span)?;
+        }
         let id = self.lists.len();
         self.list_charged.push(items.len());
         self.lists.push(items);
@@ -2443,7 +2455,7 @@ impl<'t> Machine<'t> {
     /// place or evaluated); `None` for every other expression — the
     /// caller evaluates as before, and `let bs = s.bytes()` still
     /// materializes through the `"bytes"` method arm, charged.
-    fn eval_bytes_view(&mut self, e: &'t GreenNode) -> E<Found<Vec<u8>>> {
+    fn eval_bytes_view(&mut self, e: &'t GreenNode) -> E<Found<Text>> {
         let src = &self.pkg.files[self.ctx().src_file].raw.src;
         let Some(recv) = crate::byteview::view_recv(e, src, &|sp| self.expr_ty(sp).cloned()) else {
             return Ok(Found::Not);
@@ -2462,7 +2474,7 @@ impl<'t> Machine<'t> {
         let Value::Str(s) = sv else {
             return Ok(Found::Not);
         };
-        Ok(Found::At(s.into_bytes()))
+        Ok(Found::At(s))
     }
 
     /// The `pairs()` walk as a view (s273, wolf-lang#972): a `for pat in
@@ -2521,7 +2533,7 @@ impl<'t> Machine<'t> {
                 let mut fields = payload_capacity!(2);
                 fields.push(("0".to_string(), key.value()));
                 fields.push(("1".to_string(), value.clone()));
-                items.push(Value::Struct { fields });
+                items.push(Value::Struct { fields: fields.into() });
             }
             items
         }
@@ -2530,7 +2542,7 @@ impl<'t> Machine<'t> {
             self.maps[id]
                 .iter()
                 .map(|(k, v)| Value::Struct {
-                    fields: vec![("0".to_string(), k.value()), ("1".to_string(), v.clone())],
+                    fields: vec![("0".to_string(), k.value()), ("1".to_string(), v.clone())].into(),
                 })
                 .collect()
         }
@@ -2547,14 +2559,40 @@ impl<'t> Machine<'t> {
     /// nothing and stay uncharged.
     fn mint_str(&mut self, s: String, span: Span) -> E<Value> {
         self.charge_str(s.len() as u64, span)?;
-        Ok(Value::Str(s))
+        Ok(Value::owned_text(s))
+    }
+
+    /// Reserve a known-size result before writing into it. The existing
+    /// cumulative/region charge is still explicit at the operation site.
+    fn build_text(
+        &self,
+        len: usize,
+        span: Span,
+        write: impl FnOnce(&mut String),
+    ) -> E<Value> {
+        let stop = |err| Self::shadow_stop(err, span);
+        self.owned_backing.check_text(len).map_err(stop)?;
+        let mut out = String::new();
+        out.try_reserve_exact(len)
+            .map_err(|_| stop(shadow_backing::Error::Host))?;
+        self.owned_backing.check_text(out.capacity()).map_err(stop)?;
+        write(&mut out);
+        debug_assert_eq!(out.len(), len);
+        let text = Text::from(out);
+        text.account(&self.owned_backing).map_err(stop)?;
+        Ok(Value::Str(text))
+    }
+
+    fn text_len_add(a: usize, b: usize, span: Span) -> E<usize> {
+        a.checked_add(b)
+            .ok_or_else(|| Self::shadow_stop(shadow_backing::Error::Overflow, span))
     }
 
     /// Host answers copied into the process root by the runtime still
     /// cost shadow memory, but never spend the current region's cap.
     fn root_text(&mut self, text: String) -> E<Value> {
         self.charge_mem(text.len() as u64)?;
-        Ok(Value::Str(text))
+        Ok(Value::owned_text(text))
     }
 
     /// The charge half of `mint_str`, callable BEFORE the bytes are
@@ -2992,7 +3030,7 @@ impl<'t> Machine<'t> {
                     fields: vec![
                         ("0".to_string(), Value::Int(old)),
                         ("1".to_string(), Value::Bool(matched)),
-                    ],
+                    ].into(),
                 }));
             }
             _ => {
@@ -3656,6 +3694,7 @@ impl<'t> Machine<'t> {
             allocs: Vec::new(),
             regions: Vec::new(),
             shadow: shadow_backing::Ledger::default(),
+            owned_backing: Meter::default(),
             lists: Vec::new(),
             list_region: Vec::new(),
             list_charged: Vec::new(),
@@ -3726,7 +3765,7 @@ impl<'t> Machine<'t> {
                 Fold::Int(n) if is_byte => Value::Byte(*n as u8),
                 Fold::Int(n) => Value::Int(*n as i64),
                 Fold::Float(f) => Value::F64(*f),
-                Fold::Str(st) => Value::Str(st.clone()),
+                Fold::Str(st) => Value::owned_text(st.clone()),
             };
             m.static_slots
                 .insert((*module, name.clone()), m.statics.len());
@@ -5219,9 +5258,39 @@ impl<'t> Machine<'t> {
         self.eval_expr(e)
     }
 
+    fn account_owned_value(&self, value: &mut Value, span: Span) -> E<()> {
+        fn account(meter: &Meter, value: &mut Value) -> Result<(), shadow_backing::Error> {
+            match value {
+                Value::Str(text) => text.account(meter)?,
+                Value::Struct { fields } => {
+                    let names = fields.iter().try_fold(0, |n, (name, _)| {
+                        shadow_backing::sum([n, shadow_backing::extent::<u8>(name.capacity())?])
+                    })?;
+                    fields.account(meter, names)?;
+                    for (_, value) in fields {
+                        account(meter, value)?;
+                    }
+                }
+                Value::Enum { payload, .. } | Value::ErrTag { payload, .. } => {
+                    for value in payload {
+                        account(meter, value)?;
+                    }
+                }
+                Value::Dyn { inner, .. } => account(meter, inner)?,
+                _ => {}
+            }
+            Ok(())
+        }
+        account(&self.owned_backing, value).map_err(|err| Self::shadow_stop(err, span))
+    }
+
     fn eval_expr(&mut self, e: &'t GreenNode) -> E<Flow> {
         self.tick(e.span)?;
-        self.eval_expr_after_tick(e).map_err(|stop| stop.at(e.span))
+        let mut flow = self.eval_expr_after_tick(e).map_err(|stop| stop.at(e.span))?;
+        if let Flow::Val(v) | Flow::Return(v) | Flow::Err(v, _) = &mut flow {
+            self.account_owned_value(v, e.span)?;
+        }
+        Ok(flow)
     }
 
     fn eval_expr_after_tick(&mut self, e: &'t GreenNode) -> E<Flow> {
@@ -5378,7 +5447,7 @@ impl<'t> Machine<'t> {
                         i
                     };
                     if let Some(octets) = view {
-                        let Some(b) = usize::try_from(i).ok().and_then(|i| octets.get(i)) else {
+                        let Some(b) = usize::try_from(i).ok().and_then(|i| octets.as_bytes().get(i)) else {
                             return self.trap("bounds", "mem.ub.defined", isp);
                         };
                         return Ok(Flow::Val(Value::Byte(*b)));
@@ -5403,7 +5472,7 @@ impl<'t> Machine<'t> {
                     let v = val!(self.eval_bound_value(elem));
                     push_payload!(fields, (format!("{i}"), v));
                 }
-                Ok(Flow::Val(Value::Struct { fields }))
+                Ok(Flow::Val(Value::Struct { fields: fields.into() }))
             }
             // `[a, b, c]` (s158, `[type.list.lit.value]`): elements
             // left to right, once each, then a fresh list minted into
@@ -5452,7 +5521,7 @@ impl<'t> Machine<'t> {
                         push_payload!(fields, (name, fv));
                     }
                 }
-                Ok(Flow::Val(Value::Struct { fields }))
+                Ok(Flow::Val(Value::Struct { fields: fields.into() }))
             }
             SyntaxKind::IfExpr => self.eval_if(e),
             SyntaxKind::MatchExpr => self.eval_match(e),
@@ -5705,7 +5774,7 @@ impl<'t> Machine<'t> {
                 for (n, fv) in fields {
                     out.push((n, self.copy_out(fv, span)?));
                 }
-                Value::Struct { fields: out }
+                Value::Struct { fields: out.into() }
             }
             Value::Enum { variant, payload } => {
                 #[cfg(feature = "payload-observe")]
@@ -6288,6 +6357,7 @@ impl<'t> Machine<'t> {
     fn eval_for(&mut self, e: &'t GreenNode) -> E<Flow> {
         let d = ForExpr::cast(e).expect("kind");
         let mut view_items: Option<Vec<Value>> = None;
+        let mut byte_view = None;
         // A `for` over a range header (#381): endpoints evaluated once,
         // left to right, and never normalized — `a..=b` is walked as
         // itself, so `0..=int.MAX` in a header does not trap.
@@ -6311,7 +6381,7 @@ impl<'t> Machine<'t> {
             // list is minted for them.
             Some(it) => match found!(self.eval_bytes_view(it)) {
                 Some(octets) => {
-                    view_items = Some(octets.into_iter().map(Value::Byte).collect());
+                    byte_view = Some(octets);
                     Value::Unit
                 }
                 // s273 (wolf-lang#972): `for pat in m.pairs()` whose
@@ -6348,20 +6418,24 @@ impl<'t> Machine<'t> {
         // `for v in ch` (#342, `[conc.chan.close]`): one receive per
         // step, ending at drained-close.
         let mut chan: Option<usize> = None;
-        let mut items: Box<dyn Iterator<Item = Value>> = match (view_items, iter) {
-            (Some(items), _) => Box::new(items.into_iter()),
-            (None, Value::Chan(id)) => {
+        let mut items: Box<dyn Iterator<Item = Value>> = match (byte_view, view_items, iter) {
+            (Some(text), _, _) => {
+                let len = text.len();
+                Box::new((0..len).map(move |i| Value::Byte(text.as_bytes()[i])))
+            }
+            (_, Some(items), _) => Box::new(items.into_iter()),
+            (_, None, Value::Chan(id)) => {
                 chan = Some(id);
                 Box::new(std::iter::empty())
             }
-            (None, Value::Range { start, end, chars }) if header_inclusive => {
+            (_, None, Value::Range { start, end, chars }) if header_inclusive => {
                 Box::new((start..=end).map(move |v| scalar(chars, v)))
             }
-            (None, Value::Range { start, end, chars }) => {
+            (_, None, Value::Range { start, end, chars }) => {
                 Box::new((start..end).map(move |v| scalar(chars, v)))
             }
-            (None, Value::List(id)) => Box::new(clone_payload_vec!(self.lists[id]).into_iter()),
-            (None, Value::Map(_)) => {
+            (_, None, Value::List(id)) => Box::new(clone_payload_vec!(self.lists[id]).into_iter()),
+            (_, None, Value::Map(_)) => {
                 return self.refuse("iterating a `Map` directly (walk `m.pairs()`)", e.span);
             }
             _ => return self.refuse("iteration outside ranges and List", e.span),
@@ -6707,7 +6781,7 @@ impl<'t> Machine<'t> {
                 for (n, fv) in fields {
                     out.push((n, self.deep_copy(fv, span)?));
                 }
-                Value::Struct { fields: out }
+                Value::Struct { fields: out.into() }
             }
             // An enum's payload is the value's own, as a struct's fields
             // are: native's `deep_copy_in` rebuilds it (`enum_copy_call`),
@@ -6884,6 +6958,7 @@ impl<'t> Machine<'t> {
                 // UTF-8 bytes, unsigned compare, shorter-first on a
                 // shared prefix — exactly Rust's `str` ordering.
                 (Value::Str(a), Value::Str(b)) => {
+                    let (a, b) = (a.as_str(), b.as_str());
                     let out = match op {
                         SyntaxKind::Lt => a < b,
                         SyntaxKind::Gt => a > b,
@@ -6999,22 +7074,29 @@ impl<'t> Machine<'t> {
             // here falls through to the modelled-surface refusal.
             // s153 (#308/#310): the fresh str is an allocation in the
             // ambient region — charged (`mint_str`).
-            (Value::Str(mut a), Value::Str(b)) if op == SyntaxKind::Plus => {
-                self.charge_str((a.len() + b.len()) as u64, span)?;
-                a.push_str(&b);
-                Ok(Value::Str(a))
+            (Value::Str(a), Value::Str(b)) if op == SyntaxKind::Plus => {
+                let len = Self::text_len_add(a.len(), b.len(), span)?;
+                self.charge_str(len as u64, span)?;
+                self.build_text(len, span, |out| {
+                    out.push_str(&a);
+                    out.push_str(&b);
+                })
             }
-            (Value::Str(mut a), Value::Char(c)) if op == SyntaxKind::Plus => {
-                self.charge_str((a.len() + c.len_utf8()) as u64, span)?;
-                a.push(c);
-                Ok(Value::Str(a))
+            (Value::Str(a), Value::Char(c)) if op == SyntaxKind::Plus => {
+                let len = Self::text_len_add(a.len(), c.len_utf8(), span)?;
+                self.charge_str(len as u64, span)?;
+                self.build_text(len, span, |out| {
+                    out.push_str(&a);
+                    out.push(c);
+                })
             }
             (Value::Char(c), Value::Str(b)) if op == SyntaxKind::Plus => {
-                self.charge_str((c.len_utf8() + b.len()) as u64, span)?;
-                let mut out = String::with_capacity(c.len_utf8() + b.len());
-                out.push(c);
-                out.push_str(&b);
-                Ok(Value::Str(out))
+                let len = Self::text_len_add(c.len_utf8(), b.len(), span)?;
+                self.charge_str(len as u64, span)?;
+                self.build_text(len, span, |out| {
+                    out.push(c);
+                    out.push_str(&b);
+                })
             }
             (Value::Int(a), Value::Int(b)) => {
                 // Wrapping types wrap at their width; checked prims
@@ -7171,10 +7253,13 @@ impl<'t> Machine<'t> {
                 };
                 Ok(Value::F64(out))
             }
-            (Value::Str(mut a), Value::Str(b)) if op == SyntaxKind::Plus => {
-                self.charge_str((a.len() + b.len()) as u64, span)?;
-                a.push_str(&b);
-                Ok(Value::Str(a))
+            (Value::Str(a), Value::Str(b)) if op == SyntaxKind::Plus => {
+                let len = Self::text_len_add(a.len(), b.len(), span)?;
+                self.charge_str(len as u64, span)?;
+                self.build_text(len, span, |out| {
+                    out.push_str(&a);
+                    out.push_str(&b);
+                })
             }
             _ => self.refuse("arithmetic outside integers", span),
         }
@@ -7519,7 +7604,7 @@ impl<'t> Machine<'t> {
             let dedented = dedent_multiline(inner);
             let decoded = decode_escapes(&dedented);
             let out = String::from_utf8_lossy(&decoded).into_owned();
-            return Ok(Flow::Val(Value::Str(out)));
+            return Ok(Flow::Val(Value::owned_text(out)));
         }
         // Raw literal (#76): the whole opening delimiter — `r"`,
         // `r#"`, … — strips, and the inner bytes are the value
@@ -7527,7 +7612,7 @@ impl<'t> Machine<'t> {
         // the lexer emits no `Interp` inside one, so `holes` is empty).
         if let Some(inner) = raw_str_inner(bytes) {
             let out = String::from_utf8_lossy(inner).into_owned();
-            return Ok(Flow::Val(Value::Str(out)));
+            return Ok(Flow::Val(Value::owned_text(out)));
         }
         // Byte-accurate rebuild: literal segments are copied as UTF-8
         // *bytes* (a per-byte `as char` push double-encoded every
@@ -7587,7 +7672,7 @@ impl<'t> Machine<'t> {
         if holes.is_empty() {
             // A plain literal has no region-byte charge. This machine still
             // owns its Vec/String representation; the payload observer sees it.
-            return Ok(Flow::Val(Value::Str(out)));
+            return Ok(Flow::Val(Value::owned_text(out)));
         }
         // s153 (#308/#310): a hole makes this a BUILT str — the same
         // fresh allocation `+` is ([type.str.concat]), charged.
@@ -7777,7 +7862,7 @@ impl<'t> Machine<'t> {
         }
         let str_arg = |i: usize| -> Option<String> {
             match argv.get(i) {
-                Some(Value::Str(s)) => Some(s.clone()),
+                Some(Value::Str(s)) => Some(s.to_string()),
                 _ => None,
             }
         };
@@ -7812,7 +7897,7 @@ impl<'t> Machine<'t> {
                     return Ok(tag("utf8"));
                 };
                 self.charge_mem(line.len() as u64)?;
-                Ok(Flow::Val(Value::Str(line)))
+                Ok(Flow::Val(Value::owned_text(line)))
             }
             "fs_dir_stream_open" => {
                 let Some(path) = path_arg(0) else {
@@ -7890,7 +7975,7 @@ impl<'t> Machine<'t> {
                     let items = record.into_iter().map(Value::Int).collect();
                     let list = self.mint_list(items, span)?;
                     Ok(Flow::Val(Value::Struct {
-                        fields: vec![("0".into(), bytes), ("1".into(), Value::List(list))],
+                        fields: vec![("0".into(), bytes), ("1".into(), Value::List(list))].into(),
                     }))
                 }
                 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -7977,7 +8062,7 @@ impl<'t> Machine<'t> {
                     Ok(bytes) => {
                         self.charge_mem(bytes.len() as u64)?;
                         match String::from_utf8(bytes) {
-                            Ok(s) => Ok(Flow::Val(Value::Str(s))),
+                            Ok(s) => Ok(Flow::Val(Value::owned_text(s))),
                             Err(_) => Ok(tag("utf8")),
                         }
                     }
@@ -8051,7 +8136,7 @@ impl<'t> Machine<'t> {
                 // standard streams ([`Self::std_read`]).
                 if fs_is_std(fd) {
                     if max <= 0 {
-                        return Ok(Flow::Val(Value::Str(String::new())));
+                        return Ok(Flow::Val(Value::owned_text(String::new())));
                     }
                     return match self.std_read(fd, (max as u64).min(1 << 20) as usize) {
                         None => Ok(tag("io")),
@@ -8060,7 +8145,7 @@ impl<'t> Machine<'t> {
                         Some(Ok(buf)) => {
                             self.charge_mem(buf.len() as u64)?;
                             match String::from_utf8(buf) {
-                                Ok(s) => Ok(Flow::Val(Value::Str(s))),
+                                Ok(s) => Ok(Flow::Val(Value::owned_text(s))),
                                 Err(_) => Ok(tag("utf8")),
                             }
                         }
@@ -8071,7 +8156,7 @@ impl<'t> Machine<'t> {
                     return Ok(tag("io"));
                 };
                 if max <= 0 {
-                    return Ok(Flow::Val(Value::Str(String::new())));
+                    return Ok(Flow::Val(Value::owned_text(String::new())));
                 }
                 let mut buf = vec![0u8; (max as u64).min(1 << 20) as usize];
                 match f.read(&mut buf) {
@@ -8081,7 +8166,7 @@ impl<'t> Machine<'t> {
                         buf.truncate(n);
                         self.charge_mem(n as u64)?;
                         match String::from_utf8(buf) {
-                            Ok(s) => Ok(Flow::Val(Value::Str(s))),
+                            Ok(s) => Ok(Flow::Val(Value::owned_text(s))),
                             Err(_) => Ok(tag("utf8")),
                         }
                     }
@@ -8273,7 +8358,7 @@ impl<'t> Machine<'t> {
                 // can depend on.
                 names.sort();
                 self.charge_mem(names.iter().map(|n| n.len() as u64).sum())?;
-                let items: Vec<Value> = names.into_iter().map(Value::Str).collect();
+                let items: Vec<Value> = names.into_iter().map(Value::owned_text).collect();
                 let id = self.mint_list(items, span)?;
                 Ok(Flow::Val(Value::List(id)))
             }
@@ -8814,7 +8899,7 @@ impl<'t> Machine<'t> {
                         None => Ok(tag("io")),
                         Some(s) => {
                             self.charge_mem(s.len() as u64)?;
-                            Ok(Flow::Val(Value::Str(s.to_string())))
+                            Ok(Flow::Val(Value::owned_text(s)))
                         }
                     },
                 }
@@ -10049,7 +10134,7 @@ impl<'t> Machine<'t> {
         }
         let str_arg = |i: usize| -> Option<String> {
             match argv.get(i) {
-                Some(Value::Str(s)) => Some(s.clone()),
+                Some(Value::Str(s)) => Some(s.to_string()),
                 _ => None,
             }
         };
@@ -10230,7 +10315,7 @@ impl<'t> Machine<'t> {
                                 fields: vec![
                                     ("0".to_string(), Value::Int(h)),
                                     ("1".to_string(), Value::Int(h + 1)),
-                                ],
+                                ].into(),
                             }))
                         }
                     }
@@ -10453,7 +10538,7 @@ impl<'t> Machine<'t> {
                     Err(t) => Ok(tag(t)),
                     Ok(addrs) => {
                         self.charge_mem(addrs.iter().map(|a| a.len() as u64).sum())?;
-                        let items: Vec<Value> = addrs.into_iter().map(Value::Str).collect();
+                        let items: Vec<Value> = addrs.into_iter().map(Value::owned_text).collect();
                         let id = self.mint_list(items, span)?;
                         Ok(Flow::Val(Value::List(id)))
                     }
@@ -10471,7 +10556,7 @@ impl<'t> Machine<'t> {
                 let mut texts = Vec::new();
                 for v in self.lists.get(*id).into_iter().flatten() {
                     match v {
-                        Value::Str(s) => texts.push(s.clone()),
+                        Value::Str(s) => texts.push(s.to_string()),
                         _ => return self.refuse("a non-str address", span),
                     }
                 }
@@ -10705,7 +10790,7 @@ impl<'t> Machine<'t> {
                     return Ok(tag("io"));
                 };
                 if max <= 0 {
-                    return Ok(Flow::Val(Value::Str(String::new())));
+                    return Ok(Flow::Val(Value::owned_text(String::new())));
                 }
                 let mut buf = vec![0u8; (max as u64).min(1 << 20) as usize];
                 match s.read(&mut buf) {
@@ -10725,7 +10810,7 @@ impl<'t> Machine<'t> {
                                 // budget half is charged above).
                                 let rid = self.ambient.last().copied().unwrap_or(0);
                                 self.charge_region_bytes(rid, n as u64, span)?;
-                                Ok(Flow::Val(Value::Str(s)))
+                                Ok(Flow::Val(Value::owned_text(s)))
                             }
                             Err(_) => Ok(tag("utf8")),
                         }
@@ -10970,7 +11055,7 @@ impl<'t> Machine<'t> {
                                 ("0".to_string(), Value::Int(pid)),
                                 ("1".to_string(), Value::Int(uid)),
                                 ("2".to_string(), Value::Int(gid)),
-                            ],
+                            ].into(),
                         })),
                         Err(e) => {
                             fs_host_error(&e);
@@ -11450,7 +11535,7 @@ impl<'t> Machine<'t> {
             fields: vec![
                 ("0".to_string(), Value::List(id)),
                 ("1".to_string(), Value::Int(meaning)),
-            ],
+            ].into(),
         }))
     }
 
@@ -11583,7 +11668,7 @@ impl<'t> Machine<'t> {
         }
         let str_arg = |i: usize| -> Option<String> {
             match argv.get(i) {
-                Some(Value::Str(s)) => Some(s.clone()),
+                Some(Value::Str(s)) => Some(s.to_string()),
                 _ => None,
             }
         };
@@ -11615,10 +11700,10 @@ impl<'t> Machine<'t> {
                             ),
                         };
                     self.charge_mem(text.len() as u64)?;
-                    items.push(Value::Str(text));
+                    items.push(Value::owned_text(text));
                 }
                 if name == "env_arg0" {
-                    let value = items.pop().unwrap_or(Value::Str(String::new()));
+                    let value = items.pop().unwrap_or(Value::owned_text(String::new()));
                     let rid = self.ambient.last().copied().unwrap_or(0);
                     if let Value::Str(text) = &value {
                         self.charge_region_bytes(rid, text.len() as u64, span)?;
@@ -11647,7 +11732,7 @@ impl<'t> Machine<'t> {
                     Some(Some(v)) => {
                         let v = v.clone();
                         self.charge_mem(v.len() as u64)?;
-                        return Ok(Flow::Val(Value::Str(v)));
+                        return Ok(Flow::Val(Value::owned_text(v)));
                     }
                     // s225: removed by `env_unset`.
                     Some(None) => return Ok(tag("missing")),
@@ -11656,7 +11741,7 @@ impl<'t> Machine<'t> {
                 match std::env::var(&key) {
                     Ok(v) => {
                         self.charge_mem(v.len() as u64)?;
-                        Ok(Flow::Val(Value::Str(v)))
+                        Ok(Flow::Val(Value::owned_text(v)))
                     }
                     Err(std::env::VarError::NotPresent) => Ok(tag("missing")),
                     Err(std::env::VarError::NotUnicode(_)) => Ok(tag("utf8")),
@@ -11719,7 +11804,7 @@ impl<'t> Machine<'t> {
                 }
                 let items: Vec<Value> = map
                     .into_iter()
-                    .map(|(k, v)| Value::Str(format!("{k}={v}")))
+                    .map(|(k, v)| Value::owned_text(format!("{k}={v}")))
                     .collect();
                 let bytes: u64 = items
                     .iter()
@@ -11760,7 +11845,7 @@ impl<'t> Machine<'t> {
                 self.charge_mem(s.len() as u64)?;
                 let rid = self.ambient.last().copied().unwrap_or(0);
                 self.charge_region_bytes(rid, s.len() as u64, span)?;
-                Ok(Flow::Val(Value::Str(s)))
+                Ok(Flow::Val(Value::owned_text(s)))
             }
             "os_cwd" => match std::env::current_dir() {
                 Err(_) => Ok(tag("io")),
@@ -11772,7 +11857,7 @@ impl<'t> Machine<'t> {
                         self.charge_mem(s.len() as u64)?;
                         let rid = self.ambient.last().copied().unwrap_or(0);
                         self.charge_region_bytes(rid, s.len() as u64, span)?;
-                        Ok(Flow::Val(Value::Str(s.to_string())))
+                        Ok(Flow::Val(Value::owned_text(s)))
                     }
                 },
             },
@@ -11796,7 +11881,7 @@ impl<'t> Machine<'t> {
                     None => Ok(tag("io")),
                     Some(s) => {
                         self.charge_mem(s.len() as u64)?;
-                        Ok(Flow::Val(Value::Str(s.to_string())))
+                        Ok(Flow::Val(Value::owned_text(s)))
                     }
                 },
             },
@@ -11813,7 +11898,7 @@ impl<'t> Machine<'t> {
                 let mut words = Vec::new();
                 for v in self.lists.get(*id).into_iter().flatten() {
                     match v {
-                        Value::Str(s) => words.push(s.clone()),
+                        Value::Str(s) => words.push(s.to_string()),
                         _ => return self.refuse("a non-str argv element", span),
                     }
                 }
@@ -11890,7 +11975,7 @@ impl<'t> Machine<'t> {
                 let mut words = Vec::new();
                 for v in self.lists.get(*args_id).into_iter().flatten() {
                     match v {
-                        Value::Str(s) => words.push(s.clone()),
+                        Value::Str(s) => words.push(s.to_string()),
                         _ => return self.refuse("a non-str argv element", span),
                     }
                 }
@@ -11978,7 +12063,7 @@ impl<'t> Machine<'t> {
                 let mut words = Vec::new();
                 for v in self.lists.get(*args_id).into_iter().flatten() {
                     match v {
-                        Value::Str(s) => words.push(s.clone()),
+                        Value::Str(s) => words.push(s.to_string()),
                         _ => return self.refuse("a non-str argv element", span),
                     }
                 }
@@ -12027,7 +12112,7 @@ impl<'t> Machine<'t> {
                         fields: vec![
                             ("0".to_string(), Value::Int(rh)),
                             ("1".to_string(), Value::Int(rh + 1)),
-                        ],
+                        ].into(),
                     }))
                 }
             },
@@ -12158,7 +12243,7 @@ impl<'t> Machine<'t> {
                 let mut words = Vec::new();
                 for v in self.lists.get(*args_id).into_iter().flatten() {
                     match v {
-                        Value::Str(s) => words.push(s.clone()),
+                        Value::Str(s) => words.push(s.to_string()),
                         _ => return self.refuse("a non-str argv element", span),
                     }
                 }
@@ -12287,7 +12372,7 @@ impl<'t> Machine<'t> {
                 let mut words = Vec::new();
                 for v in self.lists.get(*args_id).into_iter().flatten() {
                     match v {
-                        Value::Str(s) => words.push(s.clone()),
+                        Value::Str(s) => words.push(s.to_string()),
                         _ => return self.refuse("a non-str argv element", span),
                     }
                 }
@@ -12363,7 +12448,7 @@ impl<'t> Machine<'t> {
                 let mut words = Vec::new();
                 for v in self.lists.get(*args_id).into_iter().flatten() {
                     match v {
-                        Value::Str(s) => words.push(s.clone()),
+                        Value::Str(s) => words.push(s.to_string()),
                         _ => return self.refuse("a non-str argv element", span),
                     }
                 }
@@ -12500,7 +12585,7 @@ impl<'t> Machine<'t> {
                     fields: vec![
                         ("0".to_string(), Value::Int(pid)),
                         ("1".to_string(), Value::Int(st)),
-                    ],
+                    ].into(),
                 })),
                 Err(t) => Ok(tag(t)),
             },
@@ -12510,7 +12595,7 @@ impl<'t> Machine<'t> {
                         fields: vec![
                             ("0".to_string(), Value::Int(h)),
                             ("1".to_string(), Value::Int(st)),
-                        ],
+                        ].into(),
                     })),
                     Err(t) => Ok(tag(t)),
                 }
@@ -12598,7 +12683,7 @@ impl<'t> Machine<'t> {
                             fields: vec![
                                 ("0".to_string(), Value::Int(rows)),
                                 ("1".to_string(), Value::Int(cols)),
-                            ],
+                            ].into(),
                         })),
                         Err(t) => Ok(tag(t)),
                     };
@@ -12681,7 +12766,7 @@ impl<'t> Machine<'t> {
                                 fields: vec![
                                     ("0".to_string(), Value::Int(mh)),
                                     ("1".to_string(), Value::Int(mh + 1)),
-                                ],
+                                ].into(),
                             }))
                         }
                         Err((t, n)) => {
@@ -12834,14 +12919,14 @@ impl<'t> Machine<'t> {
                 let mut words = Vec::new();
                 for v in self.lists.get(*argv_id).into_iter().flatten() {
                     match v {
-                        Value::Str(s) => words.push(s.clone()),
+                        Value::Str(s) => words.push(s.to_string()),
                         _ => return self.refuse("a non-str argv element", span),
                     }
                 }
                 let mut entries = Vec::new();
                 for v in self.lists.get(*env_id).into_iter().flatten() {
                     match v {
-                        Value::Str(s) => entries.push(s.clone()),
+                        Value::Str(s) => entries.push(s.to_string()),
                         _ => return self.refuse("a non-str environment entry", span),
                     }
                 }
@@ -13347,7 +13432,7 @@ impl<'t> Machine<'t> {
                         fields: vec![
                             ("0".to_string(), Value::Int(i)),
                             ("1".to_string(), Value::Int(m)),
-                        ],
+                        ].into(),
                     })
                 };
                 let end = u64::try_from(deadline)
@@ -13573,7 +13658,7 @@ impl<'t> Machine<'t> {
                     fields: vec![
                         ("0".to_string(), Value::Int(lo)),
                         ("1".to_string(), Value::Int(hi)),
-                    ],
+                    ].into(),
                 })),
                 None => Ok(tag("unsupported")),
             },
@@ -13607,7 +13692,7 @@ impl<'t> Machine<'t> {
                         fields: vec![
                             ("0".to_string(), Value::Int(user)),
                             ("1".to_string(), Value::Int(system)),
-                        ],
+                        ].into(),
                     })),
                     Err(errno) => {
                         FS_HOST_ERROR.with(|c| c.set(errno));
@@ -13620,7 +13705,7 @@ impl<'t> Machine<'t> {
                     fields: vec![
                         ("0".to_string(), Value::Int(soft)),
                         ("1".to_string(), Value::Int(hard)),
-                    ],
+                    ].into(),
                 })),
                 None => Ok(tag("unsupported")),
             },
@@ -13854,7 +13939,7 @@ impl<'t> Machine<'t> {
         }
         let str_arg = |i: usize| -> Option<String> {
             match argv.get(i) {
-                Some(Value::Str(s)) => Some(s.clone()),
+                Some(Value::Str(s)) => Some(s.to_string()),
                 _ => None,
             }
         };
@@ -13873,7 +13958,7 @@ impl<'t> Machine<'t> {
                     Err(e) => Ok(tag(e)),
                     Ok(out) => {
                         self.charge_mem(out.len() as u64)?;
-                        Ok(Flow::Val(Value::Str(out)))
+                        Ok(Flow::Val(Value::owned_text(out)))
                     }
                 }
             }
@@ -13883,7 +13968,7 @@ impl<'t> Machine<'t> {
                 };
                 match jr::type_of(&s, &path) {
                     Err(e) => Ok(tag(e)),
-                    Ok(k) => Ok(Flow::Val(Value::Str(k.to_string()))),
+                    Ok(k) => Ok(Flow::Val(Value::owned_text(k.to_string()))),
                 }
             }
             "json_len" => {
@@ -14349,7 +14434,7 @@ impl<'t> Machine<'t> {
         if !s.is_char_boundary(a) || !s.is_char_boundary(z) {
             return self.trap("bounds", "mem.ub.defined", e.span);
         }
-        Ok(Flow::Val(Value::Str(s[a..z].to_string())))
+        Ok(Flow::Val(Value::Str(s.view(a..z))))
     }
 
     // ---------------------------------------------------- raw tier --
@@ -15196,7 +15281,7 @@ impl<'t> Machine<'t> {
                 Fold::Str(s) => {
                     #[cfg(feature = "payload-observe")]
                     crate::payload_observer::enter_execution("folded-string", false);
-                    Value::Str(s.clone())
+                    Value::owned_text(s.clone())
                 }
             };
             return Ok(Flow::Val(v));
@@ -15681,7 +15766,7 @@ impl<'t> Machine<'t> {
                                 if message.is_none()
                                     && let Value::Str(s) = v
                                 {
-                                    message = Some(s);
+                                    message = Some(s.to_string());
                                 }
                             }
                         }
@@ -16259,16 +16344,16 @@ impl<'t> Machine<'t> {
                                         return self
                                             .refuse("List.get with a non-int index", e.span);
                                     };
-                                    match usize::try_from(i).ok().and_then(|i| octets.get(i)) {
+                                    match usize::try_from(i).ok().and_then(|i| octets.as_bytes().get(i)) {
                                         Some(b) => Ok(Flow::Val(Value::Byte(*b))),
                                         None => none(),
                                     }
                                 }
                                 "first" | "last" => {
                                     let b = if method == "first" {
-                                        octets.first()
+                                        octets.as_bytes().first()
                                     } else {
-                                        octets.last()
+                                        octets.as_bytes().last()
                                     };
                                     match b {
                                         Some(b) => Ok(Flow::Val(Value::Byte(*b))),
@@ -16833,7 +16918,7 @@ impl<'t> Machine<'t> {
                 };
                 let needle = |i: usize| -> Option<String> {
                     match argv.get(i) {
-                        Some(Value::Str(n)) => Some(n.clone()),
+                        Some(Value::Str(n)) => Some(n.to_string()),
                         _ => None,
                     }
                 };
@@ -16859,7 +16944,7 @@ impl<'t> Machine<'t> {
                         if !s.is_char_boundary(a) || !s.is_char_boundary(z) {
                             return none_miss();
                         }
-                        Ok(Flow::Val(Value::Str(s[a..z].to_string())))
+                        Ok(Flow::Val(Value::Str(s.view(a..z))))
                     }
                     // `bytes()` is `List[byte]` (s136, wolf-lang#231):
                     // one `Value::Byte` per octet, charged one byte per
@@ -16923,7 +17008,7 @@ impl<'t> Machine<'t> {
                         Some(n) => {
                             let items: Vec<Value> = s
                                 .split(n.as_str())
-                                .map(|p| Value::Str(p.to_string()))
+                                .map(|p| Value::Str(s.subview(p)))
                                 .collect();
                             make_list(self, items)
                         }
@@ -16934,18 +17019,18 @@ impl<'t> Machine<'t> {
                     "words" => {
                         let items: Vec<Value> = s
                             .split_whitespace()
-                            .map(|p| Value::Str(p.to_string()))
+                            .map(|p| Value::Str(s.subview(p)))
                             .collect();
                         make_list(self, items)
                     }
                     "lines" => {
                         let items: Vec<Value> =
-                            s.lines().map(|p| Value::Str(p.to_string())).collect();
+                            s.lines().map(|p| Value::Str(s.subview(p))).collect();
                         make_list(self, items)
                     }
-                    "trim" => Ok(Flow::Val(Value::Str(s.trim().to_string()))),
-                    "trim_start" => Ok(Flow::Val(Value::Str(s.trim_start().to_string()))),
-                    "trim_end" => Ok(Flow::Val(Value::Str(s.trim_end().to_string()))),
+                    "trim" => Ok(Flow::Val(Value::Str(s.subview(s.trim())))),
+                    "trim_start" => Ok(Flow::Val(Value::Str(s.subview(s.trim_start())))),
+                    "trim_end" => Ok(Flow::Val(Value::Str(s.subview(s.trim_end())))),
                     // s171 (#391): `lower`/`upper` build FRESH bytes,
                     // so each is a site exactly as `+` is
                     // (`[mem.region.escape]`) and charges the ambient
@@ -16982,7 +17067,7 @@ impl<'t> Machine<'t> {
                             s.strip_suffix(&n)
                         };
                         match hit {
-                            Some(rest) => Ok(Flow::Val(Value::Str(rest.to_string()))),
+                            Some(rest) => Ok(Flow::Val(Value::Str(s.subview(rest)))),
                             None => none_miss(),
                         }
                     }
@@ -17002,8 +17087,15 @@ impl<'t> Machine<'t> {
                         // bytes exist, as `+` does, so a build the cap
                         // will not admit is refused before the host
                         // allocates it.
-                        self.charge_str(s.len() as u64 * *n as u64 + 16, e.span)?;
-                        Ok(Flow::Val(Value::Str(s.repeat(*n as usize))))
+                        let overflow = || Self::shadow_stop(shadow_backing::Error::Overflow, e.span);
+                        let n = usize::try_from(*n).map_err(|_| overflow())?;
+                        let len = s.len().checked_mul(n).ok_or_else(overflow)?;
+                        let modeled = Self::text_len_add(len, 16, e.span)?;
+                        self.charge_str(modeled as u64, e.span)?;
+                        self.owned_backing
+                            .check_text(len)
+                            .map_err(|err| Self::shadow_stop(err, e.span))?;
+                        Ok(Flow::Val(Value::owned_text(s.repeat(n))))
                     }
                     "replace" => {
                         let (Some(from), Some(to)) = (needle(0), needle(1)) else {
@@ -17016,7 +17108,20 @@ impl<'t> Machine<'t> {
                         }
                         // s171 (#391): the ambient region's ledger too.
                         self.charge_str(s.len() as u64 + 16, e.span)?;
-                        Ok(Flow::Val(Value::Str(s.replace(&from, &to))))
+                        let count = s.matches(from.as_str()).count();
+                        let retained = s.len() - count * from.len();
+                        let added = count.checked_mul(to.len()).ok_or_else(|| {
+                            Self::shadow_stop(shadow_backing::Error::Overflow, e.span)
+                        })?;
+                        let len = Self::text_len_add(retained, added, e.span)?;
+                        Ok(Flow::Val(self.build_text(len, e.span, |out| {
+                            let mut pieces = s.split(from.as_str());
+                            out.push_str(pieces.next().expect("split has a first piece"));
+                            for piece in pieces {
+                                out.push_str(&to);
+                                out.push_str(piece);
+                            }
+                        })?))
                     }
                     _ => self.refuse("this `str` method in checked execution", e.span),
                 }
@@ -17489,7 +17594,7 @@ impl<'t> Machine<'t> {
             // The shortest round-trip decimal, `std.fmt.decimal.to_str`'s
             // layout — the s38 reference rendering (spec §7.4 candidate).
             Value::F64(x) => wolf_sema::fmtspec::f64_shortest(*x),
-            Value::Str(s) => s.clone(),
+            Value::Str(s) => s.to_string(),
             // `{c}` prints the CHARACTER (D58), never the code point.
             Value::Char(c) => c.to_string(),
             // `{b}` prints the NUMBER (D72), never a character.
