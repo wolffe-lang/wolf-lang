@@ -106,7 +106,7 @@ fn wolfgang_runs(fixture: &str) -> Vec<(String, String)> {
             && let Some(pin) = test_cpus::pin(4, fixture)
         {
             let again = stage(fixture, "taskset");
-            std::fs::copy(dir.join(tier), again.join(tier)).unwrap();
+            lane_exit::place(&dir.join(tier), &again.join(tier), &mut || {}).unwrap();
             let run = run_in(pin.command(again.join(tier)), &again);
             assert!(
                 run.status.success(),
