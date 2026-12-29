@@ -1483,13 +1483,9 @@ pub unsafe extern "C" fn __wolf_rt_proc_spawn(
         // Capture the SendPtr wrapper whole (disjoint capture would
         // otherwise grab the raw, non-Send field).
         let moved_env = env;
-        // C ABI frames below: suppress the kill-teardown unwind for
-        // their whole extent (`[conc.cancel.c]`).
-        let tag = pool::suppress_kill_unwind(|| {
-            // SAFETY: caller contract — lowered proc body + moved env;
-            // entered so that a kill can leave it at its park (wolf-lang#896).
-            unsafe { super::leave::run_compiled(entry, moved_env.0) }
-        });
+        // SAFETY: caller contract — lowered proc body + moved env;
+        // entered so that a kill can leave it at its park (wolf-lang#896).
+        let tag = unsafe { super::leave::run_compiled(entry, moved_env.0) };
         if tag == 0 {
             ProcOutcome::Value(0)
         } else {

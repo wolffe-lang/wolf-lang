@@ -126,6 +126,14 @@ thread_local! {
 /// proc entry), and the call must be made from a task's own runtime frame
 /// with nothing below it but the entry.
 pub(crate) unsafe fn run_compiled(entry: Entry, env: *mut c_void) -> i64 {
+    // A kill ends a Rust body by unwinding, and compiled frames cannot be
+    // unwound. That way is off here, at the one entry to compiled code, so
+    // no caller can forget it (wolf-lang#1641).
+    // SAFETY: the caller's contract, passed on.
+    super::pool::suppress_kill_unwind(|| unsafe { run_entered(entry, env) })
+}
+
+unsafe fn run_entered(entry: Entry, env: *mut c_void) -> i64 {
     let mut f = Frame {
         ctx: Ctx::ZERO,
         scope: super::pool::current_scope(),

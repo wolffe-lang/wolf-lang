@@ -152,16 +152,11 @@ pub unsafe extern "C" fn __wolf_rt_proc_spawn_outcome(
         } else {
             owned.as_mut_ptr().cast()
         };
-        // C ABI frames below: suppress the kill-teardown unwind for
-        // their whole extent (`[conc.cancel.c]`); the compiled body
-        // carries its own teardown branch.
         PROC_VALUE.with(|c| c.set(0));
-        let tag = pool::suppress_kill_unwind(|| {
-            // SAFETY: caller contract — lowered proc body + the proc's
-            // own copy of its env. Entered so that a kill can leave the
-            // body at its park (wolf-lang#896, #683).
-            unsafe { super::leave::run_compiled(entry, env_ptr) }
-        });
+        // SAFETY: caller contract — lowered proc body + the proc's
+        // own copy of its env. Entered so that a kill can leave the
+        // body at its park (wolf-lang#896, #683).
+        let tag = unsafe { super::leave::run_compiled(entry, env_ptr) };
         drop(owned);
         match tag {
             0 => ProcOutcome::Value(PROC_VALUE.with(|c| c.replace(0))),
