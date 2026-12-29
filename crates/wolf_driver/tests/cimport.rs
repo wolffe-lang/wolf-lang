@@ -22,16 +22,8 @@ fn target_dir() -> PathBuf {
     p
 }
 
-/// A cache belongs to one test. Keep its compiler private as well; a
-/// concurrent cargo build cannot be writing the executable we start.
-fn private_wolf(cache: &Path) -> PathBuf {
-    let bin = cache.join("compiler-bin");
-    let exe = bin.join(if cfg!(windows) { "wolf.exe" } else { "wolf" });
-    if exe.is_file() {
-        return exe;
-    }
-    std::fs::create_dir_all(&bin).expect("compiler fixture dir");
-    lane_exit::wolf_in(&bin)
+fn wolf() -> PathBuf {
+    PathBuf::from(lane_exit::wolf())
 }
 
 fn worker() -> PathBuf {
@@ -67,7 +59,7 @@ struct Out {
 /// Run `wolf c-import`, with the cache pointed at `cache` and the
 /// worker pinned (or deliberately absent).
 fn run(args: &[&str], cache: &Path, with_worker: bool) -> Out {
-    run_from(private_wolf(cache), args, cache, with_worker)
+    run_from(wolf(), args, cache, with_worker)
 }
 
 fn run_from(exe: PathBuf, args: &[&str], cache: &Path, with_worker: bool) -> Out {
@@ -164,8 +156,7 @@ fn a_second_import_of_unchanged_inputs_spawns_no_worker_process() {
             .unwrap_or(0)
     };
 
-    let wolf = private_wolf(&cache);
-    let mut first = Command::new(&wolf);
+    let mut first = Command::new(wolf());
     first
         .arg("c-import")
         .args(args)
@@ -185,7 +176,7 @@ fn a_second_import_of_unchanged_inputs_spawns_no_worker_process() {
         "the first import must actually run the worker"
     );
 
-    let mut second = Command::new(&wolf);
+    let mut second = Command::new(wolf());
     second
         .arg("c-import")
         .args(args)
