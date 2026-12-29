@@ -46,15 +46,14 @@ installs the same two ways (`lupin`, `lupin-bin`).
 
 ## What runs today
 
-The current release is v0.2.48, under the codename wolfgang. See the
-[0.2.48 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.48.md)
-for much faster release builds of large programs, `os_setpriority_pid`,
-two kinds of program that are now refused, and the answers and generated
-code that change. Wolf 0.2.48 pairs with lupin 0.1.64, which adds
-`copy_within`, as its reference interpreter. The note also names the open
-runtime-test races, the native constant-divisor gap and the compile-time
-costs that remain. The
-[0.2.47 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.47.md)
+The current release is v0.2.49, under the codename wolfgang. See the
+[0.2.49 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.49.md)
+for nonblocking TCP connects, the checked machine’s shadow ledger,
+region lifetime changes and platform fixes. Wolf 0.2.49 pairs with
+lupin 0.1.64 and the same bundled standard library.
+The [0.2.48 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.48.md)
+covers faster release compilation and `os_setpriority_pid`.
+The [0.2.47 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.47.md)
 covers the first two runtime entries with a versioned C contract and the
 runtime reactor's thread starting at the first park.
 
@@ -85,7 +84,7 @@ second implementation may call from C: `__wolf_rt_host1_env_args` answers
 a versioned contract: a change renames the entry. Every other runtime entry
 stays internal until v1. See `[abi.native.host]` in the
 [ABI chapter](https://github.com/wolffe-lang/wolf-lang/blob/trunk/spec/04-abi.md).
-The release after 0.2.48 adds four entries on the same terms, under
+Wolf 0.2.49 adds four entries on the same terms, under
 `[abi.native.region]`: `__wolf_rt_region1_new`, `__wolf_rt_region1_enter` and
 `__wolf_rt_region1_free` make a region, make it ambient and free it, and
 `__wolf_rt_map1_enter` makes a map's own region ambient.
