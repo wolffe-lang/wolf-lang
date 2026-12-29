@@ -11,7 +11,7 @@ on:
       jobs:
         description: "deep sweep to run; all keeps the scheduled coverage"
         type: choice
-        options: [all, proptest-large, fuzz-long, fmt-fuzz-long, bench-full]
+        options: [all, proptest-large, fuzz-long, fmt-fuzz-long, verify-each, bench-full]
         default: all
 
 permissions:
@@ -120,6 +120,23 @@ jobs:
           name: fmt-fuzz-findings
           path: fmt-fuzz-findings/
           if-no-files-found: ignore
+
+  verify-each:
+    name: large public programs, checked after every pass
+    if: github.event_name == 'schedule' || inputs.jobs == 'all' || inputs.jobs == 'verify-each'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The optimised compiler, as it ships: a debug build has these checks
+      # on already, and is too slow for programs of this size.
+      - run: cargo build --locked --release -p wolf_driver -p wolf_rt
+      # Each program is built twice, plain and with WOLF_VERIFY_EACH_PASS=1.
+      # The two must agree on every message and every byte of LLVM IR.
+      - name: build each program plain and checked, and compare
+        run: python3 -I ci/verify-each.py --wolf target/release/wolf --work "$RUNNER_TEMP/verify-each"
 
   bench-full:
     name: full benchmarks -> bench-data branch
