@@ -205,11 +205,11 @@ fn a_program_answers_as_the_usual_one_does() {
 fn another_program_is_started_and_waited_for() {
     same(
         "spawn",
-        "fn main() -> !int {\n    let a = os_spawn(\"/bin/sh\", [\"-c\", \"exit 3\"])?\n    \
+        "fn main() -> !int {\n    let a = os_spawn([\"/bin/sh\", \"-c\", \"exit 3\"])?\n    \
          print(\"{os_wait_status(a)?}\")\n    \
          let b = os_spawn_fds(\"/bin/sh\", [\"-c\", \"echo child; exit 4\"], [1, 1])?\n    \
          print(\"{os_wait_status(b)?}\")\n    \
-         let gone = os_spawn(\"/no/such/program\", List[str]()) else -1\n    \
+         let gone = os_spawn([\"/no/such/program\"]) else -1\n    \
          print(\"{gone}\")\n    0\n}\n",
         &[],
         (0, "3\nchild\n4\n-1\n"),
