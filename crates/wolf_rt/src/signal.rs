@@ -1911,9 +1911,7 @@ mod sys {
                 return sig_code::IO;
             }
             let rc = libc::raise(sig);
-            if libc::sigismember(&was, sig) == 1 {
-                libc::pthread_sigmask(libc::SIG_BLOCK, &one, std::ptr::null_mut());
-            }
+            let _ = was;
             rc
         };
         if rc == 0 { sig_code::OK } else { sig_code::IO }
