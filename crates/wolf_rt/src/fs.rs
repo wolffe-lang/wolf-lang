@@ -1164,6 +1164,7 @@ fn split_time(t: SystemTime) -> Option<(i64, i64)> {
 /// where `statx` carries it). windows answers the kind, size and the
 /// access, modification and creation times, and refuses the rest by
 /// name: their `have` bits stay clear.
+#[cfg_attr(all(target_os = "linux", not(target_env = "gnu")), allow(dead_code))]
 pub(crate) fn stat_record(md: &std::fs::Metadata) -> Option<[i64; stat_word::WORDS]> {
     use stat_word as w;
     let mut r = [0i64; w::WORDS];
@@ -1219,6 +1220,25 @@ pub(crate) fn stat_record(md: &std::fs::Metadata) -> Option<[i64; stat_word::WOR
 }
 
 /// [`stat_record`] of a path, a final link followed or not: one host call.
+/// On linux the Rust library reads a birth time through glibc alone, so on
+/// another C library the runtime's own `statx` reads the record.
+#[cfg(all(target_os = "linux", not(target_env = "gnu")))]
+pub(crate) fn path_record(
+    path: &str,
+    follow: bool,
+) -> std::io::Result<Option<[i64; stat_word::WORDS]>> {
+    let path = std::ffi::CString::new(path)?;
+    crate::fs_at::stat_words(libc::AT_FDCWD, &path, follow).map(|w| crate::fs_at::record_of(&w))
+}
+
+/// [`stat_record`] of an open file: one host call, as [`path_record`]'s.
+#[cfg(all(target_os = "linux", not(target_env = "gnu")))]
+pub(crate) fn file_record(f: &std::fs::File) -> std::io::Result<Option<[i64; stat_word::WORDS]>> {
+    crate::fs_at::file_words(f).map(|w| crate::fs_at::record_of(&w))
+}
+
+/// [`stat_record`] of a path, a final link followed or not: one host call.
+#[cfg(not(all(target_os = "linux", not(target_env = "gnu"))))]
 pub(crate) fn path_record(
     path: &str,
     follow: bool,
@@ -1232,6 +1252,7 @@ pub(crate) fn path_record(
 }
 
 /// [`stat_record`] of an open file: one host call.
+#[cfg(not(all(target_os = "linux", not(target_env = "gnu"))))]
 pub(crate) fn file_record(f: &std::fs::File) -> std::io::Result<Option<[i64; stat_word::WORDS]>> {
     f.metadata().map(|md| stat_record(&md))
 }

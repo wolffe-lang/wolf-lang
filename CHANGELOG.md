@@ -23,6 +23,11 @@ how to call it. The same applies to other imported functions (#1618).
   `posix_spawn`. What the child is given, the errors and the handle are the
   same. The starts on Linux that this left with the fork lose it by the
   change above. macOS and the checked machine keep it.
+- **`fs_stat`, `fs_lstat` and `fs_fstat_record` answer a file's creation
+  time on musl too** (#1632, `[os.fs.stat]`), where the file system
+  keeps one. A program linked with the musl runtime got 0 there with the
+  words marked as not answered, while `fs_stat_at` answered it. Nothing
+  changes on glibc, macOS or Windows.
 
 ## 0.2.49 — 2026-12-29
 
