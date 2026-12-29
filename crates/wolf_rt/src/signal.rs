@@ -1476,19 +1476,6 @@ mod sys {
         }
     }
 
-    /// Whether `sig` is blocked on the calling thread.
-    fn blocked_here(sig: i32) -> bool {
-        // SAFETY: a read of this thread's mask (SIG_BLOCK with an empty
-        // set changes nothing).
-        unsafe {
-            let mut none: libc::sigset_t = std::mem::zeroed();
-            let mut cur: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&mut none);
-            libc::pthread_sigmask(libc::SIG_BLOCK, &none, &mut cur);
-            libc::sigismember(&cur, sig) == 1
-        }
-    }
-
     /// The drain thread: wait (`poll(2)`, no lock held) until the
     /// self-pipe or the control pipe has a byte; move the self-pipe's
     /// onto the queue under the hub lock ([`drain`]) and wake waiters;
@@ -1898,11 +1885,12 @@ mod sys {
     /// `os_signal_raise` returns, and a poll after it sees the meaning.
     /// (`kill(getpid())`, used before, is process-directed: the host may
     /// hand it to another thread, which runs the trampoline after the
-    /// call returns — the measured 2,000 of 2,000.) When this thread
-    /// blocks the signal (an inherited mask, wolf-lang#489) a thread-directed
-    /// signal would pend here forever, so it is sent to the process
-    /// instead and reaches the drain thread, which unblocked it. `IO`
-    /// for anything but one listenable meaning, or a failed send.
+    /// call returns — the measured 2,000 of 2,000.) wolf-lang#1536: a thread
+    /// that blocks the signal (an inherited mask, wolf-lang#489) unblocks this
+    /// one for the raise and blocks it again after, so the signal acts
+    /// before the call returns there too, listened for or not. One already
+    /// waiting is delivered with it, first. `IO` for anything but one
+    /// listenable meaning, or a failed send.
     pub fn raise(m: i64) -> i64 {
         if !super::one_listenable(m) {
             return sig_code::IO;
@@ -1910,13 +1898,23 @@ mod sys {
         let Some(sig) = to_signal(m) else {
             return sig_code::IO;
         };
-        // SAFETY: raise / getpid + kill with a validated signal number.
+        // SAFETY: a zeroed set filled with one validated signal number, and
+        // this thread's own mask. Nothing between the two changes of the
+        // mask can unwind, and a signal that ends the process returns from
+        // none of this.
         let rc = unsafe {
-            if blocked_here(sig) {
-                libc::kill(libc::getpid(), sig)
-            } else {
-                libc::raise(sig)
+            let mut one: libc::sigset_t = std::mem::zeroed();
+            let mut was: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut one);
+            libc::sigaddset(&mut one, sig);
+            if libc::pthread_sigmask(libc::SIG_UNBLOCK, &one, &mut was) != 0 {
+                return sig_code::IO;
             }
+            let rc = libc::raise(sig);
+            if libc::sigismember(&was, sig) == 1 {
+                libc::pthread_sigmask(libc::SIG_BLOCK, &one, std::ptr::null_mut());
+            }
+            rc
         };
         if rc == 0 { sig_code::OK } else { sig_code::IO }
     }
@@ -3684,8 +3682,7 @@ mod tests {
     }
 
     /// wolf-lang#715 (#691): a raise from a thread that blocks the signal still
-    /// arrives (it goes to the process, and the drain thread takes it) —
-    /// the thread-directed raise is used only where it can be delivered.
+    /// arrives.
     #[cfg(unix)]
     #[test]
     fn raise_from_a_thread_that_blocks_it_still_arrives() {
