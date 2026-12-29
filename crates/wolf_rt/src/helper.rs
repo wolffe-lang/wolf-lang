@@ -144,7 +144,7 @@ impl Line {
 impl std::fmt::Write for Line {
     fn write_str(&mut self, s: &str) -> std::fmt::Result {
         for c in s.chars() {
-            let c = if c.is_control() { ' ' } else { c };
+            let c = if c == '\0' { ' ' } else { c };
             if self.cut || self.len + c.len_utf8() > self.end {
                 self.cut = true;
                 break;
