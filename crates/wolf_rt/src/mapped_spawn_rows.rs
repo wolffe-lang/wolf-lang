@@ -576,6 +576,15 @@ fn the_child_holds_its_map_and_nothing_else() {
 
 #[cfg(target_os = "linux")]
 fn every_shape_of_map() {
+    // A descriptor that every child inherits, on a number a map below names:
+    // another test's can be there when the whole suite runs. The map's own
+    // file must take its place.
+    // SAFETY: a free number of this process, which runs this row alone.
+    unsafe {
+        if libc::fcntl(7, libc::F_GETFD) < 0 {
+            assert_eq!(libc::dup2(2, 7), 7);
+        }
+    }
     let (r, w) = pipe();
     let (r2, w2) = pipe();
     let (lr, lw) = (link(r), link(w));
@@ -590,7 +599,7 @@ fn every_shape_of_map() {
     let (l0, l1, l2) = (link(0), link(1), link(2));
     assert!(l0 != l1 && l1 != l2 && l0 != l2, "{l0} {l1} {l2}");
     let null = "/dev/null".to_string();
-    // What the harness itself hands every child.
+    // What every child of this process is handed, whoever starts it.
     let control = std::process::Command::new("/bin/sh")
         .args(["-c", "ls /proc/$$/fd; :"])
         .output()
@@ -642,10 +651,13 @@ fn every_shape_of_map() {
             vec![(0, &null), (1, &l1), (2, &l2), (8, &lr)],
         ),
     ];
+    assert!(given.contains(&7), "the stray descriptor: {given:?}");
     let mut wrong = Vec::new();
     for (what, map, want) in rows {
         let mut got = table(&map);
-        got.retain(|n, _| !given.contains(n));
+        // A number the map names is the map's, inherited or not.
+        let named: Vec<i64> = map.iter().copied().step_by(2).collect();
+        got.retain(|n, _| named.contains(n) || !given.contains(n));
         let want: std::collections::BTreeMap<i64, String> =
             want.into_iter().map(|(n, l)| (n, l.clone())).collect();
         if got != want {
