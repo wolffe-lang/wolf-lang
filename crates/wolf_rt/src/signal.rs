@@ -3234,6 +3234,278 @@ mod tests {
         assert_eq!(stream(7), stream(7));
     }
 
+    /// The calling thread's mask, as the twenty meanings' signals and a bit
+    /// for each that is blocked.
+    #[cfg(unix)]
+    fn blocked_now() -> Vec<(i64, bool)> {
+        // SAFETY: a read of this thread's mask into a zeroed set.
+        unsafe {
+            let mut cur: libc::sigset_t = std::mem::zeroed();
+            libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &mut cur);
+            MEANINGS
+                .iter()
+                .filter_map(|&m| Some((m, libc::sigismember(&cur, sys::to_signal(m)?) == 1)))
+                .collect()
+        }
+    }
+
+    /// wolf-lang#1536: a program can be started with signals blocked. A raise
+    /// from a thread that blocks the signal is on the queue when it returns,
+    /// as any other, and leaves the thread's mask as it was.
+    #[cfg(unix)]
+    #[test]
+    fn a_poll_after_a_raise_of_a_blocked_signal_sees_it() {
+        let _g = serial();
+        assert_eq!(listen(meaning::BG_READ), sig_code::OK);
+        // On a thread of its own, whose mask ends with it.
+        std::thread::spawn(|| {
+            for sig in [libc::SIGTTIN, libc::SIGTTOU, libc::SIGUSR1] {
+                s275_block_here(sig);
+            }
+            let before = blocked_now();
+            assert!(before.contains(&(meaning::BG_READ, true)));
+            let mut missed = 0;
+            for _ in 0..2000 {
+                assert_eq!(raise(meaning::BG_READ), sig_code::OK);
+                if poll(meaning::BG_READ) != meaning::BG_READ {
+                    missed += 1;
+                    let _late = wait(meaning::BG_READ);
+                }
+            }
+            assert_eq!(blocked_now(), before, "the mask is as it was");
+            assert_eq!(poll(meaning::BG_READ), 0, "one for each raise");
+            assert_eq!(missed, 0, "poll after raise missed {missed} of 2000");
+        })
+        .join()
+        .expect("the row");
+        assert_eq!(
+            set_disposition(meaning::BG_READ, Disp::Default),
+            sig_code::OK
+        );
+    }
+
+    /// wolf-lang#1536: the raise goes to the calling thread, whether that
+    /// blocks the signal or not. A poll sees the other route only when it
+    /// wins a race; this handler sees it every time: which thread ran it,
+    /// that it had run when the raise returned, and on Linux the kernel's
+    /// word for how it was sent, since a signal for the process may also
+    /// happen to be given to this thread.
+    #[cfg(unix)]
+    #[test]
+    fn a_raise_goes_to_the_calling_thread() {
+        use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
+        static BY: AtomicUsize = AtomicUsize::new(0);
+        static CODE: AtomicI32 = AtomicI32::new(0);
+        static RAN: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn note(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
+            // SAFETY: the kernel's record, and this thread's own name.
+            unsafe {
+                CODE.store((*info).si_code, SeqCst);
+                BY.store(libc::pthread_self() as usize, SeqCst);
+            }
+            RAN.fetch_add(1, SeqCst);
+        }
+        const TRIES: usize = 200;
+        /// sigaction(2) on Linux: "sent by tkill(2) or tgkill(2)".
+        const SI_TKILL: i32 = -6;
+        let _g = serial();
+        // SAFETY: a handler of atomic stores alone, on one signal.
+        unsafe {
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            let f: extern "C" fn(libc::c_int, *mut libc::siginfo_t, *mut libc::c_void) = note;
+            sa.sa_sigaction = f as usize;
+            sa.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
+            assert_eq!(libc::sigaction(libc::SIGTTIN, &sa, std::ptr::null_mut()), 0);
+        }
+        let elsewhere = [false, true].map(|blocked| {
+            std::thread::spawn(move || {
+                if blocked {
+                    s275_block_here(libc::SIGTTIN);
+                }
+                // SAFETY: pthread_self has no preconditions.
+                let me = unsafe { libc::pthread_self() } as usize;
+                let mut elsewhere = 0;
+                for _ in 0..TRIES {
+                    BY.store(0, SeqCst);
+                    let before = RAN.load(SeqCst);
+                    assert_eq!(raise(meaning::BG_READ), sig_code::OK);
+                    let here = BY.load(SeqCst) == me;
+                    // Let one that is still on its way arrive before the next.
+                    let end = std::time::Instant::now() + Duration::from_secs(10);
+                    while RAN.load(SeqCst) == before && std::time::Instant::now() < end {
+                        std::thread::yield_now();
+                    }
+                    assert_eq!(RAN.load(SeqCst), before + 1, "one for each raise");
+                    let to_a_thread = !cfg!(target_os = "linux") || CODE.load(SeqCst) == SI_TKILL;
+                    elsewhere += usize::from(!(here && to_a_thread));
+                }
+                elsewhere
+            })
+            .join()
+            .expect("the row")
+        });
+        assert_eq!(
+            set_disposition(meaning::BG_READ, Disp::Default),
+            sig_code::OK
+        );
+        assert_eq!(
+            elsewhere,
+            [0, 0],
+            "raises not sent to their thread, of {TRIES} each, open and blocked"
+        );
+    }
+
+    /// wolf-lang#1536: one that waited on this thread before the raise is
+    /// delivered by it too, first, so the meaning comes twice.
+    #[cfg(unix)]
+    #[test]
+    fn a_raise_delivers_one_that_was_waiting_too() {
+        let _g = serial();
+        assert_eq!(listen(meaning::BG_READ), sig_code::OK);
+        std::thread::spawn(|| {
+            s275_block_here(libc::SIGTTIN);
+            // SAFETY: a signal to this thread, which blocks it.
+            assert_eq!(
+                unsafe { libc::pthread_kill(libc::pthread_self(), libc::SIGTTIN) },
+                0
+            );
+            assert_eq!(raise(meaning::BG_READ), sig_code::OK);
+            let got = [(); 3].map(|()| poll(meaning::BG_READ));
+            assert_eq!(got, [meaning::BG_READ, meaning::BG_READ, 0]);
+        })
+        .join()
+        .expect("the row");
+        assert_eq!(
+            set_disposition(meaning::BG_READ, Disp::Default),
+            sig_code::OK
+        );
+    }
+
+    /// wolf-lang#1536: the raised signal alone is let through. Another that
+    /// the thread blocks, and that waits on it, waits on after the raise.
+    #[cfg(unix)]
+    #[test]
+    fn a_raise_lets_no_other_signal_through() {
+        let _g = serial();
+        assert_eq!(listen(meaning::BG_READ | meaning::BG_WRITE), sig_code::OK);
+        std::thread::spawn(|| {
+            let waits = |sig| {
+                // SAFETY: a read of what waits on this thread.
+                unsafe {
+                    let mut set: libc::sigset_t = std::mem::zeroed();
+                    assert_eq!(libc::sigpending(&mut set), 0);
+                    libc::sigismember(&set, sig) == 1
+                }
+            };
+            s275_block_here(libc::SIGTTIN);
+            s275_block_here(libc::SIGTTOU);
+            // SAFETY: a signal to this thread, which blocks it.
+            assert_eq!(
+                unsafe { libc::pthread_kill(libc::pthread_self(), libc::SIGTTOU) },
+                0
+            );
+            assert!(waits(libc::SIGTTOU), "it waits before the raise");
+            assert_eq!(raise(meaning::BG_READ), sig_code::OK);
+            assert!(waits(libc::SIGTTOU), "and after it");
+            assert_eq!(poll(meaning::BG_READ), meaning::BG_READ);
+            assert_eq!(poll(meaning::BG_WRITE), meaning::BG_WRITE);
+        })
+        .join()
+        .expect("the row");
+        assert_eq!(
+            set_disposition(meaning::BG_READ | meaning::BG_WRITE, Disp::Default),
+            sig_code::OK
+        );
+    }
+
+    /// wolf-lang#1536: a raise acts whether or not the program listens. A
+    /// stop signal it was started with blocked stops it inside the call, and
+    /// the call returns once it is continued. In a child, in a group of its
+    /// own under this one's session, so that a terminal's stop stops it.
+    #[cfg(unix)]
+    #[test]
+    fn a_raised_stop_stops_a_program_that_blocks_it() {
+        use std::os::unix::process::CommandExt as _;
+        const NAME: &str = "a_raised_stop_stops_a_program_that_blocks_it";
+        const STOPS: [(i64, libc::c_int); 3] = [
+            (meaning::SUSPEND, libc::SIGTSTP),
+            (meaning::BG_READ, libc::SIGTTIN),
+            (meaning::BG_WRITE, libc::SIGTTOU),
+        ];
+        let say = |what: &str| std::fs::write(std::env::var("WOLF_STOP_SAYS").unwrap(), what);
+        if let Ok(i) = std::env::var("WOLF_STOP_CHILD") {
+            let (m, _) = STOPS[i.parse::<usize>().unwrap()];
+            assert!(
+                blocked_now().contains(&(m, true)),
+                "started with it blocked"
+            );
+            say("raising").unwrap();
+            assert_eq!(raise(m), sig_code::OK);
+            say("went on").unwrap();
+            assert!(blocked_now().contains(&(m, true)), "blocked again");
+            return;
+        }
+        for (i, (m, sig)) in STOPS.into_iter().enumerate() {
+            let said = std::env::temp_dir().join(format!("wolf-stop-{}-{i}", std::process::id()));
+            let mut c = std::process::Command::new(std::env::current_exe().expect("exe"));
+            c.args([
+                "--exact",
+                &format!("signal::tests::{NAME}"),
+                "--test-threads=1",
+            ])
+            .env("WOLF_STOP_CHILD", i.to_string())
+            .env("WOLF_STOP_SAYS", &said)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .process_group(0);
+            // SAFETY: `sigprocmask` on a stack-local set, which may run
+            // between fork and exec.
+            unsafe {
+                c.pre_exec(move || {
+                    let mut set: libc::sigset_t = std::mem::zeroed();
+                    libc::sigemptyset(&mut set);
+                    libc::sigaddset(&mut set, sig);
+                    libc::sigprocmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+                    Ok(())
+                });
+            }
+            let pid = c.spawn().expect("the child").id() as libc::pid_t;
+            // Its next change of state, or none in 20 s.
+            let next = || {
+                let end = std::time::Instant::now() + Duration::from_secs(20);
+                loop {
+                    let mut st = 0;
+                    // SAFETY: this row's own child.
+                    let got =
+                        unsafe { libc::waitpid(pid, &mut st, libc::WUNTRACED | libc::WNOHANG) };
+                    if got != 0 {
+                        assert_eq!(got, pid);
+                        return st;
+                    }
+                    if std::time::Instant::now() > end {
+                        // SAFETY: as above.
+                        unsafe { libc::kill(pid, libc::SIGKILL) };
+                        panic!("meaning {m}: no change of state in 20 s");
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            };
+            let st = next();
+            let at_the_stop = std::fs::read_to_string(&said).unwrap_or_default();
+            assert!(
+                libc::WIFSTOPPED(st) && libc::WSTOPSIG(st) == sig,
+                "meaning {m}: not stopped by it: {st:#x}, it said {at_the_stop:?}"
+            );
+            assert_eq!(at_the_stop, "raising", "the stop is inside the call");
+            // SAFETY: as above.
+            unsafe { libc::kill(pid, libc::SIGCONT) };
+            let st = next();
+            assert!(libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0, "{st:#x}");
+            assert_eq!(std::fs::read_to_string(&said).unwrap(), "went on");
+            let _ = std::fs::remove_file(&said);
+        }
+    }
+
     /// wolf-lang#636: the five new meanings ride the self-pipe by INDEX — BG_WRITE
     /// (128, the old control bit) and CHILD (256, past a byte) come back
     /// as themselves, and the trampoline sees SIGINT as INTERRUPT.
