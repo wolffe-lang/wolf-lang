@@ -1,0 +1,16 @@
+---
+source: crates/wolf_sema/tests/method_diagnostics.rs
+expression: diagnostic
+---
+error[E0403]: `civil` is a function of `clock`, not a module
+ --> mem:///main.lu:2:19
+  |
+2 | fn main() { civil.read(7) }
+  |                   ^^^^ no method named `read`
+  |
+ ::: mem://clock/local.lu:2:8
+  |
+2 | pub fn local(n: int) -> int { adjust(n) }
+  |        ----- `local` is declared here
+  |
+  = note: Call `civil(…)` directly, or write `use clock` and call `clock.local(…)`.
