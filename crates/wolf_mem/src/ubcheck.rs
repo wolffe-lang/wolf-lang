@@ -11217,16 +11217,9 @@ impl<'t> Machine<'t> {
         if !self.sched.concurrent {
             return Ok(dial());
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let job = dial.clone();
-        let made = std::thread::Builder::new()
-            .name("wolf-checked-dial".into())
-            .spawn(move || {
-                let _ = tx.send(job());
-            });
-        if made.is_err() {
+        let Ok(rx) = crate::net_resolve::dial_thread(dial.clone()) else {
             return Ok(dial());
-        }
+        };
         let lost = || std::io::Error::other("the dial's host thread ended without an answer");
         let wait = self.host_wait();
         loop {

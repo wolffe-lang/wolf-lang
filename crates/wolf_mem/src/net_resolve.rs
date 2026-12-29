@@ -281,6 +281,20 @@ where
     }
 }
 
+/// Start `dial` on a host thread of its own; its answer comes on the
+/// channel. `Err` is the host's refusal of the thread.
+pub(crate) fn dial_thread<S: Send + 'static>(
+    dial: impl FnOnce() -> std::io::Result<S> + Send + 'static,
+) -> std::io::Result<std::sync::mpsc::Receiver<std::io::Result<S>>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("wolf-checked-dial".into())
+        .spawn(move || {
+            let _ = tx.send(dial());
+        })?;
+    Ok(rx)
+}
+
 /// What a wait on a worker found.
 #[derive(Debug)]
 pub enum Answer {
