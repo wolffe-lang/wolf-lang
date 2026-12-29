@@ -40,6 +40,22 @@ Deeper nesting is `use sub.inner`. Imports must form a DAG (E0303);
 visibility is `pub` / `pub(pkg)` / private-by-default (E0304
 explains).
 
+## Importing one function
+
+`use sub.seven` imports the function above. Call `seven()` in that
+file. `use sub.{seven}` does the same, and `use sub.seven as count`
+lets you write `count()`. A directory that forms a module takes
+precedence over a function with the same name.
+
+For example, `std/time/local.lu` belongs to the `std.time` module.
+Choose one spelling:
+
+- `use std.time` and `time.local(0)`
+- `use std.time.local` and `local(0)`
+
+Both calls return the same fallible result. `local.local(0)` would try
+to call a method on the function itself.
+
 ## Opting out: standalone entries
 
 A file that is a program of its own, and therefore no part of its
