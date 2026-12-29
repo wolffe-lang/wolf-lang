@@ -1,0 +1,35 @@
+//! member: false
+//! wolf-lang#1641 (`[conc.proc.kill]` step 1) —
+//! a read of a pipe whose writer, a child, writes after 2 s. No kill can
+//! end the host's read (wolf-lang#901), so the kill is `slow`; until
+//! wolf-lang#1641 the proc then ran on with what it had read.
+//! The clause: the killed proc runs no further user code, so nothing it
+//! would print after the park appears; the join answers `killed`.
+
+fn parked() -> int {
+    let p = os_pipe() else |_| { return 1 }
+    let _h = os_spawn_fds("/bin/sh", ["-c", "sleep 2; echo late"], [1, p.1]) else |_| { return 1 }
+    fs_close(p.1) else |_| {}
+    let got = fs_read(p.0, 16) else |_| { "the-else-arm-ran" }
+    print("after-park-ran {got.trim()}")
+    0
+}
+
+fn main() -> !int {
+    let w = spawn proc parked()
+    time_sleep_ms(300)
+    let t0 = time_now_ms()
+    w.kill()
+    let dt = time_now_ms() - t0
+    var how = "normal"
+    let _v = w.join() else |e| match e {
+        killed => { how = "killed"; 0 },
+        cancelled => { how = "cancelled"; 0 },
+        error => { how = "error"; 0 },
+        fault => { how = "fault"; 0 },
+    }
+    time_sleep_ms(100)
+    let slow = if dt >= 1000 then "slow" else "prompt"
+    print("join: {how}; kill {slow}")
+    0
+}

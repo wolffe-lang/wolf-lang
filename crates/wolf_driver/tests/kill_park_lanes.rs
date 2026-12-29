@@ -81,6 +81,21 @@ const ROWS: &[(&str, &str, &str)] = &[
         "element-ran-on 0\nelement-ran-on 0\njoin: killed; kill prompt\n",
     ),
     ("par_fault", FAULT, FAULT),
+    (
+        "pipe_read",
+        "join: killed; kill slow\n",
+        "after-park-ran late\njoin: normal; kill prompt\n",
+    ),
+    (
+        "pipe_write",
+        "join: killed; kill slow\n",
+        "after-park-ran\njoin: normal; kill prompt\n",
+    ),
+    (
+        "fifo_open",
+        "join: killed; kill slow\n",
+        "after-park-ran true\njoin: normal; kill prompt\n",
+    ),
     ("par_memory", MEMORY, MEMORY),
 ];
 
@@ -262,6 +277,9 @@ site!(a_par_that_wants_a_file_lock, "par_lock");
 site!(a_par_over_children, "par_os_wait");
 site!(a_par_with_a_fault, "par_fault");
 site!(what_a_killed_par_held_is_freed, "par_memory");
+site!(a_read_of_a_pipe, "pipe_read");
+site!(a_write_to_a_full_pipe, "pipe_write");
+site!(an_open_of_a_fifo, "fifo_open");
 
 /// Every fixture has a row and every row a fixture.
 #[test]

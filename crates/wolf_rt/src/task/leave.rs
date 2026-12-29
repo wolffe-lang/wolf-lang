@@ -627,4 +627,62 @@ mod tests {
         let t = CAME_BACK.load(std::sync::atomic::Ordering::SeqCst);
         assert_eq!(t, task::conc_abi::CANCEL_TAG);
     }
+
+    /// wolf-lang#1641: a killed task that never parks still leaves at its
+    /// next call that writes, reads or syncs: it goes round until then, and
+    /// five seconds at the most.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_busy_killed_task_leaves_at_its_next_print_or_file_call() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::time::{Duration, Instant};
+        static ROUNDS: AtomicUsize = AtomicUsize::new(0);
+        static RAN_ON: AtomicUsize = AtomicUsize::new(0);
+        fn go_round(call: impl Fn()) -> i64 {
+            let end = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < end {
+                ROUNDS.fetch_add(1, SeqCst);
+                call();
+            }
+            RAN_ON.fetch_add(1, SeqCst);
+            0
+        }
+        unsafe extern "C" fn prints(_: *mut c_void) -> i64 {
+            go_round(|| {
+                crate::io::__wolf_rt_print_begin();
+                crate::io::__wolf_rt_print_end(1);
+            })
+        }
+        unsafe extern "C" fn syncs(_: *mut c_void) -> i64 {
+            go_round(|| {
+                let _ = crate::fs_save::__wolf_rt_fs_sync(-1);
+            })
+        }
+        unsafe extern "C" fn reads(_: *mut c_void) -> i64 {
+            go_round(|| {
+                let mut out = [0i64; 2];
+                // SAFETY: sixteen writable bytes; no such handle.
+                let _ = unsafe { crate::fs::__wolf_rt_fs_read(-1, 1, out.as_mut_ptr() as i64) };
+            })
+        }
+        for (what, body) in [
+            ("print", prints as Entry),
+            ("sync", syncs as Entry),
+            ("read", reads as Entry),
+        ] {
+            let before = ROUNDS.load(SeqCst);
+            // SAFETY: an entry that takes no environment.
+            let p = unsafe {
+                super::super::__wolf_rt_proc_spawn(body, std::ptr::null_mut(), std::ptr::null(), 0)
+            };
+            while ROUNDS.load(SeqCst) == before {
+                std::thread::yield_now();
+            }
+            let t0 = Instant::now();
+            assert!(super::super::kill(p).is_ok());
+            assert!(super::super::join(p).is_ok(), "{what}");
+            assert_eq!(RAN_ON.load(SeqCst), 0, "{what}: ran on after the kill");
+            assert!(t0.elapsed() < Duration::from_secs(3), "{what}");
+        }
+    }
 }
