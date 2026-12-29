@@ -36,9 +36,16 @@ OMITTED = ["addr2line 0.25.1", "object 0.37.3", "memchr 2.7.6", "miniz_oxide 0.8
            "compiler_builtins 0.1.160"]
 
 
-def tool(*args, root=None, path=None):
+def tool(*args, root=None, path=None, require=None):
     argv = [sys.executable, "-I", str(TOOL)] + (["--root", str(root)] if root else []) + [str(a) for a in args]
-    r = subprocess.run(argv, capture_output=True, text=True, env=dict(os.environ, PATH=str(path)) if path else None)
+    env = dict(os.environ)
+    if path:
+        env["PATH"] = str(path)
+    if require is None:
+        env.pop("WOLF_NOTICES_REQUIRE", None)
+    else:
+        env["WOLF_NOTICES_REQUIRE"] = require
+    r = subprocess.run(argv, capture_output=True, text=True, env=env)
     return r.returncode, r.stdout + r.stderr
 
 
@@ -371,6 +378,42 @@ class Archives(Case):
         self.refused(tool("archive", self.pack("wolf-9.9.9", UNIX_TARGETS[0], dev)), "START-FILE-NOTICES", "libwolf_rt_none.a")
         self.refused(tool("archive", "--partial", self.pack("wolf-9.9.9", UNIX_TARGETS[0], lambda f: f.pop("RUNTIME-NOTICES"))),
                      "RUNTIME-NOTICES")
+
+    def local_archive_with(self, data):
+        def alter(f):
+            f["libwolf_rt.a"] = data
+        return self.pack("wolf-9.9.9", UNIX_TARGETS[0], alter)
+
+    def warned_once_for_local_rust(self, archive):
+        code, text = got = tool("archive", "--partial", archive)
+        self.passed(got)
+        warning = [s for s in text.splitlines() if s.startswith("notices: WARN ")]
+        self.assertEqual(len(warning), 1, text)
+        self.assertIn(f"notices describe the official release's rustc {RUSTC}", warning[0])
+        self.assertIn("this local build uses its own Rust libraries", warning[0])
+        self.assertNotIn("REFUSED", text)
+
+    def test_local_archive_with_another_rustc_warns_and_passes(self):
+        self.warned_once_for_local_rust(self.local_archive_with(ar(objects(UNIX), body(rustc="f" * 40))))
+
+    def test_local_archive_with_an_unlisted_object_warns_and_passes(self):
+        self.warned_once_for_local_rust(self.local_archive_with(ar(objects(UNIX) + ["floatuntixf.c.o"], body())))
+
+    def test_required_archive_with_another_rustc_refuses(self):
+        archive = self.local_archive_with(ar(objects(UNIX), body(rustc="f" * 40)))
+        self.refused(tool("archive", "--partial", archive, require="1"), "was built by rustc", "f" * 40)
+        self.refused(tool("archive", archive), "was built by rustc")
+
+    def test_required_archive_with_an_unlisted_object_refuses(self):
+        archive = self.local_archive_with(ar(objects(UNIX) + ["floatuntixf.c.o"], body()))
+        self.refused(tool("archive", "--partial", archive, require="1"), "floatuntixf.c.o", "belongs to no listed part")
+        self.refused(tool("archive", archive), "floatuntixf.c.o")
+
+    def test_partial_does_not_allow_a_wrong_local_runtime(self):
+        archive = self.local_archive_with(ar(objects([c for c in UNIX if c != "wolf_rt"]), body(rustc="f" * 40)))
+        self.refused(tool("archive", "--partial", archive), "lacks the crate wolf_rt")
+        invalid = self.local_archive_with(b"not a real archive")
+        self.refused(tool("archive", "--partial", invalid), "not an ar archive")
 
     def test_no_archive_at_all_refuses(self):
         self.refused(tool("archive"), "no archive")
