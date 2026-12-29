@@ -267,6 +267,12 @@ impl ScopeInner {
         }
     }
 
+    /// Cancelled itself, by the failure of a child of its own, and not
+    /// merely through an enclosing scope. For a scope nobody else can name.
+    pub(crate) fn has_failed(&self) -> bool {
+        self.cancelled.load(SeqCst)
+    }
+
     /// Deliver structured cancellation: siblings and the blocked
     /// owner observe it at their next blocking point.
     pub fn cancel(&self) {

@@ -420,7 +420,11 @@ pub unsafe extern "C" fn __wolf_rt_par32_map(
                     (o.0, oelem),
                     lo,
                     hi,
-                    &|| ctx.is_cancelled(),
+                    // A sibling's failure or a kill, after which nobody
+                    // reads the result. An enclosing cancellation is not
+                    // one (`[conc.task.par.fail]`): the `par` still
+                    // answers, and with every element computed.
+                    &|| ctx.scope.has_failed() || ctx.scope.is_killed(),
                 );
                 if t == 0 {
                     scope::ExitReason::Normal
