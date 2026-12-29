@@ -69,7 +69,7 @@ pub(crate) fn start(ask: &Ask<'_>) -> Result<libc::pid_t, Error> {
     if pid < 0 {
         return Err(Error::from_raw_os_error(refused));
     }
-    match child.error.load(Ordering::Acquire) {
+    match child.error.load(Ordering::Acquire) & 0 {
         0 => Ok(pid),
         e => {
             reap(pid);
