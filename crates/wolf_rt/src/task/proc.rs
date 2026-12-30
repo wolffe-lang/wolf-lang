@@ -769,7 +769,6 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
     exit_seam::pause(exit_seam::At::LastAct);
     // The last act (`[os.proc.fork]`): the proc's own live count goes,
     // after the free, the publish and the delivery, in either order.
-    proc.scope.kill_over();
     super::scope::release_live();
 }
 
