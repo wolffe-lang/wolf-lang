@@ -312,6 +312,62 @@ fn a_creation_time_is_known_as_usual() {
     );
 }
 
+/// A recursion without end is told as such on the main thread and in a task,
+/// whatever the stack's limit. The runtime works out where the main thread's
+/// stack ends from the kernel's own facts, for musl's answer is another.
+#[test]
+fn a_stack_overflow_is_reported_as_usual() {
+    const DEEP: &str = "fn deep(n: int) -> int {\n    \
+                        if n < 0 { 0 } else { deep(n + 1) + 1 }\n}\n\n";
+    // The main thread is no task and has no name in the report.
+    for (tag, main, task) in [
+        (
+            "overflow-main",
+            "fn main() -> int {\n    print(\"before\")\n    \
+             let x = deep(0)\n    print(\"unreachable: {x}\")\n    0\n}\n",
+            "",
+        ),
+        (
+            "overflow-task",
+            "fn main() -> int {\n    print(\"before\")\n    scope s {\n        \
+             s.spawn(fn() {\n            let x = deep(0)\n            \
+             print(\"unreachable: {x}\")\n        })\n    }\n    0\n}\n",
+            "main.task0.entry",
+        ),
+    ] {
+        let dir = scratch(tag, &format!("{DEEP}{main}"));
+        let Some(files) = link_files(&dir) else {
+            return;
+        };
+        for tier in TIERS {
+            for flag in [None, Some("--static")] {
+                let mut build = vec!["build", "p.lu", "--no-cache", "-o", "prog"];
+                build.extend(tier);
+                build.extend(flag);
+                let out = wolf(&dir, &build, &[("WOLF_STATIC_DIR", &files)]);
+                assert!(out.status.success(), "{build:?}: {}", stderr(&out));
+                for kib in ["1024", "8192"] {
+                    let run = Command::new("/bin/sh")
+                        .args(["-c", "ulimit -s \"$0\" && exec ./prog", kib])
+                        .current_dir(&dir)
+                        .output()
+                        .expect("the program runs");
+                    let at = format!("{build:?} with {kib} KiB");
+                    let said = stderr(&run);
+                    assert_eq!(run.status.code(), Some(134), "{at}: {:?} {said}", run.status);
+                    assert_eq!(run.stdout, b"before\n", "{at}");
+                    // The address is the program's own; all else is the same.
+                    let mut lines: Vec<&str> = said.lines().collect();
+                    assert_eq!(lines.len(), 3, "{at}: {said}");
+                    assert!(lines.remove(1).starts_with("  at pc=0x"), "{at}: {said}");
+                    let task = format!("wolf-rt: stack overflow in task '{task}'");
+                    assert_eq!(lines, ["wolf-trap: stack-overflow", &task], "{at}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn the_target_is_the_musl_triple() {
     let source = "#[cfg(target = \"x86_64-unknown-linux-gnu\")]\nfn which() -> str { \"gnu\" }\n\n\
