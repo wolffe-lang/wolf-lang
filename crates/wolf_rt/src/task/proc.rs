@@ -932,6 +932,11 @@ fn kill_mark(p: &Arc<Proc>) {
 /// domain — `main`'s tree, or a plain task outside any proc
 /// (`[conc.proc.root]`: the root domain's trap is process death).
 fn contain_trap(kind: i32) {
+    // `[abi.c.panic]`: in a callback from C the fault ends the process.
+    // Contained here it would strand the C frames with what they hold.
+    if super::leave::in_c() {
+        return;
+    }
     let Some(pid) = current_proc() else { return };
     let Ok(p) = live_proc(pid) else { return };
     {

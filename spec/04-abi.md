@@ -686,7 +686,9 @@ AAPCS64, win64, Apple arm64 deltas).
   compiler is each contract's acceptance test (Apple clang on macOS
   since `7a77edd`).
 - `[abi.c.panic]` A wolf fault reaching an `extern "c"` or `export`
-  boundary **aborts the process** (after the fault report). There is no
+  boundary **aborts the process** (after the fault report), also when a
+  proc runs the function: contained there, the fault would leave the C
+  caller with whatever it holds. There is no
   `c-unwind` at v1; C frames are never unwound (`[conc.cancel.c]`).
 
 ### C variable arguments `[abi.c.variadic]`
