@@ -32,7 +32,10 @@ pub fn select_cold(module: &mut Module, selected: &BTreeSet<String>) -> Result<(
 
 pub fn cache_tag(selected: &BTreeSet<String>) -> String {
     // Length prefixes make selections unambiguous, including unusual names.
-    let mut tag = VERSION.to_string();
+    // Shared by the object cache (including release clusters) and the
+    // whole-script warm path. Old builds can have identical version,
+    // commit (unstamped) and interface hashes but different call targets.
+    let mut tag = format!("{VERSION} member-identity-v1");
     for name in selected {
         tag.push_str(&format!(" cold:{}:{name}", name.len()));
     }
