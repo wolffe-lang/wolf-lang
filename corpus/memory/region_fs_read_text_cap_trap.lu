@@ -5,7 +5,7 @@
 //! A nonempty language-level file read exceeds an active zero-byte cap.
 
 fn main() -> !int {
-    let path = "host-text-region-cap.tmp"
+    let path = "target/host-text-region-cap.tmp"
     fs_write_text(path, "file")?
     var length = 0
     region scratch(cap: 0) {

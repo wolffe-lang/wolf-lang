@@ -6,9 +6,9 @@
 //! Empty successes and failed reads do not consume a zero-cap region.
 
 fn main() -> !int {
-    let path = "host-text-region-full.tmp"
-    let empty_path = "host-text-region-empty.tmp"
-    let invalid_path = "host-text-region-invalid.tmp"
+    let path = "target/host-text-region-full.tmp"
+    let empty_path = "target/host-text-region-empty.tmp"
+    let invalid_path = "target/host-text-region-invalid.tmp"
     fs_write_text(path, "file")?
     fs_write_text(empty_path, "")?
     fs_write_bytes(invalid_path, [255 as byte])?

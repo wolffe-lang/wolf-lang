@@ -6,7 +6,7 @@
 //! region. The scratch file is separate from the region being measured.
 
 fn main() -> !int {
-    let path = "probe-region.txt"
+    let path = "target/host-text-region-charged.tmp"
     fs_write_text(path, "region probe")?
     let before = live_region_bytes()
     var charged = false
