@@ -547,13 +547,29 @@ fn spec_name(base: &str, key: &SpecKey) -> String {
     n
 }
 
-/// The canonical spelling of a type binding: sema's own renderer. This
-/// is what the KEY holds, so two bindings are the same instance exactly
-/// when sema would print them the same way.
 mod debug_types;
 
+/// Source display is deliberately shorter than instance identity.
 fn mono_spelling(table: &TypeTable, ty: TyId) -> String {
     wolf_sema::types::render(table, ty, &|_| Err("_"))
+}
+
+/// The punctuation squeeze used by old symbols is not injective on
+/// module paths. Encode qualified bindings in a disjoint digit-led segment;
+/// leave the old primitive and package-root spellings alone.
+fn instance_key(sigs: &SigTables, bound: &Bound) -> String {
+    use std::fmt::Write;
+    let mut scratch = TypeTable::new();
+    let t = thaw(bound, &mut scratch);
+    let (text, qualified) = scratch.instance_spelling(t, &sigs.module_names);
+    if !qualified {
+        return text;
+    }
+    let mut encoded = String::from("0q");
+    for b in text.bytes() {
+        write!(encoded, "{b:02x}").unwrap();
+    }
+    encoded
 }
 
 /// A type binding that has left its table (s93). Sema's `TyId`s are
@@ -10921,11 +10937,9 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 None => {
                     let base = member_name(sigs, None, Some(&tr), m);
                     let bound = freeze(self.table, src);
-                    let mut scratch = TypeTable::new();
-                    let t = thaw(&bound, &mut scratch);
                     let key = SpecKey {
                         mask: 0,
-                        subst: vec![("Self".to_string(), mono_spelling(&scratch, t))],
+                        subst: vec![("Self".to_string(), instance_key(sigs, &bound))],
                     };
                     let full = spec_name(&base, &key);
                     self.pending_specs.push(SpecRequest {
@@ -12129,14 +12143,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             mask: view_mask,
             subst: bindings
                 .iter()
-                .map(|(n, b)| {
-                    // Spell through a scratch table: the tree is
-                    // table-free, and the spelling must be the same
-                    // wherever it is thawed.
-                    let mut scratch = TypeTable::new();
-                    let t = thaw(b, &mut scratch);
-                    (n.clone(), mono_spelling(&scratch, t))
-                })
+                .map(|(n, b)| (n.clone(), instance_key(self.sigs, b)))
                 .collect(),
         };
         let callee_name = if key.is_plain() {
@@ -12656,11 +12663,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 mask: 0,
                 subst: bindings
                     .iter()
-                    .map(|(n, b)| {
-                        let mut scratch = TypeTable::new();
-                        let t = thaw(b, &mut scratch);
-                        (n.clone(), mono_spelling(&scratch, t))
-                    })
+                    .map(|(n, b)| (n.clone(), instance_key(self.sigs, b)))
                     .collect(),
             };
             let full = spec_name(&base_name, &key);
@@ -24602,11 +24605,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 mask: 0,
                 subst: bindings
                     .iter()
-                    .map(|(n, b)| {
-                        let mut scratch = TypeTable::new();
-                        let t = thaw(b, &mut scratch);
-                        (n.clone(), mono_spelling(&scratch, t))
-                    })
+                    .map(|(n, b)| (n.clone(), instance_key(self.sigs, b)))
                     .collect(),
             };
             let full = spec_name(&base_name, &key);
