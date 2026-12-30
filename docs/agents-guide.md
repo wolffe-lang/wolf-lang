@@ -1,8 +1,8 @@
 # An agent's guide to writing good wolf
 
 This guide is for a model (or a person) about to write wolf. Read it before
-the first line. It is current at **wolf 0.2.49**, **lupin 0.1.64** and the
-standard library bundled in the 0.2.49 archive (wolf-std `20e8daba`). No
+the first line. It is current at **wolf 0.2.50**, **lupin 0.1.64** and the
+standard library bundled in the 0.2.50 archive (wolf-std `20e8daba`). No
 model has seen much wolf in training, so what you think you remember about
 it is probably a guess; this file is what the released toolchain actually
 does.
@@ -17,7 +17,7 @@ does.
   answer differently, and the header says how.
 - The check is [`agents-guide-check.sh`](agents-guide-check.sh) beside this
   file. Each release runs it with that release's archives before the tag,
-  and moves the version line above. At 0.2.47 it ran on macOS arm64.
+  and moves the version line above. At 0.2.49 it ran on macOS arm64.
   The archive check is required before each tag; the version line
   alone is not evidence that the new archive passed.
 
@@ -87,6 +87,7 @@ prevents it. They are written to be pasted into a brief.
 | `var k = 0` as an accumulator | `var k: int = 0`. An unannotated literal is `i32` and traps past 2^31. |
 | Returning or storing a parameter it was only lent | A parameter without a mode is `read`; returning or storing it is E1002. `copy` it, or declare it `take`. |
 | C operators and layout | Bitwise not is `!x` (`~x` is E0107). Braces open on the header line. A literal brace in a string is `{{` or `}}`. |
+| Two modules that each declare a `Shape` with methods, or a trait of one name | Give each type that has methods, and each trait, a name of its own across the program. At 0.2.50 the method or the default body of one module can run for the other, with a wrong answer and exit 0 (wolf-lang#1657, wolf-lang#1659). `use … as` does not help. |
 | A keyword as a field or function name | There are no raw identifiers; see [Names](#names) for the 50 keywords. |
 | A function with a `mut` parameter used as a value | Not yet compilable (wolf-lang#917). A table of handlers is an id per row and one `match`. |
 | Deep recursion over input | Parse and walk with explicit stacks. Native code traps `stack-overflow`; the checked machine and lupin stop far sooner. |
@@ -1231,7 +1232,9 @@ W1101 first). `select` picks a ready arm (one that can block with no `timeout`
 arm needs a row with `cancelled`: E0604 in a function with no row, E0602
 where a declared row lacks it), `when (a, b) { }` acquires a whole
 set at once (a nested `when` is E1103), and `spawn proc f(args)` starts a
-supervised failure domain whose exit reason is a value. Schedules are seeded
+supervised failure domain whose exit reason is a value. A kill reaches the
+elements of a `par` and every task of the proc since 0.2.50. A function that
+C called back runs to its end first, so give it an end. Schedules are seeded
 and replayable (`wolf test --schedules=N`, `--replay=`); a program whose
 output depends on the seed is wrong.
 
@@ -1721,6 +1724,12 @@ Ship `--release`. At `--release` the checked `int` sum and the
 not reach for `wrapping` for speed; use it when wraparound is the meaning
 (hashes, checksums, PRNGs), and remember its exit cast traps.
 
+On Linux x86-64, add `--static` for a small program that is started often
+and allocates little. An empty one started and ended in 85 µs instead of 263
+and held 392 KiB instead of 1,912 (measured at 0.2.44). A script that only
+allocates ran 16 percent slower, so measure a program that allocates much
+before you choose it.
+
 Regions for per-turn scratch: 20,000 turns each building a ~40-piece `str`
 by interpolation measured 240 MB of peak memory with no region and 2.7 MB
 with the body inside `region pass { }` (0.2.14, macOS arm64). A long-running
@@ -1905,6 +1914,7 @@ number came from.
 |---|---|
 | `wolf run file.lu [args]` | build with the default backend and run; the exit code is the program's |
 | `wolf build file.lu -o out [--release]` | a native executable; on Linux a ligature beside wolf is the default linker, otherwise cc selects `ld.lld` when available; `WOLF_LD=cc` keeps the system link |
+| `wolf build --static file.lu -o out [--release]` | Linux x86-64 only, since 0.2.50: one file that loads no library, linked with musl. The link files come from the release's `wolf-rt-…-musl` archive, unpacked beside `wolf` or named in `WOLF_STATIC_DIR`. `import c` and inline C are refused |
 | `wolf fmt [--check]` | the one canonical layout; sorts `use` lines |
 | `wolf fix [--apply]` | apply the compiler's machine-applicable suggestions |
 | `wolf test [--json] [--nocapture] [--native\|--release] [--schedules=N] [--replay=…]` | run `*_test.lu` files: each top-level `fn test_*` is a test, in a fresh checked machine by default; a test file with a `main` and no `test_*` runs as one test |
