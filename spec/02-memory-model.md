@@ -587,15 +587,18 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   | answer | home |
   |---|---|
   | every `List` answer, its elements' bytes included: `env_args`, `env_args_bytes`, `env_vars`, `fs_read_dir`, `fs_read_dir_entries`, `fs_read_bytes`, `fs_read_chunk`, `fs_read_at`, `fs_read_link`, … | the current region |
-  | the `str` answers of `env_arg0`, `net_read`, `os_cwd`, `os_hostname`, `os_term_pty_name` and `str_from_utf8` | the current region |
-  | the `str` answers of `env_get`, `fs_read`, `fs_read_text`, `fs_realpath`, `json_get`, `json_type`, `os_arch`, `os_exe`, `os_name`, `os_signal_text`, `read_line` | the process root |
+  | the `str` answers of `env_arg0`, `env_get`, `fs_read_text`, `net_read`, `os_cwd`, `os_hostname`, `os_term_pty_name` and `str_from_utf8` | the current region |
+  | the `str` answers of `fs_read`, `fs_realpath`, `json_get`, `json_type`, `os_arch`, `os_exe`, `os_name`, `os_signal_text`, `read_line` | the process root |
 
   `os_error_text` is the one exception to the pairing: its bytes are in
   the root and charge nothing, and an answer kept past the region it was
   asked in is refused all the same. A failure places nothing. The
   ledger's units stay each tier's own (`[mem.region.account.1]`). The
-  published entries of the ABI chapter (`[abi.native.host]`) state the
-  same homes. Witnesses: the storage rows of
+  published entries of the ABI chapter (`[abi.native.host]`) state their
+  own homes. In particular, the published `__wolf_rt_host1_fs_read_text`
+  still places its answer in the process root; the Wolf-language
+  `fs_read_text` places its answer in the current region. Witnesses:
+  `region_env_get_charged.lu` and `region_fs_read_text_charged.lu`, and the storage rows of
   `crates/wolf_driver/tests/host_entries_abi.rs` (`env_args`,
   `fs_read_text`), `corpus/memory/byte_producers_ledger.lu` (the byte
   reads), `region_net_read_charged.lu`, `region_os_cwd_charged.lu` and
@@ -902,9 +905,9 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   its row (`str ! {closed, timeout, utf8, io}`) hides it from "is the
   result `str`". The order is #374's and it is not optional: the site
   first, then the bytes; the other way round, the programs that leaked
-  would read freed memory instead. The remaining host producers —
-  `fs_read_text`, `fs_read`, `read_line`, `env_get`, the json
-  accessors — still place their bytes in the root and are still no site
+  would read freed memory instead. At the time, the remaining host
+  producers — `fs_read_text`, `fs_read`, `read_line`, `env_get`, and
+  the json accessors — still placed their bytes in the root and were no site
   (corrected 2026-12-25, wolf-lang#1499: this list also named
   `fs_read_dir`'s names and the argument family, whose lists were in the
   ambient region already; `[mem.region.host]` is the whole table).
@@ -933,7 +936,8 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   "is the result `str`" — in #374's order: the site first, then the
   bytes. The other `str` producers of that record (`env_get`, `os_exe`,
   `fs_read_text`, `fs_read`, `read_line`, `fs_realpath`, the json
-  accessors) still place their bytes in the root and are still no site.
+  accessors) still placed their bytes in the root at the time and were
+  not sites. The current inventory is in `[mem.region.host]`.
   **The cost, stated.** Nothing at run time but where the copy lands;
   the checked machine charges the name to the ambient region's ledger as
   the native tiers do, so a `cap:` breach on it traps on all three.
