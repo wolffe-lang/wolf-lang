@@ -23,6 +23,15 @@ lists the optimized survivors. A missing match, an empty option, or a conflict
 with `#[section]` is an error. It is a build/run option, not a language
 attribute or an interpreter option.
 
+When selecting a method, copy its exact name from `--emit=wir`. A method
+can name both the receiver's module and the trait's module. For example,
+`0t4.west.Shape.sides` names the method on `west.Shape`; the `0t4` marks a
+type owner whose module path is four bytes long. A `0r` marker introduces
+a trait owner. A `0q` segment in a specialization encodes a module-qualified
+type argument. These names also appear inside native symbols, so update
+saved debugger, profiler and cold-function selections after rebuilding.
+An `export fn` keeps its unmangled C name.
+
 ```sh
 wolf build --release --cold-function ui.render --cold-function ui.format main.lu
 wolf run --cold-function ui.render main.lu
