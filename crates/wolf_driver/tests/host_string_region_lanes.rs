@@ -6,6 +6,23 @@ mod lane_exit;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+/// No corpus header can give a program an environment, so this row is here.
+const INHERITED: &str = r#"fn main() -> !int {
+    let before = live_region_bytes()
+    var charged = false
+    var got = false
+    region scratch {
+        let empty = region_bytes(scratch)
+        let value = env_get("PROBE_INHERITED")?
+        charged = region_bytes(scratch) > empty
+        got = value == "region probe"
+    }
+    let reclaimed = live_region_bytes() == before
+    print_raw("charged {charged} | reclaimed {reclaimed} | got {got}")
+    0
+}
+"#;
+
 fn stage(name: &str, lane: &str) -> (PathBuf, PathBuf) {
     let driver = Path::new(env!("CARGO_MANIFEST_DIR"));
     let corpus = driver.join("../../corpus/memory");
@@ -14,8 +31,14 @@ fn stage(name: &str, lane: &str) -> (PathBuf, PathBuf) {
         .join(name)
         .join(lane);
     std::fs::create_dir_all(dir.join("home")).expect("scratch home");
+    // The rows keep their scratch files under `target/`, as the corpus does.
+    std::fs::create_dir_all(dir.join("target")).expect("scratch target");
     let entry = dir.join("main.lu");
-    std::fs::copy(corpus.join(format!("{name}.lu")), &entry).expect("stage corpus row");
+    if name == "host_env_inherited" {
+        std::fs::write(&entry, INHERITED).expect("stage inherited row");
+    } else {
+        std::fs::copy(corpus.join(format!("{name}.lu")), &entry).expect("stage corpus row");
+    }
     (dir, entry)
 }
 
@@ -29,9 +52,11 @@ fn isolated(program: &Path, dir: &Path) -> Command {
     cmd
 }
 
-fn record(entry: &Path, dir: &Path, execute: bool) -> serde_json::Value {
+fn record(entry: &Path, dir: &Path, execute: bool, env: &[(&str, &str)]) -> serde_json::Value {
     let mut cmd = isolated(Path::new(lane_exit::wolf()), dir);
-    cmd.args(["conform-run", "--json"]).arg(entry);
+    cmd.args(["conform-run", "--json"])
+        .arg(entry)
+        .envs(env.iter().copied());
     if execute {
         cmd.arg("--checked");
     } else {
@@ -70,7 +95,7 @@ fn host_strings_cannot_escape_their_region() {
         ("region_fs_read_text_return", "fs_read_text"),
     ] {
         let (dir, entry) = stage(name, "mem");
-        let checked = record(&entry, &dir, false);
+        let checked = record(&entry, &dir, false, &[]);
         if checked["verdict"].as_str() != Some("fail(E1010)") {
             failures.push(format!(
                 "{name}: memory check did not refuse the escape: {checked}"
@@ -94,16 +119,27 @@ fn host_strings_cannot_escape_their_region() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-#[test]
-fn successful_host_text_is_charged_and_reclaimed() {
-    let wanted = "charged true | reclaimed true | got true";
+/// What a row must do on every machine.
+enum Want {
+    Prints(&'static str),
+    CapTrap,
+}
+
+/// Run each staged program on the checked, native and release machines,
+/// with `env` in its environment.
+fn run_everywhere(rows: &[(&str, Want)], env: &[(&str, &str)]) {
     let mut failures = Vec::new();
-    for name in ["region_env_get_charged", "region_fs_read_text_charged"] {
+    for (name, want) in rows {
         let (dir, entry) = stage(name, "checked");
-        let checked = record(&entry, &dir, true);
-        if checked["verdict"].as_str() != Some("exit(0)")
-            || checked["stdout_inline"].as_str() != Some(wanted)
-        {
+        let checked = record(&entry, &dir, true, env);
+        let verdict = checked["verdict"].as_str();
+        let held = match want {
+            Want::Prints(text) => {
+                verdict == Some("exit(0)") && checked["stdout_inline"].as_str() == Some(*text)
+            }
+            Want::CapTrap => verdict == Some("trap(alloc-contract)"),
+        };
+        if !held {
             failures.push(format!("{name}: checked: {checked}"));
         }
         for (tier, release) in [("native", false), ("release", true)] {
@@ -124,10 +160,92 @@ fn successful_host_text_is_charged_and_reclaimed() {
                 ));
                 continue;
             }
-            let run = isolated(&exe, &dir).output().expect("run storage probe");
-            if !run.status.success() || run.stdout != wanted.as_bytes() {
+            let run = isolated(&exe, &dir)
+                .envs(env.iter().copied())
+                .output()
+                .expect("run storage probe");
+            let held = match want {
+                Want::Prints(text) => run.status.success() && run.stdout == text.as_bytes(),
+                Want::CapTrap => {
+                    run.status.code() == Some(134)
+                        && String::from_utf8_lossy(&run.stderr)
+                            .starts_with("wolf-trap: alloc-contract\n")
+                }
+            };
+            if !held {
                 failures.push(format!("{name}: {tier}: {run:?}"));
             }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+const CHARGED: &str = "charged true | reclaimed true | got true";
+
+#[test]
+fn successful_host_text_is_charged_and_reclaimed() {
+    run_everywhere(
+        &[
+            ("region_env_get_charged", Want::Prints(CHARGED)),
+            ("region_fs_read_text_charged", Want::Prints(CHARGED)),
+        ],
+        &[],
+    );
+}
+
+#[test]
+fn host_text_copies_out_and_empty_or_failed_answers_charge_nothing() {
+    run_everywhere(
+        &[(
+            "region_host_text_lifetimes",
+            Want::Prints("host text lifetimes hold"),
+        )],
+        &[],
+    );
+}
+
+#[test]
+fn host_text_past_the_cap_traps() {
+    run_everywhere(
+        &[
+            ("region_env_get_cap_trap", Want::CapTrap),
+            ("region_fs_read_text_cap_trap", Want::CapTrap),
+        ],
+        &[],
+    );
+}
+
+/// The rows above set their variable first, which the checked machine
+/// answers from its own overlay. This one is inherited.
+#[test]
+fn an_inherited_variable_is_charged_and_reclaimed() {
+    run_everywhere(
+        &[("host_env_inherited", Want::Prints(CHARGED))],
+        &[("PROBE_INHERITED", "region probe")],
+    );
+}
+
+/// A module's own function under a builtin's name is a declared call: a
+/// static answer may leave, and a view keeps its argument's region.
+#[test]
+fn a_declared_function_under_a_builtin_name_is_judged_by_its_body() {
+    run_everywhere(
+        &[(
+            "region_host_name_declared",
+            Want::Prints("[static] [/declared] [declared]\n"),
+        )],
+        &[],
+    );
+    let mut failures = Vec::new();
+    for name in [
+        "region_host_name_view_utf8",
+        "region_host_name_view_env",
+        "region_host_name_view_file",
+    ] {
+        let (dir, entry) = stage(name, "mem");
+        let checked = record(&entry, &dir, false, &[]);
+        if checked["verdict"].as_str() != Some("fail(E1010)") {
+            failures.push(format!("{name}: {checked}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
