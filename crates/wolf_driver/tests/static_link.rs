@@ -260,6 +260,38 @@ fn a_kill_a_cancel_and_a_failed_task_end_as_usual() {
     }
 }
 
+/// A proc killed while it waits in a `par`, or in a file call
+/// runs nothing on, and a `par` after a cancel is whole (wolf-lang#1641,
+/// wolf-lang#1645): the same runtime, in a program without a loader.
+#[test]
+fn a_killed_or_cancelled_par_ends_as_usual() {
+    const KILLED: &str = "join: killed; kill prompt\n";
+    for (tag, source, want) in [
+        (
+            "par-recv",
+            include_str!("fixtures/kill_park/par_recv.lu"),
+            KILLED,
+        ),
+        (
+            "par-sleep",
+            include_str!("fixtures/kill_park/par_sleep.lu"),
+            KILLED,
+        ),
+        (
+            "pipe-read",
+            include_str!("fixtures/kill_park/pipe_read.lu"),
+            "join: killed; kill slow\n",
+        ),
+        (
+            "par-whole",
+            include_str!("fixtures/par_cancel/whole.lu"),
+            "values 50000; wrong 0\njoined 0\n",
+        ),
+    ] {
+        same(tag, source, &[], (0, want));
+    }
+}
+
 /// A file's creation time, where the file system keeps one, is answered by
 /// path, through the directory and from an open file alike: musl gives no
 /// call for it, and the runtime asks the kernel (wolf-lang#1632).
