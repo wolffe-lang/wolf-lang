@@ -6,23 +6,28 @@ After `use std.time.local`, call `local(0)`. If you write `local.local(0)`,
 E0403 now points to the function and the extra method name and shows
 how to call it. The same applies to other imported functions (#1618).
 
+- **Release builds of large programs are much faster** (#1622). Many passes
+  of the optimiser read the whole program again for each item they worked
+  on. They now read it once. Release LLVM IR for yew, a program of 31
+  modules, took 969 s and takes 52 s. The generated code is the same.
+- **A long report shows its errors first** (#1634). `wolf build`, `wolf run`
+  and `wolf test` print 25 reports at most, in the order of the source, so
+  warnings could fill them all and hide why a file did not compile. Now
+  errors come first and warnings take the places that are left. The last
+  line says how many of each are not shown. `--error-limit=0` still shows
+  every report in source order.
 - **On Linux, starting a program no longer copies this process**
-  (`[os.proc.start]`), whichever of the six calls starts it, whatever it
-  asks, and with any C library, in a statically linked program too. The
-  child borrows this process's memory until its program runs. A job start
-  from a large program was refused with `ENOMEM` on a host that counts the
-  copy; it now starts, and its cost no longer grows with the program. When
-  the host refuses the child, the call fails with the host's number, as
-  before, and nothing else is tried. The calling thread waits until the program
-  runs, and a signal that stops the child before then holds that thread.
-- **Starting a program with a descriptor map no longer copies this process
-  first, on Linux with glibc 2.39 or later** (wolf-lang#1578,
-  `[os.proc.fds]`). `os_spawn_fds` with a map, and `os_spawn_env`, forked;
-  the fork's price grows with the program that makes it. A program named by
-  a path that holds a `/` is now started through the C library's
-  `posix_spawn`. What the child is given, the errors and the handle are the
-  same. The starts on Linux that this left with the fork lose it by the
-  change above. macOS and the checked machine keep it.
+  (#1578, `[os.proc.start]`), whichever of the six calls starts it, whatever
+  it asks, and with any C library, in a statically linked program too. The
+  child borrows this process's memory until its program runs. The cost of a
+  job start therefore no longer grows with the program: from one of about
+  35 MB it took 1,449 µs and takes 429, on one processor. A job start from a
+  large program was refused with `ENOMEM` on a host that counts the copy; it
+  now starts. When the host refuses the child, the call fails with the
+  host's number, as before, and nothing else is tried. The calling thread
+  waits until the program runs, and a signal that stops the child before
+  then holds that thread. What the child is given and the handle are the
+  same. macOS and the checked machine keep the fork where they had it.
 - **`fs_stat`, `fs_lstat` and `fs_fstat_record` answer a file's creation
   time on musl too** (#1632, `[os.fs.stat]`), where the file system
   keeps one. A program linked with the musl runtime got 0 there with the
@@ -65,6 +70,11 @@ how to call it. The same applies to other imported functions (#1618).
 - **A fault in a function that C called back ends the process** (#1649,
   `[abi.c.panic]`), also inside a proc. There it was contained, and C kept
   what it held.
+- **On the checked machine a fault in any task of a proc ends the proc's
+  other tasks** (#1646, `[conc.proc.exit]`), as in compiled programs. It
+  only cancelled them, unless the proc's main task had the fault, so they
+  ran on where a cancel can be handled. The reference interpreter still
+  does that in lupin 0.1.64.
 - **After a cancel, `par` no longer answers with values that were never
   computed** (#1645, `[conc.task.par.fail]`). When a proc was cancelled in a
   `par` or before one, most of the list could be missing without a word.
