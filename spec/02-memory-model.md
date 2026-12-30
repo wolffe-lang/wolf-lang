@@ -592,7 +592,8 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
 
   `os_error_text` is the one exception to the pairing: its bytes are in
   the root and charge nothing, and an answer kept past the region it was
-  asked in is refused all the same. A failure places nothing. The
+  asked in is refused all the same. A failure places nothing, and neither
+  does an empty text from `env_get` or `fs_read_text`. The
   ledger's units stay each tier's own (`[mem.region.account.1]`). The
   published entries of the ABI chapter (`[abi.native.host]`) state their
   own homes. In particular, the published `__wolf_rt_host1_fs_read_text`
