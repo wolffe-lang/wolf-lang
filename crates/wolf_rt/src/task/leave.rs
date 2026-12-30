@@ -286,7 +286,7 @@ pub extern "C" fn __wolf_rt_export_own() {
     let fp = CURRENT.with(Cell::get);
     if !fp.is_null() {
         // SAFETY: as above.
-        unsafe { (*fp).own_call = true };
+        unsafe { (*fp).own_call = false };
     }
 }
 
