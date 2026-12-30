@@ -1465,6 +1465,70 @@ fn nightly_missing_callee_does_not_rekey_arguments() {
     );
 }
 
+/// What a reader of `source` is told, the lexer's reports first: each code
+/// with the character it points at.
+fn reports(source: &str) -> Vec<String> {
+    let mut sm = wolf_span::SourceMap::new();
+    let file = sm.intern(Path::new("hole.lu"));
+    let lexed = wolf_lex::lex(file, source.as_bytes());
+    let parse = wolf_parse::parse_tokens(&lexed, source.as_bytes());
+    wolf_ast::verify(&parse.root, source.as_bytes()).expect("verifier clean");
+    let said = |d: &wolf_diag::Diagnostic| {
+        let at = source[d.primary.span.lo as usize..].chars().next();
+        format!("{} {}", d.code, at.unwrap_or(' '))
+    };
+    let lexer = lexed.diagnostics.iter().map(said);
+    lexer.chain(parse.diagnostics.iter().map(said)).collect()
+}
+
+// Nightly budget 300: a `{` in place of the value in the first of six
+// holes keeps that hole open, so the rest of the string is read as code
+// and each later `{x:e}` as a block with a broken statement.
+#[test]
+fn nightly_a_hole_that_stays_open_is_one_wreck() {
+    let (parse, sites) = pinned_case(
+        "strings/float_nonfinite_text.lu",
+        b"{x:.2}|{x:e}|{x:E}",
+        1,
+        1,
+        b" { ",
+    );
+    assert_eq!(sites.len(), 1, "{:?}", parse.diagnostics);
+    assert_eq!(sites[0].len(), 1, "{:?}", parse.diagnostics);
+}
+
+/// A hole that stays open takes the string's end and the `)` with it. The
+/// lexer says that the string never closes, and the same of its last quote,
+/// which opens another. The parser says where the hole went wrong and that
+/// the `(` is open: once each, however many holes follow, and nothing about
+/// the next line.
+#[test]
+fn a_broken_hole_reports_once_however_long_the_string_is() {
+    for holes in [0, 1, 6, 40] {
+        let text = "|{x:e}".repeat(holes);
+        let source = format!("fn f(x: f64) {{\n    print(\"{{ {{ :.2}}{text}\")\n    g(x)\n}}\n");
+        assert_eq!(
+            reports(&source),
+            ["E0102 \"", "E0102 \"", "E0201 :", "E0202 ("],
+            "{holes} holes: {source}"
+        );
+    }
+}
+
+/// Mistakes in separate statements of one hole, in separate holes, and in
+/// the statement after the string are separate reports.
+#[test]
+fn separate_mistakes_round_a_hole_each_report() {
+    for source in [
+        "fn f() {\n    print(\"{ { a b; c d } }\")\n}\n",
+        "fn f() {\n    print(\"\"\"\n        { {\n            a b\n            c d\n        } }\n        \"\"\")\n}\n",
+        "fn f() {\n    print(\"{ { a b } } {g} { { c d } }\")\n}\n",
+        "fn f() {\n    print(\"{ { a b } }\")\n    c d\n}\n",
+    ] {
+        assert_eq!(reports(source), ["E0201 b", "E0201 d"], "{source}");
+    }
+}
+
 /// The other reading of a `match` after a missing `in`: when the brace
 /// after its scrutinee holds arms, the `match` is the iterable of a loop
 /// that only lost its `in`, and the loop's own brace follows it. The
