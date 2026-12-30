@@ -1,0 +1,76 @@
+//! member: false
+//! wolf-lang#1641 (`[conc.cancel.c]`, `[conc.ffi.external]`) — C takes
+//! something, waits until the proc has been killed, and calls back. The
+//! callback goes to its end and C releases what it took; the task leaves
+//! only then, so nothing after the call into C runs.
+//! `callback_kill_callee.c` is the C half, linked by `c_membrane_link.rs`.
+
+extern "c" fn kc_with(kind: i32)
+extern "c" fn kc_on_a_thread(kind: i32)
+extern "c" fn kc_held() -> i32
+extern "c" fn kc_answer() -> i64
+
+fn sum(xs: List[int]) -> int {
+    var s = 0
+    for x in xs { s = s + x }
+    s
+}
+
+export fn kx_back(kind: i32) -> i64 {
+    if kind == 0 { time_sleep_ms(5000) }
+    if kind == 1 { print("the callback prints") }
+    if kind == 2 { fs_sync(-1) else |_| {} }
+    if kind == 3 {
+        unsafe { kc_with(1) }
+        print("the outer callback goes on")
+    }
+    if kind == 4 {
+        let ys = [1, 2, 3, 4, 5, 6, 7, 8].par(fn(x) {
+            time_sleep_ms(5000)
+            x * 10
+        })
+        return sum(ys) as i64
+    }
+    if kind == 5 {
+        scope s {
+            s.spawn(fn() {
+                time_sleep_ms(5000)
+                print("the callback's task goes to its end")
+            })
+        }
+    }
+    7
+}
+
+fn work(kind: int, thread: bool) -> int {
+    unsafe { if thread { kc_on_a_thread(kind as i32) } else { kc_with(kind as i32) } }
+    print("ran on after the call into C")
+    0
+}
+
+fn one(kind: int, thread: bool, name: str) {
+    let w = spawn proc work(kind, thread)
+    time_sleep_ms(100)
+    w.kill()
+    var how = "normal"
+    let _v = w.join() else |e| match e {
+        killed => { how = "killed"; 0 },
+        cancelled => { how = "cancelled"; 0 },
+        error => { how = "error"; 0 },
+        fault => { how = "fault"; 0 },
+    }
+    let held = unsafe { kc_held() }
+    let answer = unsafe { kc_answer() }
+    print("{name}: {how}; C holds {held as int}, got {answer as int}")
+}
+
+fn main() -> int {
+    one(0, false, "a wait")
+    one(1, false, "a print")
+    one(2, false, "a file call")
+    one(3, false, "nested")
+    one(1, true, "on C's thread")
+    one(4, false, "a par")
+    one(5, false, "a scope")
+    0
+}

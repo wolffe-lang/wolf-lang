@@ -1,0 +1,36 @@
+//! member: false
+//! wolf-lang#1641 (`[conc.proc.kill]` step 1, `[conc.ffi.external]`) — the
+//! program calls its own exported function, with no C in between, and the
+//! proc is killed while that waits. Nothing holds the task: it leaves at
+//! the wait, on every machine.
+
+export fn kx_waits() -> i64 {
+    time_sleep_ms(5000)
+    print("the-exported-function-ran-on")
+    7
+}
+
+fn parked() -> int {
+    let v = kx_waits() as int
+    print("after-park-ran {v}")
+    0
+}
+
+fn main() -> !int {
+    let w = spawn proc parked()
+    time_sleep_ms(300)
+    let t0 = time_now_ms()
+    w.kill()
+    let dt = time_now_ms() - t0
+    var how = "normal"
+    let _v = w.join() else |e| match e {
+        killed => { how = "killed"; 0 },
+        cancelled => { how = "cancelled"; 0 },
+        error => { how = "error"; 0 },
+        fault => { how = "fault"; 0 },
+    }
+    time_sleep_ms(100)
+    let slow = if dt >= 1000 then "slow" else "prompt"
+    print("join: {how}; kill {slow}")
+    0
+}

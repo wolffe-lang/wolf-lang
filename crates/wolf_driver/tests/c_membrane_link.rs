@@ -31,6 +31,11 @@
 //! hand-declared extern was refused at codegen (kasumi,
 //! `~/lanes/kw02/evidence/cwit-trunk.log`).
 //!
+//! 3. **C calls back while the proc is killed** (`callback_kill.lu` +
+//!    `callback_kill_callee.c`, wolf-lang#1641). No C frame is unwound
+//!    (`[conc.cancel.c]`): C releases what it holds, and the task leaves
+//!    after the call.
+//!
 //! The link is unix-shaped (`cc`, the platform's pthread/dl/m set), so
 //! windows is a loud skip: its C plan is the s60a BRING-UP (aggregates
 //! by value refused by shape) and its link is a COFF linker's.
@@ -277,6 +282,42 @@ fn wolf_calls_c_on_both_tiers() {
             "the {tier} tier: what C returned and wrote, as wolf read it ([abi.c.import]; \
              wolf-lang#521)"
         );
+        assert_eq!(code, 0, "the {tier} tier's exit status");
+    }
+}
+
+/// A callback that waits, prints, calls a file function, calls C again or
+/// starts tasks goes to its end in a killed proc, also on a thread of C's
+/// own; C releases what it holds, and nothing after the call into C runs.
+#[test]
+fn a_killed_task_leaves_after_c_has_returned() {
+    if cfg!(windows) {
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "the C-membrane link witness is unix-shaped (win64 is s60a's bring-up)",
+        );
+        return;
+    }
+    rt_staticlib();
+    let want = "a wait: killed; C holds 0, got 7\n\
+                the callback prints\n\
+                a print: killed; C holds 0, got 7\n\
+                a file call: killed; C holds 0, got 7\n\
+                the callback prints\nthe outer callback goes on\n\
+                nested: killed; C holds 0, got 7\n\
+                the callback prints\n\
+                on C's thread: killed; C holds 0, got 7\n\
+                a par: killed; C holds 0, got 360\n\
+                the callback's task goes to its end\n\
+                a scope: killed; C holds 0, got 7\n";
+    for tier in ["native", "release"] {
+        let dir = scratch(&format!("callback-kill-{tier}"));
+        let Some(objs) = wolf_objects(&fixture("callback_kill.lu"), tier, &dir) else {
+            continue;
+        };
+        let (code, stdout) = link_and_run(&objs, &fixture("callback_kill_callee.c"), &dir);
+        assert_eq!(stdout, want, "the {tier} tier (wolf-lang#1641)");
         assert_eq!(code, 0, "the {tier} tier's exit status");
     }
 }

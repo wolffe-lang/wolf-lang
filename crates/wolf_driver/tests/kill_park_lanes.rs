@@ -98,6 +98,7 @@ const ROWS: &[(&str, &str, &str)] = &[
         "after-park-ran true\njoin: normal; kill prompt\n",
     ),
     ("par_memory", MEMORY, MEMORY),
+    ("export_direct", PROMPT, PROMPT),
 ];
 
 const FAULT: &str = "join: fault; kill prompt\n";
@@ -317,6 +318,7 @@ site!(what_a_killed_par_held_is_freed, "par_memory");
 site!(a_read_of_a_pipe, "pipe_read");
 site!(a_write_to_a_full_pipe, "pipe_write");
 site!(an_open_of_a_fifo, "fifo_open");
+site!(an_export_the_program_calls_itself, "export_direct");
 
 /// Every fixture has a row and every row a fixture.
 #[test]
