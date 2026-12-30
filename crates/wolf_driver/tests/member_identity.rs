@@ -30,7 +30,7 @@ fn fixture(case: &str, layout: &str, tier: &str) -> (PathBuf, String) {
         write(&dir, "common/c.lu", trait_decl);
         imports.push_str("use common\n");
     }
-    if case == "nested" {
+    if case == "nested" || case == "tuple" {
         imports.push_str("fn own[T](x: T) -> T { copy x }\n");
     }
     for (module, alias, is_second) in [(first, "left", false), (second, "right", true)] {
@@ -97,6 +97,19 @@ fn fixture(case: &str, layout: &str, tier: &str) -> (PathBuf, String) {
                     call,
                 )
             }
+            "trait_owner" => {
+                // Same primitive, same member name, only the trait owner varies.
+                (
+                    format!(
+                        "{trait_decl}impl Score for int {{ fn score(self) -> int {{ {value} }} }}\n"
+                    ),
+                    format!("{alias}.Score.score(1 as int)"),
+                )
+            }
+            "tuple" => (
+                format!("{shape}pub fn make() -> Shape {{ Shape {{ n: {value} }} }}\n"),
+                format!("own(({alias}.make(), 0)).0.n"),
+            ),
             "nested" => {
                 // Same wire layout, distinct owners. Test the instance count too:
                 // an accidentally shared copy body could still give the right result.
@@ -178,41 +191,45 @@ matrix!(
     generic_method,
     generic_impl,
     nested,
+    tuple,
+    trait_owner,
     plain
 );
 
 #[test]
 fn distinct_type_arguments_get_distinct_instances() {
-    for layout in ["distinct", "leaf", "alias"] {
-        let (dir, _) = fixture("nested", layout, "wir");
-        let out = Command::new(lane_exit::wolf())
-            .current_dir(&dir)
-            .args([
-                "build",
-                "--emit=wir",
-                "--no-cache",
-                "-o",
-                "out.wir",
-                "main.lu",
-            ])
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-        let dump = fs::read_to_string(dir.join("out.wir")).unwrap();
-        let module = wolf_wir::parse_module(&dump).unwrap();
-        wolf_wir::verify_module(&module).unwrap();
-        let names: std::collections::BTreeSet<_> = module
-            .funcs
-            .values()
-            .filter(|f| f.name.starts_with("own.mono."))
-            .map(|f| &f.name)
-            .collect();
-        assert_eq!(
-            names.len(),
-            if layout == "alias" { 1 } else { 2 },
-            "{layout}: {dump}"
-        );
-        fs::remove_dir_all(dir).unwrap();
+    for case in ["nested", "tuple"] {
+        for layout in ["distinct", "leaf", "alias"] {
+            let (dir, _) = fixture(case, layout, "wir");
+            let out = Command::new(lane_exit::wolf())
+                .current_dir(&dir)
+                .args([
+                    "build",
+                    "--emit=wir",
+                    "--no-cache",
+                    "-o",
+                    "out.wir",
+                    "main.lu",
+                ])
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let dump = fs::read_to_string(dir.join("out.wir")).unwrap();
+            let module = wolf_wir::parse_module(&dump).unwrap();
+            wolf_wir::verify_module(&module).unwrap();
+            let names: std::collections::BTreeSet<_> = module
+                .funcs
+                .values()
+                .filter(|f| f.name.starts_with("own.mono."))
+                .map(|f| &f.name)
+                .collect();
+            assert_eq!(
+                names.len(),
+                if layout == "alias" { 1 } else { 2 },
+                "{layout}: {dump}"
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
     }
 }
 
