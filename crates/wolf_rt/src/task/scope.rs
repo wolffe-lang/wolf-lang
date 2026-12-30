@@ -325,7 +325,6 @@ impl ScopeInner {
     /// language.
     pub fn kill(&self) {
         if !self.kill_open.swap(true, SeqCst) {
-            __wolf_rt_kills_open.fetch_add(1, SeqCst);
         }
         self.killed.store(true, SeqCst);
         self.cancel();
