@@ -74,11 +74,21 @@ const COVERED_ELSEWHERE: &[(&str, &[&str], &str)] = &[
 
 /// Names in `HOST_STR_SITES` whose runtime does not copy into the current
 /// region, and why each stays listed.
-const EXCEPTIONS: &[(&str, &str)] = &[(
-    "os_error_text",
-    "its runtime copies into the process root, so the site only refuses a program that \
-     would be safe; moving its bytes to the region is a behaviour change of its own",
-)];
+const EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "os_error_text",
+        "its runtime copies into the process root, so the site only refuses a program that \
+         would be safe; moving its bytes to the region is a behaviour change of its own",
+    ),
+    (
+        "env_get",
+        "the escape site must land before the region copy",
+    ),
+    (
+        "fs_read_text",
+        "the escape site must land before the region copy",
+    ),
+];
 
 /// A function or macro found in the runtime's source.
 #[derive(Debug)]

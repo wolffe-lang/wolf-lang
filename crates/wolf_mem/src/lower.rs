@@ -958,6 +958,8 @@ pub(crate) struct Lowerer<'t> {
     /// site because the callee's parameter is not ambient-clean —
     /// keyed by that site, for E1010 at the region's close.
     call_unclean: HashMap<SiteId, UncleanCall>,
+    /// Host string producers with an escape diagnostic that names the call.
+    host_text_origins: HashMap<SiteId, &'static str>,
 }
 
 /// Where the statement stream stood before one call argument lowered
@@ -1883,7 +1885,6 @@ impl<'t> Lowerer<'t> {
                     self.tainted_region[rid.0 as usize] = true;
                     self.mark_escape(s, "outlives its region");
                     let region = self.show_region(sr);
-                    let alloc = self.sites[s.0 as usize].span;
                     let is_proc = self.is_proc_region(sr);
                     let headline = if is_proc {
                         format!(
@@ -1897,13 +1898,13 @@ impl<'t> Lowerer<'t> {
                              before the {reader} could ever use it"
                         )
                     };
-                    let mut d = Diagnostic::error(codes::E1010, span, headline)
-                        .with_label(if is_proc {
+                    let mut d =
+                        Diagnostic::error(codes::E1010, span, headline).with_label(if is_proc {
                             "the value would outlive the proc that built it"
                         } else {
                             "the value would outlive its region"
-                        })
-                        .with_secondary(alloc, format!("allocated here, into {region}"));
+                        });
+                    d = self.with_escape_origin(d, s, &region, !is_proc);
                     if let Some((name, intro)) = self.region_span(sr) {
                         d = d.with_secondary(
                             intro,
@@ -2286,6 +2287,29 @@ impl<'t> Lowerer<'t> {
         }
     }
 
+    fn with_escape_origin(
+        &self,
+        diagnostic: Diagnostic,
+        site: SiteId,
+        region: &str,
+        lexical: bool,
+    ) -> Diagnostic {
+        let span = self.sites[site.0 as usize].span;
+        let Some(name) = self.host_text_origins.get(&site) else {
+            return diagnostic.with_secondary(span, format!("allocated here, into {region}"));
+        };
+        let diagnostic =
+            diagnostic.with_secondary(span, format!("`{name}` builds this text in {region}"));
+        if lexical {
+            diagnostic.with_note(format!(
+                "To keep the result of `{name}`, return it from `copy region {{ ... }}` \
+                 so the text is copied before the region is freed."
+            ))
+        } else {
+            diagnostic
+        }
+    }
+
     fn report_close_escape(
         &mut self,
         rid: RegionId,
@@ -2299,7 +2323,6 @@ impl<'t> Lowerer<'t> {
         self.tainted_region[rid.0 as usize] = true;
         self.mark_escape(site, "outlives its region");
         let region = self.show_region(rid);
-        let alloc = self.sites[site.0 as usize].span;
         // s227 (wolf-lang#660): the site reached the binding through a
         // call that may have kept one argument in another — name both
         // arguments and the callee, at the argument.
@@ -2323,8 +2346,8 @@ impl<'t> Lowerer<'t> {
                      bytes in it",
                     k.target_text
                 ),
-            )
-            .with_secondary(alloc, format!("allocated here, into {region}"));
+            );
+            d = self.with_escape_origin(d, site, &region, true);
             if let Some((rname, intro)) = self.region_span(rid) {
                 d = d.with_secondary(intro, format!("region `{rname}` is created here"));
             }
@@ -2380,12 +2403,12 @@ impl<'t> Lowerer<'t> {
                  block ends"
             ),
         };
-        let mut d = Diagnostic::error(codes::E1010, escape_span, message)
-            .with_label(match &binding {
+        let mut d =
+            Diagnostic::error(codes::E1010, escape_span, message).with_label(match &binding {
                 Some(_) => "the value flows out of the region here",
                 None => "the block's value would outlive the region",
-            })
-            .with_secondary(alloc, format!("allocated here, into {region}"));
+            });
+        d = self.with_escape_origin(d, site, &region, true);
         if let Some((name, intro)) = self.region_span(rid) {
             d = d.with_secondary(intro, format!("region `{name}` is created here"));
         }
@@ -9383,6 +9406,16 @@ impl<'t> Lowerer<'t> {
                 Some(r) => self.alloc_site_in(ty, SiteKind::CallResult, e.span, r),
                 None => self.alloc_site(ty, SiteKind::CallResult, e.span),
             };
+            if str_site {
+                let host = match callee.as_str() {
+                    "env_get" => Some("env_get"),
+                    "fs_read_text" => Some("fs_read_text"),
+                    _ => None,
+                };
+                if let Some(name) = host {
+                    self.host_text_origins.insert(site, name);
+                }
+            }
             // s255: what E1010 at the region's close says of this site.
             for &(p, idx, at) in &unclean_at {
                 if mut_targets.contains(&p)
@@ -11292,6 +11325,7 @@ impl<'t> Lowerer<'t> {
             mut_clean: None,
             param_locals: Vec::new(),
             call_unclean: HashMap::new(),
+            host_text_origins: HashMap::new(),
         }
     }
 

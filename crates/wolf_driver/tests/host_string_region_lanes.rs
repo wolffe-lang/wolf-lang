@@ -65,7 +65,10 @@ fn build(entry: &Path, dir: &Path, dest: &Path, release: bool, wir_only: bool) -
 #[test]
 fn host_strings_cannot_escape_their_region() {
     let mut failures = Vec::new();
-    for name in ["region_env_get_return", "region_fs_read_text_return"] {
+    for (name, builtin) in [
+        ("region_env_get_return", "env_get"),
+        ("region_fs_read_text_return", "fs_read_text"),
+    ] {
         let (dir, entry) = stage(name, "mem");
         let checked = record(&entry, &dir, false);
         if checked["verdict"].as_str() != Some("fail(E1010)") {
@@ -77,9 +80,13 @@ fn host_strings_cannot_escape_their_region() {
             let (dir, entry) = stage(name, tier);
             let out = build(&entry, &dir, &dir.join("probe.wir"), release, true);
             let detail = String::from_utf8_lossy(&out.stderr);
-            if out.status.success() || !detail.contains("error[E1010]") {
+            if out.status.success()
+                || !detail.contains("error[E1010]")
+                || !detail.contains(&format!("`{builtin}` builds this text"))
+                || !detail.contains("`copy region { ... }`")
+            {
                 failures.push(format!(
-                    "{name}: {tier} did not refuse with E1010: {detail}"
+                    "{name}: {tier} did not name the builtin and copy form in E1010: {detail}"
                 ));
             }
         }

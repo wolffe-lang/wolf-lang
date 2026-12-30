@@ -37,6 +37,8 @@ pub const HOST_STR_SITES: &[&str] = &[
     "env_arg0",
     "os_term_pty_name",
     "os_hostname",
+    "env_get",
+    "fs_read_text",
 ];
 
 /// Methods on a `str` receiver that build fresh bytes in the current
