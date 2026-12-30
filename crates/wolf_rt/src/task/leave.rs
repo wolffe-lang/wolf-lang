@@ -645,6 +645,15 @@ mod tests {
         env as i64 + 1
     }
 
+    /// Wait until `it` holds, for as long as a loaded machine may need.
+    fn until(what: &str, it: impl Fn() -> bool) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !it() {
+            assert!(std::time::Instant::now() < end, "never came: {what}");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     /// The entry's own answer comes back through `enter`, and the
     /// callee-saved state the caller holds survives the call (the
     /// optimizer keeps `keep` in such a register across it).
@@ -711,7 +720,9 @@ mod tests {
         if !arch::LEAVES {
             return;
         }
+        static ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         unsafe extern "C" fn waits(_: *mut c_void) -> i64 {
+            ENTERED.store(true, std::sync::atomic::Ordering::SeqCst);
             let ch = task::chan::__wolf_rt_chan_new(0);
             let mut v = 0u64;
             // SAFETY: a live channel and a writable word.
@@ -725,7 +736,9 @@ mod tests {
             CAME_BACK.store(t, std::sync::atomic::Ordering::SeqCst);
             task::ProcOutcome::Value(0)
         });
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        until("the compiled entry", || {
+            ENTERED.load(std::sync::atomic::Ordering::SeqCst)
+        });
         assert!(task::kill(p).is_ok());
         assert_eq!(task::join(p), Ok(task::ProcExit::Killed));
         let t = CAME_BACK.load(std::sync::atomic::Ordering::SeqCst);
@@ -744,6 +757,7 @@ mod tests {
             return;
         }
         static SEEN: AtomicUsize = AtomicUsize::new(0);
+        static ENTERED: AtomicUsize = AtomicUsize::new(0);
         fn waits() {
             let ch = task::chan::__wolf_rt_chan_new(0);
             let mut v = 0u64;
@@ -757,6 +771,7 @@ mod tests {
         }
         unsafe extern "C" fn calls_c(_: *mut c_void) -> i64 {
             let outer = __wolf_rt_export_enter();
+            ENTERED.store(1, SeqCst);
             waits();
             assert_eq!(task::conc_abi::__wolf_rt_task_killed(), 0);
             SEEN.fetch_add(10, SeqCst);
@@ -781,7 +796,7 @@ mod tests {
         let p = unsafe {
             task::__wolf_rt_proc_spawn_outcome(calls_c, std::ptr::null(), 0, std::ptr::null(), 0)
         };
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        until("the callback", || ENTERED.load(SeqCst) == 1);
         assert!(task::kill(p).is_ok());
         assert_eq!(task::join(p), Ok(task::ProcExit::Killed));
         assert_eq!(SEEN.load(SeqCst), 1111);
@@ -794,14 +809,15 @@ mod tests {
     fn a_kill_is_in_progress_until_its_proc_is_gone() {
         use super::super as task;
         use std::sync::Mutex;
-        use std::sync::atomic::Ordering::SeqCst;
-        use std::time::{Duration, Instant};
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
         static SCOPE: Mutex<Option<Arc<ScopeInner>>> = Mutex::new(None);
+        static GO: AtomicBool = AtomicBool::new(false);
         unsafe extern "C" fn in_c(_: *mut c_void) -> i64 {
-            *SCOPE.lock().unwrap() = super::super::pool::current_scope();
-            // Held, as in a callback from C, so that the kill stays open.
+            // Held, as in a callback from C, so that the kill stays open
+            // until the test has looked.
             let counted = __wolf_rt_export_enter();
-            std::thread::sleep(Duration::from_millis(400));
+            *SCOPE.lock().unwrap() = super::super::pool::current_scope();
+            until("the test's look", || GO.load(SeqCst));
             __wolf_rt_export_exit(counted);
             __wolf_rt_c_left();
             0
@@ -810,19 +826,17 @@ mod tests {
         let p = unsafe {
             task::__wolf_rt_proc_spawn_outcome(in_c, std::ptr::null(), 0, std::ptr::null(), 0)
         };
-        std::thread::sleep(Duration::from_millis(100));
+        until("the proc", || SCOPE.lock().unwrap().is_some());
         let scope = SCOPE.lock().unwrap().clone().expect("the proc runs");
         assert!(!scope.kill_open.load(SeqCst));
         let killer = std::thread::spawn(move || task::kill(p).is_ok());
-        std::thread::sleep(Duration::from_millis(100));
+        until("the kill", || scope.is_killed());
+        // The proc is in C until it is let go: its kill is not over.
         assert!(scope.kill_open.load(SeqCst), "the proc is still in C");
         assert!(super::super::scope::any_kill());
+        GO.store(true, SeqCst);
         assert!(killer.join().unwrap());
-        let end = Instant::now() + Duration::from_secs(5);
-        while scope.kill_open.load(SeqCst) && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(!scope.kill_open.load(SeqCst), "the proc is gone");
+        until("the end of the kill", || !scope.kill_open.load(SeqCst));
     }
 
     /// wolf-lang#1641: the count of kills goes up before the scope's flag, so

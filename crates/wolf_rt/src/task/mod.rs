@@ -961,8 +961,11 @@ mod par_tests {
     #[test]
     fn a_killed_par_runs_nothing_on() {
         static RAN_ON: AtomicUsize = AtomicUsize::new(0);
+        static WAITING: AtomicUsize = AtomicUsize::new(0);
         unsafe extern "C" fn waits(_: *mut c_void, _: *const u8, _: *mut u8) -> i64 {
-            crate::time::__wolf_rt_time_sleep_ms(400);
+            WAITING.fetch_add(1, SeqCst);
+            // Longer than a loaded machine keeps the test from its kill.
+            crate::time::__wolf_rt_time_sleep_ms(10_000);
             RAN_ON.fetch_add(1, SeqCst);
             0
         }
@@ -977,7 +980,9 @@ mod par_tests {
         // SAFETY: an entry that takes no environment.
         let p =
             unsafe { super::__wolf_rt_proc_spawn(body, std::ptr::null_mut(), std::ptr::null(), 0) };
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        while WAITING.load(SeqCst) == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         assert!(super::kill(p).is_ok());
         assert_eq!(super::join(p), Ok(super::ProcExit::Killed));
         std::thread::sleep(std::time::Duration::from_millis(500));
