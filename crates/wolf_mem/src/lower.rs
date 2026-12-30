@@ -962,6 +962,12 @@ pub(crate) struct Lowerer<'t> {
     host_text_origins: HashMap<SiteId, &'static str>,
 }
 
+/// What E1010 says at the place where a host text is stored outside its
+/// region. The parentheses are part of the cure: `copy f() else x` copies
+/// the call's answer alone, and the whole is refused again.
+const HOST_TEXT_STORED: &str =
+    "the text is stored outside its region here: write `copy (...)` around it to keep it";
+
 /// How a host text that escapes its region can be kept, by where it goes
 /// ([`Lowerer::with_escape_origin`]).
 #[derive(Clone, Copy)]
@@ -2324,8 +2330,10 @@ impl<'t> Lowerer<'t> {
             diagnostic.with_secondary(span, format!("`{name}` builds this text in {region}"));
         match cure {
             HostTextCure::Store => diagnostic.with_note(format!(
-                "To keep the result of `{name}`, copy it where it is stored: `kept = copy text`, \
-                 or `(mut list).push(copy text)`. The copy is made in the region of what holds it."
+                "To keep the result of `{name}`, copy it where it is stored: \
+                 `kept = copy (text)`, or `(mut list).push(copy (text))`. A call with an `else` \
+                 goes inside the parentheses as a whole. The copy is made in the region of what \
+                 holds it."
             )),
             HostTextCure::Value => diagnostic.with_note(format!(
                 "To keep the result of `{name}`, write the block as `copy region {{ ... }}`: its \
@@ -2356,6 +2364,7 @@ impl<'t> Lowerer<'t> {
         // call that may have kept one argument in another — name both
         // arguments and the callee, at the argument.
         if let (Some(name), Some(k)) = (&binding, &kept) {
+            let pushed_host_text = k.callee == "push" && self.host_text_origins.contains_key(&site);
             let mut d = Diagnostic::error(
                 codes::E1010,
                 k.arg,
@@ -2365,9 +2374,11 @@ impl<'t> Lowerer<'t> {
                     k.callee, k.arg_text, k.target_text, k.arg_text
                 ),
             )
-            .with_label(format!(
-                "this argument's bytes are in {region}, which is freed before `{name}` is"
-            ))
+            .with_label(if pushed_host_text {
+                HOST_TEXT_STORED.to_string()
+            } else {
+                format!("this argument's bytes are in {region}, which is freed before `{name}` is")
+            })
             .with_secondary(
                 k.target,
                 format!(
@@ -2376,8 +2387,14 @@ impl<'t> Lowerer<'t> {
                     k.target_text
                 ),
             );
-            // The notes below say how to build the argument elsewhere.
-            d = self.with_escape_origin(d, site, &region, HostTextCure::Unnamed);
+            // For any other callee the notes below say how to build the
+            // argument elsewhere: a copy in the argument would not help.
+            let cure = if pushed_host_text {
+                HostTextCure::Store
+            } else {
+                HostTextCure::Unnamed
+            };
+            d = self.with_escape_origin(d, site, &region, cure);
             if let Some((rname, intro)) = self.region_span(rid) {
                 d = d.with_secondary(intro, format!("region `{rname}` is created here"));
             }
@@ -2412,12 +2429,17 @@ impl<'t> Lowerer<'t> {
             // repair — `copy` at the store, materialized in the
             // container's own region.
             if k.callee == "push" {
+                // `copy a else b` copies `a` alone.
+                let whole = if k.arg_text.contains(char::is_whitespace) {
+                    format!("({})", k.arg_text)
+                } else {
+                    k.arg_text.clone()
+                };
                 d = d.with_note(format!(
                     "a `push` into a value declared outside the block keeps nothing of the \
                      block when the pushed value names no region or is written `copy`: \
-                     `push(copy {})` re-makes the bytes in the list's own region, the one \
-                     its growth already uses [mem.region.outer-write].",
-                    k.arg_text
+                     `push(copy {whole})` re-makes the bytes in the list's own region, the one \
+                     its growth already uses [mem.region.outer-write]."
                 ));
             }
             self.diags.push(d);
@@ -2437,9 +2459,7 @@ impl<'t> Lowerer<'t> {
         let mut d = Diagnostic::error(codes::E1010, escape_span, message).with_label(
             match (&binding, host_text) {
                 (Some(_), false) => "the value flows out of the region here",
-                (Some(_), true) => {
-                    "the text is stored outside its region here: write `copy` before it to keep it"
-                }
+                (Some(_), true) => HOST_TEXT_STORED,
                 (None, false) => "the block's value would outlive the region",
                 (None, true) => {
                     "the block's value would outlive the region: write `copy region { ... }` to \
