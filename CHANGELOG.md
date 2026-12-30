@@ -2,10 +2,37 @@
 
 ## Unreleased
 
-After `use std.time.local`, call `local(0)`. If you write `local.local(0)`,
-E0403 now points to the function and the extra method name and shows
-how to call it. The same applies to other imported functions (#1618).
+## 0.2.50 — 2026-12-31
 
+Release builds of large programs are much faster, and starting a program on
+Linux no longer copies the parent. A kill or a cancel inside `par` is safe,
+and `wolf build --static` makes a Linux program that loads no C library.
+This release pairs with lupin 0.1.64 and the same bundled standard library,
+wolf-std `20e8daba`.
+
+### Read this before you bump the pin
+
+- A panic in one of the runtime's own threads now ends the program, with one
+  line and status 134.
+- A fault in a function that C called back now ends the process, also inside
+  a proc.
+- A callback from C runs to its end though its proc is killed, so one that
+  never ends holds up the kill.
+- A killed task stops after its next print or file call, not at its next
+  wait.
+- Two known faults can give a wrong answer without a warning: when two
+  modules each have a type of the same name with a method of the same name
+  (#1659), or a trait of the same name with a default body (#1657). Neither
+  is new, and a name of its own for each such type and trait avoids both.
+  The [release note](https://github.com/wolffe-lang/wolf-lang/blob/v0.2.50/docs/releases/0.2.50.md#known-faults)
+  says when they happen and names the others.
+
+### The changes
+
+- **A call on an imported function's name says how to call it** (#1618).
+  After `use std.time.local`, call `local(0)`. If you write
+  `local.local(0)`, E0403 now points to the function and the extra method
+  name. The same applies to other imported functions.
 - **Release builds of large programs are much faster** (#1622). Many passes
   of the optimiser read the whole program again for each item they worked
   on. They now read it once. Release LLVM IR for yew, a program of 31
