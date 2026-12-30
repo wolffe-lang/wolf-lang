@@ -281,6 +281,15 @@ pub fn verify(exe: &Path, module: &Module, shim: Option<FuncId>) -> Result<(), S
 mod tests {
     use super::*;
     #[test]
+    fn old_member_objects_and_script_binaries_are_cold() {
+        // Both paths consume the same policy even in unstamped developer builds.
+        for picks in [BTreeSet::new(), BTreeSet::from(["helper".into()])] {
+            let tag = cache_tag(&picks);
+            assert!(tag.contains("member-identity-v1"), "old policy: {tag}");
+        }
+    }
+
+    #[test]
     fn cold_output_reserves_both_page_boundaries() {
         for page in [4096, 16384, 65536] {
             let script = cold_script(page);
