@@ -962,6 +962,21 @@ pub(crate) struct Lowerer<'t> {
     host_text_origins: HashMap<SiteId, &'static str>,
 }
 
+/// How a host text that escapes its region can be kept, by where it goes
+/// ([`Lowerer::with_escape_origin`]).
+#[derive(Clone, Copy)]
+enum HostTextCure {
+    /// Stored in a value declared outside the block: `copy` at the store
+    /// (`[mem.region.outer-write]`).
+    Store,
+    /// The block's own value: `copy region` (`[mem.region.copyout]`).
+    Value,
+    /// Returned or sent from inside the block, where neither form can stand.
+    Leave,
+    /// The diagnostic's other notes say it, or there is none.
+    Unnamed,
+}
+
 /// Where the statement stream stood before one call argument lowered
 /// — the bound on that argument's claim extent (s168, s178/#449).
 ///
@@ -1904,7 +1919,12 @@ impl<'t> Lowerer<'t> {
                         } else {
                             "the value would outlive its region"
                         });
-                    d = self.with_escape_origin(d, s, &region, !is_proc);
+                    let cure = if is_proc {
+                        HostTextCure::Unnamed
+                    } else {
+                        HostTextCure::Leave
+                    };
+                    d = self.with_escape_origin(d, s, &region, cure);
                     if let Some((name, intro)) = self.region_span(sr) {
                         d = d.with_secondary(
                             intro,
@@ -2287,12 +2307,14 @@ impl<'t> Lowerer<'t> {
         }
     }
 
+    /// Name where the escaping value was built. A host text is named by
+    /// its call, and `cure` says how to keep it.
     fn with_escape_origin(
         &self,
         diagnostic: Diagnostic,
         site: SiteId,
         region: &str,
-        lexical: bool,
+        cure: HostTextCure,
     ) -> Diagnostic {
         let span = self.sites[site.0 as usize].span;
         let Some(name) = self.host_text_origins.get(&site) else {
@@ -2300,13 +2322,20 @@ impl<'t> Lowerer<'t> {
         };
         let diagnostic =
             diagnostic.with_secondary(span, format!("`{name}` builds this text in {region}"));
-        if lexical {
-            diagnostic.with_note(format!(
-                "To keep the result of `{name}`, return it from `copy region {{ ... }}` \
-                 so the text is copied before the region is freed."
-            ))
-        } else {
-            diagnostic
+        match cure {
+            HostTextCure::Store => diagnostic.with_note(format!(
+                "To keep the result of `{name}`, copy it where it is stored: `kept = copy text`, \
+                 or `(mut list).push(copy text)`. The copy is made in the region of what holds it."
+            )),
+            HostTextCure::Value => diagnostic.with_note(format!(
+                "To keep the result of `{name}`, write the block as `copy region {{ ... }}`: its \
+                 value is copied out before the region is freed."
+            )),
+            HostTextCure::Leave => diagnostic.with_note(format!(
+                "To keep the result of `{name}`, make it the value of a `copy region {{ ... }}` \
+                 block, and hand it on after that block."
+            )),
+            HostTextCure::Unnamed => diagnostic,
         }
     }
 
@@ -2347,7 +2376,8 @@ impl<'t> Lowerer<'t> {
                     k.target_text
                 ),
             );
-            d = self.with_escape_origin(d, site, &region, true);
+            // The notes below say how to build the argument elsewhere.
+            d = self.with_escape_origin(d, site, &region, HostTextCure::Unnamed);
             if let Some((rname, intro)) = self.region_span(rid) {
                 d = d.with_secondary(intro, format!("region `{rname}` is created here"));
             }
@@ -2403,12 +2433,26 @@ impl<'t> Lowerer<'t> {
                  block ends"
             ),
         };
-        let mut d =
-            Diagnostic::error(codes::E1010, escape_span, message).with_label(match &binding {
-                Some(_) => "the value flows out of the region here",
-                None => "the block's value would outlive the region",
-            });
-        d = self.with_escape_origin(d, site, &region, true);
+        let host_text = self.host_text_origins.contains_key(&site);
+        let mut d = Diagnostic::error(codes::E1010, escape_span, message).with_label(
+            match (&binding, host_text) {
+                (Some(_), false) => "the value flows out of the region here",
+                (Some(_), true) => {
+                    "the text is stored outside its region here: write `copy` before it to keep it"
+                }
+                (None, false) => "the block's value would outlive the region",
+                (None, true) => {
+                    "the block's value would outlive the region: write `copy region { ... }` to \
+                     keep it"
+                }
+            },
+        );
+        let cure = if binding.is_some() {
+            HostTextCure::Store
+        } else {
+            HostTextCure::Value
+        };
+        d = self.with_escape_origin(d, site, &region, cure);
         if let Some((name, intro)) = self.region_span(rid) {
             d = d.with_secondary(intro, format!("region `{name}` is created here"));
         }
