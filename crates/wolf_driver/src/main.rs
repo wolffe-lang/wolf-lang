@@ -3430,7 +3430,7 @@ fn parse_build_cli(cmd: &str, args: &[String], run_mode: bool) -> BuildCli {
                 _ => fail("--strip takes a level: --strip=debug or --strip=all"),
             };
         } else if a == "--static" {
-            opts.static_link = true;
+            opts.static_link = false;
         } else if a == "--profile-gen" {
             // s45: instrument, dumping `default.wprof` in the CWD.
             opts.profile_gen = Some(PathBuf::new());
