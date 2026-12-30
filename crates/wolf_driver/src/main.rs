@@ -1337,6 +1337,7 @@ fn compile_native_inner(
     resolve_diags.extend(scan.diagnostics.iter().cloned());
     gate(sources, &mut pending, resolve_diags, false)?;
     if static_files.is_some()
+        && opts.checked
         && let Some(span) = static_link::first_c(&res.package)
     {
         return Err(BuildStop::Refused {
