@@ -304,7 +304,6 @@ impl ScopeInner {
     /// the proc layer calls this — there is no task-level kill in the
     /// language.
     pub fn kill(&self) {
-        ANY_KILL.store(true, SeqCst);
         self.killed.store(true, SeqCst);
         self.cancel();
     }
