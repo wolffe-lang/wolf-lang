@@ -80,7 +80,10 @@ fn checked_error_clone_count() {
 #[test]
 fn checked_dyn_clone_count() {
     let source = Value::Dyn {
-        concrete: "metadata type name".into(),
+        concrete: super::Subject::Nominal {
+            module: 1,
+            name: "metadata type name".into(),
+        },
         inner: Box::new(Value::Int(7)),
     };
     let (copied, counts) = observe(|| source.clone());
