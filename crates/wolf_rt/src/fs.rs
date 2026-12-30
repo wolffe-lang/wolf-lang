@@ -307,9 +307,17 @@ unsafe fn write_text(out: i64, bytes: Vec<u8>) -> i64 {
 /// [`write_text`] from a borrowed slice (wolf-lang#649: the read family's bytes
 /// sit in the thread's reusable buffer, not in a `Vec` of their own).
 unsafe fn write_text_from(out: i64, bytes: &[u8]) -> i64 {
+    unsafe { write_text_using(out, bytes, ambient_copy) }
+}
+
+unsafe fn write_text_using(
+    out: i64,
+    bytes: &[u8],
+    copy_text: impl FnOnce(&[u8]) -> *const u8,
+) -> i64 {
     match core::str::from_utf8(bytes) {
         Ok(s) => {
-            let p = ambient_copy(s.as_bytes());
+            let p = copy_text(s.as_bytes());
             unsafe { write_pair(out, p as i64, s.len() as i64) };
             fs_code::OK
         }
@@ -324,20 +332,38 @@ unsafe fn write_text_from(out: i64, bytes: &[u8]) -> i64 {
 /// A valid str pair; `out` must address 16 writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_fs_read_text(pp: i64, pl: i64, out: i64) -> i64 {
-    let r = unsafe { fs_read_text_waits(pp, pl, out) };
+    let r = unsafe { fs_read_text_waits(pp, pl, out, crate::str::host_region_copy) };
     // SAFETY: the shim's last step; the body's locals are dropped.
     unsafe { crate::leave_if_killed() };
     r
 }
 
-/// [`__wolf_rt_fs_read_text`]'s body. It may wait for the host, so a killed task
-/// leaves in the shim, not here (wolf-lang#1641).
-unsafe fn fs_read_text_waits(pp: i64, pl: i64, out: i64) -> i64 {
+/// The published host1 entry requires fresh process-root storage even
+/// when a named region is active.
+///
+/// # Safety
+///
+/// A valid str pair; `out` must address 16 writable bytes.
+pub(crate) unsafe fn fs_read_text_in_root(pp: i64, pl: i64, out: i64) -> i64 {
+    let r = unsafe { fs_read_text_waits(pp, pl, out, ambient_copy) };
+    // SAFETY: the shim's last step; the body's locals are dropped.
+    unsafe { crate::leave_if_killed() };
+    r
+}
+
+/// The shared read may wait for the host, so a killed task leaves in
+/// the shim after the buffer has been dropped, not here.
+unsafe fn fs_read_text_waits(
+    pp: i64,
+    pl: i64,
+    out: i64,
+    copy_text: impl FnOnce(&[u8]) -> *const u8,
+) -> i64 {
     os_error_clear();
     let path = unsafe { view(pp, pl) };
     match std::fs::read(path) {
         Err(e) => code_of(&e),
-        Ok(bytes) => unsafe { write_text(out, bytes) },
+        Ok(bytes) => unsafe { write_text_using(out, &bytes, copy_text) },
     }
 }
 

@@ -423,6 +423,15 @@ pub(crate) fn region_copy(bytes: &[u8]) -> *const u8 {
     p
 }
 
+/// A host builtin's current-region text result. Empty text needs no storage.
+pub(crate) fn host_region_copy(bytes: &[u8]) -> *const u8 {
+    if bytes.is_empty() {
+        b"".as_ptr()
+    } else {
+        region_copy(bytes)
+    }
+}
+
 // ----------------------------------------------------- str plumbing ---
 
 /// Rebuild the `&str` behind a `{ptr, len}` pair.

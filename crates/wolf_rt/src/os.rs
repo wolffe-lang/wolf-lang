@@ -47,7 +47,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
 use crate::list::push_str;
-use crate::str::{ambient_copy, view, write_pair, write_word};
+use crate::str::{ambient_copy, host_region_copy, view, write_pair, write_word};
 
 /// The invocation as the C entry received it (wolf-lang#963, wolf-lang#962,
 /// `[abi.target.main]`). The compiled program's entry shim is `int
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn __wolf_rt_env_get(np: i64, nl: i64, out: i64) -> i64 {
     let name = unsafe { view(np, nl) };
     match std::env::var(name) {
         Ok(v) => {
-            let p = ambient_copy(v.as_bytes());
+            let p = host_region_copy(v.as_bytes());
             unsafe { write_pair(out, p as i64, v.len() as i64) };
             0
         }

@@ -19,7 +19,7 @@
 
 use core::ffi::c_void;
 
-use crate::fs::{__wolf_rt_fs_read_text, fs_code, os_error_clear};
+use crate::fs::{fs_code, fs_read_text_in_root, os_error_clear};
 
 /// `[abi.native.host.fs_read_text]` item 4: the failure tags, the same for
 /// every caller.
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn __wolf_rt_host1_fs_read_text(path: *const u8, path_len:
     // SAFETY: `bytes` is a UTF-8 pair (empty when `path_len` is 0) and
     // `out` is 16 writable bytes.
     let code =
-        unsafe { __wolf_rt_fs_read_text(bytes.as_ptr() as i64, path_len, out.as_mut_ptr() as i64) };
+        unsafe { fs_read_text_in_root(bytes.as_ptr() as i64, path_len, out.as_mut_ptr() as i64) };
     match code {
         fs_code::OK => {
             let ptr = out[0] as *const u8;
