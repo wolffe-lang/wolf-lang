@@ -8071,7 +8071,11 @@ impl<'t> Machine<'t> {
                     Ok(bytes) => {
                         self.charge_mem(bytes.len() as u64)?;
                         match String::from_utf8(bytes) {
-                            Ok(s) => Ok(Flow::Val(Value::owned_text(s))),
+                            Ok(s) => {
+                                let rid = self.ambient.last().copied().unwrap_or(0);
+                                self.charge_region_bytes(rid, s.len() as u64, span)?;
+                                Ok(Flow::Val(Value::owned_text(s)))
+                            }
                             Err(_) => Ok(tag("utf8")),
                         }
                     }
@@ -11737,6 +11741,8 @@ impl<'t> Machine<'t> {
                     Some(Some(v)) => {
                         let v = v.clone();
                         self.charge_mem(v.len() as u64)?;
+                        let rid = self.ambient.last().copied().unwrap_or(0);
+                        self.charge_region_bytes(rid, v.len() as u64, span)?;
                         return Ok(Flow::Val(Value::owned_text(v)));
                     }
                     // s225: removed by `env_unset`.
@@ -11746,6 +11752,8 @@ impl<'t> Machine<'t> {
                 match std::env::var(&key) {
                     Ok(v) => {
                         self.charge_mem(v.len() as u64)?;
+                        let rid = self.ambient.last().copied().unwrap_or(0);
+                        self.charge_region_bytes(rid, v.len() as u64, span)?;
                         Ok(Flow::Val(Value::owned_text(v)))
                     }
                     Err(std::env::VarError::NotPresent) => Ok(tag("missing")),
