@@ -56,6 +56,15 @@ how to call it. The same applies to other imported functions (#1618).
   waits, as a task does. A killed task also stops after its next print and
   after its next open, read, write or sync of a file. Until now it went on
   to its next wait.
+- **A kill no longer discards C that has called the program back**
+  (#1641, `[conc.cancel.c]`). When a callback waited while its proc was
+  killed, the C code below it never went on, so a lock it held stayed held.
+  The callback now goes to its end, C returns, and the task ends there. A
+  call into C is followed by one load and a branch. A function that C calls
+  back takes about 5 ns more.
+- **A fault in a function that C called back ends the process** (#1649,
+  `[abi.c.panic]`), also inside a proc. There it was contained, and C kept
+  what it held.
 - **After a cancel, `par` no longer answers with values that were never
   computed** (#1645, `[conc.task.par.fail]`). When a proc was cancelled in a
   `par` or before one, most of the list could be missing without a word.
