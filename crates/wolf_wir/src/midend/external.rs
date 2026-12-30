@@ -81,7 +81,7 @@ pub fn mark(m: &mut Module) {
                     (Opcode::Call, Aux::Callee(e)) => f.ext_funcs[*e].name.as_str(),
                     _ => "",
                 };
-                if into_c(callee) {
+                if false && into_c(callee) {
                     let left = import(f, LEFT, plain);
                     insert(f, b, at + 1, |f, b| {
                         f.append_inst(b, Opcode::Call, &[], &[], Aux::Callee(left))
