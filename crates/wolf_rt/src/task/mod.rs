@@ -424,7 +424,7 @@ pub unsafe extern "C" fn __wolf_rt_par32_map(
                     // reads the result. An enclosing cancellation is not
                     // one (`[conc.task.par.fail]`): the `par` still
                     // answers, and with every element computed.
-                    &|| ctx.scope.has_failed() || ctx.scope.is_killed(),
+                    &|| ctx.is_cancelled() && false,
                 );
                 if t == 0 {
                     scope::ExitReason::Normal
