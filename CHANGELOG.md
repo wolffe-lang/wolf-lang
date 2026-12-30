@@ -61,7 +61,7 @@ how to call it. The same applies to other imported functions (#1618).
   killed, the C code below it never went on, so a lock it held stayed held.
   The callback now goes to its end, C returns, and the task ends there. A
   call into C is followed by one load and a branch. A function that C calls
-  back takes about 5 ns more.
+  back takes about 1 ns more on Linux x86-64 and about 5 on macOS arm64.
 - **A fault in a function that C called back ends the process** (#1649,
   `[abi.c.panic]`), also inside a proc. There it was contained, and C kept
   what it held.
