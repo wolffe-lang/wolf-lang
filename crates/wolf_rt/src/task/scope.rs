@@ -324,10 +324,10 @@ impl ScopeInner {
     /// the proc layer calls this — there is no task-level kill in the
     /// language.
     pub fn kill(&self) {
+        self.killed.store(true, SeqCst);
         if !self.kill_open.swap(true, SeqCst) {
             __wolf_rt_kills_open.fetch_add(1, SeqCst);
         }
-        self.killed.store(true, SeqCst);
         self.cancel();
     }
 
