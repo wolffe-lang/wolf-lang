@@ -2045,10 +2045,40 @@
       "naive": 237,
       "ratio": 0.772
     },
+    "corpus/memory/region_env_get_cap_trap.lu": {
+      "midend": 155,
+      "naive": 156,
+      "ratio": 0.994
+    },
+    "corpus/memory/region_env_get_charged.lu": {
+      "midend": 224,
+      "naive": 224,
+      "ratio": 1.0
+    },
     "corpus/memory/region_freeze_ok.lu": {
       "midend": 13,
       "naive": 24,
       "ratio": 0.542
+    },
+    "corpus/memory/region_fs_read_text_cap_trap.lu": {
+      "midend": 297,
+      "naive": 298,
+      "ratio": 0.997
+    },
+    "corpus/memory/region_fs_read_text_charged.lu": {
+      "midend": 416,
+      "naive": 416,
+      "ratio": 1.0
+    },
+    "corpus/memory/region_host_name_declared.lu": {
+      "midend": 31,
+      "naive": 195,
+      "ratio": 0.159
+    },
+    "corpus/memory/region_host_text_lifetimes.lu": {
+      "midend": 1815,
+      "naive": 1817,
+      "ratio": 0.999
     },
     "corpus/memory/region_infer_list_builder.lu": {
       "midend": 28,
