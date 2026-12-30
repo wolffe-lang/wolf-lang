@@ -929,6 +929,13 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
         "__wolf_rt_region_drop",
         // wolf-lang#1092: the spawner's half of a region proc argument.
         "__wolf_rt_region_transfer",
+        // wolf-lang#1641 (`[conc.ffi.external]`): an exported function that
+        // C may have called, the program's own call of one, and the way
+        // back from a call into C.
+        "__wolf_rt_export_enter",
+        "__wolf_rt_export_exit",
+        "__wolf_rt_export_own",
+        "__wolf_rt_c_left",
     ] {
         assert!(
             wolf_codegen_clif::RT_SYMBOLS
@@ -939,7 +946,7 @@ fn the_runtime_symbol_table_covers_the_s40_families() {
     }
     assert_eq!(
         wolf_codegen_clif::RT_SYMBOLS.len(),
-        323,
+        327,
         "RT_SYMBOLS count moved — keep the s40/s73 families in sync with wolf_rt"
     );
 }
