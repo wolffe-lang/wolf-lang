@@ -427,7 +427,7 @@ pub unsafe extern "C" fn __wolf_rt_par32_map(
                 // killed element leaves at its park.
                 // SAFETY: `part` outlives the call, and nothing lies
                 // between this frame and the entry.
-                let t = unsafe { leave::run_compiled(run_part, (&raw mut part).cast()) };
+                let t = unsafe { run_part((&raw mut part).cast()) };
                 if t == 0 {
                     scope::ExitReason::Normal
                 } else if t == CANCEL_TAG && ctx.scope.is_killed() {
