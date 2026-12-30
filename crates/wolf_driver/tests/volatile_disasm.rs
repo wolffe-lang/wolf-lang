@@ -366,17 +366,29 @@ fn parse_objdump(dis: &str, extents: &BTreeMap<String, (u64, u64)>) -> BTreeMap<
             };
             let lo = insns.first().map_or(0, |i| i.at);
             let hi = insns.last().map_or(0, |i| i.at);
-            // `# 3d8 <vw_loop+0x88>` — a rip-relative target in range.
+            // `# 3d8 <vw_loop+0x88>` — a rip-relative target in range. A
+            // displacement of 0 is one the linker has still to fill in (the
+            // address of a runtime function, wolf-lang#1641): it names the
+            // next instruction and no pool.
             let pool = insns
                 .iter()
                 .filter_map(|i| {
                     let (_, c) = i.ops.split_once("# ")?;
                     let t = u64::from_str_radix(c.split_whitespace().next()?, 16).ok()?;
-                    (i.ops.contains("rip") && t > lo && t <= hi).then_some(t)
+                    let pool = i.ops.contains("rip") && !i.ops.contains("[rip+0x0]");
+                    (pool && t > lo && t <= hi).then_some(t)
                 })
                 .min();
             let insns = match pool {
-                Some(p) => insns.into_iter().filter(|i| i.at < p).collect(),
+                // The code ends at its last `ret`, `jmp` or `ud2` before the
+                // pool. Between them lies padding, which decodes as
+                // `add BYTE PTR [rax],al`.
+                Some(p) => {
+                    let mut code: Vec<Insn> = insns.into_iter().filter(|i| i.at < p).collect();
+                    let ends = |i: &Insn| matches!(i.mnemonic.as_str(), "ret" | "jmp" | "ud2");
+                    code.truncate(code.iter().rposition(ends).map_or(0, |i| i + 1));
+                    code
+                }
                 None => insns,
             };
             (name, Func { insns })
@@ -667,4 +679,17 @@ fn the_instrument_reads_objdump_intel_syntax() {
     );
     assert_eq!(f.loops(), vec![(0x5a, 0x66)]);
     assert!(f.in_loop(0x5e) && !f.in_loop(0x50));
+    // What objdump printed for `vr_poll` on Linux: two calls through
+    // addresses the linker fills in, a trap path, and padding before the
+    // pool. One load, inside the loop, and nothing else.
+    let dis = include_str!("fixtures/volatile/vr_poll.objdump");
+    let f = &parse_objdump(dis, &BTreeMap::new())["vr_poll"];
+    let acc: Vec<_> = f
+        .accesses()
+        .iter()
+        .map(|a| (a.at, a.store, a.width))
+        .collect();
+    assert_eq!(acc, vec![(0x35, false, 4)], "{}", f.listing());
+    assert_eq!(f.loops(), vec![(0x35, 0x98)]);
+    assert_eq!(f.insns.last().map(|i| i.mnemonic.as_str()), Some("ud2"));
 }

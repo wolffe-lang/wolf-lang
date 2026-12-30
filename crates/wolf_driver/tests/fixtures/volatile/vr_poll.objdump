@@ -1,0 +1,64 @@
+0000000000000000 <vr_poll>:
+   0:	push   rbp
+   1:	mov    rbp,rsp
+   4:	sub    rsp,0x20
+   8:	mov    QWORD PTR [rsp+0x10],rbx
+   d:	mov    QWORD PTR [rsp+0x18],r12
+  12:	mov    QWORD PTR [rsp],rdi
+  16:	mov    rbx,rdi
+  19:	mov    rax,QWORD PTR [rip+0x0]        # 20 <vr_poll+0x20>
+  20:	call   rax
+  22:	mov    rdx,rax
+  25:	xor    eax,eax
+  27:	mov    r12,rax
+  2a:	mov    DWORD PTR [rsp+0x8],0x0
+  32:	mov    rcx,rbx
+  35:	mov    eax,DWORD PTR [rcx]
+  37:	test   eax,eax
+  39:	je     61 <vr_poll+0x61>
+  3f:	mov    rax,QWORD PTR [rip+0x0]        # 46 <vr_poll+0x46>
+  46:	mov    rdi,rdx
+  49:	call   rax
+  4b:	mov    rax,r12
+  4e:	mov    rbx,QWORD PTR [rsp+0x10]
+  53:	mov    r12,QWORD PTR [rsp+0x18]
+  58:	add    rsp,0x20
+  5c:	mov    rsp,rbp
+  5f:	pop    rbp
+  60:	ret
+  61:	mov    rax,r12
+  64:	mov    rdi,rdx
+  67:	mov    eax,eax
+  69:	mov    edx,DWORD PTR [rip+0x59]        # c8 <vr_poll+0xc8>
+  6f:	add    rax,rdx
+  72:	mov    rdx,rax
+  75:	shr    rdx,0x3f
+  79:	cmp    rax,QWORD PTR [rip+0x50]        # d0 <vr_poll+0xd0>
+  80:	setg   sil
+  84:	or     edx,esi
+  86:	test   dl,dl
+  88:	jne    9d <vr_poll+0x9d>
+  8e:	mov    DWORD PTR [rsp+0x8],eax
+  92:	mov    rdx,rdi
+  95:	mov    r12,rax
+  98:	jmp    35 <vr_poll+0x35>
+  9d:	mov    edi,0x1
+  a2:	mov    rsi,QWORD PTR [rip+0x0]        # a9 <vr_poll+0xa9>
+  a9:	mov    edx,0x8
+  ae:	mov    ecx,0xd9
+  b3:	mov    r8d,0x9
+  b9:	mov    rax,QWORD PTR [rip+0x0]        # c0 <vr_poll+0xc0>
+  c0:	call   rax
+  c2:	ud2
+  c4:	add    BYTE PTR [rax],al
+  c6:	add    BYTE PTR [rax],al
+  c8:	add    DWORD PTR [rax],eax
+  ca:	add    BYTE PTR [rax],al
+  cc:	add    BYTE PTR [rax],al
+  ce:	add    BYTE PTR [rax],al
+  d0:	(bad)
+  d1:	(bad)
+  d2:	(bad)
+  d3:	inc    DWORD PTR [rax]
+  d5:	add    BYTE PTR [rax],al
+	...
