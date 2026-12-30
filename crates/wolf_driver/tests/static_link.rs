@@ -354,7 +354,12 @@ fn a_stack_overflow_is_reported_as_usual() {
                         .expect("the program runs");
                     let at = format!("{build:?} with {kib} KiB");
                     let said = stderr(&run);
-                    assert_eq!(run.status.code(), Some(134), "{at}: {:?} {said}", run.status);
+                    assert_eq!(
+                        run.status.code(),
+                        Some(134),
+                        "{at}: {:?} {said}",
+                        run.status
+                    );
                     assert_eq!(run.stdout, b"before\n", "{at}");
                     // The address is the program's own; all else is the same.
                     let mut lines: Vec<&str> = said.lines().collect();
