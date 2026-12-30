@@ -3,7 +3,7 @@
 //! conforms: mem.region.escape, mem.region.host
 //!
 //! The text is pushed into a list that outlives its region. The refusal
-//! says to write `copy` at that store.
+//! says to write `copy (...)` at that store.
 
 fn main() {
     var kept = List[str]()

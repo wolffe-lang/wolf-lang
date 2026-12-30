@@ -95,7 +95,8 @@ fn host_strings_cannot_escape_their_region() {
     // the block's own value, or a store outside the block.
     let value =
         "the block's value would outlive the region: write `copy region { ... }` to keep it";
-    let store = "the text is stored outside its region here: write `copy` before it to keep it";
+    let store =
+        "the text is stored outside its region here: write `copy (...)` around it to keep it";
     for (name, builtin, cure) in [
         ("region_env_get_return", "env_get", value),
         ("region_fs_read_text_return", "fs_read_text", value),

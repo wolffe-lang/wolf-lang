@@ -4,7 +4,8 @@
 //!
 //! The two ways the refusal names, each doing what it says: `copy` where
 //! the text is stored outside its region (a binding, a field, a list),
-//! and `copy region { ... }` where it is the block's own value.
+//! and `copy region { ... }` where it is the block's own value. A call
+//! with an `else` is copied as a whole, in parentheses.
 
 struct Doc {
     text: str,
@@ -21,8 +22,8 @@ fn main() -> !int {
     region scratch {
         let text = env_get("PROBE_PAYLOAD")?
         a = copy text
-        b.text = copy text
-        (mut c).push(copy text)
+        b.text = copy (env_get("PROBE_PAYLOAD") else "?")
+        (mut c).push(copy (env_get("PROBE_PAYLOAD") else "?"))
     }
     let d = copy region scratch {
         env_get("PROBE_PAYLOAD")?
@@ -34,8 +35,8 @@ fn main() -> !int {
     region scratch {
         let text = fs_read_text(path)?
         e = copy text
-        f.text = copy text
-        (mut g).push(copy text)
+        f.text = copy (fs_read_text(path) else "?")
+        (mut g).push(copy (fs_read_text(path) else "?"))
     }
     let h = copy region scratch {
         fs_read_text(path)?
