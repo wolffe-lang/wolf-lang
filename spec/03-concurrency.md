@@ -639,6 +639,9 @@ premise by construction.
   reads, writes or syncs a file. This holds for a proc's body, for a
   task and for each part of an `xs.par(f)`, one inside another too. A
   task that computes and makes no such call runs until it does.
+  While C runs the program back, the task goes on until its call into C has
+  returned (`[conc.cancel.c]`), so a callback that never ends keeps the kill
+  waiting for as long.
 - `[conc.proc.cancel]` `w.cancel()` delivers **structured
   cancellation** to a proc: its task tree is cancelled cooperatively
   at `[conc.cancel.points]` blocking points, and its defers run
@@ -1029,7 +1032,14 @@ schedule deadlocks"; `unsupported` was honest and insufficient.)
   structural (regions free, defers don't).
 - `[conc.cancel.c]` C frames are never unwound and never interrupted: a
   task blocked in an FFI call is cancelled at its next safe point after
-  return (§4).
+  return (§4). That holds for a kill too (wolf-lang#1641). A function that C
+  calls back meanwhile runs to its end, with the tasks it starts, also in a
+  killed proc: its blocking calls answer as cancelled ones. The task ends
+  when the outermost call into C has returned, and nothing after that call
+  runs. A program's own call of its `export fn` is no call into C.
+  A signal handler that C installed and that calls an exported function is
+  held in the same way, and so is inline assembly that calls one. Neither is
+  a call into C, so the task ends at its next blocking point.
 
 ## §4 FFI safe points `[conc.ffi]`
 
