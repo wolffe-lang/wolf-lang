@@ -155,7 +155,7 @@ pub(crate) unsafe fn run_compiled_held(entry: Entry, env: *mut c_void, held: boo
     // unwound. That way is off here, at the one entry to compiled code, so
     // no caller can forget it (wolf-lang#1641).
     // SAFETY: the caller's contract, passed on.
-    super::pool::suppress_kill_unwind(|| unsafe { run_entered(entry, env, u32::from(held)) })
+    unsafe { run_entered(entry, env, u32::from(held)) }
 }
 
 unsafe fn run_entered(entry: Entry, env: *mut c_void, held: u32) -> i64 {
