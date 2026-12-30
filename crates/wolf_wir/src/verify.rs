@@ -4095,7 +4095,18 @@ pub fn verify_module(m: &Module) -> VResult {
     for (name, sig) in &m.decls {
         check_module_sig(m, &mut seen, &mut checked_variadic, name.as_str(), *sig)?;
     }
+    // Imports and definitions may agree on a signature. The optimizer's
+    // per-name indexes must still have exactly one body to choose from.
+    let mut defined = HashSet::with_capacity(m.funcs.len());
     for f in m.funcs.values() {
+        if !defined.insert(f.name.as_str()) {
+            return Err(VerifyError {
+                class: ErrClass::CallSig,
+                func: f.name.clone(),
+                msg: format!("duplicate definition of `@{}`", f.name),
+                dump: String::new(),
+            });
+        }
         check_module_sig(m, &mut seen, &mut checked_variadic, f.name.as_str(), f.sig)?;
         for ef in f.ext_funcs.values() {
             check_module_sig(
