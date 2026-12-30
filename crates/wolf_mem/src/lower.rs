@@ -7785,15 +7785,21 @@ impl<'t> Lowerer<'t> {
     /// The host builtins of `region_sites::HOST_STR_SITES` are the FREE
     /// producers: each copies its answer into the ambient region (an
     /// ordinary owned `str`), and its row is why `is_str_expr` alone
-    /// cannot see it. They are matched on the callee's bare text, the same
-    /// way `wolf_wir::lower` decides to lower a builtin at all, so the two
-    /// cannot disagree about what a name means; the list's own comments
-    /// say why each is there, and its test holds it against the runtime.
-    fn is_materializing_str_call(&self, e: &'t GreenNode) -> bool {
-        let Some(callee) = CallExpr::cast(e).and_then(|d| d.callee()) else {
+    /// cannot see it. The name must reach the prelude: a module's own
+    /// declaration or a local of the same name wins the bare name
+    /// (`[conf.resolve.ambient]`), as `wolf_wir::lower` and the checked
+    /// machine read it, and a call to one is a declared call, whose
+    /// result may be static or a view of an argument. The list's own
+    /// comments say why each name is there, and its test holds it against
+    /// the runtime.
+    fn is_materializing_str_call(&self, e: &'t GreenNode, cs: Option<&CallSig>) -> bool {
+        let Some(d) = CallExpr::cast(e) else {
             return false;
         };
-        if callee.kind == SyntaxKind::PathExpr
+        let Some(callee) = d.callee() else {
+            return false;
+        };
+        if self.is_host_builtin_call(&d, cs)
             && crate::region_sites::HOST_STR_SITES.contains(&self.text(callee.span).as_str())
         {
             return self.is_str_or_str_row(e.span);
@@ -8012,10 +8018,9 @@ impl<'t> Lowerer<'t> {
     /// name — no declaration (sema records none for the prelude), no
     /// receiver, and no local binding of that name in the way. A host
     /// builtin's `str` lives in the process root arena or in static
-    /// data (`wolf_rt`'s `ambient_copy`), never in a region, so it is
-    /// no site; `str_from_utf8`, the one free producer that
-    /// materializes in the ambient region, is matched by
-    /// `is_materializing_str_call` first.
+    /// data (`wolf_rt`'s `ambient_copy`) and is no site, unless
+    /// `region_sites::HOST_STR_SITES` names it: those are built in the
+    /// current region, and `is_materializing_str_call` makes each a site.
     fn is_host_builtin_call(&self, d: &CallExpr<'t>, cs: Option<&CallSig>) -> bool {
         if cs.is_some_and(|c| c.decl_span.is_some() || c.has_self) {
             return false;
@@ -9364,7 +9369,7 @@ impl<'t> Lowerer<'t> {
         // materializes is an allocation in the ambient region, the
         // same site `+` mints (s153, #310) — `ret_heap` never saw it,
         // because `str` is `Copy`.
-        let str_site = self.is_materializing_str_call(e);
+        let str_site = self.is_materializing_str_call(e, cs);
         // s216 (wolf-lang#618, `[mem.region.escape]`): a call to a
         // DECLARED callee — a module or std fn, an impl method, a fn
         // value, a nested fn — whose result is a `str` (or a `str`
