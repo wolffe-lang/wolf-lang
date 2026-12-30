@@ -91,9 +91,16 @@ fn build(entry: &Path, dir: &Path, dest: &Path, release: bool, wir_only: bool) -
 #[test]
 fn host_strings_cannot_escape_their_region() {
     let mut failures = Vec::new();
-    for (name, builtin) in [
-        ("region_env_get_return", "env_get"),
-        ("region_fs_read_text_return", "fs_read_text"),
+    // Each refusal shows, at the place, the words that keep the text there:
+    // the block's own value, or a store outside the block.
+    let value =
+        "the block's value would outlive the region: write `copy region { ... }` to keep it";
+    let store = "the text is stored outside its region here: write `copy` before it to keep it";
+    for (name, builtin, cure) in [
+        ("region_env_get_return", "env_get", value),
+        ("region_fs_read_text_return", "fs_read_text", value),
+        ("region_env_get_store", "env_get", store),
+        ("region_fs_read_text_store", "fs_read_text", store),
     ] {
         let (dir, entry) = stage(name, "mem");
         let checked = record(&entry, &dir, false, &[]);
@@ -109,10 +116,10 @@ fn host_strings_cannot_escape_their_region() {
             if out.status.success()
                 || !detail.contains("error[E1010]")
                 || !detail.contains(&format!("`{builtin}` builds this text"))
-                || !detail.contains("`copy region { ... }`")
+                || !detail.contains(cure)
             {
                 failures.push(format!(
-                    "{name}: {tier} did not name the builtin and copy form in E1010: {detail}"
+                    "{name}: {tier} did not name the builtin and its cure in E1010: {detail}"
                 ));
             }
         }
@@ -196,6 +203,19 @@ fn host_text_copies_out_and_empty_or_failed_answers_charge_nothing() {
         &[(
             "region_host_text_lifetimes",
             Want::Prints("host text lifetimes hold"),
+        )],
+        &[],
+    );
+}
+
+/// Both cures the refusal names, on every machine, after another region has
+/// written over freed storage.
+#[test]
+fn the_named_cures_keep_the_text() {
+    run_everywhere(
+        &[(
+            "region_host_text_kept",
+            Want::Prints("env env env env | file file file file\n"),
         )],
         &[],
     );
