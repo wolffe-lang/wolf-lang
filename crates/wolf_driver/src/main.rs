@@ -1263,7 +1263,7 @@ fn compile_native_inner(
     let _target_scope = if target.is_freestanding() {
         Some(wolf_backend::target::FREESTANDING)
     } else {
-        static_files.is_some().then_some(static_link::TARGET)
+        (static_files.is_some() && opts.checked).then_some(static_link::TARGET)
     }
     .map(wolf_sema::attrs::enter_build_target);
     let res = resolve_from_entry(file, &mut sm, sources, std_root, pkg_project)
