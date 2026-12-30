@@ -1,0 +1,91 @@
+//! Execution identity after coherence. A declaration span identifies a body
+//! within this package, never a persistent symbol. An erased receiver must
+//! carry its defining module even after the type table has gone away.
+use crate::traits::{ImplDef, ImplMethod, TraitRef};
+use crate::{Prim, SigTables, TyKind};
+use std::collections::HashMap;
+use wolf_span::Span;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Subject {
+    Primitive(Prim),
+    Nominal { module: u32, name: String },
+}
+
+impl Subject {
+    pub fn of(kind: &TyKind) -> Option<Self> {
+        match kind {
+            TyKind::Nominal { module, name, .. } => Some(Self::Nominal {
+                module: *module,
+                name: name.clone(),
+            }),
+            TyKind::Prim(p) => Some(Self::Primitive(*p)),
+            _ => None,
+        }
+    }
+
+    pub fn matches(&self, kind: &TyKind) -> bool {
+        match (self, kind) {
+            (Self::Primitive(p), TyKind::Prim(q)) => p == q,
+            (
+                Self::Nominal { module, name },
+                TyKind::Nominal {
+                    module: m, name: n, ..
+                },
+            ) => module == m && name == n,
+            _ => false,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Primitive(p) => p.name(),
+            Self::Nominal { name, .. } => name,
+        }
+    }
+}
+
+/// Inherent calls already select an exact method at type checking. Trait
+/// calls can only finish selection after `Self` is bound. Never pick the
+/// first impl if its head is insufficient to distinguish disjoint impls.
+pub struct Members<'a> {
+    inherent: HashMap<Span, (&'a ImplDef, &'a ImplMethod)>,
+    implementations: HashMap<Subject, HashMap<&'a TraitRef, Option<&'a ImplDef>>>,
+}
+
+impl SigTables {
+    pub fn members(&self) -> Members<'_> {
+        let mut index = Members {
+            inherent: HashMap::new(),
+            implementations: HashMap::new(),
+        };
+        for imp in &self.impls {
+            if let Some(tr) = &imp.trait_ref {
+                if let Some(head) = Subject::of(self.table.kind(imp.self_ty)) {
+                    index
+                        .implementations
+                        .entry(head)
+                        .or_default()
+                        .entry(tr)
+                        .and_modify(|slot| *slot = None)
+                        .or_insert(Some(imp));
+                }
+            } else {
+                for m in &imp.methods {
+                    index.inherent.insert(m.name_span, (imp, m));
+                }
+            }
+        }
+        index
+    }
+}
+
+impl<'a> Members<'a> {
+    pub fn inherent(&self, decl: Option<Span>) -> Option<(&'a ImplDef, &'a ImplMethod)> {
+        self.inherent.get(&decl?).copied()
+    }
+
+    pub fn implementation(&self, subject: &Subject, tr: &TraitRef) -> Option<&'a ImplDef> {
+        *self.implementations.get(subject)?.get(tr)?
+    }
+}

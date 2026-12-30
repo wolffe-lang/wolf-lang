@@ -216,6 +216,7 @@ pub mod layout;
 pub(crate) mod letcheck;
 pub mod lints;
 mod mapkeys;
+pub mod members;
 pub mod origin;
 pub mod prelude;
 pub(crate) mod rectype;
