@@ -1,8 +1,8 @@
 //! Execution identity after coherence. A declaration span identifies a body
 //! within this package, never a persistent symbol. An erased receiver must
 //! carry its defining module even after the type table has gone away.
-use crate::traits::{ImplDef, ImplMethod, TraitRef};
-use crate::{Prim, SigTables, TyKind};
+use crate::traits::{ImplDef, ImplMethod, TraitDef, TraitRef};
+use crate::{BodyRef, Package, Prim, SigTables, TyKind};
 use std::collections::HashMap;
 use wolf_span::Span;
 
@@ -45,21 +45,38 @@ impl Subject {
     }
 }
 
+/// A method body belongs to a trait declaration or an implementation.
+#[derive(Clone, Copy)]
+pub enum Owner<'a> {
+    Default(&'a TraitRef, &'a TraitDef),
+    Impl(&'a ImplDef),
+}
+
 /// Inherent calls already select an exact method at type checking. Trait
 /// calls can only finish selection after `Self` is bound. Never pick the
 /// first impl if its head is insufficient to distinguish disjoint impls.
 pub struct Members<'a> {
+    owners: HashMap<(usize, usize), Owner<'a>>,
     inherent: HashMap<Span, (&'a ImplDef, &'a ImplMethod)>,
     implementations: HashMap<Subject, HashMap<&'a TraitRef, Option<&'a ImplDef>>>,
 }
 
 impl SigTables {
-    pub fn members(&self) -> Members<'_> {
+    pub fn members(&self, pkg: &Package) -> Members<'_> {
         let mut index = Members {
+            owners: HashMap::new(),
             inherent: HashMap::new(),
             implementations: HashMap::new(),
         };
+        for (tr, def) in &self.traits {
+            if let Some(item) = pkg.tables[tr.module].get(&tr.name) {
+                index
+                    .owners
+                    .insert((item.file, item.decl), Owner::Default(tr, def));
+            }
+        }
         for imp in &self.impls {
+            index.owners.insert((imp.file, imp.decl), Owner::Impl(imp));
             if let Some(tr) = &imp.trait_ref {
                 if let Some(head) = Subject::of(self.table.kind(imp.self_ty)) {
                     index
@@ -81,6 +98,10 @@ impl SigTables {
 }
 
 impl<'a> Members<'a> {
+    pub fn owner(&self, body: &BodyRef) -> Option<Owner<'a>> {
+        self.owners.get(&(body.file, body.decl)).copied()
+    }
+
     pub fn inherent(&self, decl: Option<Span>) -> Option<(&'a ImplDef, &'a ImplMethod)> {
         self.inherent.get(&decl?).copied()
     }

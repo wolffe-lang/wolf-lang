@@ -3728,7 +3728,7 @@ impl<'t> Machine<'t> {
             ctxs: Vec::new(),
             fns: HashMap::new(),
             fns_by_decl: HashMap::new(),
-            members: tc.sigs.members(),
+            members: tc.sigs.members(pkg),
             self_tys: Vec::new(),
             pending_self_ty: None,
             frame_rigids: Vec::new(),

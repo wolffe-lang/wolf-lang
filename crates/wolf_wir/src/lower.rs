@@ -52,7 +52,7 @@ use wolf_ast::{
 };
 use wolf_mem::byteview::{Lend, Lender};
 use wolf_sema::check::{CallSig, CastKind, Dispatch};
-use wolf_sema::members::{Members, Subject};
+use wolf_sema::members::{Members, Owner, Subject};
 use wolf_sema::sig::{FnSig, ItemSig, Membrane, SigTables};
 use wolf_sema::types::{Prim, TyId, TyKind, TypeTable};
 use wolf_sema::{BodyResult, Fold, NotYet, Package, Typecheck, TypedBody};
@@ -248,7 +248,7 @@ fn lower_package_impl(
     });
     let lender = LoweringContext {
         pkg,
-        members: tc.sigs.members(),
+        members: tc.sigs.members(pkg),
         byteviews: Lender::new(pkg, &tc.sigs),
         debug_types: std::cell::RefCell::new(debug_types::Context::new()),
         assertion_details,
@@ -270,53 +270,24 @@ fn lower_package_impl(
                 (tb, &outcome.body),
             );
         } else if let Some(mi) = outcome.body.member {
-            // s94: method bodies join the worklist's map under the
-            // mangled `Type.method` name, so a generic method's
-            // instance can find its checked body the way a free fn's
-            // does. s95: trait-impl methods join under
-            // `Type.Trait.method`, and a trait's DEFAULT body joins
-            // under the trait's own `Trait.method` — one entry per
-            // method; the key's `Self` segment tells instances apart.
-            if let Some(imp) = tc
-                .sigs
-                .impls
-                .iter()
-                .find(|i| i.file == outcome.body.file && i.decl == outcome.body.decl)
-            {
-                if let Some(m) = imp.methods.iter().find(|m| m.member == mi)
-                    && let Some(tyname) = Subject::of(tc.sigs.table.kind(imp.self_ty))
-                {
-                    let key = member_name(&tc.sigs, Some(&tyname), imp.trait_ref.as_ref(), &m.name);
-                    bodies.insert(key, (tb, &outcome.body));
-                }
-            } else {
-                let root = &pkg.files[outcome.body.file].parse.root;
-                if let Some(node) = root
-                    .nodes()
-                    .filter(|n| n.kind.is_item())
-                    .nth(outcome.body.decl)
-                    && node.kind == SyntaxKind::TraitDecl
-                    && let Some(tname) = wolf_ast::TraitDecl::cast(node).and_then(|t| t.name())
-                    && let Some(mnode) = node.nodes().filter(|n| n.kind.is_item()).nth(mi)
-                    && mnode.kind == SyntaxKind::FnDecl
-                    && let Some(mtok) = wolf_ast::FnDecl::cast(mnode).and_then(|d| d.name())
-                {
-                    let src = &pkg.files[outcome.body.file].raw.src;
-                    let tname = String::from_utf8_lossy(
-                        &src[tname.span.lo as usize..tname.span.hi as usize],
-                    );
-                    let mname =
-                        String::from_utf8_lossy(&src[mtok.span.lo as usize..mtok.span.hi as usize]);
-                    let tr = wolf_sema::TraitRef {
-                        module: outcome.body.module,
-                        name: tname.into_owned(),
+            // Definitions and specialization requests use the same resolved
+            // owner, never the source spelling of an impl or trait path.
+            let key = match lender.members.owner(&outcome.body) {
+                Some(Owner::Impl(imp)) => {
+                    let Some(m) = imp.methods.iter().find(|m| m.member == mi) else {
+                        continue;
                     };
-                    bodies.insert(
-                        member_name(&tc.sigs, None, Some(&tr), &mname),
-                        (tb, &outcome.body),
-                    );
+                    let Some(head) = Subject::of(tc.sigs.table.kind(imp.self_ty)) else {
+                        continue;
+                    };
+                    member_name(&tc.sigs, Some(&head), imp.trait_ref.as_ref(), &m.name)
                 }
-            }
+                Some(Owner::Default(tr, td)) if td.method(&outcome.body.name).is_some() => {
+                    member_name(&tc.sigs, None, Some(tr), &outcome.body.name)
+                }
+                _ => continue,
+            };
+            bodies.insert(key, (tb, &outcome.body));
         }
     }
     let mut sig_cache: HashMap<String, SigId> = HashMap::new();
@@ -863,107 +834,64 @@ fn lower_body(
             (node, fsig, qualify(sigs, body.module, &body.name))
         }
         Some(mi) => {
-            if node.kind == SyntaxKind::TraitDecl {
-                // s95: a trait DEFAULT body. Checked once against the
-                // trait's own archetype (`Self` rigid); it lowers only
-                // as an INSTANCE — `Self ↦ subject` — demanded by a
-                // call site whose impl does not override the method.
-                // The plain pass has no subject: archetype rule, no
-                // WIR (the s93 shape).
-                if bindings.is_empty() {
-                    return Ok(None);
-                }
-                let Some(tname) = wolf_ast::TraitDecl::cast(node)
-                    .and_then(|t| t.name())
-                    .map(|t| {
-                        String::from_utf8_lossy(
-                            &pkg.files[body.file].raw.src[t.span.lo as usize..t.span.hi as usize],
-                        )
-                        .into_owned()
-                    })
-                else {
-                    return Ok(None);
-                };
-                let tr = wolf_sema::traits::TraitRef {
-                    module: body.module,
-                    name: tname,
-                };
-                let Some(td) = sigs.traits.get(&tr) else {
-                    return Ok(None);
-                };
-                let Some(mnode) = node.nodes().filter(|n| n.kind.is_item()).nth(mi) else {
-                    return Ok(None);
-                };
-                if mnode.kind != SyntaxKind::FnDecl {
-                    return Ok(None);
-                }
-                let d = wolf_ast::FnDecl::cast(mnode).expect("kind");
-                let Some(mname_tok) = d.name() else {
-                    return Ok(None);
-                };
-                let mname = String::from_utf8_lossy(
-                    &pkg.files[body.file].raw.src
-                        [mname_tok.span.lo as usize..mname_tok.span.hi as usize],
-                )
-                .into_owned();
-                let Some(tm) = td.method(&mname) else {
-                    return Ok(None);
-                };
-                // The base name is the TRAIT's — `Greeter.greet` — and
-                // the key's `Self` segment names the subject:
-                // `Greeter.greet.mono.P`. One spelling: a default body
-                // is the trait's body monomorphized over `Self`.
-                (mnode, &tm.sig, member_name(sigs, None, Some(&tr), &mname))
-            } else if node.kind == SyntaxKind::ImplDecl {
-                let Some(imp) = sigs
-                    .impls
-                    .iter()
-                    .find(|i| i.file == body.file && i.decl == body.decl)
-                else {
-                    return Ok(None);
-                };
-                if !imp.generics.is_empty() && bindings.is_empty() {
-                    // s94: a generic impl's method archetype contributes
-                    // no WIR — its instances are the WIR, exactly the
-                    // free-fn rule below. The worklist hands an instance
-                    // in with bindings covering the impl's rigids.
-                    return Ok(None);
-                }
-                let Some(m) = imp.methods.iter().find(|m| m.member == mi) else {
-                    return Ok(None);
-                };
-                let Some(subject) = Subject::of(sigs.table.kind(imp.self_ty)) else {
-                    return Err(refuse("methods on non-nominal self types", span));
-                };
-                let Some(mnode) = node.nodes().filter(|n| n.kind.is_item()).nth(mi) else {
-                    return Ok(None);
-                };
-                if mnode.kind != SyntaxKind::FnDecl {
-                    return Ok(None); // associated consts have no body to lower
-                }
-                // s95: a trait-impl method lowers like an inherent one;
-                // trait-ness is name mangling only — `Point.Show.show`
-                // (the s96 vtable slot name, too). A coherence-REJECTED
-                // program can reach here with two impls of one trait
-                // for one type; two bodies under one symbol is worse
-                // than a named refusal (E0506 already owns the file).
-                let tyname = subject.name();
-                let wname = member_name(sigs, Some(&subject), imp.trait_ref.as_ref(), &m.name);
-                if let Some(tr) = &imp.trait_ref
-                    && bindings.is_empty()
-                    && module.funcs.values().any(|f| f.name == wname)
-                {
-                    return Err(refuse_named(
-                        format!(
-                            "a second impl of `{}` for `{tyname}` (coherence rejected this program)",
-                            tr.name
-                        ),
-                        span,
-                    ));
-                }
-                (mnode, &m.sig, wname)
-            } else {
+            let Some(mnode) = node.nodes().filter(|n| n.kind.is_item()).nth(mi) else {
                 return Ok(None);
+            };
+            if mnode.kind != SyntaxKind::FnDecl {
+                return Ok(None);
+            }
+            match lender.members.owner(body) {
+                Some(Owner::Default(tr, td)) => {
+                    // A default lowers only when an instance binds Self.
+                    if bindings.is_empty() {
+                        return Ok(None);
+                    }
+                    let Some(tm) = td.method(&body.name) else {
+                        return Ok(None);
+                    };
+                    (
+                        mnode,
+                        &tm.sig,
+                        member_name(sigs, None, Some(tr), &body.name),
+                    )
+                }
+                Some(Owner::Impl(imp)) => {
+                    if !imp.generics.is_empty() && bindings.is_empty() {
+                        // s94: a generic impl's method archetype contributes
+                        // no WIR — its instances are the WIR, exactly the
+                        // free-fn rule below. The worklist hands an instance
+                        // in with bindings covering the impl's rigids.
+                        return Ok(None);
+                    }
+                    let Some(m) = imp.methods.iter().find(|m| m.member == mi) else {
+                        return Ok(None);
+                    };
+                    let Some(subject) = Subject::of(sigs.table.kind(imp.self_ty)) else {
+                        return Err(refuse("methods on non-nominal self types", span));
+                    };
+                    // s95: a trait-impl method lowers like an inherent one;
+                    // trait-ness is name mangling only — `Point.Show.show`
+                    // (the s96 vtable slot name, too). A coherence-REJECTED
+                    // program can reach here with two impls of one trait
+                    // for one type; two bodies under one symbol is worse
+                    // than a named refusal (E0506 already owns the file).
+                    let tyname = subject.name();
+                    let wname = member_name(sigs, Some(&subject), imp.trait_ref.as_ref(), &m.name);
+                    if let Some(tr) = &imp.trait_ref
+                        && bindings.is_empty()
+                        && module.funcs.values().any(|f| f.name == wname)
+                    {
+                        return Err(refuse_named(
+                            format!(
+                                "a second impl of `{}` for `{tyname}` (coherence rejected this program)",
+                                tr.name
+                            ),
+                            span,
+                        ));
+                    }
+                    (mnode, &m.sig, wname)
+                }
+                None => return Ok(None),
             }
         }
     };
@@ -2337,7 +2265,12 @@ fn member_name(
     if let Some(tr) = tr {
         owner('r', Some(tr.module), &tr.name);
     }
-    out.push_str(&ident(method));
+    if method.is_empty() {
+        // The vtable itself, rather than a slot in it.
+        out.pop();
+    } else {
+        out.push_str(&ident(method));
+    }
     out
 }
 
@@ -10998,7 +10931,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             });
             slot_fns.push(shim);
         }
-        let hint = format!("vt.{}", member_name(sigs, Some(&head), Some(&tr), "slots"));
+        let hint = format!("vt.{}", member_name(sigs, Some(&head), Some(&tr), ""));
         let (idx, fresh) = self.b.module.intern_fn_table(&hint, &slot_fns);
         self.b.stats.vtables_demanded += 1;
         if fresh {
