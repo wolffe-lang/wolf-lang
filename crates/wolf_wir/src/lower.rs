@@ -70,6 +70,7 @@ type AssertionOperands = [(Value, TyId, Span); 2];
 
 /// Package-wide facts needed by every body and specialization.
 struct LoweringContext<'t> {
+    pkg: &'t Package,
     members: Members<'t>,
     byteviews: Lender<'t>,
     /// Shared only within this unit's immutable signature universe; temporary
@@ -246,6 +247,7 @@ fn lower_package_impl(
         region_moves: wolf_mem::region_moves(pkg, tc),
     });
     let lender = LoweringContext {
+        pkg,
         members: tc.sigs.members(),
         byteviews: Lender::new(pkg, &tc.sigs),
         debug_types: std::cell::RefCell::new(debug_types::Context::new()),
@@ -1115,6 +1117,7 @@ fn lower_body(
         survey: survey.as_deref_mut(),
         statics,
         body_module: body.module,
+        body_file: body.file,
         b: &mut b,
     };
     match lowerer.lower_fn(fsig, block, view_mask) {
@@ -1288,6 +1291,7 @@ fn lower_task_body<'t>(
         survey,
         statics,
         body_module: body.module,
+        body_file: body.file,
         b: &mut b,
     };
     // The fallible shape: the body's result is an eu when the closure
@@ -1560,6 +1564,7 @@ fn lower_copy_body<'t>(
         survey,
         statics,
         body_module: body.module,
+        body_file: body.file,
         copy_target: None,
         b: &mut b,
     };
@@ -4045,6 +4050,7 @@ struct Lowerer<'t, 'b, 'm> {
     /// The package module this body belongs to (kw09: its module state
     /// is what a bare name reaches).
     body_module: usize,
+    body_file: usize,
     b: &'b mut FuncBuilder<'m>,
 }
 
@@ -6323,19 +6329,13 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         // the same pointer). What still refuses here
                         // is actual module STATE — `let`/`var` items —
                         // and the message now says so.
-                        if let Some(cands) = self.fns.get(name.as_str()) {
-                            let (fmodule, fsig) = match cands.as_slice() {
-                                [one] => *one,
-                                _ => {
-                                    return Err(refuse_named(
-                                        format!(
-                                            "a same-named function read without a unique \
-                                             declaration locus (`{name}`)"
-                                        ),
-                                        e.span,
-                                    ));
-                                }
-                            };
+                        let (fmodule, item) = wolf_sema::sig::item_binding(
+                            self.lender.pkg,
+                            self.body_module,
+                            self.body_file,
+                            &name,
+                        );
+                        if let Some(ItemSig::Fn(fsig)) = self.sigs.get(fmodule, item) {
                             if !fsig.generics.is_empty() {
                                 return Err(refuse_named(
                                     format!(
@@ -6354,7 +6354,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                                     e.span,
                                 ));
                             }
-                            let qname = qualify(self.sigs, fmodule, &name);
+                            let qname = qualify(self.sigs, fmodule, item);
                             let ext = match self.callees.get(&qname) {
                                 Some(&ext) => ext,
                                 None => {

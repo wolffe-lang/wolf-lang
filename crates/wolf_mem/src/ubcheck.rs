@@ -14192,18 +14192,10 @@ impl<'t> Machine<'t> {
         {
             let name = self.text(e.span);
             if !name.contains('.') && !name.contains("::") {
-                let module = self.tc.bodies[self.frames.last().expect("frame").body]
-                    .body
-                    .module;
-                // F-0048's resolution order, minus the decl locus a
-                // value read does not carry.
-                if let Some(&b) = self.fns.get(&(module, name.clone())).or_else(|| {
-                    self.fns
-                        .iter()
-                        .filter(|((_, n), _)| *n == name)
-                        .map(|(_, b)| b)
-                        .min()
-                }) {
+                let cur = &self.tc.bodies[self.frames.last().expect("frame").body].body;
+                let (module, item) =
+                    wolf_sema::sig::item_binding(self.pkg, cur.module, cur.file, &name);
+                if let Some(&b) = self.fns.get(&(module, item.to_string())) {
                     return Ok(Flow::Val(Value::Fn(b)));
                 }
             }
@@ -15890,10 +15882,7 @@ impl<'t> Machine<'t> {
         // -> bool, …) { le(x, y) }` call its parameter rather than a
         // top-level `fn le`, which is what native and lupin do.
         //
-        // Only when neither answers do the name-only nets run: the
-        // caller's own module answers same-module calls, and the
-        // last net picks the SMALLEST body index — a stable,
-        // deterministic choice, never a hash order's.
+        // A final local lookup must never substitute an unrelated module.
         let by_decl = sig
             .decl_span
             .and_then(|ds| self.fns_by_decl.get(&ds))
@@ -15937,18 +15926,9 @@ impl<'t> Machine<'t> {
                 None => None,
             },
         };
-        let by_name = by_decl.or(through_value).or_else(|| {
-            self.fns
-                .get(&(module, sig.callee.clone()))
-                .or_else(|| {
-                    self.fns
-                        .iter()
-                        .filter(|((_, n), _)| *n == sig.callee)
-                        .map(|(_, b)| b)
-                        .min()
-                })
-                .copied()
-        });
+        let by_name = by_decl
+            .or(through_value)
+            .or_else(|| self.fns.get(&(module, sig.callee.clone())).copied());
         let body = match by_name {
             Some(b) => b,
             None => return self.refuse("calls into unresolvable bodies", e.span),
