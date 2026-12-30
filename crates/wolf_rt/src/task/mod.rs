@@ -447,8 +447,6 @@ pub unsafe extern "C" fn __wolf_rt_par32_map(
     drop(inner);
     // wolf-lang#1641: the join is a park, as a scope's is: a killed task
     // leaves here, its elements gone, never back into the program.
-    // SAFETY: the shim's last step; nothing here is left to drop.
-    unsafe { leave::leave_if_killed() };
     tag
 }
 
