@@ -264,9 +264,8 @@ pub extern "C" fn __wolf_rt_export_enter() -> i64 {
         if std::mem::take(&mut (*fp).own_call) {
             return 0;
         }
-        (*fp).external += 1;
     }
-    1
+    0
 }
 
 /// An exported function returns: `counted` is its enter's answer.
