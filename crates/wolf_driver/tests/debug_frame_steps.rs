@@ -59,6 +59,20 @@ fn huge_frame_source() -> String {
     )
 }
 
+/// The runtime's functions that these programs call, and that the debugger
+/// steps out of: their instructions are the runtime's and are not measured.
+/// The frames below each are checked all the same. Any other is refused, so
+/// that a new call in the generated code is seen here.
+const RUNTIME_CALLS: [&str; 4] = [
+    // `[abi.target.main]`: the C entry's first call.
+    "__wolf_rt_main_start",
+    // wolf-lang#1641 (`[conc.ffi.external]`): an exported function counts
+    // itself in and out, and the program says when it calls one itself.
+    "__wolf_rt_export_enter",
+    "__wolf_rt_export_exit",
+    "__wolf_rt_export_own",
+];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     Chain,
@@ -664,12 +678,9 @@ fn validate_trace(fixture: &Fixture, root: &str, required: &[&str], trace: &str)
                 return Err(format!("foreign callee lost owned caller suffix: {event}"));
             }
             let name = event["frames"][0]["name"].as_str().unwrap_or("");
-            if name
-                .split('(')
-                .next()
-                .and_then(|name| name.rsplit("::").next())
-                != Some("__wolf_rt_main_start")
-            {
+            let name = name.split('(').next().unwrap_or("");
+            let name = name.rsplit("::").next().unwrap_or("");
+            if !RUNTIME_CALLS.contains(&name) {
                 return Err(format!(
                     "unapproved foreign call (not measured as wolf instructions): {event}"
                 ));
@@ -786,7 +797,7 @@ fn debugger_trace(fixture: &Fixture, root: &str, row: &str) -> Check<Option<Stri
         &config,
         json!({
             "trace": trace, "entry": watched.start, "watch": root,
-            "symbol": watched.name, "limit": LIMIT,
+            "symbol": watched.name, "limit": LIMIT, "runtime": RUNTIME_CALLS,
             "anchor": anchor.start, "anchor_symbol": anchor.name,
             "owned": fixture.symbols.iter().map(|s| json!({
                 "key": s.key, "start": s.start, "end": s.end,
@@ -1207,6 +1218,14 @@ fn frame_transcript_validation_is_fail_closed() {
                 .push(json!({"pc": 9010}));
         }
         validate_trace(&fixture, "main-shim", &["main-shim"], &encode(&skipped))?;
+        for (name, taken) in [("wolf_rt::__wolf_rt_export_own", true), ("helper", false)] {
+            let mut other = skipped.clone();
+            other[1]["frames"][0]["name"] = json!(name);
+            let told = validate_trace(&fixture, "main-shim", &["main-shim"], &encode(&other));
+            if told.is_ok() != taken {
+                return Err(format!("a step out of {name}: {told:?}"));
+            }
+        }
         skipped[2]["pc"] = json!(408);
         skipped[2]["frames"][0]["pc"] = json!(408);
         if validate_trace(&fixture, "main-shim", &["main-shim"], &encode(&skipped)).is_ok() {
@@ -1306,7 +1325,7 @@ def drive(api):
                 # cannot silently skip owned instructions (it fails this row).
                 record('foreign', **callee)
                 name = (callee['frames'][0]['name'] or '').split('(')[0].rsplit('::', 1)[-1]
-                if name != '__wolf_rt_main_start':
+                if name not in config['runtime']:
                     raise RuntimeError('unapproved foreign step-out: ' + name)
                 api.finish()
                 resumed = api.snapshot(False)
