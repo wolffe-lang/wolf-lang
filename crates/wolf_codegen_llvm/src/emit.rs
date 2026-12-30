@@ -3485,6 +3485,40 @@ impl<'a> Fx<'a> {
         Ok(())
     }
 
+    /// The look after a call into C (`[conc.ffi.external]`, wolf-lang#1641):
+    /// one load of the runtime's count and a branch, and the runtime's call
+    /// only while a kill is in progress.
+    fn left_c(&mut self) -> Result<(), BackendError> {
+        use wolf_wir::midend::external::{FLAG, LEFT};
+        self.refuse_runtime(LEFT)?;
+        if self.cx.global_names.insert(FLAG.to_string()) {
+            self.cx
+                .globals
+                .push(format!("@\"{FLAG}\" = external global i32, align 4"));
+        }
+        self.ensure_decl(LEFT, format!("declare void @\"{LEFT}\"() cold nounwind"));
+        let (open, killed) = (self.tmp(), self.tmp());
+        let n = open.trim_start_matches('%').to_string();
+        let (leave, cont) = (format!("c_left.{n}"), format!("c_back.{n}"));
+        self.line(format!(
+            "  {open} = load atomic i32, ptr @\"{FLAG}\" monotonic, align 4"
+        ));
+        self.line(format!("  {killed} = icmp ne i32 {open}, 0"));
+        let cold = if self.cx.opts.strip_facts {
+            String::new()
+        } else {
+            format!(", !prof !{}", self.cx.prof_cold_first())
+        };
+        self.line(format!(
+            "  br i1 {killed}, label %{leave}, label %{cont}{cold}"
+        ));
+        self.cur = self.new_block(leave);
+        self.line(format!("  call void @\"{LEFT}\"()"));
+        self.line(format!("  br label %{cont}"));
+        self.cur = self.new_block(cont);
+        Ok(())
+    }
+
     /// Lower one call, executing the callee's ABI plan (tokens erased,
     /// small aggregates in registers, big ones through memory, error
     /// unions per `[abi.err.repr]`).
@@ -3495,6 +3529,9 @@ impl<'a> Fx<'a> {
         args: &[WValue],
         results: &[WValue],
     ) -> Result<(), BackendError> {
+        if callee == wolf_wir::midend::external::LEFT {
+            return self.left_c();
+        }
         // Resolve: module function → `c.*` membrane → runtime shim (by
         // prefix; its WIR sig is the machine truth once tokens erase)
         // → out-of-subset wolf function by mangled symbol → refusal.

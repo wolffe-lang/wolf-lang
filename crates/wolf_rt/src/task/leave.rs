@@ -65,6 +65,14 @@
 //! the kill lands runs on until its next such call: the clause's
 //! compute-bound half is the checkpoint story, recorded in `conc_abi.rs`.
 //!
+//! While C runs the program back nothing leaves (`[conc.ffi.external]`): its
+//! frames are never unwound (`[conc.cancel.c]`). C can enter the program
+//! through an exported function alone, so those count themselves
+//! ([`__wolf_rt_export_enter`], [`__wolf_rt_export_exit`]). The callback goes
+//! on, its waits answer as cancelled ones, and the task leaves when the
+//! outermost call into C has returned ([`__wolf_rt_c_left`], after every
+//! call into C, behind a look at one flag that the compiler writes inline).
+//!
 //! # Hosts
 //!
 //! x86-64 (System V: linux, macOS, freebsd; and windows' x64 convention)
@@ -110,6 +118,12 @@ struct Frame {
     open: Vec<*const ScopeInner>,
     /// The `when` depth at the entry.
     when_depth: u32,
+    /// The exported functions C has called and that have not returned
+    /// (`[conc.ffi.external]`): while there is one, C frames lie above the
+    /// entry and nothing leaves.
+    external: u32,
+    /// The next exported function is called by the program itself.
+    own_call: bool,
     prev: *mut Frame,
 }
 
@@ -126,20 +140,33 @@ thread_local! {
 /// proc entry), and the call must be made from a task's own runtime frame
 /// with nothing below it but the entry.
 pub(crate) unsafe fn run_compiled(entry: Entry, env: *mut c_void) -> i64 {
+    // SAFETY: the caller's contract, passed on.
+    unsafe { run_compiled_held(entry, env, false) }
+}
+
+/// [`run_compiled`] for a task that works for a caller C has called: with
+/// `held` it never leaves, as its caller does not (`[conc.cancel.c]`).
+///
+/// # Safety
+///
+/// As [`run_compiled`].
+pub(crate) unsafe fn run_compiled_held(entry: Entry, env: *mut c_void, held: bool) -> i64 {
     // A kill ends a Rust body by unwinding, and compiled frames cannot be
     // unwound. That way is off here, at the one entry to compiled code, so
     // no caller can forget it (wolf-lang#1641).
     // SAFETY: the caller's contract, passed on.
-    super::pool::suppress_kill_unwind(|| unsafe { run_entered(entry, env) })
+    super::pool::suppress_kill_unwind(|| unsafe { run_entered(entry, env, u32::from(held)) })
 }
 
-unsafe fn run_entered(entry: Entry, env: *mut c_void) -> i64 {
+unsafe fn run_entered(entry: Entry, env: *mut c_void, held: u32) -> i64 {
     let mut f = Frame {
         ctx: Ctx::ZERO,
         scope: super::pool::current_scope(),
         left: false,
         open: Vec::new(),
         when_depth: super::when::depth(),
+        external: held,
+        own_call: false,
         prev: CURRENT.with(Cell::get),
     };
     let fp: *mut Frame = &mut f;
@@ -197,6 +224,12 @@ unsafe fn leave_here_if_killed() {
         return;
     }
     // SAFETY: a live frame of this thread's running compiled task.
+    if unsafe { (*fp).external } != 0 {
+        // C frames lie between here and the entry: the task goes back to
+        // them, and leaves when the call into C has returned.
+        return;
+    }
+    // SAFETY: as above.
     let killed = unsafe { (*fp).scope.as_ref().is_some_and(|s| s.is_killed()) };
     if !killed || !arch::LEAVES {
         return;
@@ -206,6 +239,66 @@ unsafe fn leave_here_if_killed() {
         (*fp).left = true;
         arch::leave(&raw const (*fp).ctx, super::conc_abi::CANCEL_TAG)
     }
+}
+
+/// Whether the calling task runs a callback from C (`[conc.ffi.external]`).
+pub(crate) fn in_c() -> bool {
+    let fp = CURRENT.with(Cell::get);
+    // SAFETY: a live frame of this thread's running compiled task.
+    !fp.is_null() && unsafe { (*fp).external != 0 }
+}
+
+/// An exported function begins. When C called it, C frames now lie between
+/// here and the task's entry, and until [`__wolf_rt_export_exit`] nothing
+/// leaves the task, for a leave would discard them (`[conc.cancel.c]`).
+/// Answers what the exit takes back: 1, or 0 where the program itself
+/// called ([`__wolf_rt_export_own`]) and on a thread that runs no task.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_export_enter() -> i64 {
+    let fp = CURRENT.with(Cell::get);
+    if fp.is_null() {
+        return 0;
+    }
+    // SAFETY: a live frame of this thread's running compiled task.
+    unsafe {
+        if std::mem::take(&mut (*fp).own_call) {
+            return 0;
+        }
+        (*fp).external += 1;
+    }
+    1
+}
+
+/// An exported function returns: `counted` is its enter's answer.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_export_exit(counted: i64) {
+    let fp = CURRENT.with(Cell::get);
+    if counted != 0 && !fp.is_null() {
+        // SAFETY: as above; every counted enter has its exit.
+        unsafe { (*fp).external -= 1 };
+    }
+}
+
+/// The program calls its own exported function next: no C lies in between,
+/// and a killed task leaves there as anywhere.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_export_own() {
+    let fp = CURRENT.with(Cell::get);
+    if !fp.is_null() {
+        // SAFETY: as above.
+        unsafe { (*fp).own_call = true };
+    }
+}
+
+/// A call into C has returned, and some kill is in progress
+/// ([`super::scope::__wolf_rt_kills_open`], which compiled code reads itself):
+/// a task that was killed meanwhile leaves here, unless it is still in a
+/// callback from another call into C.
+#[cold]
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_c_left() {
+    // SAFETY: called by compiled code directly, as this shim's last step.
+    unsafe { leave_if_killed() };
 }
 
 /// Whether the calling thread runs a compiled task whose scope is killed
@@ -637,6 +730,131 @@ mod tests {
         assert_eq!(task::join(p), Ok(task::ProcExit::Killed));
         let t = CAME_BACK.load(std::sync::atomic::Ordering::SeqCst);
         assert_eq!(t, task::conc_abi::CANCEL_TAG);
+    }
+
+    /// wolf-lang#1641 (`[conc.cancel.c]`): in an exported function that C
+    /// called a killed task does not leave, however deep the calls nest, and
+    /// what the callback starts goes to its end. After the outermost call
+    /// into C it does.
+    #[test]
+    fn a_killed_task_leaves_when_the_outermost_c_call_returns() {
+        use super::super as task;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        if !arch::LEAVES {
+            return;
+        }
+        static SEEN: AtomicUsize = AtomicUsize::new(0);
+        fn waits() {
+            let ch = task::chan::__wolf_rt_chan_new(0);
+            let mut v = 0u64;
+            // SAFETY: a live channel and a writable word.
+            unsafe { task::chan::__wolf_rt_chan_recv(ch, &raw mut v) };
+        }
+        unsafe extern "C" fn child(_: *mut c_void) -> i64 {
+            waits();
+            SEEN.fetch_add(1, SeqCst);
+            0
+        }
+        unsafe extern "C" fn calls_c(_: *mut c_void) -> i64 {
+            let outer = __wolf_rt_export_enter();
+            waits();
+            assert_eq!(task::conc_abi::__wolf_rt_task_killed(), 0);
+            SEEN.fetch_add(10, SeqCst);
+            let inner = __wolf_rt_export_enter();
+            waits();
+            __wolf_rt_export_exit(inner);
+            __wolf_rt_c_left();
+            SEEN.fetch_add(100, SeqCst);
+            // SAFETY: a live scope, its own entry, no environment.
+            unsafe {
+                let s = task::__wolf_rt_scope_new(std::ptr::null(), 0);
+                task::__wolf_rt_scope_spawn(s, child, std::ptr::null_mut(), std::ptr::null(), 0);
+                task::__wolf_rt_scope_join_free(s);
+            }
+            SEEN.fetch_add(1000, SeqCst);
+            __wolf_rt_export_exit(outer);
+            __wolf_rt_c_left();
+            SEEN.fetch_add(10_000, SeqCst);
+            0
+        }
+        // SAFETY: an entry that takes no environment.
+        let p = unsafe {
+            task::__wolf_rt_proc_spawn_outcome(calls_c, std::ptr::null(), 0, std::ptr::null(), 0)
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(task::kill(p).is_ok());
+        assert_eq!(task::join(p), Ok(task::ProcExit::Killed));
+        assert_eq!(SEEN.load(SeqCst), 1111);
+    }
+
+    /// wolf-lang#1641: a kill counts as in progress while its proc can still
+    /// ask, and no longer: a program that kills procs all day does not pay
+    /// for the finished ones.
+    #[test]
+    fn a_kill_is_in_progress_until_its_proc_is_gone() {
+        use super::super as task;
+        use std::sync::Mutex;
+        use std::sync::atomic::Ordering::SeqCst;
+        use std::time::{Duration, Instant};
+        static SCOPE: Mutex<Option<Arc<ScopeInner>>> = Mutex::new(None);
+        unsafe extern "C" fn in_c(_: *mut c_void) -> i64 {
+            *SCOPE.lock().unwrap() = super::super::pool::current_scope();
+            // Held, as in a callback from C, so that the kill stays open.
+            let counted = __wolf_rt_export_enter();
+            std::thread::sleep(Duration::from_millis(400));
+            __wolf_rt_export_exit(counted);
+            __wolf_rt_c_left();
+            0
+        }
+        // SAFETY: an entry that takes no environment.
+        let p = unsafe {
+            task::__wolf_rt_proc_spawn_outcome(in_c, std::ptr::null(), 0, std::ptr::null(), 0)
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        let scope = SCOPE.lock().unwrap().clone().expect("the proc runs");
+        assert!(!scope.kill_open.load(SeqCst));
+        let killer = std::thread::spawn(move || task::kill(p).is_ok());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(scope.kill_open.load(SeqCst), "the proc is still in C");
+        assert!(super::super::scope::any_kill());
+        assert!(killer.join().unwrap());
+        let end = Instant::now() + Duration::from_secs(5);
+        while scope.kill_open.load(SeqCst) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!scope.kill_open.load(SeqCst), "the proc is gone");
+    }
+
+    /// wolf-lang#1641: the count of kills goes up before the scope's flag, so
+    /// a thread that has seen its kill never finds the count at 0.
+    #[test]
+    fn whoever_sees_its_kill_sees_the_count() {
+        use super::super::scope::any_kill;
+        use std::sync::mpsc;
+        let (give, take) = mpsc::channel::<Arc<ScopeInner>>();
+        let (done, seen) = mpsc::channel::<bool>();
+        let looker = std::thread::spawn(move || {
+            for scope in take {
+                while !scope.is_killed() {
+                    std::hint::spin_loop();
+                }
+                done.send(any_kill()).expect("the test listens");
+            }
+        });
+        let mut missed = 0;
+        for round in 0..20_000u32 {
+            let scope = ScopeInner::new("order", None);
+            give.send(scope.clone()).expect("the looker takes");
+            for _ in 0..round % 512 {
+                std::hint::spin_loop();
+            }
+            scope.kill();
+            missed += u32::from(!seen.recv().expect("the looker answers"));
+            scope.kill_over();
+        }
+        drop(give);
+        looker.join().unwrap();
+        assert_eq!(missed, 0, "a kill seen before its count");
     }
 
     /// wolf-lang#1641: a killed task that never parks still leaves at its

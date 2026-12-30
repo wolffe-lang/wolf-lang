@@ -54,7 +54,7 @@ use wolf_wir::types::{TypeData, TypeId};
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
 /// exits 1, the documented D30 process behavior for a `main` that
 /// returns an error value.
-pub const RT_SYMBOLS: [(&str, usize, bool); 323] = [
+pub const RT_SYMBOLS: [(&str, usize, bool); 327] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
@@ -608,6 +608,12 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 323] = [
     // size, out slot) -> failure tag.
     ("__wolf_rt_par32_map", 6, true),
     ("__wolf_rt_task_killed", 0, true),
+    // wolf-lang#1641 (`[conc.ffi.external]`): an exported function, and
+    // the way back from C (`wolf_wir::midend::external`).
+    ("__wolf_rt_export_enter", 0, true),
+    ("__wolf_rt_export_exit", 1, false),
+    ("__wolf_rt_export_own", 0, false),
+    ("__wolf_rt_c_left", 0, false),
     // s143 (#268): a proc body's `int` result, stashed by its entry
     // shim for `[conc.proc.exit]`'s `normal(value)`.
     ("__wolf_rt_task_value", 1, false),
@@ -3117,6 +3123,35 @@ impl<'a, 'b> Tx<'a, 'b> {
         Ok(())
     }
 
+    /// The look after a call into C (`[conc.ffi.external]`, wolf-lang#1641):
+    /// one load of the runtime's count and a branch, and the runtime's call
+    /// only while a kill is in progress.
+    fn left_c(&mut self) -> Result<(), BackendError> {
+        use wolf_wir::midend::external::{FLAG, LEFT};
+        let did = self
+            .om
+            .declare_data(FLAG, cranelift_module::Linkage::Import, true, false)
+            .map_err(|e| ice(e.to_string()))?;
+        let gv = self.om.declare_data_in_func(did, self.b.func);
+        let fref = self.rt_ref(LEFT)?;
+        let p = self.b.ins().symbol_value(ctypes::I64, gv);
+        let killed = self
+            .b
+            .ins()
+            .load(ctypes::I32, MemFlagsData::trusted(), p, 0);
+        let (leave, cont) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(leave);
+        let empty: [BlockArg; 0] = [];
+        self.b
+            .ins()
+            .brif(killed, leave, empty.iter(), cont, empty.iter());
+        self.b.switch_to_block(leave);
+        self.b.ins().call(fref, &[]);
+        self.b.ins().jump(cont, empty.iter());
+        self.b.switch_to_block(cont);
+        Ok(())
+    }
+
     /// Lower one call, executing the callee's ABI plan: tokens erased,
     /// small aggregates in registers, big ones through memory, error
     /// unions per `[abi.err.repr]`. The convention is the callee's:
@@ -3129,6 +3164,9 @@ impl<'a, 'b> Tx<'a, 'b> {
         args: &[wolf_wir::ir::Value],
         results: &[wolf_wir::ir::Value],
     ) -> Result<(), BackendError> {
+        if callee == wolf_wir::midend::external::LEFT {
+            return self.left_c();
+        }
         let cc = self.om.isa().default_call_conv();
         if let Some(fixed) = self.m.sigs[sig].variadic {
             check_variadic_target(self.om)?;

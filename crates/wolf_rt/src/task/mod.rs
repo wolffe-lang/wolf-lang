@@ -318,6 +318,7 @@ pub unsafe extern "C" fn __wolf_rt_scope_spawn(
         Body::C {
             entry,
             env: SendPtr(env),
+            held: leave::in_c(),
         },
     );
 }
@@ -404,6 +405,8 @@ pub unsafe extern "C" fn __wolf_rt_par32_map(
         return par_chunk(shim, rec, (sdata, selem), (odata, oelem), 0, n, &|| false);
     }
     let inner = ScopeInner::new("par", current_scope().as_ref());
+    // In a callback from C a killed proc's `par` still answers, and whole.
+    let held = leave::in_c();
     let (base, extra) = (n / k, n % k);
     let mut lo = 0;
     for c in 0..k {
@@ -422,12 +425,13 @@ pub unsafe extern "C" fn __wolf_rt_par32_map(
                     lo,
                     hi,
                     ctx,
+                    held,
                 };
                 // Entered as every compiled task is (wolf-lang#1641): a
                 // killed element leaves at its park.
                 // SAFETY: `part` outlives the call, and nothing lies
                 // between this frame and the entry.
-                let t = unsafe { leave::run_compiled(run_part, (&raw mut part).cast()) };
+                let t = unsafe { leave::run_compiled_held(run_part, (&raw mut part).cast(), held) };
                 if t == 0 {
                     scope::ExitReason::Normal
                 } else if t == CANCEL_TAG && ctx.scope.is_killed() {
@@ -461,6 +465,7 @@ struct Part<'a> {
     lo: usize,
     hi: usize,
     ctx: &'a TaskCtx,
+    held: bool,
 }
 
 /// The entry [`leave::run_compiled`] enters for one part. A leave discards
@@ -472,7 +477,7 @@ unsafe extern "C" fn run_part(env: *mut c_void) -> i64 {
         // A sibling's failure or a kill, after which nobody reads the
         // result. An enclosing cancellation is not one (`[conc.task.par.fail]`):
         // the `par` still answers, and with every element computed.
-        p.ctx.scope.has_failed() || p.ctx.scope.is_killed()
+        p.ctx.scope.has_failed() || (p.ctx.scope.is_killed() && !p.held)
     })
 }
 

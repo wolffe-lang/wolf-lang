@@ -769,6 +769,7 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
     exit_seam::pause(exit_seam::At::LastAct);
     // The last act (`[os.proc.fork]`): the proc's own live count goes,
     // after the free, the publish and the delivery, in either order.
+    proc.scope.kill_over();
     super::scope::release_live();
 }
 
@@ -1908,6 +1909,73 @@ mod tests {
             Ok(ProcExit::Killed),
             "the owed proc must end before the fault is delivered"
         );
+    }
+
+    /// wolf-lang#1641: the count of the kills in progress comes down again
+    /// however a killed proc ends, or every call into C and every file call
+    /// would pay for that proc for ever.
+    #[test]
+    fn a_kill_is_over_however_the_proc_ends() {
+        type Way = (&'static str, fn(&TaskCtx) -> ProcOutcome);
+        type Seen = Mutex<Vec<(&'static str, Arc<ScopeInner>)>>;
+        fn until_killed(ctx: &TaskCtx) {
+            while !ctx.scope.is_killed() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        fn breach() -> ProcOutcome {
+            let h = native::__wolf_rt_region_new();
+            // SAFETY: fresh live handle, proc-owned.
+            unsafe { native::__wolf_rt_region_set_cap(h, -1) };
+            unreachable!("a negative cap traps");
+        }
+        let ways: [Way; 5] = [
+            ("waits", |_| {
+                let _ = Chan::new(0).recv();
+                ProcOutcome::Value(0)
+            }),
+            ("answers all the same", |ctx| {
+                until_killed(ctx);
+                ProcOutcome::Value(3)
+            }),
+            ("panics", |ctx| {
+                until_killed(ctx);
+                panic!("killed, and then this");
+            }),
+            ("faults after the kill", |ctx| {
+                until_killed(ctx);
+                breach()
+            }),
+            ("faults by itself", |_| breach()),
+        ];
+        let scopes: Arc<Seen> = Arc::default();
+        for (name, body) in ways {
+            let (seen, ready) = (scopes.clone(), Chan::new(1));
+            let tell = ready.clone();
+            let p = spawn_proc(name, move |ctx| {
+                seen.lock().unwrap().push((name, ctx.scope.clone()));
+                tell.send(1).expect("the test listens");
+                body(ctx)
+            });
+            ready.recv().expect("the proc runs");
+            // Twice, and once more when it is gone: none may count twice.
+            let _ = kill(p);
+            let _ = kill(p);
+            let _ = join(p);
+            let _ = kill(p);
+        }
+        let end = Instant::now() + Duration::from_secs(5);
+        let open = || -> Vec<&str> {
+            let all = scopes.lock().unwrap();
+            assert_eq!(all.len(), 5);
+            assert!(all.iter().all(|(_, s)| s.is_killed()));
+            let still = all.iter().filter(|(_, s)| s.kill_open.load(SeqCst));
+            still.map(|&(n, _)| n).collect()
+        };
+        while !open().is_empty() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(open(), Vec::<&str>::new(), "kills still counted");
     }
 
     /// An owed proc that exits drops its record: a proc that spawns and

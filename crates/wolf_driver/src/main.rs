@@ -1645,6 +1645,12 @@ fn compile_native_inner(
             std::process::exit(2);
         }
     };
+    // wolf-lang#1641 (`[conc.ffi.external]`): the runtime is told when C runs
+    // the program back, so that a killed task leaves after the call into C
+    // and never past its frames. A freestanding program has no kill.
+    if !target.is_freestanding() {
+        wolf_wir::midend::external::mark(&mut module);
+    }
     // `[abi.target.none]`: a freestanding object has no `main` shim — its
     // entry is whatever `export fn` the boot code calls, and `main` (if
     // any) is an ordinary function.

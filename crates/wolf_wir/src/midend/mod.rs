@@ -48,6 +48,7 @@ pub mod cluster;
 mod coalesce;
 mod compact;
 pub mod dedup;
+pub mod external;
 mod hdrprom;
 mod inline;
 pub mod instrument;

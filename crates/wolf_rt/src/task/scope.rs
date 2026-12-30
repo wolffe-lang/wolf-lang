@@ -143,6 +143,8 @@ pub struct ScopeInner {
     /// the scope — not the proc — so the channel/when blocking paths
     /// need no proc-layer linkage.
     killed: AtomicBool,
+    /// Counted in [`__wolf_rt_kills_open`].
+    pub(super) kill_open: AtomicBool,
     state: Mutex<ScopeState>,
     cv: Condvar,
     /// Task capture records the runtime copied at the spawn seam
@@ -186,15 +188,32 @@ pub(crate) fn release_live() {
 /// (a binary that never opens a scope never touches it).
 static REGISTRY: OnceLock<Mutex<Vec<Weak<ScopeInner>>>> = OnceLock::new();
 
-/// Whether this process has ever killed a scope: what every call that lets
-/// a killed task leave asks first, so a program that kills nothing pays one
-/// load and a branch there and never walks a scope chain (wolf-lang#1641).
-/// It is set before the scope's own flag, so whoever sees that sees this.
-static ANY_KILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The kills in progress: up at a scope's kill, down when nothing can ask
+/// that scope any more, at the end of its proc's exit sequence. Every call
+/// that lets a killed task leave asks this first, so a program pays one load
+/// and a branch there while nobody is being killed, and never walks a scope
+/// chain (wolf-lang#1641). Compiled code reads the word by its name after a
+/// call into C, as a plain load.
+///
+/// **A look that comes too early loses nothing.** The count goes up before
+/// the scope's own flag, so a task that has learned of its kill by waiting
+/// sees the count too. One that has not may read an old 0 and go on: the
+/// count stays up until that very task has ended, and its next look, at the
+/// next wait, print, file call or return from C, finds it.
+#[unsafe(no_mangle)]
+#[allow(non_upper_case_globals)] // a linker symbol
+pub static __wolf_rt_kills_open: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
 
 #[inline]
 pub(crate) fn any_kill() -> bool {
-    ANY_KILL.load(SeqCst)
+    __wolf_rt_kills_open.load(SeqCst) != 0
+}
+
+impl Drop for ScopeInner {
+    fn drop(&mut self) {
+        self.kill_over();
+    }
 }
 
 impl ScopeInner {
@@ -219,6 +238,7 @@ impl ScopeInner {
             proc_scope,
             cancelled: AtomicBool::new(false),
             killed: AtomicBool::new(false),
+            kill_open: AtomicBool::new(false),
             state: Mutex::new(ScopeState {
                 live: 0,
                 first_fail: None,
@@ -304,9 +324,19 @@ impl ScopeInner {
     /// the proc layer calls this — there is no task-level kill in the
     /// language.
     pub fn kill(&self) {
-        ANY_KILL.store(true, SeqCst);
+        if !self.kill_open.swap(true, SeqCst) {
+            __wolf_rt_kills_open.fetch_add(1, SeqCst);
+        }
         self.killed.store(true, SeqCst);
         self.cancel();
+    }
+
+    /// The scope's tasks have all ended: its kill, if there was one, is no
+    /// longer in progress.
+    pub(crate) fn kill_over(&self) {
+        if self.kill_open.swap(false, SeqCst) {
+            __wolf_rt_kills_open.fetch_sub(1, SeqCst);
+        }
     }
 
     /// Killed, directly or through an enclosing scope (kill reaches

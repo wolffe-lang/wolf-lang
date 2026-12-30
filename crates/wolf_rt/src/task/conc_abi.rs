@@ -87,6 +87,11 @@ pub extern "C" fn __wolf_rt_task_value(value: i64) {
 /// entered on this thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wolf_rt_task_killed() -> i8 {
+    if super::leave::in_c() {
+        // A callback from C is not cut short: C gets its answer first
+        // (`[conc.cancel.c]`), and the task leaves after it.
+        return 0;
+    }
     if super::leave::in_killed_compiled_task() {
         // SAFETY: called by compiled code directly; this frame holds
         // nothing to drop.

@@ -68,6 +68,9 @@ pub enum Body {
         entry: unsafe extern "C" fn(*mut core::ffi::c_void) -> i64,
         /// The moved closure environment.
         env: SendPtr,
+        /// Spawned in a callback from C, whose frames wait for it: it does
+        /// not leave when it is killed (`[conc.cancel.c]`).
+        held: bool,
     },
 }
 
@@ -888,11 +891,11 @@ fn run_task(task: Box<Task>) {
                         Err(_) => ExitReason::Panicked,
                     }
                 }
-                Body::C { entry, env } => {
+                Body::C { entry, env, held } => {
                     // SAFETY: codegen's contract — `entry` is the lowered
                     // task body, `env` its moved environment. Entered so that
                     // a killed task can leave at its park (wolf-lang#896, #683).
-                    let tag = unsafe { super::leave::run_compiled(entry, env.0) };
+                    let tag = unsafe { super::leave::run_compiled_held(entry, env.0, held) };
                     if tag == 0 {
                         ExitReason::Normal
                     } else if tag == super::conc_abi::CANCEL_TAG {
