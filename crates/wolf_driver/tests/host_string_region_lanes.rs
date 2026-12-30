@@ -34,11 +34,12 @@ fn stage(name: &str, lane: &str) -> (PathBuf, PathBuf) {
     // The rows keep their scratch files under `target/`, as the corpus does.
     std::fs::create_dir_all(dir.join("target")).expect("scratch target");
     let entry = dir.join("main.lu");
-    if name == "host_env_inherited" {
-        std::fs::write(&entry, INHERITED).expect("stage inherited row");
+    let text = if name == "host_env_inherited" {
+        INHERITED.to_string()
     } else {
-        std::fs::copy(corpus.join(format!("{name}.lu")), &entry).expect("stage corpus row");
-    }
+        std::fs::read_to_string(corpus.join(format!("{name}.lu"))).expect("read corpus row")
+    };
+    std::fs::write(&entry, text).expect("stage row");
     (dir, entry)
 }
 
@@ -147,10 +148,6 @@ fn run_everywhere(rows: &[(&str, Want)], env: &[(&str, &str)]) {
             let exe = dir.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
             let out = build(&entry, &dir, &exe, release, false);
             if lane_exit::skipped(&out, tier, "wolf build") {
-                eprintln!(
-                    "SKIP: {name} {tier}: {}",
-                    String::from_utf8_lossy(&out.stderr)
-                );
                 continue;
             }
             if !out.status.success() {
