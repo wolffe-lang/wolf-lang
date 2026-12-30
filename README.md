@@ -46,11 +46,15 @@ installs the same two ways (`lupin`, `lupin-bin`).
 
 ## What runs today
 
-The current release is v0.2.49, under the codename wolfgang. See the
-[0.2.49 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.49.md)
-for nonblocking TCP connects, the checked machine’s shadow ledger,
-region lifetime changes and platform fixes. Wolf 0.2.49 pairs with
-lupin 0.1.64 and the same bundled standard library.
+The current release is v0.2.50, under the codename wolfgang. See the
+[0.2.50 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.50.md)
+for faster release builds of large programs, cheaper program starts on
+Linux, safe kills and cancels inside `par`, `wolf build --static`, and the
+faults that are known. Wolf 0.2.50 pairs with lupin 0.1.64 and the same
+bundled standard library.
+The [0.2.49 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.49.md)
+covers nonblocking TCP connects, the checked machine’s shadow ledger and
+region lifetime changes.
 The [0.2.48 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.48.md)
 covers faster release compilation and `os_setpriority_pid`.
 The [0.2.47 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.47.md)
@@ -97,6 +101,11 @@ every function it optimizes. On one large unit of the PAX kernel, the
 compile up to the release tier's LLVM IR took 696.0 s with 0.2.47 and
 108.2 s with 0.2.48's source, one run each on the same Linux host; the
 emitted IR was identical. Inlining is now most of what remains.
+
+From 0.2.50, `wolf build --static` on Linux x86-64 links with musl and makes
+a program that is one file and loads no library. It is off by default, and it
+refuses `import c` and inline C. See
+[`docs/cli.md`](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/cli.md).
 
 There are two compilation tiers. `wolf build` and `wolf run` compile
 `.lu` source to native machine code through the compiler's own backend,
