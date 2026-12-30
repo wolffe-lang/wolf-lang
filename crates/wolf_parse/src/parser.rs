@@ -133,6 +133,12 @@ pub(crate) struct Parser<'a> {
     /// — a struct body that lost its header reads as a block whose every
     /// field line is a broken statement, one wreck (s203).
     pub(crate) in_stray_block: bool,
+    /// Inside a string's hole: how many reports there were when its
+    /// current statement began. One broken hole is one report. A hole that
+    /// stays open reads the rest of its string as code, where every later
+    /// `{x:e}` is a block with a broken statement. A terminator, the end
+    /// of a line or a `;` in a block inside the hole, starts anew.
+    hole_line: Option<usize>,
     stray_miss_reported: bool,
 }
 
@@ -178,6 +184,7 @@ impl<'a> Parser<'a> {
             arm_error_reported: false,
             damage: 0,
             in_stray_block: false,
+            hole_line: None,
             stray_miss_reported: false,
             line_end_fold_once: false,
             assign_error_reported: false,
@@ -420,6 +427,9 @@ impl<'a> Parser<'a> {
                 }
                 self.line_end_fold_once = false;
                 self.assign_error_reported = false;
+                if self.hole_line.is_some() {
+                    self.hole_line = Some(self.diags.len());
+                }
             }
             TokenKind::Punct(p @ (Punct::LParen | Punct::LBracket | Punct::LBrace)) => {
                 self.frames.push(p);
@@ -483,6 +493,9 @@ impl<'a> Parser<'a> {
             self.line_end_fold_once = false;
             return;
         }
+        if self.hole_reported() {
+            return;
+        }
         if self.term_suppressed() {
             // A cascade of an earlier delimiter wreck: fold.
             if self.suppressed_miss_reported {
@@ -501,6 +514,21 @@ impl<'a> Parser<'a> {
             self.here(),
             format!("expected the line to end after the {what}"),
         );
+    }
+
+    /// Enter a string's hole; its caller hands the answer to
+    /// [`Self::hole_exit`].
+    pub(crate) fn hole_enter(&mut self) -> Option<usize> {
+        self.hole_line.replace(self.diags.len())
+    }
+
+    pub(crate) fn hole_exit(&mut self, outer: Option<usize>) {
+        self.hole_line = outer;
+    }
+
+    /// Has this statement of the hole reported already?
+    pub(crate) fn hole_reported(&self) -> bool {
+        self.hole_line.is_some_and(|from| self.diags.len() > from)
     }
 
     /// Enter a stray block's fold: clear its one-shot and hand back the

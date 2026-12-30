@@ -1540,6 +1540,7 @@ fn string_expr(p: &mut Parser<'_>, ctx: Ctx) -> CompletedMarker {
 fn interp(p: &mut Parser<'_>, ctx: Ctx) {
     let m = p.start();
     p.bump(); // InterpOpen
+    let outer = p.hole_enter();
     let expr_ok = expr_bp(p, 0, ctx).is_some();
     if !expr_ok {
         p.error(
@@ -1565,10 +1566,15 @@ fn interp(p: &mut Parser<'_>, ctx: Ctx) {
         p.bump();
     } else {
         // One report per broken interpolation: the failed-expression
-        // diagnostic already covers the junk case, and the per-line
-        // fold covers a wrecked interpolation payload.
+        // diagnostic already covers the junk case, and what a wrecked
+        // payload reported covers the missing `}` too.
         if expr_ok {
-            p.arg_list_error(p.here(), "expected `}` to close the interpolation");
+            if p.hole_reported() {
+                // An argument list round the string is in the same wreck.
+                p.arg_error_reported = true;
+            } else {
+                p.arg_list_error(p.here(), "expected `}` to close the interpolation");
+            }
         }
         p.recover_to_interp_close();
         if p.at(TokenKind::InterpClose) {
@@ -1577,6 +1583,7 @@ fn interp(p: &mut Parser<'_>, ctx: Ctx) {
             p.missing();
         }
     }
+    p.hole_exit(outer);
     m.complete(p, SyntaxKind::Interp);
 }
 

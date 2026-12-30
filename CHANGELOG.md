@@ -16,6 +16,12 @@ how to call it. The same applies to other imported functions (#1618).
   errors come first and warnings take the places that are left. The last
   line says how many of each are not shown. `--error-limit=0` still shows
   every report in source order.
+- **One broken hole in a string is reported once** (#1653). In
+  `print("{ { :.2}|{x:e}|{x:E}")` the first hole never closes, and the rest
+  of the string was read as code, so each later hole added an error of its
+  own. Now the number no longer grows with the string: the hole goes wrong
+  at the first `:`, the `(` is open, and the string never closes, which is
+  still said twice. Mistakes in separate holes still each get a report.
 - **On Linux, starting a program no longer copies this process**
   (#1578, `[os.proc.start]`), whichever of the six calls starts it, whatever
   it asks, and with any C library, in a statically linked program too. The
