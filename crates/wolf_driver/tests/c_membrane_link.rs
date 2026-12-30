@@ -321,3 +321,28 @@ fn a_killed_task_leaves_after_c_has_returned() {
         assert_eq!(code, 0, "the {tier} tier's exit status");
     }
 }
+
+/// `[abi.c.panic]`: a fault in a callback from C ends the process, also when
+/// a proc runs it. The program never gets to say that C still holds
+/// something.
+#[test]
+fn a_fault_in_a_callback_ends_the_process() {
+    if cfg!(windows) {
+        lane_exit::absent(
+            lane_exit::Scope::Whole,
+            "unix",
+            "the C-membrane link witness is unix-shaped (win64 is s60a's bring-up)",
+        );
+        return;
+    }
+    rt_staticlib();
+    for tier in ["native", "release"] {
+        let dir = scratch(&format!("callback-fault-{tier}"));
+        let Some(objs) = wolf_objects(&fixture("callback_fault.lu"), tier, &dir) else {
+            continue;
+        };
+        let (code, stdout) = link_and_run(&objs, &fixture("callback_kill_callee.c"), &dir);
+        assert_eq!(stdout, "", "the {tier} tier ([abi.c.panic])");
+        assert_ne!(code, 0, "the {tier} tier's exit status");
+    }
+}

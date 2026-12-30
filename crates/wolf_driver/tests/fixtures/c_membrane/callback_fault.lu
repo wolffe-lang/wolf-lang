@@ -1,0 +1,33 @@
+//! member: false
+//! `[abi.c.panic]`: a fault that reaches an exported function ends the
+//! process, also inside a proc. Contained there, it would leave C with what
+//! it holds for good. The C half is `callback_kill_callee.c`.
+
+extern "c" fn kc_with(kind: i32)
+extern "c" fn kc_held() -> i32
+
+export fn kx_back(kind: i32) -> i64 {
+    let xs = [1, 2, 3]
+    xs[kind as int] as i64
+}
+
+fn work() -> int {
+    // # Safety: `kc_with` takes a number and calls `kx_back`.
+    unsafe { kc_with(9) }
+    0
+}
+
+fn main() -> int {
+    let w = spawn proc work()
+    var how = "normal"
+    let _v = w.join() else |e| match e {
+        killed => { how = "killed"; 0 },
+        cancelled => { how = "cancelled"; 0 },
+        error => { how = "error"; 0 },
+        fault => { how = "fault"; 0 },
+    }
+    // # Safety: `kc_held` reads one number.
+    let held = unsafe { kc_held() }
+    print("join: {how}; C holds {held as int}")
+    0
+}
