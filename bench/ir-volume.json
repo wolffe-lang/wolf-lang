@@ -1586,9 +1586,9 @@
       "ratio": 0.947
     },
     "corpus/memory/list_elem_copy_loop.lu": {
-      "midend": 95,
+      "midend": 127,
       "naive": 133,
-      "ratio": 0.714
+      "ratio": 0.955
     },
     "corpus/memory/list_mixed_width_struct.lu": {
       "midend": 90,
@@ -1795,6 +1795,36 @@
       "naive": 165,
       "ratio": 0.988
     },
+    "corpus/memory/offset_index_count_max.lu": {
+      "midend": 121,
+      "naive": 90,
+      "ratio": 1.344
+    },
+    "corpus/memory/offset_index_near_max.lu": {
+      "midend": 110,
+      "naive": 79,
+      "ratio": 1.392
+    },
+    "corpus/memory/offset_index_negative.lu": {
+      "midend": 110,
+      "naive": 79,
+      "ratio": 1.392
+    },
+    "corpus/memory/offset_index_one_past.lu": {
+      "midend": 110,
+      "naive": 86,
+      "ratio": 1.279
+    },
+    "corpus/memory/offset_index_overflow.lu": {
+      "midend": 110,
+      "naive": 79,
+      "ratio": 1.392
+    },
+    "corpus/memory/offset_index_part.lu": {
+      "midend": 378,
+      "naive": 255,
+      "ratio": 1.482
+    },
     "corpus/memory/oob_bounds.lu": {
       "midend": 34,
       "naive": 34,
@@ -1871,9 +1901,9 @@
       "ratio": 1.158
     },
     "corpus/memory/push_grow_nested_guarded_index.lu": {
-      "midend": 379,
+      "midend": 386,
       "naive": 334,
-      "ratio": 1.135
+      "ratio": 1.156
     },
     "corpus/memory/raw_aligned_control.lu": {
       "midend": 62,
