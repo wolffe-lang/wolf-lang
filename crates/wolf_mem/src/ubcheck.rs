@@ -15540,6 +15540,32 @@ impl<'t> Machine<'t> {
                     _ => self.refuse("a float bits call on another type", e.span),
                 };
             }
+            // `[type.wrap.wide]` (wolf-lang#1666): the exact product of two
+            // `u64` bit patterns, as the pair (low, high).
+            "u64_mul_wide" => {
+                let ops: Vec<&GreenNode> = d
+                    .args()
+                    .into_iter()
+                    .flat_map(|l| l.args())
+                    .filter_map(Arg::value)
+                    .collect();
+                let &[a_node, b_node] = &ops[..] else {
+                    return self.refuse("`u64_mul_wide` without exactly two operands", e.span);
+                };
+                let a = val!(self.eval(a_node));
+                let b = val!(self.eval(b_node));
+                let (Value::Int(a), Value::Int(b)) = (a, b) else {
+                    return self.refuse("`u64_mul_wide` on another type", e.span);
+                };
+                let product = u128::from(a as u64) * u128::from(b as u64);
+                let mut fields = payload_capacity!(2);
+                for (name, half) in [("0", product as i64), ("1", (product >> 64) as i64)] {
+                    push_payload!(fields, (name.to_string(), Value::Int(half)));
+                }
+                return Ok(Flow::Val(Value::Struct {
+                    fields: fields.into(),
+                }));
+            }
             "print" | "print_raw" | "eprint" | "eprint_raw" => {
                 let mut out = String::new();
                 for a in d.args().into_iter().flat_map(|l| l.args()) {
