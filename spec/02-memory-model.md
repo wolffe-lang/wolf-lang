@@ -1947,9 +1947,11 @@ the C-style pointer arithmetic and two-phase patterns SB rejects.
   `uint` under `[type.numlit.cast.narrow]` (kept in range, `overflow`
   outside). Prefix `*p` is `p[0]`, as a read and as a place (`*p = v`,
   `*p op= v`), under the same ring (E1301); `*` on anything but a `*T`
-  is E0409. The checked machine's addresses are its own (allocation
-  bases at a fixed stride), so output that prints an address is
-  machine-specific; offsets, differences and round trips agree.
+  is E0409. The checked machine's addresses are its own: each
+  allocation has a range that no other shares or touches, its
+  one-past-the-end address included, and starts at a multiple of 65,536.
+  So output that prints an address is machine-specific; offsets,
+  differences and round trips agree.
   Witnesses: `memory/prov_cast_round_trip.lu`,
   `memory/prov_expose_round_trip.lu`, `memory/prov_addr_with_addr.lu`,
   `memory/prov_is_null.lu`, `memory/prov_narrow_cast.lu`,
