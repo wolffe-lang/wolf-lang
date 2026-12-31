@@ -1851,6 +1851,19 @@ reaches them. wolf-lang#154 is the book's filing of the same gap.)
   and the book print it. A program that wants its own method on a
   `List` writes a trait and `impl`s it, and step (3) finds it.
 
+- `[type.method.once]` (#1682) **A type gets a method of one name from one
+  `impl`.** Two functions of one name in inherent `impl` blocks, with or
+  without `self`, are refused with **E0515** when some type fits both
+  headers. Two `impl Point` blocks that each define `score` are refused,
+  and so is `impl[T] Box[T]` beside `impl Box[bool]`: `Box[bool]` fits
+  both. The rule is the one traits have (E0506). The headers alone decide:
+  bounds do not separate two blocks, the narrower one does not win, and
+  the order in the source means nothing. The error does not wait for a
+  call. Blocks that no type fits together, as `impl Box[Meters]` and
+  `impl Box[Feet]`, may both define `score`, and each value runs its own.
+  Files: `traits/method_disjoint.lu`; refused: `traits/method_twice.lu`,
+  `traits/method_twice_blanket.lu`.
+
 - `[type.method.root]` **The home module comes from the std root.** It
   is loaded from the std root, the same tree `use std.list` reads: the
   configured std (`--std-root`, then `WOLF_STD`, then a `std` path
