@@ -401,8 +401,9 @@ defines one of them itself, it was written for an older pin.
   `os_euid` `os_exec` `os_fork` `os_getpriority` `os_gid` `os_groups`
   `os_hostname` `os_isatty` `os_name` `os_pgid` `os_pid` `os_pipe` `os_ppid`
   `os_proc_pid` `os_set_core_limit` `os_set_ids` `os_set_pgid`
-  `os_setpriority` `os_setsid` `os_sid` `os_spawn_env` `os_spawn_fds`
-  `os_spawn_job` `os_spawn_session` `os_subreaper` `os_subreaper_set`
+  `os_setpriority` `os_setsid` `os_sid` `os_sid_of` `os_spawn_env`
+  `os_spawn_fds` `os_spawn_job` `os_spawn_session` `os_subreaper`
+  `os_subreaper_set`
   `os_uid` `os_umask` `os_wait_adopted_poll` `os_wait_poll`
   `os_wait_poll_core` `os_wait_status` `os_wait_status_core`
 - Waiting: `os_ready_close` `os_ready_open` `os_ready_set` `os_ready_wait`
@@ -1300,6 +1301,12 @@ not use tasks for I/O. They wait in one place for whatever is ready:
   say how much; `fs_set_nonblock` makes a handle non-blocking.
 - `os_term_open_pty`, `os_spawn_session` and `os_setsid` give a program a
   pseudo-terminal and a child in a session of its own.
+- `os_sid_of(pid)` is the session of a process you hold only the id of, such
+  as the one `net_peer_cred` names. An id of 0 or below is `not_found`, never
+  yourself. `unsupported` means that the host cannot name that process's
+  session, so an answer you get is always above 0 and safe to compare. On
+  macOS a process that has ended is `not_found` at once; on Linux it is
+  answered until its parent has waited for it.
 - `net_connect_within(addr, within_ms)` dials as `net_connect` does, or
   answers `timeout` once the budget is spent. One budget covers every
   address the name resolves to; a budget of zero or less is `invalid`.
