@@ -20,6 +20,17 @@
   literal was refused in a region block, and one named `str_from_utf8` that
   answers a part of its argument could hand out text its region had freed,
   with no error.
+- **On the checked machine, large C blocks no longer share addresses**
+  (#1524). A block from `c.malloc` or `c.calloc` got 65,536 addresses,
+  whatever its size, so the next block began inside a longer one. Through
+  an address kept as an integer, a write to one block then changed the
+  other without a word, or a correct program was reported as undefined
+  behaviour. Now every block has a range of its own that touches no other.
+  The address one past a block's end belongs to that block, a block of
+  0 bytes can be freed through an integer, and finding the block at an
+  address no longer reads every block before it. A program that prints an
+  address prints another one only for a block that comes after one of more
+  than 65,534 bytes.
 
 ## 0.2.50 — 2026-12-31
 
