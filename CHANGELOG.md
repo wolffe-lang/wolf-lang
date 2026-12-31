@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **If your program reads a variable or a file with `env_get` or
+  `fs_read_text` inside a `region` block and keeps the text after the block,
+  it no longer compiles: write `kept = copy (text)` where you store it
+  outside, or `copy region { ... }` when the text is the block's own value**
+  (#374, `[mem.region.host]`). The error is E1010. It names the call and
+  shows which of the two fits. A call with an `else` goes inside the
+  parentheses as a whole: `kept = copy (env_get("HOME") else "")`. The text
+  used to stay until the program ended, whatever region was open, so a loop
+  that read a file in a `region` block grew with every pass. Now it belongs
+  to the region and is freed with it. It also counts against the region's
+  `cap:`, so a program that reads a text inside a capped region can now trap
+  `alloc-contract` where it did not before: raise the cap, or read the text
+  outside the region. Outside a region nothing changes.
+- **A function of your own that has a builtin's name is judged by its own
+  body** (#1654, `[mem.region.escape]`). One named `os_cwd` that answers a
+  literal was refused in a region block, and one named `str_from_utf8` that
+  answers a part of its argument could hand out text its region had freed,
+  with no error.
+
 ## 0.2.50 — 2026-12-31
 
 Release builds of large programs are much faster, and starting a program on
