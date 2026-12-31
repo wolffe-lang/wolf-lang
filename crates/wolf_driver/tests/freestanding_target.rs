@@ -197,6 +197,14 @@ fn native_objects_import_the_hook_list_and_nothing_else_on_every_host() {
     assert_step2_symbols(&build_obj(&w, "native"), &[]);
 }
 
+/// `[type.wrap.wide]`: a kernel that multiplies builds on every host and
+/// imports no helper for the product.
+#[test]
+fn a_wide_product_builds_for_a_kernel() {
+    let k = staged("native_kmain_product", "kmain_product.lu");
+    assert_step2_symbols(&build_obj(&k, "native"), &[]);
+}
+
 /// `[abi.target.none.hooks]`: on a hosted target `wolf_trap` is the
 /// runtime's own report-and-exit (a link-time alias of the sited
 /// reporter, made for a program that imports the hook), so a hosted
@@ -1545,6 +1553,27 @@ mod linux_x86_64 {
             exe.display(),
             text(&r.stderr)
         );
+    }
+
+    /// `[type.wrap.wide]`: linked with no libc and no runtime, the products
+    /// are Python's.
+    #[test]
+    fn linked_without_libc_a_kernel_has_both_halves() {
+        for tier in ["native", "release"] {
+            let k = staged(&format!("run_product_{tier}"), "kmain_product.lu");
+            let dir = k.parent().unwrap();
+            let obj = build_obj(&k, tier);
+            assert_step2_symbols(&obj, &[]);
+            let (start, stub) = stubs(dir);
+            let exe = dir.join("kmain_product.elf");
+            link(&[&start, &stub, &obj], &exe);
+            let out = tool(exe.to_str().unwrap(), &[]);
+            assert_eq!(
+                out.status.code(),
+                Some(33),
+                "{tier}: 1 is a wrong low half, 2 a wrong high one"
+            );
+        }
     }
 
     #[test]

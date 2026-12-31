@@ -1,0 +1,27 @@
+// `[type.wrap.wide]` in a kernel: a thousand seeded products, the low and
+// the high halves folded into a digest each. The two digests are Python's,
+// from the same seed. 33 when both agree, 1 for the low, 2 for the high.
+fn step(s: wrapping[u64]) -> wrapping[u64] {
+    var t = s ^ (s << 13)
+    t = t ^ (t >> 7)
+    t ^ (t << 17)
+}
+
+export fn kmain() -> i64 {
+    let prime: wrapping[u64] = 0x100000001b3
+    var s: wrapping[u64] = 0x9e3779b97f4a7c15
+    var lows: wrapping[u64] = 0
+    var highs: wrapping[u64] = 0
+    var i = 0
+    while i < 1000 {
+        let a = step(s)
+        s = step(a)
+        let (low, high) = u64_mul_wide(a, s)
+        lows = (lows ^ low) * prime
+        highs = (highs ^ high) * prime
+        i += 1
+    }
+    if lows != 0x8ad577b10068a126 { return 1 }
+    if highs != 0xb2e2d87be0561c55 { return 2 }
+    33
+}
