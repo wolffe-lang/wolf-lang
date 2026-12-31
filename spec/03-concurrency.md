@@ -373,7 +373,8 @@ premise by construction.
   receives signals (`wolf-signal`), one that waits for sockets
   (`wolf-reactor`), one for each name lookup (`wolf-resolve`), on macOS
   one for an open that may wait for a FIFO's other end (`wolf-open`),
-  and those that tasks run on (`wolf-worker`), while they do the
+  one that ends the program after a linked death (`wolf-root-end`,
+  `[conc.proc.root]`), and those that tasks run on (`wolf-worker`), while they do the
   runtime's work and not a task's. The checked machine starts one for
   each name lookup and one for each dial (`wolf-checked-resolve`,
   `wolf-checked-dial`). Only a fault of the runtime itself can panic
@@ -640,8 +641,10 @@ premise by construction.
   task and for each part of an `xs.par(f)`, one inside another too. A
   task that computes and makes no such call runs until it does.
   While C runs the program back, the task goes on until its call into C has
-  returned (`[conc.cancel.c]`), so a callback that never ends keeps the kill
-  waiting for as long.
+  returned (`[conc.cancel.c]`), so a callback that never ends keeps an
+  ordinary kill waiting. The end of the whole process is the exception
+  (`[conc.proc.root]`): an unfinished sequence is abandoned, not made to
+  free regions still in use.
 - `[conc.proc.cancel]` `w.cancel()` delivers **structured
   cancellation** to a proc: its task tree is cancelled cooperatively
   at `[conc.cancel.points]` blocking points, and its defers run
@@ -657,13 +660,20 @@ premise by construction.
   idempotent per pair; delivery is `[conc.proc.2]`'s.
 - `[conc.proc.root]` The **root supervisor's domain is the process**:
   `main`'s task tree runs in it, and `w.link()` called from `main`
-  couples `w` to it. The root domain's abnormal death — a linked
-  partner's abnormal exit, or a fault escaping `main` — runs the
-  killed-proc sequence (`[conc.proc.kill]`) for every live proc and
-  terminates the process with a nonzero, implementation-specified
-  status (`[conf.trap.exit]` discipline: conforming tools compare the
-  outcome class, never the number). A corpus witness spells that
-  class `run(exit=nonzero)` (`[conf.directive.check]`; witness
+  couples `w` to it. When a linked partner exits abnormally, the runtime
+  requests the killed-proc sequence (`[conc.proc.kill]`) for every other
+  live proc. It ends the process when those sequences finish or 500 ms
+  after the request, whichever comes first. One monotonic deadline covers
+  them all: half a second is a ceiling, not a floor. It leaves time for
+  ordinary teardown and a file sync already in flight without leaving a
+  crashed program hanging. At the deadline the process ends even if a
+  task is still computing or inside C; the runtime neither unwinds its
+  frames nor frees regions under it. The linked death has a nonzero,
+  implementation-specified status (`[conf.trap.exit]`: conforming tools
+  compare the outcome class, never the number). A return from `main` or a
+  fault escaping it ends the process without waiting for other procs,
+  with the return's own status or the fault's status, respectively.
+  A corpus witness spells the linked-death class `run(exit=nonzero)` (`[conf.directive.check]`; witness
   `conc/proc_link_root_death.lu`, where wolf's native tier exits 121
   and lupin 0.1.36 exits 1). (Appended 2026-08-10, finding S-7's
   second half: the machine reported the root kill `unsupported`; it is
@@ -1036,7 +1046,9 @@ schedule deadlocks"; `unsupported` was honest and insufficient.)
   calls back meanwhile runs to its end, with the tasks it starts, also in a
   killed proc: its blocking calls answer as cancelled ones. The task ends
   when the outermost call into C has returned, and nothing after that call
-  runs. A program's own call of its `export fn` is no call into C.
+  runs. If the whole process ends before that return (`[conc.proc.root]`),
+  the C and Wolf frames are abandoned with it, not unwound. A program's
+  own call of its `export fn` is no call into C.
   A signal handler that C installed and that calls an exported function is
   held in the same way, and so is inline assembly that calls one. Neither is
   a call into C, so the task ends at its next blocking point.
@@ -1055,7 +1067,9 @@ schedule deadlocks"; `unsupported` was honest and insufficient.)
   bulk-free (step 3 of `[conc.proc.kill]`) **waits out or fences**
   external frames — memory reachable by C per spec 02
   `[mem.boundary.ffi]` (handles / pinned `#[trusted]` regions) is not
-  reclaimed while any external frame may hold it.
+  reclaimed while any external frame may hold it. If the process ends
+  first (`[conc.proc.root]`), its remaining regions go with the process;
+  they are not separately freed under those frames.
 
 ## §5 Determinism events `[conc.det]` (X12 — the unretrofittable contract)
 
