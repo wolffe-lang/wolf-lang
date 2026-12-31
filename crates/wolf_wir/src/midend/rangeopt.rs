@@ -103,6 +103,13 @@
 //!   unchecked arithmetic — it is arithmetic whose check was
 //!   discharged once, outside — and the distinction is the whole
 //!   difference between an optimization and a change of semantics.
+//! - **An index at an offset**: a loop over part of a list reads
+//!   `b[off + j]` for `j < n`. No interval or affine step relates a sum
+//!   of two unknown values to the length, so the versioner asks for
+//!   `0 <= off`, `off <= len` and `n <= len - off` in front of the loop,
+//!   and [`RangeCx::offset_within`] reads the sum off those three: it is
+//!   below `len` and cannot overflow. The guard subtracts because
+//!   `off + n` could wrap, and `len - off` between the first two cannot.
 //!
 //! The hot-loop elimination RATE is measured here (`loop_checks_seen`
 //! / `loop_checks_eliminated`) — the empirical defense of
@@ -237,6 +244,15 @@ struct BranchSite {
     target_count: u8,
 }
 
+/// A comparison `n <=s room` whose right side is `room = limit - off`: the
+/// room a list of length `limit` has from `off` on.
+#[derive(Clone, Copy)]
+struct OffsetRoom {
+    n: Value,
+    limit: Value,
+    room: Value,
+}
+
 /// Immutable per-function tables shared by the baseline `RangeCx` and every
 /// versioning what-if `RangeCx` built against the same snapshot of `f`.
 struct StaticCx {
@@ -250,6 +266,9 @@ struct StaticCx {
     fact_base: Vec<(Value, Range)>,
     /// Pre-decoded refinable branch sites in RPO order.
     branch_sites: Vec<BranchSite>,
+    /// Per offset `off`, every `(n, m)` some branch compares as
+    /// `n <=s m - off`: what [`RangeCx::offset_within`] tries.
+    offset_rooms: HashMap<Value, Vec<OffsetRoom>>,
     /// Total `Br` terminators in `cfg.rpo` (for branch work accounting on full seeds).
     total_branches: usize,
     /// Transitive syntactic add/sub constant-offset base per value index
@@ -263,6 +282,7 @@ impl StaticCx {
         let mut syn_base: Vec<u32> = (0..f.values.len() as u32).collect();
         let mut rpo_pos = vec![u32::MAX; f.blocks.len()];
         let mut branch_sites: Vec<BranchSite> = Vec::new();
+        let mut offset_rooms: HashMap<Value, Vec<OffsetRoom>> = HashMap::new();
         let mut total_branches = 0usize;
         for (pos, &b) in cfg.rpo.iter().enumerate() {
             rpo_pos[b.index()] = pos as u32;
@@ -305,6 +325,18 @@ impl StaticCx {
             };
             let a = f.vpool.at(f.insts[ci].args, 0);
             let bb = f.vpool.at(f.insts[ci].args, 1);
+            if cc == IntCc::Sle
+                && let Some(si) = analysis::def_inst(f, bb)
+                && matches!(f.insts[si].op, Opcode::IsubChk | Opcode::IsubWrap)
+            {
+                let limit = f.vpool.at(f.insts[si].args, 0);
+                let off = f.vpool.at(f.insts[si].args, 1);
+                offset_rooms.entry(off).or_default().push(OffsetRoom {
+                    n: a,
+                    limit,
+                    room: bb,
+                });
+            }
             let dummy = Block::new(0);
             let mut targets = [(dummy, false); 2];
             let mut target_count = 0u8;
@@ -362,6 +394,7 @@ impl StaticCx {
             rpo_pos,
             fact_base,
             branch_sites,
+            offset_rooms,
             total_branches,
             syn_base,
         }
@@ -1627,6 +1660,45 @@ impl<'a> RangeCx<'a> {
         None
     }
 
+    /// Is `x + y` an index `off + j` inside a list, by a room test above
+    /// `block`? One operand is the offset and the other the counter. With
+    /// `0 <= off`, `0 <= limit`, `0 <= j`, `j < n` and `n <= limit - off`,
+    /// the subtraction is exact, so `0 <= off + j < limit` over the
+    /// mathematical integers: the addition does not overflow, whichever
+    /// form it has, and the index is below `limit`. `limit`: the length
+    /// asked about, or any (for the overflow check alone).
+    fn offset_within(&mut self, x: Value, y: Value, limit: Option<Value>, block: Block) -> bool {
+        for (off, j) in [(x, y), (y, x)] {
+            let st = self.st;
+            for g in st.offset_rooms.get(&off).map_or(&[][..], Vec::as_slice) {
+                self.work.rel_steps += 1;
+                if limit.is_none_or(|m| m == g.limit)
+                    && self.nonneg_at(off, block)
+                    && self.nonneg_at(g.limit, block)
+                    && self.nonneg_at(j, block)
+                    && self.decide_rel(IntCc::Slt, j, g.n, block) == Some(true)
+                    && self.decide_rel(IntCc::Sle, g.n, g.room, block) == Some(true)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn nonneg_at(&mut self, v: Value, block: Block) -> bool {
+        self.range_at(v, block).is_some_and(|r| r.0 >= 0)
+    }
+
+    /// [`Self::offset_within`] for a bounds test `off + j <u limit`.
+    fn decide_offset(&mut self, cc: IntCc, a: Value, b: Value, block: Block) -> Option<bool> {
+        if cc != IntCc::Ult {
+            return None;
+        }
+        let (x, y) = signed_sum(self.f, a)?;
+        self.offset_within(x, y, Some(b), block).then_some(true)
+    }
+
     /// Every relation over the pair `{a, b}` on `block`'s dominator chain,
     /// newest block first and each block's in its order: exactly the
     /// relations a walk up the chain meets over this pair, read from the
@@ -2006,6 +2078,14 @@ fn wrap_form(op: Opcode) -> Opcode {
     }
 }
 
+/// The operands of `v` when a signed addition defines it.
+fn signed_sum(f: &Function, v: Value) -> Option<(Value, Value)> {
+    let inst = analysis::def_inst(f, v)?;
+    let args = f.insts[inst].args;
+    matches!(f.insts[inst].op, Opcode::IaddChk | Opcode::IaddWrap)
+        .then(|| (f.vpool.at(args, 0), f.vpool.at(args, 1)))
+}
+
 /// Is the check provably trap-free given operand ranges at its block?
 fn provable(cx: &mut RangeCx, view: &ModView, f: &Function, inst: Inst, b: Block) -> bool {
     let op = f.insts[inst].op;
@@ -2027,7 +2107,10 @@ fn provable(cx: &mut RangeCx, view: &ModView, f: &Function, inst: Inst, b: Block
         return false;
     };
     match op {
-        Opcode::IaddChk => a.0 + bb.0 >= tlo && a.1 + bb.1 <= thi,
+        Opcode::IaddChk => {
+            (a.0 + bb.0 >= tlo && a.1 + bb.1 <= thi)
+                || cx.offset_within(f.vpool.at(args, 0), f.vpool.at(args, 1), None, b)
+        }
         Opcode::IsubChk => a.0 - bb.1 >= tlo && a.1 - bb.0 <= thi,
         Opcode::ImulChk => {
             let c = [a.0 * bb.0, a.0 * bb.1, a.1 * bb.0, a.1 * bb.1];
@@ -2156,7 +2239,8 @@ fn eliminate_round(
                     // relation read through affine offsets (`7935cbd`).
                     let decided = by_range
                         .or_else(|| cx.decide_rel(cc, x, y, b))
-                        .or_else(|| cx.decide_rel_affine(cc, x, y, b));
+                        .or_else(|| cx.decide_rel_affine(cc, x, y, b))
+                        .or_else(|| cx.decide_offset(cc, x, y, b));
                     if let Some(decided) = decided {
                         branch_jmps.push((inst, decided));
                         if count_metrics && is_bounds && decided {
@@ -3168,6 +3252,9 @@ fn version_one(
     // whether the difference-bound closure then decides it, and the
     // guards materialize below exactly as hypothesized.
     let mut rel_plans: Vec<Value> = Vec::new();
+    // Offset plans, `(off, m)`: the index is `off + j` and the guards are
+    // `0 <= off`, `off <= m`, `n <= m - off`.
+    let mut offset_plans: Vec<(Value, Value)> = Vec::new();
     for &bg in &bg_cands {
         let cond = f.vpool.at(f.insts[bg].args, 0);
         let Some(ci) = analysis::def_inst(f, cond) else {
@@ -3214,11 +3301,46 @@ fn version_one(
         .or_else(|| cx.decide_rel(gcc, x, y, b))
         .or_else(|| cx.decide_rel_affine(gcc, x, y, b));
         cx.work.add_to(stats);
-        if decided == Some(true) && !rel_plans.contains(&m) {
-            rel_plans.push(m);
+        if decided == Some(true) {
+            if !rel_plans.contains(&m) {
+                rel_plans.push(m);
+            }
+            continue;
+        }
+        // What `offset_within` needs of the loop itself; the guards
+        // supply the rest.
+        if gcc != IntCc::Ult || m != y {
+            continue;
+        }
+        let Some((p, q)) = signed_sum(f, x) else {
+            continue;
+        };
+        let (off, j) = match (defined_in_loop(f, p), defined_in_loop(f, q)) {
+            (false, true) => (p, q),
+            (true, false) => (q, p),
+            _ => continue,
+        };
+        if offset_plans.contains(&(off, m)) {
+            continue;
+        }
+        let (mut cx, _) = RangeCx::with_hypo_scoped(
+            f,
+            view,
+            doms,
+            st,
+            HashMap::new(),
+            Vec::new(),
+            Some(&reaches),
+            Some(&scoped_sites),
+            false,
+        );
+        let fits = cx.nonneg_at(j, b) && cx.decide_rel(IntCc::Slt, j, n, b) == Some(true);
+        cx.work.add_to(stats);
+        if fits {
+            offset_plans.push((off, m));
         }
     }
-    if best.is_none() && rel_plans.is_empty() {
+    if best.is_none() && rel_plans.is_empty() && offset_plans.is_empty() {
         return None;
     }
     let k = best.map(|(k, _)| k);
@@ -3423,6 +3545,9 @@ fn version_one(
     //   K plan:        `%k = iconst K;  icmp.sle n, %k`
     //   each rel plan: `%z = iconst 0;  icmp.sle %z, m`   (0 <= m)
     //                  `icmp.sle n, m`                    (n <= m)
+    //   each offset plan: `%z = iconst 0;  icmp.sle %z, off`
+    //                  `icmp.sle off, m`
+    //                  `%r = isub.wrap m, off;  icmp.sle n, %r`
     // — exactly the hypotheses the what-ifs installed, nothing more.
     let entry_args: Vec<Value> = f.vpool.get(entry_edge.args);
     let fast_entry = f.block_call(bmap[&l.header], &entry_args);
@@ -3463,6 +3588,24 @@ fn version_one(
             Aux::IntCc(IntCc::Sle),
         );
         chain.push((g1, c1[0]));
+    }
+    for &(off, m) in &offset_plans {
+        let sle = |f: &mut Function, g: Block, a: Value, b: Value| {
+            let aux = Aux::IntCc(IntCc::Sle);
+            f.append_inst(g, Opcode::Icmp, &[a, b], &[crate::types::BOOL], aux)
+                .1[0]
+        };
+        let g0 = f.make_block(&[]);
+        let (_, zv) = f.append_inst(g0, Opcode::Iconst, &[], &[n_ty], Aux::Int(0));
+        let c0 = sle(f, g0, zv[0], off);
+        chain.push((g0, c0));
+        let g1 = f.make_block(&[]);
+        let c1 = sle(f, g1, off, m);
+        chain.push((g1, c1));
+        let g2 = f.make_block(&[]);
+        let (_, room) = f.append_inst(g2, Opcode::IsubWrap, &[m, off], &[n_ty], Aux::None);
+        let c2 = sle(f, g2, n, room[0]);
+        chain.push((g2, c2));
     }
     // Overlap guards (`62da7cf`): per pair, one block computing
     //   end_w = ptr.off(w, len_w, scale_w); end_r = ptr.off(r, len_r, scale_r)
