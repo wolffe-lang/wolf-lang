@@ -284,6 +284,8 @@ enum Callee {
     FloatBits {
         from: bool,
     },
+    /// `u64_mul_wide` (`[type.wrap.wide]`).
+    WideProduct,
 }
 
 /// Why a frame exists — and what to do with its result.
@@ -1030,6 +1032,20 @@ impl<'a> Engine<'a> {
                             }
                             _ => gap!(span, "the bits of this value at comptime"),
                         };
+                        frames.last_mut().expect("frame").stack.push(v);
+                    }
+                    Callee::WideProduct => {
+                        let word = |v: Option<&ValId>| match v.map(|&v| self.arena.kind(v)) {
+                            Some(ValueKind::Int { v, .. }) => u64::try_from(*v).ok(),
+                            _ => None,
+                        };
+                        let (Some(a), Some(b)) = (word(args.first()), word(args.get(1))) else {
+                            gap!(span, "the product of these values at comptime");
+                        };
+                        let product = u128::from(a) * u128::from(b);
+                        let halves = [product as u64, (product >> 64) as u64];
+                        let halves = halves.map(|h| self.arena.int(i128::from(h), Prim::U64));
+                        let v = self.arena.intern(ValueKind::Tuple(halves.to_vec()));
                         frames.last_mut().expect("frame").stack.push(v);
                     }
                     Callee::Implements { tr } => {
@@ -1926,6 +1942,10 @@ impl<'a> Engine<'a> {
                 return Ok(Callee::FloatBits {
                     from: name == "f64_from_bits",
                 });
+            }
+            // `[type.wrap.wide]`, looked up as late for the same reason.
+            if name == "u64_mul_wide" {
+                return Ok(Callee::WideProduct);
             }
             return Err(FaultKind::EngineGap {
                 construct: "an unresolved callee at comptime",
