@@ -1,0 +1,36 @@
+//! `u64_mul_wide` (`[type.wrap.wide]`) in place: each export is read back
+//! from the object by `mul_wide_disasm.rs`.
+
+// Both halves: one multiplication answers the two.
+export fn wide_both(a: u64, b: u64) -> u64 {
+    let (low, high) = u64_mul_wide(a as wrapping[u64], b as wrapping[u64])
+    (low ^ high) as u64
+}
+
+// Its twin: the same names bound, one 64-bit product.
+export fn twin_both(a: u64, b: u64) -> u64 {
+    let (low, high) = (a as wrapping[u64] * b as wrapping[u64], a as wrapping[u64])
+    (low ^ high) as u64
+}
+
+export fn wide_high(a: u64, b: u64) -> u64 {
+    u64_mul_wide(a as wrapping[u64], b as wrapping[u64]).1 as u64
+}
+
+export fn wide_low(a: u64, b: u64) -> u64 {
+    u64_mul_wide(a as wrapping[u64], b as wrapping[u64]).0 as u64
+}
+
+export fn twin_one(a: u64, b: u64) -> u64 {
+    (a as wrapping[u64] * b as wrapping[u64]) as u64
+}
+
+fn halves(a: wrapping[u64], b: wrapping[u64]) -> (wrapping[u64], wrapping[u64]) {
+    u64_mul_wide(a, b)
+}
+
+// Constants that meet only once `halves` is inlined.
+export fn wide_folded() -> u64 {
+    let (low, high) = halves(18446744073709551615, 18446744073709551615)
+    (low ^ high) as u64
+}
