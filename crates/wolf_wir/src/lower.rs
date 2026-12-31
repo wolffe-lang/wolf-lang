@@ -277,10 +277,10 @@ fn lower_package_impl(
                     let Some(m) = imp.methods.iter().find(|m| m.member == mi) else {
                         continue;
                     };
-                    let Some(head) = Subject::of(tc.sigs.table.kind(imp.self_ty)) else {
+                    let Some(name) = impl_member_name(&tc.sigs, &lender.members, imp, m) else {
                         continue;
                     };
-                    member_name(&tc.sigs, Some(&head), imp.trait_ref.as_ref(), &m.name)
+                    name
                 }
                 Some(Owner::Default(tr, td)) if td.method(&outcome.body.name).is_some() => {
                     member_name(&tc.sigs, None, Some(tr), &outcome.body.name)
@@ -876,7 +876,9 @@ fn lower_body(
                     // for one type; two bodies under one symbol is worse
                     // than a named refusal (E0506 already owns the file).
                     let tyname = subject.name();
-                    let wname = member_name(sigs, Some(&subject), imp.trait_ref.as_ref(), &m.name);
+                    let Some(wname) = impl_member_name(sigs, &lender.members, imp, m) else {
+                        return Err(refuse("methods on non-nominal self types", span));
+                    };
                     if let Some(tr) = &imp.trait_ref
                         && bindings.is_empty()
                         && module.funcs.values().any(|f| f.name == wname)
@@ -2244,7 +2246,14 @@ fn member_name(
     let mut out = String::new();
     let mut owner = |role: char, module: Option<usize>, name: &str| {
         let path = module.map_or("", |m| sigs.module_names[m].as_str());
-        if !path.is_empty() || sigs.module_names.iter().any(|p| p == name) {
+        if !path.is_empty()
+            || sigs.module_names.iter().any(|p| {
+                // The directory itself, or one below it: `Shape/` need not
+                // be a module for `Shape.x` to be one.
+                p.strip_prefix(name)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            })
+        {
             out.push_str(&format!("0{role}{}.", path.len()));
             if !path.is_empty() {
                 for part in path.split('.') {
@@ -2272,6 +2281,37 @@ fn member_name(
         out.push_str(&ident(method));
     }
     out
+}
+
+/// The name of a body an impl writes. Two inherent impls may give one type's
+/// name the same method for different arguments (`Box[int]`, `Box[bool]`):
+/// only then does the name carry the whole `Self` type, in a segment of its
+/// own, so every other name stays as it was.
+fn impl_member_name(
+    sigs: &SigTables,
+    members: &Members<'_>,
+    imp: &wolf_sema::traits::ImplDef,
+    method: &wolf_sema::traits::ImplMethod,
+) -> Option<String> {
+    use std::fmt::Write;
+    let head = Subject::of(sigs.table.kind(imp.self_ty))?;
+    if !members.needs_arguments(method) {
+        return Some(member_name(
+            sigs,
+            Some(&head),
+            imp.trait_ref.as_ref(),
+            &method.name,
+        ));
+    }
+    let mut scratch = TypeTable::new();
+    let ty = thaw(&freeze(&sigs.table, imp.self_ty), &mut scratch);
+    let (text, _) = scratch.instance_spelling(ty, &sigs.module_names);
+    let mut segment = String::from("0a");
+    for b in text.bytes() {
+        write!(segment, "{b:02x}").unwrap();
+    }
+    let name = member_name(sigs, Some(&head), None, &method.name);
+    Some(format!("{segment}.{name}"))
 }
 
 /// kw09: the refusal for module state with no static value — a type
@@ -24346,12 +24386,12 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         // a method the impl does not override runs the trait's DEFAULT
         // body as an instance (`Self ↦ subject`).
         let (base_name, msig, bindings): (String, &FnSig, Vec<(String, Bound)>) = match disp {
-            Dispatch::Inherent { method, .. } => {
+            Dispatch::Inherent { .. } => {
                 let (imp, member) =
                     self.lender.members.inherent(cs.decl_span).ok_or_else(|| {
                         refuse("a method call without an elaborated impl", e.span)
                     })?;
-                let head = Subject::of(self.sig_table.kind(imp.self_ty))
+                let name = impl_member_name(self.sigs, &self.lender.members, imp, member)
                     .ok_or_else(|| refuse("methods on non-nominal self types", e.span))?;
                 let msig = &member.sig;
                 // s94: a generic impl or a generic method is called as
@@ -24363,11 +24403,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     } else {
                         self.bind_method_generics(imp, msig, d, e)?
                     };
-                (
-                    member_name(self.sigs, Some(&head), None, method),
-                    msig,
-                    bindings,
-                )
+                (name, msig, bindings)
             }
             Dispatch::Trait {
                 module,

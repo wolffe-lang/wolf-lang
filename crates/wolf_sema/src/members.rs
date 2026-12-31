@@ -3,7 +3,7 @@
 //! carry its defining module even after the type table has gone away.
 use crate::traits::{ImplDef, ImplMethod, TraitDef, TraitRef};
 use crate::{BodyRef, Package, Prim, SigTables, TyKind};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wolf_span::Span;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -58,6 +58,9 @@ pub enum Owner<'a> {
 pub struct Members<'a> {
     owners: HashMap<(usize, usize), Owner<'a>>,
     inherent: HashMap<Span, (&'a ImplDef, &'a ImplMethod)>,
+    /// Methods whose head and name another inherent impl repeats, for other
+    /// arguments of the same type. Those need the arguments in their names.
+    repeated: HashSet<Span>,
     implementations: HashMap<Subject, HashMap<&'a TraitRef, Option<&'a ImplDef>>>,
 }
 
@@ -66,8 +69,10 @@ impl SigTables {
         let mut index = Members {
             owners: HashMap::new(),
             inherent: HashMap::new(),
+            repeated: HashSet::new(),
             implementations: HashMap::new(),
         };
+        let mut first = HashMap::new();
         for (tr, def) in &self.traits {
             if let Some(item) = pkg.tables[tr.module].get(&tr.name) {
                 index
@@ -90,6 +95,15 @@ impl SigTables {
             } else {
                 for m in &imp.methods {
                     index.inherent.insert(m.name_span, (imp, m));
+                    let TyKind::Nominal { module, name, .. } = self.table.kind(imp.self_ty) else {
+                        continue;
+                    };
+                    let earlier = *first
+                        .entry((*module, name.as_str(), m.name.as_str()))
+                        .or_insert(m.name_span);
+                    if earlier != m.name_span {
+                        index.repeated.extend([earlier, m.name_span]);
+                    }
                 }
             }
         }
@@ -104,6 +118,11 @@ impl<'a> Members<'a> {
 
     pub fn inherent(&self, decl: Option<Span>) -> Option<(&'a ImplDef, &'a ImplMethod)> {
         self.inherent.get(&decl?).copied()
+    }
+
+    /// Whether the head and the method name alone fail to name this body.
+    pub fn needs_arguments(&self, method: &ImplMethod) -> bool {
+        self.repeated.contains(&method.name_span)
     }
 
     pub fn implementation(&self, subject: &Subject, tr: &TraitRef) -> Option<&'a ImplDef> {
