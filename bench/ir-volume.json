@@ -2075,6 +2075,11 @@
       "naive": 195,
       "ratio": 0.159
     },
+    "corpus/memory/region_host_text_kept.lu": {
+      "midend": 1288,
+      "naive": 1289,
+      "ratio": 0.999
+    },
     "corpus/memory/region_host_text_lifetimes.lu": {
       "midend": 1815,
       "naive": 1817,
