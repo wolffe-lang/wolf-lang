@@ -29,7 +29,7 @@
 //! the `dyn` type is written; sema records the dyn-safe method set in
 //! canonical order for the interface (witness layout is c05's).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use wolf_ast::{ConstDecl, FnDecl, GreenNode, ImplDecl, SyntaxKind, TraitDecl, TypeDecl};
 use wolf_diag::{Diagnostic, codes};
@@ -234,6 +234,7 @@ pub(crate) fn build(lower: &mut Lower<'_>) -> (BTreeMap<TraitRef, TraitDef>, Vec
     check_orphans(lower, &traits, &impls);
     check_uncovered(lower, &impls);
     check_overlap(lower, &impls);
+    check_methods_once(lower, &impls);
     check_conformance(lower, &traits, &impls);
     check_dyn_uses(lower, &traits);
     (traits, impls)
@@ -784,6 +785,57 @@ fn check_overlap(lower: &mut Lower<'_>, impls: &[ImplDef]) {
                 );
             }
         }
+    }
+}
+
+/// E0515 — `[type.method.once]`: E0506's rule for inherent impls, asked
+/// only of the functions whose type head and name repeat.
+fn check_methods_once(lower: &mut Lower<'_>, impls: &[ImplDef]) {
+    let mut named: HashMap<(crate::members::Subject, &str), Vec<(usize, Span)>> = HashMap::new();
+    let mut repeated = Vec::new();
+    for (i, imp) in impls.iter().enumerate() {
+        if imp.trait_ref.is_some() {
+            continue;
+        }
+        let Some(head) = crate::members::Subject::of(lower.table.kind(imp.self_ty)) else {
+            continue;
+        };
+        for m in &imp.methods {
+            let earlier = named.entry((head.clone(), m.name.as_str())).or_default();
+            repeated.extend(earlier.iter().map(|&(k, first)| (k, first, i, m)));
+            earlier.push((i, m.name_span));
+        }
+    }
+    let mut vars = VarStore::new();
+    let mut reported = HashSet::new();
+    for (k, first, i, m) in repeated {
+        let snap = vars.snapshot();
+        let meet = k == i || headers_unify(&mut lower.table, &mut vars, &impls[k], &impls[i]);
+        vars.rollback(snap);
+        // A third definition is one mistake, not two.
+        if !meet || !reported.insert(m.name_span) {
+            continue;
+        }
+        let head = crate::members::Subject::of(lower.table.kind(impls[i].self_ty));
+        let head = head.as_ref().map_or("this type", |h| h.name());
+        lower.diags.push(
+            Diagnostic::error(
+                codes::E0515,
+                m.name_span,
+                format!("`{}` is defined twice for `{head}`", m.name),
+            )
+            .with_label("defined again here")
+            .with_secondary(first, "first defined here")
+            .with_note(if k == i {
+                "one `impl` block defines a name once: rename or remove one of them \
+                 ([type.method.once])."
+            } else {
+                "some type fits both `impl` blocks, and wolf does not pick one of them: \
+                 neither the order of the blocks nor the narrower block decides. Rename one \
+                 of the functions, or narrow a generic block so that no type fits both \
+                 ([type.method.once])."
+            }),
+        );
     }
 }
 
