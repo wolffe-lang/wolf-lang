@@ -42,7 +42,7 @@
   multiplication. Until now a program had to split both numbers into 32-bit
   halves and carry by hand. A program that declares its own
   `fn u64_mul_wide` keeps it and gets W0304.
-- **Methods now run in the right module** (#1657, #1659). In 0.2.50 and
+- **Methods now run in the right module** (#1657, #1659, #1679). In 0.2.50 and
   every release back to at least 0.2.0, two modules with the same type and
   method names, or the same trait and default method names, could silently
   run one body for both calls.
