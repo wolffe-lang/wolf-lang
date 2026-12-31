@@ -42,6 +42,15 @@
   multiplication. Until now a program had to split both numbers into 32-bit
   halves and carry by hand. A program that declares its own
   `fn u64_mul_wide` keeps it and gets W0304.
+- **A program no longer hangs when a proc linked to `main` dies while
+  another proc cannot end** (#1650, `[conc.proc.root]`). The other procs are
+  killed, as before, and now have 500 ms together to end. After that the
+  program ends with the linked death's status, also when a proc is in a C
+  call that never returns or computes without a call. When every proc ends
+  sooner, the program ends sooner. Such a proc's C call is cut off where it
+  is after those 500 ms. A terminal mode kept with `os_term_restore_at_exit`
+  is put back even when the terminal takes no more output. When `main`
+  returns or faults, the program ends at once, as before.
 
 ## 0.2.50 — 2026-12-31
 
