@@ -1,0 +1,10 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+StructDecl 190..217 name=Box fields=1
+ImplDecl 219..281 path=Box
+  FnDecl 240..279 name=score body=Block
+ImplDecl 283..345 path=Box
+  FnDecl 304..343 name=score body=Block
+FnDecl 347..450 name=main body=Block

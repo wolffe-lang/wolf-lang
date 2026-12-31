@@ -1,0 +1,16 @@
+---
+source: crates/wolf_sema/tests/trait_diagnostics.rs
+expression: "render_types(&[(&[], \"main.lu\", src)])"
+---
+error[E0515]: `score` is defined twice for `Box`
+  --> mem:///main.lu:10:8
+   |
+ 5 |     fn score(self) -> int {
+   |        ----- first defined here
+...
+10 |     fn score(self) -> int {
+   |        ^^^^^ defined again here
+   |
+   = note: some type fits both `impl` blocks, and wolf does not pick one of them: neither the order
+     of the blocks nor the narrower block decides. Rename one of the functions, or narrow a
+     generic block so that no type fits both ([type.method.once]).
