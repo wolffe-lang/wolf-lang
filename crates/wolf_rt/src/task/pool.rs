@@ -482,6 +482,12 @@ pub fn spawn_task(scope: &Arc<ScopeInner>, name: &str, body: Body) {
     wake_one(p);
 }
 
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(super) fn with_injector_locked(f: impl FnOnce()) {
+    let _guard = pool().injector.lock().unwrap();
+    f();
+}
+
 /// First use: bring up the core workers.
 fn ensure_workers(p: &'static Pool) {
     if p.running.load(SeqCst) >= p.target {

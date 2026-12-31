@@ -78,10 +78,9 @@
 //! observed (late monitors on an exited proc get the recorded reason
 //! immediately). The **root supervisor's domain is the process**
 //! (`[conc.proc.root]`): linking to [`ROOT_DOMAIN`]
-//! couples a proc to it, and the root domain's abnormal death runs
-//! the killed-proc sequence for every live proc and terminates the
-//! process with the nonzero, implementation-specified
-//! [`ROOT_DEATH_EXIT`]. Supervision *strategies* are library code
+//! couples a proc to it. An abnormal link death requests the killed-proc
+//! sequence for every live proc, then terminates with [`ROOT_DEATH_EXIT`]
+//! when teardown drains or the one grace period expires. Supervision *strategies* are library code
 //! over these two primitives (Armstrong's posture): the minimal
 //! restart-capable [`supervise`] loop ships here (restart, N-in-window
 //! give-up, escalate by returning [`Supervised::GaveUp`] to the
@@ -113,7 +112,7 @@
 //! silent.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -134,6 +133,15 @@ pub const ROOT_DOMAIN: u64 = 0;
 /// implementation-specified — conforming tools compare the outcome
 /// class, never this number (`[conf.trap.exit]` discipline).
 pub const ROOT_DEATH_EXIT: i32 = 121;
+
+// One budget for the whole shutdown. It leaves room for a file sync
+// already in flight without making a crashed program look hung.
+const ROOT_DEATH_GRACE: Duration = Duration::from_millis(500);
+static ROOT_DYING: AtomicBool = AtomicBool::new(false);
+static ROOT_WAITER: OnceLock<std::thread::Thread> = OnceLock::new();
+// A reason is published before every exit step has finished. Keep a
+// separate count through the epilogue; only the last proc can wake root.
+static PROCS_DRAINING: AtomicUsize = AtomicUsize::new(0);
 
 /// The reserved `error(value)` tag of a trapped/panicked proc task —
 /// a trap becomes an exit reason at the proc boundary, and this is
@@ -557,6 +565,14 @@ pub fn spawn_proc(name: &str, body: impl FnOnce(&TaskCtx) -> ProcOutcome + Send 
         let mut reg = registry().lock().unwrap();
         let index = u32::try_from(reg.exits.push_running()).expect("proc ids exhausted");
         let id = pack_id(1, index);
+        // The same lock covers admission and the shutdown snapshot. A
+        // concurrent spawn is either in the snapshot or never starts.
+        if ROOT_DYING.load(SeqCst) {
+            reg.exits.set(index as usize, ProcExit::Killed.encode());
+            super::scope::release_live();
+            return id;
+        }
+        PROCS_DRAINING.fetch_add(1, SeqCst);
         let proc = Arc::new(Proc {
             id,
             scope: scope.clone(),
@@ -591,15 +607,21 @@ pub fn spawn_proc(name: &str, body: impl FnOnce(&TaskCtx) -> ProcOutcome + Send 
     pool::spawn_task(
         &scope,
         &format!("proc-main:{name}"),
-        Body::Rust(Box::new(move |ctx| match body(ctx) {
-            ProcOutcome::Value(v) => {
-                main_proc.st.lock().unwrap().value = Some(v);
-                ExitReason::Normal
+        Body::Rust(Box::new(move |ctx| {
+            if ROOT_DYING.load(SeqCst) {
+                main_proc.st.lock().unwrap().kill_requested = true;
+                return ExitReason::Killed;
             }
-            ProcOutcome::Fail { tag } => ExitReason::Error { tag },
-            ProcOutcome::Cancelled => {
-                main_proc.st.lock().unwrap().main_cancelled = true;
-                ExitReason::Cancelled
+            match body(ctx) {
+                ProcOutcome::Value(v) => {
+                    main_proc.st.lock().unwrap().value = Some(v);
+                    ExitReason::Normal
+                }
+                ProcOutcome::Fail { tag } => ExitReason::Error { tag },
+                ProcOutcome::Cancelled => {
+                    main_proc.st.lock().unwrap().main_cancelled = true;
+                    ExitReason::Cancelled
+                }
             }
         })),
     );
@@ -742,7 +764,7 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
 
     // `[conc.ffi.kill]` step 2 is vacuous in v0 (no FFI runs inside
     // procs yet); the wait-out-or-fence obligation lands with c10.
-    if matches!(reason, ProcExit::Killed | ProcExit::Fault { .. }) {
+    let root = if matches!(reason, ProcExit::Killed | ProcExit::Fault { .. }) {
         // Kill order (`[conc.proc.kill]`): (3) bulk-free, (4) deliver.
         // A contained trap dies by the same sequence (wolf-lang#204) — and
         // free-BEFORE-deliver is the bound half of the cap contract
@@ -754,23 +776,34 @@ fn exit_sequence(proc: &Arc<Proc>, first_fail: Option<ExitReason>) {
         // races the exit sequence cannot read it early.
         bulk_free(&owned);
         let (monitors, links) = publish(reason);
-        deliver(reason, monitors, &links);
+        deliver(reason, monitors, &links)
     } else {
         // Crash/normal order (sprint Target 5): deliver, then free —
         // a monitor never observes a freed region's data (reasons are
         // values; cross-proc data moved or froze).
         let (monitors, links) = publish(reason);
-        deliver(reason, monitors, &links);
+        let root = deliver(reason, monitors, &links);
         #[cfg(test)]
         exit_seam::pause(exit_seam::At::BeforeFree);
         bulk_free(&owned);
-    }
+        root
+    };
     #[cfg(test)]
     exit_seam::pause(exit_seam::At::LastAct);
     // The last act (`[os.proc.fork]`): the proc's own live count goes,
     // after the free, the publish and the delivery, in either order.
     proc.scope.kill_over();
     super::scope::release_live();
+    if PROCS_DRAINING.fetch_sub(1, SeqCst) == 1
+        && let Some(waiter) = ROOT_WAITER.get()
+    {
+        waiter.unpark();
+    }
+    // The proc which discovered root's death counts itself out before
+    // waiting: it cannot finish teardown and wait for itself at once.
+    if let Some(root) = root {
+        root.finish();
+    }
 }
 
 /// A pause inside the exit sequence, in test builds only (wolf-lang#1249):
@@ -863,7 +896,14 @@ fn bulk_free(owned: &[usize]) {
 /// (`[conc.proc.2]`): abnormal reasons kill the partner — unless it
 /// traps exits, then the reason arrives as a message. Deliveries are
 /// non-blocking sends (a full mailbox never wedges an exit sequence).
-fn deliver(reason: ProcExit, monitors: Vec<Arc<Chan>>, links: &[u64]) {
+fn deliver(reason: ProcExit, monitors: Vec<Arc<Chan>>, links: &[u64]) -> Option<RootDeath> {
+    // Arm shutdown before delivering to monitors or other links, where
+    // another proc or the scheduler may be holding a lock.
+    let root = if reason.is_abnormal() && links.contains(&ROOT_DOMAIN) {
+        RootDeath::start(reason)
+    } else {
+        None
+    };
     let word = reason.encode();
     for m in monitors {
         // Monitor channels are runtime-created with capacity 1 and
@@ -878,11 +918,10 @@ fn deliver(reason: ProcExit, monitors: Vec<Arc<Chan>>, links: &[u64]) {
         super::chan::monitor_delivered(m);
     }
     if !reason.is_abnormal() {
-        return;
+        return None;
     }
     for &partner in links {
         if partner == ROOT_DOMAIN {
-            root_died(reason);
             continue;
         }
         let Ok(p) = live_proc(partner) else {
@@ -898,6 +937,7 @@ fn deliver(reason: ProcExit, monitors: Vec<Arc<Chan>>, links: &[u64]) {
             None => kill_mark(&p),
         }
     }
+    root
 }
 
 /// Begin kill teardown for `p` (`[conc.proc.kill]` step 1): mark the
@@ -950,40 +990,102 @@ fn contain_trap(kind: i32) {
     pool::park_after_contained_trap();
 }
 
-/// The root supervisor domain died abnormally (`[conc.proc.root]`):
-/// run the killed-proc sequence for every live proc, then terminate
-/// the process with the nonzero [`ROOT_DEATH_EXIT`]. Never returns
-/// (except for the racing second caller, whose own exit sequence simply
-/// finishes while the first exits the process).
-fn root_died(reason: ProcExit) {
-    static DYING: AtomicBool = AtomicBool::new(false);
-    if DYING.swap(true, SeqCst) {
-        return; // one exit sequence is already running
-    }
-    eprintln!(
-        "wolf-proc: root supervisor domain died ({}): killing live procs",
-        match reason.kind() {
-            0 => "normal",
-            1 => "error",
-            2 => "killed",
-            3 => "cancelled",
-            _ => "fault",
+/// Start the deadline guard alone, for the row that plants a panic in it.
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) fn start_root_guard() {
+    assert!(RootDeath::start(ProcExit::Fault { kind: 1 }).is_some());
+}
+
+/// The first abnormal link notification owns the one shutdown.
+struct RootDeath(ProcExit);
+
+impl RootDeath {
+    fn start(reason: ProcExit) -> Option<Self> {
+        if ROOT_DYING.swap(true, SeqCst) {
+            return None;
         }
-    );
-    let live: Vec<Arc<Proc>> = {
-        let reg = registry().lock().unwrap();
-        reg.live.values().cloned().collect()
-    };
-    for p in &live {
-        kill_mark(p);
+        let deadline = Instant::now() + ROOT_DEATH_GRACE;
+        // Arm this before any diagnostic, teardown lock or pool call.
+        // Even terminal output and libc exit handlers may block. No
+        // program that does not take this path starts the guard.
+        if crate::helper::spawn("wolf-root-end", move || {
+            #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+            crate::helper_rows::plant("wolf-root-end");
+            while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+                if left.is_zero() {
+                    break;
+                }
+                std::thread::sleep(left);
+            }
+            root_death_cutoff();
+        })
+        .is_err()
+        {
+            root_death_cutoff();
+        }
+        Some(Self(reason))
     }
-    for p in &live {
-        wait_exited(p);
+
+    fn finish(self) -> ! {
+        eprintln!(
+            "wolf-proc: root supervisor domain died ({}): killing live procs",
+            match self.0.kind() {
+                0 => "normal",
+                1 => "error",
+                2 => "killed",
+                3 => "cancelled",
+                _ => "fault",
+            }
+        );
+        let live: Vec<Arc<Proc>> = {
+            let reg = registry().lock().unwrap();
+            reg.live.values().cloned().collect()
+        };
+        for p in &live {
+            kill_mark(p);
+        }
+        let _ = ROOT_WAITER.set(std::thread::current());
+        if PROCS_DRAINING.load(SeqCst) != 0 {
+            pool::blocking(|| {
+                // The last epilogue releases the count before it unparks
+                // us; the token also covers a completion before park().
+                while PROCS_DRAINING.load(SeqCst) != 0 {
+                    std::thread::park();
+                }
+            });
+        }
+        crate::term::restore_root_death(true);
+        std::process::exit(ROOT_DEATH_EXIT);
     }
-    // wolf-lang#804 (`[os.term.restore]`): the root's death is an exit the runtime
-    // owns.
-    crate::term::restore_now();
-    std::process::exit(ROOT_DEATH_EXIT);
+}
+
+fn root_died(reason: ProcExit) {
+    if let Some(root) = RootDeath::start(reason) {
+        root.finish();
+    }
+}
+
+fn root_death_cutoff() -> ! {
+    crate::term::restore_root_death(false);
+    #[cfg(unix)]
+    // SAFETY: this ends the whole process without calling user handlers.
+    unsafe {
+        libc::_exit(ROOT_DEATH_EXIT)
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut c_void;
+            fn TerminateProcess(process: *mut c_void, status: u32) -> i32;
+        }
+        // SAFETY: the pseudo handle names only this process. Unlike
+        // ExitProcess, this path does not call DLL detach handlers.
+        unsafe { TerminateProcess(GetCurrentProcess(), ROOT_DEATH_EXIT as u32) };
+        std::process::abort(); // The current process could not be terminated.
+    }
+    #[cfg(not(any(unix, windows)))]
+    std::process::exit(ROOT_DEATH_EXIT)
 }
 
 /// A kill of a waiting task nudges every parked wait
@@ -1590,6 +1692,74 @@ mod tests {
     use super::super::ChanErr;
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+
+    /// Prediction on the old runtime: the child reaches root death with all
+    /// three locks held and stalls. The test never unlocks them; the deadline
+    /// path must exit the child without touching them.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn root_grace_bypasses_held_locks() {
+        use std::process::{Command, Stdio};
+
+        const CHILD: &str = "WOLF_ROOT_GRACE_LOCK_CHILD";
+        const READY: &[u8] = b"root-grace locks held\n";
+        if std::env::var_os(CHILD).is_some() {
+            let ready = Arc::new(std::sync::Barrier::new(2));
+            let holder = ready.clone();
+            std::thread::spawn(move || {
+                pool::with_injector_locked(|| {
+                    let _teardown = registry().lock().unwrap();
+                    let _out = std::io::stdout().lock();
+                    let _err = std::io::stderr().lock();
+                    holder.wait();
+                    loop {
+                        std::thread::park();
+                    }
+                });
+            });
+            ready.wait();
+            // SAFETY: the child has a test-owned stdout pipe. A raw write
+            // marks the seam without trying to take the held Rust lock.
+            assert_eq!(
+                unsafe { libc::write(libc::STDOUT_FILENO, READY.as_ptr().cast(), READY.len()) },
+                READY.len() as isize
+            );
+            root_died(ProcExit::Fault { kind: 1 });
+            panic!("the first root death returned");
+        }
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "task::proc::tests::root_grace_bypasses_held_locks",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let code = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status.code();
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.stdout.windows(READY.len()).any(|w| w == READY),
+            "child did not reach the locks: {out:?}"
+        );
+        if code != Some(ROOT_DEATH_EXIT) {
+            println!("FAIL root-grace-held-locks: expected 121 after readiness, got {code:?}");
+        }
+        assert_eq!(code, Some(ROOT_DEATH_EXIT));
+        println!("PASS root-grace-held-locks");
+    }
 
     /// Receive one exit reason from a monitor channel, decoded.
     /// Bounded wait for a condition another thread makes true. Tests

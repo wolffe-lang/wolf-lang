@@ -182,6 +182,17 @@ fn a_task_thread() {
     a_planted_panic_ends_it("a_task_thread", "wolf-worker", &[], one_task);
 }
 
+/// The thread that ends the program half a second after a linked death.
+#[test]
+fn the_thread_that_ends_a_dying_program() {
+    a_planted_panic_ends_it(
+        "the_thread_that_ends_a_dying_program",
+        "wolf-root-end",
+        &[],
+        crate::task::start_root_guard,
+    );
+}
+
 /// A task thread on the C library's own stack: none of the runtime's could
 /// be mapped, here because no host has one of 2^60 bytes.
 #[test]
