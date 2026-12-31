@@ -54,7 +54,7 @@ use wolf_wir::types::{TypeData, TypeId};
 /// i64 words (32-byte cap) — reports `error: <name>` on stdout and
 /// exits 1, the documented D30 process behavior for a `main` that
 /// returns an error value.
-pub const RT_SYMBOLS: [(&str, usize, bool); 327] = [
+pub const RT_SYMBOLS: [(&str, usize, bool); 328] = [
     ("__wolf_rt_assert_buf", 2, false),
     ("__wolf_rt_assert_detail", 3, false),
     ("__wolf_rt_trap", 1, false),
@@ -474,6 +474,8 @@ pub const RT_SYMBOLS: [(&str, usize, bool); 327] = [
     ("__wolf_rt_os_spawn_env", 10, true),
     ("__wolf_rt_os_setsid", 0, true),
     ("__wolf_rt_os_sid", 0, true),
+    // wolf-lang#1677 (`[os.term.session.of]`).
+    ("__wolf_rt_os_sid_of", 1, true),
     // s292 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`).
     ("__wolf_rt_os_term_open_pty", 1, true),
     ("__wolf_rt_os_term_pty_name", 2, true),
