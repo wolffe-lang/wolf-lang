@@ -12712,6 +12712,20 @@ impl<'t> Machine<'t> {
                 Ok(p) => Ok(Flow::Val(Value::Int(p))),
                 Err(t) => Ok(tag(t)),
             },
+            // wolf-lang#1677 (`[os.term.session.of]`): another process's, the
+            // host's number beside a refusal (`[os.fs.error]`).
+            "os_sid_of" => {
+                let Some(pid) = int_arg(0) else {
+                    return self.refuse("this os call shape", span);
+                };
+                match checked_term::sid_of(pid) {
+                    Ok(s) => Ok(Flow::Val(Value::Int(s))),
+                    Err((t, n)) => {
+                        FS_HOST_ERROR.with(|c| c.set(n));
+                        Ok(tag(t))
+                    }
+                }
+            }
             "os_term_foreground" | "os_term_mode" => {
                 let Some(fd) = int_arg(0) else {
                     return self.refuse("this os call shape", span);
@@ -15702,6 +15716,8 @@ impl<'t> Machine<'t> {
             | "os_signal_ignore" | "os_signal_default" | "os_signal_poll" | "os_spawn_job"
             // s290: the spawn in a new session, this process into one, its id.
             | "os_spawn_session" | "os_setsid" | "os_sid"
+            // `[os.term.session.of]`: another process's.
+            | "os_sid_of"
             // `[os.proc.env]`.
             | "os_spawn_env"
             // s292: the pty pair, its name, the size set, a setting by
@@ -15797,6 +15813,8 @@ impl<'t> Machine<'t> {
                     | "os_exec" | "os_chroot" | "os_setpriority" | "os_setpriority_pid" | "os_signal_action_one"
                     // s290: the spawn in a new session and the move into one.
                     | "os_spawn_session" | "os_setsid"
+                    // `[os.term.session.of]`: the read of another's.
+                    | "os_sid_of"
                     | "os_spawn_env"
                     // s292: the pty open.
                     | "os_term_open_pty"
@@ -22201,6 +22219,23 @@ mod checked_term {
     #[cfg(unix)]
     use std::os::fd::AsRawFd as _;
 
+    /// wolf-lang#1677: the host answers a namespace or a policy decides, held
+    /// here because a test cannot always have either.
+    #[cfg(all(test, unix))]
+    #[test]
+    fn a_session_answer_of_zero_or_an_unknown_number() {
+        assert_eq!(sid_answer(7, None), Ok(7));
+        assert_eq!(sid_answer(0, Some(libc::ESRCH)), Err(("unsupported", 0)));
+        let n = i64::from;
+        assert_eq!(
+            sid_answer(-1, Some(libc::ESRCH)),
+            Err(("not_found", n(libc::ESRCH)))
+        );
+        for no in [libc::EPERM, libc::ENOSYS] {
+            assert_eq!(sid_answer(-1, Some(no)), Err(("denied", n(no))));
+        }
+    }
+
     /// `f` with `SIGTTOU` blocked on this thread, the mask restored.
     #[cfg(unix)]
     pub(super) fn ttou_blocked(f: impl FnOnce() -> libc::c_int) -> libc::c_int {
@@ -22237,6 +22272,46 @@ mod checked_term {
     #[cfg(not(unix))]
     pub(super) fn sid() -> Result<i64, &'static str> {
         Err("unsupported")
+    }
+
+    /// wolf-lang#1677 (`[os.term.session.of]`): the runtime's rows. An id no
+    /// process has (0 and below, past 32 bits) is `not_found` before the
+    /// host; then windows `unsupported`; then the host's own answer.
+    pub(super) fn sid_of(pid: i64) -> Result<i64, (&'static str, i64)> {
+        let Some(p) = i32::try_from(pid).ok().filter(|p| *p > 0) else {
+            return Err(("not_found", 0));
+        };
+        #[cfg(unix)]
+        {
+            // SAFETY: getsid takes a number and reads nothing of ours.
+            let sid = i64::from(unsafe { libc::getsid(p) });
+            sid_answer(sid, std::io::Error::last_os_error().raw_os_error())
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = p;
+            Err(("unsupported", 0))
+        }
+    }
+
+    /// What `getsid` answered, as a row: an id above 0 is the session; 0
+    /// names none (its leader is outside this process id namespace);
+    /// below 0 the number tells `ESRCH` from the rest.
+    #[cfg(unix)]
+    pub(super) fn sid_answer(sid: i64, errno: Option<i32>) -> Result<i64, (&'static str, i64)> {
+        if sid > 0 {
+            return Ok(sid);
+        }
+        if sid == 0 {
+            return Err(("unsupported", 0));
+        }
+        let n = errno.unwrap_or(0);
+        let tag = if n == libc::ESRCH {
+            "not_found"
+        } else {
+            "denied"
+        };
+        Err((tag, i64::from(n)))
     }
 
     /// s290 (`[os.term.session]`): `setsid()` on the `wolf` process, the
