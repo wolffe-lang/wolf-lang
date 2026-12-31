@@ -1591,6 +1591,74 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
+    /// Prediction on the old runtime: the child reaches root death with all
+    /// three locks held and stalls. The test never unlocks them; the deadline
+    /// path must exit the child without touching them.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn root_grace_bypasses_held_locks() {
+        use std::process::{Command, Stdio};
+
+        const CHILD: &str = "WOLF_ROOT_GRACE_LOCK_CHILD";
+        const READY: &[u8] = b"root-grace locks held\n";
+        if std::env::var_os(CHILD).is_some() {
+            let ready = Arc::new(std::sync::Barrier::new(2));
+            let holder = ready.clone();
+            std::thread::spawn(move || {
+                pool::with_injector_locked(|| {
+                    let _teardown = registry().lock().unwrap();
+                    let _out = std::io::stdout().lock();
+                    let _err = std::io::stderr().lock();
+                    holder.wait();
+                    loop {
+                        std::thread::park();
+                    }
+                });
+            });
+            ready.wait();
+            // SAFETY: the child has a test-owned stdout pipe. A raw write
+            // marks the seam without trying to take the held Rust lock.
+            assert_eq!(
+                unsafe { libc::write(libc::STDOUT_FILENO, READY.as_ptr().cast(), READY.len()) },
+                READY.len() as isize
+            );
+            root_died(ProcExit::Fault { kind: 1 });
+            panic!("the first root death returned");
+        }
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "task::proc::tests::root_grace_bypasses_held_locks",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let code = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status.code();
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.stdout.windows(READY.len()).any(|w| w == READY),
+            "child did not reach the locks: {out:?}"
+        );
+        if code != Some(ROOT_DEATH_EXIT) {
+            println!("FAIL root-grace-held-locks: expected 121 after readiness, got {code:?}");
+        }
+        assert_eq!(code, Some(ROOT_DEATH_EXIT));
+        println!("PASS root-grace-held-locks");
+    }
+
     /// Receive one exit reason from a monitor channel, decoded.
     /// Bounded wait for a condition another thread makes true. Tests
     /// that used to sample once after a sleep were the load-flaky
