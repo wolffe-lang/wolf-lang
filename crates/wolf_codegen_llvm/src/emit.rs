@@ -2267,6 +2267,19 @@ impl<'a> Fx<'a> {
                 self.line(format!("  {t} = {mn} {ty} {a}, {b}"));
                 self.vals.insert(results[0], Repr::Scalar(t));
             }
+            // `[type.wrap.wide]`: one product at 128 bits, read twice.
+            Opcode::UmulWide => {
+                let (a, b) = (self.op(args[0])?, self.op(args[1])?);
+                let [wa, wb, p, low, top, high] = std::array::from_fn(|_| self.tmp());
+                self.line(format!("  {wa} = zext i64 {a} to i128"));
+                self.line(format!("  {wb} = zext i64 {b} to i128"));
+                self.line(format!("  {p} = mul nuw i128 {wa}, {wb}"));
+                self.line(format!("  {low} = trunc i128 {p} to i64"));
+                self.line(format!("  {top} = lshr i128 {p}, 64"));
+                self.line(format!("  {high} = trunc i128 {top} to i64"));
+                self.vals.insert(results[0], Repr::Scalar(low));
+                self.vals.insert(results[1], Repr::Scalar(high));
+            }
             Opcode::IaddSat | Opcode::IsubSat | Opcode::ImulSat => {
                 let r = self.sat_arith(op, args[0], args[1], results[0])?;
                 self.vals.insert(results[0], Repr::Scalar(r));
