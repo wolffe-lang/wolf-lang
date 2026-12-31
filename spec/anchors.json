@@ -648,6 +648,7 @@
     "os.term.pty.note": "11-os.md",
     "os.term.restore": "11-os.md",
     "os.term.session": "11-os.md",
+    "os.term.session.of": "11-os.md",
     "os.term.size": "11-os.md",
     "os.term.size.set": "11-os.md",
     "os.uname": "11-os.md",
