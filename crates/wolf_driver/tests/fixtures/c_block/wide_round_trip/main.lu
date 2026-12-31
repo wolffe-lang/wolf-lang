@@ -1,0 +1,16 @@
+import c "stdlib.h"
+
+fn main() {
+    // # Safety: both blocks are live and zeroed; the write is inside of first,
+    // and found is second's own address, made from an integer.
+    unsafe {
+        let first = c.calloc(200000, 1) as *u8
+        let second = c.calloc(200000, 1) as *u8
+        first[65536] = 1
+        let addr = second as u64
+        let found = addr as *u8
+        print("{first[65536] as int} {found[0] as int}")
+        c.free(found)
+        c.free(first)
+    }
+}

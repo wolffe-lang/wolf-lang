@@ -52,6 +52,7 @@ fn program(case: &str) -> PathBuf {
     let file = match case {
         "outlives" => root.join("../../corpus/memory/c_block_outlives_region.lu"),
         "after_free" => root.join("../../corpus/memory/c_block_read_after_free.lu"),
+        "wide_writes" => root.join("../wolf_mem/tests/fixtures/wide_c_blocks/main.lu"),
         _ => root
             .join("tests/fixtures/c_block")
             .join(case)
@@ -132,6 +133,29 @@ const COMPILED: &[&str] = &["--native", "--release"];
 /// For a program with undefined behaviour, where a compiled one may do
 /// anything, and for one the compiled tiers refuse.
 const CHECKED: &[&str] = &["--checked"];
+
+/// Two live blocks of 200,000 bytes. Nothing writes to the second one, so it
+/// still reads 0. lupin 0.1.64 finds no block at an address that far into the
+/// first (wolf-interp#497).
+#[test]
+fn writes_to_one_wide_block_leave_the_next_alone() {
+    run(
+        "wide_writes",
+        COMPILED_TOO,
+        &said("exit(0)", "", "0\n"),
+        &Lupin::Pinned(said("ub(mem.ub)", "L2", "")),
+    );
+}
+
+#[test]
+fn a_second_wide_block_round_trips_without_aliasing_the_first() {
+    run(
+        "wide_round_trip",
+        COMPILED_TOO,
+        &said("exit(0)", "", "1 0\n"),
+        &Lupin::Same,
+    );
+}
 
 #[test]
 fn a_block_outlives_the_region_it_was_asked_for_in() {
