@@ -1,9 +1,9 @@
 //! check: run(exit=trap(bounds))
 //! phase: run
 //! conforms: mem.model.value
-//! A loop over part of a list whose offset is the largest int less one.
-//! `offset + n` does not fit an int. A test in front of the loop that adds
-//! them would wrap to a negative number and pass: the loop must trap.
+//! A loop over part of a list whose offset is the largest int less one,
+//! far past the list's end. `offset + n` does not fit an int either. The
+//! loop must trap at its first index.
 
 fn mix(b: List[int], b0: int, n: int) -> int {
     var h = 0

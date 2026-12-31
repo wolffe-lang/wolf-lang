@@ -1,0 +1,23 @@
+//! check: run(exit=trap(bounds))
+//! phase: run
+//! conforms: mem.model.value
+//! A loop over part of a list whose offset is inside the list and whose
+//! count is the largest int. `offset + n` wraps to a negative number, so a
+//! test in front of the loop that adds them would pass: the loop must trap
+//! at the list's end.
+
+fn mix(b: List[int], b0: int, n: int) -> int {
+    var h = 0
+    for j in 0..n {
+        h = (h ^ b[b0 + j]) % 1000003
+    }
+    h
+}
+
+fn main() -> int {
+    // Both are read from a list, so they are not known when compiling.
+    let at = [0, 1, 9223372036854775807]
+    let xs = [10, 20, 30]
+    print("{mix(xs, at[1], at[2])}")
+    0
+}
