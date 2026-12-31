@@ -1396,6 +1396,7 @@ typecheck/mul_wide_signed_value.lu: not mem-clean (pre-wir rungs own it)
 typecheck/mul_wide_three_arguments.lu: not mem-clean (pre-wir rungs own it)
 typecheck/mul_wide_u64_value.lu: not mem-clean (pre-wir rungs own it)
 typecheck/mul_wide_values.lu: lowers
+typecheck/mul_wide_wrapping_terms.lu: lowers
 typecheck/nested_fn_capture.lu: not mem-clean (pre-wir rungs own it)
 typecheck/nested_fn_value.lu: lowers
 typecheck/nullary_arm_field_assign.lu: not mem-clean (pre-wir rungs own it)
