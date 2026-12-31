@@ -156,6 +156,11 @@ fn operands_once_and_either_half() {
 }
 
 #[test]
+fn a_product_allocates_nothing() {
+    runs("memory/region_mul_wide_free.lu", 1);
+}
+
+#[test]
 fn wrapping_constants_fold_with_the_wrap() {
     runs("comptime/wrapping_fold_edges.lu", 4);
 }
