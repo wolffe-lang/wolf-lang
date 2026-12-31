@@ -1,0 +1,28 @@
+//! check: fail(E0515)
+//! phase: resolve
+//! conforms: type.method.once
+//!
+//! `Box[bool]` fits both blocks. The narrower one does not win: there is
+//! no specialization, as for traits.
+
+struct Box[T] {
+    n: T,
+}
+
+impl[T] Box[T] {
+    fn score(self) -> int {
+        3
+    }
+}
+
+impl Box[bool] {
+    fn score(self) -> int {
+        7
+    }
+}
+
+fn main() {
+    let a = Box { n: 1 }
+    let b = Box { n: true }
+    print("{a.score()} {b.score()}")
+}

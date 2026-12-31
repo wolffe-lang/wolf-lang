@@ -1,0 +1,42 @@
+//! check: run(exit=0, stdout="3 7 5\n")
+//! phase: run
+//! conforms: type.method.once
+//!
+//! No type fits both blocks, so each keeps its own `score`. A block may
+//! also add a method of another name.
+
+struct Meters {
+    n: int,
+}
+
+struct Feet {
+    n: int,
+}
+
+struct Box[T] {
+    n: T,
+}
+
+impl Box[Meters] {
+    fn score(self) -> int {
+        3
+    }
+}
+
+impl Box[Feet] {
+    fn score(self) -> int {
+        7
+    }
+}
+
+impl[T] Box[T] {
+    fn other(self) -> int {
+        5
+    }
+}
+
+fn main() {
+    let a = Box { n: Meters { n: 1 } }
+    let b = Box { n: Feet { n: 1 } }
+    print("{a.score()} {b.score()} {a.other()}")
+}
