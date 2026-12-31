@@ -42,6 +42,13 @@
   multiplication. Until now a program had to split both numbers into 32-bit
   halves and carry by hand. A program that declares its own
   `fn u64_mul_wide` keeps it and gets W0304.
+- **A loop over part of a list runs without a check in every step.** A loop
+  that indexes `b[b0 + j]` for `j in 0..n` tested the sum and the length in
+  each step, where `b[j]` did not. Now `0 <= b0`, `b0 <= b.len` and
+  `n <= b.len - b0` are tested once in front of the loop. When they hold, a
+  copy of the loop without those checks runs. When they do not, the loop runs
+  as before and traps where it did. A program with such a loop gets a little
+  larger.
 
 ## 0.2.50 — 2026-12-31
 
