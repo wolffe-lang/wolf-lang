@@ -52,6 +52,14 @@
   method for different arguments, as `impl Box[Meters]` and `impl Box[Feet]`
   do. Rebuild the whole program; the compiler ignores older cached objects
   and script binaries.
+- **Two `impl` blocks that give one type the same method are refused**
+  (#1682, `[type.method.once]`). The error is E0515. Two `impl Point`
+  blocks that both define `score` used to compile: a release build and the
+  checked machine ran the later one without a word, and a debug build
+  stopped with an internal error. `impl[T] Box[T]` beside `impl Box[bool]`
+  is refused too, because `Box[bool]` fits both. Rename one of the methods,
+  or narrow the generic block. Blocks for different types, as
+  `impl Box[Meters]` and `impl Box[Feet]`, may still share a method name.
 
 ## 0.2.50 — 2026-12-31
 
