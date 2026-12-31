@@ -698,6 +698,64 @@ fn rangeopt_keeps_a_bounds_test_over_an_unrelated_bound() {
     );
 }
 
+/// A loop over part of a list: `b[off + j]` for `j` in `from..n`, with
+/// the index checked twice, by the addition and against the length.
+fn part_of_a_list(from: i64, index: &str) -> String {
+    format!(
+        "fn @part(i64, i64, i64) -> i64 {{\n\
+         b0(%0: i64, %1: i64, %2: i64):\n  \
+         %3 = iconst.i64 {from}\n  \
+         jmp b1(%3, %3)\n\
+         b1(%4: i64, %5: i64):\n  \
+         %6 = icmp.slt %4, %0\n  \
+         br %6, b2, b5\n\
+         b2:\n  \
+         %7 = iadd.chk {index}\n  \
+         %8 = icmp.ult %7, %2\n  \
+         br %8, b3, b4\n\
+         b3:\n  \
+         %9 = iconst.i64 1\n  \
+         %10 = iadd.chk %4, %9\n  \
+         %11 = bxor %5, %7\n  \
+         jmp b1(%10, %11)\n\
+         b4:\n  \
+         trap.bounds\n\
+         b5:\n  \
+         ret %5\n\
+         }}\n"
+    )
+}
+
+/// The index `off + j` gets the guarded copy that `j` alone gets. Neither
+/// check is left in the fast copy: the one bounds test and the one
+/// checked addition that remain are the slow copy's.
+#[test]
+fn rangeopt_versions_a_loop_over_part_of_a_list() {
+    for index in ["%1, %4", "%4, %1"] {
+        let (out, stats) = one_pass(&part_of_a_list(0, index), "rangeopt");
+        assert_eq!(stats.loops_versioned, 1, "{index}: {stats}");
+        assert_eq!(stats.bounds_checks_eliminated, 1, "{index}: {stats}");
+        assert_eq!(
+            stats.loop_checks_eliminated, stats.loop_checks_seen,
+            "{index}: {stats}"
+        );
+        // Three guards, a header each, and the slow copy's bounds test.
+        assert_eq!(out.matches("  br ").count(), 6, "{index}:\n{out}");
+        assert_eq!(out.matches("iadd.chk").count(), 1, "{index}:\n{out}");
+    }
+    let (out, _) = one_pass(&part_of_a_list(0, "%1, %4"), "rangeopt");
+    insta::assert_snapshot!("rangeopt_part_of_a_list", out);
+}
+
+/// A counter that starts below zero can put `off + j` before the list
+/// though the offset itself is inside it, so that loop keeps its checks.
+#[test]
+fn rangeopt_keeps_the_checks_of_a_part_that_starts_below_its_offset() {
+    let (out, stats) = one_pass(&part_of_a_list(-1, "%1, %4"), "rangeopt");
+    assert_eq!(stats.loops_versioned, 0, "{stats}");
+    assert_eq!(stats.bounds_checks_eliminated, 0, "{stats}\n{out}");
+}
+
 /// `7935cbd`, the AFFINE half of the relational channel — `a2_stencil1d`'s
 /// exact shape, which the same-pair rule could not touch: the guard is
 /// `i < n - 1` and the three indices are `i - 1`, `i`, `i + 1`. Each
