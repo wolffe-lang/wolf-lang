@@ -31,6 +31,11 @@
   address no longer reads every block before it. A program that prints an
   address prints another one only for a block that comes after one of more
   than 65,534 bytes.
+- **A large product in a `wrapping[u64]` constant wraps** (#1667,
+  `[mem.static.3]`). `const LOW: wrapping[u64] = A * A` was refused with
+  E0706 when the exact product reached 2^127, though the same product
+  wrapped at run time. `wrapping[uint]` had the fault too. No program got a
+  wrong value.
 
 ## 0.2.50 — 2026-12-31
 
