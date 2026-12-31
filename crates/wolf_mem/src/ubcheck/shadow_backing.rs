@@ -9,6 +9,8 @@ use std::mem::size_of;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Error {
     Overflow,
+    /// No room for the block below the last 64-bit address.
+    Addresses,
     Host,
     #[cfg(test)]
     Ceiling,
@@ -18,6 +20,7 @@ impl Error {
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::Overflow => "checked shadow backing size overflow",
+            Self::Addresses => "checked address space is exhausted",
             Self::Host => "host could not reserve checked shadow backing",
             #[cfg(test)]
             Self::Ceiling => "private shadow backing test ceiling exhausted",

@@ -476,7 +476,8 @@ pub fn ub_diagnostic(f: &UbFinding) -> Diagnostic {
 
 // ------------------------------------------------------------- machine --
 
-const ALLOC_STRIDE: u64 = 0x1_0000;
+/// Every block starts at a multiple of this, and the first block at this.
+const ALLOC_ALIGN: u64 = 0x1_0000;
 const REGION_BACKING: u64 = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -547,6 +548,24 @@ impl Allocation {
         self.bytes = Vec::new();
         self.init = Vec::new();
         released
+    }
+
+    /// Where a block of `size` bytes goes after `prev`, the newest one: the
+    /// first aligned address that leaves `prev` its bytes and its
+    /// one-past-the-end address, and leaves at least one address after that
+    /// to nobody. Freed blocks keep their addresses, so none is used twice.
+    fn place(prev: Option<&Self>, size: u64) -> Result<u64, shadow_backing::Error> {
+        let free = match prev {
+            Some(a) => a
+                .base
+                .checked_add(a.size)
+                .and_then(|end| end.checked_add(2)),
+            None => Some(1),
+        };
+        free.and_then(|at| at.checked_next_multiple_of(ALLOC_ALIGN))
+            // The new block's one-past-the-end address must exist too.
+            .filter(|base| base.checked_add(size).is_some())
+            .ok_or(shadow_backing::Error::Addresses)
     }
 }
 
@@ -2706,6 +2725,7 @@ impl<'t> Machine<'t> {
             let init_extent = extent::<bool>(len)?;
             let requested = sum([byte_extent, init_extent, extent::<Tag>(1)?])?;
             self.shadow.preflight_push(&self.allocs, requested)?;
+            let base = Allocation::place(self.allocs.last(), size)?;
             let mut bytes = reserve::<u8>(len)?;
             let mut init = reserve::<bool>(len)?;
             let mut tags = reserve::<Tag>(1)?;
@@ -2728,7 +2748,7 @@ impl<'t> Machine<'t> {
             self.shadow.push(
                 &mut self.allocs,
                 Allocation {
-                    base: (id as u64 + 1) * ALLOC_STRIDE,
+                    base,
                     size,
                     bytes,
                     init,
@@ -2915,7 +2935,7 @@ impl<'t> Machine<'t> {
     /// ordinary access of the pointee's width at offset 0 — the same
     /// row-ordered check `p[0]` gets (`[mem.unsafe.volatile.3]`) —
     /// after one more: the address must be a multiple of the width
-    /// (row L3; allocations are placed at `ALLOC_STRIDE` multiples, so
+    /// (row L3; allocations are placed at `ALLOC_ALIGN` multiples, so
     /// the address alone decides it). Signed pointees read back
     /// sign-extended (kw06's [`Self::raw_read_at`]), `byte` as a byte.
     fn volatile_access(
@@ -3087,7 +3107,8 @@ impl<'t> Machine<'t> {
                 self.address_probes += 1;
             }
             let base = a.base;
-            if !a.live || addr < base || addr >= base + a.size {
+            // One past the end is still this block's address.
+            if !a.live || addr < base || addr > base + a.size {
                 continue;
             }
             if let Some(exp) = (0..a.tags.len()).find(|&i| a.tags[i].exposed) {
@@ -14587,7 +14608,7 @@ impl<'t> Machine<'t> {
     /// access whose pointee is `align`-aligned must sit at a multiple
     /// of `align`, or it is row L4. Asked before the row-ordered check
     /// and only of a pointer with an allocation, as L3 is
-    /// (allocations are placed at `ALLOC_STRIDE` multiples, so the
+    /// (allocations are placed at `ALLOC_ALIGN` multiples, so the
     /// address alone decides it); a dangling pointer stays L2.
     fn raw_align_check(&mut self, at: PtrVal, align: u64, write: bool, span: Span) -> E<()> {
         if align > 1 && at.alloc.is_some() && !at.addr.is_multiple_of(align) {
@@ -16265,7 +16286,7 @@ impl<'t> Machine<'t> {
                         Some(aid) => {
                             let base = self.allocs[aid].base;
                             Ok(Flow::Val(Value::Ptr(PtrVal {
-                                offset: *n - base as i64,
+                                offset: n.wrapping_sub(base as i64),
                                 addr: *n as u64,
                                 ..p
                             })))
