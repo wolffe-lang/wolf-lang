@@ -267,3 +267,68 @@ fn cannot_erase_a_sibling_with_no_impl() {
     assert_eq!(r["verdict"], "fail(E0811)", "{r}");
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// Programs whose two bodies share a name without two modules holding it.
+fn answers(case: &str, files: &[(&str, &str)], want: &str) {
+    for tier in ["--checked", "--native", "--release"] {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("member_{case}{tier}"));
+        let _ = fs::remove_dir_all(&dir);
+        for (file, text) in files {
+            write(&dir, file, text);
+        }
+        let out = Command::new(lane_exit::wolf())
+            .current_dir(&dir)
+            .args(["conform-run", "main.lu", "--json", tier])
+            .output()
+            .unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        if tier != "--checked" && lane_exit::skipped(&out, tier, case) {
+            continue;
+        }
+        assert!(out.status.success(), "{case}/{tier}: {out:?}");
+        let r: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(r["verdict"], "exit(0)", "{case}/{tier}: {r}");
+        assert_eq!(r["stdout_inline"], want, "{case}/{tier}: {r}");
+    }
+}
+
+#[test]
+fn impls_for_two_arguments_of_one_type_keep_their_bodies() {
+    // One layout for both arguments: nothing but the name tells them apart.
+    answers(
+        "arguments",
+        &[(
+            "main.lu",
+            "struct Meters { n: int }\nstruct Feet { n: int }\nstruct Box[T] { n: T }\nimpl Box[Meters] { fn score(self) -> int { 3 } }\nimpl Box[Feet] { fn score(self) -> int { 7 } }\nfn main() {\n    let a = Box { n: Meters { n: 1 } }\n    let b = Box { n: Feet { n: 1 } }\n    print(\"{a.score()} {b.score()}\")\n}\n",
+        )],
+        "3 7\n",
+    );
+}
+
+#[test]
+fn impls_for_one_fixed_argument_keep_their_bodies() {
+    answers(
+        "one_argument",
+        &[(
+            "main.lu",
+            "struct Pair[A, B] { a: A, b: B }\nimpl[T] Pair[T, int] { fn score(self) -> int { 3 } }\nimpl[T] Pair[T, bool] { fn score(self) -> int { 7 } }\nfn main() {\n    let a = Pair { a: 1, b: 1 }\n    let b = Pair { a: 1, b: true }\n    print(\"{a.score()} {b.score()}\")\n}\n",
+        )],
+        "3 7\n",
+    );
+}
+
+#[test]
+fn a_directory_named_as_a_type_is_not_its_trait() {
+    // `Shape/` holds no file of its own, so only the longer path exists.
+    answers(
+        "directory",
+        &[
+            ("Shape/x/item.lu", "pub fn f(n: int) -> int { n + 7 }\n"),
+            (
+                "main.lu",
+                "use Shape.x as other\ntrait x { fn f(self) -> int }\nstruct Shape { n: int }\nimpl x for Shape { fn f(self) -> int { self.n } }\nfn main() {\n    let s = Shape { n: 3 }\n    print(\"{s.f()} {other.f(0)}\")\n}\n",
+            ),
+        ],
+        "3 7\n",
+    );
+}
