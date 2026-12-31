@@ -1,0 +1,52 @@
+---
+source: crates/wolf_wir/tests/midend_passes.rs
+expression: out
+---
+fn @part(i64, i64, i64) -> i64 {
+b0(%0: i64, %1: i64, %2: i64):
+  %3 = iconst.i64 0
+  jmp b1
+b1:
+  %4 = iconst.i64 0
+  %5 = icmp.sle %4, %1
+  br %5, b2, b8
+b2:
+  %6 = icmp.sle %1, %2
+  br %6, b3, b8
+b3:
+  %7 = isub.wrap %2, %1
+  %8 = icmp.sle %0, %7
+  br %8, b4, b8
+b4:
+  jmp b5(%3, %3)
+b5(%9: i64, %10: i64):
+  %11 = icmp.slt %9, %0
+  br %11, b6, b13(%10)
+b6:
+  %12 = iadd.wrap %1, %9
+  %13 = icmp.ult %12, %2
+  jmp b7
+b7:
+  %14 = iconst.i64 1
+  %15 = iadd.wrap %9, %14
+  %16 = bxor %10, %12
+  jmp b5(%15, %16)
+b8:
+  jmp b9(%3, %3)
+b9(%17: i64, %18: i64):
+  %19 = icmp.slt %17, %0
+  br %19, b10, b13(%18)
+b10:
+  %20 = iadd.chk %1, %17
+  %21 = icmp.ult %20, %2
+  br %21, b11, b12
+b11:
+  %22 = iconst.i64 1
+  %23 = iadd.wrap %17, %22
+  %24 = bxor %18, %20
+  jmp b9(%23, %24)
+b12:
+  trap.bounds
+b13(%25: i64):
+  ret %25
+}
