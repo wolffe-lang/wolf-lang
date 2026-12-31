@@ -797,6 +797,7 @@ memory/region_else_handler_legal.lu: lowers
 memory/region_env_get_cap_trap.lu: lowers
 memory/region_env_get_charged.lu: lowers
 memory/region_env_get_return.lu: not mem-clean (pre-wir rungs own it)
+memory/region_env_get_store.lu: not mem-clean (pre-wir rungs own it)
 memory/region_escape_container.lu: not mem-clean (pre-wir rungs own it)
 memory/region_escape_local.lu: not mem-clean (pre-wir rungs own it)
 memory/region_freeze_ok.lu: lowers
@@ -805,11 +806,13 @@ memory/region_freeze_write.lu: not mem-clean (pre-wir rungs own it)
 memory/region_fs_read_text_cap_trap.lu: lowers
 memory/region_fs_read_text_charged.lu: lowers
 memory/region_fs_read_text_return.lu: not mem-clean (pre-wir rungs own it)
+memory/region_fs_read_text_store.lu: not mem-clean (pre-wir rungs own it)
 memory/region_handler_nullary_arm.lu: lowers
 memory/region_host_name_declared.lu: lowers
 memory/region_host_name_view_env.lu: not mem-clean (pre-wir rungs own it)
 memory/region_host_name_view_file.lu: not mem-clean (pre-wir rungs own it)
 memory/region_host_name_view_utf8.lu: not mem-clean (pre-wir rungs own it)
+memory/region_host_text_kept.lu: lowers
 memory/region_host_text_lifetimes.lu: lowers
 memory/region_infer_list_builder.lu: lowers
 memory/region_infer_request_handler.lu: lowers
