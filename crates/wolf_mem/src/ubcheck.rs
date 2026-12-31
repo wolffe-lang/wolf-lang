@@ -1901,6 +1901,7 @@ struct Machine<'t> {
     /// The next `call_body`'s rigid bindings, like `pending_self_ty`.
     pending_rigids: Option<HashMap<String, String>>,
 
+    /// Every block there has been, in the order of their addresses.
     allocs: Vec<Allocation>,
     /// How many blocks the address lookups have read.
     #[cfg(test)]
@@ -3097,21 +3098,32 @@ impl<'t> Machine<'t> {
         Ok(())
     }
 
-    /// Resolve an integer address among live allocations with an
-    /// exposed tag ([mem.prov.expose]'s angelic resolution: a defined
-    /// execution is chosen if one exists).
-    fn resolve_exposed(&mut self, addr: u64, span: Span) -> E<PtrVal> {
-        for (id, a) in self.allocs.iter_mut().enumerate() {
+    /// The block that owns `addr`: one of its bytes, or its
+    /// one-past-the-end address. Blocks stand in the order of their
+    /// addresses and are never removed, so only the last one that starts
+    /// at or below `addr` can.
+    fn block_at(&mut self, addr: u64) -> Option<usize> {
+        let after = self.allocs.partition_point(|a| {
             #[cfg(test)]
             {
                 self.address_probes += 1;
             }
-            let base = a.base;
-            // One past the end is still this block's address.
-            if !a.live || addr < base || addr > base + a.size {
-                continue;
-            }
-            if let Some(exp) = (0..a.tags.len()).find(|&i| a.tags[i].exposed) {
+            a.base <= addr
+        });
+        let id = after.checked_sub(1)?;
+        let a = &self.allocs[id];
+        (addr - a.base <= a.size).then_some(id)
+    }
+
+    /// Resolve an integer address to the live allocation it belongs to, if
+    /// that has an exposed tag ([mem.prov.expose]'s angelic resolution: a
+    /// defined execution is chosen if one exists).
+    fn resolve_exposed(&mut self, addr: u64, span: Span) -> E<PtrVal> {
+        if let Some(id) = self.block_at(addr) {
+            let a = &mut self.allocs[id];
+            if a.live
+                && let Some(exp) = a.tags.iter().position(|t| t.exposed)
+            {
                 let child = a.tags.len() as u32;
                 let state = match a.tags[exp].state {
                     TagState::Frozen => TagState::Frozen,
@@ -3130,7 +3142,7 @@ impl<'t> Machine<'t> {
                 return Ok(PtrVal {
                     alloc: Some(id),
                     tag: child,
-                    offset: (addr - base) as i64,
+                    offset: (addr - a.base) as i64,
                     addr,
                 });
             }
