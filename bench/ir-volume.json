@@ -15,9 +15,19 @@
       "naive": 99,
       "ratio": 1.0
     },
+    "corpus/comptime/mul_wide_const.lu": {
+      "midend": 220,
+      "naive": 220,
+      "ratio": 1.0
+    },
     "corpus/comptime/shift_value.lu": {
       "midend": 20,
       "naive": 20,
+      "ratio": 1.0
+    },
+    "corpus/comptime/wrapping_fold_edges.lu": {
+      "midend": 40,
+      "naive": 40,
       "ratio": 1.0
     },
     "corpus/conc/atomic_counter.lu": {
@@ -1115,6 +1125,11 @@
       "naive": 9,
       "ratio": 1.0
     },
+    "corpus/lints/shadow_mul_wide.lu": {
+      "midend": 10,
+      "naive": 16,
+      "ratio": 0.625
+    },
     "corpus/lints/shadow_prelude.lu": {
       "midend": 9,
       "naive": 14,
@@ -2104,6 +2119,11 @@
       "midend": 594,
       "naive": 666,
       "ratio": 0.892
+    },
+    "corpus/memory/region_mul_wide_free.lu": {
+      "midend": 73,
+      "naive": 97,
+      "ratio": 0.753
     },
     "corpus/memory/region_multiopen_ok.lu": {
       "midend": 104,
@@ -3359,6 +3379,21 @@
       "midend": 6,
       "naive": 7,
       "ratio": 0.857
+    },
+    "corpus/typecheck/mul_wide_halves.lu": {
+      "midend": 56,
+      "naive": 75,
+      "ratio": 0.747
+    },
+    "corpus/typecheck/mul_wide_literals.lu": {
+      "midend": 28,
+      "naive": 28,
+      "ratio": 1.0
+    },
+    "corpus/typecheck/mul_wide_values.lu": {
+      "midend": 76,
+      "naive": 86,
+      "ratio": 0.884
     },
     "corpus/typecheck/nested_fn_value.lu": {
       "midend": 44,
