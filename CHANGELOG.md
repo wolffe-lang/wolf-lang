@@ -250,6 +250,12 @@ function or use the builtin if it meets the same need.
   region. **One program is refused that was not:** `borrow r from p`, where
   `p` is a C block asked for while `r` was current, is `[mem.ub]` row P6 on
   the checked machine. The compiled programs never accepted that borrow.
+- **`wolf test` no longer reruns an exhausted checked test natively**
+  (wolf-lang#1577). A checked test that runs out of steps or allocation
+  is reported as unsupported and tells you which limit to raise. For
+  long checked tests, pass `--steps=N` or `--alloc=N` (bytes); either
+  accepts `none` to lift that limit. A `main` test refused for a reason
+  other than its execution budget still falls back to native as before.
 - **A driver test that was skipped is no longer counted as passed**
   (wolf-lang#1568). Over a hundred test files compare the compiler with the
   reference interpreter and returned early without one. Cargo reported them

@@ -1,7 +1,7 @@
-// s250 (wolf-lang#817; yew yw02 §3): a `main` test past the checked
-// machine's step budget. The checked machine refuses it and `wolf test`
-// runs it natively, where it passes. Until s250 the row read `ok` and the
-// only trace was `[native]` in `--json`'s detail.
+// A `main` test past the default step budget that would pass natively.
+// The checked refusal stays unsupported (#1577), rather than turning
+// into a native pass. Use a larger step limit to run it checked.
+// Keeping `main` here exercises the native-fallback decision.
 fn main() -> !int {
     var i = 0
     var s = 0

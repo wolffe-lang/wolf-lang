@@ -237,11 +237,12 @@ Assertion failures print their message and site after `FAILED`, and an
 equality condition prints both already-evaluated values. `--json` keeps
 these in the optional `assertion` object; passing output is unchanged.
 
-A `main` test the checked machine refuses (a budget, a
-construct outside its surface) runs once natively instead, and its row
-says so: `ok [native: step budget exhausted]`, counted in the summary
-(`N passed, M of them native`) and still a pass; `--no-native-fallback`
-reports it `unsupported`. `--nocapture` shows each test's stdout and
+A checked test that exhausts its step or allocation budget stays
+`unsupported`; raise that limit or pass `none` for it. If the checked
+machine refuses a `main` test for another reason, it runs once natively
+instead and its row says why. Native passes count in the summary
+(`N passed, M of them native`); `--no-native-fallback` keeps such a row
+`unsupported`. `--nocapture` shows each test's stdout and
 stderr as it writes them (both on stderr under `--json`). Under `wolf
 test` the checked machine refuses `os_exe()` by name, so a test that
 re-spawns itself runs natively, where `os_exe()` is its own binary.

@@ -1,16 +1,12 @@
 //! s250 (wolf-lang#817, #810; yew yw02 §3, G23, G29) — `wolf test` tells
 //! the truth about where a test ran and what it printed.
 //!
-//! **#817, the native fallback named and counted.** A `main` test the
-//! checked machine refuses (its 20M-step budget, a construct outside its
-//! surface) runs once natively. Until s250 the row read `ok` and the only
-//! trace was `detail: "exit(0) [native]"` in `--json`; yw02 read ten of
-//! twenty files green that the checked machine never finished. The row
-//! now names the refusal (`ok [native: step budget exhausted]`), the
-//! summary counts it (`1 passed, 1 of them native`), `--json` keeps the
-//! detail and gains a `native` key and count, and the exit status is the
-//! one it was: reporting, not a new failure. `--no-native-fallback` makes
-//! the refusal the failure a checked-only suite wants.
+//! A `main` test can still fall back to native for a construct the checked
+//! machine does not implement. The row names that refusal and the summary
+//! counts the native pass (#817). Exhausting an execution budget instead
+//! leaves the test unsupported (#1577); the report gives the option that
+//! raises the limit. `--no-native-fallback` also forbids fallback for
+//! unsupported constructs.
 //!
 //! **#810, `--nocapture` and the child role.** `--nocapture` shows a
 //! test's standard output and standard error as the test writes them, a
@@ -132,56 +128,61 @@ fn summary(lines: &[serde_json::Value]) -> &serde_json::Value {
     last
 }
 
-// ------------------------------------------- #817, the native fallback --
+// ------------------------------ #1577, refusing at the checked budget --
 
-/// yw02's case: a `main` past the step budget passes natively, and the
-/// row, the summary and the stderr note say so; the exit status is 0, as
-/// it was.
 #[test]
-fn a_budget_refusal_runs_natively_and_the_row_says_so() {
+fn a_default_step_budget_refusal_is_not_a_native_pass() {
     let dir = fixture(
         "budget",
-        "a_budget_refusal_runs_natively_and_the_row_says_so",
+        "a_default_step_budget_refusal_is_not_a_native_pass",
     );
-    if !native_tier(&dir, "budget_test.lu") {
-        return;
-    }
     let (code, out, err) = run_test(&dir, &[]);
-    assert_eq!(code, 0, "a native pass is a pass:\n{out}\n{err}");
-    assert!(
-        out.contains("budget_test.lu::main ... ok [native: step budget exhausted]"),
-        "the row names the fallback and the checked machine's refusal:\n{out}"
+    assert_eq!(
+        code, 1,
+        "the checked refusal must be the result:\n{out}\n{err}"
     );
     assert!(
-        out.contains("wolf test: 1 passed, 1 of them native; 0 failed;"),
-        "the summary counts the native pass:\n{out}"
+        out.contains("budget_test.lu::main ... unsupported (step budget exhausted"),
+        "{out}"
     );
     assert!(
-        err.contains("1 passing test(s) ran natively because the checked machine refused them"),
-        "the note says what a native pass is:\n{err}"
+        out.contains("wolf test: 0 passed; 0 failed; 0 rejected; 1 unsupported;"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("[native:") && !out.contains("of them native"),
+        "{out}"
+    );
+    let report = format!("{out}\n{err}");
+    assert!(
+        report.contains("--steps") && report.contains("none"),
+        "{report}"
     );
 }
 
-/// `--json` keeps the detail it had and gains the refusal and the count.
 #[test]
-fn a_budget_refusal_is_named_and_counted_in_json() {
-    let dir = fixture("budget", "a_budget_refusal_is_named_and_counted_in_json");
-    if !native_tier(&dir, "budget_test.lu") {
-        return;
-    }
-    let (code, out, err) = run_test(&dir, &["--json"]);
-    assert_eq!(code, 0, "{out}\n{err}");
-    let lines = json_lines(&out);
-    let ev = test_event(&lines, "main");
-    assert_eq!(ev["status"], "pass");
-    assert_eq!(
-        ev["detail"], "exit(0) [native]",
-        "the detail keeps its field"
+fn a_default_step_budget_refusal_stays_unsupported_in_json() {
+    let dir = fixture(
+        "budget",
+        "a_default_step_budget_refusal_stays_unsupported_in_json",
     );
-    assert_eq!(ev["native"], "step budget exhausted", "the refusal, named");
+    let (code, out, err) = run_test(&dir, &["--json"]);
+    assert_eq!(code, 1, "{out}\n{err}");
+    let lines = json_lines(&out);
+    let event = test_event(&lines, "main");
+    assert_eq!(event["status"], "unsupported");
+    assert!(
+        event.get("native").is_none(),
+        "nothing ran natively: {event}"
+    );
+    let budget = &event["x-checked-budget"];
+    assert_eq!(budget["kind"], "steps");
+    assert_eq!(budget["steps_used"], 20_000_000);
+    assert_eq!(budget["steps_limit"], 20_000_000);
     let sum = summary(&lines);
-    assert_eq!(sum["passed"], 1);
-    assert_eq!(sum["native"], 1, "the count");
+    assert_eq!(sum["passed"], 0);
+    assert_eq!(sum["unsupported"], 1);
+    assert_eq!(sum["native"], 0);
 }
 
 /// A checked run that never fell back says nothing new: no mark, no
@@ -240,36 +241,60 @@ fn no_native_fallback_makes_the_refusal_a_failure() {
     assert_eq!(summary(&lines)["native"], 0);
 }
 
-/// An explicit limit changes the checked run's budget, not the existing
-/// policy on falling back to native. The checked-only option still wins.
 #[test]
-fn explicit_step_limit_preserves_fallback_and_opt_out() {
+fn an_explicit_step_budget_refusal_does_not_fall_back() {
     let dir = fixture(
         "budget",
-        "explicit_step_limit_preserves_fallback_and_opt_out",
+        "an_explicit_step_budget_refusal_does_not_fall_back",
     );
-    let (code, out, err) = run_test(&dir, &["--steps=1", "--no-native-fallback", "--json"]);
-    assert_eq!(code, 1, "{out}\n{err}");
-    let lines = json_lines(&out);
-    let ev = test_event(&lines, "main");
-    assert_eq!(ev["status"], "unsupported");
-    assert!(ev.get("native").is_none());
-    assert_eq!(ev["x-checked-budget"]["steps_used"], 1);
-    assert_eq!(ev["x-checked-budget"]["steps_limit"], 1);
-    assert_eq!(summary(&lines)["native"], 0);
-
-    if !native_tier(&dir, "budget_test.lu") {
-        return;
+    for flags in [
+        &["--steps=1", "--json"][..],
+        &["--steps=1", "--no-native-fallback", "--json"][..],
+    ] {
+        let (code, out, err) = run_test(&dir, flags);
+        assert_eq!(code, 1, "{flags:?}: {out}\n{err}");
+        let lines = json_lines(&out);
+        let event = test_event(&lines, "main");
+        assert_eq!(event["status"], "unsupported");
+        assert!(event.get("native").is_none(), "{event}");
+        assert_eq!(event["x-checked-budget"]["steps_used"], 1);
+        assert_eq!(event["x-checked-budget"]["steps_limit"], 1);
+        assert_eq!(summary(&lines)["native"], 0);
     }
-    let (code, out, err) = run_test(&dir, &["--steps=1", "--json"]);
+}
+
+#[test]
+fn an_allocation_budget_refusal_does_not_fall_back() {
+    let dir = fixture("budget", "an_allocation_budget_refusal_does_not_fall_back");
+    std::fs::write(
+        dir.join("budget_test.lu"),
+        "fn main() {\n    let a = \"abcdefghijklmnop\"\n    let s = a + a\n    print(\"{s.len}\")\n}\n",
+    )
+    .expect("write bounded allocation test");
+    let (code, out, err) = run_test(&dir, &["--alloc=17", "--json"]);
+    assert_eq!(
+        code, 1,
+        "the checked refusal must be the result:\n{out}\n{err}"
+    );
+    let lines = json_lines(&out);
+    let event = test_event(&lines, "main");
+    assert_eq!(event["status"], "unsupported");
+    assert!(event.get("native").is_none(), "{event}");
+    assert_eq!(event["x-checked-budget"]["kind"], "allocation");
+    assert_eq!(event["x-checked-budget"]["allocation_bytes_limit"], 17);
+    assert_eq!(summary(&lines)["native"], 0);
+    let report = format!("{out}\n{err}");
+    assert!(
+        report.contains("--alloc") && report.contains("none"),
+        "{report}"
+    );
+
+    let (code, out, err) = run_test(&dir, &["--alloc=none", "--json"]);
     assert_eq!(code, 0, "{out}\n{err}");
     let lines = json_lines(&out);
-    let ev = test_event(&lines, "main");
-    assert_eq!(ev["status"], "pass");
-    assert_eq!(ev["native"], "step budget exhausted");
-    assert_eq!(ev["x-checked-budget"]["steps_used"], 1);
-    assert_eq!(ev["x-checked-budget"]["steps_limit"], 1);
-    assert_eq!(summary(&lines)["native"], 1);
+    let event = test_event(&lines, "main");
+    assert_eq!(event["status"], "pass");
+    assert!(event.get("native").is_none(), "{event}");
 }
 
 // ------------------------------------------------ #810, the child role --
