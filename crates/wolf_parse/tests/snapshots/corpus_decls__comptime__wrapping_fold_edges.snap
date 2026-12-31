@@ -1,0 +1,26 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+ConstDecl 546..594 name=MAX init=LiteralExpr
+ConstDecl 595..642 name=TOP init=LiteralExpr
+ConstDecl 643..673 name=ZERO init=LiteralExpr
+ConstDecl 674..724 name=WORD init=LiteralExpr
+ConstDecl 725..764 name=HALF init=LiteralExpr
+ConstDecl 765..819 name=LEAST init=BinExpr
+ConstDecl 820..852 name=MINUS init=PrefixExpr
+ConstDecl 853..893 name=SQUARE init=BinExpr
+ConstDecl 894..951 name=WORDS init=BinExpr
+ConstDecl 952..991 name=BELOW init=BinExpr
+ConstDecl 992..1030 name=TOPS init=BinExpr
+ConstDecl 1031..1075 name=LEASTS init=BinExpr
+ConstDecl 1076..1118 name=HALVES init=BinExpr
+ConstDecl 1119..1156 name=SUM init=BinExpr
+ConstDecl 1157..1196 name=DIFF init=BinExpr
+ConstDecl 1197..1235 name=LEFT init=BinExpr
+ConstDecl 1236..1280 name=LEFT_WIDTH init=BinExpr
+ConstDecl 1281..1329 name=SIGNED_SUM init=BinExpr
+ConstDecl 1330..1375 name=SIGNED_DIFF init=BinExpr
+ConstDecl 1376..1423 name=SIGNED_LEFT init=BinExpr
+ConstDecl 1424..1469 name=SIGNED_OUT init=BinExpr
+FnDecl 1470..1672 name=main body=Block

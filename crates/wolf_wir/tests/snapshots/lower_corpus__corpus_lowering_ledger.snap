@@ -42,6 +42,7 @@ comptime/sandbox_umask.lu: not mem-clean (pre-wir rungs own it)
 comptime/shift_overflow.lu: not mem-clean (pre-wir rungs own it)
 comptime/shift_value.lu: lowers
 comptime/size_of_layout.lu: not mem-clean (pre-wir rungs own it)
+comptime/wrapping_fold_edges.lu: lowers
 comptime.lu: lowers
 conc/atomic_counter.lu: lowers
 conc/atomic_fence.lu: lowers
