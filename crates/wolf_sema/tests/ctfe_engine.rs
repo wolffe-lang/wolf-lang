@@ -427,3 +427,72 @@ fn float_bits_and_minus_keep_a_nans_payload() {
     assert_eq!(ask("half", &[]), 0x3fe0_0000_0000_0000);
     assert_eq!(ask("sum", &[0xfff8_0000_0000_007b]), 0x7ff8_0000_0000_0000);
 }
+
+// ------------------------------------------------- wrapping at its edges --
+
+const EDGES: [u64; 6] = [
+    0,
+    1,
+    0xffff_ffff,
+    0x1_0000_0000,
+    0x8000_0000_0000_0000,
+    u64::MAX,
+];
+
+/// Every edge with every edge through each of `names`, two `wrapping[u64]`
+/// in and an integer out, beside what `want` answers.
+fn at_the_edges(src: &str, names: &[&str], want: impl Fn(&str, u64, u64) -> u64) {
+    let res = resolve_one(src);
+    let tc = check(&res);
+    assert!(
+        tc.fully_checked(),
+        "{:?} / {:?}",
+        tc.diagnostics,
+        tc.not_yet
+    );
+    let mut e = Engine::new(&res.package, &tc.sigs, &tc.bodies);
+    let mut wrong = Vec::new();
+    for name in names {
+        let m = module_of(&tc, name);
+        for a in EDGES {
+            for b in EDGES {
+                let args = [a, b].map(|v| e.arena.int(i128::from(v), Prim::U64));
+                let got = e
+                    .evaluate(m, name, &args, Budget::default())
+                    .map(|v| int_of(&e, v));
+                let right = i128::from(want(name, a, b));
+                if !matches!(got, Ok(v) if v == right) {
+                    wrong.push(format!("{name}({a}, {b}): want {right}, got {got:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `[mem.static.3]`: a `wrapping[u64]` folds with its own wrap however far
+/// the exact result leaves the type, a product past 2^127 included.
+#[test]
+fn wrapping_arithmetic_wraps_at_every_edge() {
+    let ops = [
+        ("mul", "*"),
+        ("add", "+"),
+        ("sub", "-"),
+        ("left", "<<"),
+        ("right", ">>"),
+    ];
+    let mut src = String::new();
+    for (name, op) in ops {
+        src.push_str(&format!(
+            "comptime fn {name}(a: wrapping[u64], b: wrapping[u64]) -> wrapping[u64] {{\n    a {op} b\n}}\n\n"
+        ));
+    }
+    src.push_str("fn main() -> !int { 0 }\n");
+    at_the_edges(&src, &ops.map(|(name, _)| name), |name, a, b| match name {
+        "mul" => a.wrapping_mul(b),
+        "add" => a.wrapping_add(b),
+        "sub" => a.wrapping_sub(b),
+        "left" => a.wrapping_shl((b % 64) as u32),
+        _ => a.wrapping_shr((b % 64) as u32),
+    });
+}
