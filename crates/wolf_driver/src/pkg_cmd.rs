@@ -1556,6 +1556,8 @@ mod builtin_cap_tests {
             ("os_spawn_env", Cap::Exec),
             ("os_setsid", Cap::Exec),
             ("os_sid", Cap::Env),
+            // `[os.term.session.of]`: with `os_sid`.
+            ("os_sid_of", Cap::Env),
             // s292: the pty open charges `exec`, with `os_pipe`.
             ("os_term_open_pty", Cap::Exec),
             // s290, the one wait: the waits and the set charge `exec`,
