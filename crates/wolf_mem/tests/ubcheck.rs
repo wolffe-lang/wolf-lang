@@ -1079,6 +1079,96 @@ fn main() -> int {{
     );
 }
 
+/// The stale address lies where a later block would start if every block
+/// took 65,536 addresses.
+#[test]
+fn a_stale_address_deep_in_a_freed_block_finds_no_later_block() {
+    assert_row(
+        &format!(
+            r#"{IMPORT}
+fn main() -> int {{
+    unsafe {{
+        let a = c.calloc(200000, 1) as u64
+        c.free(a as *u8)
+        let b = c.calloc(16, 1) as *u8
+        let stale = (a + 65536) as *u8
+        stale[0] as int
+    }}
+}}
+"#
+        ),
+        UbRow::L2,
+    );
+}
+
+#[test]
+fn an_end_address_leads_back_into_its_own_block() {
+    assert_runs_with_output(
+        &format!(
+            r#"{IMPORT}
+fn main() {{
+    // # Safety: the read is of the last byte of a live, zeroed block.
+    unsafe {{
+        let a = c.calloc(16, 1) as *u8
+        a[15] = 9
+        let end = (a as u64 + 16) as *u8
+        print("{{end[-1] as int}}")
+        c.free(a)
+    }}
+}}
+"#
+        ),
+        "9\n",
+    );
+}
+
+#[test]
+fn a_zero_sized_block_has_an_address_and_no_bytes() {
+    assert_row(
+        &format!(
+            r#"{IMPORT}
+fn main() -> int {{
+    unsafe {{
+        let a = c.calloc(0, 1) as u64
+        if a == 0 {{
+            return 1
+        }}
+        let p = a as *u8
+        p[0] as int
+    }}
+}}
+"#
+        ),
+        UbRow::P3,
+    );
+}
+
+/// A block's address depends on the blocks before it and on nothing else.
+/// The first three are where they were when every block took 65,536.
+#[test]
+fn printed_addresses_are_the_same_in_every_run() {
+    let src = format!(
+        r#"{IMPORT}
+fn main() {{
+    // # Safety: every block is freed once, through its own base.
+    unsafe {{
+        let a = c.calloc(16, 1) as *u8
+        let b = c.calloc(65534, 1) as *u8
+        c.free(a)
+        let d = c.calloc(200000, 1) as *u8
+        let e = c.calloc(16, 1) as *u8
+        print("{{a.addr()}} {{b.addr()}} {{d.addr()}} {{e.addr()}}")
+        c.free(b)
+        c.free(d)
+        c.free(e)
+    }}
+}}
+"#
+    );
+    assert_runs_with_output(&src, "65536 131072 196608 458752\n");
+    assert_runs_with_output(&src, "65536 131072 196608 458752\n");
+}
+
 // ------------------------------------------ numeric casts (#337) ----
 
 /// The value a cast produces, plus its verdict.
