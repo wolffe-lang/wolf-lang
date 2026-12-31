@@ -82,6 +82,10 @@ mod payload_observer_tests;
 mod payload_clone;
 
 #[cfg(test)]
+#[path = "ubcheck/block_address_tests.rs"]
+mod block_address_tests;
+
+#[cfg(test)]
 #[path = "ubcheck/copy_within_tests.rs"]
 mod copy_within_tests;
 
