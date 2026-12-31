@@ -154,6 +154,15 @@ impl Pty {
         }
     }
 
+    /// Hold the terminal's output, or let it go again. A refused write alone
+    /// does not show a full terminal: Linux moves what was written on to the
+    /// master in the background, which can make room after the refusal.
+    fn hold(&self, held: bool) {
+        let action = if held { libc::TCOOFF } else { libc::TCOON };
+        // SAFETY: the test's own terminal, which is not its controlling one.
+        assert_eq!(unsafe { libc::tcflow(self.slave.as_raw_fd(), action) }, 0);
+    }
+
     fn read(&mut self) -> Vec<u8> {
         let mut bytes = Vec::new();
         match self.master.read_to_end(&mut bytes) {
@@ -219,6 +228,7 @@ fn one(exe: &Path, dir: &Path, name: &str) -> Result<Duration, String> {
         }
         if name == "pty-stalled" {
             pty.fill();
+            pty.hold(true);
         }
     }
     let trigger = Instant::now();
@@ -261,6 +271,9 @@ fn one(exe: &Path, dir: &Path, name: &str) -> Result<Duration, String> {
         return Err(format!("lost the linked-death report: {err:?}"));
     }
     if let (Some(pty), Some(before)) = (&mut pty, initial_mode) {
+        if name == "pty-stalled" {
+            pty.hold(false); // so that the read below sees all it took
+        }
         let after = pty.mode();
         let flags = |m: libc::termios| {
             (
