@@ -1,0 +1,26 @@
+//! member: false
+//! wolf-lang#1677 (`[os.term.session.of]`): RUN BY ITS TEST as the first
+//! process of a linux process id namespace. Its session's leader is outside
+//! the namespace, so the host answers 0 for it: `os_sid_of` says
+//! `unsupported`, `os_sid` passes the 0 on. In a session of its own it is
+//! answered.
+
+fn row(pid: int) -> str {
+    let s = os_sid_of(pid) else |e| {
+        let n = os_error()
+        return match e {
+            denied => "denied {n}",
+            not_found => "not_found {n}",
+            unsupported => "unsupported {n}",
+        }
+    }
+    if s == pid { "leads its session" } else { "session {s}" }
+}
+
+fn main() -> !int {
+    let me = os_pid()
+    print("outside: pid {me}, os_sid {os_sid()?}, os_sid_of {row(me)}")
+    os_setsid()?
+    print("inside: pid {me}, os_sid {os_sid()?}, os_sid_of {row(me)}")
+    0
+}
