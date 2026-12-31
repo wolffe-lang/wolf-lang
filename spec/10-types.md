@@ -365,6 +365,39 @@ was refused by the checked machine and the reference interpreter.)
   program that needs a particular NaN builds it with `f64_from_bits`.
   File: `typecheck/float_nan_arithmetic.lu`.
 
+## §3e Both halves of a product `[type.wrap.wide]`
+
+(wolf-lang#1666. `wrapping[u64]` keeps the low 64 bits of a product and no
+type holds 128, so a program that needed the high half split both numbers
+into 32-bit halves: four multiplications, and a carry that is easy to get
+wrong.)
+
+- `[type.wrap.wide]` **`u64_mul_wide(a: wrapping[u64], b: wrapping[u64])
+  -> (wrapping[u64], wrapping[u64])` answers both halves of the product,
+  the low half first.** With `(low, high)` its answer, `low + high *
+  2^64` is the exact product of the two values, each read as a number
+  from `0` to `2^64 - 1`. `low` is `a * b`; `high` is at most `2^64 - 2`.
+  It is defined for every pair, never traps and needs no `unsafe`. The
+  operands are evaluated once each, left to right, and it evaluates at
+  compile time as it does at run time. An argument has the parameter's
+  type: a literal or a literal term adopts it (`[type.numlit.adopt]`,
+  `[type.numlit.propagate]`); a value of another type (a `u64`, an
+  `int`, a `wrapping[i64]`) is **E0401**, and another number of
+  arguments **E0402**. It is an ordinary prelude name: a module's own
+  `fn u64_mul_wide` wins (`[conf.resolve.ambient]`) and draws W0304, and
+  it used as a value is the builtin-as-value refusal. A freestanding
+  target has it. `(2^64 - 1, 2^64 - 1)` answers `(1, 2^64 - 2)`,
+  `(2^63, 2)` and `(2^32, 2^32)` answer `(0, 1)`, `(2^32 - 1, 2^32 - 1)`
+  answers `(2^64 - 2^33 + 1, 0)`, and `0` with anything `(0, 0)`. **The
+  cost, stated:** one widening multiplication (`mul` on x86-64, `mul` and
+  `umulh` on arm64), no call and no allocation. Files:
+  `typecheck/mul_wide_values.lu`, `typecheck/mul_wide_halves.lu`,
+  `typecheck/mul_wide_literals.lu`, `comptime/mul_wide_const.lu`,
+  `typecheck/mul_wide_u64_value.lu`,
+  `typecheck/mul_wide_signed_value.lu`,
+  `typecheck/mul_wide_one_argument.lu`,
+  `typecheck/mul_wide_three_arguments.lu`, `lints/shadow_mul_wide.lu`.
+
 ## §4 The `char` type `[type.char]`
 
 - `[type.char]` **`char` is a Unicode scalar value** (`a900b8c`): its
