@@ -354,6 +354,7 @@ prelude	typeinfo	out_of_scope	Compile-time, provisional or unavailable execution
 prelude	u16	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
 prelude	u32	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
 prelude	u64	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
+prelude	u64_mul_wide	observed	Scalar results and region-ledger reads; compile-time analysis and failing diagnostics are not payload.
 prelude	u8	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
 prelude	uint	observed	Value representation is covered; this is not a claim that every operation or target implements the type.
 prelude	va_arg	out_of_scope	The checked variadic membrane is unavailable; no payload observation is claimed.

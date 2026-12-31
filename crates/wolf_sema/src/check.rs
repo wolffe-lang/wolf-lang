@@ -9287,6 +9287,14 @@ impl<'a> Checker<'a> {
                         };
                         return self.call_fixed(&name, &[param], ret, e, d.args());
                     }
+                    // `[type.wrap.wide]` (wolf-lang#1666): both halves of a
+                    // product, the low one first.
+                    if name == "u64_mul_wide" {
+                        let u64_ = self.lo.table.prim(Prim::U64);
+                        let word = self.lo.table.intern(TyKind::Wrapping(u64_));
+                        let pair = self.lo.table.intern(TyKind::Tuple(vec![word, word]));
+                        return self.call_fixed(&name, &[word, word], pair, e, d.args());
+                    }
                     // Ambient host surfaces (s16): typed here, callable
                     // at runtime, categorically refused at comptime by
                     // the comptime sandbox. The pure builtins (`73ea338` json)

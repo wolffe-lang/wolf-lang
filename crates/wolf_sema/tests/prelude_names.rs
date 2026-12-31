@@ -61,18 +61,19 @@ fn the_list_by_kind() {
             // and no-replace rename were registered but absent from the old
             // generated prelude. Include those six and the six inventory calls;
             // each contributes one function and one W0304 entry.
-            ("function", 238),
+            ("function", 239),
             // `f64_bits` and `f64_from_bits` (`[type.float.bits]`,
             // wolf-std#103) are two functions, each in W0304 too, and so is
             // `os_spawn_env` (`[os.proc.env]`, wolf-lang#863); the three of
-            // `[os.clock.cpu]` (wolf-std#207) are the last.
+            // `[os.clock.cpu]` (wolf-std#207) come next, and
+            // `u64_mul_wide` (`[type.wrap.wide]`, wolf-lang#1666) is the last.
             ("intrinsic", 8),
             ("provisional", 6),
             ("mark", 22),
             // wolf-lang#1090 (wolf-lang#708): `min` and `zip` cite `[type.min]` and
             // `[type.min.zip]`, and the free `zip` draws no W0304.
             ("unanchored", 28),
-            ("w0304", 270),
+            ("w0304", 271),
         ],
         "the prelude moved"
     );

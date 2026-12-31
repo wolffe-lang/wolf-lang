@@ -164,6 +164,8 @@ pub const PRELUDE: &[Ambient] = &[
     // signature is their clause's and not `[os.host.sigs]`'s.
     fun("f64_bits", Some("type.float.bits")),
     fun("f64_from_bits", Some("type.float.bits")),
+    // `[type.wrap.wide]` (wolf-lang#1666): both halves of a product.
+    fun("u64_mul_wide", Some("type.wrap.wide")),
     // comptime reflection intrinsics (the explicit
     // allowlist; `reflect` is the early corpus spelling of `typeinfo`)
     intrinsic("reflect", None),
