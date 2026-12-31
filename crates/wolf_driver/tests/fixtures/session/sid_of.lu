@@ -1,0 +1,60 @@
+//! member: false
+//! wolf-lang#1677 (`[os.term.session.of]`): the sessions of this program's
+//! children, by process id. One child in a session of its own and one in
+//! this program's; then the first when it has ended and nobody has waited
+//! for it (linux still answers its session, macOS answers `ESRCH`), and
+//! when it has been waited for.
+
+fn row(pid: int) -> str {
+    let s = os_sid_of(pid) else |e| {
+        let n = os_error()
+        return match e {
+            denied => "denied {n}",
+            not_found => "not_found {n}",
+            unsupported => "unsupported {n}",
+        }
+    }
+    if s == pid { "leads its session" } else { "session {s}" }
+}
+
+/// Everything a pipe still brings: it ends when its last writer does.
+fn drain(r: int) {
+    loop {
+        let chunk = fs_read_chunk(r, 4096) else |_| List[byte]()
+        if chunk.len == 0 {
+            break
+        }
+    }
+}
+
+fn main() -> !int {
+    let sid = os_sid()?
+    // The child runs until its standard input ends.
+    let (hold, release) = os_pipe()?
+    let (gone, out) = os_pipe()?
+    let h = os_spawn_session("/bin/cat", List[str](), [0, hold, 1, out], 0)?
+    fs_close(hold)?
+    fs_close(out)?
+    let pid = os_proc_pid(h)?
+    print("in a session of its own: {row(pid)}, another than ours {pid != sid}")
+    let (hold2, release2) = os_pipe()?
+    let h2 = os_spawn_fds("/bin/cat", List[str](), [0, hold2])?
+    fs_close(hold2)?
+    let pid2 = os_proc_pid(h2)?
+    print("in our session: {row(pid2) == "session {sid}"}")
+    fs_close(release)?
+    drain(gone)
+    // Its pipe is closed: it is ending. macOS stops answering for it once
+    // it has ended; linux answers until it is waited for.
+    var turns = 0
+    while turns < 200 && row(pid) == "leads its session" {
+        time_sleep_ms(if turns < 4 { 50 } else { 5 })
+        turns += 1
+    }
+    print("ended, not waited for: {row(pid)}")
+    let st = os_wait_status(h)?
+    print("waited for: {row(pid)}, status {st}")
+    fs_close(release2)?
+    let _st2 = os_wait_status(h2)?
+    0
+}

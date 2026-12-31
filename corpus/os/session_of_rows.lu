@@ -1,0 +1,42 @@
+//! check: run(exit=0, stdout="zero=not_found 0\nbelow=not_found 0\nlowest=not_found 0\npast_the_width=not_found 0\ncut_to_nothing=not_found 0\ncut_to_me=not_found 0\nno_such_process: true\nmine: true")
+//! phase: run
+//! conforms: os.term.session.of, os.term.session, os.fs.error, os.uname, err.union
+//!
+//! wolf-lang#1677: the rows of `os_sid_of` that need no second process, the
+//! same on every host. A process id of 0 or below, and one past 32 bits,
+//! is `not_found` before the host is asked, so `os_error()` is 0: the host
+//! would answer 0 with the caller's own session, and it would cut 2^32 more
+//! than the caller's id to the caller's id. The largest id of 32 bits is
+//! asked of the host, and no process has it. The caller's own id answers
+//! `os_sid()`; where the host does not name that session (0, in a container)
+//! it is `unsupported`. Windows is `unsupported` for both. Live processes
+//! are in `crates/wolf_driver/tests/session_lanes.rs` (unix).
+
+fn row(pid: int) -> str {
+    let s = os_sid_of(pid) else |e| {
+        let n = os_error()
+        return match e {
+            denied => "denied {n}",
+            not_found => "not_found {n}",
+            unsupported => "unsupported {n}",
+        }
+    }
+    "{s} {os_error()}"
+}
+
+fn main() -> int {
+    let windows = os_name() == "windows"
+    let me = os_pid()
+    print("zero={row(0)}")
+    print("below={row(-1)}")
+    print("lowest={row(-9223372036854775807)}")
+    print("past_the_width={row(2147483648)}")
+    print("cut_to_nothing={row(4294967296)}")
+    print("cut_to_me={row(4294967296 + me)}")
+    let free = if windows { "unsupported 0" } else { "not_found 3" }
+    print("no_such_process: {row(2147483647) == free}")
+    let sid = os_sid() else |_| -1
+    let mine = if sid > 0 { "{sid} 0" } else { "unsupported 0" }
+    print("mine: {row(me) == mine}")
+    0
+}

@@ -42,6 +42,14 @@
   multiplication. Until now a program had to split both numbers into 32-bit
   halves and carry by hand. A program that declares its own
   `fn u64_mul_wide` keeps it and gets W0304.
+- **`os_sid_of(pid)` answers the session of another process** (#1677,
+  `[os.term.session.of]`), one you hold only the id of, such as the peer
+  `net_peer_cred` names. An id of 0 or below, or past 32 bits, is `not_found`
+  before the host is asked: the host would take 0 for the caller. A process
+  whose session the host does not name (it answers 0, in a container) is
+  `unsupported`, so two strangers never compare as one session. Windows is
+  `unsupported`. Charged `env`. A program that declares its own
+  `fn os_sid_of` keeps it and gets W0304.
 
 ## 0.2.50 — 2026-12-31
 

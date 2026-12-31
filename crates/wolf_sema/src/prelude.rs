@@ -534,6 +534,9 @@ pub const PRELUDE: &[Ambient] = &[
     // (`exec`, with `os_set_pgid`) and its id (`env`, with `os_pgid`).
     host("os_setsid"),
     host("os_sid"),
+    // wolf-lang#1677 (`[os.term.session.of]`): the session of a process named
+    // by its id (`env`, with `os_sid`).
+    host("os_sid_of"),
     // wolf-lang#1091 (`[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`): a
     // pseudo-terminal's pair (`exec`, with `os_pipe`), its name, its size
     // set and its settings by RFC 4254 opcode (`io`, with

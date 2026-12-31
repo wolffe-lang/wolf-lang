@@ -2495,6 +2495,11 @@
       "naive": 16,
       "ratio": 1.0
     },
+    "corpus/os/session_of_rows.lu": {
+      "midend": 495,
+      "naive": 495,
+      "ratio": 1.0
+    },
     "corpus/os/signal_loopback.lu": {
       "midend": 167,
       "naive": 167,

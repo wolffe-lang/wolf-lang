@@ -1015,6 +1015,14 @@ fn hosted_allocating_and_float_constructs_are_refused_by_name() {
             "`os_sid`",
             "hosted runtime",
         ),
+        // wolf-lang#1677: `[os.term.session.of]`.
+        (
+            "os_sid_of",
+            "",
+            "let s = os_sid_of(1) else |e| {\n        return 0\n    }\n    s",
+            "`os_sid_of`",
+            "hosted runtime",
+        ),
         // s292: `[os.term.pty]`, `[os.term.size.set]`, `[os.term.attr]`.
         (
             "os_term_open_pty",

@@ -24,6 +24,13 @@
 //!   (`forked.lu`, native and release: the checked machine has no fork).
 //! - `lupin_does_not_resolve_the_session_calls_before_its_mirror`: the
 //!   corpus rows on a sibling lupin, pinned by version.
+//! - `another_process_s_session` (`sid_of.lu`, `[os.term.session.of]`,
+//!   wolf-lang#1677): a child in a session of its own, one in this
+//!   program's, one ended and not waited for, one waited for.
+//! - `a_session_led_from_outside_the_namespace_is_unsupported`
+//!   (`sid_of_namespace.lu`, linux): the host answers 0. A host that lets no
+//!   unprivileged process make a namespace says so in a NOTE, and
+//!   `wolf_rt`'s and the checked machine's own tests hold the 0.
 //!
 //! At the base every fixture is E0301 at `wolf build` (exit 2): a red,
 //! never a skip.
@@ -117,6 +124,32 @@ fn lupin_does_not_resolve_the_session_calls_before_its_mirror() {
         assert!(
             reason.contains("os_spawn_session"),
             "lupin {version} refuses the spawn by name: {reason}"
+        );
+    }
+}
+
+/// The lupin releases that predate wolf-interp's mirror of `os_sid_of`.
+const PRE_SID_OF_LUPIN: &[&str] = &["0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64"];
+
+#[test]
+fn lupin_does_not_resolve_os_sid_of_before_its_mirror() {
+    let Some(lupin) = lane_exit::lupin(lane_exit::Scope::Whole) else {
+        return;
+    };
+    let out = Command::new(&lupin)
+        .arg("conform-run")
+        .arg(workspace().join("corpus/os/session_of_rows.lu"))
+        .arg("--json")
+        .output()
+        .expect("lupin runs");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let (verdict, reason, version) = record_fields(&text);
+    eprintln!("#1677 lupin {version}: {verdict} ({reason})");
+    if PRE_SID_OF_LUPIN.contains(&version.as_str()) {
+        assert_eq!(verdict, "unsupported", "lupin {version}: {text}");
+        assert!(
+            reason.contains("does not resolve"),
+            "lupin {version} predates the mirror: {reason}"
         );
     }
 }
@@ -407,6 +440,78 @@ mod unix {
                 &transcript,
             );
             assert!(status.success(), "{}: {status:?}\n{transcript}", lane.name);
+        }
+    }
+
+    /// Run `argv` in `dir` and hold it to `want`, line for line.
+    fn plain_run(lane: &Lane, argv: &[String], dir: &Path, want: &[&str]) {
+        let out = Command::new(&argv[0])
+            .args(&argv[1..])
+            .current_dir(dir)
+            .output()
+            .expect("the lane runs");
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        let got = printed(lane, &text);
+        eprintln!("#1677 {}: {:?}\n{got}", lane.name, out.status);
+        assert_eq!(
+            got.lines().collect::<Vec<_>>(),
+            want,
+            "{}: {:?}\n--- stdout\n{text}\n--- stderr\n{err}",
+            lane.name,
+            out.status
+        );
+        assert!(out.status.success(), "{}: {err}", lane.name);
+    }
+
+    #[test]
+    fn another_process_s_session() {
+        let dir = scratch("sid_of");
+        let ended = if cfg!(target_vendor = "apple") {
+            "ended, not waited for: not_found 3"
+        } else {
+            "ended, not waited for: leads its session"
+        };
+        for lane in lanes(&fixture("sid_of.lu"), &dir, true) {
+            plain_run(
+                &lane,
+                &lane.argv,
+                &dir,
+                &[
+                    "in a session of its own: leads its session, another than ours true",
+                    "in our session: true",
+                    ended,
+                    "waited for: not_found 3, status 0",
+                ],
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_session_led_from_outside_the_namespace_is_unsupported() {
+        let enter = ["unshare", "--user", "--map-root-user", "--pid", "--fork"];
+        let can = Command::new(enter[0])
+            .args(&enter[1..])
+            .arg("true")
+            .output();
+        if !can.as_ref().is_ok_and(|o| o.status.success()) {
+            eprintln!("NOTE #1677: this host makes no process id namespace here: {can:?}");
+            return;
+        }
+        let dir = scratch("sid_of_namespace");
+        for lane in lanes(&fixture("sid_of_namespace.lu"), &dir, true) {
+            let mut argv: Vec<String> = enter.iter().map(|s| (*s).to_string()).collect();
+            argv.extend(lane.argv.iter().cloned());
+            plain_run(
+                &lane,
+                &argv,
+                &dir,
+                &[
+                    "outside: pid 1, os_sid 0, os_sid_of unsupported 0",
+                    "inside: pid 1, os_sid 1, os_sid_of leads its session",
+                ],
+            );
         }
     }
 }

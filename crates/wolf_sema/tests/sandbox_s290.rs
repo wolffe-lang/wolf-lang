@@ -15,6 +15,8 @@ fn each_s290_builtin_has_its_category() {
         ("os_setsid", SandboxCategory::Exec),
         // The session id is a read of this process — `env`, with `os_pgid`.
         ("os_sid", SandboxCategory::Env),
+        // Another process's is the same read (wolf-lang#1677).
+        ("os_sid_of", SandboxCategory::Env),
         // The neighbours they join, unchanged.
         ("os_spawn_job", SandboxCategory::Exec),
         ("os_set_pgid", SandboxCategory::Exec),
@@ -29,7 +31,12 @@ fn each_s290_builtin_has_its_category() {
 #[test]
 fn each_s290_builtin_has_a_signature() {
     let mut table = wolf_sema::TypeTable::new();
-    for (name, arity) in [("os_spawn_session", 4), ("os_setsid", 0), ("os_sid", 0)] {
+    for (name, arity) in [
+        ("os_spawn_session", 4),
+        ("os_setsid", 0),
+        ("os_sid", 0),
+        ("os_sid_of", 1),
+    ] {
         let (params, _) = wolf_sema::check::host_builtin_sig(&mut table, name)
             .unwrap_or_else(|| panic!("{name} has a signature"));
         assert_eq!(params.len(), arity, "{name}");

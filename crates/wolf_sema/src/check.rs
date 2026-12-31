@@ -16776,6 +16776,12 @@ pub fn host_builtin_sig(table: &mut TypeTable, name: &str) -> Option<(Vec<TyId>,
             rowed(table, unit, &["denied", "unsupported", "io"]),
         ),
         "os_sid" => (Vec::new(), rowed(table, int_, &["unsupported"])),
+        // wolf-lang#1677 (`[os.term.session.of]`): another process's session id
+        // (`getsid(pid)`).
+        "os_sid_of" => (
+            vec![int_],
+            rowed(table, int_, &["denied", "not_found", "unsupported"]),
+        ),
         // wolf-lang#1091 (`[os.term.pty]`): a pseudo-terminal's (master, slave), both
         // close-on-exec handles, `os_pipe`'s pair shape; and the slave's
         // name for a master.

@@ -409,6 +409,43 @@ mod sys {
         Ok(i64::from(unsafe { libc::getsid(0) }))
     }
 
+    /// wolf-lang#1677 (`[os.term.session.of]`): the session id of the process
+    /// `pid` names, `getsid(pid)`. An id no process has (0 and below, past
+    /// the host's 32 bits) is `NOT_FOUND` before the host: `getsid(0)` is
+    /// the caller's own session, and a cut number could name the caller.
+    pub fn sid_of(pid: i64) -> Result<i64, i64> {
+        crate::fs::os_error_clear();
+        let p = super::process_id(pid)?;
+        // SAFETY: getsid takes a number and reads nothing of ours.
+        let sid = unsafe { libc::getsid(p) };
+        if sid < 0 {
+            let e = std::io::Error::last_os_error();
+            crate::fs::os_error_record(&e);
+            return Err(sid_refusal(e.raw_os_error()));
+        }
+        named_session(i64::from(sid))
+    }
+
+    /// `ESRCH` is `NOT_FOUND`. Any other number is `DENIED`: the caller
+    /// learned nothing, and the process may be there.
+    pub(super) fn sid_refusal(errno: Option<i32>) -> i64 {
+        match errno {
+            Some(libc::ESRCH) => proc_code::NOT_FOUND,
+            _ => proc_code::DENIED,
+        }
+    }
+
+    /// 0 is no session's id: linux gives it when the session's leader is
+    /// outside the caller's process id namespace. Passed on, two unrelated
+    /// processes would compare as one session.
+    pub(super) fn named_session(sid: i64) -> Result<i64, i64> {
+        if sid > 0 {
+            Ok(sid)
+        } else {
+            Err(proc_code::UNSUPPORTED)
+        }
+    }
+
     /// wolf-lang#1089 (`[os.term.session]`): `setsid()` — the CALLING process leads
     /// a new session and a new group, both ids its pid, with no
     /// controlling terminal. One system call on the process's own state,
@@ -914,6 +951,12 @@ mod sys {
         crate::fs::os_error_clear();
         Err(proc_code::UNSUPPORTED)
     }
+    /// wolf-lang#1677: after the shape, as everywhere.
+    pub fn sid_of(pid: i64) -> Result<i64, i64> {
+        crate::fs::os_error_clear();
+        super::process_id(pid)?;
+        Err(proc_code::UNSUPPORTED)
+    }
     pub fn size(_h: i64) -> Result<(i64, i64), i64> {
         Err(proc_code::UNSUPPORTED)
     }
@@ -952,8 +995,17 @@ mod sys {
 pub use sys::{Field, attr_table, field};
 pub use sys::{
     attr, chars, foreground, mode_of, open_pty, pgid, pty_name, set_attr, set_foreground, set_mode,
-    set_pgid, set_size, setsid, sid, size,
+    set_pgid, set_size, setsid, sid, sid_of, size,
 };
+
+/// A process id the host can be asked about: above 0 and inside its 32
+/// bits. Any other number names no process.
+fn process_id(pid: i64) -> Result<i32, i64> {
+    i32::try_from(pid)
+        .ok()
+        .filter(|p| *p > 0)
+        .ok_or(proc_code::NOT_FOUND)
+}
 
 // ---- wolf-lang#804: the restore at exit (`[os.term.restore]`, wolf-lang#794) ----
 //
@@ -1161,6 +1213,13 @@ pub extern "C" fn __wolf_rt_os_sid() -> i64 {
     sid().unwrap_or_else(|c| -c)
 }
 
+/// `os_sid_of(pid) -> int ! {denied, not_found, unsupported}`
+/// (wolf-lang#1677, `[os.term.session.of]`) — the session id (> 0) or `-code`.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wolf_rt_os_sid_of(pid: i64) -> i64 {
+    sid_of(pid).unwrap_or_else(|c| -c)
+}
+
 /// `os_setsid() -> () ! {denied, io, unsupported}` (wolf-lang#1089,
 /// `[os.term.session]`) — 0 ok, else the code.
 #[unsafe(no_mangle)]
@@ -1303,6 +1362,34 @@ mod tests {
         assert_eq!(set_foreground(h, 1), Err(proc_code::IO));
         assert_eq!(mode_of(1_000_000), Err(proc_code::IO));
         let _ = std::fs::remove_file(&p);
+    }
+
+    /// wolf-lang#1677: what a host may answer that none was seen to, or that
+    /// takes a namespace to see. A 0 is no session, and a number other than
+    /// `ESRCH` is a refusal, never "no such process".
+    #[test]
+    fn a_session_answer_of_zero_or_an_unknown_number() {
+        assert_eq!(sys::named_session(0), Err(proc_code::UNSUPPORTED));
+        assert_eq!(sys::named_session(1), Ok(1));
+        assert_eq!(sys::sid_refusal(Some(libc::ESRCH)), proc_code::NOT_FOUND);
+        assert_eq!(sys::sid_refusal(Some(libc::EPERM)), proc_code::DENIED);
+        assert_eq!(sys::sid_refusal(Some(libc::ENOSYS)), proc_code::DENIED);
+        assert_eq!(sys::sid_refusal(None), proc_code::DENIED);
+    }
+
+    /// An id no process has never reaches the host.
+    #[test]
+    fn a_process_id_is_above_zero_and_inside_32_bits() {
+        let me = i64::from(std::process::id());
+        for no in [0, -1, i64::MIN, 1 << 31, 1 << 32, (1 << 32) + me] {
+            assert_eq!(sid_of(no), Err(proc_code::NOT_FOUND), "{no}");
+            assert_eq!(
+                crate::fs::__wolf_rt_os_error(),
+                0,
+                "{no}: the host was not asked"
+            );
+        }
+        assert_eq!(process_id(me), Ok(me as i32));
     }
 
     /// A mode with a bit outside the nine flags, VMIN and VTIME is

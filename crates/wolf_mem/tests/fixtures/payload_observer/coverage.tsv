@@ -285,6 +285,7 @@ prelude	os_setpriority	out_of_scope	Host-service results, environment materializ
 prelude	os_setpriority_pid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_setsid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_sid	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
+prelude	os_sid_of	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_signal_action_one	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_signal_default	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.
 prelude	os_signal_default_one	out_of_scope	Host-service results, environment materialization and process operations are outside observed intervals.

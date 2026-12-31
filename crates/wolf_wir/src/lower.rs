@@ -11698,6 +11698,8 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 | "os_spawn_env"
                 | "os_setsid"
                 | "os_sid"
+                // wolf-lang#1677 (`[os.term.session.of]`): another process's.
+                | "os_sid_of"
                 // s292 (`[os.term.pty]`, `[os.term.size.set]`,
                 // `[os.term.attr]`): the pty pair, its name, the size set,
                 // a setting read and set by RFC 4254 opcode.
@@ -17459,6 +17461,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             "os_spawn_session" => ("__wolf_rt_os_spawn_session", PROC),
             "os_spawn_env" => ("__wolf_rt_os_spawn_env", PROC),
             "os_sid" => ("__wolf_rt_os_sid", PROC),
+            "os_sid_of" => ("__wolf_rt_os_sid_of", PROC),
             "os_setsid" => ("__wolf_rt_os_setsid", PROC),
             "os_term_open_pty" => ("__wolf_rt_os_term_open_pty", PROC),
             "os_term_pty_name" => ("__wolf_rt_os_term_pty_name", PROC),
