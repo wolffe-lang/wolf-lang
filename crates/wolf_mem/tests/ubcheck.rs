@@ -911,6 +911,174 @@ fn tuple_destructure_nested_and_wildcards() {
     );
 }
 
+// -------------------------------------------- shadow address layout --
+
+#[test]
+fn wide_c_blocks_do_not_write_into_each_other() {
+    assert_runs_with_output(include_str!("fixtures/wide_c_blocks/main.lu"), "0\n");
+}
+
+fn assert_runs_with_output(src: &str, expected: &str) {
+    let (verdict, stdout) = run_out(src);
+    assert!(matches!(verdict, Verdict::Exit(0)), "{verdict:?}");
+    assert_eq!(stdout, expected);
+}
+
+fn distinct_c_blocks_read_and_write(size: u64) {
+    let src = format!(
+        r#"{IMPORT}
+fn main() {{
+    // # Safety: both blocks are live and hold at least one u32.
+    unsafe {{
+        let a = c.calloc({size}, 1) as u64
+        let b = c.calloc(16, 1) as u64
+        let dst = a as *u32
+        let src = b as *u32
+        let p = src[0]
+        dst[0] = p | 7
+        print("{{dst[0]}} {{src[0]}}")
+        c.free(b as *u8)
+        c.free(a as *u8)
+    }}
+}}
+"#
+    );
+    assert_runs_with_output(&src, "7 0\n");
+}
+
+#[test]
+fn c_block_at_the_old_stride_is_a_control() {
+    distinct_c_blocks_read_and_write(65_536);
+}
+
+#[test]
+fn c_block_four_bytes_beyond_the_old_stride_is_disjoint() {
+    distinct_c_blocks_read_and_write(65_540);
+}
+
+#[test]
+fn a_picture_sized_c_block_is_disjoint() {
+    distinct_c_blocks_read_and_write(4_320_000);
+}
+
+#[test]
+fn the_next_c_base_still_frees_after_an_integer_round_trip() {
+    assert_exit(
+        &format!(
+            r#"{IMPORT}
+fn main() {{
+    // # Safety: both frees use the original base of a live C block.
+    unsafe {{
+        let a = c.calloc(65537, 1) as *u8
+        let b = c.calloc(16, 1) as u64
+        c.free(b as *u8)
+        c.free(a)
+    }}
+}}
+"#
+        ),
+        0,
+    );
+}
+
+#[test]
+fn c_block_one_past_is_not_the_next_block() {
+    assert_row(
+        &format!(
+            r#"{IMPORT}
+fn main() -> int {{
+    unsafe {{
+        let a = c.calloc(65536, 1) as *u8
+        let b = c.calloc(16, 1) as *u8
+        let end = a.with_exposed(a.addr() + 65536)
+        end[0] as int
+    }}
+}}
+"#
+        ),
+        UbRow::P3,
+    );
+}
+
+#[test]
+fn the_address_after_one_past_is_unmapped() {
+    assert_row(
+        &format!(
+            r#"{IMPORT}
+fn main() -> int {{
+    unsafe {{
+        let a = c.calloc(65536, 1) as *u8
+        let b = c.calloc(16, 1) as *u8
+        let gap = a.with_exposed(a.addr() + 65537)
+        gap[0] as int
+    }}
+}}
+"#
+        ),
+        UbRow::L2,
+    );
+}
+
+#[test]
+fn a_zero_sized_c_base_still_frees_after_an_integer_round_trip() {
+    assert_exit(
+        &format!(
+            r#"{IMPORT}
+fn main() -> int {{
+    // # Safety: both frees use the original base without accessing bytes.
+    unsafe {{
+        let a = c.calloc(0, 1) as u64
+        let b = c.calloc(0, 1) as u64
+        if a == b {{
+            return 1
+        }}
+        c.free(a as *u8)
+        c.free(b as *u8)
+    }}
+    0
+}}
+"#
+        ),
+        0,
+    );
+}
+
+#[test]
+fn a_wide_c_block_does_not_hide_a_use_after_free() {
+    assert_row(
+        &format!(
+            r#"{IMPORT}
+fn main() -> int {{
+    unsafe {{
+        let a = c.calloc(200000, 1) as *u8
+        c.free(a)
+        let b = c.calloc(200000, 1) as *u8
+        a[0] as int
+    }}
+}}
+"#
+        ),
+        UbRow::P1,
+    );
+    assert_row(
+        &format!(
+            r#"{IMPORT}
+fn main() -> int {{
+    unsafe {{
+        let a = c.calloc(200000, 1) as *u8
+        let address = a.addr()
+        c.free(a)
+        let b = c.calloc(200000, 1) as *u8
+        let stale = address as *u8
+        stale[0] as int
+    }}
+}}
+"#
+        ),
+        UbRow::L2,
+    );
+}
+
 // ------------------------------------------ numeric casts (#337) ----
 
 /// The value a cast produces, plus its verdict.
