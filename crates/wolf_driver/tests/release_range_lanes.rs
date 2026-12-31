@@ -34,7 +34,7 @@ fn wolf() -> &'static str {
 }
 
 /// The corpus rows.
-const ROWS: [&str; 11] = [
+const ROWS: [&str; 12] = [
     "release_range_map_walk",
     "release_range_map_get",
     "release_range_join_literal",
@@ -43,6 +43,7 @@ const ROWS: [&str; 11] = [
     "release_range_slot_field",
     "offset_index_negative",
     "offset_index_near_max",
+    "offset_index_count_max",
     "offset_index_overflow",
     "offset_index_one_past",
     "offset_index_part",
