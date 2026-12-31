@@ -36,6 +36,12 @@
   E0706 when the exact product reached 2^127, though the same product
   wrapped at run time. `wrapping[uint]` had the fault too. No program got a
   wrong value.
+- **`u64_mul_wide(a, b)` answers both halves of a 64 by 64 bit product**
+  (#1666, `[type.wrap.wide]`), the low half first, as two `wrapping[u64]`.
+  It never traps, it works in constants and in a kernel, and it costs one
+  multiplication. Until now a program had to split both numbers into 32-bit
+  halves and carry by hand. A program that declares its own
+  `fn u64_mul_wide` keeps it and gets W0304.
 
 ## 0.2.50 — 2026-12-31
 
