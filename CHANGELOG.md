@@ -47,8 +47,11 @@
   method names, or the same trait and default method names, could silently
   run one body for both calls.
   Some builds refused the second implementation or failed to link instead.
-  Different directory names were not enough to avoid it. Rebuild the whole
-  program; the compiler ignores older cached objects and script binaries.
+  Different directory names were not enough to avoid it. The same happened
+  inside one module to two `impl` blocks that give one generic type the same
+  method for different arguments, as `impl Box[Meters]` and `impl Box[Feet]`
+  do. Rebuild the whole program; the compiler ignores older cached objects
+  and script binaries.
 
 ## 0.2.50 — 2026-12-31
 
