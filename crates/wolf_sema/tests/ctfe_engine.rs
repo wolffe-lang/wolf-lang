@@ -496,3 +496,22 @@ fn wrapping_arithmetic_wraps_at_every_edge() {
         _ => a.wrapping_shr((b % 64) as u32),
     });
 }
+
+/// `[type.wrap.wide]`: both halves of every edge with every edge.
+#[test]
+fn a_wide_product_has_both_halves() {
+    at_the_edges(
+        "comptime fn low(a: wrapping[u64], b: wrapping[u64]) -> wrapping[u64] {\n    u64_mul_wide(a, b).0\n}\n\n\
+         comptime fn high(a: wrapping[u64], b: wrapping[u64]) -> wrapping[u64] {\n    u64_mul_wide(a, b).1\n}\n\n\
+         fn main() -> !int { 0 }\n",
+        &["low", "high"],
+        |name, a, b| {
+            let product = u128::from(a) * u128::from(b);
+            (if name == "low" {
+                product
+            } else {
+                product >> 64
+            }) as u64
+        },
+    );
+}
