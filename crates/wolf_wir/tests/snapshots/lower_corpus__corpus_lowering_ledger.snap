@@ -12,6 +12,7 @@ comptime/fold_reaches_lane.lu: lowers
 comptime/fuel_loop.lu: not mem-clean (pre-wir rungs own it)
 comptime/heap_flood.lu: not mem-clean (pre-wir rungs own it)
 comptime/layout_query_repr_c.lu: lowers
+comptime/mul_wide_const.lu: lowers
 comptime/norm_linear.lu: refused — a generic application left opaque by the checker (`Buf[2 + 2]`: const-generic values and generic aliases do not elaborate yet)
 comptime/norm_witness.lu: not mem-clean (pre-wir rungs own it)
 comptime/offset_of_layout.lu: not mem-clean (pre-wir rungs own it)
@@ -398,6 +399,7 @@ lints/region_call_allocates.lu: lowers
 lints/region_never_allocates.lu: lowers
 lints/safety_comment_missing.lu: lowers
 lints/shadow_float_bits.lu: lowers
+lints/shadow_mul_wide.lu: lowers
 lints/shadow_prelude.lu: lowers
 lints/shadow_prelude_call.lu: lowers
 lints/shadow_prelude_local.lu: lowers
@@ -835,6 +837,7 @@ memory/region_kept_result_read.lu: not mem-clean (pre-wir rungs own it)
 memory/region_match_temp_escape.lu: not mem-clean (pre-wir rungs own it)
 memory/region_match_temp_legal.lu: lowers
 memory/region_move_while_open.lu: not mem-clean (pre-wir rungs own it)
+memory/region_mul_wide_free.lu: lowers
 memory/region_multiopen_ok.lu: lowers
 memory/region_multiopen_swap.lu: lowers
 memory/region_multiopen_values_ok.lu: lowers
@@ -1386,6 +1389,13 @@ typecheck/min_signed.lu: lowers
 typecheck/min_str.lu: not mem-clean (pre-wir rungs own it)
 typecheck/min_three_arguments.lu: not mem-clean (pre-wir rungs own it)
 typecheck/min_unsigned.lu: lowers
+typecheck/mul_wide_halves.lu: lowers
+typecheck/mul_wide_literals.lu: lowers
+typecheck/mul_wide_one_argument.lu: not mem-clean (pre-wir rungs own it)
+typecheck/mul_wide_signed_value.lu: not mem-clean (pre-wir rungs own it)
+typecheck/mul_wide_three_arguments.lu: not mem-clean (pre-wir rungs own it)
+typecheck/mul_wide_u64_value.lu: not mem-clean (pre-wir rungs own it)
+typecheck/mul_wide_values.lu: lowers
 typecheck/nested_fn_capture.lu: not mem-clean (pre-wir rungs own it)
 typecheck/nested_fn_value.lu: lowers
 typecheck/nullary_arm_field_assign.lu: not mem-clean (pre-wir rungs own it)

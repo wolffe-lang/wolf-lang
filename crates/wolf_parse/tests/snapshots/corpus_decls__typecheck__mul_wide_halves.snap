@@ -1,0 +1,9 @@
+---
+source: crates/wolf_parse/tests/corpus_decls.rs
+expression: dump
+---
+FnDecl 538..620 name=tick body=Block
+FnDecl 622..713 name=low_of body=Block
+FnDecl 715..807 name=high_of body=Block
+FnDecl 809..979 name=twice body=Block
+FnDecl 981..1283 name=main body=Block
