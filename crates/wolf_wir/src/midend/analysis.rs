@@ -486,6 +486,7 @@ pub(crate) fn is_gvn_pure(op: Opcode) -> bool {
             | Opcode::IaddWrap
             | Opcode::IsubWrap
             | Opcode::ImulWrap
+            | Opcode::UmulWide
             | Opcode::IaddSat
             | Opcode::IsubSat
             | Opcode::ImulSat
@@ -547,6 +548,7 @@ pub(crate) fn is_removable(op: Opcode) -> bool {
             | Opcode::IaddWrap
             | Opcode::IsubWrap
             | Opcode::ImulWrap
+            | Opcode::UmulWide
             | Opcode::IaddSat
             | Opcode::IsubSat
             | Opcode::ImulSat

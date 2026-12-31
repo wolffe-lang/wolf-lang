@@ -730,6 +730,14 @@ impl<'a> Verifier<'a> {
                     );
                 }
             }
+            Opcode::UmulWide => {
+                // `[type.wrap.wide]`: two words in, two words out.
+                self.expect_counts(inst, 2, 2)?;
+                let word = |v: &Value| self.f.value_ty(*v) == crate::types::I64;
+                if !args.iter().chain(&results).all(word) {
+                    return Err(self.type_err(inst, "umul.wide is i64, i64 to i64, i64"));
+                }
+            }
             Opcode::PtrToInt => {
                 // wolf-lang#565: `*T as int`, `addr`, `expose` — a pointer in, its
                 // address out as one machine word.

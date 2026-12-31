@@ -179,6 +179,8 @@ enum Fold {
     None,
     Int(i64),
     Bool(bool),
+    /// Two integer results, in order.
+    Pair(i64, i64),
     /// Replace the result with an existing value.
     Value(Value),
     /// X3: the op provably traps — the block ends here, with the kind.
@@ -258,6 +260,25 @@ fn gvn_fold_round(
                     changed = true;
                     kept.push(inst);
                     continue;
+                }
+                Fold::Pair(first, second) => {
+                    // Two results cannot become one `iconst` in place: two
+                    // new ones stand where the instruction stood.
+                    let old = f.vpool.get(f.insts[inst].results);
+                    for (old, n) in old.into_iter().zip([first, second]) {
+                        let ty = f.value_ty(old);
+                        let (ni, new) = f.append_inst(b, Opcode::Iconst, &[], &[ty], Aux::Int(n));
+                        kept.push(ni);
+                        repl[old.index()] = new[0].as_u32();
+                        fact_idx.retire(old, ctx, stats);
+                    }
+                    // `append_inst` also listed them in the block, whose list
+                    // is `kept` once this round is done.
+                    f.blocks[b].insts.clear();
+                    has_repl = true;
+                    stats.folds += 1;
+                    changed = true;
+                    continue; // inst dropped
                 }
                 Fold::Value(v) => {
                     let res0 = f.vpool.at(f.insts[inst].results, 0);
@@ -574,6 +595,13 @@ fn fold_inst(f: &Function, types: &TypeInterner, inst: Inst) -> Fold {
                 _ => (a as i128).wrapping_mul(b as i128),
             };
             Fold::Int(wrap_to(r, bits))
+        }
+        Opcode::UmulWide => {
+            let Some((a, b)) = ints() else {
+                return Fold::None;
+            };
+            let product = u128::from(a as u64) * u128::from(b as u64);
+            Fold::Pair(product as i64, (product >> 64) as i64)
         }
         Opcode::IaddSat | Opcode::IsubSat | Opcode::ImulSat => {
             let Some((a, b)) = ints() else {

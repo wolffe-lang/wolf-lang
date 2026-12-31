@@ -1181,6 +1181,7 @@ fn parse_mnemonic(line: &Line, name: &str) -> PResult<Mnemonic> {
         ("iadd.wrap", Opcode::IaddWrap),
         ("isub.wrap", Opcode::IsubWrap),
         ("imul.wrap", Opcode::ImulWrap),
+        ("umul.wide", Opcode::UmulWide),
         ("iadd.sat", Opcode::IaddSat),
         ("isub.sat", Opcode::IsubSat),
         ("imul.sat", Opcode::ImulSat),
@@ -1559,6 +1560,13 @@ fn parse_inst(
             } else {
                 vec![types::F64]
             }
+        }
+        Opcode::UmulWide => {
+            args = parse_val_list(line, values, func)?;
+            if args.len() != 2 {
+                return line.fail(format!("`{mname}` takes exactly 2 operands"));
+            }
+            vec![types::I64, types::I64]
         }
         Opcode::PtrToInt | Opcode::PtrFromInt => {
             args = parse_val_list(line, values, func)?;

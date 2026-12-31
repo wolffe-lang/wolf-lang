@@ -136,6 +136,30 @@ impl InsOut {
     }
 }
 
+/// What a numbered instruction answered. Two values is the most any pure op
+/// has (`umul.wide`); one, the common case, takes no allocation.
+#[derive(Clone, Debug)]
+enum Answer {
+    One(Value),
+    Many(Vec<Value>),
+}
+
+impl Answer {
+    fn of(results: &[Value]) -> Answer {
+        match results {
+            &[one] => Answer::One(one),
+            many => Answer::Many(many.to_vec()),
+        }
+    }
+
+    fn as_slice(&self) -> &[Value] {
+        match self {
+            Answer::One(one) => std::slice::from_ref(one),
+            Answer::Many(many) => many,
+        }
+    }
+}
+
 /// GVN key: opcode + result type + canonicalized operands + the
 /// non-edge aux payload. Only pure ops are ever keyed; a load's token
 /// rides as an ordinary operand, which makes redundant loads hash-equal
@@ -206,7 +230,7 @@ pub struct FuncBuilder<'m> {
     /// that turns such a handle back into a live value.
     replaced: HashMap<Value, Value>,
     /// Scoped GVN: value table + the key list per scope.
-    gvn: HashMap<GvnKey, Value>,
+    gvn: HashMap<GvnKey, Answer>,
     gvn_scopes: Vec<Vec<GvnKey>>,
     /// Effect-token variables, minted on demand.
     mem_tokens: HashMap<u32, Var>,
@@ -855,7 +879,7 @@ impl<'m> FuncBuilder<'m> {
             }
         }
         debug_assert!(
-            !self.gvn.values().any(|&v| v == old),
+            !self.gvn.values().any(|v| v.as_slice().contains(&old)),
             "a Braun block param should never be a GVN value"
         );
         while self.debug_vars_indexed < self.func.debug_vars.len() {
@@ -1057,6 +1081,14 @@ impl<'m> FuncBuilder<'m> {
                 self.stats.fold += 1;
                 return InsOut::Vals(vec![self.emit_const(result_tys[0], c)]);
             }
+            Fold::Pair(first, second) => {
+                self.func.pop_last_inst(self.cur, mark);
+                self.stats.rollback_scans += 1;
+                self.stats.fold += 1;
+                let first = self.iconst(result_tys[0], first);
+                let second = self.iconst(result_tys[1], second);
+                return InsOut::Vals(vec![first, second]);
+            }
             Fold::Trap(kind) => {
                 self.func.pop_last_inst(self.cur, mark);
                 self.stats.rollback_scans += 1;
@@ -1084,13 +1116,14 @@ impl<'m> FuncBuilder<'m> {
         }
         // 4. GVN via hash-consing at insert.
         if let Some(key) = self.gvn_key(inst) {
-            if let Some(&hit) = self.gvn.get(&key) {
+            if let Some(hit) = self.gvn.get(&key) {
+                let hit = hit.as_slice().to_vec();
                 self.func.pop_last_inst(self.cur, mark);
                 self.stats.rollback_scans += 1;
                 self.stats.gvn += 1;
-                return InsOut::Vals(vec![hit]);
+                return InsOut::Vals(hit);
             }
-            self.gvn.insert(key.clone(), results[0]);
+            self.gvn.insert(key.clone(), Answer::of(&results));
             self.gvn_scopes.last_mut().expect("scope stack").push(key);
         }
         if op == Opcode::AggMake {
@@ -1816,6 +1849,13 @@ impl<'m> FuncBuilder<'m> {
                 };
                 Fold::Const(Const::Int(wrap_to(r, bits)))
             }
+            Opcode::UmulWide => {
+                let Some((a, b)) = ints() else {
+                    return Fold::None;
+                };
+                let product = u128::from(a as u64) * u128::from(b as u64);
+                Fold::Pair(product as i64, (product >> 64) as i64)
+            }
             Opcode::IaddSat | Opcode::IsubSat | Opcode::ImulSat => {
                 let Some((a, b)) = ints() else {
                     return Fold::None;
@@ -2014,7 +2054,8 @@ impl<'m> FuncBuilder<'m> {
 
     fn gvn_key(&self, inst: Inst) -> Option<GvnKey> {
         let data = &self.func.insts[inst];
-        if data.results.len() != 1 {
+        // One result each, but for the product with two halves.
+        if data.results.len() != 1 && data.op != Opcode::UmulWide {
             return None;
         }
         // Pure ops only. Loads join: their token operand is in the key,
@@ -2033,6 +2074,7 @@ impl<'m> FuncBuilder<'m> {
                 | Opcode::IaddWrap
                 | Opcode::IsubWrap
                 | Opcode::ImulWrap
+                | Opcode::UmulWide
                 | Opcode::IaddSat
                 | Opcode::IsubSat
                 | Opcode::ImulSat
@@ -2104,6 +2146,7 @@ impl<'m> FuncBuilder<'m> {
                 | Opcode::ImulChk
                 | Opcode::IaddWrap
                 | Opcode::ImulWrap
+                | Opcode::UmulWide
                 | Opcode::IaddSat
                 | Opcode::ImulSat
                 | Opcode::UaddChk
@@ -2177,6 +2220,8 @@ pub enum Const {
 enum Fold {
     None,
     Const(Const),
+    /// The two results of a two-result op.
+    Pair(i64, i64),
     Trap(TrapKind),
 }
 

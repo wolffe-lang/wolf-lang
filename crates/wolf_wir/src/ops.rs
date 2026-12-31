@@ -269,6 +269,10 @@ pub enum Opcode {
     IsubWrap,
     /// `%r = imul.wrap %a, %b` — wrapping multiply.
     ImulWrap,
+    /// `%lo, %hi = umul.wide %a, %b` — both halves of the exact unsigned
+    /// 64 by 64 bit product, i64 each, the low one first; total
+    /// (`[type.wrap.wide]`).
+    UmulWide,
     /// `%r = iadd.sat %a, %b` — saturating add (clamps to type bounds).
     IaddSat,
     /// `%r = isub.sat %a, %b` — saturating subtract.
@@ -624,6 +628,7 @@ impl Opcode {
             Opcode::IaddWrap => "iadd.wrap",
             Opcode::IsubWrap => "isub.wrap",
             Opcode::ImulWrap => "imul.wrap",
+            Opcode::UmulWide => "umul.wide",
             Opcode::IaddSat => "iadd.sat",
             Opcode::IsubSat => "isub.sat",
             Opcode::ImulSat => "imul.sat",

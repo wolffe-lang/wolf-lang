@@ -752,6 +752,27 @@ fn float_bits_verify_and_round_trip() {
     }
 }
 
+/// `[type.wrap.wide]`: `umul.wide` takes two words and answers two, prints
+/// back byte-identically, and refuses another width or one result.
+#[test]
+fn wide_product_verifies_and_round_trips() {
+    let src = "fn @f(i64, i64) -> i64 {\nb0(%a: i64, %b: i64):\n  \
+               %l, %h = umul.wide %a, %b\n  %r = bxor %l, %h\n  ret %r\n}\n";
+    let m = wolf_wir::parse_module(src).expect("green input must parse");
+    verify_module(&m).expect("umul.wide verifies");
+    let once = wolf_wir::print_module(&m);
+    assert!(
+        once.contains(" = umul.wide %"),
+        "the mnemonic prints: {once}"
+    );
+    let m2 = wolf_wir::parse_module(&once).expect("the print parses");
+    assert_eq!(once, wolf_wir::print_module(&m2), "print is a fixed point");
+    expect_reject(
+        "fn @f(i32) -> i64 {\nb0(%a: i32):\n  %l, %h = umul.wide %a, %a\n  ret %h\n}\n",
+        ErrClass::Type,
+    );
+}
+
 #[test]
 fn variadic_cursor_needs_its_own_export_frame() {
     expect_reject(

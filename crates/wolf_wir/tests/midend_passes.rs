@@ -61,6 +61,35 @@ fn simplify_rules_gvn_fold() {
     insta::assert_snapshot!("simplify_rules_gvn_fold", out);
 }
 
+/// `[type.wrap.wide]`: two equal `umul.wide` are one, each half answered by
+/// its own; constant operands leave two constants and no product; a product
+/// nothing reads goes away.
+#[test]
+fn simplify_wide_products() {
+    let twice = "fn @f(i64, i64) -> i64 {\nb0(%a: i64, %b: i64):\n  \
+                 %l, %h = umul.wide %a, %b\n  %m, %i = umul.wide %a, %b\n  \
+                 %x = isub.wrap %l, %m\n  %y = bxor %h, %i\n  %d, %e = umul.wide %b, %b\n  \
+                 %r = bor %x, %y\n  ret %r\n}\n";
+    let (out, stats) = one_pass(twice, "simplify");
+    assert!(
+        stats.gvn_hits >= 1,
+        "the second product is the first: {stats}"
+    );
+    assert!(
+        !out.contains("umul.wide"),
+        "x - x, y ^ y, then nothing reads it: {out}"
+    );
+
+    let folded = "fn @f() -> i64 {\nb0:\n  %a = iconst.i64 -1\n  \
+                  %l, %h = umul.wide %a, %a\n  %r = isub.wrap %h, %l\n  ret %r\n}\n";
+    let (out, _) = pipeline(folded);
+    // (2^64 - 2) - 1, as an i64.
+    assert!(
+        out.contains("iconst.i64 -3") && !out.contains("umul.wide"),
+        "both halves fold: {out}"
+    );
+}
+
 /// `br` on a constant folds to `jmp`; the untaken arm (with its
 /// provably-overflowing check) vanishes at the pass boundary — and a
 /// reachable provable overflow becomes `trap.overflow` (X3: the fold

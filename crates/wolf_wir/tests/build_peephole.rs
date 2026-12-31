@@ -137,6 +137,35 @@ fn gvn_hit_returns_dominating_value_and_rolls_back_to_exact_mark() {
     assert_ne!(sub, first);
 }
 
+/// `[type.wrap.wide]`: an equal product, its operands in either order, hits
+/// with both halves, each its own; constant operands leave two constants.
+#[test]
+fn a_two_result_op_hits_and_folds_with_both() {
+    let mut m = Module::new();
+    let mut b = arith_builder(&mut m);
+    let params = b.block_params(b.current_block());
+    let (x, y) = (params[0], params[1]);
+    let wide = |b: &mut FuncBuilder<'_>, x, y| match b.ins(
+        Opcode::UmulWide,
+        &[x, y],
+        &[I64, I64],
+        Aux::None,
+    ) {
+        InsOut::Vals(v) => (v[0], v[1]),
+        InsOut::Trapped => panic!("a wide product never traps"),
+    };
+    let first = wide(&mut b, x, y);
+    assert_ne!(first.0, first.1);
+    let insts = b.func.insts.len();
+    assert_eq!(wide(&mut b, x, y), first);
+    assert_eq!(wide(&mut b, y, x), first);
+    assert_eq!(b.func.insts.len(), insts, "exact arena length");
+    let all = b.iconst(I64, -1);
+    let (low, high) = wide(&mut b, all, all);
+    assert_eq!(b.as_int_const(low), Some(1));
+    assert_eq!(b.as_int_const(high), Some(-2));
+}
+
 #[test]
 fn gvn_misses_across_non_dominating_scopes() {
     let mut m = Module::new();
