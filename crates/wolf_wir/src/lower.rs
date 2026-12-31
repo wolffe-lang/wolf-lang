@@ -11836,6 +11836,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 "f64_bits" | "f64_from_bits" => {
                     return self.lower_float_bits(&callee_text, d, e);
                 }
+                "u64_mul_wide" => return self.lower_mul_wide(d, e),
                 "print" | "print_raw" | "eprint" | "eprint_raw" => {
                     let stream = if callee_text.starts_with('e') { 2 } else { 1 };
                     return self.lower_print(d, callee_text.ends_with("print"), stream);
@@ -28107,6 +28108,48 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         }
         Ok(Flow::Val(Some(
             self.b.ins(op, &[v], &[to], Aux::None).one(),
+        )))
+    }
+
+    /// `u64_mul_wide(a, b)` (`[type.wrap.wide]`, wolf-lang#1666): one
+    /// operation with two results, and the tuple made of them. A pattern or
+    /// a field read takes the halves straight from the operation, so the
+    /// tuple is storage only where a program keeps it.
+    fn lower_mul_wide(&mut self, d: CallExpr<'t>, e: &'t GreenNode) -> R<Flow> {
+        let ops: Vec<&'t GreenNode> = d
+            .args()
+            .into_iter()
+            .flat_map(|l| l.args())
+            .filter_map(Arg::value)
+            .collect();
+        let &[a_node, b_node] = &ops[..] else {
+            return Err(refuse(
+                "`u64_mul_wide` without exactly two operands",
+                e.span,
+            ));
+        };
+        let Some(a) = flow_val!(self.lower_expr(a_node)) else {
+            return Err(refuse("the product of a valueless operand", a_node.span));
+        };
+        let Some(b) = flow_val!(self.lower_expr(b_node)) else {
+            return Err(refuse("the product of a valueless operand", b_node.span));
+        };
+        if self.b.func.value_ty(a) != types::I64 || self.b.func.value_ty(b) != types::I64 {
+            return Err(refuse("`u64_mul_wide` on another type", e.span));
+        }
+        let words = [types::I64, types::I64];
+        let InsOut::Vals(halves) = self.b.ins(Opcode::UmulWide, &[a, b], &words, Aux::None) else {
+            return Err(refuse("a product that traps", e.span));
+        };
+        let pair = self
+            .b
+            .module
+            .types
+            .intern(types::TypeData::Agg(words.to_vec()));
+        Ok(Flow::Val(Some(
+            self.b
+                .ins(Opcode::AggMake, &halves, &[pair], Aux::None)
+                .one(),
         )))
     }
 
