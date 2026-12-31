@@ -2191,6 +2191,10 @@ impl<'a> Engine<'a> {
                     let raw = match op {
                         K::Plus => a.checked_add(b),
                         K::Minus => a.checked_sub(b),
+                        // A `wrapping[u64]` product can pass 2^127, which
+                        // no `i128` holds. Its value modulo 2^128 is
+                        // enough: the wrap below keeps the low bits.
+                        K::Star if wrapping => Some(a.wrapping_mul(b)),
                         K::Star => a.checked_mul(b),
                         K::Slash => {
                             if b == 0 {
