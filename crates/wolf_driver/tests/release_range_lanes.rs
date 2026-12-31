@@ -19,6 +19,10 @@
 //! `release_native.rs` compares release with native over the run-phase
 //! corpus; this gate also holds both to the header and to lupin, so a
 //! fault the two native tiers share is caught too.
+//!
+//! The `offset_index_*` rows hold the loops over part of a list to the same
+//! answers: the range pass may run a copy without checks only where every
+//! index is inside the list.
 
 mod lane_exit;
 
@@ -30,13 +34,19 @@ fn wolf() -> &'static str {
 }
 
 /// The corpus rows.
-const ROWS: [&str; 6] = [
+const ROWS: [&str; 12] = [
     "release_range_map_walk",
     "release_range_map_get",
     "release_range_join_literal",
     "release_range_read_past_end",
     "release_range_read_far",
     "release_range_slot_field",
+    "offset_index_negative",
+    "offset_index_near_max",
+    "offset_index_count_max",
+    "offset_index_overflow",
+    "offset_index_one_past",
+    "offset_index_part",
 ];
 
 const MACHINES: [&str; 3] = ["--checked", "--native", "--release"];

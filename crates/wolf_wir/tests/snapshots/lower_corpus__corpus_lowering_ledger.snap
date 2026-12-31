@@ -679,6 +679,12 @@ memory/nested_fn_mut_omitted.lu: not mem-clean (pre-wir rungs own it)
 memory/nested_fn_mut_param.lu: lowers
 memory/nested_fn_read_param_return.lu: not mem-clean (pre-wir rungs own it)
 memory/nested_fn_read_param_write.lu: not mem-clean (pre-wir rungs own it)
+memory/offset_index_count_max.lu: lowers
+memory/offset_index_near_max.lu: lowers
+memory/offset_index_negative.lu: lowers
+memory/offset_index_one_past.lu: lowers
+memory/offset_index_overflow.lu: lowers
+memory/offset_index_part.lu: lowers
 memory/oob_bounds.lu: lowers
 memory/packed_field_lend.lu: not mem-clean (pre-wir rungs own it)
 memory/packed_field_raw_read.lu: lowers

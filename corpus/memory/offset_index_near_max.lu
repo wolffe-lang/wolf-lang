@@ -1,0 +1,22 @@
+//! check: run(exit=trap(bounds))
+//! phase: run
+//! conforms: mem.model.value
+//! A loop over part of a list whose offset is the largest int less one,
+//! far past the list's end. `offset + n` does not fit an int either. The
+//! loop must trap at its first index.
+
+fn mix(b: List[int], b0: int, n: int) -> int {
+    var h = 0
+    for j in 0..n {
+        h = (h ^ b[b0 + j]) % 1000003
+    }
+    h
+}
+
+fn main() -> int {
+    // The offset is read from a list, so it is not known when compiling.
+    let at = [0, 9223372036854775806]
+    let xs = [10, 20, 30]
+    print("{mix(xs, at[1], 5)}")
+    0
+}
