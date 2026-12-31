@@ -1935,6 +1935,18 @@ impl<'a, 'b> Tx<'a, 'b> {
                 };
                 self.vals.insert(results[0], Repr::Scalar(r));
             }
+            // `[type.wrap.wide]`: the shape both processors' rules match to
+            // their widening multiplication.
+            Opcode::UmulWide => {
+                let a = self.scalar(args[0])?;
+                let b = self.scalar(args[1])?;
+                let a = self.b.ins().uextend(ctypes::I128, a);
+                let b = self.b.ins().uextend(ctypes::I128, b);
+                let p = self.b.ins().imul(a, b);
+                let (low, high) = self.b.ins().isplit(p);
+                self.vals.insert(results[0], Repr::Scalar(low));
+                self.vals.insert(results[1], Repr::Scalar(high));
+            }
             Opcode::IaddSat | Opcode::IsubSat | Opcode::ImulSat => {
                 let r = self.sat_arith(op, args[0], args[1], results[0])?;
                 self.vals.insert(results[0], Repr::Scalar(r));
