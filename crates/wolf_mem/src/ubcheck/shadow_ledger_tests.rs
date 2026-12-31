@@ -147,7 +147,7 @@ fn shadow_ledger_charges_exposure_tag_growth() {
             .expect("small C allocation");
         let before = snapshot(m);
         for _ in 0..32 {
-            m.resolve_exposed(Allocation::base_addr(a), span)
+            m.resolve_exposed(m.allocs[a].base, span)
                 .expect("create exposure tag");
         }
         assert_eq!(m.allocs[a].tags.len(), 33);

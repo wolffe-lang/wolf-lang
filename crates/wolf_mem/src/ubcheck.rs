@@ -500,6 +500,8 @@ enum DeadReason {
 
 #[derive(Debug)]
 struct Allocation {
+    /// The address of its first byte.
+    base: u64,
     size: u64,
     bytes: Vec<u8>,
     init: Vec<bool>,
@@ -541,10 +543,6 @@ impl Allocation {
         self.bytes = Vec::new();
         self.init = Vec::new();
         released
-    }
-
-    fn base_addr(id: usize) -> u64 {
-        (id as u64 + 1) * ALLOC_STRIDE
     }
 }
 
@@ -1881,6 +1879,9 @@ struct Machine<'t> {
     pending_rigids: Option<HashMap<String, String>>,
 
     allocs: Vec<Allocation>,
+    /// How many blocks the address lookups have read.
+    #[cfg(test)]
+    address_probes: u64,
     regions: Vec<DynRegion>,
     shadow: shadow_backing::Ledger,
     owned_backing: Meter,
@@ -2723,6 +2724,7 @@ impl<'t> Machine<'t> {
             self.shadow.push(
                 &mut self.allocs,
                 Allocation {
+                    base: (id as u64 + 1) * ALLOC_STRIDE,
                     size,
                     bytes,
                     init,
@@ -3076,7 +3078,11 @@ impl<'t> Machine<'t> {
     /// execution is chosen if one exists).
     fn resolve_exposed(&mut self, addr: u64, span: Span) -> E<PtrVal> {
         for (id, a) in self.allocs.iter_mut().enumerate() {
-            let base = Allocation::base_addr(id);
+            #[cfg(test)]
+            {
+                self.address_probes += 1;
+            }
+            let base = a.base;
             if !a.live || addr < base || addr >= base + a.size {
                 continue;
             }
@@ -3171,7 +3177,7 @@ impl<'t> Machine<'t> {
             alloc: Some(aid),
             tag: 0,
             offset: 0,
-            addr: Allocation::base_addr(aid),
+            addr: self.allocs[aid].base,
         })
     }
 }
@@ -3692,6 +3698,8 @@ impl<'t> Machine<'t> {
             frame_rigids: Vec::new(),
             pending_rigids: None,
             allocs: Vec::new(),
+            #[cfg(test)]
+            address_probes: 0,
             regions: Vec::new(),
             shadow: shadow_backing::Ledger::default(),
             owned_backing: Meter::default(),
@@ -16251,7 +16259,7 @@ impl<'t> Machine<'t> {
                     };
                     match p.alloc {
                         Some(aid) => {
-                            let base = Allocation::base_addr(aid);
+                            let base = self.allocs[aid].base;
                             Ok(Flow::Val(Value::Ptr(PtrVal {
                                 offset: *n - base as i64,
                                 addr: *n as u64,
@@ -17295,7 +17303,7 @@ impl<'t> Machine<'t> {
                     alloc: Some(aid),
                     tag: 0,
                     offset: 0,
-                    addr: Allocation::base_addr(aid),
+                    addr: self.allocs[aid].base,
                 })))
             }
             "c.free" => {

@@ -2,7 +2,7 @@
 
 use wolf_sema::{AliasTable, MemoryLoader, resolve_package_with, typecheck_package_with};
 
-use super::{Allocation, BudgetKind, DeadReason, Machine, PtrVal, Stop, UbRow, Value};
+use super::{BudgetKind, DeadReason, Machine, PtrVal, Stop, UbRow, Value};
 
 pub(super) fn with_machine(src: &str, check: impl FnOnce(&mut Machine<'_>)) {
     let mut loader = MemoryLoader::new("row");
@@ -49,7 +49,7 @@ fn shadow_region_retirement_releases_payload_and_init_capacity() {
                 alloc: Some(id),
                 offset: i64::try_from(dead.size).expect("small shadow block"),
                 tag: 0,
-                addr: Allocation::base_addr(id) + dead.size,
+                addr: dead.base + dead.size,
             };
             let capacities = (dead.bytes.capacity(), dead.init.capacity());
             let live = &m.allocs[root.alloc.expect("real allocation")];
