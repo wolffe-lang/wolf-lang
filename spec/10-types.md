@@ -396,7 +396,8 @@ wrong.)
   `typecheck/mul_wide_u64_value.lu`,
   `typecheck/mul_wide_signed_value.lu`,
   `typecheck/mul_wide_one_argument.lu`,
-  `typecheck/mul_wide_three_arguments.lu`, `lints/shadow_mul_wide.lu`.
+  `typecheck/mul_wide_three_arguments.lu`, `lints/shadow_mul_wide.lu`,
+  `memory/region_mul_wide_free.lu`.
 
 ## §4 The `char` type `[type.char]`
 
