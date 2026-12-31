@@ -346,16 +346,19 @@ mod sys {
     /// `pthread_sigmask`, `tcsetattr`, `write`) and no allocation: the
     /// stack guard runs this in its handler. A descriptor that is no
     /// longer a terminal is left alone, bytes and all.
-    pub fn restore_on(fd: libc::c_int, m: i64, bytes: &[u8]) {
+    pub fn restore_mode_on(fd: libc::c_int, m: i64, action: libc::c_int) -> Option<bool> {
         // SAFETY: a zeroed termios filled by tcgetattr on our duplicate.
         let mut t: libc::termios = unsafe { std::mem::zeroed() };
         if unsafe { libc::tcgetattr(fd, &mut t) } < 0 {
-            return;
+            return None;
         }
         apply_bits(&mut t, m);
         // SAFETY: our duplicate and a termios tcgetattr filled.
-        let _ =
-            crate::os::with_ttou_blocked(|| unsafe { libc::tcsetattr(fd, libc::TCSADRAIN, &t) });
+        let result = crate::os::with_ttou_blocked(|| unsafe { libc::tcsetattr(fd, action, &t) });
+        Some(result == 0)
+    }
+
+    pub fn restore_bytes_on(fd: libc::c_int, bytes: &[u8]) {
         let mut at = 0;
         while at < bytes.len() {
             // SAFETY: the registration's own bytes, on our duplicate.
@@ -974,74 +977,76 @@ pub use sys::{
 
 #[cfg(unix)]
 mod at_exit {
-    use std::cell::UnsafeCell;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     pub(super) struct Restore {
         pub pid: libc::pid_t,
         pub fd: libc::c_int,
         pub mode: i64,
         pub bytes: Box<[u8]>,
+        pub mode_done: AtomicBool,
     }
 
-    struct Slot(UnsafeCell<Option<Restore>>);
-    // SAFETY: every access to the cell holds `CLAIM`.
-    unsafe impl Sync for Slot {}
-
-    static CLAIM: AtomicBool = AtomicBool::new(false);
-    static SLOT: Slot = Slot(UnsafeCell::new(None));
-
-    /// Claim the slot; `wait` false tries once (a handler may not spin on
-    /// a claim its own thread may hold).
-    fn claim(wait: bool) -> bool {
-        loop {
-            if CLAIM
-                .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-                .is_ok()
-            {
-                return true;
-            }
-            if !wait {
-                return false;
-            }
-            std::thread::yield_now();
-        }
-    }
-
-    fn release() {
-        CLAIM.store(false, Ordering::Release);
-    }
-
-    /// The registration, replacing any before it (whose duplicate is
-    /// closed: no exit is using it — an exit takes the slot first).
+    // The low bit seals the pointer for exit. After sealing, the record
+    // and its descriptor belong to the exiting process, not the writer:
+    // the deadline guard can read them even if a restore write is stuck.
+    const SEALED: usize = 1;
+    const _: () = assert!(std::mem::align_of::<Restore>() > SEALED);
+    static SLOT: AtomicUsize = AtomicUsize::new(0);
     pub(super) fn register(r: Restore) {
-        claim(true);
-        // SAFETY: `CLAIM` is held.
-        let old = unsafe { (*SLOT.0.get()).replace(r) };
-        release();
-        if let Some(o) = old {
-            // SAFETY: the old registration's own duplicate.
-            unsafe { libc::close(o.fd) };
+        let new = Box::into_raw(Box::new(r)).expose_provenance();
+        let close = SLOT
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |old| {
+                (old & SEALED == 0).then_some(new)
+            })
+            .unwrap_or(new); // the exit had already taken its registration
+        if close != 0 {
+            // SAFETY: either the unpublished new record or the one we
+            // replaced before it could be sealed. No exit can read it.
+            unsafe {
+                let gone = Box::from_raw(std::ptr::with_exposed_provenance_mut::<Restore>(close));
+                libc::close(gone.fd);
+            }
         }
     }
 
-    /// Take the registration and restore, in this process only. The
-    /// process is ending, so nothing is freed (the handler may not).
-    pub(super) fn run(in_handler: bool) {
-        if !claim(!in_handler) {
-            return;
+    fn claim(read_sealed: bool) -> Option<&'static Restore> {
+        // A single atomic operation, including in a signal handler.
+        let old = SLOT.fetch_or(SEALED, Ordering::AcqRel);
+        if old & SEALED != 0 && !read_sealed {
+            return None;
         }
-        // SAFETY: `CLAIM` is held.
-        let r = unsafe { (*SLOT.0.get()).take() };
-        release();
-        let Some(r) = r else {
+        let record = old & !SEALED;
+        // SAFETY: the address is the current allocation we just sealed.
+        // Only process exit reclaims it. Zero is unregistered. Use the
+        // exposed address (a writer may have reused a previously freed one).
+        let r = unsafe { std::ptr::with_exposed_provenance::<Restore>(record).as_ref()? };
+        // SAFETY: getpid cannot fail. A child must not restore its
+        // parent's registration after a fork.
+        (unsafe { libc::getpid() } == r.pid).then_some(r)
+    }
+
+    pub(super) fn run() {
+        let Some(r) = claim(false) else { return };
+        let Some(restored) = super::sys::restore_mode_on(r.fd, r.mode, libc::TCSADRAIN) else {
             return;
         };
-        // SAFETY: getpid cannot fail.
-        if unsafe { libc::getpid() } == r.pid {
-            super::sys::restore_on(r.fd, r.mode, &r.bytes);
+        r.mode_done.store(restored, Ordering::Release);
+        super::sys::restore_bytes_on(r.fd, &r.bytes);
+    }
+
+    pub(super) fn root_death(write_bytes: bool) {
+        // The orderly path is the only one to write the bytes. The
+        // cutoff can read the same immutable sealed record to apply the
+        // modes even if another thread was interrupted before it did so.
+        let Some(r) = claim(!write_bytes) else { return };
+        if !r.mode_done.load(Ordering::Acquire) {
+            let restored = super::sys::restore_mode_on(r.fd, r.mode, libc::TCSANOW) == Some(true);
+            r.mode_done.store(restored, Ordering::Release);
         }
-        std::mem::forget(r);
+        if write_bytes {
+            super::sys::restore_bytes_on(r.fd, &r.bytes);
+        }
     }
 }
 
@@ -1063,6 +1068,7 @@ pub fn restore_at_exit(h: i64, m: i64, bytes: &[u8]) -> Result<(), i64> {
             fd,
             mode: m,
             bytes: bytes.into(),
+            mode_done: false.into(),
         });
         Ok(())
     }
@@ -1077,14 +1083,23 @@ pub fn restore_at_exit(h: i64, m: i64, bytes: &[u8]) -> Result<(), i64> {
 /// (not a signal handler). Nothing registered, nothing done.
 pub fn restore_now() {
     #[cfg(unix)]
-    at_exit::run(false);
+    at_exit::run();
+}
+
+/// Restore the registered modes without waiting for terminal output.
+/// Only the orderly linked-death path tries to write the saved bytes.
+pub(crate) fn restore_root_death(write_bytes: bool) {
+    #[cfg(unix)]
+    at_exit::root_death(write_bytes);
+    #[cfg(not(unix))]
+    let _ = write_bytes;
 }
 
 /// wolf-lang#804: [`restore_now`] from the stack guard's handler: one try at the
 /// claim, and only async-signal-safe calls.
 pub fn restore_in_handler() {
     #[cfg(unix)]
-    at_exit::run(true);
+    at_exit::run();
 }
 
 // ---- the C entry surface (codes are `os::proc_code`'s) -----------------

@@ -125,6 +125,8 @@ pub(crate) use pool::{backoff, fork_child, fork_hold, fork_release, on_worker};
 pub(crate) use scope::live_tasks;
 // wolf-lang#789 (#783, #784): the stack guard's choice for a SENT fault signal.
 pub use pool::{Body, SendPtr, TaskCtx, blocking, counters, current_scope, initialized};
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) use proc::start_root_guard;
 pub use proc::{
     __wolf_rt_proc_cancel, __wolf_rt_proc_join, __wolf_rt_proc_kill, __wolf_rt_proc_link,
     __wolf_rt_proc_monitor, __wolf_rt_proc_owe, __wolf_rt_proc_self, __wolf_rt_proc_spawn,
