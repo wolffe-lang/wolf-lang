@@ -1,0 +1,15 @@
+//! check: run(exit=0, stdout="3 0\n10 0\n")
+//! phase: run
+//! conforms: type.wrap.wide, type.numlit.propagate
+//!
+//! A term of literals is computed in `u64_mul_wide`'s parameter type
+//! (`[type.wrap.wide]`, `[type.numlit.propagate]`), so it wraps there before
+//! the product is taken: `2^64 - 1 + 2` is `1`, and a shift by 65 is a shift
+//! by 1. In a plain `u64` both would trap.
+
+fn main() {
+    let (a, b) = u64_mul_wide(18446744073709551615 + 2, 3)
+    print("{a} {b}")
+    let (c, d) = u64_mul_wide(5, 1 << 65)
+    print("{c} {d}")
+}
