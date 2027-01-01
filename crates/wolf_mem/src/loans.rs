@@ -154,7 +154,9 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
 
     // ----------------------------------------------- report sweep ----
     for b in 0..n {
-        let Some(mut flow) = entry[b].clone() else { continue };
+        let Some(mut flow) = entry[b].clone() else {
+            continue;
+        };
         // Per-statement borrower-liveness-after, computed backward.
         let stmts = &cfg.blocks[b].stmts;
         let mut live_after: Vec<Bits> = vec![Bits::default(); stmts.len()];
@@ -181,12 +183,12 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
                                 "a task that may still run reads it, so the loan lasts until the \
                                  `scope` joins its tasks [conc.task.spawn]. Write after the scope \
                                  or before the spawn, or let the task capture a `copy`."
-                            },
+                            }
                             Hold::Frame => {
                                 "its reader may outlast this function, so the loan lasts until the \
                                  function ends [conc.task.spawn] [type.fn.value]. Write before \
                                  handing it over, or hand over a `copy`."
-                            },
+                            }
                         }),
                 );
             };
@@ -350,8 +352,7 @@ fn transfer(
 
 fn declares(cfg: &Cfg, place: PlaceId, span: Span) -> bool {
     let p = cfg.places.get(place);
-    p.proj.is_empty()
-        && matches!(p.base, Base::Local(l) if cfg.locals[l as usize].span == span)
+    p.proj.is_empty() && matches!(p.base, Base::Local(l) if cfg.locals[l as usize].span == span)
 }
 
 /// Kill rule (a): overwriting or moving a place kills the loans it
