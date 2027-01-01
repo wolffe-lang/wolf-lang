@@ -4398,3 +4398,15 @@ fn main() -> !int {
 "#,
     );
 }
+
+/// wolf-lang#1520: a task that moves its capture is told so at the closure and
+/// at the later use. The loan the spawn takes is no third use.
+#[test]
+fn a_moved_capture_is_reported_once_at_each_use() {
+    let out = render_mem(
+        "struct W { xs: List[int] }\n\nfn main() -> !int {\n    var xs = [1]\n    scope s {\n        \
+         s.spawn(fn() {\n            let w = W { xs }\n            print(\"{w.xs.len}\")\n        })\n    \
+         }\n    print(\"{xs.len}\")\n    0\n}\n",
+    );
+    assert_eq!(out.matches("error[E1001]").count(), 2, "{out}");
+}
