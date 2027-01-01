@@ -1,0 +1,26 @@
+//! check: fail(E1002)
+//! phase: typecheck
+//! conforms: conc.task.spawn
+//! wolf-lang#1520: a function that is handed the scope may spawn with what
+//! it is handed, so the list is lent at the call. Before the refusal native
+//! and release printed 9, the checked machine and lupin 1.
+
+fn later(s: Scope, xs: List[int], go: channel[int], out: channel[int]) {
+    s.spawn(fn() {
+        let _ = go.recv() else |_| { 0 }
+        let _ = out.send(xs[0]) else |_| {}
+    })
+}
+
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let go = channel[int](1), out = channel[int](1)
+    scope s {
+        later(s, xs, go, out)
+        xs[0] = 9
+        let _ = go.send(0) else |_| {}
+    }
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}

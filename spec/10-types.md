@@ -1009,7 +1009,13 @@ is about it.)
   write), and while the value is still needed a write to a captured
   `var` is E1002 — the shared loan of `[mem.tier0.borrow.2]`, which is
   what makes copy and reference indistinguishable to a conforming
-  program. A `var` is therefore captured by its value at creation,
+  program. The value is needed by whatever may still call it: every name
+  bound to it or to a copy of it, the answer of a call it was an argument
+  of when that answer can hold a `fn` value, and, once it is sent on a
+  channel or handed to a call beside a channel that carries `fn` values,
+  a receiver this function cannot see, until the function ends (stated
+  2027-01-01 for wolf-lang#1551: only the first name counted, and every
+  compiling machine printed the later value under any other). A `var` is therefore captured by its value at creation,
   never by its place; a captured region value is refused by name (open
   it in the enclosing frame); a captured value must outlive every
   frame the closure value leaves — returning a closure that captured a

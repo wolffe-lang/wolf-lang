@@ -35,13 +35,39 @@
 use wolf_diag::{Diagnostic, codes};
 use wolf_span::Span;
 
-use crate::cfg::{Cfg, LoanKind, Stmt};
+use crate::cfg::{Cfg, Hold, LoanKind, Stmt};
 use crate::place::{Base, PlaceId};
 
-type Bits = u64;
-const MAX_LOANS: usize = 64;
+/// A set of loans, as wide as the body has loans.
+#[derive(Clone, PartialEq, Eq, Default)]
+struct Bits(Vec<u64>);
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+impl Bits {
+    fn has(&self, i: usize) -> bool {
+        self.0.get(i / 64).is_some_and(|w| w & (1 << (i % 64)) != 0)
+    }
+    fn add(&mut self, i: usize) {
+        if self.0.len() <= i / 64 {
+            self.0.resize(i / 64 + 1, 0);
+        }
+        self.0[i / 64] |= 1 << (i % 64);
+    }
+    fn drop(&mut self, i: usize) {
+        if let Some(w) = self.0.get_mut(i / 64) {
+            *w &= !(1 << (i % 64));
+        }
+    }
+    fn join(&mut self, other: &Bits) {
+        if self.0.len() < other.0.len() {
+            self.0.resize(other.0.len(), 0);
+        }
+        for (a, b) in self.0.iter_mut().zip(&other.0) {
+            *a |= b;
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
 struct Flow {
     live: Bits,
     active: Bits,
@@ -51,10 +77,6 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
     if cfg.loans.is_empty() {
         return;
     }
-    assert!(
-        cfg.loans.len() <= MAX_LOANS,
-        "loan bitset width exceeded — widen to a bitvec"
-    );
 
     // ---------------------- borrower liveness (backward, per block) --
     // A borrower is "used" by UseBorrower and by any Read/Move of a
@@ -72,12 +94,12 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
             _ => None,
         }
     };
-    let mut live_out: Vec<Bits> = vec![0; n]; // bit i = borrower of loan i live
+    let mut live_out: Vec<Bits> = vec![Bits::default(); n]; // bit i = borrower of loan i live
     let borrower_bit = |local: u32| -> Bits {
-        let mut bits = 0;
+        let mut bits = Bits::default();
         for (i, loan) in cfg.loans.iter().enumerate() {
             if loan.borrower.0 == local {
-                bits |= 1 << i;
+                bits.add(i);
             }
         }
         bits
@@ -85,15 +107,15 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
     loop {
         let mut changed = false;
         for b in (0..n).rev() {
-            let mut out: Bits = 0;
+            let mut out = Bits::default();
             for &succ in &cfg.blocks[b].succs {
-                out |= block_live_in(
+                out.join(&block_live_in(
                     cfg,
                     succ.0 as usize,
-                    live_out[succ.0 as usize],
+                    &live_out[succ.0 as usize],
                     &borrower_bit,
                     &borrower_of_stmt,
-                );
+                ));
             }
             if out != live_out[b] {
                 live_out[b] = out;
@@ -110,20 +132,18 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
     entry[cfg.entry.0 as usize] = Some(Flow::default());
     let mut work = vec![cfg.entry.0 as usize];
     while let Some(b) = work.pop() {
-        let mut flow = entry[b].expect("visited");
+        let mut flow = entry[b].clone().expect("visited");
         for stmt in &cfg.blocks[b].stmts {
-            transfer(cfg, stmt, &mut flow, None, 0);
+            transfer(cfg, stmt, &mut flow, None, &Bits::default());
         }
         for &succ in &cfg.blocks[b].succs {
             let s = succ.0 as usize;
-            let joined = match entry[s] {
-                None => flow,
-                Some(prev) => Flow {
-                    live: prev.live | flow.live,
-                    active: prev.active | flow.active,
-                },
-            };
-            if entry[s] != Some(joined) {
+            let mut joined = flow.clone();
+            if let Some(prev) = &entry[s] {
+                joined.live.join(&prev.live);
+                joined.active.join(&prev.active);
+            }
+            if entry[s].as_ref() != Some(&joined) {
                 entry[s] = Some(joined);
                 if !work.contains(&s) {
                     work.push(s);
@@ -134,15 +154,17 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
 
     // ----------------------------------------------- report sweep ----
     for b in 0..n {
-        let Some(mut flow) = entry[b] else { continue };
+        let Some(mut flow) = entry[b].clone() else {
+            continue;
+        };
         // Per-statement borrower-liveness-after, computed backward.
         let stmts = &cfg.blocks[b].stmts;
-        let mut live_after: Vec<Bits> = vec![0; stmts.len()];
-        let mut live = live_out[b];
+        let mut live_after: Vec<Bits> = vec![Bits::default(); stmts.len()];
+        let mut live = live_out[b].clone();
         for (i, stmt) in stmts.iter().enumerate().rev() {
-            live_after[i] = live;
+            live_after[i] = live.clone();
             if let Some(local) = borrower_of_stmt(stmt) {
-                live |= borrower_bit(local);
+                live.join(&borrower_bit(local));
             }
         }
         for (i, stmt) in stmts.iter().enumerate() {
@@ -152,13 +174,25 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
                     Diagnostic::error(codes::E1002, span, msg)
                         .with_label("conflicting access")
                         .with_secondary(origin, "the value is lent here")
-                        .with_note(
-                            "the loan is still needed by a later use of the borrowing \
-                             name; once its last use passes, the place is free again.",
-                        ),
+                        .with_note(match cfg.loans[loan].hold {
+                            Hold::Name => {
+                                "the loan is still needed by a later use of the borrowing \
+                                 name; once its last use passes, the place is free again."
+                            }
+                            Hold::Task => {
+                                "a task that may still run reads it, so the loan lasts until the \
+                                 `scope` joins its tasks [conc.task.spawn]. Write after the scope \
+                                 or before the spawn, or let the task capture a `copy`."
+                            }
+                            Hold::Frame => {
+                                "its reader may outlast this function, so the loan lasts until the \
+                                 function ends [conc.task.spawn] [type.fn.value]. Write before \
+                                 handing it over, or hand over a `copy`."
+                            }
+                        }),
                 );
             };
-            transfer(cfg, stmt, &mut flow, Some(&mut sink), live_after[i]);
+            transfer(cfg, stmt, &mut flow, Some(&mut sink), &live_after[i]);
         }
     }
 }
@@ -166,14 +200,14 @@ pub fn check(cfg: &Cfg, diags: &mut Vec<Diagnostic>) {
 fn block_live_in(
     cfg: &Cfg,
     b: usize,
-    live_out: Bits,
+    live_out: &Bits,
     borrower_bit: &dyn Fn(u32) -> Bits,
     borrower_of_stmt: &dyn Fn(&Stmt) -> Option<u32>,
 ) -> Bits {
-    let mut live = live_out;
+    let mut live = live_out.clone();
     for stmt in cfg.blocks[b].stmts.iter().rev() {
         if let Some(local) = borrower_of_stmt(stmt) {
-            live |= borrower_bit(local);
+            live.join(&borrower_bit(local));
         }
     }
     live
@@ -188,9 +222,12 @@ fn transfer(
     stmt: &Stmt,
     flow: &mut Flow,
     mut report: Option<&mut dyn FnMut(Span, String, usize)>,
-    borrower_live: Bits,
+    borrower_live: &Bits,
 ) {
-    let needed = flow.live & borrower_live;
+    let held = flow.live.clone();
+    let was_active = flow.active.clone();
+    let needed =
+        |i: usize| held.has(i) && (cfg.loans[i].hold == Hold::Frame || borrower_live.has(i));
     let conflicts = |place: PlaceId,
                      span: Span,
                      write: bool,
@@ -199,13 +236,13 @@ fn transfer(
             return;
         };
         for (i, loan) in cfg.loans.iter().enumerate() {
-            if needed & (1 << i) == 0 {
+            if !needed(i) {
                 continue;
             }
             if !cfg.places.overlap(loan.place, place) {
                 continue;
             }
-            let activated = flow.active & (1 << i) != 0;
+            let activated = was_active.has(i);
             let unique = loan.kind == LoanKind::Unique;
             let hit = if write {
                 // Writes conflict with every loan — including a
@@ -234,6 +271,11 @@ fn transfer(
             conflicts(*place, *span, true, &mut report);
             kill_overlapping(cfg, flow, *place);
         }
+        // The declaration of a name is a new place: a turn of a loop
+        // declares it again, and what the last turn lent is not this one.
+        Stmt::Init { place, span } if declares(cfg, *place, *span) => {
+            kill_overlapping(cfg, flow, *place);
+        }
         Stmt::Move { place, span } | Stmt::Init { place, span } => {
             conflicts(*place, *span, true, &mut report);
             kill_overlapping(cfg, flow, *place);
@@ -253,14 +295,14 @@ fn transfer(
             let new = &cfg.loans[loan.0 as usize];
             if let Some(sink) = &mut report {
                 for (i, old) in cfg.loans.iter().enumerate() {
-                    if needed & (1 << i) == 0 || i == loan.0 as usize {
+                    if !needed(i) || i == loan.0 as usize {
                         continue;
                     }
                     if !cfg.places.overlap(old.place, new.place) {
                         continue;
                     }
                     let both_shared = old.kind == LoanKind::Shared && new.kind == LoanKind::Shared;
-                    let old_reserved = old.two_phase && flow.active & (1 << i) == 0;
+                    let old_reserved = old.two_phase && !was_active.has(i);
                     if !both_shared && !(old_reserved && new.kind == LoanKind::Shared) {
                         let lent = cfg.show_place(old.place);
                         sink(
@@ -274,13 +316,13 @@ fn transfer(
                     }
                 }
             }
-            flow.live |= 1 << loan.0;
+            flow.live.add(loan.0 as usize);
             if !new.two_phase {
-                flow.active |= 1 << loan.0;
+                flow.active.add(loan.0 as usize);
             }
         }
         Stmt::Activate { loan, .. } => {
-            flow.active |= 1 << loan.0;
+            flow.active.add(loan.0 as usize);
         }
         // s21 RC/handle bookkeeping statements are not accesses the
         // loan sets constrain (their guarded access carries its own
@@ -308,13 +350,18 @@ fn transfer(
     }
 }
 
+fn declares(cfg: &Cfg, place: PlaceId, span: Span) -> bool {
+    let p = cfg.places.get(place);
+    p.proj.is_empty() && matches!(p.base, Base::Local(l) if cfg.locals[l as usize].span == span)
+}
+
 /// Kill rule (a): overwriting or moving a place kills the loans it
 /// overlaps.
 fn kill_overlapping(cfg: &Cfg, flow: &mut Flow, place: PlaceId) {
     for (i, loan) in cfg.loans.iter().enumerate() {
         if cfg.places.overlap(loan.place, place) {
-            flow.live &= !(1 << i);
-            flow.active &= !(1 << i);
+            flow.live.drop(i);
+            flow.active.drop(i);
         }
     }
 }
@@ -411,6 +458,7 @@ mod tests {
                 borrower: LocalId(borrower),
                 origin: span(1, 2),
                 two_phase,
+                hold: Hold::Name,
             });
             self.cfg.loans.len() as u32 - 1
         }

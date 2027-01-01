@@ -1,0 +1,22 @@
+// wolf-lang#1520: the list is lent `mut` while the task may read it.
+fn eat(mut xs: List[int]) -> int { (mut xs).push(5)
+    xs[0] = 1
+    xs.len }
+
+fn main() -> !int {
+    let go = channel[int](1), out = channel[int](1)
+    scope s {
+        var xs = [7, 7, 7]
+        s.spawn(fn() {
+            let _ = go.recv() else |_| { 0 }
+        var t = 0
+        for i in 0..xs.len { t += xs[i] }
+        let _ = out.send(t) else |_| { }
+        })
+        print("{eat(mut xs)}")
+        let _ = go.send(0) else |_| { }
+    }
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}

@@ -1,0 +1,11 @@
+// wolf-lang#1551: the closure comes back from a function it was passed to.
+fn pass(f: fn() -> int) -> fn() -> int { f }
+
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let f = fn() xs[0]
+    let g = pass(f)
+    xs[0] = 99
+    print("list {xs[0]} closure {g()}")
+    0
+}

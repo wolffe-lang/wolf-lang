@@ -114,8 +114,11 @@ conc/spawn_cluster_split.lu: lowers
 conc/spawn_fanout_loop.lu: lowers
 conc/spawn_tail_send_raised_row.lu: lowers
 conc/store_buffer.lu: not mem-clean (pre-wir rungs own it)
+conc/task_capture_helper_write.lu: not mem-clean (pre-wir rungs own it)
 conc/task_capture_region_list.lu: not mem-clean (pre-wir rungs own it)
 conc/task_capture_region_str_copy.lu: not mem-clean (pre-wir rungs own it)
+conc/task_capture_write.lu: not mem-clean (pre-wir rungs own it)
+conc/task_capture_write_after_join.lu: lowers
 conc/when_multi.lu: lowers
 conc/when_nested.lu: not mem-clean (pre-wir rungs own it)
 ct/branch_secret.lu: lowers
@@ -1321,6 +1324,7 @@ typecheck/fn_value_captured_int.lu: lowers
 typecheck/fn_value_captured_var_write.lu: not mem-clean (pre-wir rungs own it)
 typecheck/fn_value_capturing.lu: lowers
 typecheck/fn_value_import/main.lu: lowers
+typecheck/fn_value_rebound_write.lu: not mem-clean (pre-wir rungs own it)
 typecheck/fn_value_two_file_module/main.lu: lowers
 typecheck/for_binding_assign.lu: not mem-clean (pre-wir rungs own it)
 typecheck/generic_bind_once.lu: not mem-clean (pre-wir rungs own it)

@@ -1,0 +1,17 @@
+// wolf-lang#1520: a push may move the elements under the task.
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let go = channel[int](1), out = channel[int](1)
+    scope s {
+        s.spawn(fn() {
+            let _ = go.recv() else |_| { 0 }
+            let _ = out.send(xs.len + xs[0]) else |_| { }
+        })
+        for i in 0..100 { (mut xs).push(i) }
+        xs[0] = 50
+        let _ = go.send(0) else |_| { }
+    }
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}

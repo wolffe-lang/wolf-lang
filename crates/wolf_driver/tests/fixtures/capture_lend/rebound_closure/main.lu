@@ -1,0 +1,9 @@
+// wolf-lang#1551 with no channel: the closure has a second name.
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let f = fn() xs[0]
+    let g = f
+    xs[0] = 99
+    print("list {xs[0]} closure {g()}")
+    0
+}

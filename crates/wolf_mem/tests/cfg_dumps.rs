@@ -171,7 +171,7 @@ fn facts_regions_acceptance_file() {
 
 mod fuzz {
     use wolf_mem::cfg::{
-        AllocSite, Block, BlockId, CallSurface, Cfg, Loan, LoanId, LoanKind, Local, LocalId,
+        AllocSite, Block, BlockId, CallSurface, Cfg, Hold, Loan, LoanId, LoanKind, Local, LocalId,
         Region, RegionId, RegionKind, SiteId, SiteKind, Stmt, Strategy,
     };
     use wolf_mem::place::{Base, Place, PlaceTable, Proj};
@@ -271,6 +271,11 @@ mod fuzz {
                 borrower: LocalId(r.next(n_locals as u64) as u32),
                 origin: span(&mut r),
                 two_phase: r.next(4) == 0,
+                hold: match r.next(3) {
+                    0 => Hold::Name,
+                    1 => Hold::Task,
+                    _ => Hold::Frame,
+                },
             });
         }
         #[allow(clippy::needless_range_loop)] // `blocks[b]` is indexed twice per iteration

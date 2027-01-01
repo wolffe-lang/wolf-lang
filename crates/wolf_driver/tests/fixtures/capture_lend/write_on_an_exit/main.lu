@@ -1,0 +1,16 @@
+// wolf-lang#1520: the write is on a path that leaves the scope early.
+fn first(xs: List[int]) -> int { xs[0] }
+
+fn run(early: bool) -> int {
+    var xs = [1, 2, 3]
+    scope s {
+        s.spawn(fn() { print("{first(xs)}") })
+        if early {
+            xs[0] = 9
+            return 1
+        }
+    }
+    0
+}
+
+fn main() -> !int { run(true) }

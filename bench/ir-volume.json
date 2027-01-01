@@ -220,6 +220,11 @@
       "naive": 361,
       "ratio": 0.601
     },
+    "corpus/conc/task_capture_write_after_join.lu": {
+      "midend": 261,
+      "naive": 263,
+      "ratio": 0.992
+    },
     "corpus/conc/when_multi.lu": {
       "midend": 158,
       "naive": 164,

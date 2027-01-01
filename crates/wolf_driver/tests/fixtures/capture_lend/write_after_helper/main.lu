@@ -1,0 +1,20 @@
+// wolf-lang#1520: a helper spawns with a list it was lent, and its caller writes it.
+fn later(s: Scope, xs: List[int], go: channel[int], out: channel[int]) {
+    s.spawn(fn() {
+        let _ = go.recv() else |_| { 0 }
+        let _ = out.send(xs[0]) else |_| { }
+    })
+}
+
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let go = channel[int](1), out = channel[int](1)
+    scope s {
+        later(s, xs, go, out)
+        xs[0] = 9
+        let _ = go.send(0) else |_| { }
+    }
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}

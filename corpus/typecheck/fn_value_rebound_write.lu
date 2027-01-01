@@ -1,0 +1,15 @@
+//! check: fail(E1002)
+//! phase: typecheck
+//! conforms: type.fn.value, mem.tier0.borrow.2
+//! wolf-lang#1551: a second name of a closure needs the captured list as
+//! the first one does. Before the refusal every compiling machine printed
+//! 99 for a closure made over 1; lupin traps `exclusivity`.
+
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let f = fn() xs[0]
+    let g = f
+    xs[0] = 99
+    print("list {xs[0]} closure {g()}")
+    0
+}
