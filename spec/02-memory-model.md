@@ -648,7 +648,8 @@ fact, polymorphism defaults), `.docs/refs/papers/verona-refcaps.pdf`
   must not outlive that region: it is E1010 (dynamically `region-fault`,
   `[conf.trap.map]`) for such a value to be the block's own value, to be
   returned from the frame that owns the region, sent on a channel
-  (`[conc.chan.payload]`), stored into module state, or held by a
+  (`[conc.chan.payload]`), captured by a task whose scope joins after the
+  region ends (`[conc.task.spawn]`), stored into module state, or held by a
   binding declared outside the region's block. The sites are
   `[mem.model.alloc]`'s — struct and enum literals (of a type that
   reaches storage, `[mem.region.scalar]`), container

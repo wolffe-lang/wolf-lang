@@ -193,6 +193,23 @@ premise by construction.
   must `move` (a captured region transfers). Capturing a `mut` borrow of
   enclosing state is a compile error (E1101) unless the state is a
   `sync` type.
+  **What a task captured outlives its scope** (added 2027-01-01 for
+  wolf-lang#1519). A task runs until its scope joins it
+  (`[conc.task.join]`), so a region that ends in the spawning frame
+  before the join may hold nothing the task captured: E1010 at the
+  capture (`[mem.region.escape]`). A `str` is held to the region its
+  bytes live in, whatever binding names them. A function that is handed
+  the scope is taken to spawn with every argument it is handed, and with
+  what it builds in its caller's current region
+  (`[mem.region.create.3]`); its signature decides, as at a channel
+  (`[conc.chan.payload]`). A region that is sent away or moved to
+  another owner ends with that owner: a list may be captured by the very
+  task its region is sent to. **The cost, stated.** Nothing at run time.
+  Refused though sound: a function handed the scope and a value of a
+  closing region that it only reads. Witnesses:
+  `conc/task_capture_region_list.lu`,
+  `conc/task_capture_region_str_copy.lu` (both `fail(E1010)`) and the
+  gate `task_capture_lanes`.
 - `[conc.task.join]` Scope exit joins all children: the block does not
   complete until every spawned task has completed or been cancelled and
   finished its cancellation.
