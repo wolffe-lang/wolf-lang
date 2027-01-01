@@ -1,0 +1,27 @@
+//! check: fail(E0515)
+//! phase: resolve
+//! conforms: type.method.once
+//!
+//! Two `impl` blocks of one type define one method. No order of the
+//! blocks picks a winner.
+
+struct Point {
+    n: int,
+}
+
+impl Point {
+    fn score(self) -> int {
+        3
+    }
+}
+
+impl Point {
+    fn score(self) -> int {
+        7
+    }
+}
+
+fn main() {
+    let a = Point { n: 1 }
+    print("{a.score()}")
+}

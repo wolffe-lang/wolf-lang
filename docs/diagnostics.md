@@ -1094,6 +1094,19 @@ int`) waits on a stated need.
 
 Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__traits__op_hetero_add.snap, crates/wolf_sema/tests/snapshots/trait_diagnostics__e0514_hetero_add.snap
 
+## E0515 — one type gets the same method twice
+
+Two `impl` blocks define a function of one name, and some type fits both
+(or one block defines it twice). A call on that type could mean either
+body, and wolf picks none: the order of the blocks means nothing, and the
+narrower block does not win. `impl[T] Box[T]` and `impl Box[bool]` meet
+at `Box[bool]`. Bounds on the blocks do not keep them apart. Give one of
+the functions another name, or narrow the generic block so that no type
+fits both. Two blocks for different types, as `impl Box[Meters]` and
+`impl Box[Feet]`, may both define the method (`[type.method.once]`).
+
+Fixtures: crates/wolf_lex/tests/snapshots/corpus_snapshots__traits__method_twice.snap, crates/wolf_lex/tests/snapshots/corpus_snapshots__traits__method_twice_blanket.snap, crates/wolf_sema/tests/snapshots/trait_diagnostics__e0515_method_twice.snap
+
 ## E0601 — the error row is not well-formed
 
 An error row is a *set* of payload-carrying tags, so each tag may appear

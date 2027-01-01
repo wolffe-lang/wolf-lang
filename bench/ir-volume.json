@@ -3095,6 +3095,11 @@
       "naive": 137,
       "ratio": 0.511
     },
+    "corpus/traits/method_disjoint.lu": {
+      "midend": 18,
+      "naive": 32,
+      "ratio": 0.563
+    },
     "corpus/traits/op_eq_imported/main.lu": {
       "midend": 114,
       "naive": 67,

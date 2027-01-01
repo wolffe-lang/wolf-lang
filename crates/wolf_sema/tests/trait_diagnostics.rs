@@ -139,6 +139,18 @@ fn e0506_blanket_overlap() {
     );
 }
 
+/// E0515 — one method, two inherent impls that one type fits.
+#[test]
+fn e0515_method_twice() {
+    snap_one(
+        "e0515_method_twice",
+        "struct Box[T] {\n    n: T,\n}\n\
+         impl[T] Box[T] {\n    fn score(self) -> int {\n        3\n    }\n}\n\
+         impl Box[bool] {\n    fn score(self) -> int {\n        7\n    }\n}\n\
+         fn main() -> !int {\n    0\n}\n",
+    );
+}
+
 /// E0507 — impl/trait conformance: a signature mismatch.
 #[test]
 fn e0507_conformance_mismatch() {

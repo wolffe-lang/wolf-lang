@@ -1076,6 +1076,17 @@ not meant to be the operator's; a heterogeneous operator (`Money *
 int`) waits on a stated need.
 "#);
 
+code!(E0515, "one type gets the same method twice", r#"
+Two `impl` blocks define a function of one name, and some type fits both
+(or one block defines it twice). A call on that type could mean either
+body, and wolf picks none: the order of the blocks means nothing, and the
+narrower block does not win. `impl[T] Box[T]` and `impl Box[bool]` meet
+at `Box[bool]`. Bounds on the blocks do not keep them apart. Give one of
+the functions another name, or narrow the generic block so that no type
+fits both. Two blocks for different types, as `impl Box[Meters]` and
+`impl Box[Feet]`, may both define the method (`[type.method.once]`).
+"#);
+
 // ------------------------------------------------------------------------
 // E06xx — error rows, `?`, `else`, `errdefer` (s15, D30).
 // ------------------------------------------------------------------------

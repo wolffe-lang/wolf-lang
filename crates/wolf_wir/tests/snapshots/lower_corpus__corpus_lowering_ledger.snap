@@ -1245,6 +1245,9 @@ traits/dyn_temp_refused.lu: not mem-clean (pre-wir rungs own it)
 traits/golden_arith.lu: not mem-clean (pre-wir rungs own it)
 traits/golden_eq.lu: not mem-clean (pre-wir rungs own it)
 traits/golden_missing_bound.lu: not mem-clean (pre-wir rungs own it)
+traits/method_disjoint.lu: lowers
+traits/method_twice.lu: not mem-clean (pre-wir rungs own it)
+traits/method_twice_blanket.lu: not mem-clean (pre-wir rungs own it)
 traits/op_eq_imported/main.lu: lowers
 traits/op_eq_inverting.lu: lowers
 traits/op_eq_item_import/main.lu: lowers
