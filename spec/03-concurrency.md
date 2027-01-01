@@ -189,10 +189,30 @@ premise by construction.
   B21's ruling on wolf-lang#316: prelude names with a signature
   elaboration, not keywords in type position the way `region` is.)
 - `[conc.task.spawn]` `s.spawn(closure)` schedules a task. The closure's
-  captures obey the race-freedom rule: `Copy` values copy; `imm` shares; everything else
-  must `move` (a captured region transfers). Capturing a `mut` borrow of
+  captures obey the race-freedom rule: `Copy` values copy; `imm` shares; a
+  captured region must `move`; anything else is **lent to the task until the
+  scope joins it**. Capturing a `mut` borrow of
   enclosing state is a compile error (E1101) unless the state is a
   `sync` type.
+  **The loan of a capture** (amended 2027-01-01 for wolf-lang#1520; the
+  clause said "everything else must `move`", which no machine asked, and
+  `[conc.task.par.capture]` already spoke of a shared loan). Between the
+  spawn and the join a captured place that is not `Copy` may be read, by
+  the spawner and by any number of tasks; writing it, moving it or
+  lending it `mut` is **E1002**, on every path, a turn of a loop that
+  comes back to the write included. After the join it is free. A name
+  declared again by the next turn of a loop is a new place. A function
+  that is handed the scope is taken to capture every argument it is
+  handed, so they stay lent at its call; where the scope was itself
+  handed to this function, the loan lasts until the function ends.
+  Dynamically the write is a race (`[conc.mm.race.1]`), and the machines
+  did not agree on what the task read. **The cost, stated.** Nothing at
+  run time. Refused though sound: a write after a function that was
+  handed the scope and the list and captured neither. To write while a
+  task runs, let the task capture a `copy`. Witnesses:
+  `conc/task_capture_write.lu`, `conc/task_capture_helper_write.lu`
+  (both `fail(E1002)`), `conc/task_capture_write_after_join.lu`, and the
+  gate `capture_lend_lanes`.
   **What a task captured outlives its scope** (added 2027-01-01 for
   wolf-lang#1519). A task runs until its scope joins it
   (`[conc.task.join]`), so a region that ends in the spawning frame
