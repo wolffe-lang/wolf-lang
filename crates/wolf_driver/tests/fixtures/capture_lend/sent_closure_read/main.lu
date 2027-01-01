@@ -1,0 +1,12 @@
+// Sending and reading change nothing.
+fn mk[T](x: T) -> channel[T] { channel[T](1) }
+
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let f = fn() xs[0]
+    let ch = mk(f)
+    ch.send(f) else |_| { return 1 }
+    let g = ch.recv() else |_| { return 1 }
+    print("{g()}")
+    0
+}

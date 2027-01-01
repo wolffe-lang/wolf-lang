@@ -1,0 +1,16 @@
+// wolf-lang#1520: the spawning function writes a list its task reads.
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let go = channel[int](1), out = channel[int](1)
+    scope s {
+        s.spawn(fn() {
+            let _ = go.recv() else |_| { 0 }
+            let _ = out.send(xs[0]) else |_| { }
+        })
+        xs[0] = 9
+        let _ = go.send(0) else |_| { }
+    }
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}

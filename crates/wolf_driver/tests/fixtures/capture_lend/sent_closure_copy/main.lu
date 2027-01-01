@@ -1,0 +1,16 @@
+// The closure captured a copy.
+fn mk[T](x: T) -> channel[T] {
+    channel[T](1)
+}
+
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let snap = copy xs
+    let f = fn() snap[0]
+    let ch = mk(f)
+    ch.send(f) else |_| { return 1 }
+    xs[0] = 99
+    let g = ch.recv() else |_| { return 1 }
+    print("sent {xs[0]} got {g()}")
+    0
+}

@@ -1,0 +1,17 @@
+// wolf-lang#1520 with a map.
+fn main() -> !int {
+    let go = channel[int](1), out = channel[int](1)
+    var m = Map[int, int]()
+    m[1] = 7
+    scope s {
+        s.spawn(fn() {
+            let _ = go.recv() else |_| { 0 }
+            let _ = out.send(m[1] else 0) else |_| { }
+        })
+        m[1] = 9
+        let _ = go.send(0) else |_| { }
+    }
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}

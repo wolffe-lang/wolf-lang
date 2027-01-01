@@ -1,0 +1,10 @@
+// wolf-lang#1551: a variable takes the closure.
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    var g = fn() 0
+    let f = fn() xs[0]
+    g = f
+    xs[0] = 99
+    print("list {xs[0]} closure {g()}")
+    0
+}

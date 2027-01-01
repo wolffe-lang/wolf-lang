@@ -1,0 +1,10 @@
+// After the last call under any name, the list is free again.
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let f = fn() xs[0]
+    let g = f
+    let seen = f() + g()
+    xs[0] = 99
+    print("{seen} {xs[0]}")
+    0
+}

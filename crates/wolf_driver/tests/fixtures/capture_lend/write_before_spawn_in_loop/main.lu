@@ -1,0 +1,12 @@
+// wolf-lang#1520: the write is before the spawn, and the last turn's task reads on.
+fn main() -> !int {
+    var xs = [0]
+    let out = channel[int](4)
+    scope s {
+        for i in 0..4 {
+            xs[0] = i
+            s.spawn(fn() { let _ = out.send(xs[0]) else |_| { } })
+        }
+    }
+    0
+}
