@@ -2910,6 +2910,77 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
+    thread_local! {
+        /// The number the next refused closes answer, and how many were made.
+        static REFUSAL: std::cell::Cell<(i32, usize)> = const { std::cell::Cell::new((0, 0)) };
+    }
+
+    /// `f`'s answer with every close on this thread made and then refused
+    /// with `errno`: (code, `os_error()`, closes).
+    #[cfg(unix)]
+    fn refusing_closes(errno: i32, f: impl FnOnce() -> i64) -> (i64, i64, usize) {
+        fn refuse(fd: std::os::fd::RawFd) -> std::io::Result<()> {
+            let (errno, made) = REFUSAL.with(std::cell::Cell::get);
+            REFUSAL.with(|c| c.set((errno, made + 1)));
+            // SAFETY: the descriptor the runtime gave up, closed here once.
+            unsafe { libc::close(fd) };
+            Err(std::io::Error::from_raw_os_error(errno))
+        }
+        REFUSAL.with(|c| c.set((errno, 0)));
+        close_adapter::set(Some(refuse));
+        let code = f();
+        close_adapter::set(None);
+        let made = REFUSAL.with(std::cell::Cell::get).1;
+        (code, __wolf_rt_os_error(), made)
+    }
+
+    /// A whole-file write the host refuses only at the close is `io` with the
+    /// host's number, one that reads as `denied` elsewhere included: the file
+    /// was open and written. The close is made once.
+    #[cfg(unix)]
+    #[test]
+    fn a_write_answers_the_refused_close() {
+        let dir = scratch("write-close");
+        let path = dir.join("written").display().to_string();
+        let (pp, pl) = pair_of(&path);
+        let (sp, sl) = pair_of("bytes");
+        let list = crate::list::from_bytes(b"bytes") as i64;
+        for errno in [libc::EIO, libc::EDQUOT, libc::EACCES] {
+            let want = (fs_code::IO, i64::from(errno), 1);
+            let text =
+                refusing_closes(errno, || unsafe { __wolf_rt_fs_write_text(pp, pl, sp, sl) });
+            assert_eq!(text, want, "fs_write_text, a close refused with {errno}");
+            let bytes =
+                refusing_closes(errno, || unsafe { __wolf_rt_fs_write_bytes(pp, pl, list) });
+            assert_eq!(bytes, want, "fs_write_bytes, a close refused with {errno}");
+            assert_eq!(std::fs::read(&path).expect("the file"), b"bytes");
+        }
+        let clean = unsafe { __wolf_rt_fs_write_bytes(pp, pl, list) };
+        assert_eq!((clean, __wolf_rt_os_error()), (fs_code::OK, 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The earlier refusal wins: `/dev/full` refuses the write, and the
+    /// refused close after it changes neither the row nor the number. An open
+    /// that was refused has nothing to close.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_refused_write_keeps_its_number_past_a_refused_close() {
+        let (pp, pl) = pair_of("/dev/full");
+        let (np, nl) = pair_of("no such directory/file");
+        let list = crate::list::from_bytes(b"bytes") as i64;
+        let full = (fs_code::IO, i64::from(libc::ENOSPC), 1);
+        let none = (fs_code::NOT_FOUND, i64::from(libc::ENOENT), 0);
+        let write = |p, l| {
+            refusing_closes(libc::EIO, || unsafe {
+                __wolf_rt_fs_write_bytes(p, l, list)
+            })
+        };
+        assert_eq!(write(pp, pl), full);
+        assert_eq!(write(np, nl), none);
+    }
+
     #[test]
     fn dir_create_remove_and_metadata() {
         let dir = scratch("dirs");
