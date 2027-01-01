@@ -8130,8 +8130,8 @@ impl<'t> Machine<'t> {
                 let (Some(path), Some(contents)) = (path_arg(0), str_arg(1)) else {
                     return self.refuse("this fs call shape", span);
                 };
-                match std::fs::write(&path, contents.as_bytes()) {
-                    Err(e) => Ok(tag(&errtag(&e, &["not_found", "denied", "io"]))),
+                match write_whole(&path, contents.as_bytes()) {
+                    Err((e, row)) => Ok(tag(&errtag(&e, row))),
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
@@ -8309,8 +8309,8 @@ impl<'t> Machine<'t> {
                     Some(Err(())) => return Ok(tag("invalid")),
                     Some(Ok(b)) => b,
                 };
-                match std::fs::write(&path, &bytes) {
-                    Err(e) => Ok(tag(&errtag(&e, &["not_found", "denied", "io"]))),
+                match write_whole(&path, &bytes) {
+                    Err((e, row)) => Ok(tag(&errtag(&e, row))),
                     Ok(()) => Ok(Flow::Val(Value::Unit)),
                 }
             }
@@ -23007,6 +23007,20 @@ fn close_reporting(file: std::fs::File) -> std::io::Result<()> {
 fn close_reporting(file: std::fs::File) -> std::io::Result<()> {
     drop(file);
     Ok(())
+}
+
+/// The whole of a file, `wolf_rt::fs`'s `write_whole` mirrored: create or
+/// empty it, write `bytes`, close it. A refusal comes with the tags it may
+/// have: one at the close is only ever `io`, and an earlier one keeps its
+/// answer.
+fn write_whole(path: &str, bytes: &[u8]) -> Result<(), (std::io::Error, &'static [&'static str])> {
+    use std::io::Write as _;
+    const ROW: &[&str] = &["not_found", "denied", "io"];
+    let mut file = std::fs::File::create(path).map_err(|e| (e, ROW))?;
+    let wrote = file.write_all(bytes);
+    let closed = close_reporting(file);
+    wrote.map_err(|e| (e, ROW))?;
+    closed.map_err(|e| (e, &["io"][..]))
 }
 
 /// `os_error_text(code)`: `wolf_rt::fs::os_error_text`'s answer — std's
