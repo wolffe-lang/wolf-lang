@@ -550,6 +550,18 @@ pub(crate) fn open_code(e: &std::io::Error, mode: i64) -> i64 {
     code_of(e)
 }
 
+/// One read, asked again when the host interrupts it for a signal
+/// (`[os.fs.interrupt]`). Nothing was read, so nothing is lost; every other
+/// answer stands.
+fn read_again(f: &mut impl std::io::Read, buf: &mut [u8]) -> std::io::Result<usize> {
+    loop {
+        match f.read(buf) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            r => return r,
+        }
+    }
+}
+
 /// `fs_read(fd, max) -> str ! {eof, io, utf8}` — one read of at most
 /// `max` bytes (clamped to 1 MiB, the checked lane's clamp); 0 bytes
 /// at a positive `max` is `eof`.
@@ -599,10 +611,10 @@ unsafe fn fs_read_waits(fd: i64, max: i64, out: i64) -> i64 {
         return fs_code::OK;
     }
     with_read_buf(clamp(max), |buf| {
-        let r = files
-            .get_mut(fd)
-            .expect("the handle was checked above")
-            .read(buf);
+        let r = read_again(
+            files.get_mut(fd).expect("the handle was checked above"),
+            buf,
+        );
         // wolf-lang#649: the table is released before the copy out, as
         // `fs_read_chunk` always did.
         drop(files);
@@ -866,10 +878,10 @@ unsafe fn fs_read_chunk_waits(fd: i64, max: i64, out: i64) -> i64 {
     }
     // wolf-lang#649 (#635): the thread's reusable buffer, not a zeroed one.
     with_read_buf(clamp(max), |buf| {
-        let r = files
-            .get_mut(fd)
-            .expect("the handle was checked above")
-            .read(buf);
+        let r = read_again(
+            files.get_mut(fd).expect("the handle was checked above"),
+            buf,
+        );
         // The fd table is released before the list is minted: allocation
         // is the ambient region's business and has no reason to sit behind
         // the fs lock.
@@ -1558,7 +1570,7 @@ pub(crate) fn is_std(fd: i64) -> bool {
 /// interrupted read is retried, never an `io`.
 fn std_read(fd: i64, buf: &mut [u8]) -> Option<std::io::Result<usize>> {
     if fd == 0 && STDIN_BUFFERED.load(std::sync::atomic::Ordering::Relaxed) {
-        return Some(std::io::stdin().lock().read(buf));
+        return Some(read_again(&mut std::io::stdin().lock(), buf));
     }
     let f = std_stream(fd)?;
     let mut g: &File = &f;
@@ -1918,7 +1930,7 @@ fn copy_loop(src_fd: i64, s: &File, d: &File, n: usize) -> Result<usize, CopyFai
         let want = &mut buf[..n.min(COPY_BUF_BYTES)];
         let buffered = src_fd == 0 && STDIN_BUFFERED.load(std::sync::atomic::Ordering::Relaxed);
         let k = if buffered {
-            std::io::stdin().lock().read(want).map_err(|e| (e, 0))?
+            read_again(&mut std::io::stdin().lock(), want).map_err(|e| (e, 0))?
         } else {
             let mut g = s;
             loop {

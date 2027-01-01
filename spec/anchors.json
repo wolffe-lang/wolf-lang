@@ -510,6 +510,7 @@
     "os.fs.fstat": "11-os.md",
     "os.fs.fstat.record": "11-os.md",
     "os.fs.gaps.note": "11-os.md",
+    "os.fs.interrupt": "11-os.md",
     "os.fs.isatty": "11-os.md",
     "os.fs.link": "11-os.md",
     "os.fs.lock": "11-os.md",

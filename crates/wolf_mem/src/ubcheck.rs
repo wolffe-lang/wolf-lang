@@ -7835,7 +7835,7 @@ impl<'t> Machine<'t> {
     }
 
     fn io_fs_builtin_call(&mut self, name: &str, argv: Vec<Value>, span: Span) -> E<Flow> {
-        use std::io::{Read as _, Write as _};
+        use std::io::Write as _;
         fn tag(t: &str) -> Flow {
             raise(Value::ErrTag {
                 tag: t.to_string(),
@@ -8217,7 +8217,7 @@ impl<'t> Machine<'t> {
                     return Ok(Flow::Val(Value::owned_text(String::new())));
                 }
                 let mut buf = vec![0u8; (max as u64).min(1 << 20) as usize];
-                match f.read(&mut buf) {
+                match fs_read_again(f, &mut buf) {
                     Err(e) => Ok(tag(&errtag(&e, &["io"]))),
                     Ok(0) => Ok(tag("eof")),
                     Ok(n) => {
@@ -8353,7 +8353,7 @@ impl<'t> Machine<'t> {
                 // difference is that a boundary here cannot land
                 // inside a code point.
                 let mut buf = vec![0u8; (max as u64).min(1 << 20) as usize];
-                match f.read(&mut buf) {
+                match fs_read_again(f, &mut buf) {
                     Err(e) => Ok(tag(&errtag(&e, &["io"]))),
                     Ok(0) => Ok(tag("eof")),
                     Ok(n) => {
@@ -9909,7 +9909,7 @@ impl<'t> Machine<'t> {
                         return Ok(tag("io"));
                     };
                     let mut buf = vec![0u8; want];
-                    match f.read(&mut buf) {
+                    match fs_read_again(f, &mut buf) {
                         Err(e) => return Ok(tag(&errtag(&e, &["io"]))),
                         Ok(n) => {
                             buf.truncate(n);
@@ -23365,6 +23365,18 @@ fn fs_stat_record(md: &std::fs::Metadata) -> Option<Vec<i64>> {
 fn fs_not_a_link(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::InvalidInput
         || (cfg!(windows) && e.raw_os_error() == Some(4390))
+}
+
+/// One read of an opened file, asked again when the host interrupts it for a
+/// signal (`[os.fs.interrupt]`): the runtime's `read_again`.
+fn fs_read_again(f: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
+    use std::io::Read as _;
+    loop {
+        match f.read(buf) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            r => return r,
+        }
+    }
 }
 
 /// One positional read at `off`, the cursor untouched — `pread` on
