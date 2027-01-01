@@ -1,0 +1,31 @@
+// wolf-lang#1519 through a function: the list it builds lands in its caller's region, which closes first.
+fn job(s: Scope, go: channel[int], out: channel[int]) {
+    let xs = [7, 7, 7]
+    s.spawn(fn() {
+        let _ = go.recv() else |_| { 0 }
+        var t = 0
+        for i in 0..xs.len { t += xs[i] }
+        let _ = out.send(t) else |_| { }
+    })
+}
+
+fn stomp(n: int) -> int {
+    let ys = [n, n, n, n, n, n]
+    ys[0] + ys[5]
+}
+
+fn main() -> !int {
+    let go = channel[int](1), out = channel[int](1)
+    scope s {
+        region r { job(s, go, out) }
+        print("{stomp(1)}")
+        region q {
+            var ys = List[int]()
+            for i in 0..1000 { (mut ys).push(1) }
+            let _ = go.send(0) else |_| { }
+        }
+    }
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}

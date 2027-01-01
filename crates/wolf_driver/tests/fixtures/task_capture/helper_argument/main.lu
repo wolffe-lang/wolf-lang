@@ -1,0 +1,28 @@
+// wolf-lang#1519 through a function: it is handed the scope and a list, and spawns with the list.
+fn job(s: Scope, xs: List[int], go: channel[int], out: channel[int]) {
+    s.spawn(fn() {
+        let _ = go.recv() else |_| { 0 }
+        var t = 0
+        for i in 0..xs.len { t += xs[i] }
+        let _ = out.send(t) else |_| { }
+    })
+}
+
+fn main() -> !int {
+    let go = channel[int](1), out = channel[int](1)
+    scope s {
+        region r {
+            var xs = List[int]()
+            for i in 0..1000 { (mut xs).push(7) }
+            job(s, xs, go, out)
+        }
+        region q {
+            var ys = List[int]()
+            for i in 0..1000 { (mut ys).push(1) }
+            let _ = go.send(0) else |_| { }
+        }
+    }
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}
