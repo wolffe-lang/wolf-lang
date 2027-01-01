@@ -167,6 +167,19 @@ pub struct Loan {
     /// Two-phase (`v.push(v.len())` shape): reserved — conflicting
     /// with writes only — until its `Activate` statement runs.
     pub two_phase: bool,
+    /// Who holds the place, and so what ends the loan.
+    pub hold: Hold,
+}
+
+/// What ends a loan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// The last use of the borrowing name.
+    Name,
+    /// The join of the scope whose task reads the place.
+    Task,
+    /// Nothing in this frame: a reader the frame cannot see holds it.
+    Frame,
 }
 
 /// One call's argument surface: the places lent or taken for the

@@ -107,6 +107,10 @@ pub(crate) struct Val {
     /// tell a use after the region ended; no placement, escape or loan
     /// follows from it. Sorted.
     reaches: Vec<SiteId>,
+    /// `[type.fn.value]`: the places the closures in this value captured,
+    /// where the value is not the closure expression itself (`borrowed`).
+    /// Whatever keeps the value keeps them lent.
+    captures: Vec<PlaceId>,
 }
 
 /// One provenance of an error payload (see [`Val::payload`]).
@@ -189,6 +193,8 @@ struct Tasks {
     /// `locals.len()` where the scope opened: a region opened later closes
     /// before the join.
     mark: usize,
+    /// The local that borrows what the tasks captured, until the join.
+    holder: Option<LocalId>,
     /// Each site, and how a task came to read it.
     reads: BTreeMap<SiteId, TaskRead>,
 }
@@ -231,6 +237,7 @@ impl Val {
             sends: None,
             payload: Vec::new(),
             reaches: Vec::new(),
+            captures: Vec::new(),
         }
     }
 
@@ -655,6 +662,8 @@ enum Cleanup<'t> {
     /// s21: a `shared`/`weak`-typed local's recorded RC drop
     /// (drop-if-live; the c05 lowering owns the real decrement).
     DropLocal(LocalId),
+    /// The join of a scope: the last read of what its tasks captured.
+    Join(LocalId),
 }
 
 struct LoopFrame {
@@ -1364,6 +1373,159 @@ impl<'t> Lowerer<'t> {
             sends,
             payload: self.payload_of_place(place),
             reaches: self.reaches_of_place(place),
+            captures: self.captures_of_place(place),
+        }
+    }
+
+    /// The places the closures bound at a place's root captured.
+    fn captures_of_place(&self, place: PlaceId) -> Vec<PlaceId> {
+        match self.places.get(place).base {
+            Base::Local(l) if self.tys[l as usize].is_none_or(|t| self.reaches_fn(t, 0)) => self
+                .loans
+                .iter()
+                .filter(|n| n.borrower.0 == l && n.hold == crate::cfg::Hold::Name)
+                .map(|n| n.place)
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Lend `place` to `borrower` until what `hold` names.
+    fn lend(&mut self, place: PlaceId, borrower: LocalId, origin: Span, hold: crate::cfg::Hold) {
+        if matches!(self.places.get(place).base, Base::Local(l) if l == borrower.0) {
+            return;
+        }
+        let loan = crate::cfg::LoanId(self.loans.len() as u32);
+        self.loans.push(crate::cfg::Loan {
+            place,
+            kind: crate::cfg::LoanKind::Shared,
+            borrower,
+            origin,
+            two_phase: false,
+            hold,
+        });
+        self.push(Stmt::Borrow { loan, span: origin });
+    }
+
+    /// A local no program can name, which stands for the tasks of a scope
+    /// or for a reader this frame cannot see.
+    fn holder(&mut self, name: &str, span: Span) -> LocalId {
+        let id = LocalId(self.locals.len() as u32);
+        self.locals.push(Local {
+            name: name.to_string(),
+            span,
+            ty: "?".to_string(),
+            is_copy: true,
+            param_mode: None,
+        });
+        self.tys.push(None);
+        self.local_depth.push(self.ambient.len());
+        id
+    }
+
+    /// The holder of what leaves for a reader this frame cannot see: what it
+    /// holds stays lent until the frame ends.
+    fn frame(&mut self, span: Span) -> LocalId {
+        if let Some(h) = self.tasks[0].holder {
+            return h;
+        }
+        let h = self.holder("", span);
+        self.tasks[0].holder = Some(h);
+        h
+    }
+
+    /// Who reads what a task of `scope` captured, and until when.
+    fn task_holder(&mut self, scope: usize, span: Span) -> (LocalId, crate::cfg::Hold) {
+        match self.tasks[scope].holder {
+            Some(h) if scope != 0 => (h, crate::cfg::Hold::Task),
+            _ => (self.frame(span), crate::cfg::Hold::Frame),
+        }
+    }
+
+    /// The places the closures in an argument captured: a closure written
+    /// there, or the one a name holds.
+    fn argument_captures(&mut self, v: &'t GreenNode) -> Vec<PlaceId> {
+        if let Some(l) = self.root_local_of(v) {
+            return self
+                .loans
+                .iter()
+                .filter(|n| n.borrower.0 == l && n.hold == crate::cfg::Hold::Name)
+                .map(|n| n.place)
+                .collect();
+        }
+        if v.kind != SyntaxKind::ClosureExpr {
+            return Vec::new();
+        }
+        let names: Vec<String> = self
+            .tb
+            .task_captures
+            .iter()
+            .find(|(sp, _)| *sp == v.span)
+            .map(|(_, caps)| caps.iter().map(|c| c.name.clone()).collect())
+            .unwrap_or_default();
+        names.iter().filter_map(|n| self.capture_place(n)).collect()
+    }
+
+    /// The place a captured name stands for; `None` for module state.
+    fn capture_place(&mut self, name: &str) -> Option<PlaceId> {
+        let local = self.lookup(name)?;
+        let copy = self.locals[local.0 as usize].is_copy;
+        Some(self.places.intern(
+            Place {
+                base: Base::Local(local.0),
+                proj: Vec::new(),
+            },
+            copy,
+        ))
+    }
+
+    /// `[type.fn.value]`: a closure an argument carries may be what the call
+    /// answers, or what it sends, and its captures stay lent with it.
+    fn closures_past_call(
+        &mut self,
+        recv: Option<&'t GreenNode>,
+        args: &[Arg<'t>],
+        chan_send: bool,
+        call: Span,
+        out: &mut Val,
+    ) {
+        let values: Vec<&'t GreenNode> = args
+            .iter()
+            .filter_map(|a| Arg::value(*a))
+            .chain(recv)
+            .collect();
+        let mut captured: Vec<(PlaceId, Span)> = Vec::new();
+        for v in &values {
+            for p in self.argument_captures(v) {
+                captured.push((p, v.span));
+            }
+        }
+        if captured.is_empty() {
+            return;
+        }
+        let sends = chan_send
+            || values.iter().any(|v| {
+                self.value_ty(v).is_some_and(|t| match t.kind() {
+                    TyKind::Chan(i) => self.reaches_fn(
+                        Ty {
+                            table: t.table,
+                            id: *i,
+                        },
+                        0,
+                    ),
+                    _ => false,
+                })
+            });
+        if sends {
+            let frame = self.frame(call);
+            for &(p, span) in &captured {
+                self.lend(p, frame, span, crate::cfg::Hold::Frame);
+            }
+        }
+        if self.expr_ty(call).is_some_and(|t| self.reaches_fn(t, 0)) {
+            out.captures.extend(captured.iter().map(|&(p, _)| p));
+            out.captures.sort_unstable();
+            out.captures.dedup();
         }
     }
 
@@ -1423,6 +1585,14 @@ impl<'t> Lowerer<'t> {
         {
             let entry = self.reach_holds.entry(local).or_default();
             entry.extend(val.reaches.iter().copied());
+        }
+        // And it keeps them lent.
+        if !val.captures.is_empty()
+            && self.tys[local as usize].is_none_or(|t| self.reaches_fn(t, 0))
+        {
+            for p in val.captures.clone() {
+                self.lend(p, LocalId(local), span, crate::cfg::Hold::Name);
+            }
         }
         // A `Copy` local holds a copy, never the lent value itself.
         if !val.lent.is_empty() && !self.locals[local as usize].is_copy {
@@ -2462,6 +2632,10 @@ impl<'t> Lowerer<'t> {
                         self.locals[local.0 as usize].is_copy,
                     );
                     let sites = self.val_of_place(place, v.span).reads();
+                    if !self.places.is_copy(place) {
+                        let (holder, hold) = self.task_holder(scope, v.span);
+                        self.lend(place, holder, self.use_of(&name, v), hold);
+                    }
                     self.task_reads(
                         scope,
                         sites,
@@ -2473,6 +2647,12 @@ impl<'t> Lowerer<'t> {
                     );
                 }
                 if self.as_place(v).is_some() {
+                    for place in self.argument_captures(v) {
+                        if !self.places.is_copy(place) {
+                            let (holder, hold) = self.task_holder(scope, v.span);
+                            self.lend(place, holder, v.span, hold);
+                        }
+                    }
                     let sites = self.captured_sites(v, None);
                     self.task_reads(
                         scope,
@@ -2492,6 +2672,15 @@ impl<'t> Lowerer<'t> {
                 continue;
             }
             let scope = self.tasks_of(h);
+            for v in values.iter().copied().chain(recv) {
+                if !self.is_scope_handle(v)
+                    && let Some((place, _)) = self.as_place(v)
+                    && !self.places.is_copy(place)
+                {
+                    let (holder, hold) = self.task_holder(scope, v.span);
+                    self.lend(place, holder, v.span, hold);
+                }
+            }
             for f in flows {
                 let arg = self.text(f.span);
                 self.task_reads(
@@ -6048,6 +6237,10 @@ impl<'t> Lowerer<'t> {
                     );
                     self.push(Stmt::Drop { place, span });
                 }
+                Cleanup::Join(l) => {
+                    let span = self.locals[l.0 as usize].span;
+                    self.push(Stmt::UseBorrower { local: l, span });
+                }
             }
         }
         self.cleanup_scope = None;
@@ -6277,6 +6470,7 @@ impl<'t> Lowerer<'t> {
                         // wolf-lang#1092: and a closure names what it
                         // captured under every name.
                         v.reaches = self.reaches_of_place(place);
+                        v.captures = self.captures_of_place(place);
                         v
                     } else {
                         self.val_of_place(place, e.span)
@@ -6689,6 +6883,7 @@ impl<'t> Lowerer<'t> {
             sends: None,
             payload: Vec::new(),
             reaches: Vec::new(),
+            captures: Vec::new(),
         })
     }
 
@@ -6896,6 +7091,7 @@ impl<'t> Lowerer<'t> {
             sends: None,
             payload: Vec::new(),
             reaches: Vec::new(),
+            captures: Vec::new(),
         })
     }
 
@@ -7503,11 +7699,16 @@ impl<'t> Lowerer<'t> {
         if let Some(name) = d.name() {
             let nm = self.text(name.span);
             let mark = self.locals.len();
+            let holder = self.holder(&nm, name.span);
+            if let Some(scope) = self.scopes.last_mut() {
+                scope.cleanup.push(Cleanup::Join(holder));
+            }
             let handle = self.declare_init(&nm, name.span);
             self.task_scopes.insert(handle.0, self.tasks.len());
             self.tasks.push(Tasks {
                 handle: nm,
                 mark,
+                holder: Some(holder),
                 reads: BTreeMap::new(),
             });
         }
@@ -7677,6 +7878,7 @@ impl<'t> Lowerer<'t> {
             sends,
             payload: Vec::new(),
             reaches: captured.reaches,
+            captures: Vec::new(),
         })
     }
 
@@ -10117,6 +10319,9 @@ impl<'t> Lowerer<'t> {
         if !is_ctor && !tag_ctor {
             let recv = d.callee().and_then(MemberExpr::cast).and_then(|m| m.base());
             self.tasks_read(recv, &args, &flows, &callee, e.span);
+            if !recv.is_some_and(|r| self.is_scope_handle(r)) {
+                self.closures_past_call(recv, &args, chan_send, e.span, &mut out);
+            }
         }
         Ok(out)
     }
@@ -10861,6 +11066,7 @@ impl<'t> Lowerer<'t> {
                             borrower: local,
                             origin: span,
                             two_phase: false,
+                            hold: crate::cfg::Hold::Name,
                         });
                         self.push(Stmt::Borrow { loan, span });
                     }
@@ -11658,6 +11864,7 @@ impl<'t> Lowerer<'t> {
             tasks: vec![Tasks {
                 handle: String::new(),
                 mark: 0,
+                holder: None,
                 reads: BTreeMap::new(),
             }],
             channel_sites: BTreeSet::new(),
