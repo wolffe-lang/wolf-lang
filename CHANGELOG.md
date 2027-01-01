@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A killed proc leaves at its next look even when another proc is ending
+  at that moment** (#1689). The count of kills in progress could read 0 for
+  an instant, and a task that looked just then ran on until its next wait,
+  print, file call or return from C.
 - **If your program reads a variable or a file with `env_get` or
   `fs_read_text` inside a `region` block and keeps the text after the block,
   it no longer compiles: write `kept = copy (text)` where you store it

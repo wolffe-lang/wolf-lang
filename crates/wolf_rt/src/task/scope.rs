@@ -196,7 +196,7 @@ static REGISTRY: OnceLock<Mutex<Vec<Weak<ScopeInner>>>> = OnceLock::new();
 /// call into C, as a plain load.
 ///
 /// **A look that comes too early loses nothing.** The count goes up before
-/// the scope's own flag, so a task that has learned of its kill by waiting
+/// either of the scope's own flags, so a task that has learned of its kill by waiting
 /// sees the count too. One that has not may read an old 0 and go on: the
 /// count stays up until that very task has ended, and its next look, at the
 /// next wait, print, file call or return from C, finds it.
@@ -324,10 +324,15 @@ impl ScopeInner {
     /// the proc layer calls this — there is no task-level kill in the
     /// language.
     pub fn kill(&self) {
-        if !self.kill_open.swap(true, SeqCst) {
-            #[cfg(test)]
-            wake_seam::pause(wake_seam::At::KillCount, self.id);
-            __wolf_rt_kills_open.fetch_add(1, SeqCst);
+        // Counted before the flag, and taken back when the flag was up
+        // already (wolf-lang#1689): `kill_over` may run at any moment, and it
+        // takes one off only for a flag it finds, so the count is never
+        // below the kills in progress.
+        __wolf_rt_kills_open.fetch_add(1, SeqCst);
+        #[cfg(test)]
+        wake_seam::pause(wake_seam::At::KillCount, self.id);
+        if self.kill_open.swap(true, SeqCst) {
+            __wolf_rt_kills_open.fetch_sub(1, SeqCst);
         }
         self.killed.store(true, SeqCst);
         self.cancel();
@@ -611,7 +616,7 @@ pub(crate) mod wake_seam {
         Join,
         /// `kill`'s wait for a proc's exit, before it takes the proc's lock.
         KillWait,
-        /// A scope's `kill`, between its flag and the count of kills.
+        /// A scope's `kill`, between the count of kills and its flag.
         KillCount,
     }
 
