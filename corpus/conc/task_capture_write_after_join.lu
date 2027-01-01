@@ -1,0 +1,20 @@
+//! check: run(exit=0, stdout="1\n")
+//! phase: run
+//! conforms: conc.task.spawn, conc.task.join
+//! The loan of a capture ends where the scope joins its tasks.
+
+fn main() -> !int {
+    var xs = [1, 2, 3]
+    let go = channel[int](1), out = channel[int](1)
+    scope s {
+        s.spawn(fn() {
+            let _ = go.recv() else |_| { 0 }
+            let _ = out.send(xs[0]) else |_| { }
+        })
+        let _ = go.send(0) else |_| { }
+    }
+    xs[0] = 9
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}
