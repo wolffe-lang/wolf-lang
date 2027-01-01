@@ -181,6 +181,29 @@ struct RegionArg {
     span: Span,
 }
 
+/// wolf-lang#1519 (`[conc.task.join]`): a scope this body can spawn into,
+/// and the storage its tasks may read until it joins them.
+struct Tasks {
+    /// The scope handle, as the program names it.
+    handle: String,
+    /// `locals.len()` where the scope opened: a region opened later closes
+    /// before the join.
+    mark: usize,
+    /// Each site, and how a task came to read it.
+    reads: BTreeMap<SiteId, TaskRead>,
+}
+
+/// How a task came to read a site.
+#[derive(Clone)]
+struct TaskRead {
+    /// The captured name, or the argument or call that hands the site over.
+    span: Span,
+    text: String,
+    /// The function that was handed the scope, when it is not this body
+    /// that spawns.
+    callee: Option<String>,
+}
+
 /// wolf-lang#1092: an operand that was evaluated and not used yet.
 #[derive(Clone)]
 struct Waiting {
@@ -960,6 +983,13 @@ pub(crate) struct Lowerer<'t> {
     call_unclean: HashMap<SiteId, UncleanCall>,
     /// Host string producers with an escape diagnostic that names the call.
     host_text_origins: HashMap<SiteId, &'static str>,
+    /// wolf-lang#1519: the scopes of this body; the first is every scope it
+    /// did not open itself.
+    tasks: Vec<Tasks>,
+    /// Channels: no region owns one, so no region's end frees it.
+    channel_sites: BTreeSet<SiteId>,
+    /// A scope handle's local to its scope in `tasks`.
+    task_scopes: HashMap<u32, usize>,
 }
 
 /// What E1010 says at the place where a host text is stored outside its
@@ -2258,6 +2288,7 @@ impl<'t> Lowerer<'t> {
 
     /// Bindings that outlive the region.
     fn sweep_region_bindings(&mut self, rid: RegionId, outer_mark: usize, close_span: Span) {
+        self.sweep_region_tasks(rid, outer_mark, close_span);
         let entries: Vec<(u32, SiteId, Span)> = self
             .holds
             .iter()
@@ -2311,6 +2342,209 @@ impl<'t> Lowerer<'t> {
         {
             self.promoted.push(rid);
         }
+    }
+
+    /// wolf-lang#1519 (`[mem.region.escape]`, `[conc.task.join]`): tasks that
+    /// may still read the region where it ends. Their scope opened before
+    /// `outer_mark`, so it joins them later. A region that was sent away is
+    /// its receiver's, and the receiver may be the task: that is no end here.
+    fn sweep_region_tasks(&mut self, rid: RegionId, outer_mark: usize, close_span: Span) {
+        let reads: Vec<(usize, SiteId, TaskRead)> = self
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| *i == 0 || t.mark < outer_mark)
+            .flat_map(|(i, t)| t.reads.iter().map(move |(&s, r)| (i, s, r.clone())))
+            .collect();
+        let mut told: BTreeSet<(usize, u32, u32)> = BTreeSet::new();
+        for (scope, s, read) in reads {
+            if self.shared_site.contains(&s)
+                || self.frozen_site.contains_key(&s)
+                || self.already_conflicted(s)
+                || !self.rt.same(self.sites[s.0 as usize].region, rid)
+            {
+                continue;
+            }
+            self.conflicted = true;
+            self.tainted_region[rid.0 as usize] = true;
+            self.mark_escape(s, "outlives its region");
+            if told.insert((scope, read.span.lo, read.span.hi)) {
+                self.report_task_escape(rid, s, scope, &read, close_span);
+            }
+        }
+    }
+
+    fn report_task_escape(
+        &mut self,
+        rid: RegionId,
+        site: SiteId,
+        scope: usize,
+        read: &TaskRead,
+        close_span: Span,
+    ) {
+        let region = self.show_region(rid);
+        let joins = match self.tasks[scope].handle.as_str() {
+            "" => "the scope joins its tasks after this function returns".to_string(),
+            name => format!("`{name}` joins its tasks after {region} is freed"),
+        };
+        let headline = match &read.callee {
+            None => format!("a task may read `{}` after {region} is freed", read.text),
+            Some(callee) => format!(
+                "a task that `{callee}` spawns may read {} after {region} is freed",
+                read.text
+            ),
+        };
+        let mut d = Diagnostic::error(codes::E1010, read.span, headline).with_label(joins);
+        d = self.with_escape_origin(d, site, &region, HostTextCure::Unnamed);
+        if let Some((name, intro)) = self.region_span(rid) {
+            d = d.with_secondary(intro, format!("region `{name}` is created here"));
+        }
+        self.diags.push(
+            d.with_secondary(
+                close_span,
+                "the region is freed here — everything in it is freed wholesale, as one unit",
+            )
+            .with_note(
+                "a task runs until its scope joins it [conc.task.join], so what it reads must \
+                 outlive the scope [mem.region.escape]. Open the region around the scope, or \
+                 build the value again where it lasts: inside `in outer { }`, a list is rebuilt \
+                 by `copy xs` and a string by `\"{s}\"` (a `copy` of a string shares its bytes).",
+            ),
+        );
+    }
+
+    /// The scope in [`Self::tasks`] that `handle` names.
+    fn tasks_of(&self, handle: &'t GreenNode) -> usize {
+        self.path_local(handle)
+            .and_then(|l| self.task_scopes.get(&l).copied())
+            .unwrap_or(0)
+    }
+
+    fn is_scope_handle(&self, e: &'t GreenNode) -> bool {
+        self.value_ty(e)
+            .is_some_and(|t| matches!(t.kind(), TyKind::TaskScope))
+    }
+
+    /// wolf-lang#1519: what a call lets the tasks of a scope read. A `spawn`
+    /// reads what its closure captured. A function that is handed the scope
+    /// may spawn with any other argument, or with what it builds in this
+    /// frame's current region (`[mem.region.create.3]`); as for a channel
+    /// (`[conc.chan.payload]`), its signature decides and not its body.
+    fn tasks_read(
+        &mut self,
+        recv: Option<&'t GreenNode>,
+        args: &[Arg<'t>],
+        flows: &[ArgFlow<'t>],
+        callee: &str,
+        call: Span,
+    ) {
+        let values: Vec<&'t GreenNode> = args.iter().filter_map(|a| Arg::value(*a)).collect();
+        if let Some(r) = recv
+            && self.is_scope_handle(r)
+        {
+            let scope = self.tasks_of(r);
+            for v in values {
+                let captures = self
+                    .tb
+                    .task_captures
+                    .iter()
+                    .find(|(sp, _)| *sp == v.span)
+                    .map(|(_, c)| c.iter().map(|c| c.name.clone()).collect::<Vec<_>>());
+                for name in captures.into_iter().flatten() {
+                    let Some(local) = self.lookup(&name) else {
+                        continue;
+                    };
+                    let place = self.places.intern(
+                        Place {
+                            base: Base::Local(local.0),
+                            proj: Vec::new(),
+                        },
+                        self.locals[local.0 as usize].is_copy,
+                    );
+                    let sites = self.val_of_place(place, v.span).reads();
+                    self.task_reads(
+                        scope,
+                        sites,
+                        TaskRead {
+                            span: self.use_of(&name, v),
+                            text: name,
+                            callee: None,
+                        },
+                    );
+                }
+                if self.as_place(v).is_some() {
+                    let sites = self.captured_sites(v, None);
+                    self.task_reads(
+                        scope,
+                        sites,
+                        TaskRead {
+                            span: v.span,
+                            text: self.text(v.span),
+                            callee: None,
+                        },
+                    );
+                }
+            }
+            return;
+        }
+        for h in values.iter().copied().chain(recv) {
+            if !self.is_scope_handle(h) {
+                continue;
+            }
+            let scope = self.tasks_of(h);
+            for f in flows {
+                let arg = self.text(f.span);
+                self.task_reads(
+                    scope,
+                    f.sites.clone(),
+                    TaskRead {
+                        span: f.span,
+                        text: if arg.len() <= 40 && !arg.contains('\n') {
+                            format!("`{arg}`")
+                        } else {
+                            "this argument".to_string()
+                        },
+                        callee: Some(callee.to_string()),
+                    },
+                );
+            }
+            let ambient = self.ambient();
+            if matches!(self.rt.binding(ambient), Some(Binding::Local(_))) {
+                let built = self.alloc_site("?".to_string(), SiteKind::CallResult, call);
+                self.task_reads(
+                    scope,
+                    vec![built],
+                    TaskRead {
+                        span: call,
+                        text: "what it builds here".to_string(),
+                        callee: Some(callee.to_string()),
+                    },
+                );
+            }
+        }
+    }
+
+    fn task_reads(&mut self, scope: usize, sites: Vec<SiteId>, read: TaskRead) {
+        for s in sites {
+            if self.channel_sites.contains(&s) {
+                continue;
+            }
+            self.tasks[scope]
+                .reads
+                .entry(s)
+                .or_insert_with(|| read.clone());
+        }
+    }
+
+    /// The first use of `name` in a closure: where a report points.
+    fn use_of(&self, name: &str, closure: &'t GreenNode) -> Span {
+        fn find(l: &Lowerer<'_>, name: &str, n: &GreenNode) -> Option<Span> {
+            if n.kind == SyntaxKind::PathExpr && l.text(n.span) == name {
+                return Some(n.span);
+            }
+            n.nodes().find_map(|c| find(l, name, c))
+        }
+        find(self, name, closure).unwrap_or(closure.span)
     }
 
     /// Name where the escaping value was built. A host text is named by
@@ -5373,7 +5607,9 @@ impl<'t> Lowerer<'t> {
                 ends.push(rid);
             }
         }
+        let mark = self.scopes.get(depth).map_or(0, |s| s.locals_mark);
         for region in ends {
+            self.sweep_region_tasks(region, mark, span);
             self.region_ends.push(region);
             self.push(Stmt::RegionEnd {
                 region,
@@ -7266,7 +7502,14 @@ impl<'t> Lowerer<'t> {
         self.push_scope();
         if let Some(name) = d.name() {
             let nm = self.text(name.span);
-            self.declare_init(&nm, name.span);
+            let mark = self.locals.len();
+            let handle = self.declare_init(&nm, name.span);
+            self.task_scopes.insert(handle.0, self.tasks.len());
+            self.tasks.push(Tasks {
+                handle: nm,
+                mark,
+                reads: BTreeMap::new(),
+            });
         }
         let out = match d.body() {
             Some(b) => self.walk_block(b, true),
@@ -9320,6 +9563,12 @@ impl<'t> Lowerer<'t> {
             let ty = self.rendered_expr_ty(e.span);
             let site = self.alloc_site(ty, SiteKind::Lit, e.span);
             let region = self.sites[site.0 as usize].region;
+            if self
+                .expr_ty(e.span)
+                .is_some_and(|t| matches!(t.kind(), TyKind::Chan(_)))
+            {
+                self.channel_sites.insert(site);
+            }
             let mut val = Val::site(site, e.span);
             for (pv, sp) in ctor_parts {
                 if let Some(r) = pv.region {
@@ -9864,6 +10113,10 @@ impl<'t> Lowerer<'t> {
             self.tainted_region[rid.0 as usize] = true;
             out.region = Some(rid);
             out.origin = Some(e.span);
+        }
+        if !is_ctor && !tag_ctor {
+            let recv = d.callee().and_then(MemberExpr::cast).and_then(|m| m.base());
+            self.tasks_read(recv, &args, &flows, &callee, e.span);
         }
         Ok(out)
     }
@@ -10691,6 +10944,13 @@ impl<'t> Lowerer<'t> {
                     && let Some(local) = self.lookup(&self.text(*span))
                 {
                     self.proc_bind(local.0, init, spawned);
+                    // wolf-lang#1519: a `let` of a scope handle is that scope.
+                    if stmt.kind == SyntaxKind::LetDecl
+                        && let Some(l) = self.path_local(init)
+                        && let Some(&scope) = self.task_scopes.get(&l)
+                    {
+                        self.task_scopes.insert(local.0, scope);
+                    }
                 }
             }
         }
@@ -11395,6 +11655,13 @@ impl<'t> Lowerer<'t> {
             param_locals: Vec::new(),
             call_unclean: HashMap::new(),
             host_text_origins: HashMap::new(),
+            tasks: vec![Tasks {
+                handle: String::new(),
+                mark: 0,
+                reads: BTreeMap::new(),
+            }],
+            channel_sites: BTreeSet::new(),
+            task_scopes: HashMap::new(),
         }
     }
 
