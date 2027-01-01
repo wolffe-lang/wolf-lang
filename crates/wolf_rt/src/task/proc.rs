@@ -3005,6 +3005,50 @@ mod wake_rows {
         live_proc(w).map_or(0, |p| p.st.lock().unwrap().sleepers)
     }
 
+    /// wolf-lang#1689: a scope's end may come while its kill is half made,
+    /// with one of the flag and the count done. The count must not fall
+    /// below the kills in progress then, or another scope's kill brings it
+    /// to 0 and its tasks are told that nobody is being killed. The seam
+    /// holds the kill between the two steps, so no run depends on luck.
+    /// Alone in its own process, so the count is these two scopes' own.
+    #[test]
+    fn a_scope_that_ends_inside_its_kill_hides_no_other_kill() {
+        use super::super::scope::{__wolf_rt_kills_open, any_kill};
+        const ENV: &str = "WOLF_KILL_COUNT_CHILD";
+        if std::env::var_os(ENV).is_none() {
+            let said = run_alone(
+                "task::proc::wake_rows::a_scope_that_ends_inside_its_kill_hides_no_other_kill",
+                ENV,
+            );
+            assert!(said.contains("KILL-COUNT held"), "{said}");
+            return;
+        }
+        let ends = ScopeInner::new("ends", None);
+        let other = ScopeInner::new("other", None);
+        wake_seam::arm(At::KillCount, ends.id());
+        let killer = {
+            let ends = ends.clone();
+            std::thread::spawn(move || ends.kill())
+        };
+        assert!(
+            wake_seam::wait_held(At::KillCount, ends.id(), Duration::from_secs(10)),
+            "the kill never came to the seam"
+        );
+        println!("KILL-COUNT held");
+        ends.kill_over();
+        other.kill();
+        let (killed, told) = (other.is_killed(), any_kill());
+        wake_seam::release(At::KillCount, ends.id());
+        killer.join().unwrap();
+        // A second kill of one scope is no second kill in progress.
+        other.kill();
+        ends.kill_over();
+        other.kill_over();
+        let left = __wolf_rt_kills_open.load(SeqCst);
+        assert!(killed && told, "killed {killed}, told of a kill {told}");
+        assert_eq!(left, 0, "the count once both are over");
+    }
+
     /// A proc no one waits on makes no wake: neither its scope's last
     /// child nor its publish calls `notify_all`, which on Linux is a
     /// futex syscall whether or not anyone sleeps. Alone in its own

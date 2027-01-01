@@ -325,6 +325,8 @@ impl ScopeInner {
     /// language.
     pub fn kill(&self) {
         if !self.kill_open.swap(true, SeqCst) {
+            #[cfg(test)]
+            wake_seam::pause(wake_seam::At::KillCount, self.id);
             __wolf_rt_kills_open.fetch_add(1, SeqCst);
         }
         self.killed.store(true, SeqCst);
@@ -609,6 +611,8 @@ pub(crate) mod wake_seam {
         Join,
         /// `kill`'s wait for a proc's exit, before it takes the proc's lock.
         KillWait,
+        /// A scope's `kill`, between its flag and the count of kills.
+        KillCount,
     }
 
     struct Hold {
