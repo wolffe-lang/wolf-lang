@@ -63,10 +63,10 @@ const LIMIT: u64 = 32;
 /// `os_error()` at 0 after the refused accept.
 const PRE_MIRROR_LUPIN: &[(&str, Option<&str>)] = &[];
 
-/// The releases measured to refuse a relative `fs_open` on macOS once every
+/// The releases that refuse a relative `fs_open` on macOS once every
 /// descriptor is in use (wolf-interp#347): `getcwd` needs a free descriptor
 /// there, and lupin asks it at each open. Another release answers the rows.
-const NO_CWD_AT_THE_LIMIT: &[&str] = &["0.1.59", "0.1.64"];
+const NO_CWD_AT_THE_LIMIT: &[&str] = &["0.1.59", "0.1.64", "0.1.65"];
 
 /// Whether `l` is that refusal, which ends the program before the call the
 /// row is about. From a release named above, on macOS, nothing else will do.

@@ -100,7 +100,7 @@ fn run(case: &str, fixture: &str, vector: &str, verdict: &str, text: &str) {
         if record {
             assert!(out.status.success(), "{out:?}");
             let rec: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-            if interpreter && rec["impl_version"] == "0.1.64" {
+            if interpreter && (rec["impl_version"] == "0.1.64" || rec["impl_version"] == "0.1.65") {
                 assert_eq!(rec["verdict"], "unsupported", "{rec}");
                 let name = if fixture == "legacy" {
                     "env_vars"

@@ -257,68 +257,68 @@ fn regions_made_after_a_move_are_distinct() {
 
 // ---- routes on which every machine keeps the region today ----
 
-/// lupin 0.1.64 keeps the region on these routes, and its answer is pinned
-/// to that release; any other release must hold nothing.
-fn holds_nothing_but_lupin_0_1_64(case: &str, total: i64) {
+/// lupin 0.1.64 and 0.1.65 keep the region on these routes, and the answer is
+/// pinned to them; any other release must hold nothing.
+fn holds_nothing_but_lupin_0_1_65(case: &str, total: i64) {
     row(case, |name| match name {
-        "lupin-0.1.64" => held(total, 3_273_600, 6_547_200),
+        "lupin-0.1.64" | "lupin-0.1.65" => held(total, 3_273_600, 6_547_200),
         _ => held(total, 0, 0),
     });
 }
 
 #[test]
 fn a_region_whose_send_fails_is_freed() {
-    holds_nothing_but_lupin_0_1_64("closed_send", 200_000);
+    holds_nothing_but_lupin_0_1_65("closed_send", 200_000);
 }
 
 #[test]
 fn a_region_result_nobody_binds_is_freed() {
-    holds_nothing_but_lupin_0_1_64("discarded", 200);
+    holds_nothing_but_lupin_0_1_65("discarded", 200);
 }
 
 #[test]
 fn a_region_passed_to_a_proc_is_freed_at_its_exit() {
-    holds_nothing_but_lupin_0_1_64("proc_argument", 200_000);
+    holds_nothing_but_lupin_0_1_65("proc_argument", 200_000);
 }
 
 #[test]
 fn a_region_a_statement_moves_to_nobody_is_freed() {
-    holds_nothing_but_lupin_0_1_64("moved_statement", 200_000);
+    holds_nothing_but_lupin_0_1_65("moved_statement", 200_000);
 }
 
 #[test]
 fn a_region_moved_to_a_wildcard_is_freed() {
-    holds_nothing_but_lupin_0_1_64("moved_wildcard", 200_000);
+    holds_nothing_but_lupin_0_1_65("moved_wildcard", 200_000);
 }
 
 #[test]
 fn a_region_result_a_statement_drops_is_freed() {
-    holds_nothing_but_lupin_0_1_64("result_statement", 200);
+    holds_nothing_but_lupin_0_1_65("result_statement", 200);
 }
 
 /// Each region is filled twice, by `make` and by the call, so lupin 0.1.64
-/// keeps twice what the other routes do.
+/// and 0.1.65 keep twice what the other routes do.
 #[test]
 fn a_region_temporary_is_freed_after_its_call() {
     row("temporary_argument", |name| match name {
-        "lupin-0.1.64" => held(200_000, 6_547_200, 13_094_400),
+        "lupin-0.1.64" | "lupin-0.1.65" => held(200_000, 6_547_200, 13_094_400),
         _ => held(200_000, 0, 0),
     });
 }
 
 #[test]
 fn a_region_temporary_is_freed_when_a_later_argument_leaves() {
-    holds_nothing_but_lupin_0_1_64("temporary_then_exit", 1_400);
+    holds_nothing_but_lupin_0_1_65("temporary_then_exit", 1_400);
 }
 
 // ---- programs a free would turn into reads of freed storage: refused ----
 
 /// `[mem.tier0.mode.read]`: a region parameter without a mode is lent. Giving
-/// it away is E1002, as it is for a `List`; lupin 0.1.64 runs the program
-/// and traps when the first owner's region is gone.
+/// it away is E1002, as it is for a `List`; lupin 0.1.64 and 0.1.65 run the
+/// program and trap when the first owner's region is gone.
 fn a_lent_region_is_not_given_away(case: &str) {
     row(case, |name| {
-        if name == "lupin-0.1.64" {
+        if name == "lupin-0.1.64" || name == "lupin-0.1.65" {
             "trap(region-fault) []".to_string()
         } else {
             "fail(E1002) [] E1002".to_string()
@@ -466,10 +466,11 @@ fn a_block_s_value_may_be_a_number_read_from_its_region() {
 }
 
 /// The same on the routes where every machine kept the region: lupin
-/// 0.1.64 still keeps it, so it runs the program to its right answer.
+/// 0.1.64 and 0.1.65 still keep it, so they run the program to its right
+/// answer.
 fn data_does_not_outlive_a_dropped_region(case: &str, total: i64) {
     row(case, |name| {
-        if name == "lupin-0.1.64" {
+        if name == "lupin-0.1.64" || name == "lupin-0.1.65" {
             format!("exit(0) [total {total}]")
         } else if name.starts_with("lupin-") {
             "trap(region-fault) []".to_string()
@@ -526,10 +527,10 @@ fn a_tuple_element_is_not_kept_after_a_later_one_ended_its_region() {
     data_does_not_outlive_its_region("waiting_tuple");
 }
 
-/// Refused by wolf; lupin 0.1.64 reads the ended region's text.
-fn waiting_data_lupin_0_1_64_reads(case: &str, answer: &str) {
+/// Refused by wolf; lupin 0.1.64 and 0.1.65 read the ended region's text.
+fn waiting_data_lupin_0_1_65_reads(case: &str, answer: &str) {
     row(case, |name| {
-        if name == "lupin-0.1.64" {
+        if name == "lupin-0.1.64" || name == "lupin-0.1.65" {
             format!("exit(0) [{answer}]")
         } else if name.starts_with("lupin-") {
             "trap(region-fault) []".to_string()
@@ -541,17 +542,17 @@ fn waiting_data_lupin_0_1_64_reads(case: &str, answer: &str) {
 
 #[test]
 fn an_operand_is_not_read_after_the_other_ended_its_region() {
-    waiting_data_lupin_0_1_64_reads("waiting_operator", "built 5 here tail");
+    waiting_data_lupin_0_1_65_reads("waiting_operator", "built 5 here tail");
 }
 
 #[test]
 fn a_text_receiver_is_not_read_after_an_argument_ended_its_region() {
-    waiting_data_lupin_0_1_64_reads("waiting_text_method", "true");
+    waiting_data_lupin_0_1_65_reads("waiting_text_method", "true");
 }
 
 #[test]
 fn a_hole_is_not_written_after_a_later_one_ended_its_region() {
-    waiting_data_lupin_0_1_64_reads("waiting_hole", "built 5 here 7");
+    waiting_data_lupin_0_1_65_reads("waiting_hole", "built 5 here 7");
 }
 
 /// The region ends on the path that leaves, or is another one.
@@ -567,7 +568,7 @@ fn an_operand_whose_region_lives_on_stays_legal() {
 /// (`[mem.list.slice]`).
 #[test]
 fn a_list_is_not_sliced_after_an_endpoint_ended_its_region() {
-    waiting_data_lupin_0_1_64_reads("late_slice", "500 2");
+    waiting_data_lupin_0_1_65_reads("late_slice", "500 2");
 }
 
 #[test]
@@ -583,12 +584,12 @@ fn a_map_is_not_looked_in_after_the_key_ended_its_region() {
 /// `s.bytes()` reads the bytes of `s` where they are.
 #[test]
 fn the_bytes_of_a_text_are_not_indexed_after_the_index_ended_its_region() {
-    waiting_data_lupin_0_1_64_reads("late_bytes", "117");
+    waiting_data_lupin_0_1_65_reads("late_bytes", "117");
 }
 
 #[test]
 fn the_bytes_of_a_text_are_not_passed_on_after_a_later_argument_ended_its_region() {
-    waiting_data_lupin_0_1_64_reads("late_bytes_argument", "117");
+    waiting_data_lupin_0_1_65_reads("late_bytes_argument", "117");
 }
 
 /// A closure holds what it captured: called with an argument that ends the
@@ -652,7 +653,7 @@ fn texts_a_method_copied_out_do_not_wait_past_their_region() {
 /// A guard runs before the arms below it are tested.
 #[test]
 fn text_is_not_matched_again_after_a_guard_ended_its_region() {
-    waiting_data_lupin_0_1_64_reads("late_guard_text", "2");
+    waiting_data_lupin_0_1_65_reads("late_guard_text", "2");
 }
 
 #[test]
@@ -720,15 +721,15 @@ fn a_list_is_not_pushed_to_after_an_argument_ended_its_region() {
 /// The loop reads its list again on every turn.
 #[test]
 fn a_loop_does_not_go_round_after_its_body_ended_the_list_s_region() {
-    waiting_data_lupin_0_1_64_reads("late_loop_turn", "6");
+    waiting_data_lupin_0_1_65_reads("late_loop_turn", "6");
 }
 
-/// A copied list of numbers names nothing of the region. lupin 0.1.64 takes
-/// it for the list inside.
+/// A copied list of numbers names nothing of the region. lupin 0.1.64 and
+/// 0.1.65 take it for the list inside.
 #[test]
 fn numbers_a_method_copied_out_outlive_the_region() {
     row("late_get_numbers", |name| {
-        if name == "lupin-0.1.64" {
+        if name == "lupin-0.1.64" || name == "lupin-0.1.65" {
             "trap(region-fault) []".to_string()
         } else {
             "exit(0) [500]".to_string()
@@ -761,22 +762,22 @@ fn what_names_nothing_of_an_ended_region_stays_legal() {
 
 #[test]
 fn a_block_s_value_is_not_what_a_call_built_in_its_region() {
-    waiting_data_lupin_0_1_64_reads("call_value_block", "500");
+    waiting_data_lupin_0_1_65_reads("call_value_block", "500");
 }
 
 #[test]
 fn an_arm_s_value_is_not_what_a_call_built_in_its_region() {
-    waiting_data_lupin_0_1_64_reads("call_value_arm", "500");
+    waiting_data_lupin_0_1_65_reads("call_value_arm", "500");
 }
 
 #[test]
 fn a_block_s_value_is_not_what_a_call_built_in_a_region_that_moved_inside_it() {
-    waiting_data_lupin_0_1_64_reads("call_value_moved", "500");
+    waiting_data_lupin_0_1_65_reads("call_value_moved", "500");
 }
 
 #[test]
 fn the_length_of_what_a_call_built_in_the_block_s_region_is_not_read() {
-    waiting_data_lupin_0_1_64_reads("call_value_length", "3");
+    waiting_data_lupin_0_1_65_reads("call_value_length", "3");
 }
 
 /// The number is read before the region ends.

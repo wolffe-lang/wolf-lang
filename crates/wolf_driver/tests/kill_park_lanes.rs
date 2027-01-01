@@ -203,8 +203,8 @@ fn every_lane(name: &str, compiled: &str, machine: &str) {
             return;
         }
     }
-    if let Some((_, was)) = FAULTS_ON_LUPIN_0_1_64.iter().find(|(n, _)| *n == name)
-        && serde_json::from_slice(&out.stdout).is_ok_and(|rec| version(&rec) <= vec![0, 1, 64])
+    if let Some((_, was)) = FAULTS_ON_LUPIN_0_1_65.iter().find(|(n, _)| *n == name)
+        && serde_json::from_slice(&out.stdout).is_ok_and(|rec| version(&rec) <= vec![0, 1, 65])
     {
         assert_eq!(record_stdout(&out, "lupin"), *was, "{name} on lupin");
         return;
@@ -256,10 +256,10 @@ fn version(rec: &serde_json::Value) -> Vec<u64> {
 /// by name.
 const NOT_ON_LUPIN: &[(&str, &str)] = &[("par_lock", "fs_lock"), ("fifo_open", "fs_mkfifo")];
 
-/// What lupin up to 0.1.64 answers after a fault in one task of a proc: the
+/// What lupin up to 0.1.65 answers after a fault in one task of a proc: the
 /// others run on, and the join says `killed` (wolf-interp#496). A newer one is held
 /// to the specification's answer.
-const FAULTS_ON_LUPIN_0_1_64: &[(&str, &str)] = &[
+const FAULTS_ON_LUPIN_0_1_65: &[(&str, &str)] = &[
     (
         "par_fault",
         "element-ran-on\nelement-ran-on\nelement-ran-on\njoin: killed; kill prompt\n",

@@ -61,6 +61,13 @@ const PINNED_LUPIN: &[&str] = &[
     "0.1.58", "0.1.59", "0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64",
 ];
 
+/// Whether `version` still answers `trap(exclusivity)` where a task takes a
+/// mutex it holds through a closure (wolf-interp#230). 0.1.65 at `d741299`
+/// does, though it orders the rendezvous and so is not in the list above.
+fn misses_the_self_deadlock(version: &str) -> bool {
+    PINNED_LUPIN.contains(&version) || version == "0.1.65"
+}
+
 /// Published 0.1.64 has no `f64_from_bits` (`[type.float.bits]`), so it
 /// declines the row that moves a float's bits between tasks. A build is let
 /// off by its release commit: a later one that still reports 0.1.64 has the
@@ -394,7 +401,7 @@ fn a_self_acquisition_through_a_call_is_a_deadlock() {
         c.stderr
     );
     let Some(l) = lupin(&entry, None) else { return };
-    if PINNED_LUPIN.contains(&l.version.as_str()) {
+    if misses_the_self_deadlock(&l.version) {
         assert_eq!(
             l.verdict, "trap(exclusivity)",
             "lupin {} on a `when` reached through a closure that captured \

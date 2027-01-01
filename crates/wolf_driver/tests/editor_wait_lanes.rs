@@ -84,9 +84,10 @@ fn listen_before_wait(version: &str, commit: &str) -> bool {
         ("0.1.61", "a10cbe5"),
         // r45: and the 0.1.62 candidate at its release head.
         ("0.1.62", "72eff3c"),
-        // Published 0.1.63 and 0.1.64 at their release commits.
+        // Published 0.1.63, 0.1.64 and 0.1.65 at their release commits.
         ("0.1.63", "2becebc"),
         ("0.1.64", "2c8aa5e"),
+        ("0.1.65", "d741299"),
     ]
     .iter()
     .any(|(v, c)| *v == version && commit.starts_with(c))
@@ -120,6 +121,9 @@ fn only_measured_listen_refusals_are_pinned() {
     assert!(listen_before_wait("0.1.64", "2c8aa5e"));
     assert!(!listen_before_wait("0.1.64", "2becebc"));
     assert!(!listen_before_wait("0.1.64", "unknown"));
+    assert!(listen_before_wait("0.1.65", "d741299"));
+    assert!(!listen_before_wait("0.1.65", "2c8aa5e"));
+    assert!(!listen_before_wait("0.1.65", "unknown"));
 }
 
 /// The native or release binary of `entry`. A compile error FAILS the

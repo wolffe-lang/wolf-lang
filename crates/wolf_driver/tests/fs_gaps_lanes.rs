@@ -185,6 +185,7 @@ fn measured_pre_mirror(version: &str, name: &str, calls: &[&str]) -> bool {
         "0.1.62" => MEASURED_062,
         "0.1.63" => MEASURED_063,
         "0.1.64" => MEASURED_064,
+        "0.1.65" => MEASURED_065,
         _ => &[],
     };
     PRE_MIRROR_LUPIN.contains(&version)
@@ -242,6 +243,10 @@ const MEASURED_063: &[(&str, &[&str])] = MEASURED_060;
 /// still stop at `fs_lock`, `fs_mkfifo` or `fs_set_nonblock` during resolution.
 const MEASURED_064: &[(&str, &[&str])] = MEASURED_060;
 
+/// 0.1.65 at `d741299` has none of the three names either
+/// (wolf-interp#278 still open).
+const MEASURED_065: &[(&str, &[&str])] = MEASURED_060;
+
 /// The calls each container row's lupin leg names, shared by the row and
 /// the predicate's test so the two cannot drift apart.
 const LOCK_CALLS: &[&str] = &["fs_lock", "fs_unlock"];
@@ -270,11 +275,11 @@ fn published_059_keeps_the_six_measured_fs_gap_cells() {
     ] {
         assert!(measured_pre_mirror("0.1.59", name, calls), "{name}");
         assert!(!measured_pre_mirror("0.1.59+dev", name, calls), "{name}");
-        assert!(!measured_pre_mirror("0.1.65", name, calls), "{name}");
+        assert!(!measured_pre_mirror("0.1.66", name, calls), "{name}");
     }
     // r43: 0.1.60 keeps exactly the four container cells; r44: so does 0.1.61;
-    // r45: and 0.1.62; and published 0.1.63 and 0.1.64.
-    for version in ["0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64"] {
+    // r45: and 0.1.62; and published 0.1.63, 0.1.64 and 0.1.65.
+    for version in ["0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64", "0.1.65"] {
         for (name, calls) in [
             ("lock_rows.lu", LOCK_CALLS),
             ("fifo_rows.lu", FIFO_CALLS),
@@ -355,9 +360,11 @@ fn judge_lupin(entry: &Path, dir: &Path, want: &str, calls: &[&str]) {
     } else {
         // Published 0.1.64 on windows calls a pipe a regular file (kind 0) in
         // the record of a handle; `[os.fs.fstat.record]` and the compiler
-        // say 2. Every other line is held, and so is the next release.
-        let wrong_there =
-            cfg!(windows) && obs.version == "0.1.64" && name == "fstat_record_rows.lu";
+        // say 2. 0.1.65 has the same code. Every other line is held, and so
+        // is the next release.
+        let wrong_there = cfg!(windows)
+            && ["0.1.64", "0.1.65"].contains(&obs.version.as_str())
+            && name == "fstat_record_rows.lu";
         let want = if wrong_there {
             want.replace("pipe_kind=2\n", "pipe_kind=0\n")
         } else {

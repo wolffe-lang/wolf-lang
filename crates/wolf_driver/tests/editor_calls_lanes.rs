@@ -158,9 +158,10 @@ fn realpath_served_tree_boundary(version: &str, commit: &str) -> bool {
         ("0.1.61", "a10cbe5"),
         // r45: and the 0.1.62 candidate at its release head.
         ("0.1.62", "72eff3c"),
-        // Published 0.1.63 and 0.1.64 at their release commits.
+        // Published 0.1.63, 0.1.64 and 0.1.65 at their release commits.
         ("0.1.63", "2becebc"),
         ("0.1.64", "2c8aa5e"),
+        ("0.1.65", "d741299"),
     ]
     .iter()
     .any(|(v, c)| *v == version && commit.starts_with(c))
@@ -194,6 +195,9 @@ fn only_measured_realpath_boundaries_are_pinned() {
     assert!(realpath_served_tree_boundary("0.1.64", "2c8aa5e"));
     assert!(!realpath_served_tree_boundary("0.1.64", "2becebc"));
     assert!(!realpath_served_tree_boundary("0.1.64", "unknown"));
+    assert!(realpath_served_tree_boundary("0.1.65", "d741299"));
+    assert!(!realpath_served_tree_boundary("0.1.65", "2c8aa5e"));
+    assert!(!realpath_served_tree_boundary("0.1.65", "unknown"));
 }
 
 /// lupin 0.1.54 and 0.1.55 stop at one of `calls`, which they do not

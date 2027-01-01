@@ -213,7 +213,7 @@ fn a_str_slice_runs_its_endpoints_once() {
 /// checked machine panicked where an endpoint had shortened the list, native
 /// and release answered the elements that were left, and every lane refused a
 /// span that only the lengthened list holds and stopped an open side at the old
-/// end. lupin 0.1.64 slices the list as it was before the endpoints ran.
+/// end. lupin 0.1.64 and 0.1.65 slice the list as it was before the endpoints ran.
 #[test]
 fn a_slice_is_checked_against_the_list_its_endpoints_leave() {
     let rows = [
@@ -233,7 +233,7 @@ fn a_slice_is_checked_against_the_list_its_endpoints_leave() {
             ("exit(0)", "before\n[1, 2, 3, 4]\n"),
         ),
     ];
-    for (row, want, lupin_0_1_64) in rows {
+    for (row, want, lupin_pinned) in rows {
         let entry = corpus(row);
         for flag in ["--checked", "--native", "--release"] {
             let Some(obs) = lane(&entry, flag) else {
@@ -247,7 +247,7 @@ fn a_slice_is_checked_against_the_list_its_endpoints_leave() {
         }
         if let Some(obs) = lupin_says(&entry) {
             let want = match obs.version.as_str() {
-                "0.1.64" => lupin_0_1_64,
+                "0.1.64" | "0.1.65" => lupin_pinned,
                 _ => want,
             };
             assert_eq!(

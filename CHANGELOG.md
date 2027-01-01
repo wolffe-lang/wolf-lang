@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## 0.2.51 — 2027-01-01
+
+Text that a program reads with `env_get` or `fs_read_text` inside a `region`
+block now belongs to that region and is freed with it, so a loop that reads a
+file each turn no longer grows. `u64_mul_wide` gives both halves of a 64 by
+64 bit product. On the checked machine, large C blocks no longer share
+addresses. This release pairs with lupin 0.1.65 and bundles the same standard
+library as 0.2.50, wolf-std `20e8daba`.
+
+### Read this before you bump the pin
+
+- A program that keeps such a text after its region no longer compiles
+  (E1010). Write `copy (...)` where the text is stored outside, or
+  `copy region { ... }` when it is the block's own value.
+- Such a text counts against the region's `cap:`, so a program can trap
+  `alloc-contract` where it did not before.
+- A module that declares its own `u64_mul_wide` keeps it and gets W0304,
+  which `--deny-warnings` makes fatal.
+- The wrong answers of #1657 and #1659 are **not** repaired in this release,
+  though the 0.2.50 note announced that. The repair comes first in the next
+  release. They need two modules that give a
+  type with methods, or a trait, the same name. #1679 is a third case, inside
+  one module: two `impl` blocks for different arguments of one generic type
+  that define a method of the same name. The
+  [release note](https://github.com/wolffe-lang/wolf-lang/blob/v0.2.51/docs/releases/0.2.51.md#known-faults)
+  says how to avoid them and names the other known faults.
+
+### The changes
+
 - **If your program reads a variable or a file with `env_get` or
   `fs_read_text` inside a `region` block and keeps the text after the block,
   it no longer compiles: write `kept = copy (text)` where you store it

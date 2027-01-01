@@ -408,6 +408,12 @@ fn the_implemented_attributes_still_compile() {
                 verdict: "unsupported",
                 stdout: "",
             },
+            // So does 0.1.65, at its release commit d741299.
+            Pin {
+                version: "0.1.65",
+                verdict: "unsupported",
+                stdout: "",
+            },
         ],
     );
 }

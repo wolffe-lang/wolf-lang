@@ -76,9 +76,9 @@ fn lupin(entry: &Path) -> Option<(String, String)> {
     Some(answer(&out.stdout, "lupin"))
 }
 
-/// Ask every machine. The three wolf machines answer `wolf`; lupin 0.1.64
-/// answers `lupin_0_1_64`, and any other lupin answers as wolf does.
-fn row(case: &str, wolf: &str, lupin_0_1_64: &str) {
+/// Ask every machine. The three wolf machines answer `wolf`; lupin 0.1.64 and
+/// 0.1.65 answer `lupin_pinned`, and any other lupin answers as wolf does.
+fn row(case: &str, wolf: &str, lupin_pinned: &str) {
     let entry = fixture(case);
     let mut wrong = Vec::new();
     let mut check = |name: &str, got: String, want: &str| {
@@ -93,8 +93,8 @@ fn row(case: &str, wolf: &str, lupin_0_1_64: &str) {
         }
     }
     if let Some((version, got)) = lupin(&entry) {
-        let want = if version == "0.1.64" {
-            lupin_0_1_64
+        let want = if version == "0.1.64" || version == "0.1.65" {
+            lupin_pinned
         } else {
             wolf
         };
@@ -103,10 +103,10 @@ fn row(case: &str, wolf: &str, lupin_0_1_64: &str) {
     assert!(wrong.is_empty(), "#1512 {case}:\n{}", wrong.join("\n"));
 }
 
-/// The call is refused; lupin 0.1.64 still runs the program and prints
-/// `lupin_0_1_64`.
-fn refused(case: &str, lupin_0_1_64: &str) {
-    row(case, REFUSED, &format!("exit(0) [{lupin_0_1_64}]"));
+/// The call is refused; lupin 0.1.64 and 0.1.65 still run the program and print
+/// `lupin_pinned`.
+fn refused(case: &str, lupin_pinned: &str) {
+    row(case, REFUSED, &format!("exit(0) [{lupin_pinned}]"));
 }
 
 fn runs(case: &str, stdout: &str) {
