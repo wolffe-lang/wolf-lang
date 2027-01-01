@@ -403,8 +403,12 @@ fn transfer(
             }
         }
         Stmt::Borrow { loan, span } => {
-            let place = cfg.loans[loan.0 as usize].place;
-            check_use(state, place, *span);
+            let lent = &cfg.loans[loan.0 as usize];
+            let place = lent.place;
+            // What a task or a receiver holds was read where it was captured.
+            if lent.hold == crate::cfg::Hold::Name {
+                check_use(state, place, *span);
+            }
             blur(cfg, state, place);
         }
         Stmt::RegionEnd {
