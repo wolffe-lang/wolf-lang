@@ -1,0 +1,24 @@
+// The region is sent to the task that reads its list: the task owns it then.
+fn main() -> !int {
+    let ch = channel[region](1)
+    let r = region()
+    let xs = in r {
+        var v = List[int]()
+        (mut v).push(41)
+        (mut v).push(1)
+        v
+    }
+    scope s {
+        s.spawn(fn() {
+            let mine = ch.recv() else |_| { return }
+            let total = in mine {
+                var t = 0
+                for x in xs { t += x }
+                t
+            }
+            print("{total}")
+        })
+        ch.send(move r)?
+    }
+    0
+}

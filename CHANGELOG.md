@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **If a task captures a list or a string built in a `region` block that closes
+  before the task's `scope` does, the program no longer compiles: open the
+  region around the scope, or build the value again where it lasts**
+  (#1519, `[conc.task.spawn]`, `[mem.region.escape]`). The error is E1010. The
+  task used to read the region's memory after it was freed, and could get
+  another region's data. Inside `in outer { }`, rebuild a list with `copy xs`
+  and a string with `"{s}"`: `copy` of a string shares its bytes and does not
+  help. A function you hand the scope to is judged the same way, by its
+  arguments. Sending the region to the task that reads it still compiles.
 - **If your program reads a variable or a file with `env_get` or
   `fs_read_text` inside a `region` block and keeps the text after the block,
   it no longer compiles: write `kept = copy (text)` where you store it

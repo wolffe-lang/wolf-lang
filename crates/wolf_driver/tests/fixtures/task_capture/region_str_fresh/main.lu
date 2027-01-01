@@ -1,0 +1,25 @@
+// The repair: an interpolation builds new bytes in the region that outlives the scope.
+fn main() -> !int {
+    let go = channel[int](1), out = channel[bool](1)
+    region outer {
+        scope s {
+            region r {
+                let word = "seven".repeat(40)
+                in outer { let kept = "{word}"
+                s.spawn(fn() {
+                    let _ = go.recv() else |_| { 0 }
+                    let _ = out.send(kept.starts_with("seven")) else |_| { }
+                })
+                }
+            }
+            region q {
+                let other = "xxxxx".repeat(40)
+                print("{other.len}")
+                let _ = go.send(0) else |_| { }
+            }
+        }
+    }
+    let got = out.recv() else |_| { return 1 }
+    print("{got}")
+    0
+}
