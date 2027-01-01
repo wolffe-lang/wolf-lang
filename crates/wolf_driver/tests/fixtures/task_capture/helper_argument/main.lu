@@ -1,4 +1,5 @@
-// wolf-lang#1519 through a function: it is handed the scope and a list, and spawns with the list.
+// wolf-lang#1519 through a function: it is handed the scope and a list, and spawns with the list. The
+// call is made outside the region, so the argument alone names it.
 fn job(s: Scope, xs: List[int], go: channel[int], out: channel[int]) {
     s.spawn(fn() {
         let _ = go.recv() else |_| { 0 }
@@ -11,9 +12,13 @@ fn job(s: Scope, xs: List[int], go: channel[int], out: channel[int]) {
 fn main() -> !int {
     let go = channel[int](1), out = channel[int](1)
     scope s {
-        region r {
-            var xs = List[int]()
-            for i in 0..1000 { (mut xs).push(7) }
+        if true {
+            let r = region()
+            let xs = in r {
+                var v = List[int]()
+                for i in 0..1000 { (mut v).push(7) }
+                v
+            }
             job(s, xs, go, out)
         }
         region q {
