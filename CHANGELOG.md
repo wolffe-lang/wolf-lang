@@ -8,8 +8,8 @@ Text that a program reads with `env_get` or `fs_read_text` inside a `region`
 block now belongs to that region and is freed with it, so a loop that reads a
 file each turn no longer grows. `u64_mul_wide` gives both halves of a 64 by
 64 bit product. On the checked machine, large C blocks no longer share
-addresses. This release pairs with lupin 0.1.64 and the same bundled standard
-library, wolf-std `20e8daba`.
+addresses. This release pairs with lupin 0.1.65 and bundles the same standard
+library as 0.2.50, wolf-std `20e8daba`.
 
 ### Read this before you bump the pin
 

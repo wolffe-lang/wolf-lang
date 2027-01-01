@@ -1,7 +1,7 @@
 # An agent's guide to writing good wolf
 
 This guide is for a model (or a person) about to write wolf. Read it before
-the first line. It is current at **wolf 0.2.51**, **lupin 0.1.64** and the
+the first line. It is current at **wolf 0.2.51**, **lupin 0.1.65** and the
 standard library bundled in the 0.2.51 archive (wolf-std `20e8daba`). No
 model has seen much wolf in training, so what you think you remember about
 it is probably a guess; this file is what the released toolchain actually
@@ -646,7 +646,7 @@ copy (the specification says so since 0.2.47; the compiler already refused
 the write). Only
 values that can reach shared storage are refused (a `List`, a `Map`, a
 `Pool`, or a type parameter). Write `copy`, or make the parameter `take`.
-Both wolf and lupin 0.1.64 refuse this return with E1002:
+Both wolf and lupin refuse this return with E1002:
 
 ```wolf expect=fail:E1002
 fn same(xs: List[int]) -> List[int] {
@@ -738,7 +738,7 @@ n=3
 
 To keep one text and free the rest, `copy` it where it is stored. A call with
 an `else` goes inside the parentheses as a whole. Without the `copy` this is
-E1010 since 0.2.51, and lupin 0.1.64 runs it:
+E1010 since 0.2.51, and lupin 0.1.65 runs it:
 
 ```wolf
 fn main() -> !int {
@@ -1078,9 +1078,9 @@ fn main() {
 
 `wrapping[u64]` keeps the low half of a product. Since 0.2.51
 `u64_mul_wide(a, b)` answers both halves, the low one first; do not split the
-numbers by hand. lupin 0.1.64 does not know it:
+numbers by hand. lupin knows it from 0.1.65:
 
-```wolf lupin=unsupported
+```wolf
 fn main() {
     let a: wrapping[u64] = 18446744073709551615
     let (low, high) = u64_mul_wide(a, 10)
@@ -1363,7 +1363,7 @@ not use tasks for I/O. They wait in one place for whatever is ready:
   numeric addresses against one end and can answer `unreachable`.
   `net_read_bytes_until` and `net_write_bytes_until` read and write against
   an absolute end on `time_now_ms`'s clock, and a write whose end has passed
-  is `timeout`. lupin 0.1.64 does not resolve these six.
+  is `timeout`. lupin 0.1.65 does not resolve these six.
 - `os_subreaper_set(on)` and `os_subreaper()` make a supervisor adopt the
   orphans its children leave behind, and `os_wait_adopted_poll()` reaps
   them without waiting, answering `(0, 0)` when none has ended. Linux only:
@@ -1602,8 +1602,8 @@ not_found 2 No such file or directory
 value by its ID, with no child handle. It checks both arguments before it
 asks the host: a PID that is not positive, or a nice value outside
 `-20..19`, is `invalid` with `os_error()` 0. Windows answers `unsupported`
-for good arguments, and on Linux the ID names one thread. lupin 0.1.64 was
-released before this builtin:
+for good arguments, and on Linux the ID names one thread. lupin 0.1.65 does
+not have this builtin:
 
 ```wolf lupin=unsupported
 fn main() {
