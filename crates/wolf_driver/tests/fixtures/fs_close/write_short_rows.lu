@@ -1,0 +1,19 @@
+//! member: false
+//! `[os.fs.error]`: a write the host stops part way, then refuses to close,
+//! answers the write's number. `fs_close_lanes.rs` runs this with files
+//! limited to 16 KiB, where the host answers `EFBIG` (27), and the close
+//! shim (`closefail.c`) answers `EIO` (5) to each of the two closes.
+
+fn main() -> !int {
+    let long = "0123456789abcdef".repeat(4096)
+    var a = "ok"
+    fs_write_text("text-closefail.dat", long) else |_| { a = "io errno={os_error()}" }
+    var b = "ok"
+    fs_write_bytes("bytes-closefail.dat", long.bytes()) else |_| { b = "io errno={os_error()}" }
+    print("text: {a}")
+    print("bytes: {b}")
+    let t = fs_read_bytes("text-closefail.dat")?
+    let u = fs_read_bytes("bytes-closefail.dat")?
+    print("written: {t.len} {u.len}")
+    0
+}

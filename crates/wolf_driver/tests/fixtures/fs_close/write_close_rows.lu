@@ -1,0 +1,56 @@
+//! member: false
+//! `[os.fs.error]`: what `fs_write_text` and `fs_write_bytes` answer, run by
+//! `fs_close_lanes.rs` with and without the close shim (`closefail.c`),
+//! which refuses the first two closes of a file named `...closefail.dat`
+//! with `EIO` after making them: the two writes' own.
+//!
+//!   text, bytes    the shim's refusal: `io`, the host's number (5) beside it
+//!   left open      the descriptors the two calls left behind
+//!   one held       the same count with one handle open, so it can move
+//!   plain          a file the shim lets through: `ok`, 0
+//!   directory      a refused open keeps its own number
+//!   kept           the bytes written before the refused closes
+
+fn text(path: str) -> str {
+    fs_write_text(path, "abc") else |_| { return "io errno={os_error()}" }
+    "ok errno={os_error()}"
+}
+
+fn bytes(path: str) -> str {
+    fs_write_bytes(path, "defg".bytes()) else |e| {
+        match e {
+            io => { return "io errno={os_error()}" },
+            _ => { return "another tag errno={os_error()}" },
+        }
+    }
+    "ok errno={os_error()}"
+}
+
+/// The process's open descriptors, the listing's own included each time.
+fn open_now() -> int ! {denied, io, not_found, utf8} {
+    let names = fs_read_dir("/dev/fd")?
+    names.len
+}
+
+fn main() -> !int {
+    let before = open_now()?
+    let a = text("text-closefail.dat")
+    let b = bytes("bytes-closefail.dat")
+    let after = open_now()?
+    print("text: {a}")
+    print("bytes: {b}")
+    print("left open: {after - before}")
+    let held = fs_open("text-closefail.dat")?
+    let with_one = open_now()?
+    fs_close(held)?
+    print("one held: {with_one - before}")
+    let c = text("plain.dat")
+    print("plain: {c}")
+    fs_create_dir("tree")?
+    let d = text("tree")
+    print("directory: {d}")
+    let kept = fs_read_text("text-closefail.dat")?
+    let kept_bytes = fs_read_text("bytes-closefail.dat")?
+    print("kept: {kept} {kept_bytes}")
+    0
+}
