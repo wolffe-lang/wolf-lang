@@ -135,6 +135,7 @@ fn a_task_s_region_outlives_the_scope_it_spawns_into() {
 #[test]
 fn a_region_value_outlives_the_scope_of_its_task() {
     refused("region_value", "E1010");
+    refused("region_moved", "E1010");
 }
 
 #[test]
