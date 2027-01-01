@@ -8,8 +8,9 @@
 //! a region could reach the block; `cargo xtask corpus` runs entries on the
 //! native machine only, hence this test.
 //!
-//! lupin 0.1.64 owns the block the same way (wolf-interp#487). Its answer
-//! is pinned for that release alone: the next one answers the rows.
+//! lupin 0.1.64 gave the block to the region too (wolf-interp#487). Its
+//! answer is pinned for that release alone: 0.1.65 answers the rows, but for
+//! the two that use what `memset` returns, which it has no value for.
 
 mod lane_exit;
 
@@ -39,13 +40,22 @@ enum Lupin {
     Same,
     /// This answer from 0.1.64, and the row's own from any other release.
     Pinned(Said),
-    /// A refusal that says this, or the row's own answer.
-    Refuses(&'static str),
+    /// A refusal that says one of these, or the row's own answer.
+    Refuses(&'static [&'static str]),
 }
 
 /// The program reaches a region's own memory through `r as *u8`, a cast that
 /// lupin 0.1.64 does not have.
-const REGION_CAST: Lupin = Lupin::Refuses("a `*T` cast takes a raw pointer or an integer address");
+const REGION_CAST: Lupin = Lupin::Refuses(&[NO_CAST]);
+const NO_CAST: &str = "a `*T` cast takes a raw pointer or an integer address";
+
+/// The program also uses the pointer that `memset` answers. lupin 0.1.65 has
+/// the cast, but its `memset` answers `()`, and it refuses the use by name.
+const MEMSET_ANSWER: Lupin = Lupin::Refuses(&[
+    NO_CAST,
+    "`borrow r from ptr` launders a *raw pointer*, got ()",
+    "() cannot be indexed by i32",
+]);
 
 fn program(case: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -108,7 +118,7 @@ fn run(case: &str, machines: &[&str], want: &Said, lupin_says: &Lupin) {
         eprintln!("c_block: {case} on {machine}: {got:?}");
         if machine == "lupin"
             && got.verdict == "unsupported"
-            && matches!(lupin_says, Lupin::Refuses(why) if field("x-unsupported").contains(*why))
+            && matches!(lupin_says, Lupin::Refuses(why) if why.iter().any(|w| field("x-unsupported").contains(w)))
         {
             continue;
         }
@@ -266,13 +276,13 @@ fn a_pointer_c_returns_keeps_the_owner_of_what_it_points_into() {
         "returned",
         CHECKED,
         &said("exit(0)", "", "10\n"),
-        &REGION_CAST,
+        &MEMSET_ANSWER,
     );
     run(
         "returned_dead",
         CHECKED,
         &said("ub(mem.ub)", "P4", ""),
-        &REGION_CAST,
+        &MEMSET_ANSWER,
     );
 }
 
