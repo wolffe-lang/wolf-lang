@@ -479,6 +479,7 @@
     "os.editor.calls.note": "11-os.md",
     "os.env.argv": "11-os.md",
     "os.env.bytes": "11-os.md",
+    "os.env.get": "11-os.md",
     "os.env.unset": "11-os.md",
     "os.fs": "11-os.md",
     "os.fs.access": "11-os.md",
