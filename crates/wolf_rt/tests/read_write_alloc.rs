@@ -37,6 +37,7 @@ thread_local! {
     static FREES: Cell<usize> = const { Cell::new(0) };
     static BIG_ALLOCS: Cell<usize> = const { Cell::new(0) };
     static BIG_FREES: Cell<usize> = const { Cell::new(0) };
+    static BYTES: Cell<usize> = const { Cell::new(0) };
 }
 
 /// A host block at least this large is a BUFFER (a read's staging
@@ -51,9 +52,17 @@ fn bump(c: &'static std::thread::LocalKey<Cell<usize>>) {
     }
 }
 
+/// The bytes one call asked for, a grown block at its new size.
+fn asked(n: usize) {
+    if ARMED.try_with(Cell::get).unwrap_or(false) {
+        let _ = BYTES.try_with(|c| c.set(c.get() + n));
+    }
+}
+
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         bump(&ALLOCS);
+        asked(l.size());
         if l.size() >= BIG {
             bump(&BIG_ALLOCS);
         }
@@ -61,6 +70,7 @@ unsafe impl GlobalAlloc for Counting {
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         bump(&ZEROED);
+        asked(l.size());
         if l.size() >= BIG {
             bump(&BIG_ALLOCS);
         }
@@ -68,6 +78,7 @@ unsafe impl GlobalAlloc for Counting {
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         bump(&REALLOCS);
+        asked(n);
         unsafe { System.realloc(p, l, n) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
@@ -93,6 +104,7 @@ struct Counts {
 }
 
 fn reset() {
+    BYTES.with(|c| c.set(0));
     for c in [&ALLOCS, &ZEROED, &REALLOCS, &FREES, &BIG_ALLOCS, &BIG_FREES] {
         c.with(|c| c.set(0));
     }
@@ -188,7 +200,7 @@ fn add(a: Counts, b: Counts) -> Counts {
 
 use wolf_rt::fs::{
     __wolf_rt_fs_close, __wolf_rt_fs_open, __wolf_rt_fs_read_at, __wolf_rt_fs_read_chunk,
-    __wolf_rt_fs_seek,
+    __wolf_rt_fs_seek, __wolf_rt_fs_write_bytes, __wolf_rt_fs_write_chunk,
 };
 use wolf_rt::list::{__wolf_rt_list32_new, __wolf_rt_list32_push};
 use wolf_rt::net::{
@@ -309,6 +321,50 @@ fn a_file_read_allocates_no_buffer() {
 }
 
 // -------------------------------------------------------------- writes --
+
+/// A `List[byte]` of 1 MiB goes to the host from where it lies:
+/// `fs_write_bytes` and `fs_write_chunk` ask for a path's few bytes, never
+/// for a second copy of the list.
+fn written_in_place(what: &str, write: impl FnOnce(&str, i64) -> i64) {
+    const MIB: usize = 1 << 20;
+    let dir = std::env::temp_dir().join(format!("wolf-rt-{what}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("list.bin");
+    let bytes: Vec<u8> = (0..MIB).map(|i| (i % 251) as u8).collect();
+    let list = byte_list(&bytes);
+    let code = write(path.to_str().unwrap(), list);
+    let asked = BYTES.with(Cell::get);
+    assert_eq!(code, 0, "{what}");
+    assert!(
+        std::fs::read(&path).unwrap() == bytes,
+        "{what}: the file holds the list's bytes"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        asked < 64 * 1024,
+        "{what}: {asked} bytes asked of the host allocator to write a list of {MIB}"
+    );
+}
+
+#[test]
+fn a_whole_file_write_does_not_copy_the_list() {
+    written_in_place("fs_write_bytes", |path, list| {
+        let (pp, pl) = pair(path);
+        armed(|| unsafe { __wolf_rt_fs_write_bytes(pp, pl, list) }).0
+    });
+}
+
+#[test]
+fn a_chunk_write_does_not_copy_the_list() {
+    written_in_place("fs_write_chunk", |path, list| {
+        let (pp, pl) = pair(path);
+        let fd = unsafe { __wolf_rt_fs_open(pp, pl, 1) };
+        assert!(fd >= 0, "open: {fd}");
+        let (code, _) = armed(|| unsafe { __wolf_rt_fs_write_chunk(fd, list) });
+        assert_eq!(__wolf_rt_fs_close(fd), 0, "close");
+        code
+    });
+}
 
 /// `net_writev_head` with lobo's response shape: a `str` head and a
 /// one-part body. The gather is a few words a part; it is not worth a

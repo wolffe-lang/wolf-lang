@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`fs_write_text` and `fs_write_bytes` answer `io` when the host refuses
+  to close the file** (`[os.fs.error]`). Some file systems, network ones
+  above all, report a failed write only there. Both calls dropped that
+  answer, so **a write that used to read as success can now answer `io`**;
+  `os_error()` says why. `fs_close` has answered this way since 0.2.48.
+  Windows still drops it.
+- **`fs_write_bytes` and `fs_write_chunk` no longer copy the list before
+  they write it.** Writing a list of 1 MiB asked for another 1 MiB.
 - **If your program reads a variable or a file with `env_get` or
   `fs_read_text` inside a `region` block and keeps the text after the block,
   it no longer compiles: write `kept = copy (text)` where you store it

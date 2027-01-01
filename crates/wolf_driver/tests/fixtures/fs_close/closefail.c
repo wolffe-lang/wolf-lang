@@ -2,8 +2,8 @@
  * wolf-lang#1399 (`[os.fs.error]`): a close the host refuses, written for
  * this gate. Loaded into ONE program the test started (LD_PRELOAD on
  * linux, DYLD_INSERT_LIBRARIES with dyld's interposing on macOS), it lets
- * every close through but the FIRST of a descriptor whose file's path ends
- * in "closefail.dat". That close is MADE (the descriptor is gone, as
+ * every close through but the FIRST (CLOSEFAIL_TIMES: the first N) of a
+ * descriptor whose file's path ends in "closefail.dat". That close is MADE (the descriptor is gone, as
  * close(2) leaves it on every answer but EINTR) and then answered -1 with
  * errno EIO: the delayed write-back failure a network file system reports
  * at close. Later closes of the file pass (the program reads it back, and
@@ -12,7 +12,7 @@
  * watched.
  *
  * CLOSEFAIL_LOG, when set, names a file that gets one line per refused
- * close (one per process):
+ * close:
  *
  *   refused <path>
  */
@@ -33,8 +33,13 @@
 
 static const char SUFFIX[] = "closefail.dat";
 
-/* Set once the one close has been refused. */
+/* The closes refused so far. */
 static int refused;
+
+static int times(void) {
+    const char *n = getenv("CLOSEFAIL_TIMES");
+    return n == NULL || *n == '\0' ? 1 : atoi(n);
+}
 
 /* The path of the file behind `fd`, or 0 when the host names none. */
 static int path_of(int fd, char *path, size_t cap) {
@@ -97,7 +102,8 @@ int close(int fd)
     }
     int rc = real_close(fd);
 #endif
-    if (!target || rc != 0 || __atomic_exchange_n(&refused, 1, __ATOMIC_SEQ_CST)) return rc;
+    if (!target || rc != 0 || __atomic_fetch_add(&refused, 1, __ATOMIC_SEQ_CST) >= times())
+        return rc;
     note(path);
     errno = EIO;
     return -1;

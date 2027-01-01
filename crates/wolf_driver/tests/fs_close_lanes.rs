@@ -8,6 +8,11 @@
 //! interposing on macOS) makes the first close of `closefail.dat` and then
 //! answers it `EIO`; `close_rows.lu` prints what each close answered.
 //!
+//! `fs_write_text` and `fs_write_bytes` close a file of their own, and threw
+//! the answer away in the same way: `write_close_rows.lu` and
+//! `write_short_rows.lu`. The close is real and the refusal is the shim's: no
+//! file system here refuses one.
+//!
 //! The rows run on the checked machine (the `wolf` process under
 //! `conform-run`, whose own close the shim refuses) and as native and
 //! release binaries, each once without the shim (every close `ok`) and
@@ -176,19 +181,44 @@ const CLEAN: &str = "failing close: ok errno=0\n\
                      std close: io errno=0\n\
                      kept: abc\n";
 
-/// wolf-lang#1399: a close the host refuses is `io` with the host's number
-/// in `os_error()` on the checked machine, native and release; the handle
-/// leaves the table anyway (a second close is `io` with no number), a
-/// close the host accepts is `ok`, and a standard stream is never closed.
-/// The shim refuses exactly one close per run, so the red before the fix is
-/// the machine throwing the host's answer away, never a close not made.
-#[test]
-fn a_close_the_host_refuses_is_io_on_every_machine() {
-    let dir = scratch("refused");
+/// Files past [`LIMIT`] are refused with `EFBIG`, in the child only: the
+/// signal that would end it instead is ignored.
+fn limit_files(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: setrlimit and signal are async-signal-safe, and nothing else
+    // runs between the fork and the exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            let limit = libc::rlimit {
+                rlim_cur: LIMIT as libc::rlim_t,
+                rlim_max: LIMIT as libc::rlim_t,
+            };
+            if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0
+                || libc::signal(libc::SIGXFSZ, libc::SIG_IGN) == libc::SIG_ERR
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
+/// The largest file a limited run may write.
+const LIMIT: u64 = 16 * 1024;
+
+/// What one run printed: the machine, whether the shim was loaded, the
+/// closes it refused, the output.
+type Run = (String, bool, usize, String);
+
+/// `program` on the checked machine, native and release, each without the
+/// shim and with it refusing the first `times` closes. `limited` runs may
+/// write no file past [`LIMIT`]. Empty where no C compiler builds the shim.
+fn every_run(test: &str, program: &str, times: usize, limited: bool) -> Vec<Run> {
+    let dir = scratch(test);
     let Some((shim, var)) = build_shim(&dir) else {
-        return;
+        return Vec::new();
     };
-    let entry = fixture("close_rows.lu");
+    let entry = fixture(program);
     let mut machines: Vec<(String, Vec<String>)> = vec![(
         "checked".into(),
         vec![
@@ -217,7 +247,11 @@ fn a_close_the_host_refuses_is_io_on_every_machine() {
             cmd.args(&argv[1..])
                 .env_remove("LD_PRELOAD")
                 .env_remove("DYLD_INSERT_LIBRARIES")
-                .env("CLOSEFAIL_LOG", &log);
+                .env("CLOSEFAIL_LOG", &log)
+                .env("CLOSEFAIL_TIMES", times.to_string());
+            if limited {
+                limit_files(&mut cmd);
+            }
             if shimmed {
                 cmd.env(var, &shim);
             }
@@ -229,13 +263,23 @@ fn a_close_the_host_refuses_is_io_on_every_machine() {
                 .filter(|l| l.starts_with("refused ") && l.ends_with("closefail.dat"))
                 .count();
             report(&format!(
-                "REPORT fs_close {machine} shim={shimmed}: refusals={refusals} {got:?}"
+                "REPORT {program} {machine} shim={shimmed}: refusals={refusals} {got:?}"
             ));
             seen.push((machine.clone(), shimmed, refusals, got));
         }
     }
-    for (machine, shimmed, refusals, got) in &seen {
-        let (want, want_refusals) = if *shimmed { (REFUSED, 1) } else { (CLEAN, 0) };
+    seen
+}
+
+/// Every run refused `times` closes with the shim and none without it, and
+/// printed `refused` or `clean`.
+fn judge(seen: &[Run], times: usize, refused: &str, clean: &str) {
+    for (machine, shimmed, refusals, got) in seen {
+        let (want, want_refusals) = if *shimmed {
+            (refused, times)
+        } else {
+            (clean, 0)
+        };
         assert_eq!(
             *refusals, want_refusals,
             "the shim's refusals on the {machine} machine (shim={shimmed})"
@@ -245,4 +289,48 @@ fn a_close_the_host_refuses_is_io_on_every_machine() {
             "the {machine} machine's closes (shim={shimmed}); every run: {seen:?}"
         );
     }
+}
+
+/// wolf-lang#1399: a close the host refuses is `io` with the host's number
+/// in `os_error()` on the checked machine, native and release; the handle
+/// leaves the table anyway (a second close is `io` with no number), a
+/// close the host accepts is `ok`, and a standard stream is never closed.
+/// The shim refuses exactly one close per run, so the red before the fix is
+/// the machine throwing the host's answer away, never a close not made.
+#[test]
+fn a_close_the_host_refuses_is_io_on_every_machine() {
+    judge(
+        &every_run("refused", "close_rows.lu", 1, false),
+        1,
+        REFUSED,
+        CLEAN,
+    );
+}
+
+/// A whole-file write whose close the host refuses is `io` with the host's
+/// number, for `fs_write_text` and `fs_write_bytes` alike, and leaves no
+/// descriptor open. A refused open keeps its own number.
+#[test]
+fn a_write_refused_at_the_close_is_io_on_every_machine() {
+    let rest = "left open: 0\none held: 1\nplain: ok errno=0\n\
+                directory: io errno=21\nkept: abc defg\n";
+    judge(
+        &every_run("write_refused", "write_close_rows.lu", 2, false),
+        2,
+        &format!("text: io errno=5\nbytes: io errno=5\n{rest}"),
+        &format!("text: ok errno=0\nbytes: ok errno=0\n{rest}"),
+    );
+}
+
+/// The earlier refusal wins: a write stopped part way answers `EFBIG` (27
+/// on linux and macOS) whether or not the close is refused after it.
+#[test]
+fn a_short_write_keeps_its_answer_when_the_close_is_refused_too() {
+    let want = "text: io errno=27\nbytes: io errno=27\nwritten: 16384 16384\n";
+    judge(
+        &every_run("write_short", "write_short_rows.lu", 2, true),
+        2,
+        want,
+        want,
+    );
 }

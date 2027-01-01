@@ -257,21 +257,6 @@ fn unix_ms(t: SystemTime) -> Option<i64> {
     }
 }
 
-/// Read a `List[byte]` header as bytes, or `None` when the header's
-/// element width is not one — the caller reports [`fs_code::INVALID`].
-/// Since wolf-lang#236 (wolf-lang#231) the consumers are typed `List[byte]`, so
-/// an out-of-range element is unconstructible and the only `invalid` a
-/// direct FFI caller can earn is a list of the wrong width (the `e794ea7`
-/// byte source's refusal, with a write's spelling of the answer:
-/// writing is not decoding, so `utf8` would be a lie).
-///
-/// # Safety
-///
-/// `hdr` must be a live list header.
-pub(crate) unsafe fn byte_elems(hdr: i64) -> Option<Vec<u8>> {
-    unsafe { crate::list::u8_elems(hdr) }.map(<[u8]>::to_vec)
-}
-
 /// Materialize `bytes` as a `List[byte]` — one buffer at exact
 /// capacity ([`crate::list::from_bytes`]) — and write its header
 /// through `out`.
@@ -385,9 +370,29 @@ pub unsafe extern "C" fn __wolf_rt_fs_write_text(pp: i64, pl: i64, cp: i64, cl: 
 unsafe fn fs_write_text_waits(pp: i64, pl: i64, cp: i64, cl: i64) -> i64 {
     os_error_clear();
     let (path, contents) = unsafe { (view(pp, pl), view(cp, cl)) };
-    match std::fs::write(path, contents.as_bytes()) {
-        Err(e) => code_of(&e),
+    write_whole(path, contents.as_bytes())
+}
+
+/// The whole of a file: create or empty it, write `bytes`, close it
+/// (`[os.fs.error]`). The close is the host's own, made once; a refusal
+/// there is `io` with the host's number, whatever the number. An earlier
+/// refusal keeps its answer, and the file is closed all the same.
+fn write_whole(path: &str, bytes: &[u8]) -> i64 {
+    let mut file = match File::create(path) {
+        Ok(f) => f,
+        Err(e) => return code_of(&e),
+    };
+    let wrote = file.write_all(bytes);
+    let closed = close_file(file);
+    if let Err(e) = wrote {
+        return code_of(&e);
+    }
+    match closed {
         Ok(()) => fs_code::OK,
+        Err(e) => {
+            os_error_record(&e);
+            fs_code::IO
+        }
     }
 }
 
@@ -808,13 +813,12 @@ pub unsafe extern "C" fn __wolf_rt_fs_write_bytes(pp: i64, pl: i64, hdr: i64) ->
 unsafe fn fs_write_bytes_waits(pp: i64, pl: i64, hdr: i64) -> i64 {
     os_error_clear();
     let path = unsafe { view(pp, pl) };
-    let Some(bytes) = (unsafe { byte_elems(hdr) }) else {
+    // The list is written from where it lies: its header is live and
+    // unchanged for the call.
+    let Some(bytes) = (unsafe { crate::list::u8_elems(hdr) }) else {
         return fs_code::INVALID;
     };
-    match std::fs::write(path, &bytes) {
-        Err(e) => code_of(&e),
-        Ok(()) => fs_code::OK,
-    }
+    write_whole(path, bytes)
 }
 
 /// `fs_read_chunk(fd, max) -> List[byte] ! {eof, io}` — the byte twin
@@ -903,12 +907,12 @@ pub unsafe extern "C" fn __wolf_rt_fs_write_chunk(fd: i64, hdr: i64) -> i64 {
 /// leaves in the shim, not here (wolf-lang#1641).
 unsafe fn fs_write_chunk_waits(fd: i64, hdr: i64) -> i64 {
     os_error_clear();
-    let Some(bytes) = (unsafe { byte_elems(hdr) }) else {
+    let Some(bytes) = (unsafe { crate::list::u8_elems(hdr) }) else {
         return fs_code::INVALID;
     };
     // wolf-lang#627 (#405, `[os.fs.std]`): 0, 1 and 2 write the descriptor itself.
     if is_std(fd) {
-        return match std_write(fd, &bytes) {
+        return match std_write(fd, bytes) {
             None => fs_code::IO,
             Some(Err(e)) => code_of(&e),
             Some(Ok(())) => fs_code::OK,
@@ -918,7 +922,7 @@ unsafe fn fs_write_chunk_waits(fd: i64, hdr: i64) -> i64 {
     let Some(f) = files.get_mut(fd) else {
         return fs_code::IO;
     };
-    match f.write_all(&bytes) {
+    match f.write_all(bytes) {
         Err(e) => code_of(&e),
         Ok(()) => fs_code::OK,
     }
@@ -2908,6 +2912,77 @@ mod tests {
             assert_eq!(__wolf_rt_fs_close(fb), fs_code::IO, "then a double close");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    thread_local! {
+        /// The number the next refused closes answer, and how many were made.
+        static REFUSAL: std::cell::Cell<(i32, usize)> = const { std::cell::Cell::new((0, 0)) };
+    }
+
+    /// `f`'s answer with every close on this thread made and then refused
+    /// with `errno`: (code, `os_error()`, closes).
+    #[cfg(unix)]
+    fn refusing_closes(errno: i32, f: impl FnOnce() -> i64) -> (i64, i64, usize) {
+        fn refuse(fd: std::os::fd::RawFd) -> std::io::Result<()> {
+            let (errno, made) = REFUSAL.with(std::cell::Cell::get);
+            REFUSAL.with(|c| c.set((errno, made + 1)));
+            // SAFETY: the descriptor the runtime gave up, closed here once.
+            unsafe { libc::close(fd) };
+            Err(std::io::Error::from_raw_os_error(errno))
+        }
+        REFUSAL.with(|c| c.set((errno, 0)));
+        close_adapter::set(Some(refuse));
+        let code = f();
+        close_adapter::set(None);
+        let made = REFUSAL.with(std::cell::Cell::get).1;
+        (code, __wolf_rt_os_error(), made)
+    }
+
+    /// A whole-file write the host refuses only at the close is `io` with the
+    /// host's number, one that reads as `denied` elsewhere included: the file
+    /// was open and written. The close is made once.
+    #[cfg(unix)]
+    #[test]
+    fn a_write_answers_the_refused_close() {
+        let dir = scratch("write-close");
+        let path = dir.join("written").display().to_string();
+        let (pp, pl) = pair_of(&path);
+        let (sp, sl) = pair_of("bytes");
+        let list = crate::list::from_bytes(b"bytes") as i64;
+        for errno in [libc::EIO, libc::EDQUOT, libc::EACCES] {
+            let want = (fs_code::IO, i64::from(errno), 1);
+            let text =
+                refusing_closes(errno, || unsafe { __wolf_rt_fs_write_text(pp, pl, sp, sl) });
+            assert_eq!(text, want, "fs_write_text, a close refused with {errno}");
+            let bytes =
+                refusing_closes(errno, || unsafe { __wolf_rt_fs_write_bytes(pp, pl, list) });
+            assert_eq!(bytes, want, "fs_write_bytes, a close refused with {errno}");
+            assert_eq!(std::fs::read(&path).expect("the file"), b"bytes");
+        }
+        let clean = unsafe { __wolf_rt_fs_write_bytes(pp, pl, list) };
+        assert_eq!((clean, __wolf_rt_os_error()), (fs_code::OK, 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The earlier refusal wins: `/dev/full` refuses the write, and the
+    /// refused close after it changes neither the row nor the number. An open
+    /// that was refused has nothing to close.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_refused_write_keeps_its_number_past_a_refused_close() {
+        let (pp, pl) = pair_of("/dev/full");
+        let (np, nl) = pair_of("no such directory/file");
+        let list = crate::list::from_bytes(b"bytes") as i64;
+        let full = (fs_code::IO, i64::from(libc::ENOSPC), 1);
+        let none = (fs_code::NOT_FOUND, i64::from(libc::ENOENT), 0);
+        let write = |p, l| {
+            refusing_closes(libc::EIO, || unsafe {
+                __wolf_rt_fs_write_bytes(p, l, list)
+            })
+        };
+        assert_eq!(write(pp, pl), full);
+        assert_eq!(write(np, nl), none);
     }
 
     #[test]
