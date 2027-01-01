@@ -44,13 +44,15 @@ fn run(case: &str, verdict: &str, stdout: &str) {
             continue;
         }
         // Unlike os_name and os_arch, this one still charges the current
-        // region in lupin 0.1.64. Do not carry the exception to a new pin.
-        let (verdict, stdout) =
-            if case == "error" && machine == "lupin" && rec["impl_version"] == "0.1.64" {
-                ("trap(alloc-contract)", "")
-            } else {
-                (verdict, stdout)
-            };
+        // region in lupin 0.1.64 and 0.1.65. Do not carry the exception to a new pin.
+        let (verdict, stdout) = if case == "error"
+            && machine == "lupin"
+            && (rec["impl_version"] == "0.1.64" || rec["impl_version"] == "0.1.65")
+        {
+            ("trap(alloc-contract)", "")
+        } else {
+            (verdict, stdout)
+        };
         if rec["verdict"] != verdict || rec["stdout_inline"].as_str().unwrap_or_default() != stdout
         {
             wrong.push(format!("{machine} wanted {verdict} {stdout:?}, got {rec}"));

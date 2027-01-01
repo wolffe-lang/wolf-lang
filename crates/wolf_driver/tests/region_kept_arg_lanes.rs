@@ -152,10 +152,27 @@ const RULED_LUPIN: &str = "trap(region-fault)";
 // r44: so does the 0.1.61 candidate at a10cbe5.
 // r45: and the 0.1.62 candidate at 72eff3c.
 // Published 0.1.63 at 2becebc and 0.1.64 at 2c8aa5e.
+// 0.1.65 at d741299 traps on four of the seven; see `LUPIN_MISSES_MAP_KEYS`.
 const LUPIN_MISSES_LIST_ELEMENTS: &[&str] = &[
     "0.1.50", "0.1.51", "0.1.52", "0.1.53", "0.1.54", "0.1.55", "0.1.56", "0.1.57", "0.1.58",
     "0.1.59", "0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64",
 ];
+
+/// 0.1.65 at `d741299` checks a list's elements, and still misses a `str` that
+/// a map keeps as a key or hands out in `pairs()`: these three fixtures run to
+/// `exit(0)` there (wolf-interp#232).
+const LUPIN_MISSES_MAP_KEYS: (&str, &[&str]) =
+    ("0.1.65", &["map_pairs", "map_key_store", "map_key_no_in"]);
+
+/// Whether the lupin `version` is pinned at `exit(0)` on the fixture `entry`.
+fn lupin_misses(version: &str, entry: &Path) -> bool {
+    let (release, rows) = LUPIN_MISSES_MAP_KEYS;
+    LUPIN_MISSES_LIST_ELEMENTS.contains(&version)
+        || version == release
+            && rows
+                .iter()
+                .any(|r| entry.ends_with(Path::new(r).join("main.lu")))
+}
 
 fn base_version(v: &str) -> &str {
     v.split('+').next().unwrap_or(v)
@@ -202,7 +219,7 @@ fn refused_everywhere(entry: &Path) {
 fn refused_and_lupin_pinned(entry: &Path) {
     refused_by_the_compiler(entry);
     if let Some(lupin) = lupin_says(entry) {
-        if LUPIN_MISSES_LIST_ELEMENTS.contains(&base_version(&lupin.version)) {
+        if lupin_misses(base_version(&lupin.version), entry) {
             // The release answers `exit(0)`, exactly. A dev build of
             // the pinned version may already carry the fix and trap.
             let release = lupin.version == base_version(&lupin.version);

@@ -114,8 +114,19 @@ fn refused(case: &str) {
     row(case, "fail(E1010) [] E1010", |_| FAULT.to_string());
 }
 
-/// Refused by wolf; lupin 0.1.64 runs the program to `answer`, and any other
-/// release must trap.
+/// Refused by wolf; lupin 0.1.64 and 0.1.65 run the program to `answer`, and
+/// any other release must trap.
+fn refused_unseen_by_lupin_0_1_65(case: &str, answer: &str) {
+    row(case, "fail(E1010) [] E1010", |version| {
+        if version == "0.1.64" || version == "0.1.65" {
+            format!("exit(0) [{answer}]")
+        } else {
+            FAULT.to_string()
+        }
+    });
+}
+
+/// The same, where 0.1.65 traps too.
 fn refused_unseen_by_lupin_0_1_64(case: &str, answer: &str) {
     row(case, "fail(E1010) [] E1010", |version| {
         if version == "0.1.64" {
@@ -156,10 +167,10 @@ fn a_call_that_takes_the_result_hands_the_region_s_data_on() {
     refused("carried_take");
 }
 
-/// lupin 0.1.64 does not trap on a list read out of a list.
+/// lupin 0.1.64 and 0.1.65 do not trap on a list read out of a list.
 #[test]
 fn a_list_the_result_is_pushed_into_holds_the_region_s_data() {
-    refused_unseen_by_lupin_0_1_64("carried_push", "500");
+    refused_unseen_by_lupin_0_1_65("carried_push", "500");
 }
 
 #[test]
@@ -198,17 +209,17 @@ fn an_error_s_payload_stays_in_the_region() {
     refused("error_payload");
 }
 
-/// lupin 0.1.64 keeps a region temporary, so nothing it reads is gone.
+/// lupin 0.1.64 and 0.1.65 keep a region temporary, so nothing it reads is gone.
 #[test]
 fn a_region_temporary_s_data_does_not_leave_the_call() {
-    refused_unseen_by_lupin_0_1_64("temporary", "500");
+    refused_unseen_by_lupin_0_1_65("temporary", "500");
 }
 
-/// lupin 0.1.64 makes the copy in the region of its original.
+/// lupin 0.1.64 and 0.1.65 make the copy in the region of its original.
 #[test]
 fn a_copy_of_the_result_stays_legal() {
     row("copied", "exit(0) [500]", |version| {
-        if version == "0.1.64" {
+        if version == "0.1.64" || version == "0.1.65" {
             FAULT.to_string()
         } else {
             "exit(0) [500]".to_string()
