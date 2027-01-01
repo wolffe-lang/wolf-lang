@@ -46,12 +46,15 @@ installs the same two ways (`lupin`, `lupin-bin`).
 
 ## What runs today
 
-The current release is v0.2.50, under the codename wolfgang. See the
-[0.2.50 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.50.md)
-for faster release builds of large programs, cheaper program starts on
-Linux, safe kills and cancels inside `par`, `wolf build --static`, and the
-faults that are known. Wolf 0.2.50 pairs with lupin 0.1.64 and the same
-bundled standard library.
+The current release is v0.2.51, under the codename wolfgang. See the
+[0.2.51 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.51.md)
+for text from `env_get` and `fs_read_text` that is freed with its region,
+`u64_mul_wide`, C blocks with addresses of their own on the checked machine,
+and the faults that are known. Wolf 0.2.51 pairs with lupin 0.1.64 and the
+same bundled standard library.
+The [0.2.50 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.50.md)
+covers faster release builds of large programs, cheaper program starts on
+Linux, safe kills and cancels inside `par`, and `wolf build --static`.
 The [0.2.49 release note](https://github.com/wolffe-lang/wolf-lang/blob/trunk/docs/releases/0.2.49.md)
 covers nonblocking TCP connects, the checked machine’s shadow ledger and
 region lifetime changes.
