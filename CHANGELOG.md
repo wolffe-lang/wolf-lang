@@ -3,11 +3,11 @@
 ## Unreleased
 
 - **`env_get` of a name that holds `=` is `missing`** (wolf-lang#1502,
-  `[os.env.get]`). No variable can have such a name, but the runtime handed
-  it to the C library. With `A=B=C` in the environment, asking for `A=B`
+  `[os.env.get]`). `env_set` refuses such a name, but `env_get` handed it
+  to the C library. With `A=B=C` in the environment, asking for `A=B`
   answered `B=C` on macOS and `C` on Linux with glibc. A program that relied
-  on either answer now gets `missing`. An empty name and one with a NUL byte
-  were `missing` already, and the rule is now written down.
+  on either answer now gets `missing`. So does an empty name, or one with a
+  NUL byte, whatever the environment holds. The rule is now written down.
 - **If your program reads a variable or a file with `env_get` or
   `fs_read_text` inside a `region` block and keeps the text after the block,
   it no longer compiles: write `kept = copy (text)` where you store it

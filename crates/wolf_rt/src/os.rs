@@ -211,7 +211,7 @@ pub extern "C" fn __wolf_rt_env_args_bytes() -> i64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wolf_rt_env_get(np: i64, nl: i64, out: i64) -> i64 {
     let name = unsafe { view(np, nl) };
-    // `[os.env.get]`: a name no variable can have is `missing` before the
+    // `[os.env.get]`: a name `env_set` refuses is `missing` before the
     // host is asked. macOS's `getenv` reads `A=B` as `A`.
     if name.is_empty() || name.contains(['=', '\0']) {
         return 1;

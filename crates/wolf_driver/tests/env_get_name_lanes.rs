@@ -1,4 +1,4 @@
-//! `env_get` of a name no variable can have is `missing`, on every machine
+//! `env_get` of a name `env_set` refuses is `missing`, on every machine
 //! (`[os.env.get]`).
 //!
 //! The name used to reach the C library's `getenv` as written, and the C
