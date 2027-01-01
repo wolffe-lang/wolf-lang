@@ -11782,6 +11782,10 @@ impl<'t> Machine<'t> {
                 let Some(key) = str_arg(0) else {
                     return self.refuse("this os call shape", span);
                 };
+                // `[os.env.get]`: as the runtime, before the host.
+                if key.is_empty() || key.contains(['=', '\0']) {
+                    return Ok(tag("missing"));
+                }
                 match self.env_overlay.get(&key) {
                     Some(Some(v)) => {
                         let v = v.clone();
