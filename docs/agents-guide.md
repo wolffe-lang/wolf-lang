@@ -1,8 +1,8 @@
 # An agent's guide to writing good wolf
 
 This guide is for a model (or a person) about to write wolf. Read it before
-the first line. It is current at **wolf 0.2.50**, **lupin 0.1.64** and the
-standard library bundled in the 0.2.50 archive (wolf-std `20e8daba`). No
+the first line. It is current at **wolf 0.2.51**, **lupin 0.1.64** and the
+standard library bundled in the 0.2.51 archive (wolf-std `20e8daba`). No
 model has seen much wolf in training, so what you think you remember about
 it is probably a guess; this file is what the released toolchain actually
 does.
@@ -17,7 +17,7 @@ does.
   answer differently, and the header says how.
 - The check is [`agents-guide-check.sh`](agents-guide-check.sh) beside this
   file. Each release runs it with that release's archives before the tag,
-  and moves the version line above. At 0.2.49 it ran on macOS arm64.
+  and moves the version line above. At 0.2.50 it ran on macOS arm64.
   The archive check is required before each tag; the version line
   alone is not evidence that the new archive passed.
 
@@ -87,7 +87,8 @@ prevents it. They are written to be pasted into a brief.
 | `var k = 0` as an accumulator | `var k: int = 0`. An unannotated literal is `i32` and traps past 2^31. |
 | Returning or storing a parameter it was only lent | A parameter without a mode is `read`; returning or storing it is E1002. `copy` it, or declare it `take`. |
 | C operators and layout | Bitwise not is `!x` (`~x` is E0107). Braces open on the header line. A literal brace in a string is `{{` or `}}`. |
-| Two modules that each declare a `Shape` with methods, or a trait of one name | Give each type that has methods, and each trait, a name of its own across the program. At 0.2.50 the method or the default body of one module can run for the other, with a wrong answer and exit 0 (wolf-lang#1657, wolf-lang#1659). `use … as` does not help. |
+| Two modules that each declare a `Shape` with methods, or a trait of one name | Give each type that has methods, and each trait, a name of its own across the program. At 0.2.51 the method or the default body of one module can run for the other, with a wrong answer and exit 0 (wolf-lang#1657, wolf-lang#1659). `use … as` does not help. |
+| Two `impl` blocks for different arguments of one generic type, `impl Box[Meters]` and `impl Box[Feet]`, with a method of one name | Give the two methods different names. At 0.2.51 one block's method can run for both, with a wrong answer and exit 0 (wolf-lang#1679). |
 | A keyword as a field or function name | There are no raw identifiers; see [Names](#names) for the 50 keywords. |
 | A function with a `mut` parameter used as a value | Not yet compilable (wolf-lang#917). A table of handlers is an id per row and one `match`. |
 | Deep recursion over input | Parse and walk with explicit stacks. Native code traps `stack-overflow`; the checked machine and lupin stop far sooner. |
@@ -372,8 +373,9 @@ fn main() {
 
 `wolf prelude` prints the list your binary has (267 names at 0.2.45, and
 `--json` for a program to read). These 151 joined the prelude between 0.2.14
-and 0.2.45, twelve of them in 0.2.45; none left. If code you are reading
-defines one of them itself, it was written for an older pin.
+and 0.2.45, twelve of them in 0.2.45; none left. `u64_mul_wide` joined in
+0.2.51. If code you are reading defines one of them itself, it was written
+for an older pin.
 
 <!-- prelude-since:begin -->
 - Types and intrinsics: `Proc` `Scope` `VaList` `align_of` `offset_of`
@@ -696,7 +698,8 @@ leave a region block normally.
 A value allocated in a region may not outlive it: returning it, sending it
 or storing it outside is E1010. That includes every built `str` (an
 interpolation with a hole, `+`, `upper`, `lower`, `repeat`, `replace`,
-`str_from_utf8`), and an error payload built inside the block that a `?`
+`str_from_utf8`), since 0.2.51 the text that `env_get` and `fs_read_text`
+answer, and an error payload built inside the block that a `?`
 carries out of it (since 0.2.41): make the call before the block, or handle
 the error inside it and raise one built outside.
 
@@ -731,6 +734,36 @@ fn main() {
 
 ```output
 n=3
+```
+
+To keep one text and free the rest, `copy` it where it is stored. A call with
+an `else` goes inside the parentheses as a whole. Without the `copy` this is
+E1010 since 0.2.51, and lupin 0.1.64 runs it:
+
+```wolf
+fn main() -> !int {
+    env_set("GUIDE_NAME", "wolf")?
+    var kept = ""
+    region scratch {
+        kept = copy (env_get("GUIDE_NAME") else "?")
+    }
+    print(kept)
+    0
+}
+```
+
+```output
+wolf
+```
+
+```wolf expect=fail:E1010 lupin=exit:0
+fn main() {
+    var kept = ""
+    region scratch {
+        kept = env_get("GUIDE_NAME") else "?"
+    }
+    print(kept)
+}
 ```
 
 A call may keep what it is handed, so passing a region's value to a call
@@ -1041,6 +1074,22 @@ fn main() {
     let h: wrapping[u64] = 18446744073709551615
     print("{h as int}")
 }
+```
+
+`wrapping[u64]` keeps the low half of a product. Since 0.2.51
+`u64_mul_wide(a, b)` answers both halves, the low one first; do not split the
+numbers by hand. lupin 0.1.64 does not know it:
+
+```wolf lupin=unsupported
+fn main() {
+    let a: wrapping[u64] = 18446744073709551615
+    let (low, high) = u64_mul_wide(a, 10)
+    print("{low} {high}")
+}
+```
+
+```output
+18446744073709551606 9
 ```
 
 Bitwise not is `!` on an integer, at the operand's own width, and `e & !m`
