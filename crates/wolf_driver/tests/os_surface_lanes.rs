@@ -36,7 +36,7 @@
 //!
 //! **lupin 0.1.58 and 0.1.59** predate every new name: each is pinned
 //! here by version, exactly as measured ("does not resolve"). **lupin
-//! 0.1.60 through 0.1.64** resolve the five names, check their
+//! 0.1.60 through 0.1.65** resolve the five names, check their
 //! shapes and decline each by name; they are pinned by version too, as
 //! measured. A newer lupin is held
 //! to the mirror (tracked in wolf-interp issue 315).
@@ -69,8 +69,9 @@ const PRE_MIRROR_LUPIN: &[&str] = &["0.1.58", "0.1.59"];
 /// shapes and then decline each by name (wolf-interp#315 still open),
 /// measured on the 0.1.60 candidate at its release head `17bd522`; r44: and
 /// on the 0.1.61 candidate at `a10cbe5`; r45: and on the 0.1.62 candidate at
-/// `72eff3c`; and on published 0.1.63 at `2becebc` and 0.1.64 at `2c8aa5e`.
-const DECLINED_LUPIN: &[&str] = &["0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64"];
+/// `72eff3c`; and on published 0.1.63 at `2becebc`, 0.1.64 at `2c8aa5e` and
+/// 0.1.65 at `d741299`.
+const DECLINED_LUPIN: &[&str] = &["0.1.60", "0.1.61", "0.1.62", "0.1.63", "0.1.64", "0.1.65"];
 
 /// The rows such a release does not decline on windows: every call in them
 /// that could reach a host is `unsupported` there on every machine, and

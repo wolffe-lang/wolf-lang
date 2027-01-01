@@ -529,7 +529,7 @@ fn a_programs_own_listener_is_not_adopted() {
 }
 
 /// The lupin releases that predate the mirror of these two names.
-const PRE_MIRROR_LUPIN: &[&str] = &["0.1.63", "0.1.64"];
+const PRE_MIRROR_LUPIN: &[&str] = &["0.1.63", "0.1.64", "0.1.65"];
 
 /// lupin on the pair's corpus row: a release before its mirror does not
 /// resolve the name; any other answers the row as every machine does.
