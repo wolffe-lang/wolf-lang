@@ -12,7 +12,7 @@
 //!   native lane only, hence this test.
 //! - lupin's column. lupin 0.1.63, the pairing when the method landed,
 //!   resolves no `copy_within`. 0.1.64 serves it, with three departures
-//!   from the headers pinned below. An unlisted release gets no exception.
+//!   from the headers pinned below, and 0.1.65 with two. An unlisted release gets no exception.
 //! - one move: a program scrolling a screen with one range copy imports the
 //!   runtime's block copy on both tiers, references it once per spelled
 //!   range copy (read against a control with two), and never the element
@@ -113,15 +113,16 @@ fn lupin(entry: &Path) -> Option<(String, Obs)> {
 }
 
 /// Measured on the published interpreters. At 0.1.63 the moved read
-/// traps before the missing method is reached. At 0.1.64 the iteration
-/// and move checks are dynamic (wolf's E1013 and E1001), and the struct
-/// witness overflows in its checksum, not the copy (wolf-interp#173).
+/// traps before the missing method is reached. At 0.1.64 and 0.1.65 the
+/// iteration and move checks are dynamic (wolf's E1013 and E1001). At 0.1.64
+/// the struct witness overflows in its checksum, not the copy
+/// (wolf-interp#173).
 /// None of these exceptions prints anything.
 fn lupin_exception(version: &str, row: &str) -> Option<&'static str> {
     match (version, row) {
-        ("0.1.63" | "0.1.64", "list_copy_within_moved") => Some("trap(use-after-move)"),
+        ("0.1.63" | "0.1.64" | "0.1.65", "list_copy_within_moved") => Some("trap(use-after-move)"),
         ("0.1.63", _) => Some("unsupported"),
-        ("0.1.64", "list_copy_within_iter") => Some("trap(exclusivity)"),
+        ("0.1.64" | "0.1.65", "list_copy_within_iter") => Some("trap(exclusivity)"),
         ("0.1.64", "list_copy_within_struct") => Some("trap(overflow)"),
         _ => None,
     }

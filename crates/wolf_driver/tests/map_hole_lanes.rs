@@ -1,6 +1,6 @@
 //! A Map anywhere in the rendered type is refused at the hole, before
 //! either neighbouring call can print. The reference interpreter still
-//! renders Maps at 0.1.64; keep that exception specific to the old pin.
+//! renders Maps at 0.1.64 and 0.1.65; keep that exception to those pins.
 mod lane_exit;
 
 use std::path::Path;
@@ -37,7 +37,10 @@ fn check(case: &str, old_rendering: &str) {
         assert!(out.status.success(), "{case} {machine}: {out:?}");
         let rec: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         eprintln!("READING {case} {machine} {rec}");
-        if case == "pairs" || (machine == "lupin" && rec["impl_version"] == "0.1.64") {
+        if case == "pairs"
+            || (machine == "lupin"
+                && (rec["impl_version"] == "0.1.64" || rec["impl_version"] == "0.1.65"))
+        {
             assert_eq!(rec["verdict"], "exit(0)", "{rec}");
             assert_eq!(rec["stdout_inline"], old_rendering, "{rec}");
         } else {

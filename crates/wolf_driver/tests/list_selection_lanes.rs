@@ -32,8 +32,10 @@ fn run(case: &str, verdict: &str, stdout: &str) {
         assert!(out.status.success(), "{case} {machine}: {out:?}");
         let rec: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         eprintln!("READING {case} {machine} {rec}");
-        // lupin 0.1.64 copies the receiver before evaluating a slice.
-        let (verdict, stdout) = if machine == "lupin" && rec["impl_version"] == "0.1.64" {
+        // lupin 0.1.64 and 0.1.65 copy the receiver before evaluating a slice.
+        let (verdict, stdout) = if machine == "lupin"
+            && (rec["impl_version"] == "0.1.64" || rec["impl_version"] == "0.1.65")
+        {
             match case {
                 "span" => ("exit(0)", "lo\nhi\n[1, 2, 3, 4]\n"),
                 "upper" => ("exit(0)", "lo\nhi\n[1, 2] [9, 8]\n"),
