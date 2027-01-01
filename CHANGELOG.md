@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`fs_read` and `fs_read_chunk` ask again when a signal interrupts the
+  read of an opened file** (wolf-lang#1503, `[os.fs.interrupt]`). They
+  answered `io`, with `EINTR` in `os_error()`. So did `fs_read`,
+  `fs_read_chunk` and `fs_copy_chunk` on standard input once `read_line`
+  had run, and `fs_copy_chunk` on the checked machine. A program meets the
+  difference only where a linked C library installs a handler that does not
+  restart calls. One that used the `io` to stop waiting now waits on:
+  `os_signal_wait_fd` is the wait that a signal ends.
 - **If your program reads a variable or a file with `env_get` or
   `fs_read_text` inside a `region` block and keeps the text after the block,
   it no longer compiles: write `kept = copy (text)` where you store it
