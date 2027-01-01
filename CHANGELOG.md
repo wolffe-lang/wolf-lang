@@ -21,7 +21,8 @@ library as 0.2.50, wolf-std `20e8daba`.
 - A module that declares its own `u64_mul_wide` keeps it and gets W0304,
   which `--deny-warnings` makes fatal.
 - The wrong answers of #1657 and #1659 are **not** repaired in this release,
-  though the 0.2.50 note announced that. They need two modules that give a
+  though the 0.2.50 note announced that. The repair comes first in the next
+  release. They need two modules that give a
   type with methods, or a trait, the same name. #1679 is a third case, inside
   one module: two `impl` blocks for different arguments of one generic type
   that define a method of the same name. The
