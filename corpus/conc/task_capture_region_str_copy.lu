@@ -10,17 +10,18 @@ fn main() -> !int {
         scope s {
             region r {
                 let word = "seven".repeat(40)
-                in outer { let kept = copy word
-                s.spawn(fn() {
-                    let _ = go.recv() else |_| { 0 }
-                    let _ = out.send(kept.starts_with("seven")) else |_| { }
-                })
+                in outer {
+                    let kept = copy word
+                    s.spawn(fn() {
+                        let _ = go.recv() else |_| { 0 }
+                        let _ = out.send(kept.starts_with("seven")) else |_| {}
+                    })
                 }
             }
             region q {
                 let other = "xxxxx".repeat(40)
                 print("{other.len}")
-                let _ = go.send(0) else |_| { }
+                let _ = go.send(0) else |_| {}
             }
         }
     }
