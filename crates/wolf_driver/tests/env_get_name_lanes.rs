@@ -32,7 +32,9 @@ fn source(case: &str, text: &str) -> PathBuf {
     file
 }
 
-fn build(file: &Path, release: bool) -> PathBuf {
+/// The program built for one tier, or `None` on a host the tier does not
+/// serve (`lane_exit` names and counts that skip, and fails any other).
+fn build(file: &Path, release: bool) -> Option<PathBuf> {
     let exe = file.with_file_name(match (release, cfg!(windows)) {
         (false, false) => "native",
         (true, false) => "release",
@@ -49,12 +51,16 @@ fn build(file: &Path, release: bool) -> PathBuf {
         cmd.arg("--release");
     }
     let out = cmd.output().expect("wolf build runs");
+    let tier = if release { "release" } else { "native" };
+    if lane_exit::skipped(&out, tier, "wolf build") {
+        return None;
+    }
     assert!(
         out.status.success(),
         "wolf build (release={release}): {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    exe
+    Some(exe)
 }
 
 /// What the checked machine prints for `file`.
@@ -146,12 +152,14 @@ fn checked_answers_missing() {
 
 #[test]
 fn native_answers_missing() {
-    let exe = build(&source("native", PROGRAM), false);
-    assert_eq!(printed(&exe), want());
+    if let Some(exe) = build(&source("native", PROGRAM), false) {
+        assert_eq!(printed(&exe), want());
+    }
 }
 
 #[test]
 fn release_answers_missing() {
-    let exe = build(&source("release", PROGRAM), true);
-    assert_eq!(printed(&exe), want());
+    if let Some(exe) = build(&source("release", PROGRAM), true) {
+        assert_eq!(printed(&exe), want());
+    }
 }
