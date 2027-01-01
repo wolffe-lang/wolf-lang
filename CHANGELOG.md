@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **If your program changes a list after a task or a closure captured it, while
+  that task may still run or that closure can still be called, it no longer
+  compiles: write after the `scope` or after the closure's last call, or let it
+  capture a `copy`** (#1520, #1551, `[conc.task.spawn]`, `[type.fn.value]`). The
+  error is E1002. Assigning an element, `push`, a `mut` lend and `take` all
+  count, and so does a map. For a task, the machines did not agree on what it
+  read. For a closure, the compiler already refused the write while the first
+  name was in use, and missed a second name, a closure that came back from a
+  function, and one that was sent on a channel. Reading is never refused, a
+  number a task captured is its own, and a list declared inside a loop is a new
+  one each turn. A function with more than 64 such loans compiles now; it ended
+  the compiler before (#1514).
 - **If a task captures a list or a string built in a `region` block that closes
   before the task's `scope` does, the program no longer compiles: open the
   region around the scope, or build the value again where it lasts**
