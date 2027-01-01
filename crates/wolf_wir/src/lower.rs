@@ -52,6 +52,7 @@ use wolf_ast::{
 };
 use wolf_mem::byteview::{Lend, Lender};
 use wolf_sema::check::{CallSig, CastKind, Dispatch};
+use wolf_sema::members::{Members, Owner, Subject};
 use wolf_sema::sig::{FnSig, ItemSig, Membrane, SigTables};
 use wolf_sema::types::{Prim, TyId, TyKind, TypeTable};
 use wolf_sema::{BodyResult, Fold, NotYet, Package, Typecheck, TypedBody};
@@ -69,6 +70,8 @@ type AssertionOperands = [(Value, TyId, Span); 2];
 
 /// Package-wide facts needed by every body and specialization.
 struct LoweringContext<'t> {
+    pkg: &'t Package,
+    members: Members<'t>,
     byteviews: Lender<'t>,
     /// Shared only within this unit's immutable signature universe; temporary
     /// specialization tables never become persistent cache identities.
@@ -244,6 +247,8 @@ fn lower_package_impl(
         region_moves: wolf_mem::region_moves(pkg, tc),
     });
     let lender = LoweringContext {
+        pkg,
+        members: tc.sigs.members(pkg),
         byteviews: Lender::new(pkg, &tc.sigs),
         debug_types: std::cell::RefCell::new(debug_types::Context::new()),
         assertion_details,
@@ -265,49 +270,24 @@ fn lower_package_impl(
                 (tb, &outcome.body),
             );
         } else if let Some(mi) = outcome.body.member {
-            // s94: method bodies join the worklist's map under the
-            // mangled `Type.method` name, so a generic method's
-            // instance can find its checked body the way a free fn's
-            // does. s95: trait-impl methods join under
-            // `Type.Trait.method`, and a trait's DEFAULT body joins
-            // under the trait's own `Trait.method` — one entry per
-            // method; the key's `Self` segment tells instances apart.
-            if let Some(imp) = tc
-                .sigs
-                .impls
-                .iter()
-                .find(|i| i.file == outcome.body.file && i.decl == outcome.body.decl)
-            {
-                if let Some(m) = imp.methods.iter().find(|m| m.member == mi)
-                    && let Some(tyname) = self_ty_key(&tc.sigs.table, imp.self_ty)
-                {
-                    let key = match &imp.trait_ref {
-                        Some(tr) => format!("{tyname}.{}.{}", tr.name, m.name),
-                        None => format!("{tyname}.{}", m.name),
+            // Definitions and specialization requests use the same resolved
+            // owner, never the source spelling of an impl or trait path.
+            let key = match lender.members.owner(&outcome.body) {
+                Some(Owner::Impl(imp)) => {
+                    let Some(m) = imp.methods.iter().find(|m| m.member == mi) else {
+                        continue;
                     };
-                    bodies.insert(key, (tb, &outcome.body));
+                    let Some(name) = impl_member_name(&tc.sigs, &lender.members, imp, m) else {
+                        continue;
+                    };
+                    name
                 }
-            } else {
-                let root = &pkg.files[outcome.body.file].parse.root;
-                if let Some(node) = root
-                    .nodes()
-                    .filter(|n| n.kind.is_item())
-                    .nth(outcome.body.decl)
-                    && node.kind == SyntaxKind::TraitDecl
-                    && let Some(tname) = wolf_ast::TraitDecl::cast(node).and_then(|t| t.name())
-                    && let Some(mnode) = node.nodes().filter(|n| n.kind.is_item()).nth(mi)
-                    && mnode.kind == SyntaxKind::FnDecl
-                    && let Some(mtok) = wolf_ast::FnDecl::cast(mnode).and_then(|d| d.name())
-                {
-                    let src = &pkg.files[outcome.body.file].raw.src;
-                    let tname = String::from_utf8_lossy(
-                        &src[tname.span.lo as usize..tname.span.hi as usize],
-                    );
-                    let mname =
-                        String::from_utf8_lossy(&src[mtok.span.lo as usize..mtok.span.hi as usize]);
-                    bodies.insert(format!("{tname}.{mname}"), (tb, &outcome.body));
+                Some(Owner::Default(tr, td)) if td.method(&outcome.body.name).is_some() => {
+                    member_name(&tc.sigs, None, Some(tr), &outcome.body.name)
                 }
-            }
+                _ => continue,
+            };
+            bodies.insert(key, (tb, &outcome.body));
         }
     }
     let mut sig_cache: HashMap<String, SigId> = HashMap::new();
@@ -540,13 +520,29 @@ fn spec_name(base: &str, key: &SpecKey) -> String {
     n
 }
 
-/// The canonical spelling of a type binding: sema's own renderer. This
-/// is what the KEY holds, so two bindings are the same instance exactly
-/// when sema would print them the same way.
 mod debug_types;
 
+/// Source display is deliberately shorter than instance identity.
 fn mono_spelling(table: &TypeTable, ty: TyId) -> String {
     wolf_sema::types::render(table, ty, &|_| Err("_"))
+}
+
+/// The punctuation squeeze used by old symbols is not injective on
+/// module paths. Encode qualified bindings in a disjoint digit-led segment;
+/// leave the old primitive and package-root spellings alone.
+fn instance_key(sigs: &SigTables, bound: &Bound) -> String {
+    use std::fmt::Write;
+    let mut scratch = TypeTable::new();
+    let t = thaw(bound, &mut scratch);
+    let (text, qualified) = scratch.instance_spelling(t, &sigs.module_names);
+    if !qualified {
+        return text;
+    }
+    let mut encoded = String::from("0q");
+    for b in text.bytes() {
+        write!(encoded, "{b:02x}").unwrap();
+    }
+    encoded
 }
 
 /// A type binding that has left its table (s93). Sema's `TyId`s are
@@ -838,109 +834,66 @@ fn lower_body(
             (node, fsig, qualify(sigs, body.module, &body.name))
         }
         Some(mi) => {
-            if node.kind == SyntaxKind::TraitDecl {
-                // s95: a trait DEFAULT body. Checked once against the
-                // trait's own archetype (`Self` rigid); it lowers only
-                // as an INSTANCE — `Self ↦ subject` — demanded by a
-                // call site whose impl does not override the method.
-                // The plain pass has no subject: archetype rule, no
-                // WIR (the s93 shape).
-                if bindings.is_empty() {
-                    return Ok(None);
-                }
-                let Some(tname) = wolf_ast::TraitDecl::cast(node)
-                    .and_then(|t| t.name())
-                    .map(|t| {
-                        String::from_utf8_lossy(
-                            &pkg.files[body.file].raw.src[t.span.lo as usize..t.span.hi as usize],
-                        )
-                        .into_owned()
-                    })
-                else {
-                    return Ok(None);
-                };
-                let tr = wolf_sema::traits::TraitRef {
-                    module: body.module,
-                    name: tname,
-                };
-                let Some(td) = sigs.traits.get(&tr) else {
-                    return Ok(None);
-                };
-                let Some(mnode) = node.nodes().filter(|n| n.kind.is_item()).nth(mi) else {
-                    return Ok(None);
-                };
-                if mnode.kind != SyntaxKind::FnDecl {
-                    return Ok(None);
-                }
-                let d = wolf_ast::FnDecl::cast(mnode).expect("kind");
-                let Some(mname_tok) = d.name() else {
-                    return Ok(None);
-                };
-                let mname = String::from_utf8_lossy(
-                    &pkg.files[body.file].raw.src
-                        [mname_tok.span.lo as usize..mname_tok.span.hi as usize],
-                )
-                .into_owned();
-                let Some(tm) = td.method(&mname) else {
-                    return Ok(None);
-                };
-                // The base name is the TRAIT's — `Greeter.greet` — and
-                // the key's `Self` segment names the subject:
-                // `Greeter.greet.mono.P`. One spelling: a default body
-                // is the trait's body monomorphized over `Self`.
-                (mnode, &tm.sig, format!("{}.{mname}", tr.name))
-            } else if node.kind == SyntaxKind::ImplDecl {
-                let Some(imp) = sigs
-                    .impls
-                    .iter()
-                    .find(|i| i.file == body.file && i.decl == body.decl)
-                else {
-                    return Ok(None);
-                };
-                if !imp.generics.is_empty() && bindings.is_empty() {
-                    // s94: a generic impl's method archetype contributes
-                    // no WIR — its instances are the WIR, exactly the
-                    // free-fn rule below. The worklist hands an instance
-                    // in with bindings covering the impl's rigids.
-                    return Ok(None);
-                }
-                let Some(m) = imp.methods.iter().find(|m| m.member == mi) else {
-                    return Ok(None);
-                };
-                let Some(tyname) = self_ty_key(&sigs.table, imp.self_ty) else {
-                    return Err(refuse("methods on non-nominal self types", span));
-                };
-                let Some(mnode) = node.nodes().filter(|n| n.kind.is_item()).nth(mi) else {
-                    return Ok(None);
-                };
-                if mnode.kind != SyntaxKind::FnDecl {
-                    return Ok(None); // associated consts have no body to lower
-                }
-                // s95: a trait-impl method lowers like an inherent one;
-                // trait-ness is name mangling only — `Point.Show.show`
-                // (the s96 vtable slot name, too). A coherence-REJECTED
-                // program can reach here with two impls of one trait
-                // for one type; two bodies under one symbol is worse
-                // than a named refusal (E0506 already owns the file).
-                let wname = match &imp.trait_ref {
-                    Some(tr) => format!("{tyname}.{}.{}", tr.name, m.name),
-                    None => format!("{tyname}.{}", m.name),
-                };
-                if let Some(tr) = &imp.trait_ref
-                    && bindings.is_empty()
-                    && module.funcs.values().any(|f| f.name == wname)
-                {
-                    return Err(refuse_named(
-                        format!(
-                            "a second impl of `{}` for `{tyname}` (coherence rejected this program)",
-                            tr.name
-                        ),
-                        span,
-                    ));
-                }
-                (mnode, &m.sig, wname)
-            } else {
+            let Some(mnode) = node.nodes().filter(|n| n.kind.is_item()).nth(mi) else {
                 return Ok(None);
+            };
+            if mnode.kind != SyntaxKind::FnDecl {
+                return Ok(None);
+            }
+            match lender.members.owner(body) {
+                Some(Owner::Default(tr, td)) => {
+                    // A default lowers only when an instance binds Self.
+                    if bindings.is_empty() {
+                        return Ok(None);
+                    }
+                    let Some(tm) = td.method(&body.name) else {
+                        return Ok(None);
+                    };
+                    (
+                        mnode,
+                        &tm.sig,
+                        member_name(sigs, None, Some(tr), &body.name),
+                    )
+                }
+                Some(Owner::Impl(imp)) => {
+                    if !imp.generics.is_empty() && bindings.is_empty() {
+                        // s94: a generic impl's method archetype contributes
+                        // no WIR — its instances are the WIR, exactly the
+                        // free-fn rule below. The worklist hands an instance
+                        // in with bindings covering the impl's rigids.
+                        return Ok(None);
+                    }
+                    let Some(m) = imp.methods.iter().find(|m| m.member == mi) else {
+                        return Ok(None);
+                    };
+                    let Some(subject) = Subject::of(sigs.table.kind(imp.self_ty)) else {
+                        return Err(refuse("methods on non-nominal self types", span));
+                    };
+                    // s95: a trait-impl method lowers like an inherent one;
+                    // trait-ness is name mangling only — `Point.Show.show`
+                    // (the s96 vtable slot name, too). A coherence-REJECTED
+                    // program can reach here with two impls of one trait
+                    // for one type; two bodies under one symbol is worse
+                    // than a named refusal (E0506 already owns the file).
+                    let tyname = subject.name();
+                    let Some(wname) = impl_member_name(sigs, &lender.members, imp, m) else {
+                        return Err(refuse("methods on non-nominal self types", span));
+                    };
+                    if let Some(tr) = &imp.trait_ref
+                        && bindings.is_empty()
+                        && module.funcs.values().any(|f| f.name == wname)
+                    {
+                        return Err(refuse_named(
+                            format!(
+                                "a second impl of `{}` for `{tyname}` (coherence rejected this program)",
+                                tr.name
+                            ),
+                            span,
+                        ));
+                    }
+                    (mnode, &m.sig, wname)
+                }
+                None => return Ok(None),
             }
         }
     };
@@ -1094,6 +1047,7 @@ fn lower_body(
         survey: survey.as_deref_mut(),
         statics,
         body_module: body.module,
+        body_file: body.file,
         b: &mut b,
     };
     match lowerer.lower_fn(fsig, block, view_mask) {
@@ -1267,6 +1221,7 @@ fn lower_task_body<'t>(
         survey,
         statics,
         body_module: body.module,
+        body_file: body.file,
         b: &mut b,
     };
     // The fallible shape: the body's result is an eu when the closure
@@ -1539,6 +1494,7 @@ fn lower_copy_body<'t>(
         survey,
         statics,
         body_module: body.module,
+        body_file: body.file,
         copy_target: None,
         b: &mut b,
     };
@@ -2266,20 +2222,96 @@ pub const TRAP_KIND_NAMES: [(i64, &str); 12] = [
     (12, "deadlock"),
 ];
 
-/// The module-path-qualified WIR name of item `name` in `module`
-/// (issue #26): `geometry.area` for a child module, the bare name in
-/// the package root (whose dotted path is empty — `main` stays
-/// `main`). The mangled symbol hashes the WIR name, so the full module
-/// path lands in every `_W…$hash` symbol.
-/// The `Self` segment of an impl-method name: a nominal's name, or —
-/// #119, D49 — a primitive's spelling (`int.Ord.cmp`); the bridge's
-/// substrate on builtins uses the same mangling grammar as nominals.
-fn self_ty_key(table: &TypeTable, ty: TyId) -> Option<String> {
-    match table.kind(ty) {
-        TyKind::Nominal { name, .. } => Some(name.clone()),
-        TyKind::Prim(p) => Some(p.name().to_string()),
-        _ => None,
+/// Never recover the callee by splitting a name. A digit-led segment is
+/// impossible in a source identifier. It marks the kind and byte length
+/// of the owner path, so a free function under a same-named subdirectory
+/// cannot collide with a member. Keep unambiguous root names unchanged.
+fn member_name(
+    sigs: &SigTables,
+    subject: Option<&Subject>,
+    tr: Option<&wolf_sema::TraitRef>,
+    method: &str,
+) -> String {
+    fn ident(name: &str) -> std::borrow::Cow<'_, str> {
+        if name.is_ascii() {
+            return name.into();
+        }
+        use std::fmt::Write;
+        let mut encoded = String::from("0u");
+        for b in name.bytes() {
+            write!(encoded, "{b:02x}").unwrap();
+        }
+        encoded.into()
     }
+    let mut out = String::new();
+    let mut owner = |role: char, module: Option<usize>, name: &str| {
+        let path = module.map_or("", |m| sigs.module_names[m].as_str());
+        if !path.is_empty()
+            || sigs.module_names.iter().any(|p| {
+                // The directory itself, or one below it: `Shape/` need not
+                // be a module for `Shape.x` to be one.
+                p.strip_prefix(name)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            })
+        {
+            out.push_str(&format!("0{role}{}.", path.len()));
+            if !path.is_empty() {
+                for part in path.split('.') {
+                    out.push_str(&ident(part));
+                    out.push('.');
+                }
+            }
+        }
+        out.push_str(&ident(name));
+        out.push('.');
+    };
+    if let Some(head) = subject {
+        match head {
+            Subject::Nominal { module, name } => owner('t', Some(*module as usize), name),
+            Subject::Primitive(p) => owner('p', None, p.name()),
+        }
+    }
+    if let Some(tr) = tr {
+        owner('r', Some(tr.module), &tr.name);
+    }
+    if method.is_empty() {
+        // The vtable itself, rather than a slot in it.
+        out.pop();
+    } else {
+        out.push_str(&ident(method));
+    }
+    out
+}
+
+/// The name of a body an impl writes. Two inherent impls may give one type's
+/// name the same method for different arguments (`Box[int]`, `Box[bool]`):
+/// only then does the name carry the whole `Self` type, in a segment of its
+/// own, so every other name stays as it was.
+fn impl_member_name(
+    sigs: &SigTables,
+    members: &Members<'_>,
+    imp: &wolf_sema::traits::ImplDef,
+    method: &wolf_sema::traits::ImplMethod,
+) -> Option<String> {
+    use std::fmt::Write;
+    let head = Subject::of(sigs.table.kind(imp.self_ty))?;
+    if !members.needs_arguments(method) {
+        return Some(member_name(
+            sigs,
+            Some(&head),
+            imp.trait_ref.as_ref(),
+            &method.name,
+        ));
+    }
+    let mut scratch = TypeTable::new();
+    let ty = thaw(&freeze(&sigs.table, imp.self_ty), &mut scratch);
+    let (text, _) = scratch.instance_spelling(ty, &sigs.module_names);
+    let mut segment = String::from("0a");
+    for b in text.bytes() {
+        write!(segment, "{b:02x}").unwrap();
+    }
+    let name = member_name(sigs, Some(&head), None, &method.name);
+    Some(format!("{segment}.{name}"))
 }
 
 /// kw09: the refusal for module state with no static value — a type
@@ -2833,13 +2865,9 @@ fn wir_ty_frame(
         // arguments would have to bind — named), and an assoc name two
         // impls both rewrite (coherence allows it across traits).
         TyKind::Proj(base, name) => {
-            if let TyKind::Nominal { name: head, .. } = table.kind(*base) {
+            if let Some(head @ Subject::Nominal { .. }) = Subject::of(table.kind(*base)) {
                 let mut hits = sigs.impls.iter().filter(|i| {
-                    i.rewrites.contains_key(name)
-                        && matches!(
-                            sigs.table.kind(i.self_ty),
-                            TyKind::Nominal { name: h, .. } if h == head
-                        )
+                    i.rewrites.contains_key(name) && head.matches(sigs.table.kind(i.self_ty))
                 });
                 match (hits.next(), hits.next()) {
                     (Some(i), None) => {
@@ -3995,6 +4023,7 @@ struct Lowerer<'t, 'b, 'm> {
     /// The package module this body belongs to (kw09: its module state
     /// is what a bare name reaches).
     body_module: usize,
+    body_file: usize,
     b: &'b mut FuncBuilder<'m>,
 }
 
@@ -6273,19 +6302,13 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                         // the same pointer). What still refuses here
                         // is actual module STATE — `let`/`var` items —
                         // and the message now says so.
-                        if let Some(cands) = self.fns.get(name.as_str()) {
-                            let (fmodule, fsig) = match cands.as_slice() {
-                                [one] => *one,
-                                _ => {
-                                    return Err(refuse_named(
-                                        format!(
-                                            "a same-named function read without a unique \
-                                             declaration locus (`{name}`)"
-                                        ),
-                                        e.span,
-                                    ));
-                                }
-                            };
+                        let (fmodule, item) = wolf_sema::sig::item_binding(
+                            self.lender.pkg,
+                            self.body_module,
+                            self.body_file,
+                            &name,
+                        );
+                        if let Some(ItemSig::Fn(fsig)) = self.sigs.get(fmodule, item) {
                             if !fsig.generics.is_empty() {
                                 return Err(refuse_named(
                                     format!(
@@ -6304,7 +6327,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                                     e.span,
                                 ));
                             }
-                            let qname = qualify(self.sigs, fmodule, &name);
+                            let qname = qualify(self.sigs, fmodule, item);
                             let ext = match self.callees.get(&qname) {
                                 Some(&ext) => ext,
                                 None => {
@@ -10786,21 +10809,18 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             ));
         }
         let src = self.strip_sema(from);
-        let TyKind::Nominal { name: head, .. } = self.table.kind(src).clone() else {
+        let Some(head @ Subject::Nominal { .. }) = Subject::of(self.table.kind(src)) else {
             return Err(refuse_named(
                 format!("a dyn cast of a non-nominal type to `{tname}`"),
                 e.span,
             ));
         };
-        let Some(imp) = sigs.impls.iter().find(|i| {
-            i.trait_ref.as_ref() == Some(&tr)
-                && matches!(
-                    sigs.table.kind(i.self_ty),
-                    TyKind::Nominal { name: n, .. } if n == &head
-                )
-        }) else {
+        let Some(imp) = self.lender.members.implementation(&head, &tr) else {
             return Err(refuse_named(
-                format!("a dyn cast without a coherent `{tname}` impl for `{head}`"),
+                format!(
+                    "a dyn cast without a coherent `{tname}` impl for `{}`",
+                    head.name()
+                ),
                 e.span,
             ));
         };
@@ -10883,18 +10903,16 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                             e.span,
                         ));
                     }
-                    let name = format!("{head}.{tname}.{m}");
+                    let name = member_name(sigs, Some(&head), Some(&tr), m);
                     let sig = wir_sig_of(self.b.module, self.sig_table, sigs, &mm.sig, 0, e.span)?;
                     (name, sig)
                 }
                 None => {
-                    let base = format!("{tname}.{m}");
+                    let base = member_name(sigs, None, Some(&tr), m);
                     let bound = freeze(self.table, src);
-                    let mut scratch = TypeTable::new();
-                    let t = thaw(&bound, &mut scratch);
                     let key = SpecKey {
                         mask: 0,
-                        subst: vec![("Self".to_string(), mono_spelling(&scratch, t))],
+                        subst: vec![("Self".to_string(), instance_key(sigs, &bound))],
                     };
                     let full = spec_name(&base, &key);
                     self.pending_specs.push(SpecRequest {
@@ -10953,7 +10971,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             });
             slot_fns.push(shim);
         }
-        let hint = format!("vt.{head}.{tname}");
+        let hint = format!("vt.{}", member_name(sigs, Some(&head), Some(&tr), ""));
         let (idx, fresh) = self.b.module.intern_fn_table(&hint, &slot_fns);
         self.b.stats.vtables_demanded += 1;
         if fresh {
@@ -12098,14 +12116,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             mask: view_mask,
             subst: bindings
                 .iter()
-                .map(|(n, b)| {
-                    // Spell through a scratch table: the tree is
-                    // table-free, and the spelling must be the same
-                    // wherever it is thawed.
-                    let mut scratch = TypeTable::new();
-                    let t = thaw(b, &mut scratch);
-                    (n.clone(), mono_spelling(&scratch, t))
-                })
+                .map(|(n, b)| (n.clone(), instance_key(self.sigs, b)))
                 .collect(),
         };
         let callee_name = if key.is_plain() {
@@ -12510,14 +12521,14 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         };
         // The Self-pinning argument: the first whose DECLARED type
         // mentions `Self` (sema blamed the same argument, D28).
-        let mut head: Option<String> = None;
+        let mut head: Option<Subject> = None;
         for (i, p) in tm.sig.params.iter().enumerate() {
             if !mentions_self(self.sig_table, p.ty) {
                 continue;
             }
             if let Some(vexpr) = args.get(i)
                 && let Some(site) = self.expr_sema_ty(vexpr.span)
-                && let Some(name) = self_ty_key(self.table, self.strip_sema(site))
+                && let Some(name) = Subject::of(self.table.kind(self.strip_sema(site)))
             {
                 head = Some(name);
             }
@@ -12530,23 +12541,25 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             ));
         };
         let imp = self
-            .sigs
-            .impls
-            .iter()
-            .find(|i| {
-                i.trait_ref.as_ref() == Some(&tr)
-                    && self_ty_key(self.sig_table, i.self_ty).as_deref() == Some(head.as_str())
-            })
+            .lender
+            .members
+            .implementation(&head, &tr)
             .ok_or_else(|| {
                 refuse_named(
-                    format!("a `{tname}` call without a coherent impl for `{head}`"),
+                    format!(
+                        "a `{tname}` call without a coherent impl for `{}`",
+                        head.name()
+                    ),
                     e.span,
                 )
             })?;
         let (base_name, msig): (String, &FnSig) =
             match imp.methods.iter().find(|mm| mm.name == *method) {
-                Some(m) => (format!("{head}.{tname}.{method}"), &m.sig),
-                None => (format!("{tname}.{method}"), &tm.sig),
+                Some(m) => (
+                    member_name(self.sigs, Some(&head), Some(&tr), method),
+                    &m.sig,
+                ),
+                None => (member_name(self.sigs, None, Some(&tr), method), &tm.sig),
             };
         let overridden = !std::ptr::eq(msig, &tm.sig as *const _);
         // Bindings: the impl route needs its rigids (and the method's);
@@ -12623,11 +12636,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 mask: 0,
                 subst: bindings
                     .iter()
-                    .map(|(n, b)| {
-                        let mut scratch = TypeTable::new();
-                        let t = thaw(b, &mut scratch);
-                        (n.clone(), mono_spelling(&scratch, t))
-                    })
+                    .map(|(n, b)| (n.clone(), instance_key(self.sigs, b)))
                     .collect(),
             };
             let full = spec_name(&base_name, &key);
@@ -12677,7 +12686,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         tmodule: usize,
         tname: &'t str,
         method: &'t str,
-        head: &str,
+        head: &Subject,
         d: CallExpr<'t>,
         e: &'t GreenNode,
     ) -> R<TraitRoute<'t>> {
@@ -12686,19 +12695,15 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             name: tname.to_string(),
         };
         let imp = self
-            .sigs
-            .impls
-            .iter()
-            .find(|i| {
-                i.trait_ref.as_ref() == Some(&tr)
-                    && matches!(
-                        self.sig_table.kind(i.self_ty),
-                        TyKind::Nominal { name, .. } if name == head
-                    )
-            })
+            .lender
+            .members
+            .implementation(head, &tr)
             .ok_or_else(|| {
                 refuse_named(
-                    format!("a `{tname}` call without a coherent impl for `{head}`"),
+                    format!(
+                        "a `{tname}` call without a coherent impl for `{}`",
+                        head.name()
+                    ),
                     e.span,
                 )
             })?;
@@ -12708,7 +12713,11 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
             } else {
                 self.bind_method_generics(imp, &m.sig, d, e)?
             };
-            return Ok((format!("{head}.{tname}.{method}"), &m.sig, bindings));
+            return Ok((
+                member_name(self.sigs, Some(head), Some(&tr), method),
+                &m.sig,
+                bindings,
+            ));
         }
         // Defaulted: the trait's body, `Self ↦ subject`. The body
         // mentions `Self` (and the method's own rigids) only — the
@@ -12725,7 +12734,11 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 )
             })?;
         let bindings = self.bind_trait_default(&tm.sig, d, e)?;
-        Ok((format!("{tname}.{method}"), &tm.sig, bindings))
+        Ok((
+            member_name(self.sigs, None, Some(&tr), method),
+            &tm.sig,
+            bindings,
+        ))
     }
 
     /// The default-body binder: `Self` from the receiver (or the
@@ -24373,28 +24386,14 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
         // a method the impl does not override runs the trait's DEFAULT
         // body as an instance (`Self ↦ subject`).
         let (base_name, msig, bindings): (String, &FnSig, Vec<(String, Bound)>) = match disp {
-            Dispatch::Inherent { ty, method } => {
-                // The method's signature, from the unique inherent impl
-                // — and the impl itself (s94: a generic impl's rigids
-                // bind from the receiver at this site).
-                let (imp, msig): (&wolf_sema::traits::ImplDef, &FnSig) = self
-                    .sigs
-                    .impls
-                    .iter()
-                    .filter(|i| i.trait_ref.is_none())
-                    .find_map(|i| {
-                        let TyKind::Nominal { name, .. } = self.sig_table.kind(i.self_ty) else {
-                            return None;
-                        };
-                        if name != ty {
-                            return None;
-                        }
-                        i.methods
-                            .iter()
-                            .find(|mm| &mm.name == method)
-                            .map(|mm| (i, &mm.sig))
-                    })
-                    .ok_or_else(|| refuse("a method call without an elaborated impl", e.span))?;
+            Dispatch::Inherent { .. } => {
+                let (imp, member) =
+                    self.lender.members.inherent(cs.decl_span).ok_or_else(|| {
+                        refuse("a method call without an elaborated impl", e.span)
+                    })?;
+                let name = impl_member_name(self.sigs, &self.lender.members, imp, member)
+                    .ok_or_else(|| refuse("methods on non-nominal self types", e.span))?;
+                let msig = &member.sig;
                 // s94: a generic impl or a generic method is called as
                 // an INSTANCE, the s93 free-fn rule — bind every rigid,
                 // push the demand, call the instance.
@@ -24404,7 +24403,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     } else {
                         self.bind_method_generics(imp, msig, d, e)?
                     };
-                (format!("{ty}.{method}"), msig, bindings)
+                (name, msig, bindings)
             }
             Dispatch::Trait {
                 module,
@@ -24419,7 +24418,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                     ));
                 };
                 let stripped = self.strip_sema(recv_ty);
-                let Some(head) = self_ty_key(self.table, stripped) else {
+                let Some(head) = Subject::of(self.table.kind(stripped)) else {
                     return Err(refuse_named(
                         format!("a `{name}` method on a non-nominal receiver"),
                         e.span,
@@ -24575,11 +24574,7 @@ impl<'t, 'b, 'm> Lowerer<'t, 'b, 'm> {
                 mask: 0,
                 subst: bindings
                     .iter()
-                    .map(|(n, b)| {
-                        let mut scratch = TypeTable::new();
-                        let t = thaw(b, &mut scratch);
-                        (n.clone(), mono_spelling(&scratch, t))
-                    })
+                    .map(|(n, b)| (n.clone(), instance_key(self.sigs, b)))
                     .collect(),
             };
             let full = spec_name(&base_name, &key);

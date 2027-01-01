@@ -233,10 +233,10 @@ pub(super) enum Entry {
 #[derive(Default)]
 struct TaskCtx<'t> {
     frames: Vec<Frame<'t>>,
-    self_tys: Vec<Option<String>>,
-    frame_rigids: Vec<HashMap<String, String>>,
-    pending_self_ty: Option<String>,
-    pending_rigids: Option<HashMap<String, String>>,
+    self_tys: Vec<Option<Subject>>,
+    frame_rigids: Vec<HashMap<String, Subject>>,
+    pending_self_ty: Option<Subject>,
+    pending_rigids: Option<HashMap<String, Subject>>,
     ambient: Vec<usize>,
     in_defer: bool,
     in_atomic: bool,
@@ -416,8 +416,8 @@ pub(super) struct ClosureInst<'t> {
     pub(super) node: &'t GreenNode,
     /// Captures, copied at construction.
     pub(super) captures: Vec<(String, Value)>,
-    pub(super) self_ty: Option<String>,
-    pub(super) rigids: HashMap<String, String>,
+    pub(super) self_ty: Option<Subject>,
+    pub(super) rigids: HashMap<String, Subject>,
 }
 
 fn merge_vc(into: &mut Vec<u64>, from: &[u64]) {

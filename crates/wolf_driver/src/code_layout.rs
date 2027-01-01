@@ -32,7 +32,10 @@ pub fn select_cold(module: &mut Module, selected: &BTreeSet<String>) -> Result<(
 
 pub fn cache_tag(selected: &BTreeSet<String>) -> String {
     // Length prefixes make selections unambiguous, including unusual names.
-    let mut tag = VERSION.to_string();
+    // Shared by the object cache (including release clusters) and the
+    // whole-script warm path. Old builds can have identical version,
+    // commit (unstamped) and interface hashes but different call targets.
+    let mut tag = format!("{VERSION} member-identity-v1");
     for name in selected {
         tag.push_str(&format!(" cold:{}:{name}", name.len()));
     }
@@ -280,6 +283,15 @@ pub fn verify(exe: &Path, module: &Module, shim: Option<FuncId>) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_member_objects_and_script_binaries_are_cold() {
+        // Both paths consume the same policy even in unstamped developer builds.
+        for picks in [BTreeSet::new(), BTreeSet::from(["helper".into()])] {
+            let tag = cache_tag(&picks);
+            assert!(tag.contains("member-identity-v1"), "old policy: {tag}");
+        }
+    }
+
     #[test]
     fn cold_output_reserves_both_page_boundaries() {
         for page in [4096, 16384, 65536] {

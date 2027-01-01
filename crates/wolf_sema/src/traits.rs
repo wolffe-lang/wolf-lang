@@ -717,7 +717,7 @@ pub(crate) fn mentions_rigid(table: &TypeTable, ty: TyId, name: &str) -> bool {
     }
 }
 
-/// Execution keys a trait method by the nominal and trait names, not by
+/// Execution keys a trait method by the resolved nominal and trait, not by
 /// the nominal arguments. Two disjoint impls can pass coherence yet need
 /// different bodies under one key. Refuse that case rather than letting
 /// declaration order select the body of a newly admitted generic impl.
@@ -732,11 +732,11 @@ pub fn generic_trait_collision(sigs: &SigTables) -> Option<crate::NotYet> {
     let mut names = BTreeMap::new();
     for imp in &sigs.impls {
         let Some(tr) = &imp.trait_ref else { continue };
-        let TyKind::Nominal { name, args, .. } = sigs.table.kind(imp.self_ty) else {
+        let TyKind::Nominal { module, name, args } = sigs.table.kind(imp.self_ty) else {
             continue;
         };
         let generic = !imp.generics.is_empty() && !args.is_empty();
-        if let Some(previous) = names.insert((name, &tr.name), generic)
+        if let Some(previous) = names.insert((module, name, tr), generic)
             && (generic || previous)
         {
             return Some(crate::NotYet {

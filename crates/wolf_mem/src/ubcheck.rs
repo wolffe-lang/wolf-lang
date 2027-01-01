@@ -68,6 +68,7 @@ use wolf_ast::{
 };
 use wolf_diag::{Diagnostic, codes};
 use wolf_sema::check::{CallSig, CastKind, Dispatch};
+use wolf_sema::members::{Members, Subject};
 use wolf_sema::sig::ItemSig;
 use wolf_sema::types::{Prim, TyId, TyKind, TypeTable};
 use wolf_sema::{BodyResult, Fold, NotYet, Package, Typecheck, TypedBody};
@@ -669,7 +670,7 @@ enum Value {
     /// pair borrows its place) already refused every program where
     /// cloning the inner is observable.
     Dyn {
-        concrete: String,
+        concrete: Subject,
         inner: Box<Value>,
     },
     Enum {
@@ -1869,37 +1870,29 @@ struct Machine<'t> {
     ctxs: Vec<Option<Ctx<'t>>>,
     /// (module, fn name) -> body index, top-level fns.
     fns: HashMap<(usize, String), usize>,
-    /// Defining name-token span -> body index, top-level fns. The
+    /// Defining name-token span -> body index, including methods. The
     /// span is the same one the checker records as `CallSig::
     /// decl_span`, so a resolved call site names its body exactly —
     /// never "whichever same-named fn a hash order surfaces first"
     /// (the F-0048 verdict flake).
     fns_by_decl: HashMap<Span, usize>,
-    /// (self-type name, method name) -> body index, inherent impls.
-    methods: HashMap<(String, String), usize>,
-    /// Trait-impl methods, keyed (self type, trait, method) — the
-    /// trait in the key keeps two traits' same-named methods on one
-    /// type apart (#12).
-    trait_methods: HashMap<(String, String, String), usize>,
-    /// Trait DEFAULT bodies, keyed (trait module, trait, method):
-    /// executed when no impl overrides (s95's `Self ↦ subject`, the
-    /// checked twin — the subject rides `self_tys`).
-    trait_defaults: HashMap<(usize, String, String), usize>,
+    /// Resolve methods through the same declarations as compiled calls.
+    members: Members<'t>,
     /// Per-frame concrete `Self`, pushed beside `frames`: inside a
     /// trait default body the receiver types as `Rigid("Self")`, and
     /// this stack is what names the subject at nested dispatch.
-    self_tys: Vec<Option<String>>,
+    self_tys: Vec<Option<Subject>>,
     /// The next `call_body`'s `Self` — set by dispatch sites,
     /// consumed exactly once at frame push.
-    pending_self_ty: Option<String>,
+    pending_self_ty: Option<Subject>,
     /// Per-frame generic bindings, name → concrete nominal: built at
     /// the CALL site from the caller's own typed arguments, so a
     /// `Show.show(v)` inside `fn describe[T: Show](v: T)` can name
     /// the type `T` stands for this call (#12). The machine executes
     /// generic bodies directly — this map is its monomorphization.
-    frame_rigids: Vec<HashMap<String, String>>,
+    frame_rigids: Vec<HashMap<String, Subject>>,
     /// The next `call_body`'s rigid bindings, like `pending_self_ty`.
-    pending_rigids: Option<HashMap<String, String>>,
+    pending_rigids: Option<HashMap<String, Subject>>,
 
     /// Every block there has been, in the order of their addresses.
     allocs: Vec<Allocation>,
@@ -2177,18 +2170,14 @@ impl<'t> Machine<'t> {
     /// through this frame's generic bindings: `Nominal` directly,
     /// `Self` through `self_tys`, any other rigid through
     /// `frame_rigids` — so nested generic calls propagate.
-    fn ty_concrete_name(&self, span: Span) -> Option<String> {
+    fn ty_concrete_name(&self, span: Span) -> Option<Subject> {
         self.concrete_name_of(self.expr_ty(span)?)
     }
 
     /// [`Self::ty_concrete_name`] for a type already in hand.
-    fn concrete_name_of(&self, kind: &TyKind) -> Option<String> {
+    fn concrete_name_of(&self, kind: &TyKind) -> Option<Subject> {
         match kind {
-            TyKind::Nominal { name, .. } => Some(name.clone()),
-            // #119 (D49): a primitive is a dispatch target too —
-            // `impl Ord for int` keys the trait index by the prim's
-            // spelling, the same grammar the lowering mangles with.
-            TyKind::Prim(p) => Some(p.name().to_string()),
+            TyKind::Nominal { .. } | TyKind::Prim(_) => Subject::of(kind),
             TyKind::Rigid(r) if r == "Self" => self.self_tys.last().cloned().flatten(),
             TyKind::Rigid(r) => self.frame_rigids.last().and_then(|m| m.get(r)).cloned(),
             _ => None,
@@ -2210,7 +2199,7 @@ impl<'t> Machine<'t> {
         decl: TyId,
         arg: TyId,
         gnames: &[String],
-        map: &mut HashMap<String, String>,
+        map: &mut HashMap<String, Subject>,
     ) {
         let atab = &self.ctx().tb.table;
         let akind = atab.kind(arg);
@@ -2253,12 +2242,16 @@ impl<'t> Machine<'t> {
             }
             (
                 TyKind::Nominal {
-                    name: dn, args: ds, ..
+                    module: dm,
+                    name: dn,
+                    args: ds,
                 },
                 TyKind::Nominal {
-                    name: an, args: xs, ..
+                    module: am,
+                    name: an,
+                    args: xs,
                 },
-            ) if dn == an && ds.len() == xs.len() => {
+            ) if dm == am && dn == an && ds.len() == xs.len() => {
                 for (d, a) in ds.iter().zip(xs) {
                     self.bind_rigids_in(dtab, *d, *a, gnames, map);
                 }
@@ -2279,7 +2272,7 @@ impl<'t> Machine<'t> {
         dyn_call: bool,
         recv_val: &Value,
         at: Span,
-    ) -> E<String> {
+    ) -> E<Subject> {
         if dyn_call {
             return match recv_val {
                 Value::Dyn { concrete, .. } => Ok(concrete.clone()),
@@ -2303,23 +2296,31 @@ impl<'t> Machine<'t> {
     /// read from the indexes `Machine::new` built.
     fn resolve_trait_body(
         &self,
-        concrete: &str,
+        concrete: &Subject,
         tr_module: usize,
         tr_name: &str,
         method: &str,
         at: Span,
     ) -> E<usize> {
-        if let Some(&b) = self.trait_methods.get(&(
-            concrete.to_string(),
-            tr_name.to_string(),
-            method.to_string(),
-        )) {
-            return Ok(b);
-        }
-        if let Some(&b) =
-            self.trait_defaults
-                .get(&(tr_module, tr_name.to_string(), method.to_string()))
-        {
+        let tr = wolf_sema::TraitRef {
+            module: tr_module,
+            name: tr_name.to_string(),
+        };
+        let Some(imp) = self.members.implementation(concrete, &tr) else {
+            return self.refuse("a trait call without one matching impl", at);
+        };
+        let decl = match imp.methods.iter().find(|m| m.name == method) {
+            Some(m) => Some(m.name_span),
+            None => self
+                .tc
+                .sigs
+                .traits
+                .get(&tr)
+                .and_then(|t| t.method(method))
+                .filter(|m| m.has_default)
+                .map(|m| m.name_span),
+        };
+        if let Some(&b) = decl.and_then(|s| self.fns_by_decl.get(&s)) {
             return Ok(b);
         }
         self.refuse("a trait method with neither an impl body nor a default", at)
@@ -3727,9 +3728,7 @@ impl<'t> Machine<'t> {
             ctxs: Vec::new(),
             fns: HashMap::new(),
             fns_by_decl: HashMap::new(),
-            methods: HashMap::new(),
-            trait_methods: HashMap::new(),
-            trait_defaults: HashMap::new(),
+            members: tc.sigs.members(pkg),
             self_tys: Vec::new(),
             pending_self_ty: None,
             frame_rigids: Vec::new(),
@@ -3821,17 +3820,6 @@ impl<'t> Machine<'t> {
         m.new_region(pkg.files[0].parse.root.span, None)
             .expect("fixed root region");
         m.ambient.push(0);
-        // Dispatch names the nominal, not the source spelling `Wrapped[K]`.
-        // Use the same declaration identity as the WIR method index.
-        let mut generic_heads = HashMap::new();
-        for imp in &tc.sigs.impls {
-            if imp.trait_ref.is_some()
-                && !imp.generics.is_empty()
-                && let TyKind::Nominal { name, .. } = tc.sigs.table.kind(imp.self_ty)
-            {
-                generic_heads.insert((imp.file, imp.decl), name);
-            }
-        }
         for (i, outcome) in tc.bodies.iter().enumerate() {
             let BodyResult::Checked(tb) = &outcome.result else {
                 m.ctxs.push(None);
@@ -3854,71 +3842,11 @@ impl<'t> Machine<'t> {
                 },
             };
             if node.kind == SyntaxKind::FnDecl {
-                match outer {
-                    None => {
-                        m.fns.insert((b.module, b.name.clone()), i);
-                        if let Some(name) = wolf_ast::FnDecl::cast(node).and_then(|d| d.name()) {
-                            m.fns_by_decl.insert(name.span, i);
-                        }
-                    }
-                    Some(o) if o.kind == SyntaxKind::ImplDecl => {
-                        // Inherent impls spell the target as the
-                        // path (`impl V {`); trait impls carry the
-                        // self type after `for`.
-                        let d = wolf_ast::ImplDecl::cast(o);
-                        let target = d.and_then(|d| {
-                            d.self_ty()
-                                .map(|t| t.span)
-                                .or_else(|| d.trait_path().map(|p| p.syntax().span))
-                        });
-                        if let Some(span) = target {
-                            let src = &pkg.files[b.file].raw.src;
-                            let ty =
-                                String::from_utf8_lossy(&src[span.lo as usize..span.hi as usize])
-                                    .into_owned();
-                            // A TRAIT impl (`impl T for V`) also keys
-                            // (self, trait, method) so two traits'
-                            // same-named methods stay apart (#12).
-                            if let Some((tspan, _)) = d.and_then(|d| {
-                                d.trait_path().map(|p| p.syntax().span).zip(d.self_ty())
-                            }) {
-                                let tr = String::from_utf8_lossy(
-                                    &src[tspan.lo as usize..tspan.hi as usize],
-                                )
-                                .into_owned();
-                                let tr = tr.rsplit('.').next().unwrap_or(tr.as_str()).to_string();
-                                // ONLY the trait index: letting a
-                                // trait impl into the inherent index
-                                // let its `speak` overwrite `impl
-                                // Dog`'s own, and `d.speak()` answered
-                                // the trait (ty.method.order says
-                                // inherent wins; method_inherent.lu
-                                // is the witness).
-                                let ty = generic_heads
-                                    .get(&(b.file, b.decl))
-                                    .copied()
-                                    .cloned()
-                                    .unwrap_or(ty);
-                                m.trait_methods.insert((ty, tr, b.name.clone()), i);
-                            } else {
-                                m.methods.insert((ty, b.name.clone()), i);
-                            }
-                        }
-                    }
-                    Some(o) if o.kind == SyntaxKind::TraitDecl => {
-                        // A default body: the trait's own method with
-                        // a block, executed for any impl that does not
-                        // override (s95's `Self ↦ subject`, checked).
-                        if let Some(tok) = wolf_ast::TraitDecl::cast(o).and_then(|t| t.name()) {
-                            let src = &pkg.files[b.file].raw.src;
-                            let tr = String::from_utf8_lossy(
-                                &src[tok.span.lo as usize..tok.span.hi as usize],
-                            )
-                            .into_owned();
-                            m.trait_defaults.insert((b.module, tr, b.name.clone()), i);
-                        }
-                    }
-                    _ => {}
+                if outer.is_none() {
+                    m.fns.insert((b.module, b.name.clone()), i);
+                }
+                if let Some(name) = wolf_ast::FnDecl::cast(node).and_then(|d| d.name()) {
+                    m.fns_by_decl.insert(name.span, i);
                 }
             }
             let ctx = Ctx {
@@ -3941,24 +3869,19 @@ impl<'t> Machine<'t> {
         m
     }
 
-    /// Find a top-level entry fn by name, preferring the entry file's
-    /// (file 0), else any. `"main"` is the classic caller; `wolf test`
-    /// asks for `test_*` names (s39).
+    /// A named test and `main` both start in the root, never an import.
     fn find_entry(&self, entry: &str) -> Option<usize> {
-        // Deterministic across runs (F-0048): the entry file's match
-        // wins; otherwise the smallest body index does — never
-        // whichever match a hash order happens to visit last.
-        let mut best: Option<usize> = None;
-        for ((_, name), &idx) in &self.fns {
-            if name == entry {
-                let file = self.tc.bodies[idx].body.file;
-                if file == 0 {
-                    return Some(idx);
-                }
-                best = Some(best.map_or(idx, |b| b.min(idx)));
-            }
+        self.fns.get(&(0, entry.to_string())).copied()
+    }
+
+    fn inherent_body(&self, sig: &CallSig, at: Span) -> E<(usize, Subject)> {
+        if let Some((imp, m)) = self.members.inherent(sig.decl_span)
+            && let Some(&body) = self.fns_by_decl.get(&m.name_span)
+            && let Some(head) = Subject::of(self.tc.sigs.table.kind(imp.self_ty))
+        {
+            return Ok((body, head));
         }
-        best
+        self.refuse("methods without resolvable bodies", at)
     }
 
     /// Call a body with already-bound argument values (parameters in
@@ -14269,18 +14192,10 @@ impl<'t> Machine<'t> {
         {
             let name = self.text(e.span);
             if !name.contains('.') && !name.contains("::") {
-                let module = self.tc.bodies[self.frames.last().expect("frame").body]
-                    .body
-                    .module;
-                // F-0048's resolution order, minus the decl locus a
-                // value read does not carry.
-                if let Some(&b) = self.fns.get(&(module, name.clone())).or_else(|| {
-                    self.fns
-                        .iter()
-                        .filter(|((_, n), _)| *n == name)
-                        .map(|(_, b)| b)
-                        .min()
-                }) {
+                let cur = &self.tc.bodies[self.frames.last().expect("frame").body].body;
+                let (module, item) =
+                    wolf_sema::sig::item_binding(self.pkg, cur.module, cur.file, &name);
+                if let Some(&b) = self.fns.get(&(module, item.to_string())) {
                     return Ok(Flow::Val(Value::Fn(b)));
                 }
             }
@@ -15091,7 +15006,7 @@ impl<'t> Machine<'t> {
                     val!(self.eval(inner))
                 };
                 let concrete = match self.expr_ty(inner.span) {
-                    Some(TyKind::Nominal { name, .. }) => name.clone(),
+                    Some(k @ TyKind::Nominal { .. }) => Subject::of(k).expect("nominal"),
                     _ => return self.refuse("an unsize of a non-nominal receiver", e.span),
                 };
                 Ok(Flow::Val(Value::Dyn {
@@ -15899,14 +15814,14 @@ impl<'t> Machine<'t> {
         // the callee name — names the body (#12, the s18 rule).
         if let Some(rec) = self.ctx().dispatch.get(&e.span) {
             enum Q {
-                I(String),
+                I,
                 T(usize, String, bool),
             }
             // `sig.callee` is the dotted spelling (`Draw.draw`);
             // the record's own `method` field is the bare name the
             // indexes key on.
             let (q, mname) = match rec {
-                Dispatch::Inherent { ty, method } => (Q::I(ty.clone()), method.clone()),
+                Dispatch::Inherent { method, .. } => (Q::I, method.clone()),
                 Dispatch::Trait {
                     module,
                     name,
@@ -15924,12 +15839,7 @@ impl<'t> Machine<'t> {
             let self_mode = sig.params.first().and_then(|p| p.mode);
             let mut self_val = val!(self.eval_call_arg(recv_expr, self_mode));
             let (body, subject) = match q {
-                Q::I(ty_name) => {
-                    let Some(&body) = self.methods.get(&(ty_name.clone(), mname.clone())) else {
-                        return self.refuse("methods without resolvable bodies", e.span);
-                    };
-                    (body, ty_name)
-                }
+                Q::I => self.inherent_body(sig, e.span)?,
                 Q::T(module, name, dyn_call) => {
                     let concrete =
                         self.trait_concrete(recv_expr.span, dyn_call, &self_val, e.span)?;
@@ -15972,10 +15882,7 @@ impl<'t> Machine<'t> {
         // -> bool, …) { le(x, y) }` call its parameter rather than a
         // top-level `fn le`, which is what native and lupin do.
         //
-        // Only when neither answers do the name-only nets run: the
-        // caller's own module answers same-module calls, and the
-        // last net picks the SMALLEST body index — a stable,
-        // deterministic choice, never a hash order's.
+        // A final local lookup must never substitute an unrelated module.
         let by_decl = sig
             .decl_span
             .and_then(|ds| self.fns_by_decl.get(&ds))
@@ -16019,18 +15926,9 @@ impl<'t> Machine<'t> {
                 None => None,
             },
         };
-        let by_name = by_decl.or(through_value).or_else(|| {
-            self.fns
-                .get(&(module, sig.callee.clone()))
-                .or_else(|| {
-                    self.fns
-                        .iter()
-                        .filter(|((_, n), _)| *n == sig.callee)
-                        .map(|(_, b)| b)
-                        .min()
-                })
-                .copied()
-        });
+        let by_name = by_decl
+            .or(through_value)
+            .or_else(|| self.fns.get(&(module, sig.callee.clone())).copied());
         let body = match by_name {
             Some(b) => b,
             None => return self.refuse("calls into unresolvable bodies", e.span),
@@ -16063,7 +15961,7 @@ impl<'t> Machine<'t> {
         // read through this frame's own bindings, so nesting
         // propagates. Spelled from the callee's source, not the
         // caller's (cross-file calls).
-        let mut rigids: Option<HashMap<String, String>> = None;
+        let mut rigids: Option<HashMap<String, Subject>> = None;
         {
             let callee_node = self.ctxs[body]
                 .as_ref()
@@ -16082,7 +15980,7 @@ impl<'t> Machine<'t> {
                     .filter_map(|gp| gp.name().map(|t| slice(t.span)))
                     .collect();
                 if !gnames.is_empty() {
-                    let mut map: HashMap<String, String> = HashMap::new();
+                    let mut map: HashMap<String, Subject> = HashMap::new();
                     let callee_tb: &'t TypedBody =
                         self.ctxs[body].as_ref().expect("callable body has ctx").tb;
                     let mut arg_iter = args.iter().copied();
@@ -17228,7 +17126,7 @@ impl<'t> Machine<'t> {
                 // dispatch record (the s18 rule: READ the record,
                 // never re-derive; #12).
                 enum Target {
-                    Inherent(String),
+                    Inherent,
                     Trait {
                         module: usize,
                         name: String,
@@ -17236,7 +17134,7 @@ impl<'t> Machine<'t> {
                     },
                 }
                 let target = match self.ctx().dispatch.get(&e.span) {
-                    Some(Dispatch::Inherent { ty, .. }) => Target::Inherent(ty.clone()),
+                    Some(Dispatch::Inherent { .. }) => Target::Inherent,
                     Some(Dispatch::Trait {
                         module,
                         name,
@@ -17256,13 +17154,7 @@ impl<'t> Machine<'t> {
                 let self_mode = sig.params.first().and_then(|p| p.mode);
                 let mut self_val = val!(self.eval_arg(recv, self_mode));
                 let (body, subject) = match target {
-                    Target::Inherent(ty_name) => {
-                        let Some(&body) = self.methods.get(&(ty_name.clone(), sig.callee.clone()))
-                        else {
-                            return self.refuse("methods without resolvable bodies", e.span);
-                        };
-                        (body, ty_name)
-                    }
+                    Target::Inherent => self.inherent_body(sig, e.span)?,
                     Target::Trait {
                         module,
                         name,
@@ -17280,13 +17172,13 @@ impl<'t> Machine<'t> {
                         (body, concrete)
                     }
                 };
-                self.pending_self_ty = Some(subject);
                 let mut call_args = vec![self_val];
                 for (i, a) in args.into_iter().flat_map(|l| l.args()).enumerate() {
                     let Some(v) = Arg::value(a) else { continue };
                     let mode = sig.params.get(i + 1).and_then(|p| p.mode);
                     call_args.push(val!(self.eval_call_arg(v, mode)));
                 }
+                self.pending_self_ty = Some(subject);
                 let out = self.call_body(body, call_args)?;
                 if let Value::ErrTag { .. } = out {
                     return Ok(raise(out));

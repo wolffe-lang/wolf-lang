@@ -518,6 +518,25 @@ pub fn module_bindings(pkg: &Package, module: usize, file: usize) -> Vec<(String
         .collect()
 }
 
+/// Resolve a typed bare item read after local lookup. In particular, a
+/// function value has no CallSig to supply a declaration span. Aliases
+/// belong to the reading file, not to the whole module or package.
+pub fn item_binding<'a>(
+    pkg: &'a Package,
+    module: usize,
+    file: usize,
+    name: &'a str,
+) -> (usize, &'a str) {
+    if let Some(b) = bindings_for(pkg, module, file)
+        .iter()
+        .find(|b| b.name == name)
+        && let crate::graph::BindTarget::Item { module, name } = &b.target
+    {
+        return (*module, name);
+    }
+    (module, name)
+}
+
 /// The import bindings of `file` within `module`.
 pub(crate) fn bindings_for(pkg: &Package, module: usize, file: usize) -> &[Binding] {
     let md = &pkg.modules[module];

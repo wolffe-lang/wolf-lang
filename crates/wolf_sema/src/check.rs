@@ -6869,18 +6869,13 @@ impl<'a> Checker<'a> {
             };
             // The coherence-unique impl of the trait for the source's
             // head — the same search dispatch lowers through.
-            let head = match self.kind_of(src_res) {
-                TyKind::Nominal { name: h, .. } => Some(h),
-                _ => None,
-            };
+            let head = crate::members::Subject::of(&self.kind_of(src_res));
             let implemented = head.as_ref().is_some_and(|h| {
-                self.sigs.impls.iter().any(|i| {
-                    i.trait_ref.as_ref() == Some(&tr)
-                        && matches!(
-                            self.sigs.table.kind(i.self_ty),
-                            TyKind::Nominal { name: n, .. } if n == h
-                        )
-                })
+                matches!(h, crate::members::Subject::Nominal { .. })
+                    && self.sigs.impls.iter().any(|i| {
+                        i.trait_ref.as_ref() == Some(&tr)
+                            && h.matches(self.sigs.table.kind(i.self_ty))
+                    })
             });
             if !implemented {
                 let shown_s = self.show(src_ty);

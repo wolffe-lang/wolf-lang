@@ -42,6 +42,16 @@
   multiplication. Until now a program had to split both numbers into 32-bit
   halves and carry by hand. A program that declares its own
   `fn u64_mul_wide` keeps it and gets W0304.
+- **Methods now run in the right module** (#1657, #1659, #1679). In 0.2.50 and
+  every release back to at least 0.2.0, two modules with the same type and
+  method names, or the same trait and default method names, could silently
+  run one body for both calls.
+  Some builds refused the second implementation or failed to link instead.
+  Different directory names were not enough to avoid it. The same happened
+  inside one module to two `impl` blocks that give one generic type the same
+  method for different arguments, as `impl Box[Meters]` and `impl Box[Feet]`
+  do. Rebuild the whole program; the compiler ignores older cached objects
+  and script binaries.
 
 ## 0.2.50 — 2026-12-31
 

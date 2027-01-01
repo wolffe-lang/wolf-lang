@@ -348,6 +348,24 @@ impl TypeTable {
         self.kinds.is_empty()
     }
 
+    /// Render a frozen instance argument, retaining each nominal owner,
+    /// even inside another type. Consume its private scratch table: the
+    /// reverse index is never consulted after these display substitutions.
+    /// The ordinary diagnostic renderer deliberately omits those owners.
+    pub fn instance_spelling(mut self, id: TyId, paths: &[String]) -> (String, bool) {
+        let mut qualified = false;
+        for kind in &mut self.kinds {
+            if let TyKind::Nominal { module, name, .. } | TyKind::Dyn { module, name } = kind
+                && let Some(path) = paths.get(*module as usize)
+                && !path.is_empty()
+            {
+                *name = format!("{path}.{name}");
+                qualified = true;
+            }
+        }
+        (render(&self, id, &|_| Err("_")), qualified)
+    }
+
     // Convenience constructors for the ubiquitous types.
     pub fn error(&mut self) -> TyId {
         self.intern(TyKind::Error)
